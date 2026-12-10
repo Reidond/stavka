@@ -6,6 +6,7 @@ import type { ClassifyCall, ClassifyOutput, DecideOutput } from "../src/model-ba
 import { type Script, scriptedBackend } from "../src/scripted-backend";
 
 export const JEV = "typesafe/jev-1.13.0";
+export const HAIKU = "anthropic/claude-haiku-5.5";
 export const SONNET = "anthropic/claude-sonnet-5.5";
 export const OPUS = "anthropic/claude-opus-5.5";
 
@@ -18,6 +19,7 @@ export const ENV: Record<string, string> = {
   }),
   MODEL_PRICES: JSON.stringify({
     [JEV]: { input: 0.042, output: 0 },
+    [HAIKU]: { input: 0.1, output: 0.5 },
     [SONNET]: { input: 2, output: 10 },
     [OPUS]: { input: 4, output: 20 },
   }),
