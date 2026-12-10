@@ -5,8 +5,6 @@ import { HttpApiBuilder } from "effect/unstable/httpapi";
 
 import { type CallError, type SessionAddress, type SessionCall, Sessions } from "./sessions";
 
-type Code<E> = E extends { readonly code: infer C } ? C : never;
-
 /**
  * Narrows what a session answered to what the endpoint's contract allows.
  * Anything else is a defect on our side, and the contract's word for that is
@@ -43,8 +41,6 @@ const operator = <Call extends SessionCall>(address: SessionAddress, call: Call)
     return yield* sessions.call(address, call);
   }).pipe(Effect.mapError(operatorErrors));
 
-export type { Code };
-
 const GameLive = HttpApiBuilder.group(CommanderApi, "game", (handlers) =>
   handlers
     .handle("connect", ({ payload }) => game({ op: "connect", body: payload }))
@@ -78,4 +74,5 @@ export const CommanderRoutes = HttpApiBuilder.layer(CommanderApi).pipe(
 );
 
 /** One web handler for the whole API; `Sessions` is supplied with each request. */
-export const makeWebHandler = () => HttpRouter.toWebHandler(CommanderRoutes, { disableLogger: true });
+export const makeWebHandler = () =>
+  HttpRouter.toWebHandler(CommanderRoutes, { disableLogger: true });

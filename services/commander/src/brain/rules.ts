@@ -134,7 +134,8 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     const garrison = Math.max(1, Math.round(controllable.length * GARRISON_SHARE[input.doctrine]));
     let defenders = [...tasks.values()].filter((task) => task.kind === "defend").length;
     while (defenders < garrison && free.size > 0) {
-      const objective = sorted(held, 
+      const objective = sorted(
+        held,
         (left, right) => (load.get(left.id) ?? 0) - (load.get(right.id) ?? 0) || byId(left, right),
       )[0];
       if (objective === undefined) break;
@@ -198,7 +199,8 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
         dangers.length === 0
           ? 0
           : Math.min(...dangers.map((danger) => distance(danger, objective.position)));
-      const base = sorted(held, 
+      const base = sorted(
+        held,
         (left, right) => safety(right) - safety(left) || byId(left, right),
       )[0];
       if (base !== undefined) {

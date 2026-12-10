@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "wrangler deploy --dry-run --outdir dist",
+    "eval:fixtures": "node --import tsx eval/build-fixtures.ts",
     "eval:replay": "node --import tsx eval/replay.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260801.1",
+    "@effect/platform-node": "4.0.0-beta.102",
     "wrangler": "4.118.0"
   }
 }

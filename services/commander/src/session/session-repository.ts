@@ -183,11 +183,7 @@ export const makeSessionRepository = (
     ) => {
       const load: Read<S["Type"] | null> = Effect.gen(function* () {
         if (cache.has(name)) return cache.get(name) as S["Type"] | null;
-        const rows = yield* run(
-          `load ${name}`,
-          "SELECT body FROM documents WHERE name = ?",
-          name,
-        );
+        const rows = yield* run(`load ${name}`, "SELECT body FROM documents WHERE name = ?", name);
         const row = rows[0];
         if (row === undefined) {
           cache.set(name, null);
@@ -353,11 +349,7 @@ export const makeSessionRepository = (
         ),
       listDecisions: (limit, actor) =>
         (actor === undefined
-          ? run(
-              "list decisions",
-              "SELECT record FROM decisions ORDER BY seq DESC LIMIT ?",
-              limit,
-            )
+          ? run("list decisions", "SELECT record FROM decisions ORDER BY seq DESC LIMIT ?", limit)
           : run(
               "list decisions",
               "SELECT record FROM decisions WHERE actor = ? ORDER BY seq DESC LIMIT ?",
@@ -385,7 +377,9 @@ export const makeSessionRepository = (
           "list recent events",
           "SELECT event FROM events ORDER BY received_at_ms DESC, id DESC LIMIT ?",
           limit,
-        ).pipe(Effect.map((rows) => rows.map((row) => JSON.parse(text(row, "event")) as GameEvent))),
+        ).pipe(
+          Effect.map((rows) => rows.map((row) => JSON.parse(text(row, "event")) as GameEvent)),
+        ),
     };
   });
 

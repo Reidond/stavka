@@ -175,7 +175,10 @@ export const buildClassify = (cases: ReadonlyArray<SergeantCase>, triage: Triage
     };
   }
   return {
-    state: { groups, ...(triage === null ? {} : { triage }) } as unknown as ClassifyRequest["state"],
+    state: {
+      groups,
+      ...(triage === null ? {} : { triage }),
+    } as unknown as ClassifyRequest["state"],
     questions,
   };
 };

@@ -83,7 +83,11 @@ export const buildDebriefInput = (input: DebriefInput) => {
         })),
         rejected: decision.orders
           .filter((order) => order.rejection !== null)
-          .map((order) => ({ type: order.type, group_id: order.group_id, reason: order.rejection })),
+          .map((order) => ({
+            type: order.type,
+            group_id: order.group_id,
+            reason: order.rejection,
+          })),
       })),
     sergeants: { decisions: sergeants.length, actions: sergeantActions },
     order_outcomes: outcomeCounts(input.commands),

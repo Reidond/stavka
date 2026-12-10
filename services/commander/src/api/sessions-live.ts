@@ -22,7 +22,9 @@ const invoke = <A>(namespace: ObjectNamespace, name: string, call: SessionCall |
     Effect.flatMap((text) =>
       Effect.try({ try: () => JSON.parse(text) as CallResult<A>, catch: unavailable }),
     ),
-    Effect.flatMap((result) => (result.ok ? Effect.succeed(result.value) : Effect.fail(result.error))),
+    Effect.flatMap((result) =>
+      result.ok ? Effect.succeed(result.value) : Effect.fail(result.error),
+    ),
   );
 
 /** Sessions as Durable Objects, reached through the Worker's bindings. */

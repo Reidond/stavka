@@ -88,7 +88,12 @@ export class SessionNotFound extends Data.TaggedError("SessionNotFound")<{
 export class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
 
 export type EngineError =
-  StaleEpoch | TickReplayed | GrantRequired | SessionNotFound | BadRequest | StorageError;
+  | StaleEpoch
+  | TickReplayed
+  | GrantRequired
+  | SessionNotFound
+  | BadRequest
+  | StorageError;
 
 export interface SessionEngineShape {
   readonly connect: (body: ConnectRequest) => Effect.Effect<ConnectResponse, EngineError>;
@@ -120,7 +125,11 @@ const MEMORY_DECISIONS = 6;
 /** A protocol `Text`: 1–128 characters, trimmed, or `null` when nothing is left. */
 const asText = (value: string | null | undefined): string | null => {
   if (value === null || value === undefined) return null;
-  const text = value.replaceAll(/[\u0000-\u001f]/g, " ").trim().slice(0, 128).trim();
+  const text = value
+    .replaceAll(/\p{Cc}/gu, " ")
+    .trim()
+    .slice(0, 128)
+    .trim();
   return text.length === 0 ? null : text;
 };
 
@@ -231,7 +240,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       readonly faction: string;
       readonly mission_epoch: number;
     },
-    mission: { readonly mission_id: string; readonly map_name: string; readonly doctrine: Doctrine },
+    mission: {
+      readonly mission_id: string;
+      readonly map_name: string;
+      readonly doctrine: Doctrine;
+    },
     now: number,
   ): Meta => ({
     session_id: identity.session_id,
@@ -621,7 +634,10 @@ export const makeSessionEngine = Effect.gen(function* () {
       sergeant_failures: 0,
       general_early: null,
     };
-    note(state, `degraded: ${reason}; the rule commander has the session until the model path is retried`);
+    note(
+      state,
+      `degraded: ${reason}; the rule commander has the session until the model path is retried`,
+    );
   };
 
   /** What an inference result that is not `ok` does to the mode. */
@@ -872,7 +888,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   // --- sergeants and triage ---------------------------------------------------
 
   const startSergeants = (state: State) =>
-    Effect.gen(function* () {
+    Effect.sync(() => {
       const { meta, now } = state;
       if (
         meta.mode !== "llm" ||
@@ -887,10 +903,10 @@ export const makeSessionEngine = Effect.gen(function* () {
       for (const group of state.world.groups) {
         const memory = memoryOf(state, group.id);
         if (memory.uncontrollable || group.status === "initializing") continue;
-        const since =
-          memory.sergeant_last_at_ms === null ? null : now - memory.sergeant_last_at_ms;
+        const since = memory.sergeant_last_at_ms === null ? null : now - memory.sergeant_last_at_ms;
         const eventDue =
-          memory.sergeant_due !== null && (since === null || since >= settings.sergeantMinSpacingMs);
+          memory.sergeant_due !== null &&
+          (since === null || since >= settings.sergeantMinSpacingMs);
         const heartbeatDue = since === null || since >= settings.sergeantHeartbeatMs;
         if (!eventDue && !heartbeatDue) continue;
         const entry = sergeantCase(
@@ -979,7 +995,14 @@ export const makeSessionEngine = Effect.gen(function* () {
           offset: number,
           fields: Pick<
             DecisionRecord,
-            "group_id" | "trigger" | "status" | "intent" | "input" | "raw_output" | "orders" | "note"
+            | "group_id"
+            | "trigger"
+            | "status"
+            | "intent"
+            | "input"
+            | "raw_output"
+            | "orders"
+            | "note"
           >,
         ) =>
           repo.saveDecision({
@@ -1044,7 +1067,11 @@ export const makeSessionEngine = Effect.gen(function* () {
             } else if (!insideLeash(draft, entry, standing.leash_m)) {
               reason = "outside_leash";
             } else {
-              orders = yield* enqueue(state, [draft], `d${job.epoch}-${batch.decisionSeq + offset}`);
+              orders = yield* enqueue(
+                state,
+                [draft],
+                `d${job.epoch}-${batch.decisionSeq + offset}`,
+              );
               applied = orders.some((order) => order.rejection === null);
               if (!applied) reason = "rejected_by_planner";
             }
@@ -1105,7 +1132,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         (decision) => decision.mission_epoch === state.meta.mission_epoch,
       );
       const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
-      return { meta: state.meta, world: state.world, decisions: [...decisions].reverse(), commands };
+      return {
+        meta: state.meta,
+        world: state.world,
+        decisions: [...decisions].reverse(),
+        commands,
+      };
     });
 
   const decodeDebrief = Schema.decodeUnknownExit(DebriefOutput);
@@ -1114,7 +1146,12 @@ export const makeSessionEngine = Effect.gen(function* () {
     Effect.gen(function* () {
       const state = yield* load;
       const doc = yield* repo.loadDebrief;
-      if (state === null || doc === null || doc.mission_epoch !== epoch || doc.status !== "writing") {
+      if (
+        state === null ||
+        doc === null ||
+        doc.mission_epoch !== epoch ||
+        doc.status !== "writing"
+      ) {
         return;
       }
       const decoded = result.status === "ok" ? decodeDebrief(result.output) : null;
@@ -1415,14 +1452,19 @@ export const makeSessionEngine = Effect.gen(function* () {
     Effect.gen(function* () {
       const now = yield* time.now;
       const existing = yield* load;
-      const state: State =
-        existing ?? { meta: newMeta(body, body, now), world: emptyWorld, tactical: emptyTactical, now };
+      const state: State = existing ?? {
+        meta: newMeta(body, body, now),
+        world: emptyWorld,
+        tactical: emptyTactical,
+        now,
+      };
       if (body.mission_epoch < state.meta.mission_epoch) {
         return yield* new StaleEpoch({
           message: `connect is from mission epoch ${body.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
         });
       }
-      if (body.mission_epoch > state.meta.mission_epoch) yield* startEpoch(state, body.mission_epoch);
+      if (body.mission_epoch > state.meta.mission_epoch)
+        yield* startEpoch(state, body.mission_epoch);
       state.meta = {
         ...state.meta,
         mission_id: body.mission_id,
@@ -1487,7 +1529,9 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   // --- operator ---------------------------------------------------------------
 
-  const outcomeOf = (status: CommandRecord["status"]): DecisionEntry["orders"][number]["outcome"] =>
+  const outcomeOf = (
+    status: CommandRecord["status"],
+  ): DecisionEntry["orders"][number]["outcome"] =>
     status === "queued" || status === "sent" ? "queued" : status;
 
   const getSession = Effect.gen(function* () {

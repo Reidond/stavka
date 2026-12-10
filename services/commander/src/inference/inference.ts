@@ -51,15 +51,11 @@ export const layerBinding = (binding: InferenceBinding) =>
         classify: (request: ClassifyRequest) =>
           client.inference
             .classify({ payload: request })
-            .pipe(
-              Effect.catchCause((cause) => Effect.succeed(failed(request.request_id, cause))),
-            ),
+            .pipe(Effect.catchCause((cause) => Effect.succeed(failed(request.request_id, cause)))),
         decide: (request: DecideRequest) =>
           client.inference
             .decide({ payload: request })
-            .pipe(
-              Effect.catchCause((cause) => Effect.succeed(failed(request.request_id, cause))),
-            ),
+            .pipe(Effect.catchCause((cause) => Effect.succeed(failed(request.request_id, cause)))),
       };
     }),
   ).pipe(

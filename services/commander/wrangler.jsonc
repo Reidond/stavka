@@ -12,11 +12,11 @@
   "durable_objects": {
     "bindings": [
       { "name": "SESSION", "class_name": "CommanderSession" },
-      { "name": "REGISTRY", "class_name": "CommanderRegistry" }
-    ]
+      { "name": "REGISTRY", "class_name": "CommanderRegistry" },
+    ],
   },
   // A new Worker name, so migrations start at v1. The old stavka-commander
   // Worker keeps its own objects; nothing here deletes a class.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CommanderSession", "CommanderRegistry"] }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
 }
