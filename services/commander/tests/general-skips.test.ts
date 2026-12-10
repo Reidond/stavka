@@ -132,7 +132,9 @@ describe("a general with nothing new to decide on", () => {
     // seconds later was a call. The one after that found nothing new.
     expect(decides(session)).toHaveLength(2);
     expect(decides(session)[1]?.input).toMatchObject({
-      recent_decisions: [expect.objectContaining({ rejected: [expect.stringContaining("attack_group")] })],
+      recent_decisions: [
+        expect.objectContaining({ rejected: [expect.stringContaining("attack_group")] }),
+      ],
     });
     expect(await quietNotes(session)).toHaveLength(1);
   });

@@ -62,7 +62,9 @@ const objectiveWith = (id: string, patch: Partial<World["objectives"][number]>) 
     objectives: world.objectives.map((item) => (item.id === id ? { ...item, ...patch } : item)),
   });
 const groupWith = (id: string, patch: Partial<World["groups"][number]>) =>
-  withWorld({ groups: world.groups.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
+  withWorld({
+    groups: world.groups.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+  });
 
 describe("the digest of the general's situation: what does not change it", () => {
   const same = digest();
@@ -139,9 +141,9 @@ describe("the digest of the general's situation: what changes it", () => {
   it("an objective that can now be taken, or no longer can", () => {
     expect(objectiveWith("base-Farm", { capturable: true })).not.toBe(same);
     const { capturable: _, ...unsaid } = world.objectives[2]!;
-    expect(withWorld({ objectives: [world.objectives[0]!, world.objectives[1]!, unsaid] })).not.toBe(
-      same,
-    );
+    expect(
+      withWorld({ objectives: [world.objectives[0]!, world.objectives[1]!, unsaid] }),
+    ).not.toBe(same);
   });
 
   it("a capture that starts, and one that ends", () => {
@@ -224,9 +226,9 @@ describe("the digest of the general's situation: what changes it", () => {
   it("a reinforcement that the group cap or the cooldown now allows or forbids", () => {
     const resources = world.resources!;
     expect(withWorld({ resources: { ...resources, max_active_units: 2 } })).not.toBe(same);
-    expect(
-      withWorld({ resources: { ...resources, reinforcement_cooldown_seconds: 20 } }),
-    ).not.toBe(same);
+    expect(withWorld({ resources: { ...resources, reinforcement_cooldown_seconds: 20 } })).not.toBe(
+      same,
+    );
   });
 
   it("the doctrine, and anything counted as a recall", () => {

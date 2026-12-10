@@ -72,8 +72,7 @@ export const situationFacts = (input: DigestInput) => {
         return {
           id: group.id,
           controllable: memory?.uncontrollable !== true && group.status !== "initializing",
-          weak:
-            group.strength.max > 0 && group.strength.current <= group.strength.max * WEAK_SHARE,
+          weak: group.strength.max > 0 && group.strength.current <= group.strength.max * WEAK_SHARE,
           order:
             order !== undefined
               ? `ordered ${order.type}${order.objective_id === null ? "" : ` ${order.objective_id}`}`
@@ -98,5 +97,4 @@ export const situationFacts = (input: DigestInput) => {
 };
 
 /** The facts as one stable string: equal strings, nothing new to decide on. */
-export const situationDigest = (input: DigestInput): string =>
-  canonicalJson(situationFacts(input));
+export const situationDigest = (input: DigestInput): string => canonicalJson(situationFacts(input));

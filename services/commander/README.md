@@ -96,6 +96,6 @@ the look finds something new (`PRODUCT.md` section 5.3).
   call, which is the behaviour before the digest existed.
 - A look without a call spends no request and writes no decision row. It
   rewrites one line of the session's notes (`SessionDetail.notes`, the war
-  room's log): `general: nothing new since its last decision, …; N look(s)
-  since HH:MM:SS UTC`, stamped with the time of the last look. Each run of
-  such looks has one line.
+  room's log), stamped with the time of the last look and starting
+  `general: nothing new since its last decision`; the line counts the looks
+  and says when the first was. Each run of such looks has one line.
