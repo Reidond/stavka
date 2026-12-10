@@ -1,0 +1,90 @@
+import type { Answer, ClassifyRequest, DecideRequest, Usage } from "@stavka/inference-api";
+import { Context, Data, type Effect } from "effect";
+
+/** One classify call to an exact model. The backend never resolves a tier. */
+export interface ClassifyCall {
+  readonly model: string;
+  readonly request: ClassifyRequest;
+}
+
+/**
+ * One decide call to an exact model. `repair` is set on the single repair
+ * attempt and carries the output that failed and why.
+ */
+export interface DecideCall {
+  readonly model: string;
+  readonly request: DecideRequest;
+  readonly repair?: {
+    readonly previous: string;
+    readonly problems: ReadonlyArray<string>;
+  };
+}
+
+export interface ClassifyOutput {
+  readonly answers: Readonly<Record<string, Answer>>;
+  readonly usage: Usage;
+}
+
+export interface DecideOutput {
+  /** The model's text, expected to be one JSON value. The service parses it. */
+  readonly text: string;
+  readonly usage: Usage;
+}
+
+/** Rate limit or exhausted allowance reported by the backend: `limited`. */
+export class BackendLimited extends Data.TaggedError("BackendLimited")<{
+  readonly reason: "rate_limit" | "usage";
+  readonly reset_at_ms: number | null;
+  readonly message: string;
+}> {}
+
+/** The provider key was rejected or is missing: `unauthenticated`. */
+export class BackendUnauthenticated extends Data.TaggedError("BackendUnauthenticated")<{
+  readonly message: string;
+}> {}
+
+/** The backend gave up on its own clock: `timeout`. */
+export class BackendTimeout extends Data.TaggedError("BackendTimeout")<{
+  readonly message: string;
+}> {}
+
+/** The backend answered, but not in the shape the operation requires: `invalid`. */
+export class BackendInvalid extends Data.TaggedError("BackendInvalid")<{
+  readonly message: string;
+  readonly usage: Usage;
+}> {}
+
+/** Provider or platform error: `failed`. */
+export class BackendFailed extends Data.TaggedError("BackendFailed")<{
+  readonly message: string;
+}> {}
+
+/**
+ * Replay has no recording for this request. It is not a model outcome: it
+ * fails the request (HTTP 500) so an evaluation cannot pass on a miss.
+ */
+export class ReplayMiss extends Data.TaggedError("ReplayMiss")<{
+  readonly operation: "classify" | "decide";
+  readonly hash: string;
+}> {}
+
+export type BackendError =
+  | BackendLimited
+  | BackendUnauthenticated
+  | BackendTimeout
+  | BackendInvalid
+  | BackendFailed
+  | ReplayMiss;
+
+/**
+ * The only way the service reaches a model. Both operations are one turn with
+ * no tools, and both must stop when the calling fiber is interrupted.
+ */
+export interface ModelBackendShape {
+  readonly classify: (call: ClassifyCall) => Effect.Effect<ClassifyOutput, BackendError>;
+  readonly decide: (call: DecideCall) => Effect.Effect<DecideOutput, BackendError>;
+}
+
+export class ModelBackend extends Context.Service<ModelBackend, ModelBackendShape>()(
+  "stavka/inference/ModelBackend",
+) {}

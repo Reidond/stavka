@@ -1,0 +1,323 @@
+import type { Answer, ClassifyRequest, Question, Usage } from "@stavka/inference-api";
+import { Context, Effect, Layer, Schema } from "effect";
+
+import { InferenceConfig } from "./config";
+import {
+  type BackendError,
+  BackendFailed,
+  BackendInvalid,
+  BackendLimited,
+  BackendTimeout,
+  BackendUnauthenticated,
+  type ClassifyCall,
+  type DecideCall,
+  ModelBackend,
+} from "./model-backend";
+
+/**
+ * The part of the Workers AI binding this service uses. `gateway.id` is in
+ * Cloudflare's documentation; `signal` is only in `@cloudflare/workers-types`
+ * (spike S12 confirms whether an abort stops the upstream call).
+ */
+export interface AiBindingShape {
+  readonly run: (
+    model: string,
+    inputs: Record<string, unknown>,
+    options: { readonly gateway: { readonly id: string }; readonly signal: AbortSignal },
+  ) => Promise<unknown>;
+}
+
+export class AiBinding extends Context.Service<AiBinding, AiBindingShape>()(
+  "stavka/inference/AiBinding",
+) {}
+
+const MESSAGE_LIMIT = 300;
+const NO_USAGE: Usage = { input_tokens: 0, output_tokens: 0 };
+
+// --- errors -----------------------------------------------------------------
+
+// AI Gateway codes from Cloudflare's troubleshooting page (2026-12-10). The
+// binding throws `AiGatewayError: <code>: <message>` and documents no fields
+// on the error, so the code is read from the message.
+const LIMITED_CODES: Readonly<Record<string, "rate_limit" | "usage">> = {
+  "2018": "rate_limit", // Unified Billing rate limit
+  "3040": "rate_limit", // Workers AI capacity
+  "3036": "usage", // Workers AI daily allocation
+  "2052": "usage", // insufficient balance
+  "2021": "usage", // payment error
+};
+const UNAUTHENTICATED_CODES = new Set([
+  "2009", // provider rejected the stored key
+  "2044", // provider credentials required and none stored
+  "2049", // Unified Billing not available (gateway authentication off)
+]);
+
+/** Maps whatever `env.AI.run` threw to one backend outcome. */
+export const backendErrorFromThrown = (thrown: unknown): BackendError => {
+  const raw = thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown);
+  const message = raw.slice(0, MESSAGE_LIMIT);
+  const code = /\b(\d{4}):/.exec(raw)?.[1];
+  if (code !== undefined) {
+    const reason = LIMITED_CODES[code];
+    if (reason !== undefined) return new BackendLimited({ reason, reset_at_ms: null, message });
+    if (UNAUTHENTICATED_CODES.has(code)) return new BackendUnauthenticated({ message });
+    return new BackendFailed({ message });
+  }
+  // A provider error passed through without a gateway code.
+  if (/\b429\b|rate.?limit/i.test(raw)) {
+    return new BackendLimited({ reason: "rate_limit", reset_at_ms: null, message });
+  }
+  if (/\b401\b|authentication_error|invalid x-api-key|unauthorized/i.test(raw)) {
+    return new BackendUnauthenticated({ message });
+  }
+  if (/timed? ?out/i.test(raw)) return new BackendTimeout({ message });
+  return new BackendFailed({ message });
+};
+
+// --- Jev --------------------------------------------------------------------
+
+const JEV_ID = /^typesafe\/jev-(\d+\.\d+\.\d+)$/;
+/** Cloudflare's catalog names Jev 1.13.0 `typesafe/jev`; later versions carry it. */
+const JEV_UNSUFFIXED_VERSION = "1.13.0";
+
+/** The id passed to `env.AI.run` and the `model` the response must report. */
+export const jevTarget = (
+  model: string,
+): { readonly id: string; readonly reports: string } | undefined => {
+  const version = JEV_ID.exec(model)?.[1];
+  if (version === undefined) return undefined;
+  return {
+    id: version === JEV_UNSUFFIXED_VERSION ? "typesafe/jev" : `typesafe/jev-${version}`,
+    reports: `jev-${version}`,
+  };
+};
+
+/** Jev names the question text `instructions`; `noul` takes no criteria here. */
+export const jevQuestions = (
+  questions: ClassifyRequest["questions"],
+): Record<string, Record<string, unknown>> =>
+  Object.fromEntries(
+    Object.entries(questions).map(([name, question]: [string, Question]) => [
+      name,
+      question.type === "noul"
+        ? { type: "noul", instructions: question.text }
+        : { type: question.type, instructions: question.text, criteria: question.criteria },
+    ]),
+  );
+
+const Level = Schema.Number.check(Schema.isFinite());
+const JevAnswer = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("noul"), noul: Level }),
+  Schema.Struct({
+    type: Schema.Literal("choice"),
+    choice: Schema.String,
+    confidence: Level,
+    probabilities: Schema.Record(Schema.String, Level),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("score"),
+    score: Level,
+    confidence: Level,
+    probabilities: Schema.Record(Schema.String, Level),
+  }),
+]);
+const TokenCount = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const JevResponse = Schema.Struct({
+  model: Schema.String,
+  answers: Schema.Record(Schema.String, JevAnswer),
+  usage: Schema.Struct({ input_tokens: TokenCount, output_tokens: TokenCount }),
+});
+
+const unit = (value: number): number => Math.min(1, Math.max(0, value));
+
+/**
+ * Jev's `score` is the probability-weighted level and can be fractional; the
+ * contract's score is a level index, so it is rounded to the nearest level.
+ * Its per-level probabilities are keyed "0", "1", … and become an array.
+ */
+const answerFromJev = (answer: typeof JevAnswer.Type, question: Question): Answer | undefined => {
+  if (answer.type === "noul") return { type: "noul", probability: unit(answer.noul) };
+  if (answer.type === "choice") {
+    return {
+      type: "choice",
+      label: answer.choice,
+      confidence: unit(answer.confidence),
+      probabilities: Object.fromEntries(
+        Object.entries(answer.probabilities).map(([label, value]) => [label, unit(value)]),
+      ),
+    };
+  }
+  if (question.type !== "score") return undefined;
+  const levels = question.criteria.length;
+  return {
+    type: "score",
+    score: Math.min(levels - 1, Math.max(0, Math.round(answer.score))),
+    confidence: unit(answer.confidence),
+    probabilities: question.criteria.map((_, level) =>
+      unit(answer.probabilities[String(level)] ?? 0),
+    ),
+  };
+};
+
+// --- Anthropic --------------------------------------------------------------
+
+const ANTHROPIC_ID = /^anthropic\/claude-[a-z0-9][a-z0-9.-]*$/;
+
+const AnthropicResponse = Schema.Struct({
+  content: Schema.Array(
+    Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) }),
+  ),
+  stop_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  usage: Schema.Struct({
+    input_tokens: TokenCount,
+    output_tokens: TokenCount,
+    cache_creation_input_tokens: Schema.optionalKey(Schema.NullOr(TokenCount)),
+    cache_read_input_tokens: Schema.optionalKey(Schema.NullOr(TokenCount)),
+  }),
+});
+
+/**
+ * The Anthropic Messages body for one decision: a system prompt, one user
+ * message, no tools. The repair attempt replays the rejected reply and the
+ * validation problems in the same single request.
+ */
+export const anthropicInputs = (
+  call: DecideCall,
+  options: {
+    readonly maxOutputTokens: number;
+    readonly structuredOutput: "prompt" | "output_config";
+  },
+): Record<string, unknown> => {
+  const { request, repair } = call;
+  const schema = JSON.stringify(request.output_schema);
+  const system = [
+    request.instructions,
+    "Reply with exactly one JSON value that satisfies the JSON Schema below. " +
+      "Output only the JSON: no prose, no explanation, no code fence.",
+    `JSON Schema:\n${schema}`,
+  ].join("\n\n");
+  const input = JSON.stringify(request.input);
+  const correction =
+    repair === undefined
+      ? undefined
+      : `Your previous reply was rejected:\n${repair.problems.map((problem) => `- ${problem}`).join("\n")}\n\n` +
+        "Reply again with only the corrected JSON value.";
+  const messages =
+    correction === undefined
+      ? [{ role: "user", content: input }]
+      : repair !== undefined && repair.previous.trim().length > 0
+        ? [
+            { role: "user", content: input },
+            { role: "assistant", content: repair.previous },
+            { role: "user", content: correction },
+          ]
+        : [{ role: "user", content: `${input}\n\n${correction}` }];
+  return {
+    max_tokens: options.maxOutputTokens,
+    system,
+    messages,
+    ...(options.structuredOutput === "output_config"
+      ? { output_config: { format: { type: "json_schema", schema: request.output_schema } } }
+      : {}),
+  };
+};
+
+// --- layer ------------------------------------------------------------------
+
+export const WorkersAiBackendLive = Layer.effect(
+  ModelBackend,
+  Effect.gen(function* () {
+    const ai = yield* AiBinding;
+    const config = yield* InferenceConfig;
+
+    // Interrupting the fiber (a deadline) aborts the signal given to the binding.
+    const run = (id: string, inputs: Record<string, unknown>) =>
+      Effect.tryPromise({
+        try: (signal) => ai.run(id, inputs, { gateway: { id: config.gatewayId }, signal }),
+        catch: backendErrorFromThrown,
+      });
+
+    const classify = Effect.fn("WorkersAi.classify")(function* (call: ClassifyCall) {
+      const target = jevTarget(call.model);
+      if (target === undefined) {
+        return yield* new BackendFailed({
+          message: `${call.model} is not a pinned classify model (expected typesafe/jev-<version>)`,
+        });
+      }
+      const raw = yield* run(target.id, {
+        state: call.request.state,
+        questions: jevQuestions(call.request.questions),
+      });
+      const decoded = Schema.decodeUnknownOption(JevResponse)(raw);
+      if (decoded._tag === "None") {
+        return yield* new BackendInvalid({
+          message: `${target.id} answered in an unexpected shape`,
+          usage: NO_USAGE,
+        });
+      }
+      const response = decoded.value;
+      if (response.model !== target.reports) {
+        return yield* new BackendFailed({
+          message: `${call.model} is pinned but ${target.id} answered as ${response.model}`,
+        });
+      }
+      const answers: Record<string, Answer> = {};
+      for (const [name, question] of Object.entries(call.request.questions)) {
+        const answer = response.answers[name];
+        const mapped = answer === undefined ? undefined : answerFromJev(answer, question);
+        if (mapped === undefined) {
+          return yield* new BackendInvalid({
+            message: `${target.id} gave no usable answer for question ${name}`,
+            usage: response.usage,
+          });
+        }
+        answers[name] = mapped;
+      }
+      return { answers, usage: response.usage };
+    });
+
+    const decide = Effect.fn("WorkersAi.decide")(function* (call: DecideCall) {
+      if (!ANTHROPIC_ID.test(call.model)) {
+        return yield* new BackendFailed({
+          message: `${call.model} is not a decide model (expected anthropic/claude-<model>)`,
+        });
+      }
+      const raw = yield* run(
+        call.model,
+        anthropicInputs(call, {
+          maxOutputTokens: config.decideMaxOutputTokens,
+          structuredOutput: config.structuredOutput,
+        }),
+      );
+      const decoded = Schema.decodeUnknownOption(AnthropicResponse)(raw);
+      if (decoded._tag === "None") {
+        return yield* new BackendInvalid({
+          message: `${call.model} answered in an unexpected shape`,
+          usage: NO_USAGE,
+        });
+      }
+      const response = decoded.value;
+      // Cache tokens are billed too; this service sends no cache markers, so
+      // they are normally zero and are counted as input when they are not.
+      const usage: Usage = {
+        input_tokens:
+          response.usage.input_tokens +
+          (response.usage.cache_creation_input_tokens ?? 0) +
+          (response.usage.cache_read_input_tokens ?? 0),
+        output_tokens: response.usage.output_tokens,
+      };
+      const text = response.content
+        .map((block) => (block.type === "text" ? (block.text ?? "") : ""))
+        .join("");
+      if (response.stop_reason === "max_tokens" || response.stop_reason === "refusal") {
+        return yield* new BackendInvalid({
+          message: `${call.model} stopped with ${response.stop_reason}`,
+          usage,
+        });
+      }
+      return { text, usage };
+    });
+
+    return { classify, decide };
+  }),
+);
