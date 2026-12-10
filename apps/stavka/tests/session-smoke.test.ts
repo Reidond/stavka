@@ -446,20 +446,19 @@ describe("one captured session through the app, the Commander and inference", ()
       expect(tiers.tiers["stavka/heavy"]?.last_probe?.status).toBe("ok");
     });
 
-    it("asks inference once for the event, is refused before any model, and logs the failure", () => {
-      // The group's destruction at tick 37 is the one event after the grant.
+    it("sends no triage call for an event that leaves no group in contact", () => {
+      // The group's destruction at tick 37 is the one event after the grant,
+      // and it leaves the faction without a group: there is nobody a sergeant
+      // could decide for, so inference is not asked (PRODUCT.md section 5.3,
+      // decision of 2026-12-10). Before that decision this was one classify
+      // call, refused for the unmapped tier and logged as a failed decision.
+      // A failing sergeant tier with groups in contact is covered by the
+      // Commander's own sergeant-suspension tests.
       const classify = run.stack.bindings.inference.filter((call) => call.path === "/v1/classify");
-      expect(classify).toEqual([{ method: "POST", path: "/v1/classify", status: 200 }]);
+      expect(classify).toEqual([]);
       expect(run.stack.backend.classify).toEqual([]);
-      const failed = detail(39).decisions.filter((entry) => entry.actor === "sergeant");
-      expect(failed).toHaveLength(1);
-      expect(failed[0]).toMatchObject({
-        status: "failed",
-        inference_status: "failed",
-        model: null,
-        orders: [],
-        input_tokens: null,
-      });
+      expect(detail(39).decisions.filter((entry) => entry.actor === "sergeant")).toEqual([]);
+      expect(detail(39).summary.sergeants_suspended ?? null).toBeNull();
     });
 
     it("keeps the session playing in llm mode", () => {
@@ -468,10 +467,10 @@ describe("one captured session through the app, the Commander and inference", ()
       for (const id of [38, 39]) expect(tick(id).tick_id).toBe(id);
     });
 
-    it("charges the refused call to the grant's request budget", () => {
-      // Four general calls and the refused triage call. See the findings of the pull request.
+    it("charges the grant's request budget for the general's calls only", () => {
+      // Four general calls; no triage call was made, so none is charged.
       expect(detail(34).summary.grant?.requests_used).toBe(3);
-      expect(detail(39).summary.grant?.requests_used).toBe(5);
+      expect(detail(39).summary.grant?.requests_used).toBe(4);
     });
   });
 
@@ -558,7 +557,7 @@ describe("one captured session through the app, the Commander and inference", ()
       expect(tick(40).commander_status.mode).toBe("degraded");
       const after = detail(40);
       expect(after.summary.mode).toBe("degraded");
-      expect(decision(after, "d1-9")).toMatchObject({
+      expect(decision(after, "d1-8")).toMatchObject({
         actor: "general",
         status: "failed",
         inference_status: "limited",
@@ -629,8 +628,8 @@ describe("one captured session through the app, the Commander and inference", ()
         last_tick_id: 40,
         group_count: 0,
       });
-      // Five general calls, the triage call and the debrief.
-      expect(list.sessions[0]?.grant?.requests_used).toBe(7);
+      // Five general calls and the debrief.
+      expect(list.sessions[0]?.grant?.requests_used).toBe(6);
     });
 
     it("keeps every decision, newest first, with who made it and how it ended", async () => {
@@ -647,8 +646,7 @@ describe("one captured session through the app, the Commander and inference", ()
           entry.orders.filter((order) => order.outcome !== "rejected").length,
         ]),
       ).toEqual([
-        ["d1-9", "general", "failed", "limited", 0],
-        ["d1-8", "sergeant", "failed", "failed", 0],
+        ["d1-8", "general", "failed", "limited", 0],
         ["d1-7", "rule", "applied", null, 1],
         ["d1-6", "general", "failed", "invalid", 0],
         ["d1-5", "general", "applied", "ok", 1],
