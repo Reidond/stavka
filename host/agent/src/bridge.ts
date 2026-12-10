@@ -40,22 +40,26 @@ export const applyBridgeLine = (bridge: BridgeStatus, line: RawLogLine): BridgeS
   const text = STAVKA_LINE.exec(line.text)?.[1];
   if (text === undefined) return bridge;
   const at = line.atMs ?? bridge.last_line_at_ms;
-  const running = { stopped_http_status: null, stopped_reason: null, last_line_at_ms: at };
-  if (text.startsWith(STARTED)) {
-    // A new bridge: a server start, or a mission restart in the same process.
-    return { ...running, state: "connecting", mission_epoch: null };
-  }
+  // One key order for every state, so equal states serialize the same.
+  const running = (
+    state: "connecting" | "connected",
+    missionEpoch: number | null,
+  ): BridgeStatus => ({
+    state,
+    mission_epoch: missionEpoch,
+    stopped_http_status: null,
+    stopped_reason: null,
+    last_line_at_ms: at,
+  });
+  // A new bridge: a server start, or a mission restart in the same process.
+  if (text.startsWith(STARTED)) return running("connecting", null);
   const epoch = EPOCH.exec(text)?.[1];
   if (epoch !== undefined) {
     const value = Number(epoch);
-    return {
-      ...running,
-      state: "connecting",
-      mission_epoch: Number.isSafeInteger(value) ? value : null,
-    };
+    return running("connecting", Number.isSafeInteger(value) ? value : null);
   }
   if (text.startsWith(CONNECTED) || ANSWERED.some((prefix) => text.startsWith(prefix))) {
-    return { ...running, state: "connected", mission_epoch: bridge.mission_epoch };
+    return running("connected", bridge.mission_epoch);
   }
   const http = STOPPED_HTTP.exec(text)?.[1];
   if (http !== undefined || STOPPED_OTHER.test(text)) {
