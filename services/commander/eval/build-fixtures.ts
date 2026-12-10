@@ -6,6 +6,12 @@ import type { ReplayCase } from "@stavka/inference-api";
 import { Console, Effect, FileSystem } from "effect";
 
 import { layerScripted, newReplayJournal } from "../src/inference/inference";
+import {
+  type CaptureCases,
+  captureFixtures,
+  captureScenarios,
+  runCaptureScenario,
+} from "./captures";
 import { scenarios } from "./scenarios";
 import { observe, type SessionCase } from "./session-case";
 
@@ -50,6 +56,22 @@ const program = Effect.gen(function* () {
       `${scenario.name}: ${journal.requests.length} inference request(s) -> ${file}`,
     );
   }
+
+  // The engine captures: only what the Commander did is written, never the bodies.
+  const cases: Array<CaptureCases["cases"][number]> = [];
+  for (const scenario of captureScenarios) {
+    const run = yield* Effect.promise(() => runCaptureScenario(scenario));
+    if (run.violations.length > 0) {
+      return yield* Effect.die(
+        new Error(`${scenario.name}: ${run.violations.length} violation(s): ${run.violations[0]}`),
+      );
+    }
+    cases.push({ ...scenario, expect: run.observed });
+    yield* Console.log(`${scenario.name}: ${run.sent.size} command(s) -> ${captureFixtures}`);
+  }
+  yield* fs.makeDirectory(dirname(captureFixtures), { recursive: true });
+  const recorded: CaptureCases = { version: 1, source: "engine-capture", cases };
+  yield* fs.writeFileString(captureFixtures, `${JSON.stringify(recorded, null, 2)}\n`);
 }).pipe(Effect.provide(NodeServices.layer));
 
 NodeRuntime.runMain(program);

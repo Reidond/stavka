@@ -94,7 +94,13 @@ export const computeMapContentHash = (briefing: MapBriefingContent): string => {
   return `stavka-map-v1-${hex(primary)}${hex(secondary)}`;
 };
 
-/** `StavkaTerrain.Upload`. At most 4096 cells; the grid origin is world (0, 0). */
+/**
+ * `StavkaTerrain.Upload`. At most 4096 cells; the grid origin is world (0, 0).
+ * The grid is sparse: a cell outside the world bounds or without a terrain
+ * surface is left out, so `terrain_grid` can hold fewer than
+ * `grid_width * grid_height` cells (240 of 256 on Arland in game 1.9.0.47). A
+ * cell that is absent is not ground a group can be sent to.
+ */
 export const MapBriefing = Schema.Struct({
   map_name: Text,
   grid_size: PositiveInteger,

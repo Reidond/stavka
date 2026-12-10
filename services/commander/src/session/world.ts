@@ -74,27 +74,31 @@ export const nearest = <A extends { readonly position: Vector3 }>(
   return best;
 };
 
-/** What the planner needs from a map briefing: its extent and blocked cells. */
+/** What the planner needs from a map briefing: its extent and the cells that are ground. */
 export interface MapIndex {
   readonly contentHash: string;
   readonly widthMeters: number;
   readonly heightMeters: number;
   readonly resolution: number;
-  /** `"x:z"` grid keys of cells the addon classified as not traversable. */
-  readonly blocked: ReadonlySet<string>;
+  /**
+   * `"x:z"` grid keys of the cells the addon classified as traversable. The
+   * grid is sparse: the addon leaves out a cell that is outside the world or
+   * has no terrain surface, so a cell that is not here is not ground.
+   */
+  readonly open: ReadonlySet<string>;
 }
 
 export const indexMap = (briefing: MapBriefing): MapIndex => {
-  const blocked = new Set<string>();
+  const open = new Set<string>();
   for (const cell of briefing.terrain_grid) {
-    if (!cell.traversable) blocked.add(`${cell.grid[0]}:${cell.grid[1]}`);
+    if (cell.traversable) open.add(`${cell.grid[0]}:${cell.grid[1]}`);
   }
   return {
     contentHash: briefing.content_hash,
     widthMeters: briefing.grid_width * briefing.grid_resolution_meters,
     heightMeters: briefing.grid_height * briefing.grid_resolution_meters,
     resolution: briefing.grid_resolution_meters,
-    blocked,
+    open,
   };
 };
 
@@ -109,5 +113,5 @@ export const checkPosition = (map: MapIndex | null, position: Vector3): Position
   const [x, , z] = position;
   if (x < 0 || z < 0 || x > map.widthMeters || z > map.heightMeters) return "position_outside_map";
   const key = `${Math.floor(x / map.resolution)}:${Math.floor(z / map.resolution)}`;
-  return map.blocked.has(key) ? "position_not_traversable" : null;
+  return map.open.has(key) ? null : "position_not_traversable";
 };

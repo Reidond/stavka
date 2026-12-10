@@ -15,10 +15,10 @@ import {
   mapBody,
   objective,
 } from "../eval/support/bodies";
+import { makeLocalSessions } from "../eval/support/local-sessions";
 import { makeWebHandler } from "../src/api/handlers";
 import { Sessions } from "../src/api/sessions";
 import { layerScripted, newReplayJournal } from "../src/inference/inference";
-import { makeLocalSessions } from "./support/local-sessions";
 import { noModel, okDecide } from "./support/session";
 
 /**

@@ -6,6 +6,7 @@ import { canonicalJson, requestHash } from "@stavka/inference-api";
 import { Console, Data, Effect, FileSystem, Schema } from "effect";
 
 import { layerReplay, newReplayJournal } from "../src/inference/inference";
+import { type CaptureCase, CaptureCases, captureFixtures, runCaptureScenario } from "./captures";
 import { observe, SessionCase } from "./session-case";
 
 /**
@@ -65,6 +66,51 @@ export const replayCase = (file: string, text: string) =>
     return { name: sessionCase.name, requests: made.length };
   });
 
+const decodeCaptureCases = Schema.decodeUnknownEffect(Schema.fromJsonString(CaptureCases));
+
+/**
+ * One engine capture posted again through the Commander's HTTP handlers in
+ * `rule` mode. It fails when a reply is one the addon would not accept, when a
+ * model is asked for anything, or when the Commander no longer does what the
+ * recording expects.
+ */
+export const replayCaptureCase = (file: string, captureCase: CaptureCase) =>
+  Effect.gen(function* () {
+    const fail = (reason: string) => new ReplayFailed({ file, reason });
+    const run = yield* Effect.tryPromise({
+      try: () => runCaptureScenario(captureCase),
+      catch: (cause) => fail(`${captureCase.name}: the replay failed: ${String(cause)}`),
+    });
+    const [violation] = run.violations;
+    if (violation !== undefined) {
+      return yield* fail(
+        `${captureCase.name}: ${run.violations.length} violation(s), first: ${violation}`,
+      );
+    }
+    if (canonicalJson(run.observed) !== canonicalJson(captureCase.expect)) {
+      return yield* fail(
+        `${captureCase.name}: the Commander did not do what the recording expects`,
+      );
+    }
+    return {
+      name: captureCase.name,
+      bodies: run.exchanges.length,
+      commands: run.sent.size,
+      requests: run.inferenceRequests,
+    };
+  });
+
+export const captureCases = (text: string) =>
+  decodeCaptureCases(text).pipe(
+    Effect.mapError(
+      (error) =>
+        new ReplayFailed({
+          file: captureFixtures,
+          reason: `not a capture case file: ${String(error.message)}`,
+        }),
+    ),
+  );
+
 export const fixtures = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../tests/fixtures/replay",
@@ -81,6 +127,16 @@ const program = Effect.gen(function* () {
     const report = yield* replayCase(file, yield* fs.readFileString(file));
     yield* Console.log(
       `commander replay: ${report.name}: ${report.requests} inference request(s), 0 misses, 0 provider calls`,
+    );
+  }
+  const recorded = yield* captureCases(yield* fs.readFileString(captureFixtures));
+  if (recorded.cases.length === 0) {
+    return yield* new ReplayFailed({ file: captureFixtures, reason: "no capture cases found" });
+  }
+  for (const captureCase of recorded.cases) {
+    const report = yield* replayCaptureCase(captureFixtures, captureCase);
+    yield* Console.log(
+      `commander capture replay: ${report.name}: ${report.bodies} engine bodies, every reply accepted, ${report.commands} command(s) sent, ${report.requests} inference request(s), 0 provider calls`,
     );
   }
 }).pipe(

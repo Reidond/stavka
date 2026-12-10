@@ -1,0 +1,953 @@
+{
+  "version": 1,
+  "source": "engine-capture",
+  "cases": [
+    {
+      "name": "arma-1.9.0.47-defaults",
+      "description": "The 43 bodies under the release defaults. The session lasts 46 s and the rule commander decides every 45 s, so it has nothing to order: no objective exists before tick 17 and the one group is despawned at tick 37.",
+      "capture": "arma-1.9.0.47",
+      "settings": {},
+      "expect": {
+        "alarms_at_ms": [
+          11630,
+          56630
+        ],
+        "connect": {
+          "accepted": true,
+          "protocol_version": 1,
+          "request_full_snapshot": true,
+          "tick_rate_hint": 2000
+        },
+        "final": {
+          "connected": true,
+          "decisions": [],
+          "groups": [],
+          "last_tick_id": 40,
+          "mode": "rule",
+          "objectives": [
+            {
+              "capture_progress": 0,
+              "id": "capture-obj",
+              "name": "capture-obj",
+              "position": [
+                2179,
+                47.831,
+                2047
+              ],
+              "status": "enemy"
+            }
+          ],
+          "receipts": [],
+          "resources": {
+            "manpower": 42,
+            "max_active_units": 12,
+            "reinforcement_cooldown_seconds": 0,
+            "vehicle_pool": 0
+          }
+        },
+        "foreign_receipts": [
+          {
+            "command_id": "capture-spawn",
+            "status": "accepted",
+            "tick_id": 1
+          },
+          {
+            "command_id": "capture-spawn",
+            "status": "completed",
+            "tick_id": 6
+          },
+          {
+            "command_id": "capture-move",
+            "status": "accepted",
+            "tick_id": 11
+          },
+          {
+            "command_id": "capture-objective",
+            "status": "completed",
+            "tick_id": 17
+          },
+          {
+            "command_id": "capture-move",
+            "status": "failed",
+            "tick_id": 21
+          },
+          {
+            "command_id": "capture-defend",
+            "status": "accepted",
+            "tick_id": 21
+          },
+          {
+            "command_id": "capture-patrol",
+            "status": "completed",
+            "tick_id": 25
+          },
+          {
+            "command_id": "capture-defend",
+            "status": "failed",
+            "tick_id": 25
+          },
+          {
+            "command_id": "capture-bad-template",
+            "status": "failed",
+            "tick_id": 29
+          },
+          {
+            "command_id": "capture-unknown-group",
+            "status": "failed",
+            "tick_id": 29
+          },
+          {
+            "command_id": "capture-attack",
+            "status": "accepted",
+            "tick_id": 33
+          },
+          {
+            "command_id": "capture-attack",
+            "status": "failed",
+            "tick_id": 37
+          },
+          {
+            "command_id": "capture-despawn",
+            "status": "completed",
+            "tick_id": 37
+          }
+        ],
+        "ticks": [
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 0,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 1,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 2,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 3,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 4,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 5,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 6,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 7,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 8,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 9,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 10,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 11,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 12,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 13,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 14,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 15,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 16,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 17,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 18,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 19,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 20,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 21,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 22,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 23,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 24,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 25,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 26,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 27,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 28,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 29,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 30,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 31,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 32,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 33,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 34,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 35,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 36,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 37,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 38,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 39,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 40,
+            "tick_rate_hint": 2000
+          }
+        ]
+      }
+    },
+    {
+      "name": "arma-1.9.0.47-rules-every-5s",
+      "description": "The same bodies with RULE_INTERVAL_SECONDS=5, so the rule commander acts inside the captured window: it sends the captured group against the captured objective. The capture cannot answer that order, so it is resent once and stays without a receipt.",
+      "capture": "arma-1.9.0.47",
+      "settings": {
+        "ruleIntervalMs": 5000
+      },
+      "expect": {
+        "alarms_at_ms": [
+          11630,
+          16630,
+          21630,
+          26630,
+          31630,
+          36630,
+          41630,
+          46630,
+          51630,
+          56630
+        ],
+        "connect": {
+          "accepted": true,
+          "protocol_version": 1,
+          "request_full_snapshot": true,
+          "tick_rate_hint": 2000
+        },
+        "final": {
+          "connected": true,
+          "decisions": [
+            {
+              "actor": "rule",
+              "id": "d1-1",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-1",
+                  "group_id": "g-capture-spawn",
+                  "intent": "Take capture-obj with g-capture-spawn.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "attack_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            }
+          ],
+          "groups": [],
+          "last_tick_id": 40,
+          "mode": "rule",
+          "objectives": [
+            {
+              "capture_progress": 0,
+              "id": "capture-obj",
+              "name": "capture-obj",
+              "position": [
+                2179,
+                47.831,
+                2047
+              ],
+              "status": "enemy"
+            }
+          ],
+          "receipts": [
+            {
+              "command_id": "c1-1",
+              "decision_id": "d1-1",
+              "reason": null,
+              "sent_tick_id": 32,
+              "status": "pending",
+              "type": "attack_group"
+            }
+          ],
+          "resources": {
+            "manpower": 42,
+            "max_active_units": 12,
+            "reinforcement_cooldown_seconds": 0,
+            "vehicle_pool": 0
+          }
+        },
+        "foreign_receipts": [
+          {
+            "command_id": "capture-spawn",
+            "status": "accepted",
+            "tick_id": 1
+          },
+          {
+            "command_id": "capture-spawn",
+            "status": "completed",
+            "tick_id": 6
+          },
+          {
+            "command_id": "capture-move",
+            "status": "accepted",
+            "tick_id": 11
+          },
+          {
+            "command_id": "capture-objective",
+            "status": "completed",
+            "tick_id": 17
+          },
+          {
+            "command_id": "capture-move",
+            "status": "failed",
+            "tick_id": 21
+          },
+          {
+            "command_id": "capture-defend",
+            "status": "accepted",
+            "tick_id": 21
+          },
+          {
+            "command_id": "capture-patrol",
+            "status": "completed",
+            "tick_id": 25
+          },
+          {
+            "command_id": "capture-defend",
+            "status": "failed",
+            "tick_id": 25
+          },
+          {
+            "command_id": "capture-bad-template",
+            "status": "failed",
+            "tick_id": 29
+          },
+          {
+            "command_id": "capture-unknown-group",
+            "status": "failed",
+            "tick_id": 29
+          },
+          {
+            "command_id": "capture-attack",
+            "status": "accepted",
+            "tick_id": 33
+          },
+          {
+            "command_id": "capture-attack",
+            "status": "failed",
+            "tick_id": 37
+          },
+          {
+            "command_id": "capture-despawn",
+            "status": "completed",
+            "tick_id": 37
+          }
+        ],
+        "ticks": [
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 0,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 1,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 2,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 3,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 4,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 5,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 6,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 7,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 8,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 9,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 10,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 11,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 12,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 13,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 14,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 15,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 16,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 17,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "destination": [
+                    2179,
+                    47.831,
+                    2047
+                  ],
+                  "group_id": "g-capture-spawn"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 18,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 19,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 20,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 21,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 22,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 23,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 24,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 25,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 26,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 27,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 28,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 29,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 30,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 31,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "destination": [
+                    2179,
+                    47.831,
+                    2047
+                  ],
+                  "group_id": "g-capture-spawn"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 32,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 33,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 34,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 35,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 36,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 37,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 38,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 39,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 40,
+            "tick_rate_hint": 2000
+          }
+        ]
+      }
+    }
+  ]
+}
