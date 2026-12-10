@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { bytes, span } from "../src/ui/format";
 import {
+  buildSource,
   defaultLogFilter,
   isActive,
   logQuery,
@@ -10,7 +11,7 @@ import {
   runElapsedMs,
   runSummary,
 } from "../src/ui/host-view";
-import { checkRun } from "./harness";
+import { buildList, checkRun } from "./harness";
 
 describe("Host page: what it asks the host for", () => {
   it("reads the server's errors only, bounded, until the operator widens it", () => {
@@ -48,6 +49,17 @@ describe("Host page: what it asks the host for", () => {
     for (const bad of ["", "a b", "../x", "a..b", "-leading", "x".repeat(65), "a/b"]) {
       expect(parseSlug(bad), bad).toBeUndefined();
     }
+  });
+
+  it("says where a build came from only as far as its upload recorded", () => {
+    const [recorded, bare] = buildList.builds;
+    if (recorded === undefined || bare === undefined) throw new Error("two builds expected");
+    expect(buildSource(recorded)).toBe("06cc0c1b7960, dirty");
+    expect(buildSource({ ...recorded, dirty: false, label: "night build" })).toBe(
+      "06cc0c1b7960 · night build",
+    );
+    expect(buildSource({ ...bare, label: "by hand" })).toBe("by hand");
+    expect(buildSource(bare)).toBeNull();
   });
 
   it("accepts a bridge wait of 0 to 300 whole seconds", () => {

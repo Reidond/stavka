@@ -110,7 +110,11 @@ export const modInstallCommand = (host: string, build: string, waitSeconds: numb
  * the build id and its source, with the agent's install result, or with
  * `not_installed` when the agent did not install it.
  */
-export const deployDocument = (build: string, source: BuildSource, installOutput: string | null) => {
+export const deployDocument = (
+  build: string,
+  source: BuildSource,
+  installOutput: string | null,
+) => {
   const uploaded = { build, commit: source.commit, dirty: source.dirty, label: source.label };
   let result: unknown = null;
   try {

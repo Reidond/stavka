@@ -162,7 +162,12 @@ describe("mod tasks", () => {
   });
 
   it("prints the uploaded build id whether or not the agent installed it", () => {
-    const result = { build: "b-1", status: "installed", waited_ms: 400, server: { state: "stopped" } };
+    const result = {
+      build: "b-1",
+      status: "installed",
+      waited_ms: 400,
+      server: { state: "stopped" },
+    };
     expect(deployDocument("b-1", source, JSON.stringify(result))).toEqual({
       ...result,
       commit: source.commit,

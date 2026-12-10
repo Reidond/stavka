@@ -148,8 +148,7 @@ export const buildsToPrune = (
   builds: ReadonlyArray<string>,
   keep: number,
   protect: ReadonlySet<string>,
-): ReadonlyArray<string> =>
-  builds.slice(Math.max(0, keep)).filter((build) => !protect.has(build));
+): ReadonlyArray<string> => builds.slice(Math.max(0, keep)).filter((build) => !protect.has(build));
 
 export const HostLive = Layer.effect(
   Host,

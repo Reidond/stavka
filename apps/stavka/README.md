@@ -39,13 +39,24 @@ an `HttpApiClient` over `HOST_AGENT` as `fetch("http://host-agent/v1/...", init)
 `Authorization: Bearer <HOST_AGENT_BEARER>`. The agent's own errors keep their status and code.
 When there is no usable answer the Host page shows a state instead of failing:
 
-| Code                  | Status | Meaning                                                       |
-| --------------------- | ------ | ------------------------------------------------------------- |
-| `HOST_NOT_CONFIGURED` | 503    | The binding or the `HOST_AGENT_BEARER` secret is absent.      |
-| `HOST_UNREACHABLE`    | 502    | `fetch` threw or timed out, or a 5xx that is not the agent's. |
-| `HOST_REFUSED`        | 502    | The agent answered 401: the two bearers differ.               |
-| `HOST_BAD_REPLY`      | 502    | An answer outside the contract.                               |
+| Code                  | Status | Meaning                                                    |
+| --------------------- | ------ | ---------------------------------------------------------- |
+| `HOST_NOT_CONFIGURED` | 503    | The binding or the `HOST_AGENT_BEARER` secret is absent.   |
+| `HOST_UNREACHABLE`    | 502    | `fetch` threw, or a 5xx that is not the agent's.           |
+| `HOST_TIMEOUT`        | 504    | No answer within the app's limit; the request was aborted. |
+| `HOST_REFUSED`        | 502    | The agent answered 401: the two bearers differ.            |
+| `HOST_BAD_REPLY`      | 502    | An answer outside the contract.                            |
 
 `GET /api/operator/host/status` answers 200 with `{ reachable: false, reason, message }` for these,
-because the page polls it. The app waits 15 s for a read, 120 s for start, stop and restart, and the
-install's `wait_seconds` plus 60 s for an install.
+because the page polls it. The app waits 15 s for a read, for a check start and for
+`POST /host/server/addon/start`, 120 s for start, stop and restart, and `wait_seconds` plus 60 s for
+`POST /host/server/addon`; `tests/host.test.ts` holds each limit against a `HOST_AGENT` that never
+answers. After a `HOST_TIMEOUT` the host may still have acted, so the page says to read the status
+before repeating an action.
+
+The Host page installs with `POST /host/server/addon/start`, which the agent answers as soon as it
+has recorded the install, and then reads `GET /host/server/addon` every 2 s until the install is
+`connected`, `installed` or `failed`. No request of the page waits for the bridge, so the install's
+length is bounded by the agent, not by a Worker subrequest or a browser request.
+`POST /host/server/addon`, which waits inside the request, stays for callers that still use it.
+`GET /host/builds` is the list the page installs from.

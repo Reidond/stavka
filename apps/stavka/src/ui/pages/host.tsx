@@ -274,7 +274,10 @@ function InstallPanel(props: {
           <FailureBanner title="The builds on the host could not be read" error={builds.error} />
         )}
         {progress.error === undefined ? null : (
-          <FailureBanner title="The state of the install could not be read" error={progress.error} />
+          <FailureBanner
+            title="The state of the install could not be read"
+            error={progress.error}
+          />
         )}
         {install === null ? null : <InstallBanner install={install} now={props.now} />}
       </div>
