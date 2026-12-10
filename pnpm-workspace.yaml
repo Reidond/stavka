@@ -1,0 +1,15 @@
+packages:
+  - "packages/*"
+  - "apps/*"
+  - "services/*"
+  - "tools/*"
+
+allowBuilds:
+  esbuild: true
+  msgpackr-extract: true
+  workerd: true
+
+overrides:
+  "@effect/platform-node-shared": 4.0.0-beta.102
+  vite: npm:@voidzero-dev/vite-plus-core@0.2.7
+  vitest: 4.1.10

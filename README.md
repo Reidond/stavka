@@ -11,15 +11,20 @@ git history at commit `f4efa4d`.
 
 ## What remains
 
-| Path                 | Contents                                                           |
-| -------------------- | ------------------------------------------------------------------ |
-| `AGENTS.md`          | Engineering contract for the rebuild (`CLAUDE.md` imports it)      |
-| `PRODUCT.md`         | Product specification for the rebuild, service by service          |
-| `ENGINE_RESEARCH.md` | Enfusion research and the Workbench validation log (historical)    |
-| `.agents/skills/`    | Agent skills for Arma Reforger modding, server hosting, and config |
-| `mods/Stavka`        | Native Arma Reforger protocol-v1 bridge addon                      |
-| `mods/StavkaTools`   | Development-only Workbench plugins for the Stavka addon            |
-| `mods/StavkaTest`    | Historical Workbench research harness                              |
+| Path                     | Contents                                                           |
+| ------------------------ | ------------------------------------------------------------------ |
+| `AGENTS.md`              | Engineering contract for the rebuild (`CLAUDE.md` imports it)      |
+| `PRODUCT.md`             | Product specification for the rebuild, service by service          |
+| `ENGINE_RESEARCH.md`     | Enfusion research and the Workbench validation log (historical)    |
+| `.agents/skills/`        | Agent skills for Arma Reforger modding, server hosting, and config |
+| `mods/Stavka`            | Native Arma Reforger protocol-v1 bridge addon                      |
+| `mods/StavkaTools`       | Development-only Workbench plugins for the Stavka addon            |
+| `mods/StavkaTest`        | Historical Workbench research harness                              |
+| `packages/protocol`      | `@stavka/protocol`: Effect Schemas for game protocol v1            |
+| `packages/inference-api` | `@stavka/inference-api`: inference service contract (`HttpApi`)    |
+| `packages/commander-api` | `@stavka/commander-api`: Commander service contract (`HttpApi`)    |
+| `tools/tasks`            | `@stavka/tasks`: `pnpm verify` and `pnpm eval -- --replay`         |
+| `.github/workflows`      | Verification-only CI                                               |
 
 ## Removed material
 
