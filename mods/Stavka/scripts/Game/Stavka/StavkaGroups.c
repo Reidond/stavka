@@ -40,6 +40,8 @@ class StavkaGroups
   // last seen with, so a change of owner is logged once.
   ref map<string, SCR_CampaignMilitaryBaseComponent> bases = new map<string, SCR_CampaignMilitaryBaseComponent>();
   ref map<string, string> baseOwners = new map<string, string>();
+  // What each base last said about being takeable, so a change is logged once.
+  ref map<string, int> baseCapturable = new map<string, int>();
   // Set by the bridge, never by the smoke runner's first phases: lift
   // Conflict's player requirement for seizing once the campaign exists.
   bool allowAISeizing;
@@ -713,6 +715,16 @@ class StavkaGroups
         if (CanTakeNow(base)) objective.capturable = 1;
         else objective.capturable = 0;
       }
+      // The operator's record of the radio rule: which bases the commander
+      // can take, from when. A headquarters never can and is not listed.
+      if (Seizing(base) && (!baseCapturable.Contains(id) || baseCapturable.Get(id) != objective.capturable))
+      {
+        string takeable = "held by the commander";
+        if (objective.capturable == 1) takeable = "can be taken now";
+        else if (objective.capturable == 0) takeable = "cannot be taken yet (out of radio range)";
+        Print("[Stavka] Base " + id + ": " + takeable + "; its radio range " + Math.Round(base.GetRadioRange()).ToString() + " m.", LogLevel.NORMAL);
+      }
+      baseCapturable.Set(id, objective.capturable);
       // While the engine's seizing timer runs, progress is its share: towards
       // the commander's faction on a base it attacks, away from it on a base
       // it is losing.
@@ -732,7 +744,7 @@ class StavkaGroups
     {
       if (existing.nativeBase && live.Find(objectiveId) < 0) removed.Insert(objectiveId);
     }
-    foreach (string removedId : removed) { objectives.Remove(removedId); baseOwners.Remove(removedId); }
+    foreach (string removedId : removed) { objectives.Remove(removedId); baseOwners.Remove(removedId); baseCapturable.Remove(removedId); }
   }
 
   void Observe(StavkaManagedGroup managed, float now)
