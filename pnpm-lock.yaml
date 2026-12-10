@@ -68,6 +68,12 @@ importers:
         specifier: 19.2.8
         version: 19.2.8(react@19.2.8)
     devDependencies:
+      '@stavka/commander':
+        specifier: workspace:*
+        version: link:../../services/commander
+      '@stavka/inference':
+        specifier: workspace:*
+        version: link:../../services/inference
       '@tailwindcss/vite':
         specifier: 4.3.3
         version: 4.3.3(@voidzero-dev/vite-plus-core@0.2.7(@types/node@24.3.0)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.20.5)(typescript@7.0.2)(yaml@2.9.1))
