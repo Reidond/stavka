@@ -1,5 +1,10 @@
 # Stavka engineering contract
 
+## Reset state
+
+- The workspace was reset on 2026-12-10. Only this contract, `PRODUCT.md`, selected `docs/`, the `.agents/skills`, and the Arma Reforger addons in `mods/` remain; the previous implementation is preserved in git history at `f4efa4d`.
+- The rules below are the contract for the rebuild. A rule that names a package, script, workflow, or deployed service that does not exist yet describes the target and applies from the moment that piece is recreated. Do not claim a check passed when its command does not exist.
+
 ## Python
 
 - Use `uv` for every Python command, environment, dependency, and tool. Never invoke `python`, `python3`, `pip`, `pip3`, `venv`, or `.venv/bin/*` directly.
