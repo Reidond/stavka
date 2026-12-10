@@ -27,6 +27,16 @@ class StavkaSmoke
   float seizeTakenAt;
   bool seizeProgressSeen;
   vector seizeHome;
+  // The radio chain after the first base: two more bases that were out of
+  // radio range at the start.
+  ref array<string> chainFar = {};
+  string chainFrom;
+  string chainBase;
+  string chainSquad;
+  int chainRound;
+  int chainBeyond;
+  float chainAt;
+  float chainOrderedAt;
 
   void Check(bool condition, string label)
   {
@@ -375,8 +385,10 @@ class StavkaSmoke
       mainDone = true;
     }
     UpdateSeizing(now);
-    if (mainDone && seizePhase >= 6) { Finish(); return; }
-    if (now - started > 150)
+    if (mainDone && seizePhase >= 9) { Finish(); return; }
+    float limit = 150;
+    if (ChainAsked()) limit = 420;
+    if (now - started > limit)
     {
       Check(false, "native smoke timeout at phase " + phase.ToString());
       if (group) registry.DeleteGroup(group);
@@ -476,14 +488,15 @@ class StavkaSmoke
 
   void UpdateSeizing(float now)
   {
-    if (seizePhase >= 6) return;
+    if (seizePhase >= 9) return;
+    if (seizePhase >= 6) { UpdateChain(now); return; }
     if (seizePhase == 0)
     {
       if (!basesChecked || !objectiveSpawnChecked) return;
       if (!SCR_GameModeCampaign.Cast(GetGame().GetGameMode()))
       {
         Print("[StavkaSmoke] SKIP an AI squad seizes a base (not a Conflict world)", LogLevel.NORMAL);
-        seizePhase = 6;
+        seizePhase = 9;
         return;
       }
       foreach (string homeId, SCR_CampaignMilitaryBaseComponent homeBase : registry.bases)
@@ -499,7 +512,12 @@ class StavkaSmoke
         if (distance < nearest) { nearest = distance; seizeBase = id; }
       }
       Check(!seizeBase.IsEmpty(), "an enemy base in radio range of the headquarters exists");
-      if (seizeBase.IsEmpty()) { seizePhase = 6; return; }
+      if (seizeBase.IsEmpty()) { seizePhase = 9; return; }
+      foreach (string farId, SCR_CampaignMilitaryBaseComponent farBase : registry.bases)
+      {
+        if (!farBase.IsHQ() && registry.objectives.Get(farId).status == "enemy" && !registry.CanTakeNow(farBase)) chainFar.Insert(farId);
+      }
+      Check(chainFar.Count() >= 2, "at least two bases are out of radio range at the start (" + chainFar.Count().ToString() + ")");
       CheckCapturable();
       CheckIncome();
       SCR_CampaignSeizingComponent rule = StavkaGroups.Seizing(registry.bases.Get(seizeBase));
@@ -515,7 +533,7 @@ class StavkaSmoke
     StavkaManagedGroup group = registry.groups.Get("g-smoke-seize");
     SCR_CampaignSeizingComponent seizing = StavkaGroups.Seizing(base);
     StavkaManagedGroup second = registry.groups.Get("g-smoke-seize-2");
-    if (!base || !group || !second || !seizing) { Check(false, "seizing track lost its base or squad at phase " + seizePhase.ToString()); seizePhase = 6; return; }
+    if (!base || !group || !second || !seizing) { Check(false, "seizing track lost its base or squad at phase " + seizePhase.ToString()); seizePhase = 9; return; }
     StavkaObjectiveState objective = registry.objectives.Get(seizeBase);
     if (seizePhase == 1 && registry.receipts.Get("smoke-seize").status == "completed" && registry.receipts.Get("smoke-seize-2").status == "completed")
     {
@@ -552,6 +570,7 @@ class StavkaSmoke
     {
       Print("[StavkaSmoke] seizing as shipped, 8 s inside: " + registry.DescribeBase(seizeBase), LogLevel.NORMAL);
       Check(seizing.StavkaRequiresPlayer(), "the base's seizing component requires a player in the capture area, as the prefab ships it");
+      Check(registry.antennas.Count() == 0 && !registry.EnsureAntenna(seizeBase, base), "no radio antenna is placed while the bridge's switch is off");
       Check(objective.status != "friendly" && !base.IsBeingCaptured() && objective.progress == 0, "as shipped, AI squads in the capture area do not start a capture");
       Check(StavkaGroups.EnableAISeizing(), "the bridge's seizing switch applies on a Conflict world");
       seizeAllowedAt = now;
@@ -592,8 +611,118 @@ class StavkaSmoke
       garrison.objectiveId = seizeBase;
       registry.Execute(garrison);
       Check(registry.receipts.Get(garrison.id).status == "accepted", "spawn at a base just taken is accepted");
+      chainFrom = seizeBase;
+      chainAt = seizeTakenAt;
       seizePhase = 6;
     }
+  }
+
+  // The radio chain: a base the faction took gets the engine's antenna
+  // service, so bases that were out of radio range at the start become
+  // takeable and are taken, one after another. Squads are spawned beside each
+  // target: this track is about the radio rule, not the walk.
+  float HeldDistance(vector position)
+  {
+    float nearest = 100000;
+    foreach (string id, SCR_CampaignMilitaryBaseComponent held : registry.bases)
+    {
+      if (registry.objectives.Get(id).status != "friendly") continue;
+      nearest = Math.Min(nearest, vector.DistanceXZ(position, held.GetOwner().GetOrigin()));
+    }
+    return nearest;
+  }
+
+  static bool ChainAsked()
+  {
+    string chain;
+    return System.GetCLIParam("stavkaSmokeChain", chain) && chain == "1";
+  }
+
+  void UpdateChain(float now)
+  {
+    if (seizePhase == 6)
+    {
+      SCR_CampaignMilitaryBaseComponent from = registry.bases.Get(chainFrom);
+      string next;
+      float nearest = 100000;
+      foreach (string id : chainFar)
+      {
+        SCR_CampaignMilitaryBaseComponent candidate = registry.bases.Get(id);
+        StavkaObjectiveState state = registry.objectives.Get(id);
+        if (!candidate || !state || state.status == "friendly" || state.capturable != 1 || !registry.CanTakeNow(candidate)) continue;
+        float distance = vector.DistanceXZ(from.GetOwner().GetOrigin(), state.position);
+        if (distance < nearest) { nearest = distance; next = id; }
+      }
+      if (next.IsEmpty())
+      {
+        if (now - chainAt > 60)
+        {
+          Check(false, "a base out of radio range at the start becomes takeable within 60 s of " + chainFrom + " being taken: " + registry.DescribeBase(chainFrom));
+          seizePhase = 9;
+        }
+        return;
+      }
+      array<SCR_ServicePointComponent> services = {};
+      from.GetServicesByType(services, SCR_EServicePointType.RADIO_ANTENNA);
+      Check(registry.antennas.Get(chainFrom) && services.Count() == 1 && from.GetRadioRange() == 2000,
+        chainFrom + " has one antenna service and the antenna's radio range of 2000 m (" + Math.Round(from.GetRadioRange()).ToString() + " m)");
+      chainRound++;
+      chainBase = next;
+      float held = HeldDistance(registry.objectives.Get(next).position);
+      if (held > 1000) chainBeyond++;
+      Print("[StavkaSmoke] chain " + chainRound.ToString() + ": " + next + " can be taken " + Math.Round(now - chainAt).ToString() + " s after " + chainFrom + " was taken; "
+        + Math.Round(held).ToString() + " m from the nearest held base", LogLevel.NORMAL);
+      Check(true, "a base out of radio range at the start can be taken after " + chainFrom + " fell (" + next + ")");
+      // Taking the two bases is the `chain` scenario (`-stavkaSmokeChain 1`);
+      // the smoke stops here, with the network shown to have grown.
+      if (!ChainAsked())
+      {
+        Print("[StavkaSmoke] SKIP the radio chain takes two more bases (the chain scenario)", LogLevel.NORMAL);
+        seizePhase = 9;
+        return;
+      }
+      SCR_CampaignSeizingComponent rule = StavkaGroups.Seizing(registry.bases.Get(next));
+      vector target = registry.objectives.Get(next).position;
+      // Manpower is not this track's subject.
+      config.manpower = config.manpower + 2 * StavkaGroups.SPAWN_COST;
+      chainSquad = "smoke-chain-" + chainRound.ToString();
+      registry.Execute(SpawnOrder(chainSquad + "-a", target + Vector(rule.GetRadius() + 25, 0, 0)));
+      registry.Execute(SpawnOrder(chainSquad + "-b", target - Vector(rule.GetRadius() + 25, 0, 0)));
+      Check(registry.receipts.Get(chainSquad + "-a").status == "accepted" && registry.receipts.Get(chainSquad + "-b").status == "accepted", "squads for chain base " + chainRound.ToString() + " are accepted");
+      chainAt = now;
+      seizePhase = 7;
+      return;
+    }
+    StavkaManagedGroup first = registry.groups.Get("g-" + chainSquad + "-a");
+    StavkaManagedGroup second = registry.groups.Get("g-" + chainSquad + "-b");
+    StavkaObjectiveState objective = registry.objectives.Get(chainBase);
+    if (!first || !second || !objective) { Check(false, "radio chain lost its base or squad at phase " + seizePhase.ToString()); seizePhase = 9; return; }
+    if (seizePhase == 7 && registry.receipts.Get(chainSquad + "-a").status == "completed" && registry.receipts.Get(chainSquad + "-b").status == "completed")
+    {
+      registry.Execute(AttackOrder(chainSquad + "-attack-a", first.state.id, objective.position));
+      registry.Execute(AttackOrder(chainSquad + "-attack-b", second.state.id, objective.position));
+      chainOrderedAt = now;
+      seizePhase = 8;
+      return;
+    }
+    if (now - chainAt > 150)
+    {
+      Check(false, "chain base " + chainRound.ToString() + " is taken within 150 s: " + registry.DescribeBase(chainBase));
+      seizePhase = 9;
+      return;
+    }
+    if (seizePhase != 8 || objective.status != "friendly") return;
+    Print("[StavkaSmoke] chain " + chainRound.ToString() + ": base " + chainBase + " taken " + Math.Round(now - chainOrderedAt).ToString() + " s after the attack order, "
+      + Math.Round(now - seizeTakenAt).ToString() + " s after the first base fell: " + registry.DescribeBase(chainBase), LogLevel.NORMAL);
+    Check(true, "chain base " + chainRound.ToString() + " (" + chainBase + "), out of radio range at the start, is taken");
+    registry.DeleteGroup(first);
+    registry.DeleteGroup(second);
+    chainFrom = chainBase;
+    chainAt = now;
+    seizePhase = 6;
+    if (chainRound < 2) return;
+    Check(chainBeyond >= 1, "a base more than 1000 m from every held base was taken, which the base radio alone does not reach (" + chainBeyond.ToString() + ")");
+    seizePhase = 9;
   }
 
   void Finish()
@@ -611,8 +740,8 @@ class StavkaSmoke
     done = true;
     if (!basesChecked) Check(false, "conflict bases are reported with an owner on each side");
     if (!objectiveSpawnChecked) Check(false, "spawn whose initial order is refused fails and returns its manpower");
-    if (seizePhase < 6) Check(false, "seizing track ended at phase " + seizePhase.ToString());
-    array<string> leftovers = {"g-smoke-seize", "g-smoke-seize-2", "g-smoke-garrison"};
+    if (seizePhase < 9) Check(false, "seizing track ended at phase " + seizePhase.ToString());
+    array<string> leftovers = {"g-smoke-seize", "g-smoke-seize-2", "g-smoke-garrison", "g-smoke-chain-1-a", "g-smoke-chain-1-b", "g-smoke-chain-2-a", "g-smoke-chain-2-b"};
     foreach (string leftover : leftovers)
     {
       StavkaManagedGroup remaining = registry.groups.Get(leftover);

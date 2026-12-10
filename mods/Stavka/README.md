@@ -41,6 +41,36 @@ whether they can be taken (capturable).` The value is the engine's own test in
 `SCR_CampaignMilitaryBaseComponent.IsHQRadioTrafficPossible(faction)`, on a
 base that has a seizing component.
 
+The radio network follows captured bases (`StavkaGroups.EnsureAntenna`). A
+base is in a faction's network when a chain of radios with the faction's
+encryption key reaches it from the headquarters, each link within the sending
+base's range (`SCR_RadioCoverageSystem`, `SCR_CoverageRadioComponent`). A
+base's own `RelayTransceiver` sends 1000 m (`ConflictMilitaryBase.et`); an
+antenna service in the base (`SCR_AntennaServicePointComponent`,
+`RADIO_ANTENNA`) raises that to the antenna's 2000 m
+(`SCR_CampaignMilitaryBaseComponent.RecalculateRadioRange`), and in a played
+match players build it. On Arland the bases after the first one or two are
+1084 to 1333 m apart, so AI squads alone stop there. While the bridge runs
+(the same switch as seizing), the addon spawns the antenna of the buildable
+composition, `Prefabs/Props/Military/Compositions/USSR/Antenna_01_USSR.et` or
+`.../US/Antenna_01_US.et`, on empty ground within 40 m of every base that a
+playable faction holds and that has no antenna service, for either faction,
+once. It sets no range and no coverage itself: the service registers with the
+base and the engine recalculates. A headquarters and an FIA base get none; a
+base that changes hands keeps its antenna, as it keeps services players
+built. The log:
+
+```text
+[Stavka] Base base-AirportNorth: owner FIA -> USSR.
+[Stavka] Base base-AirportNorth: radio antenna placed for USSR, 12 m from the base.
+[Stavka] Base base-AirportNorth: radio range 1000 m -> 2000 m.
+[Stavka] Base base-MilitarySouth: can be taken now; its radio range 1000 m.
+```
+
+To go back to the engine's network as shipped, remove the `EnsureAntenna`
+call in `StavkaGroups.RefreshBases`. `capturable` needs no change either way:
+it asks the engine.
+
 Manpower returns with held bases: one a minute for each base of the
 commander's faction, headquarters included, up to the profile's `manpower`
 (`StavkaGroups.Income`). Only the bridge turns it on.

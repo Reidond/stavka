@@ -78,6 +78,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | Option | Meaning |
 |---|---|
 | `--scenario smoke` | Default. Compile, load the Conflict world, run `StavkaSmoke` on the server. No network |
+| `--scenario chain --timeout 480` | The smoke runner with `-stavkaSmokeChain 1`: after the first base it takes two more that were out of radio range at the start, squads spawned beside each, and logs when each became takeable and when it fell. About 170 s, so it is its own scenario: the host agent's check stops at 180 s. No network |
 | `--scenario compile` | Stop as soon as the scripts compile. No network |
 | `--scenario capture` | Run the unmodified bridge against the loopback capture endpoint and keep every request body |
 | `--scenario seize --timeout 400` | The same endpoint with another script: two squads are spawned beside the enemy base nearest the headquarters and ordered to attack it. Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |

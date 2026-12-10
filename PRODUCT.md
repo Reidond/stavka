@@ -608,6 +608,27 @@ Behaviour that the backend can rely on:
   rest. The campaign's other rules stay: a headquarters cannot be taken, and a
   base can be taken only while it is in radio range of the attacker's network,
   which at the start is the one base nearest the headquarters.
+- The radio network follows the bases a faction takes. A base's own radio
+  reaches 1000 m (`ConflictMilitaryBase.et`), and on Arland that ends the
+  network after one or two bases: the next ones are 1084 to 1333 m away. In a
+  played match it grows because players build the antenna service at a base,
+  which gives the base the antenna's 2000 m
+  (`SCR_CampaignMilitaryBaseComponent.RecalculateRadioRange`). No player builds
+  for AI squads, so the authority that runs the bridge places that antenna
+  (`Prefabs/Props/Military/Compositions/<faction>/Antenna_01_<faction>.et`,
+  the one inside the buildable antenna composition) at every base a playable
+  faction holds that has none, for either faction, at no supply cost, and the
+  engine does the rest: the service registers with the base, the range
+  becomes 2000 m, coverage, spawn points and supply income follow as they do
+  after a player builds one. The requirement itself is untouched, a
+  headquarters gets nothing, and a server that only loads the addon places
+  nothing. *Decision of 2026-12-10, taken while the owner was away; the owner
+  may reverse it: remove the `EnsureAntenna(id, base)` call in
+  `StavkaGroups.RefreshBases` (`mods/Stavka/scripts/Game/Stavka/StavkaGroups.c`)
+  and the commander again stops after one or two bases. Before it, nothing
+  extended the network.* The log says `[Stavka] Base base-AirportNorth: radio
+  antenna placed for USSR, 12 m from the base.` and `radio range 1000 m ->
+  2000 m.`
 - `capture_progress` is the share of the engine's seizing timer that has run
   while a capture is running (at most 0.99), 1 on a held base, 0 otherwise. `contested` means
   an enemy of the base's owner stands in it, the commander's own squads on an
@@ -896,3 +917,4 @@ tasks players; a second commander for the opposing faction.
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
 | S15 | **Answered 2026-12-10.** Can the commander's AI squads take a Conflict base with no player present? Not as shipped: `ConflictMilitaryBase.et`, the prefab of every base on Conflict Arland except the two headquarters, sets `m_bCapturingRequiresPlayer` on `SCR_CampaignSeizingComponent`, so a faction with no player in the 50 m capture area is never the prevailing one and the timer never starts. With that requirement lifted by the addon on the bridge's authority, two squads took Moss Hill about 30 s after it was lifted and one squad in 103 s, the owner changed by the engine; on the live server with no player the rule commander's squads took Airport North 4 min 57 s into the match. Since then the objective says whether it can be taken now (`capturable`). Still open: whether a base the commander holds should cost supplies as it does for players | M1 |
 | S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless. **Answered 2026-12-10 for the units:** a stock quadlet service removes its container on stop and does not see one started through the API, which is how the host agent works, so the server unit is a oneshot with `--rm=false --restart=on-failure:5 -d`; on Podman 6.2.1 a stop through the API then stays stopped, a start works, and a non-zero exit is restarted by Podman. Published UDP ports and GPU access are untested | M0 |
+| S16 | **Answered 2026-12-10.** Can a faction of AI squads alone extend its radio network past the first base or two? Not as shipped. A base is in a faction's network when a chain of powered radios with the faction's encryption key reaches it from the headquarters (`SCR_RadioCoverageSystem.UpdateCoverage`, `SCR_CoverageRadioComponent.Ping`), each link no longer than the sending base's range, measured on the map. Every base of Conflict Arland sends 1000 m (`RelayTransceiver` in `ConflictBase_Base.et` and `ConflictMilitaryBase.et`); the only thing that raises it is an antenna service in the base (`SCR_AntennaServicePointComponent`, type `RADIO_ANTENNA`), whose 2000 m the base takes over in `SCR_CampaignMilitaryBaseComponent.RecalculateRadioRange`, and only players build one. A captured base brings nothing else: its own 1000 m, no relay, and no supplies are needed for the link. From Headquarters West the chain is Airport Base (440 m), then Military Training Area and Farm at 1138 and 1262 m, out of reach; from Headquarters East, Moss Hill (744 m), Arleville (630 m), then 1310 to 1333 m to the next three. With the antenna placed by the addon at each base a playable faction holds (section 8), every base of Arland is within 2000 m of one before it: in the `chain` check Military Training Area became takeable 2 s after Airport Base fell and Moss Hill 1 s after Military Training Area, and both were taken. On the live server with no player, from Headquarters East, the rule commander's squads took all six bases in 21 min 24 s: Moss Hill at 7 min 16 s, Arleville at 12 min 05 s, Military Training Area at 15 min 11 s, Beauregard at 19 min 49 s, Airport Base at 21 min 17 s and Farm at 21 min 24 s; before, the same start ended at Arleville. Still open: whether the antenna should cost the base supplies, as it does for players (S9) | M1 |
