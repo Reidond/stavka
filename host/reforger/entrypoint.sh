@@ -93,6 +93,39 @@ require_profile() {
   done
 }
 
+# Every game process gets its own mission epoch, so the Commander sees a
+# restart as a new epoch and not as a replay of the old one's tick ids
+# (HTTP 409 TICK_REPLAYED, after which the addon stops its bridge). The epoch
+# is the clock in seconds, kept above the last one given out from this profile
+# directory so a clock that steps back cannot produce a stale epoch, and inside
+# the addon's 32-bit integer. It is passed as `-stavkaEpoch`; the profile file
+# is never read or rewritten for it.
+process_epoch() {
+  dir=/profile; previous=""
+  for arg in "$@"; do
+    [ "$previous" = "-profile" ] && dir="$arg"
+    previous="$arg"
+  done
+  epoch="$(date +%s)"; last=""
+  if [ -f "$dir/stavka-epoch" ]; then last="$(head -c 16 "$dir/stavka-epoch" | tr -cd '0-9')"; fi
+  if [ -n "$last" ] && [ "$epoch" -le "$last" ]; then epoch=$((last + 1)); fi
+  if [ "$epoch" -le 0 ] || [ "$epoch" -gt 2147483647 ]; then
+    echo "reforger: mission epoch $epoch does not fit the addon's integer; not starting the server" >&2
+    return 1
+  fi
+  if ! { mkdir -p "$dir" && printf '%s\n' "$epoch" > "$dir/stavka-epoch"; } 2>/dev/null; then
+    echo "reforger: cannot record the mission epoch in $dir/stavka-epoch; not starting the server" >&2
+    return 1
+  fi
+  echo "$epoch"
+}
+
+has_arg() { # name, args...
+  name="$1"; shift
+  for arg in "$@"; do [ "$arg" = "$name" ] && return 0; done
+  return 1
+}
+
 cmd="${1:-server}"
 [ "$#" -gt 0 ] && shift
 
@@ -114,7 +147,17 @@ case "$cmd" in
       echo "reforger: game is not installed in $GAME_DIR; run the install command first" >&2
       exit 78
     }
-    if [ "${STAVKA_CAPTURE:-0}" = "1" ]; then start_capture; else require_profile "$@"; fi
+    if [ "${STAVKA_CAPTURE:-0}" = "1" ]; then
+      # The capture keeps the placeholder profile's epoch, so its bodies repeat.
+      start_capture
+    else
+      require_profile "$@"
+      if ! has_arg -stavkaEpoch "$@"; then
+        epoch="$(process_epoch "$@")" || exit 78
+        echo "reforger: mission epoch $epoch for this game process"
+        set -- "$@" -stavkaEpoch "$epoch"
+      fi
+    fi
     cd "$GAME_DIR"
     exec ./ArmaReforgerServer "$@"
     ;;

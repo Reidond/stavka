@@ -2,8 +2,14 @@
 // from $profile:stavka.json; that file must never be packed into an addon.
 class StavkaConfig
 {
+  // The dedicated server stops at 128 AI characters (PRODUCT.md S8): 20 squads
+  // of six leave eight for the mission's own AI.
+  static const int MAX_GROUPS_CEILING = 20;
+  static const string PINNED_ORIGIN = "https://stavka.sands.red";
+  static const string PROFILE_PATH = "$profile:stavka.json";
+
   bool enabled;
-  string origin = "https://stavka.sands.red";
+  string origin = PINNED_ORIGIN;
   string apiKey;
   string accessClientId;
   string accessClientSecret;
@@ -26,11 +32,47 @@ class StavkaConfig
   bool uploadTerrain = true;
   ref map<string, ResourceName> templates = new map<string, ResourceName>();
 
+  // Why a profile that exists was refused: a field name, never a value.
+  string rejected;
+
   bool Load()
   {
+    if (!LoadFrom(PROFILE_PATH)) return false;
+    // The image stamps every game process with its own epoch (`-stavkaEpoch`,
+    // host/reforger/entrypoint.sh), so a restart is a new epoch for the
+    // Commander and not a replay of the previous process's tick ids.
+    string stamped;
+    if (System.GetCLIParam("stavkaEpoch", stamped) && !ApplyProcessEpoch(stamped)) return false;
+    return true;
+  }
+
+  // Accepts a positive decimal integer of at most 2147483647 with no sign,
+  // space or leading zero. Parsed by hand: string.ToInt raises a VM exception
+  // on text it cannot convert.
+  bool ApplyProcessEpoch(string stamped)
+  {
+    rejected = "stavkaEpoch";
+    if (stamped.IsEmpty() || stamped.Length() > 10) return false;
+    int value = 0;
+    for (int i = 0; i < stamped.Length(); i++)
+    {
+      int digit = stamped.ToAscii(i) - 48;
+      if (digit < 0 || digit > 9) return false;
+      if (value > (2147483647 - digit) / 10) return false;
+      value = value * 10 + digit;
+    }
+    if (value <= 0 || value.ToString() != stamped) return false;
+    rejected = "";
+    epoch = value;
+    return true;
+  }
+
+  bool LoadFrom(string path)
+  {
     JsonLoadContext context = new JsonLoadContext();
-    if (!FileIO.FileExists("$profile:stavka.json")) return false;
-    if (!context.LoadFromFile("$profile:stavka.json") || !context.ReadValue("enabled", enabled)) return false;
+    rejected = "";
+    if (!FileIO.FileExists(path)) return false;
+    if (!context.LoadFromFile(path) || !context.ReadValue("enabled", enabled)) return false;
     if (!enabled) return false;
     if (!StavkaWire.ReadText(context, "session_id", sessionId) || !StavkaWire.ReadText(context, "mission_id", missionId)) return false;
     if (!context.ReadValue("mission_epoch", epoch) || epoch < 0) return false;
@@ -39,7 +81,7 @@ class StavkaConfig
     if (context.DoesKeyExist("origin") && !context.ReadValue("origin", origin)) return false;
     // The deployment has exactly one public origin; do not follow redirects or
     // allow credentials to be sent to arbitrary endpoints from mission assets.
-    if (origin != "https://stavka.sands.red") return false;
+    if (origin != PINNED_ORIGIN) { rejected = "origin"; return false; }
     if (!HeaderSafe(apiKey) || !HeaderSafe(accessClientId) || !HeaderSafe(accessClientSecret)) return false;
     if (context.DoesKeyExist("map_name") && !StavkaWire.ReadText(context, "map_name", mapName)) return false;
     if (context.DoesKeyExist("engine_faction") && !StavkaWire.ReadText(context, "engine_faction", engineFaction)) return false;
@@ -51,7 +93,8 @@ class StavkaConfig
     if (context.DoesKeyExist("adopt_existing_groups") && !context.ReadValue("adopt_existing_groups", adoptExistingGroups)) return false;
     if (context.DoesKeyExist("upload_terrain") && !context.ReadValue("upload_terrain", uploadTerrain)) return false;
     if (context.DoesKeyExist("map_resolution_meters") && !context.ReadValue("map_resolution_meters", mapResolution)) return false;
-    if (maxGroups < 1 || maxGroups > 50 || manpower < 0 || manpower > 10000) return false;
+    if (maxGroups < 1 || maxGroups > MAX_GROUPS_CEILING) { rejected = "max_groups"; return false; }
+    if (manpower < 0 || manpower > 10000) { rejected = "manpower"; return false; }
     if (!StavkaWire.IsFinite(mapResolution) || mapResolution < 50 || mapResolution > 2000) return false;
     // Map content hashing uses the protocol's ASCII canonical JSON representation.
     for (int i = 0; i < mapName.Length(); i++)

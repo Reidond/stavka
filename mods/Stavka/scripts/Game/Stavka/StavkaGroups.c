@@ -11,6 +11,8 @@ class StavkaManagedGroup
   float strengthChangedAt;
   int previousStrength = -1;
   bool spawnedByStavka;
+  // Manpower taken for a spawn that has not completed yet; returned if it fails.
+  int unsettledCost;
   ref map<AIAgent, int> previousLods = new map<AIAgent, int>();
 }
 
@@ -27,6 +29,7 @@ class StavkaGroups
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
+  static const int SPAWN_COST = 6;
 
   void StavkaGroups(StavkaConfig settings)
   {
@@ -141,7 +144,7 @@ class StavkaGroups
     { Result(command.id, "failed", "template_or_faction_not_allowed"); return; }
     if (!command.objectiveId.IsEmpty() && !objectives.Contains(command.objectiveId))
     { Result(command.id, "failed", "unknown_target_objective"); return; }
-    int cost = 6;
+    int cost = SPAWN_COST;
     if (groups.Count() >= config.maxGroups || config.manpower < cost)
     { Result(command.id, "failed", "reinforcement_limit"); return; }
     vector position;
@@ -175,7 +178,19 @@ class StavkaGroups
     managed.deadline = Now() + 30;
     groups.Insert(managed.state.id, managed);
     config.manpower -= cost;
+    managed.unsettledCost = cost;
     Result(command.id, "accepted", managed.state.id);
+  }
+
+  // A spawn that ends in a failed receipt costs nothing: the squad it paid for
+  // is deleted, so its manpower goes back to the reserve, once.
+  void FailSpawn(StavkaManagedGroup managed, string reason)
+  {
+    if (!reason.IsEmpty()) Cancel(managed, reason);
+    managed.pendingCommand = "";
+    DeleteGroup(managed);
+    config.manpower += managed.unsettledCost;
+    managed.unsettledCost = 0;
   }
 
   void ClearWaypoint(StavkaManagedGroup managed)
@@ -346,16 +361,23 @@ class StavkaGroups
             if (targetObjective) { initialOrder.kind = "move_group"; initialOrder.position = targetObjective.position; }
             Assign(managed, initialOrder);
             // Completion acknowledges the spawn and initial assignment, not arrival.
-            if (receipts.Get(spawnCommandId).status == "failed") continue;
+            // The initial order was refused and its receipt already says why:
+            // the spawn failed, so the squad goes and its manpower comes back.
+            if (receipts.Get(spawnCommandId).status == "failed")
+            {
+              FailSpawn(managed, "");
+              removed.Insert(id);
+              continue;
+            }
             managed.pendingCommand = "";
           }
+          managed.unsettledCost = 0;
           Result(spawnCommandId, "completed", id);
           Event("group_spawned", id, managed.state.position);
         }
         else if (now > managed.deadline)
         {
-          Cancel(managed, "spawn_timeout");
-          DeleteGroup(managed);
+          FailSpawn(managed, "spawn_timeout");
           removed.Insert(id);
         }
       }
@@ -394,6 +416,41 @@ class StavkaGroups
     foreach (string expiredId : expired) contacts.Remove(expiredId);
   }
 
+  // A name the protocol's text rule accepts (1-128 characters, trimmed, no
+  // control characters), or the objective id when the base offers none.
+  // The base's map name in the server's language ("Moss Hill"); both
+  // headquarters are "Main Operating Base", so theirs carries the owner.
+  static string BaseName(SCR_CampaignMilitaryBaseComponent base, string fallback)
+  {
+    string name = WidgetManager.Translate(base.GetBaseName());
+    name = name.Trim();
+    if (base.IsHQ() && base.GetFaction()) name = name + " " + base.GetFaction().GetFactionKey();
+    if (!StavkaWire.IsText(name) || name.StartsWith("#")) return fallback;
+    return name;
+  }
+
+  // Letters, digits, '_' and '-' of a value, for use inside a protocol id.
+  static string Slug(string value)
+  {
+    string slug;
+    for (int i = 0; i < value.Length() && slug.Length() < 64; i++)
+    {
+      int code = value.ToAscii(i);
+      if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 45) slug += value.Get(i);
+    }
+    return slug;
+  }
+
+  // `base-<entity name>` ("base-MossHill"): the name the world gives the base,
+  // the same in every game process. A base without one, or with one already
+  // taken, is named by its entity id, which holds for the process.
+  static string BaseId(SCR_CampaignMilitaryBaseComponent base, array<string> taken)
+  {
+    string id = "base-" + Slug(base.GetOwner().GetName());
+    if (id == "base-" || taken.Contains(id)) id = "base-" + Slug(base.GetOwner().GetID().ToString());
+    return id;
+  }
+
   void RefreshBases()
   {
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.Cast(GetGame().GetGameMode());
@@ -404,7 +461,7 @@ class StavkaGroups
     foreach (SCR_CampaignMilitaryBaseComponent base : bases)
     {
       if (!base || !base.GetOwner()) continue;
-      string id = "base-" + base.GetOwner().GetID().ToString();
+      string id = BaseId(base, live);
       live.Insert(id);
       StavkaObjectiveState objective = objectives.Get(id);
       if (!objective)
@@ -413,8 +470,7 @@ class StavkaGroups
         objective.id = id;
         objective.nativeBase = true;
       }
-      objective.name = base.GetCallsignDisplayName();
-      if (objective.name.IsEmpty()) objective.name = id;
+      objective.name = BaseName(base, id);
       objective.position = base.GetOwner().GetOrigin();
       objective.status = "neutral";
       objective.progress = 0;
