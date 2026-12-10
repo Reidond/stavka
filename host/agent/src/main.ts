@@ -1,0 +1,82 @@
+#!/usr/bin/env node
+import { createServer } from "node:http";
+
+import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
+import { Console, Data, Effect, Layer, Redacted } from "effect";
+import { HttpRouter } from "effect/unstable/http";
+
+import { authLayer } from "./auth";
+import { type Command, parseCommand, USAGE } from "./cli";
+import { AgentConfigLive, MIN_BEARER_LENGTH, serverSettings } from "./config";
+import { Host, HostLive } from "./host";
+import { HostApiLive } from "./http";
+import { PodmanLive } from "./podman-live";
+import { StoreLive } from "./store";
+
+class UsageError extends Data.TaggedError("UsageError")<{ readonly message: string }> {}
+
+const HostLayer = HostLive.pipe(
+  Layer.provide([PodmanLive, StoreLive]),
+  Layer.provide(AgentConfigLive),
+  Layer.provide(NodeServices.layer),
+);
+
+const serve = Effect.gen(function* () {
+  const settings = yield* serverSettings;
+  if (Redacted.value(settings.bearer).length < MIN_BEARER_LENGTH) {
+    return yield* new UsageError({
+      message: `STAVKA_HOST_AGENT_BEARER must be at least ${MIN_BEARER_LENGTH} characters`,
+    });
+  }
+  const server = HttpRouter.serve(HostApiLive.pipe(Layer.provide(authLayer(settings.bearer)))).pipe(
+    Layer.provide(NodeHttpServer.layer(createServer, { host: settings.host, port: settings.port })),
+    Layer.provide(HostLayer),
+  );
+  return yield* Layer.launch(server);
+});
+
+const print = (value: unknown) => Console.log(JSON.stringify(value));
+
+const run = (command: Exclude<Command, { readonly name: "serve" }>) =>
+  Effect.gen(function* () {
+    const host = yield* Host;
+    switch (command.name) {
+      case "status":
+        return yield* host.status;
+      case "start":
+        return yield* host.start;
+      case "stop":
+        return yield* host.stop;
+      case "restart":
+        return yield* host.restart;
+      case "install":
+        return yield* host.installAddon(command.request);
+      case "check":
+        return yield* host.runCheck(command.request);
+      case "checks":
+        return { runs: yield* host.listChecks };
+      case "check-result":
+        return yield* host.getCheck(command.runId);
+      case "logs":
+        return yield* host.logs(command.request);
+      case "doctor":
+        return yield* host.doctor;
+    }
+  }).pipe(Effect.flatMap(print), Effect.provide(HostLayer));
+
+const program = Effect.gen(function* () {
+  const command = parseCommand(process.argv.slice(2));
+  if (typeof command === "string") {
+    return yield* new UsageError({ message: `${command}\n\n${USAGE}` });
+  }
+  return yield* command.name === "serve" ? serve : run(command);
+}).pipe(
+  // One JSON document on stderr; a `Redacted` bearer never serializes.
+  Effect.tapError((error) =>
+    Console.error(
+      JSON.stringify({ error: error._tag, message: "message" in error ? error.message : "" }),
+    ),
+  ),
+);
+
+NodeRuntime.runMain(program, { disableErrorReporting: true });

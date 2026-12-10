@@ -1,0 +1,25 @@
+# Podman quadlet for the Cloudflare Tunnel connector (rootless).
+# Install to ~/.config/containers/systemd/ (see host/cloudflared/README.md).
+[Unit]
+Description=Stavka Cloudflare Tunnel connector
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=stavka-cloudflared
+Image=localhost/stavka/cloudflared:latest
+# Same private network as the host agent; no published port.
+Network=stavka.network
+# The tunnel token, from a Podman secret; never in this file or on a command line.
+Secret=stavka-tunnel-token,type=env,target=TUNNEL_TOKEN
+NoNewPrivileges=true
+DropCapability=ALL
+ReadOnly=true
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target
