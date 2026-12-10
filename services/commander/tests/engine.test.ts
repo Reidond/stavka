@@ -191,6 +191,49 @@ describe("connect and ticks", () => {
     expect(summary).toMatchObject({ connected: false, mission_ended: false });
   });
 
+  it("runs the first rule cycle on the first full snapshot, not a whole interval after connect", async () => {
+    const session = await openSession();
+    await session.ok({ op: "connect", body: connectBody() });
+    // The alarm armed at connect fires before any snapshot: there is nothing to decide on yet.
+    session.clock.now += 300;
+    await session.alarm();
+    session.clock.now += 2_000;
+    await session.ok({ op: "tick", body: first });
+    expect(session.alarms.at(-1)).toBe(session.clock.now + 250);
+    session.clock.now += 250;
+    await session.alarm();
+    session.clock.now += 1_750;
+    const reply = await session.ok({
+      op: "tick",
+      body: deltaTick({ tickId: 2, sinceTick: 1, objectives }),
+    });
+    expect(reply.commands.length).toBeGreaterThan(0);
+    // The next cycle is one interval after the first.
+    expect(session.alarms.at(-1)).toBe(session.clock.now - 1_750 + 45_000);
+  });
+
+  it("hints the fast tick rate for known enemies, not for a group that holds an attack order", async () => {
+    const session = await openSession();
+    await session.ok({ op: "connect", body: connectBody() });
+    // `engaged` is what the addon calls a group with an attack or sweep order.
+    const attacking = [group("g-a", [520, 20, 520], { status: "engaged" })];
+    const ordered = await session.ok({
+      op: "tick",
+      body: fullTick({ tickId: 1, groups: attacking, objectives }),
+    });
+    expect(ordered.tick_rate_hint).toBe(2000);
+    const inContact = await session.ok({
+      op: "tick",
+      body: deltaTick({
+        tickId: 2,
+        sinceTick: 1,
+        objectives,
+        contacts: [contact("e-1", "g-a", [700, 20, 520])],
+      }),
+    });
+    expect(inContact.tick_rate_hint).toBe(1000);
+  });
+
   it("stops being connected when ticks stop arriving", async () => {
     const session = await opened();
     session.clock.now += 61_000;

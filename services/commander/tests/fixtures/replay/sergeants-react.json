@@ -3332,7 +3332,7 @@
         "mode": "rule",
         "request_full_snapshot": false,
         "tick_id": 1,
-        "tick_rate_hint": 1000
+        "tick_rate_hint": 2000
       },
       {
         "commands": [
@@ -3377,7 +3377,7 @@
         "mode": "llm",
         "request_full_snapshot": false,
         "tick_id": 2,
-        "tick_rate_hint": 1000
+        "tick_rate_hint": 2000
       },
       {
         "commands": [],
