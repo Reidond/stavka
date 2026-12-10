@@ -30,8 +30,9 @@ reasoning.
 1. **An LLM general.** Every strategic decision — where to attack, what to
    hold, when to reinforce or withdraw — is made by an LLM and carries a
    one-line stated intent.
-2. **Model sergeants.** Every squad's local reaction is chosen by Jev, a fast
-   decision model, in well under a second and for cents per hour. This is the
+2. **Model sergeants.** Every squad's local reaction is chosen by a small,
+   fast model (Jev where it is served, a small Claude model elsewhere; section
+   4.2), inside a 2 second deadline and for cents per hour. This is the
    two-speed command that a single LLM cannot do and a rule engine does not
    attempt.
 3. **A commander that explains itself.** A live war room for the operator
@@ -195,7 +196,9 @@ Callers name a tier, never a model.
 | `stavka/heavy` | decide | The debrief; never in live play |
 
 The owner maps each tier to an exact, pinned model on the Models page. A
-mapping is saved only after a probe of that exact model succeeds. Nothing
+model is saved for a tier only after a probe of that exact model succeeds. A
+save probes only the tiers whose model changed, so a cap can be changed or a
+tier unmapped at once, also while a provider is failing. Nothing
 picks "the first available model", and nothing follows a moving alias such as
 `jev-latest`.
 
@@ -226,7 +229,7 @@ used and latency.
 | `limited` | Rate-limited, out of subscription usage, or over the spend cap | Switch to `degraded` until the reported reset |
 | `unauthenticated` | Key rejected, or a subscription login expired | Switch to `degraded`, flag it |
 | `timeout` | Deadline passed; the call was cancelled | Stay on rules this cycle |
-| `failed` | Provider or platform error | Stay on rules this cycle |
+| `failed` | Provider or platform error, including a provider's refusal by region or caller location and a call the service's timer did not start; the message says which | Stay on rules this cycle |
 
 ### 4.5 Execution rules
 
@@ -235,7 +238,10 @@ used and latency.
 - A call to a Claude model, decide or classify, is started from the service's
   own timer, not from the request that asked for it, so it carries the data centre's location and not the
   caller's. Anthropic's edge refused calls whose chain started in Ukraine
-  while the key was valid (measured 2026-12-10).
+  while the key was valid (measured 2026-12-10). The wait for that timer is
+  bounded: a call it has not started within half the deadline (0.5 to 5
+  seconds) is `failed` with its own message and is never sent from the
+  request instead.
 - `request_id` is idempotent: a repeat returns the stored result.
 - Each tier carries an owner-set daily spend cap; reaching it returns
   `limited`.
@@ -246,8 +252,10 @@ used and latency.
 
 - The Anthropic API key is stored in AI Gateway's key store or as a Worker
   secret, set out of band. It is never entered in Stavka's UI, returned by an
-  endpoint or logged. The Models page shows only that it is present and its
-  last probe.
+  endpoint or logged. The Models page shows what the last call or probe to
+  each provider showed (answering, key rejected, limited, refused by region,
+  failing) and when. The deployment's own statement that a key is stored is
+  shown only until the first call.
 - Jev is called with the Cloudflare account's own binding. Whether it also
   needs a TypeSafe key or is billed through Cloudflare is not stated on the
   model page (spike S11).
@@ -321,8 +329,9 @@ decision is in flight per faction. Its output is a set of orders, each with a
 one-line intent, plus a standing order per group that bounds what that group's
 sergeant may do.
 
-**Sergeants are a decision model.** For each group, on an urgent or notable
-event and on a slow heartbeat, the Commander asks Jev a few typed questions:
+**Sergeants are a small classify model.** For each group, on an urgent or
+notable event and on a slow heartbeat, the Commander asks the sergeant tier
+(Jev or a small Claude model, section 4.2) a few typed questions:
 press, hold, fall back, flank or call for support; is this contact a threat to
 the objective; how urgent is it. The state it sees is a short list of facts
 computed in code — strength ratio, distances, time since contact — never raw
