@@ -13,7 +13,12 @@
     "format:check": "vp fmt --check",
     "lint:tailwind": "pnpm --filter @stavka/tasks lint:tailwind",
     "verify": "pnpm --filter @stavka/tasks verify",
-    "eval": "pnpm --filter @stavka/tasks eval"
+    "eval": "pnpm --filter @stavka/tasks eval",
+    "deploy:production": "pnpm --filter @stavka/tasks deploy:production",
+    "mod:check": "pnpm --filter @stavka/tasks mod:check",
+    "mod:deploy": "pnpm --filter @stavka/tasks mod:deploy",
+    "mod:logs": "pnpm --filter @stavka/tasks mod:logs",
+    "mod:doctor": "pnpm --filter @stavka/tasks mod:doctor"
   },
   "devDependencies": {
     "@types/node": "24.3.0",

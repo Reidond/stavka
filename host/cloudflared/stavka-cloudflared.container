@@ -10,8 +10,10 @@ ContainerName=stavka-cloudflared
 Image=localhost/stavka/cloudflared:latest
 # Same private network as the host agent; no published port.
 Network=stavka.network
-# The tunnel token, from a Podman secret; never in this file or on a command line.
-Secret=stavka-tunnel-token,type=env,target=TUNNEL_TOKEN
+# The tunnel token, from a Podman secret mounted as a file at
+# /run/secrets/stavka-tunnel-token; never in this file, the environment or a
+# command line.
+Secret=stavka-tunnel-token
 NoNewPrivileges=true
 DropCapability=ALL
 ReadOnly=true

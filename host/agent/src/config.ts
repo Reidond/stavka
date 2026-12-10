@@ -60,9 +60,16 @@ export const AgentConfigLive = Layer.effect(
   }),
 );
 
-/** Only `serve` needs these; the CLI runs in the container, behind SSH. */
+/**
+ * Only `serve` needs these; the CLI runs in the container, behind SSH. The
+ * bearer is read from a mounted secret file, so it is not in the container's
+ * environment; the variable is for development.
+ */
 export const serverSettings = Config.all({
-  bearer: Config.redacted("STAVKA_HOST_AGENT_BEARER"),
+  bearer: Config.option(Config.redacted("STAVKA_HOST_AGENT_BEARER")),
+  bearerFile: Config.string("STAVKA_HOST_AGENT_BEARER_FILE").pipe(
+    Config.withDefault("/run/secrets/stavka-host-agent-bearer"),
+  ),
   host: Config.string("STAVKA_HOST_AGENT_HOST").pipe(Config.withDefault("0.0.0.0")),
   port: Config.port("STAVKA_HOST_AGENT_PORT").pipe(Config.withDefault(8787)),
 });

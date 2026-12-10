@@ -5,7 +5,7 @@ import type { LogRequest } from "./host";
 
 export const USAGE = `host-agent <command>
 
-  serve                                   run the HTTP API (needs STAVKA_HOST_AGENT_BEARER)
+  serve                                   run the HTTP API (needs the machine bearer secret)
   status | start | stop | restart         the game server
   install <build> [--wait <seconds>]      install an addon build and restart
   check <compile|smoke> [--build <build>] run a check and print its result

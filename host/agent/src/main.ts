@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Data, Effect, Layer, Redacted } from "effect";
+import { Console, Data, Effect, FileSystem, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/unstable/http";
 
 import { authLayer } from "./auth";
@@ -23,12 +23,26 @@ const HostLayer = HostLive.pipe(
 
 const serve = Effect.gen(function* () {
   const settings = yield* serverSettings;
-  if (Redacted.value(settings.bearer).length < MIN_BEARER_LENGTH) {
+  const fs = yield* FileSystem.FileSystem;
+  const secret =
+    settings.bearer._tag === "Some"
+      ? Redacted.value(settings.bearer.value)
+      : yield* fs.readFileString(settings.bearerFile).pipe(
+          Effect.mapError(
+            () =>
+              new UsageError({
+                message: `no machine bearer: ${settings.bearerFile} is unreadable and STAVKA_HOST_AGENT_BEARER is not set`,
+              }),
+          ),
+        );
+  // A secret file often ends in a newline; a header value never does.
+  const bearer = Redacted.make(secret.trim());
+  if (Redacted.value(bearer).length < MIN_BEARER_LENGTH) {
     return yield* new UsageError({
       message: `STAVKA_HOST_AGENT_BEARER must be at least ${MIN_BEARER_LENGTH} characters`,
     });
   }
-  const server = HttpRouter.serve(HostApiLive.pipe(Layer.provide(authLayer(settings.bearer)))).pipe(
+  const server = HttpRouter.serve(HostApiLive.pipe(Layer.provide(authLayer(bearer)))).pipe(
     Layer.provide(NodeHttpServer.layer(createServer, { host: settings.host, port: settings.port })),
     Layer.provide(HostLayer),
   );
@@ -69,7 +83,9 @@ const program = Effect.gen(function* () {
   if (typeof command === "string") {
     return yield* new UsageError({ message: `${command}\n\n${USAGE}` });
   }
-  return yield* command.name === "serve" ? serve : run(command);
+  return yield* command.name === "serve"
+    ? serve.pipe(Effect.provide(NodeServices.layer))
+    : run(command);
 }).pipe(
   // One JSON document on stderr; a `Redacted` bearer never serializes.
   Effect.tapError((error) =>

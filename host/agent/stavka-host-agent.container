@@ -18,8 +18,9 @@ PublishPort=127.0.0.1:8787:8787
 Volume=%t/podman/podman.sock:/run/podman/podman.sock
 Volume=%h/stavka/agent:/data
 Environment=STAVKA_HOST_DATA_DIR=%h/stavka/agent
-# The machine bearer, from a Podman secret; never in this file.
-Secret=stavka-host-agent-bearer,type=env,target=STAVKA_HOST_AGENT_BEARER
+# The machine bearer, from a Podman secret mounted as a file at
+# /run/secrets/stavka-host-agent-bearer; never in this file or the environment.
+Secret=stavka-host-agent-bearer
 # SELinux would otherwise deny the container the API socket.
 SecurityLabelDisable=true
 NoNewPrivileges=true
