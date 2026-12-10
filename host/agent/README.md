@@ -55,24 +55,36 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 | `agent/results/<run_id>/`  | `result.json` written by the check container, and its log |
 | `agent/locks/*.lock`       | Held locks                                                |
 
-## What the game server image must provide
+## What the game server image provides
 
 The agent does not know the game. It relies on three things from the
-`reforger-server` image and unit, which are built elsewhere in `host/`:
+`reforger-server` image and unit in `host/reforger` (see `host/README.md`):
 
-- a `check <compile|smoke>` command that writes `/result/result.json` with at
-  least `{"status": "passed" | "failed" | "blocked" | "timeout"}` and
-  optionally `message`, `source_hash`, `game_version`, `diagnostics`
+- the `check <compile|smoke>` command (`host/reforger/check.sh`), which writes
+  `/result/result.json` with `status` (`passed`, `failed`, `blocked` or
+  `timeout`), `message`, `source_hash`, `game_version`, `diagnostics`
   (`file`, `line`, `message`), `assertions` (`name`, `passed`, `message`) and
-  `timings` (`step`, `ms`). No file, or an unreadable one, is a `blocked` run;
-- the label `stavka.game-version` on the server container, for the version;
-- the server mounting `~/stavka/agent/addons/Stavka`, for `install`.
+  `timings` (`step`, `ms`), next to the detail `host/bin/mod-check` prints.
+  No file, or an unreadable one, is a `blocked` run. The command's own
+  deadline is 150 s, inside the agent's 180 s;
+- the label `stavka.game-version` on the image, which the server container
+  inherits, for the version;
+- the server unit mounting `~/stavka/agent/addons` at `/addons`, for `install`.
 
-Until then `status` reports what Podman knows, `check` returns `blocked` with
-the reason, and `install` copies the build and restarts the container.
-`bridge_connected` is the log line `[Stavka] Commander connected.` since the
-last start; `player_count` is the newest `Player: N` in the server's
-statistics lines, or `null`.
+A check with no `--build` runs `sources/`, which `host/bin/mod-check`
+(`pnpm mod:check`) fills on every run.
+
+`install` copies the build, restarts the container and waits for the bridge
+only while the server is up: a server that refuses to start without its
+profile returns `installed` at once. `bridge_connected` is the log line
+`[Stavka] Commander connected.` since the last start; `player_count` is the
+newest `Player: N` in the server's statistics lines (the unit passes
+`-logStats 10000`), or `null`.
+
+Measured on the host on 2026-12-10, game 1.9.0.47, through the CLI:
+`status`, `doctor`, `checks`, `check-result` and `logs` 0.2–0.4 s;
+`check compile` 2.6 s (a compile error 2.2 s); `check smoke` 23.7 s;
+`start` 0.3 s; `stop` 1–7 s; `restart` 1.1 s.
 
 ## Configuration
 
@@ -87,8 +99,8 @@ Names only; values live in the unit and in Podman secrets.
 | `STAVKA_PODMAN_SOCKET`                                        | `/run/podman/podman.sock`                                                |
 | `STAVKA_SERVER_CONTAINER`                                     | `reforger-server`                                                        |
 | `STAVKA_AGENT_CONTAINER`                                      | `stavka-host-agent`                                                      |
-| `STAVKA_REFORGER_IMAGE`                                       | `localhost/stavka/reforger-server:latest`                                |
-| `STAVKA_GAME_VOLUME`                                          | `reforger-game`                                                          |
+| `STAVKA_REFORGER_IMAGE`                                       | `localhost/stavka/reforger-server:latest`; the unit sets the same        |
+| `STAVKA_GAME_VOLUME`                                          | `reforger-game`; the unit sets `stavka-reforger-server`                  |
 | `STAVKA_AGENT_DATA`                                           | `/data`                                                                  |
 | `STAVKA_HOST_DATA_DIR`                                        | unset; the data directory as the host sees it, needed for checks         |
 | `STAVKA_CHECK_TIMEOUT_SECONDS`, `STAVKA_STOP_TIMEOUT_SECONDS` | `180`, `30`                                                              |

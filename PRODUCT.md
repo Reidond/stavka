@@ -497,7 +497,9 @@ RX 9070, 1.8 TB free, rootless Podman 6.2.1. Since 2026-12-10 it holds the
 `reforger-server` image built from `host/reforger/Dockerfile` and the dedicated
 server (Steam app 1874900, build 26937022, game 1.9.0.47) in the named volume
 `stavka-reforger-server`, installed by anonymous SteamCMD. Run data lives under
-`~/stavka`. The Tools are not installed (spike S1).
+`~/stavka`. The host agent and the tunnel connector run as user units, and the
+`reforger-server` container is defined and stopped: it has no profile with
+credentials yet and publishes no port. The Tools are not installed (spike S1).
 
 ### 9.1 Containers only
 
@@ -516,15 +518,24 @@ on the host itself.
   repository. The host runs them with Podman, which Silverblue ships;
   installing Docker Engine would mean layering packages onto an immutable OS
   (spike S14). Long-running containers are systemd units, so they restart on
-  failure and on boot.
-- One image serves `reforger-server` and `reforger-test`. The game version is
+  failure and on boot. The game server's unit is a oneshot that defines the
+  container at boot and leaves restart on failure to Podman's own policy,
+  because the host agent stops and starts that container through the Podman
+  API, which an ordinary container service neither survives nor notices.
+- One image, `localhost/stavka/reforger-server:latest`, serves
+  `reforger-server` and `reforger-test`, and its `check` command is the one
+  implementation of a check for both `mod:check` and the host agent. The game
+  version is a label on the image and is
   pinned in `host/reforger/game.lock`; server files live in a named volume
   that check containers mount read-only and that changes only on the explicit
   `host/bin/host-setup --install-game`, never during a run. A check reports
   `blocked` when the volume's Steam build differs from the pin.
 - The server profile holding `stavka.json` is mounted as a secret. No
-  credential is ever baked into an image.
-- The only published ports are the game's own.
+  credential is ever baked into an image, and the server command refuses to
+  start the game until that file holds the bearer and the Access service
+  token.
+- The only published ports are the game's own. None is published until the
+  operator opens them.
 
 ### 9.2 Connectivity
 
@@ -557,6 +568,20 @@ CLI run over SSH during development. Both call the same code.
 
 It drives Podman's API, exposes no shell, and accepts only these operations.
 
+Every operation was run against the real game image on 2026-12-10 through the
+CLI on the host (game 1.9.0.47):
+
+| Operation | Result | Time |
+|---|---|---|
+| `status`, `doctor`, `checks`, `check-result`, `logs` | Game version from the image label, installed build, no doctor warning | 0.2–0.4 s |
+| `check compile` | `passed`; a seeded compile error is `failed` with file, line and message | 2.6 s; 2.2 s |
+| `check smoke` | `passed`, 35 assertions | 23.7 s |
+| `install` | Build copied, server restarted; `installed`, not `connected`, with no backend to connect to | 0.4 s plus the wait |
+| `start`, `stop`, `restart` | On a server with `-noBackend` and no network: `running` with uptime and player count 0, then `stopped` | 0.3 s, 1–7 s, 1.1 s |
+
+Not yet shown: `connected` after an install, which needs the profile, the
+deployed app and the session; and the same operations through the tunnel.
+
 ### 9.4 Agent modding loop
 
 The goal is a loop a coding agent can run unattended: change the addon, check
@@ -572,21 +597,28 @@ minutes.
 | `pnpm mod:resources <query>` | Look up prefab paths and GUIDs |
 | `pnpm mod:doctor` | Check the host is ready |
 
-`mod:check` exists as the self-contained `host/bin/mod-check`; the other
-commands are not built yet. Time budget, measured on 2026-12-10 on game
-1.9.0.47 (three consecutive passing runs from a laptop over Tailscale SSH):
+`mod:check`, `mod:deploy`, `mod:logs` and `mod:doctor` work from a developer
+machine; `mod:docs` and `mod:resources` are not built yet. `mod:check` runs
+`host/bin/mod-check`; the other three call the host agent's CLI over SSH.
+Each prints exactly one JSON document on standard output. Time budget,
+measured on 2026-12-10 on game 1.9.0.47 (passing runs from a laptop over
+Tailscale SSH):
 
 | Step | Target | Measured |
 |---|---|---|
-| Sync sources to the host | 5 s | 2.1–2.4 s |
-| Start the server and compile scripts | 30 s | 1.7 s |
+| Sync sources to the host | 5 s | 1.0–2.9 s |
+| Start the server and compile scripts | 30 s | 1.6 s |
 | Load the world | — | 5.1 s |
-| Run the smoke scenario | 60 s | 16.3 s |
-| Collect the result and tear down | 5 s | 0.8 s |
-| Whole run | about 120 s | 26–27 s |
+| Run the smoke scenario | 60 s | 17.2–17.4 s |
+| Collect the result and tear down | 5 s | 0.7–0.8 s |
+| Whole run | about 120 s | 26–29 s |
 
-A compile error is reported with file, line and message in about 5 s, before
-any world loads.
+A compile error is reported with file, line and message in about 3 s, before
+any world loads. The whole commands, including pnpm and SSH: `pnpm mod:check`
+29–31 s, `pnpm mod:check -- --scenario compile` 8–9 s, `pnpm mod:deploy` 6 s
+plus the wait for the bridge (none while the server has no profile; 28 s with
+a 20 s wait on a server with no backend), `pnpm mod:logs` and
+`pnpm mod:doctor` 4–6 s.
 
 What makes it fast:
 
@@ -690,7 +722,7 @@ tasks players; a second commander for the opposing faction.
 | S1 | Do Workbench's command-line validate and pack run under Proton inside a container on silverblue, as community projects report for bare Linux? What display and GPU access do they need? If they fail, packing needs a Windows machine. Not started: the Tools (Steam app 1874910) cannot be downloaded anonymously, so this needs one operator Steam sign-in inside a container, with Steam Guard. The inner loop no longer depends on it | M4 |
 | S2 | Can the Claude runtime's login be driven headless in a container with the URL relayed out and the code relayed in? Which files hold its credentials, and how does refresh behave | After release |
 | S3 | `codex app-server` in a Cloudflare Container: memory, cold start, several homes side by side | After release |
-| S4 | **Answered 2026-12-10 for loose files.** On game 1.9.0.47 (Steam build 26937022) the Linux dedicated server compiles and loads `mods/Stavka` from loose files with `-addonsDir <parent> -addons 6A4B4D6187F605E0`, no Workbench pack and no `resourceDatabase.rdb`; GUID resources resolve from the `.meta` files. No script needed porting from 1.8.0.13. The one change required: the script directory must be spelled `scripts/` (lower case, as in the base game), because the Linux filesystem is case-sensitive and `Scripts/` is silently ignored. `-config` cannot be combined with `-addons`; a loose addon is started with `-server <world>`. The engine posts with `Transfer-Encoding: chunked` and `Expect: 100-continue` and no `Content-Length`, which the ingress must accept. Still open: the packed addon on Linux, and `-config` with a Workshop-installed addon | M4 |
+| S4 | **Answered 2026-12-10 for loose files.** On game 1.9.0.47 (Steam build 26937022) the Linux dedicated server compiles and loads `mods/Stavka` from loose files with `-addonsDir <parent> -addons 6A4B4D6187F605E0`, no Workbench pack and no `resourceDatabase.rdb`; GUID resources resolve from the `.meta` files. No script needed porting from 1.8.0.13. The one change required: the script directory must be spelled `scripts/` (lower case, as in the base game), because the Linux filesystem is case-sensitive and `Scripts/` is silently ignored. `-config` cannot be combined with `-addons`; a loose addon is started with `-server <world>`. The engine posts with `Transfer-Encoding: chunked` and `Expect: 100-continue` and no `Content-Length`, which the ingress must accept. With `-noBackend` and no network the server also stays up (watched for half a minute) on the loose addon installed by the host agent, which is how the agent's start, stop and restart were shown. Still open: the packed addon on Linux, `-config` with a Workshop-installed addon, and whether a server started with `-server <world>` and no config can be listed and joined by players | M4 |
 | S5 | Latency of one structured decision from Claude through the binding, called from a Durable Object | M2 |
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner. No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
@@ -700,4 +732,4 @@ tasks players; a second commander for the opposing faction.
 | S11 | Jev in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether it needs a TypeSafe key or bills through Cloudflare | M2 |
 | S12 | Anthropic models through `env.AI.run`: structured output behaviour and where the operator's key is stored | M2 |
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
-| S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless; published UDP ports and GPU access are untested | M0 |
+| S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless. **Answered 2026-12-10 for the units:** a stock quadlet service removes its container on stop and does not see one started through the API, which is how the host agent works, so the server unit is a oneshot with `--rm=false --restart=on-failure:5 -d`; on Podman 6.2.1 a stop through the API then stays stopped, a start works, and a non-zero exit is restarted by Podman. Published UDP ports and GPU access are untested | M0 |

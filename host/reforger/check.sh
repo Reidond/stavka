@@ -178,11 +178,10 @@ tail_pid=$!
 t_start="$(now_ms)"
 /usr/local/bin/reforger server "${server_args[@]}" >>"$RUN/out/container.log" 2>&1 &
 server_pid=$!
-stop_server() {
-  kill -TERM "$server_pid" 2>/dev/null
-  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$server_pid" 2>/dev/null || break; sleep 0.2; done
+stop_server() { # a throwaway server: no graceful shutdown, as `podman rm -f -t 0` did
   kill -KILL "$server_pid" 2>/dev/null
-  sleep 0.2; kill "$tail_pid" 2>/dev/null
+  wait "$server_pid" 2>/dev/null
+  sleep 0.2; kill "$tail_pid" 2>/dev/null; wait "$tail_pid" 2>/dev/null
 }
 trap 'stop_server; exit 130' INT TERM HUP
 

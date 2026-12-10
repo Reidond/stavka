@@ -209,7 +209,14 @@ export const HostLive = Layer.effect(
         yield* podman.restart(server, settings.stopTimeoutSeconds);
         const deadline = began + (request.wait_seconds ?? 90) * 1000;
         let current = yield* status;
-        while (current.bridge_connected !== true && (yield* Clock.currentTimeMillis) < deadline) {
+        // A server that is no longer up cannot connect: one that refuses to
+        // start without its profile, or one that exited, ends the wait at once.
+        const up = (state: ServerState) => state === "running" || state === "starting";
+        while (
+          current.bridge_connected !== true &&
+          up(current.state) &&
+          (yield* Clock.currentTimeMillis) < deadline
+        ) {
           yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
           current = yield* status;
         }
