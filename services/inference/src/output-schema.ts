@@ -7,7 +7,7 @@ export type Checked =
 const MAX_PROBLEMS = 8;
 
 /** Models wrap JSON in a code fence often enough to accept that one wrapper. */
-const unfence = (text: string): string => {
+export const unfence = (text: string): string => {
   const trimmed = text.trim();
   const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/.exec(trimmed);
   return fenced?.[1] ?? trimmed;
