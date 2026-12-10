@@ -1,7 +1,5 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
 
-import { type Harness, makeHarness } from "../../eval/support/harness";
-import { memorySql } from "../../eval/support/memory-sql";
 import {
   type CallError,
   runCall,
@@ -9,18 +7,29 @@ import {
   type SessionCall,
   Sessions,
 } from "../../src/api/sessions";
-import { CommanderConfigDefault } from "../../src/config";
+import { CommanderConfigDefault, type CommanderSettings } from "../../src/config";
 import type { Inference } from "../../src/inference/inference";
 import { Time } from "../../src/services";
 import { Registry, RegistryLive } from "../../src/session/registry";
 import { layerRegistryRepository } from "../../src/session/registry-repository";
+import { type Harness, makeHarness } from "./harness";
+import { memorySql } from "./memory-sql";
+
+export interface LocalSessionsOptions {
+  readonly startMs?: number;
+  /** Overrides for every session, as Worker variables would set them. */
+  readonly settings?: Partial<CommanderSettings>;
+}
 
 /**
  * `Sessions` without Cloudflare: one engine per session and faction and one
  * registry, all in this process, as the Durable Objects hold them live.
  */
-export const makeLocalSessions = async (inference: Layer.Layer<Inference>) => {
-  const clock = { now: 1_800_000_000_000 };
+export const makeLocalSessions = async (
+  inference: Layer.Layer<Inference>,
+  options: LocalSessionsOptions = {},
+) => {
+  const clock = { now: options.startMs ?? 1_800_000_000_000 };
   const registryRuntime = ManagedRuntime.make(
     RegistryLive.pipe(
       Layer.provide(
@@ -46,6 +55,7 @@ export const makeLocalSessions = async (inference: Layer.Layer<Inference>) => {
     const created = makeHarness({
       inference,
       clock,
+      ...(options.settings === undefined ? {} : { settings: options.settings }),
       publish: (summary) => Effect.orDie(registry.upsert(summary)),
     });
     engines.set(key, created);
@@ -64,6 +74,8 @@ export const makeLocalSessions = async (inference: Layer.Layer<Inference>) => {
   return {
     clock,
     service,
+    /** The session's engine with the alarms it set, as its Durable Object would hold it. */
+    harness: (address: SessionAddress) => engineFor(address),
     alarm: async (address: SessionAddress) => {
       const harness = await engineFor(address);
       await Effect.runPromise(harness.engine.alarm);
