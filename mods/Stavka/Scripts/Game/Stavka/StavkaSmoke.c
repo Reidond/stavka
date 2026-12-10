@@ -1,6 +1,6 @@
-#ifdef WORKBENCH
-// Explicit Workbench-only acceptance mode. No chat/RPC entrypoint, provider calls,
-// credentials or network. Artifacts are written to the Workbench profile.
+// Explicit acceptance mode, enabled only by the authority's own start parameter
+// `-stavkaSmoke 1` (Workbench or dedicated server). No chat/RPC entrypoint,
+// provider calls, credentials or network. Artifacts are written to $profile:.
 class StavkaSmoke
 {
   ref StavkaConfig config;
@@ -232,4 +232,3 @@ class StavkaSmoke
     else Print("[StavkaSmoke] COMPLETE FAIL", LogLevel.ERROR);
   }
 }
-#endif
