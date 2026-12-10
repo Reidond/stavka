@@ -42,6 +42,17 @@ class StavkaGroups
   ref map<string, string> baseOwners = new map<string, string>();
   // What each base last said about being takeable, so a change is logged once.
   ref map<string, int> baseCapturable = new map<string, int>();
+  // The radio antenna the bridge placed at each base a playable faction holds
+  // (EnsureAntenna), and the radio range each base last had, logged on change.
+  ref map<string, IEntity> antennas = new map<string, IEntity>();
+  ref map<string, int> antennaTries = new map<string, int>();
+  ref map<string, float> baseRanges = new map<string, float>();
+  // The antenna the campaign's own building mode puts in a base's antenna
+  // composition (Prefabs/Compositions/Slotted/SlotFlatSmall/Antenna_S_*_01.et):
+  // Antenna_Base.et with SCR_AntennaServicePointComponent (RADIO_ANTENNA) and
+  // a RelayTransceiver of 2000 m (Antenna_01_base.et).
+  static const ResourceName ANTENNA_USSR = "{5BA978B9D36641DD}Prefabs/Props/Military/Compositions/USSR/Antenna_01_USSR.et";
+  static const ResourceName ANTENNA_US = "{CF4F7AEE0BFA7B25}Prefabs/Props/Military/Compositions/US/Antenna_01_US.et";
   // Set by the bridge, never by the smoke runner's first phases: lift
   // Conflict's player requirement for seizing once the campaign exists.
   bool allowAISeizing;
@@ -605,6 +616,64 @@ class StavkaGroups
     return true;
   }
 
+  // A faction's radio network reaches a base only when the base is inside the
+  // radio range of a base the faction already holds, in a chain from its
+  // headquarters (SCR_RadioCoverageSystem, SCR_CoverageRadioComponent.Ping).
+  // A base's own radio reaches 1000 m (ConflictMilitaryBase.et); the antenna
+  // service players build there makes it 2000 m
+  // (SCR_CampaignMilitaryBaseComponent.RecalculateRadioRange). No player
+  // builds for a faction of AI squads, so on the authority that runs the
+  // bridge every base a playable faction holds gets that antenna, for either
+  // faction, once. The engine does the rest: the service registers with the
+  // base, the base takes the antenna's range and the coverage is recalculated.
+  // Off with the seizing switch, so a server that only loads the addon is
+  // vanilla. Returns whether an antenna was placed now.
+  bool EnsureAntenna(string id, SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!SCR_CampaignSeizingComponent.s_bStavkaAISeizing || !Replication.IsServer()) return false;
+    if (!base || !base.GetOwner() || base.IsHQ() || !Seizing(base)) return false;
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.Cast(GetGame().GetGameMode());
+    SCR_CampaignFaction owner = base.GetCampaignFaction();
+    if (!campaign || !owner || owner == campaign.GetFactionByEnum(SCR_ECampaignFaction.INDFOR)) return false;
+    array<SCR_ServicePointComponent> services = {};
+    base.GetServicesByType(services, SCR_EServicePointType.RADIO_ANTENNA);
+    if (!services.IsEmpty())
+    {
+      // The base reads the antenna's range when the service comes online; if
+      // the antenna registered after that, ask the engine to read it again, a
+      // few times at most.
+      int tries = antennaTries.Get(id);
+      if (antennas.Get(id) && base.GetRadioRange() <= 1000 && tries < 5)
+      {
+        antennaTries.Set(id, tries + 1);
+        base.RecalculateRadioRange();
+      }
+      return false;
+    }
+    if (antennas.Get(id)) return false;
+    ResourceName prefab;
+    if (owner.GetFactionKey() == "USSR") prefab = ANTENNA_USSR;
+    else if (owner.GetFactionKey() == "US") prefab = ANTENNA_US;
+    else return false;
+    Resource resource = Resource.Load(prefab);
+    if (!resource || !resource.IsValid()) return false;
+    vector origin = base.GetOwner().GetOrigin();
+    vector position;
+    if (!SCR_WorldTools.FindEmptyTerrainPosition(position, origin, 40, 3, 12)) position = origin + Vector(15, 0, 15);
+    position[1] = GetGame().GetWorld().GetSurfaceY(position[0], position[2]);
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = position;
+    IEntity antenna = GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters);
+    if (!antenna) return false;
+    antennas.Set(id, antenna);
+    antennaTries.Set(id, 0);
+    SCR_AIWorld aiWorld = SCR_AIWorld.Cast(GetGame().GetAIWorld());
+    if (aiWorld) aiWorld.RequestNavmeshRebuildEntity(antenna);
+    Print("[Stavka] Base " + id + ": radio antenna placed for " + owner.GetFactionKey() + ", " + Math.Round(vector.DistanceXZ(origin, position)).ToString() + " m from the base.", LogLevel.NORMAL);
+    return true;
+  }
+
   static SCR_CampaignSeizingComponent Seizing(SCR_CampaignMilitaryBaseComponent base)
   {
     if (!base || !base.GetOwner()) return null;
@@ -708,6 +777,11 @@ class StavkaGroups
       if (baseOwners.Contains(id) && baseOwners.Get(id) != owner)
         Print("[Stavka] Base " + id + ": owner " + baseOwners.Get(id) + " -> " + owner + ".", LogLevel.NORMAL);
       baseOwners.Set(id, owner);
+      EnsureAntenna(id, base);
+      float range = base.GetRadioRange();
+      if (baseRanges.Contains(id) && baseRanges.Get(id) != range)
+        Print("[Stavka] Base " + id + ": radio range " + Math.Round(baseRanges.Get(id)).ToString() + " m -> " + Math.Round(range).ToString() + " m.", LogLevel.NORMAL);
+      baseRanges.Set(id, range);
       // Only a base that is not the commander's says whether it can be taken.
       objective.capturable = -1;
       if (owner != config.engineFaction)
