@@ -18,6 +18,9 @@ PublishPort=127.0.0.1:8787:8787
 Volume=%t/podman/podman.sock:/run/podman/podman.sock
 Volume=%h/stavka/agent:/data
 Environment=STAVKA_HOST_DATA_DIR=%h/stavka/agent
+# The game image and volume host/bin/host-setup builds and fills.
+Environment=STAVKA_REFORGER_IMAGE=localhost/stavka/reforger-server:latest
+Environment=STAVKA_GAME_VOLUME=stavka-reforger-server
 # The machine bearer, from a Podman secret mounted as a file at
 # /run/secrets/stavka-host-agent-bearer; never in this file or the environment.
 Secret=stavka-host-agent-bearer

@@ -2,7 +2,7 @@
 #
 # The image holds SteamCMD, runtime libraries and the check helpers only. The
 # game lives in a named volume mounted at /reforger and is installed or updated
-# only by the explicit `install` command; `server` never touches Steam.
+# only by the explicit `install` command; `server` and `check` never touch Steam.
 FROM ghcr.io/astral-sh/uv:0.5.11 AS uv
 
 FROM docker.io/library/debian:bookworm-slim
@@ -34,8 +34,13 @@ RUN mkdir -p /opt/steamcmd /reforger /profile /addons /home/steam \
  && chmod -R a+rwX /opt/steamcmd /home/steam /profile
 
 COPY entrypoint.sh /usr/local/bin/reforger
-COPY report.py capture.py /opt/stavka/
+COPY report.py capture.py check.sh game.lock /opt/stavka/
 RUN chmod 0755 /usr/local/bin/reforger
+
+# The game version the image is built for, from game.lock; host/bin/host-setup
+# passes it. The host agent reads this label from the server container.
+ARG GAME_VERSION=unknown
+LABEL stavka.game-version=$GAME_VERSION
 
 VOLUME ["/reforger"]
 WORKDIR /reforger

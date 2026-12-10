@@ -1,24 +1,48 @@
-# Quadlet unit for the long-running public game server.
-# TEMPLATE: not installed on the host and not tested. It needs the operator's
-# server config and the profile holding stavka.json, which are created out of
-# band. Install to ~/.config/containers/systemd/ once those exist.
+# Podman quadlet for the long-running game server (rootless, the operator's
+# account). `host/bin/host-setup --server` installs it; see host/README.md.
+#
+# The host agent starts, stops and restarts this container through the Podman
+# API and never creates it, so the container has to outlive a stop. A stock
+# quadlet service removes its container when it stops and loses track of one
+# started behind its back, so this unit is a oneshot that only defines the
+# container at boot and leaves the rest to Podman:
+#   --rm=false             a stopped container stays, for `status` and `start`
+#   --restart=on-failure:5 Podman restarts a crashed server, five times in a row
+#                          at most; a stop through the agent is not a failure
+#   -d                     the oneshot ends once the container is started
+# `systemctl --user stop reforger-server` removes the container (the agent then
+# reports `missing`); `systemctl --user start reforger-server` defines it again,
+# as every boot does. Restart the unit after rebuilding the image.
+#
+# The server does not start without a filled-in profile: the image's `server`
+# command exits 0 with a message until ~/stavka/server/profile/profile/stavka.json
+# holds the credentials (host/reforger/profile.example). The container is then
+# simply `stopped`.
 [Unit]
 Description=Stavka Arma Reforger dedicated server
 
 [Container]
 ContainerName=reforger-server
-Image=localhost/stavka/reforger-server:dev
+Image=localhost/stavka/reforger-server:latest
 Pull=never
+# The game, installed by `host/bin/host-setup --install-game`. Never written here.
 Volume=stavka-reforger-server:/reforger:ro
+# The addon build the host agent installed: ~/stavka/agent/addons/Stavka. The
+# parent is mounted because the agent replaces `Stavka` by renaming.
+Volume=%h/stavka/agent/addons:/addons:ro,Z
+# Logs and the engine's $profile: (/profile/profile), which holds stavka.json.
 Volume=%h/stavka/server/profile:/profile:Z
-Volume=%h/stavka/server/config.json:/run/stavka/config.json:ro,Z
-PublishPort=2001:2001/udp
-PublishPort=17777:17777/udp
-Exec=server -config /run/stavka/config.json -profile /profile -maxFPS 60
+# No PublishPort: the game ports stay closed until the operator opens them
+# (host/README.md). Outbound network only, for Bohemia's backend and the bridge.
+# `-server <world>` because the engine refuses `-config` together with a loose
+# `-addons`; `-logStats` feeds the agent's player count.
+Exec=server -server {EC9A501F17BF46E8}Worlds/StavkaGM_Arland.ent -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -logStats 10000
+PodmanArgs=--rm=false --restart=on-failure:5 --stop-timeout 30 -d
 
 [Service]
-Restart=on-failure
-TimeoutStopSec=30
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStopSec=60
 
 [Install]
 WantedBy=default.target
