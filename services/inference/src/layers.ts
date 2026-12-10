@@ -4,6 +4,7 @@ import { InferenceConfigLive } from "./config";
 import { IdempotencyRepositoryLive } from "./idempotency-repository";
 import { InferenceService, InferenceServiceLive } from "./inference-service";
 import type { ModelBackend } from "./model-backend";
+import { ObservationRepositoryLive } from "./observation-repository";
 import type { SqlClient } from "./sql";
 import { TierMappingRepositoryLive } from "./tier-mapping-repository";
 import { UsageRepositoryLive } from "./usage-repository";
@@ -12,6 +13,7 @@ export const RepositoriesLive = Layer.mergeAll(
   TierMappingRepositoryLive,
   IdempotencyRepositoryLive,
   UsageRepositoryLive,
+  ObservationRepositoryLive,
 );
 
 /**

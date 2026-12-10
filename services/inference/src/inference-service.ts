@@ -4,9 +4,11 @@ import {
   ClassifyResult,
   DecideRequest,
   DecideResult,
+  type FailureKind,
   type Operation,
   type ProbeRequest,
   type ProbeResult,
+  type ProviderOutcome,
   requestHash,
   type Tier,
   TIER_OPERATION,
@@ -20,6 +22,7 @@ import { Clock, Context, Data, Deferred, Duration, Effect, Layer, Option, Schema
 import { InferenceConfig } from "./config";
 import { IdempotencyRepository } from "./idempotency-repository";
 import { type BackendError, ModelBackend, type ReplayMiss } from "./model-backend";
+import { ObservationRepository } from "./observation-repository";
 import { outputChecker } from "./output-schema";
 import { RepositoryError } from "./sql";
 import { type SavedTier, TierMappingRepository } from "./tier-mapping-repository";
@@ -80,6 +83,10 @@ type Outcome<A> =
   | {
       readonly status: "invalid" | "unauthenticated" | "timeout" | "failed";
       readonly message: string;
+      /** On some `failed` outcomes: which of the known causes it was. */
+      readonly failure?: FailureKind;
+      /** `false` when no request left the service. */
+      readonly sent?: false;
     };
 
 interface Meter {
@@ -110,7 +117,50 @@ const outcomeOfError = (error: Exclude<BackendError, ReplayMiss>): Outcome<never
     case "BackendInvalid":
       return { status: "invalid", message: error.message };
     case "BackendFailed":
-      return { status: "failed", message: error.message };
+      return {
+        status: "failed",
+        message: error.message,
+        ...(error.failure === undefined ? {} : { failure: error.failure }),
+        ...(error.sent === undefined ? {} : { sent: error.sent }),
+      };
+  }
+};
+
+/** The author part of a model id, which names its provider. */
+const providerOf = (model: string): string | undefined =>
+  /^([a-z0-9][a-z0-9._-]*)\//.exec(model)?.[1];
+
+/**
+ * What an outcome says about the provider, or `undefined` when it says
+ * nothing because no request was sent. A reply that was unusable still means
+ * the provider took the call with the stored key, so it counts as `ok`; a
+ * deadline that passed without an answer counts as `failed`.
+ */
+const observationOf = (
+  outcome: Outcome<unknown>,
+): { readonly outcome: ProviderOutcome; readonly message: string } | undefined => {
+  switch (outcome.status) {
+    case "ok":
+      return { outcome: "ok", message: "ok" };
+    case "invalid":
+      return { outcome: "ok", message: `answered; the reply was not usable: ${outcome.message}` };
+    case "unauthenticated":
+      return { outcome: "unauthenticated", message: outcome.message };
+    case "limited":
+      return outcome.reason === "spend_cap"
+        ? undefined
+        : { outcome: "limited", message: outcome.message };
+    case "timeout":
+      return { outcome: "failed", message: outcome.message };
+    case "failed":
+      if (outcome.sent === false) return undefined;
+      return {
+        outcome:
+          outcome.failure === "region_refused" || outcome.failure === "location_refused"
+            ? "region_refused"
+            : "failed",
+        message: outcome.message,
+      };
   }
 };
 
@@ -184,6 +234,7 @@ export const InferenceServiceLive = Layer.effect(
     const tiersRepository = yield* TierMappingRepository;
     const idempotency = yield* IdempotencyRepository;
     const usageRepository = yield* UsageRepository;
+    const observations = yield* ObservationRepository;
 
     /** Requests being served now, so a concurrent repeat waits for the first. */
     const inFlight = new Map<
@@ -283,6 +334,33 @@ export const InferenceServiceLive = Layer.effect(
         );
       };
 
+    /**
+     * Records what a finished call or probe showed about its provider, and
+     * counts a call the service's timer did not start.
+     */
+    const observe = (
+      source: "call" | "probe",
+      model: string,
+      outcome: Outcome<unknown>,
+      atMs: number,
+    ) =>
+      Effect.gen(function* () {
+        if (outcome.status === "failed" && outcome.failure === "not_started") {
+          yield* observations.countNotStarted(atMs);
+        }
+        const provider = providerOf(model);
+        const seen = observationOf(outcome);
+        if (provider === undefined || seen === undefined) return;
+        yield* observations.observe({
+          provider,
+          outcome: seen.outcome,
+          observed_at_ms: atMs,
+          source,
+          model,
+          message: seen.message.slice(0, MESSAGE_LIMIT),
+        });
+      });
+
     const spendOf = (model: string, usage: Meter): number | undefined => {
       const price = config.prices[model];
       if (price === undefined) return undefined;
@@ -366,6 +444,7 @@ export const InferenceServiceLive = Layer.effect(
           output_tokens: usage.output_tokens,
           spend_nano_usd: spendOf(saved.model, usage) ?? 0,
         });
+        yield* observe("call", saved.model, outcome, now + latency_ms);
         // Metadata only: never the state, the input or the model's output.
         yield* Effect.logInfo("inference call").pipe(
           Effect.annotateLogs({
@@ -373,6 +452,9 @@ export const InferenceServiceLive = Layer.effect(
             tier: request.tier,
             model: saved.model,
             status: outcome.status,
+            ...(outcome.status === "failed" && outcome.failure !== undefined
+              ? { failure: outcome.failure }
+              : {}),
             latency_ms,
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
@@ -444,6 +526,7 @@ export const InferenceServiceLive = Layer.effect(
             status: outcome.status,
             request_id: requestId,
             message: outcome.message.slice(0, MESSAGE_LIMIT),
+            ...(outcome.failure === undefined ? {} : { failure: outcome.failure }),
           };
 
     const classify = Effect.fn("InferenceService.classify")(function* (request: ClassifyRequest) {
@@ -508,6 +591,7 @@ export const InferenceServiceLive = Layer.effect(
           : decideWith(request.model, PROBE_DECIDE, check, 0);
       const { outcome, latency_ms } = yield* timed(PROBE_DEADLINE_MS[request.operation], run);
       const probed_at_ms = yield* Clock.currentTimeMillis;
+      yield* observe("probe", request.model, outcome, probed_at_ms);
       return {
         status: outcome.status,
         operation: request.operation,
@@ -515,16 +599,25 @@ export const InferenceServiceLive = Layer.effect(
         latency_ms,
         probed_at_ms,
         message: outcome.status === "ok" ? "ok" : outcome.message.slice(0, MESSAGE_LIMIT),
+        ...(outcome.status === "failed" && outcome.failure !== undefined
+          ? { failure: outcome.failure }
+          : {}),
       } satisfies ProbeResult;
     });
 
     const getTiers = Effect.gen(function* () {
       const mapping = yield* tiersRepository.read;
-      const credentials = { anthropic_key_present: config.anthropicKeyInGateway };
+      // The variable is the operator's statement; `providers` is what calls showed.
+      const credentials = {
+        anthropic_key_present: config.anthropicKeyInGateway,
+        providers: yield* observations.providers,
+      };
+      const detached_calls = yield* observations.detachedCalls;
       if (Option.isSome(mapping)) {
         return {
           tiers: mapping.value.tiers,
           credentials,
+          detached_calls,
           updated_at_ms: mapping.value.updated_at_ms,
         } satisfies TierMapping;
       }
@@ -541,15 +634,40 @@ export const InferenceServiceLive = Layer.effect(
           "stavka/heavy": proposed("stavka/heavy"),
         },
         credentials,
+        detached_calls,
         updated_at_ms: null,
       } satisfies TierMapping;
     });
 
+    /**
+     * Replaces the mapping. A model is saved for a tier only after a probe of
+     * that exact model succeeds, so a tier whose model differs from the saved
+     * one is probed, and one failed probe saves nothing. A tier that keeps its
+     * model keeps the probe that allowed it: its cap changes without a model
+     * call, and a tier set to `null` is unmapped without one. The owner can
+     * therefore lower a cap or close a tier while a provider is failing.
+     */
     const putTiers = Effect.fn("InferenceService.putTiers")(function* (settings: TierSettings) {
-      const wanted = TIERS.flatMap((tier) => {
+      const current = Option.getOrNull(yield* tiersRepository.read);
+      const tiers: Record<Tier, SavedTier | null> = {
+        "stavka/sergeant": null,
+        "stavka/commander": null,
+        "stavka/heavy": null,
+      };
+      const wanted: Array<{
+        readonly tier: Tier;
+        readonly setting: NonNullable<TierSettings[Tier]>;
+      }> = [];
+      for (const tier of TIERS) {
         const setting = settings[tier];
-        return setting === null ? [] : [{ tier, setting }];
-      });
+        if (setting === null) continue;
+        const saved = current?.tiers[tier] ?? null;
+        if (saved !== null && saved.model === setting.model) {
+          tiers[tier] = { ...setting, last_probe: saved.last_probe };
+        } else {
+          wanted.push({ tier, setting });
+        }
+      }
       for (const { tier, setting } of wanted) {
         if (isMovingAlias(setting.model)) {
           return yield* new BadRequestError({
@@ -574,11 +692,6 @@ export const InferenceServiceLive = Layer.effect(
       if (rejected.length > 0) {
         return yield* new ProbeRejectedError({ probes: rejected.map((entry) => entry.result) });
       }
-      const tiers: Record<Tier, SavedTier | null> = {
-        "stavka/sergeant": null,
-        "stavka/commander": null,
-        "stavka/heavy": null,
-      };
       for (const { tier, setting, result } of probes) {
         tiers[tier] = { ...setting, last_probe: result };
       }

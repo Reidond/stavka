@@ -30,7 +30,10 @@ All endpoints are in one group, `inference`.
 - **Results are discriminated on `status`.** `ok` carries the answer plus
   `model` (the exact model used), `latency_ms` and `usage`. `limited` carries
   `reason` (`rate_limit`, `usage`, `spend_cap`) and `reset_at_ms` (or `null`).
-  The other four carry only a `message`.
+  The other four carry a `message`; a `failed` result may also carry
+  `failure` (`region_refused`, `location_refused`, `not_started`) when the
+  service knows the cause. The field is optional and absent otherwise, so the
+  status alone still decides what a caller does.
 - **Tiers are typed per operation.** `ClassifyRequest.tier` is only
   `stavka/sergeant`; `DecideRequest.tier` is `stavka/commander` or
   `stavka/heavy`. No request has a model field.
@@ -44,10 +47,18 @@ All endpoints are in one group, `inference`.
 - **`state` is a JSON object, `input` any JSON, `output_schema` a JSON Schema
   object.** The service validates `output` against it; this package does not.
 - **`PUT /v1/tiers` replaces the whole mapping** and takes all three tier keys
-  (`null` leaves one unmapped). It answers 409 `PROBE_REJECTED` with the
-  failing probes and saves nothing if any exact model fails its probe. The
-  daily spend cap is part of each tier's setting.
-- **`TierMapping.credentials`** reports only that the Anthropic key is present.
+  (`null` leaves one unmapped). Only a tier whose model differs from the saved
+  one is probed; it answers 409 `PROBE_REJECTED` with the failing probes and
+  saves nothing if one of those fails. A tier that keeps its model keeps its
+  last probe, so a changed cap or an unmapped tier is saved without a model
+  call. The daily spend cap is part of each tier's setting.
+- **`TierMapping.credentials.providers`** is what the last call or probe sent
+  to each provider showed: `ok`, `unauthenticated`, `limited`,
+  `region_refused` or `failed`, with its time, model, message and the last
+  time the provider answered. `anthropic_key_present` is the deployment's own
+  statement and is the fallback while `providers` has no `anthropic` entry.
+  `providers` and `TierMapping.detached_calls` (calls the service's timer did
+  not start) are optional keys: a reader must accept a mapping without them.
 - **Times are epoch milliseconds** in fields ending `_at_ms`; usage days are
   UTC `YYYY-MM-DD`.
 - **Idempotency** by `request_id` is required of the implementation; the

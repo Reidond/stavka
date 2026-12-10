@@ -53,8 +53,9 @@ export class InferenceStore {
       Layer.provide(
         Layer.succeed(AiBinding, {
           run,
-          runDetached: (model, inputs, options) =>
-            detached.run(() => run(model, inputs, options), options.signal),
+          // The binding gets its own options only: the wait bound is ours.
+          runDetached: (model, inputs, { gateway, signal, startWithinMs }) =>
+            detached.run(() => run(model, inputs, { gateway, signal }), signal, startWithinMs),
         }),
       ),
       Layer.provide(InferenceConfigLive),
@@ -77,7 +78,15 @@ export class InferenceStore {
     return this.#handler(request);
   }
 
+  /**
+   * Any alarm starts every waiting call. It must not throw: the runtime would
+   * retry it with a growing delay while the calls it was for are already gone.
+   */
   alarm(): void {
-    this.#detached.startWaiting();
+    try {
+      this.#detached.startWaiting();
+    } catch {
+      // `startWaiting` fails each call on its own; there is nothing left to do.
+    }
   }
 }

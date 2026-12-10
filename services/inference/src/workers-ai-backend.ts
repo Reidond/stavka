@@ -3,6 +3,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 
 import { classifyAnswers, classifyInputs } from "./anthropic-classify";
 import { InferenceConfig } from "./config";
+import { DetachedStartTimeout } from "./detached-calls";
 import {
   type BackendError,
   BackendFailed,
@@ -24,7 +25,12 @@ import { redactCredentials } from "./redact";
 type AiRun = (
   model: string,
   inputs: Record<string, unknown>,
-  options: { readonly gateway: { readonly id: string }; readonly signal: AbortSignal },
+  options: {
+    readonly gateway: { readonly id: string };
+    readonly signal: AbortSignal;
+    /** `runDetached` only: how long the call may wait to be started. */
+    readonly startWithinMs?: number;
+  },
 ) => Promise<unknown>;
 
 export interface AiBindingShape {
@@ -58,25 +64,64 @@ const LIMITED_CODES: Readonly<Record<string, "rate_limit" | "usage">> = {
 };
 // 2054 is not on that page: the provider answered 403. For Anthropic that was
 // a refusal by caller location with a valid key (see `DetachedCalls`), so it
-// stays a plain failure and is not reported as a bad key.
+// is a failure with its own explanation and is not reported as a bad key.
+const LOCATION_REFUSED_CODE = "2054";
 const UNAUTHENTICATED_CODES = new Set([
   "2009", // provider rejected the stored key
   "2044", // provider credentials required and none stored
   "2049", // Unified Billing not available (gateway authentication off)
 ]);
+// A provider that does not serve the region answers HTTP 451. Through the
+// gateway that arrived as the generic code 7003 with the provider's sentence
+// ("Typesafe is not available in your region", measured 2026-12-10), so the
+// refusal is recognised by its text and not by the code.
+const REGION_REFUSED =
+  /(?:HTTP|status)[^0-9]{0,12}451\b|(?:un|not )available in (?:your|this) (?:region|country)/i;
+
+/** What the owner can do, then what the provider said, within the result's limit. */
+const explained = (advice: string, raw: string): string =>
+  `${advice} Provider said: ${raw}`.slice(0, 500);
+
+const REGION_REFUSED_ADVICE =
+  "The provider does not serve this region (HTTP 451). The key and the model id are not at " +
+  "fault and a retry will not help: map the tier to a model from another provider.";
+const LOCATION_REFUSED_ADVICE =
+  "The provider answered 403 to a call made with the stored key (gateway error 2054), which " +
+  "Anthropic does by caller location. Test the key on the gateway's Provider Keys page; if it " +
+  "passes there, only a retry later can help.";
 
 /** Maps whatever `env.AI.run` threw to one backend outcome. */
 export const backendErrorFromThrown = (thrown: unknown): BackendError => {
+  // The call never left the service; the message is ours and says so.
+  if (thrown instanceof DetachedStartTimeout) {
+    return new BackendFailed({
+      failure: "not_started",
+      sent: false,
+      message: `${thrown.message}. Try again; if it repeats, the service's timer is failing.`,
+    });
+  }
   // The text goes into the result's `message`, so credentials are taken out first.
   const raw = redactCredentials(
     thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown),
   );
   const message = raw.slice(0, MESSAGE_LIMIT);
   const code = /\b(\d{4}):/.exec(raw)?.[1];
+  if (REGION_REFUSED.test(raw)) {
+    return new BackendFailed({
+      failure: "region_refused",
+      message: explained(REGION_REFUSED_ADVICE, raw),
+    });
+  }
   if (code !== undefined) {
     const reason = LIMITED_CODES[code];
     if (reason !== undefined) return new BackendLimited({ reason, reset_at_ms: null, message });
     if (UNAUTHENTICATED_CODES.has(code)) return new BackendUnauthenticated({ message });
+    if (code === LOCATION_REFUSED_CODE) {
+      return new BackendFailed({
+        failure: "location_refused",
+        message: explained(LOCATION_REFUSED_ADVICE, raw),
+      });
+    }
     return new BackendFailed({ message });
   }
   // A provider error passed through without a gateway code.
@@ -240,6 +285,14 @@ export const anthropicInputs = (
 
 // --- layer ------------------------------------------------------------------
 
+/**
+ * How long a detached call may wait to be started: half its deadline, so the
+ * distinct "not started" failure arrives before the deadline's plain timeout,
+ * and between half a second and five seconds whatever the deadline is.
+ */
+export const startWithinMs = (deadlineMs: number): number =>
+  Math.min(5000, Math.max(500, Math.round(deadlineMs / 2)));
+
 export const WorkersAiBackendLive = Layer.effect(
   ModelBackend,
   Effect.gen(function* () {
@@ -247,23 +300,32 @@ export const WorkersAiBackendLive = Layer.effect(
     const config = yield* InferenceConfig;
 
     // Interrupting the fiber (a deadline) aborts the signal given to the binding.
-    const through = (start: AiRun) => (id: string, inputs: Record<string, unknown>) =>
+    const run = (id: string, inputs: Record<string, unknown>) =>
       Effect.tryPromise({
-        try: (signal) => start(id, inputs, { gateway: { id: config.gatewayId }, signal }),
+        try: (signal) => ai.run(id, inputs, { gateway: { id: config.gatewayId }, signal }),
         catch: backendErrorFromThrown,
       });
     // Jev is called directly, as it always was. Anthropic refuses some caller
     // locations, so every Anthropic call, classify or decide, is started
-    // detached.
-    const run = through(ai.run);
-    const runDetached = through(ai.runDetached);
+    // detached, and waits for that start for a bounded part of its deadline.
+    const runDetached = (id: string, inputs: Record<string, unknown>, deadlineMs: number) =>
+      Effect.tryPromise({
+        try: (signal) =>
+          ai.runDetached(id, inputs, {
+            gateway: { id: config.gatewayId },
+            signal,
+            startWithinMs: startWithinMs(deadlineMs),
+          }),
+        catch: backendErrorFromThrown,
+      });
 
     /** One Messages turn: the reply's text and what it cost. */
     const anthropicTurn = Effect.fnUntraced(function* (
       model: string,
       inputs: Record<string, unknown>,
+      deadlineMs: number,
     ) {
-      const raw = yield* runDetached(model, inputs);
+      const raw = yield* runDetached(model, inputs, deadlineMs);
       const decoded = Schema.decodeUnknownOption(AnthropicResponse)(raw);
       if (decoded._tag === "None") {
         return yield* new BackendInvalid({
@@ -300,6 +362,7 @@ export const WorkersAiBackendLive = Layer.effect(
           structuredOutput: config.structuredOutput,
           thinking: config.classifyThinking,
         }),
+        call.request.deadline_ms,
       );
       const reply = classifyAnswers(text, call.request.questions);
       if (!reply.valid) {
@@ -313,6 +376,7 @@ export const WorkersAiBackendLive = Layer.effect(
       if (target === undefined) {
         if (ANTHROPIC_ID.test(call.model)) return yield* classifyAnthropic(call);
         return yield* new BackendFailed({
+          sent: false,
           message:
             `${call.model} is not a classify model ` +
             "(expected typesafe/jev-<version> or anthropic/claude-<model>)",
@@ -353,6 +417,7 @@ export const WorkersAiBackendLive = Layer.effect(
     const decide = Effect.fn("WorkersAi.decide")(function* (call: DecideCall) {
       if (!ANTHROPIC_ID.test(call.model)) {
         return yield* new BackendFailed({
+          sent: false,
           message: `${call.model} is not a decide model (expected anthropic/claude-<model>)`,
         });
       }
@@ -362,6 +427,7 @@ export const WorkersAiBackendLive = Layer.effect(
           maxOutputTokens: config.decideMaxOutputTokens,
           structuredOutput: config.structuredOutput,
         }),
+        call.request.deadline_ms,
       );
     });
 

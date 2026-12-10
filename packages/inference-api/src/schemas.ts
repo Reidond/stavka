@@ -121,12 +121,28 @@ export const LimitedResult = Schema.Struct({
   message: Schema.String,
 });
 
+/**
+ * Why a `failed` result failed, when the service can tell. Absent for any
+ * other failure; the status alone still says what the caller does.
+ *
+ * - `region_refused`: the provider does not serve the region (HTTP 451,
+ *   gateway error 7003).
+ * - `location_refused`: the provider answered 403 to a call made with the
+ *   stored key (gateway error 2054), which Anthropic does by caller location.
+ * - `not_started`: the service's timer did not start the call in time, so
+ *   nothing was sent to the provider.
+ */
+export const FailureKind = Schema.Literals(["region_refused", "location_refused", "not_started"]);
+export type FailureKind = typeof FailureKind.Type;
+
 /** `invalid`, `unauthenticated`, `timeout` and `failed`. */
 export const FailedResult = Schema.Struct({
   status: Schema.Literals(["invalid", "unauthenticated", "timeout", "failed"]),
   request_id: RequestId,
   /** For logs. Never contains credentials. */
   message: Schema.String,
+  /** Set on some `failed` results only. */
+  failure: Schema.optionalKey(FailureKind),
 });
 
 /** The caller, not the service, decides what confidence is enough to act on. */
@@ -164,6 +180,8 @@ export const ProbeResult = Schema.Struct({
   latency_ms: NonNegative,
   probed_at_ms: EpochMs,
   message: Schema.String,
+  /** Set on some `failed` probes only. */
+  failure: Schema.optionalKey(FailureKind),
 });
 export type ProbeResult = typeof ProbeResult.Type;
 
@@ -174,7 +192,11 @@ export const TierSetting = Schema.Struct({
 });
 export type TierSetting = typeof TierSetting.Type;
 
-/** What `PUT /v1/tiers` replaces. `null` leaves a tier unmapped. */
+/**
+ * What `PUT /v1/tiers` replaces. `null` leaves a tier unmapped. Only a tier
+ * whose model differs from the saved one is probed; a changed cap or an
+ * unmapped tier is saved without a model call.
+ */
 export const TierSettings = Schema.Struct({
   "stavka/sergeant": Schema.NullOr(TierSetting),
   "stavka/commander": Schema.NullOr(TierSetting),
@@ -186,14 +208,58 @@ const TierState = Schema.NullOr(
   Schema.Struct({ ...TierSetting.fields, last_probe: Schema.NullOr(ProbeResult) }),
 );
 
+/** What the last call or probe sent to a provider showed. */
+export const ProviderOutcome = Schema.Literals([
+  "ok",
+  "unauthenticated",
+  "limited",
+  "region_refused",
+  "failed",
+]);
+export type ProviderOutcome = typeof ProviderOutcome.Type;
+
+/**
+ * The last call or probe that was sent to one provider, as observed. A call
+ * refused before it was sent (an unmapped tier, the spend cap, a timer that
+ * did not start it) is not an observation.
+ */
+export const ProviderObservation = Schema.Struct({
+  /** The author part of the model id: `anthropic`, `typesafe`. */
+  provider: Text,
+  outcome: ProviderOutcome,
+  observed_at_ms: EpochMs,
+  source: Schema.Literals(["call", "probe"]),
+  model: ModelId,
+  /** For the owner. Never contains credentials. */
+  message: Schema.String,
+  /** The last time this provider answered, whatever has happened since. */
+  last_ok_at_ms: Schema.NullOr(EpochMs),
+});
+export type ProviderObservation = typeof ProviderObservation.Type;
+
 export const TierMapping = Schema.Struct({
   tiers: Schema.Struct({
     "stavka/sergeant": TierState,
     "stavka/commander": TierState,
     "stavka/heavy": TierState,
   }),
-  /** Presence only; the key itself is never returned. */
-  credentials: Schema.Struct({ anthropic_key_present: Schema.Boolean }),
+  /** The key itself is never returned. */
+  credentials: Schema.Struct({
+    /**
+     * The operator's statement that the key is stored, not a check. It is the
+     * fallback while `providers` has no entry for `anthropic`.
+     */
+    anthropic_key_present: Schema.Boolean,
+    /** One entry per provider that has been called, ordered by provider. */
+    providers: Schema.optionalKey(Schema.Array(ProviderObservation)),
+  }),
+  /** Calls the service's timer did not start, since its storage was created. */
+  detached_calls: Schema.optionalKey(
+    Schema.Struct({
+      not_started: Natural,
+      last_not_started_at_ms: Schema.NullOr(EpochMs),
+    }),
+  ),
   updated_at_ms: Schema.NullOr(EpochMs),
 });
 export type TierMapping = typeof TierMapping.Type;

@@ -20,8 +20,10 @@
     // Cloudflare on first use; any other id must exist before it is named here.
     "AI_GATEWAY_ID": "default",
     // Set to "true" by the operator once the Anthropic key is stored in the
-    // gateway's key store. The Worker cannot read the store; this is the only
-    // thing `credentials.anthropic_key_present` reports.
+    // gateway's key store. The Worker cannot read the store, so this is a
+    // statement, reported as `credentials.anthropic_key_present`. The Models
+    // page shows it only until a call or probe has shown the key's real state
+    // (`credentials.providers`).
     "ANTHROPIC_KEY_IN_GATEWAY": "true",
     // "prompt": the schema is given in the system prompt (documented path).
     // "output_config": also send Anthropic's `output_config.format` (spike S12).
