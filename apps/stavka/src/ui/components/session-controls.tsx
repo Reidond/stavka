@@ -1,5 +1,6 @@
 import type { SessionSummary } from "@stavka/commander-api";
 import { Badge } from "@cloudflare/kumo/components/badge";
+import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { Input } from "@cloudflare/kumo/components/input";
@@ -7,12 +8,57 @@ import { useState } from "react";
 
 import { ago, dateTime } from "../format";
 import { useAction } from "../hooks";
+import { pauseNotices } from "../session-view";
 import { FailureBanner } from "./page-state";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
   if (props.mode === "llm") return <Badge variant="green">LLM</Badge>;
   if (props.mode === "degraded") return <Badge variant="orange">Degraded</Badge>;
   return <Badge variant="neutral">Rules</Badge>;
+}
+
+/**
+ * Why the session is degraded or its sergeants are suspended. `compact` is one
+ * line per notice for a table cell; otherwise a banner each.
+ */
+export function PauseNotices(props: {
+  readonly summary: SessionSummary;
+  readonly now: number;
+  readonly compact?: boolean;
+}) {
+  const notices = pauseNotices(props.summary, props.now);
+  if (notices.length === 0) return null;
+  if (props.compact === true) {
+    return (
+      <>
+        {notices.map((notice) => (
+          <span
+            key={notice.kind}
+            className={
+              notice.tone === "error"
+                ? "block max-w-64 text-xs text-kumo-danger"
+                : "block max-w-64 text-xs text-kumo-warning"
+            }
+            title={`${notice.text} Retry at ${dateTime(notice.until_ms)}.`}
+          >
+            {notice.title}
+          </span>
+        ))}
+      </>
+    );
+  }
+  return (
+    <div className="flex shrink-0 flex-col gap-2">
+      {notices.map((notice) => (
+        <Banner
+          key={notice.kind}
+          variant={notice.tone}
+          title={notice.title}
+          description={`${notice.text} Retry at ${dateTime(notice.until_ms)}.`}
+        />
+      ))}
+    </div>
+  );
 }
 
 export function ConnectionBadge(props: { readonly summary: SessionSummary }) {

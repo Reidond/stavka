@@ -12,6 +12,7 @@ import {
   ConnectionBadge,
   GrantSummary,
   ModeBadge,
+  PauseNotices,
   SessionControls,
   TickAge,
 } from "../components/session-controls";
@@ -20,7 +21,7 @@ import { ago, clock, count, dateTime, duration } from "../format";
 import { useNow, usePolled } from "../hooks";
 import { commandsTabLabel } from "../session-view";
 
-type Tab = "decisions" | "receipts" | "debrief";
+type Tab = "decisions" | "receipts" | "debrief" | "log";
 
 const outcomeVariant = {
   rejected: "red",
@@ -202,6 +203,34 @@ function Debrief(props: {
   );
 }
 
+/** The session's own notes: mode changes with their cause, grants, disconnects. */
+function SessionLog(props: { readonly notes: SessionDetail["notes"] }) {
+  const notes = props.notes;
+  if (notes === undefined || notes.length === 0) {
+    return (
+      <Empty
+        title="Nothing logged yet"
+        description="Mode changes with their cause, grants and disconnects appear here, newest first."
+      />
+    );
+  }
+  return (
+    <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0">
+      {notes.map((note, index) => (
+        <li
+          key={`${note.at_ms}-${index}`}
+          className="flex gap-3 border-b border-kumo-hairline px-4 py-2 text-sm last:border-b-0"
+        >
+          <span className="shrink-0 text-xs text-kumo-subtle" title={dateTime(note.at_ms)}>
+            {clock(note.at_ms)}
+          </span>
+          <span>{note.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Facts(props: { readonly detail: SessionDetail; readonly now: number }) {
   const { summary, mission, resources } = props.detail;
   const items: Array<[string, React.ReactNode]> = [
@@ -282,6 +311,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
         </div>
         <SessionControls summary={summary} onChanged={detail.refresh} />
       </header>
+      <PauseNotices summary={summary} now={now} />
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1">
         <Panel title="Map" aside={<span>Updated {ago(detail.updatedAt, now)}</span>}>
           <TacticalMap detail={data} />
@@ -297,6 +327,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
                 { value: "decisions", label: `Decisions ${decisions.length}` },
                 { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
                 { value: "debrief", label: "Debrief" },
+                { value: "log", label: "Log" },
               ]}
             />
           }
@@ -341,6 +372,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
               ended={summary.mission_ended}
             />
           ) : null}
+          {tab === "log" ? <SessionLog notes={data.notes} /> : null}
         </Panel>
       </div>
     </div>

@@ -1,5 +1,13 @@
-import type { CommandState, ReceiptEntry, UnmatchedReceipt } from "@stavka/commander-api";
+import type {
+  CommandState,
+  ModelPause,
+  ReceiptEntry,
+  SessionSummary,
+  UnmatchedReceipt,
+} from "@stavka/commander-api";
 import type { Command, Vector3 } from "@stavka/protocol";
+
+import { duration } from "./format";
 
 type Tone = "green" | "red" | "orange" | "blue" | "neutral";
 
@@ -130,3 +138,64 @@ export const UNMATCHED_TITLE = "Receipts for commands this Commander did not sen
 
 export const UNMATCHED_EXPLANATION =
   "The addon reported on these command ids, but this Commander has no record of sending them. That usually means a previous Commander instance, a restart, or another controller is commanding this faction. The Commander does not act on them.";
+
+/** One thing the operator should know about why the models are not all deciding. */
+export interface PauseNotice {
+  readonly kind: "degraded" | "sergeants";
+  /** `error` when a key was rejected: nothing recovers until the operator acts. */
+  readonly tone: "alert" | "error";
+  readonly title: string;
+  readonly text: string;
+  /** When the paused path is tried again, for a tooltip with the wall-clock time. */
+  readonly until_ms: number;
+}
+
+const KEY_REJECTED =
+  "Inference rejected the key for this tier. Retries will keep failing until the credential is fixed: check the tier on the Models page.";
+
+const retry = (pause: ModelPause, now: number, what: string): string =>
+  pause.until_ms > now
+    ? `${what} is tried again in ${duration(pause.until_ms - now)}.`
+    : `${what} is being retried: its next call decides.`;
+
+/**
+ * Why a session is `degraded`, and whether its sergeants are suspended, in
+ * words. Empty when every model path is healthy, and for a Commander from
+ * before these keys.
+ */
+export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArray<PauseNotice> => {
+  const notices: Array<PauseNotice> = [];
+  const { degraded, sergeants_suspended: sergeants } = summary;
+  if (degraded != null) {
+    const waiting = summary.mode === "degraded";
+    notices.push({
+      kind: "degraded",
+      tone: degraded.flagged ? "error" : "alert",
+      title: waiting
+        ? `Degraded: ${degraded.reason}`
+        : `Retrying after degraded: ${degraded.reason}`,
+      text: [
+        waiting
+          ? "The rule commander has the session."
+          : "The session is back in LLM mode on probation.",
+        retry(degraded, now, "The general's tier"),
+        ...(degraded.flagged ? [KEY_REJECTED] : []),
+      ].join(" "),
+      until_ms: degraded.until_ms,
+    });
+  }
+  if (sergeants != null) {
+    notices.push({
+      kind: "sergeants",
+      tone: sergeants.flagged ? "error" : "alert",
+      title: `Sergeants suspended: ${sergeants.reason}`,
+      text: [
+        "The general keeps deciding and urgent events go to it directly.",
+        retry(sergeants, now, "The sergeant tier"),
+        ...(sergeants.flagged ? [KEY_REJECTED] : []),
+      ].join(" "),
+      until_ms: sergeants.until_ms,
+    });
+  }
+  return notices;
+};

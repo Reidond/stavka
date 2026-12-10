@@ -1,4 +1,4 @@
-import type { ReceiptEntry, ReceiptOrder } from "@stavka/commander-api";
+import type { ReceiptEntry, ReceiptOrder, SessionSummary } from "@stavka/commander-api";
 import type { Command } from "@stavka/protocol";
 import { describe, expect, it } from "vitest";
 
@@ -6,6 +6,7 @@ import {
   answerText,
   commandsTabLabel,
   orderText,
+  pauseNotices,
   stateTone,
   UNMATCHED_EXPLANATION,
   unmatchedText,
@@ -191,5 +192,96 @@ describe("war room: receipts for commands this Commander did not send", () => {
     for (const cause of ["previous Commander instance", "a restart", "another controller"]) {
       expect(UNMATCHED_EXPLANATION).toContain(cause);
     }
+  });
+});
+
+describe("war room: why the models are not all deciding", () => {
+  const now = 1_788_645_200_000;
+  const base: SessionSummary = {
+    session_id: "live-01",
+    faction: "OPFOR",
+    mission_id: "conflict-arland",
+    mission_epoch: 3,
+    map_name: "Arland",
+    doctrine: "balanced",
+    mode: "llm",
+    connected: true,
+    mission_ended: false,
+    last_tick_id: 41,
+    last_tick_at_ms: now - 2_000,
+    group_count: 1,
+    grant: null,
+  };
+  const pause = { reason: "limited (spend_cap)", since_ms: now - 60_000, flagged: false };
+
+  it("says nothing for a healthy session or a Commander from before the keys", () => {
+    expect(pauseNotices(base, now)).toEqual([]);
+    expect(pauseNotices({ ...base, mode: "degraded" }, now)).toEqual([]);
+    expect(pauseNotices({ ...base, degraded: null, sergeants_suspended: null }, now)).toEqual([]);
+  });
+
+  it("says why a session is degraded and when the general's tier is retried", () => {
+    const [notice, ...rest] = pauseNotices(
+      { ...base, mode: "degraded", degraded: { ...pause, until_ms: now + 120_000 } },
+      now,
+    );
+    expect(rest).toEqual([]);
+    expect(notice).toMatchObject({
+      kind: "degraded",
+      tone: "alert",
+      title: "Degraded: limited (spend_cap)",
+      until_ms: now + 120_000,
+    });
+    expect(notice?.text).toBe(
+      "The rule commander has the session. The general's tier is tried again in 2 min.",
+    );
+  });
+
+  it("says a retry is under way once the session is back in llm on probation", () => {
+    const [notice] = pauseNotices(
+      { ...base, mode: "llm", degraded: { ...pause, until_ms: now - 1_000 } },
+      now,
+    );
+    expect(notice?.title).toBe("Retrying after degraded: limited (spend_cap)");
+    expect(notice?.text).toContain("its next call decides");
+  });
+
+  it("makes a rejected key an error that names the Models page", () => {
+    const [notice] = pauseNotices(
+      {
+        ...base,
+        mode: "degraded",
+        degraded: { reason: "unauthenticated", since_ms: now, until_ms: now + 1, flagged: true },
+      },
+      now,
+    );
+    expect(notice?.tone).toBe("error");
+    expect(notice?.text).toContain("Inference rejected the key");
+    expect(notice?.text).toContain("Models page");
+  });
+
+  it("shows suspended sergeants beside a session that stays in llm", () => {
+    const notices = pauseNotices(
+      {
+        ...base,
+        degraded: null,
+        sergeants_suspended: {
+          reason: "5 sergeant failures in a row (failed)",
+          since_ms: now,
+          until_ms: now + 45_000,
+          flagged: false,
+        },
+      },
+      now,
+    );
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      kind: "sergeants",
+      tone: "alert",
+      title: "Sergeants suspended: 5 sergeant failures in a row (failed)",
+    });
+    expect(notices[0]?.text).toBe(
+      "The general keeps deciding and urgent events go to it directly. The sergeant tier is tried again in 45 s.",
+    );
   });
 });
