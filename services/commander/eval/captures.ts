@@ -605,6 +605,13 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
     capture: "arma-1.9.0.47",
     settings: { ruleIntervalMs: 5_000 },
   },
+  {
+    name: "arma-1.9.0.47-conflict-defaults",
+    description:
+      "The 43 bodies of the same script on the Conflict world, under the release defaults. The first tick already carries the campaign's eight bases, one of them held, so the first rule cycle has a base to reinforce at and bases to attack.",
+    capture: "arma-1.9.0.47-conflict",
+    settings: {},
+  },
 ];
 
 export const runCaptureScenario = (scenario: Omit<CaptureCase, "expect">): Promise<CaptureRun> =>

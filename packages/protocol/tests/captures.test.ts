@@ -160,3 +160,117 @@ describe("engine captures from Arma Reforger 1.9.0.47", () => {
     }
   });
 });
+
+/**
+ * The same scripted run on the addon's Conflict world
+ * (`Worlds/StavkaConflict_Arland.ent`): the campaign's bases are objectives
+ * from the first tick. Read in place from `host/captures`, as above.
+ */
+const conflictDirectory = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../host/captures/arma-1.9.0.47-conflict",
+);
+const conflictIndex = JSON.parse(
+  readFileSync(resolve(conflictDirectory, "index.json"), "utf8"),
+) as ReadonlyArray<IndexEntry>;
+const conflictBytes = (entry: IndexEntry): Uint8Array =>
+  new Uint8Array(readFileSync(resolve(conflictDirectory, entry.file)));
+const conflictTicks: ReadonlyArray<TickRequest> = conflictIndex
+  .filter((entry) => entry.path === "/api/tick")
+  .map((entry) => Effect.runSync(decodeTickRequest(conflictBytes(entry))));
+
+describe("engine capture of Conflict on Arland, Arma Reforger 1.9.0.47", () => {
+  it("is the recorded sequence, byte for byte: connect, map, then 41 ticks", () => {
+    expect(conflictIndex.map((entry) => entry.path)).toEqual([
+      "/api/connect",
+      "/api/map",
+      ...Array.from({ length: 41 }, () => "/api/tick"),
+    ]);
+    const files = readdirSync(conflictDirectory)
+      .filter((name) => name !== "index.json")
+      .sort();
+    expect(files).toEqual(conflictIndex.map((entry) => entry.file));
+    for (const entry of conflictIndex) {
+      const bytes = conflictBytes(entry);
+      expect(bytes.byteLength, entry.file).toBe(entry.body_bytes);
+      expect(createHash("sha256").update(bytes).digest("hex"), entry.file).toBe(entry.sha256);
+      expect(entry.content_type, entry.file).toBe(GAME_CONTENT_TYPE);
+    }
+  });
+
+  it.each(conflictIndex.map((entry) => [entry.file, entry] as const))(
+    "decodes %s",
+    (_file, entry) => {
+      const decode = decoders[entry.path as keyof typeof decoders];
+      const decoded = outcome<{ readonly session_id: string }>(decode(conflictBytes(entry)));
+      expect(typeof decoded === "string" ? decoded : "decoded").toBe("decoded");
+      expect(decoded).toMatchObject({ session_id: "check-capture", mission_epoch: 1 });
+    },
+  );
+
+  it("holds no credential: bodies carry none and the index lists header names only", () => {
+    const text = readdirSync(conflictDirectory)
+      .map((name) => readFileSync(resolve(conflictDirectory, name), "utf8"))
+      .join("\n");
+    expect(text).not.toMatch(/bearer\s|check-only-placeholder/i);
+    for (const entry of conflictIndex) expect(Object.keys(entry)).not.toContain("headers");
+  });
+
+  it("reports the campaign's eight bases as objectives, with owners, from the first tick", () => {
+    const [first] = conflictTicks;
+    expect(first?.type).toBe("full");
+    if (first?.type !== "full") return;
+    const { objectives } = first.snapshot;
+    expect(objectives.map((objective) => objective.id).sort()).toEqual([
+      "base-AirportNorth",
+      "base-ArlevilleBase",
+      "base-BeauregardBase",
+      "base-Farm",
+      "base-HQEast",
+      "base-HQWest",
+      "base-MilitarySouth",
+      "base-MossHill",
+    ]);
+    // The side the commander plays holds its headquarters; every other base has another owner.
+    expect(objectives.filter((objective) => objective.status === "friendly")).toEqual([
+      {
+        id: "base-HQWest",
+        name: "Main Operating Base USSR",
+        position: [1157.665, 1.156, 3282.457],
+        status: "friendly",
+        capture_progress: 1,
+      },
+    ]);
+    expect(objectives.filter((objective) => objective.status === "enemy")).toHaveLength(7);
+    // Names are the map's own, translated by the server, never a `#AR-` string-table key.
+    for (const objective of objectives) {
+      expect(objective.name, objective.id).toMatch(/^[A-Z][A-Za-z ]+$/);
+      expect(objective.id, objective.id).toMatch(/^base-[A-Za-z0-9_-]+$/);
+    }
+  });
+
+  it("keeps the eight bases in every full snapshot and removes none", () => {
+    const fulls = conflictTicks.filter((tick) => tick.type === "full");
+    expect(fulls.map((tick) => tick.tick_id)).toEqual([0, 12, 13, 24, 36]);
+    for (const tick of fulls) {
+      expect(
+        tick.snapshot.objectives.filter((objective) => objective.id.startsWith("base-")),
+        `tick ${tick.tick_id}`,
+      ).toHaveLength(8);
+    }
+    for (const tick of conflictTicks) {
+      if (tick.type === "delta") expect(tick.changes.objectives_removed).toEqual([]);
+    }
+  });
+
+  it("returns the receipts of the same script as on the Game Master world", () => {
+    const receipts = conflictTicks.flatMap((tick) => tick.command_results);
+    expect(receipts.filter((receipt) => receipt.command_id === "capture-spawn")).toEqual([
+      { command_id: "capture-spawn", status: "accepted", reason: "g-capture-spawn" },
+      { command_id: "capture-spawn", status: "completed", reason: "g-capture-spawn" },
+    ]);
+    for (const receipt of receipts) {
+      if (receipt.status === "failed") expect(KNOWN_FAILURE_REASONS).toContain(receipt.reason);
+    }
+  });
+});
