@@ -1226,11 +1226,7 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   // --- ticks ------------------------------------------------------------------
 
-  const applyReceipts = (
-    state: State,
-    tickId: number,
-    receipts: ReadonlyArray<CommandReceipt>,
-  ) =>
+  const applyReceipts = (state: State, tickId: number, receipts: ReadonlyArray<CommandReceipt>) =>
     Effect.gen(function* () {
       const unmatched: Array<UnmatchedReceiptRecord> = [];
       for (const receipt of receipts) {
@@ -1572,8 +1568,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   /** The order behind a receipt row, in the contract's terms. `rejected` never gets here. */
   const orderOf = (command: CommandRecord): ReceiptOrder => {
     // The Commander's own `failed`: no terminal receipt ever came.
-    const gaveUp =
-      command.status === "failed" && COMMANDER_CLOSED.has(command.reason ?? "");
+    const gaveUp = command.status === "failed" && COMMANDER_CLOSED.has(command.reason ?? "");
     const state: ReceiptOrder["state"] =
       command.status === "sent"
         ? command.attempts > 1
