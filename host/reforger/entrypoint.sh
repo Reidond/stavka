@@ -1,5 +1,5 @@
 #!/bin/sh
-# reforger <install|version|server|report|capture-selftest|shell> [args...]
+# reforger <install|version|server|check|report|capture-selftest|shell> [args...]
 set -eu
 
 APP_ID=1874900
@@ -45,9 +45,10 @@ start_capture() {
   [ -f "$out/capture-ready" ] || { echo "reforger: capture endpoint did not start" >&2; cat "$out/capture.log" >&2; exit 70; }
   # Placeholder identity for the bridge. These are not credentials: the only
   # listener is the loopback capture endpoint above.
-  # With `-profile /profile` the engine's \$profile: is /profile/profile.
-  mkdir -p /profile/profile
-  cat > /profile/profile/stavka.json <<JSON
+  # With `-profile <dir>` the engine's \$profile: is <dir>/profile.
+  profile="${STAVKA_PROFILE_DIR:-/profile}/profile"
+  mkdir -p "$profile"
+  cat > "$profile/stavka.json" <<JSON
 {
   "enabled": true,
   "session_id": "check-capture",
@@ -63,6 +64,33 @@ start_capture() {
   "manpower": ${STAVKA_CAPTURE_MANPOWER:-48}
 }
 JSON
+}
+
+# The long-running server talks to the real backend, so it starts only on a
+# profile the operator has filled in: <profile dir>/profile/stavka.json with
+# the game bearer and the Access service token. Without one it says so and
+# exits 0, which Podman's restart policy does not treat as a failure, so the
+# container stays stopped instead of looping. Two starts need no profile
+# because they cannot reach the backend at all: `-noBackend` (the engine then
+# has no REST API) and the check-only capture mode above.
+require_profile() {
+  dir=/profile; previous=""
+  for arg in "$@"; do
+    [ "$arg" = "-noBackend" ] && return 0
+    [ "$previous" = "-profile" ] && dir="$arg"
+    previous="$arg"
+  done
+  file="$dir/profile/stavka.json"
+  [ -f "$file" ] || {
+    echo "reforger: $file does not exist; not starting the server (see host/README.md)" >&2
+    exit 0
+  }
+  for key in api_key access_client_id access_client_secret; do
+    grep -Eq "\"$key\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" "$file" || {
+      echo "reforger: $key is empty in $file; not starting the server (see host/README.md)" >&2
+      exit 0
+    }
+  done
 }
 
 cmd="${1:-server}"
@@ -86,7 +114,7 @@ case "$cmd" in
       echo "reforger: game is not installed in $GAME_DIR; run the install command first" >&2
       exit 78
     }
-    [ "${STAVKA_CAPTURE:-0}" = "1" ] && start_capture
+    if [ "${STAVKA_CAPTURE:-0}" = "1" ]; then start_capture; else require_profile "$@"; fi
     cd "$GAME_DIR"
     exec ./ArmaReforgerServer "$@"
     ;;
@@ -100,6 +128,10 @@ case "$cmd" in
       https://stavka.sands.red/api/connect
     echo
     ;;
+  check)
+    # check <compile|smoke|capture|stats>: one throwaway run, one result document.
+    exec /bin/bash /opt/stavka/check.sh "$@"
+    ;;
   report)
     exec uv run --script /opt/stavka/report.py "$@"
     ;;
@@ -107,7 +139,7 @@ case "$cmd" in
     exec /bin/sh "$@"
     ;;
   *)
-    echo "usage: reforger <install|version|server|report|capture-selftest|shell> [args...]" >&2
+    echo "usage: reforger <install|version|server|check|report|capture-selftest|shell> [args...]" >&2
     exit 64
     ;;
 esac

@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "session_id": "",
+  "mission_id": "",
+  "mission_epoch": 1,
+  "api_key": "",
+  "access_client_id": "",
+  "access_client_secret": "",
+  "map_name": "Arland",
+  "engine_faction": "USSR",
+  "faction": "OPFOR",
+  "doctrine": "balanced",
+  "max_groups": 12,
+  "manpower": 48
+}

@@ -262,6 +262,17 @@ describe("server", () => {
       body: { build: "b-1", wait_seconds: 0 },
     });
     expect(quiet.body.status).toBe("installed");
+
+    // A server that exits straight after the restart (no profile yet) is not waited for.
+    fake.onRestart = (name) => {
+      fake.containers.set(name, container(name, { state: "exited", exitCode: 0 }));
+    };
+    const refused = await call("POST", "/v1/server/addon", {
+      body: { build: "b-1", wait_seconds: 300 },
+    });
+    expect(refused.body.status).toBe("installed");
+    expect(refused.body.server.state).toBe("stopped");
+    expect(refused.body.waited_ms).toBeLessThan(2000);
   });
 });
 

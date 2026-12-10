@@ -209,7 +209,14 @@ export const HostLive = Layer.effect(
         yield* podman.restart(server, settings.stopTimeoutSeconds);
         const deadline = began + (request.wait_seconds ?? 90) * 1000;
         let current = yield* status;
-        while (current.bridge_connected !== true && (yield* Clock.currentTimeMillis) < deadline) {
+        // A server that is no longer up cannot connect: one that refuses to
+        // start without its profile, or one that exited, ends the wait at once.
+        const up = (state: ServerState) => state === "running" || state === "starting";
+        while (
+          current.bridge_connected !== true &&
+          up(current.state) &&
+          (yield* Clock.currentTimeMillis) < deadline
+        ) {
           yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
           current = yield* status;
         }
@@ -336,6 +343,9 @@ export const HostLive = Layer.effect(
           ...(yield* attempt),
           finished_at_ms: yield* Clock.currentTimeMillis,
         };
+        // Free the slot before the run is recorded as finished, so a caller
+        // that sees the final status can start the next check at once.
+        yield* store.releaseLock(CHECK_LOCK);
         yield* store.saveRun(finished).pipe(Effect.ignore);
         return finished;
       });
@@ -376,7 +386,8 @@ export const HostLive = Layer.effect(
         return run;
       });
     const finishCheck = (run: CheckRun) =>
-      executeCheck(run).pipe(Effect.ensuring(store.releaseLock(CHECK_LOCK)));
+      // The run releases the slot itself; this covers one that was cut short.
+      executeCheck(run).pipe(Effect.onError(() => store.releaseLock(CHECK_LOCK)));
 
     const logs: HostShape["logs"] = (request) =>
       Effect.gen(function* () {
