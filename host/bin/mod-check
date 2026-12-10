@@ -41,7 +41,7 @@ blocked() { # reason, message
   local message hash_json=null
   [ -n "${source_hash:-}" ] && hash_json="\"$source_hash\""
   message="$(printf '%s' "$2" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
-  printf '{"schema_version":1,"tool":"mod-check","run_id":"%s","scenario":"%s","status":"blocked","reason":"%s","message":"%s","source_hash":%s,"game":null,"timings_ms":{"sync":null,"total":%s},"container_removed":true}\n' \
+  printf '{"schema_version":1,"tool":"mod-check","run_id":"%s","scenario":"%s","status":"blocked","reason":"%s","message":"%s","source_hash":%s,"game_version":null,"game":null,"diagnostics":[],"assertions":[],"timings":[],"timings_ms":{"sync":null,"total":%s},"container_removed":true}\n' \
     "$run_id" "$scenario" "$1" "$message" "$hash_json" "$(( $(now_ms) - t0 ))"
   exit 2
 }
@@ -59,12 +59,13 @@ control="${TMPDIR:-/tmp}/stavka-mod-check-$$.sock"
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o "ControlPath=$control" -o ControlPersist=30)
 trap 'ssh "${ssh_opts[@]}" -O exit "$host" >/dev/null 2>&1' EXIT
 
-err="$(ssh "${ssh_opts[@]}" "$host" 'mkdir -p ~/stavka/src ~/stavka/bin' 2>&1)" \
+# The sources go to the host agent's `sources` directory, so the agent's own
+# `check` (CLI or HTTP) runs the tree synced last.
+err="$(ssh "${ssh_opts[@]}" "$host" 'mkdir -p ~/stavka/agent/sources ~/stavka/bin' 2>&1)" \
   || blocked host_unreachable "ssh $host: $(printf '%s' "$err" | tail -n 1)"
 err="$(rsync -a --delete -e "ssh ${ssh_opts[*]}" \
-        --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/src/Stavka/" 2>&1 \
-      && rsync -a -e "ssh ${ssh_opts[*]}" "$repo/host/reforger/run-check.sh" "$host:stavka/bin/run-check" 2>&1 \
-      && rsync -a -e "ssh ${ssh_opts[*]}" "$repo/host/reforger/game.lock" "$host:stavka/src/game.lock" 2>&1)" \
+        --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/agent/sources/" 2>&1 \
+      && rsync -a -e "ssh ${ssh_opts[*]}" "$repo/host/reforger/run-check.sh" "$host:stavka/bin/run-check" 2>&1)" \
   || blocked sync_failed "$(printf '%s' "$err" | tail -n 1)"
 sync_ms=$(( $(now_ms) - t0 ))
 

@@ -1,9 +1,17 @@
-"""Build the single mod-check result document from one run directory.
+"""Build the single check result document from one run directory.
 
 Runs inside the reforger image (standard library only):
     uv run --script /opt/stavka/report.py /run/stavka
-Reads out/meta.env written by run-check, the server logs under profile/logs
+Reads out/meta.env written by check.sh, the server logs under profile/logs
 and the smoke artifacts under profile/. Prints one JSON document.
+
+The document is what host/bin/mod-check prints. Its top-level `status`,
+`message`, `source_hash`, `game_version`, `diagnostics`, `assertions` and
+`timings` are the fields the host agent reads from /result/result.json, so one
+document serves both callers.
+
+Three values are left as placeholders for whoever ends the run: the
+`collect_teardown` and `total` timings and `container_removed`.
 """
 import glob
 import json
@@ -84,7 +92,7 @@ def main(run_dir):
             seen.add(key)
             diagnostics.append(record)
     # Mark the addon's own files: an error there usually cascades into base files.
-    addon_dir = os.path.join(run_dir, "addons", "Stavka")
+    addon_dir = meta.get("addon_dir") or os.path.join(run_dir, "addons", "Stavka")
     for record in diagnostics:
         record["addon"] = os.path.isfile(os.path.join(addon_dir, record["file"]))
     own = [d for d in diagnostics if d["addon"]]
@@ -129,7 +137,12 @@ def main(run_dir):
         version = smoke_result["engine_version"]
 
     status, reason = "failed", outcome
-    if outcome == "compile_error" or errors:
+    message = None
+    if outcome == "blocked":
+        # The check stopped before it started a server.
+        status, reason = "blocked", meta.get("blocked_reason") or "blocked"
+        message = meta.get("blocked_message") or None
+    elif outcome == "compile_error" or errors:
         status, reason = "failed", "compile_error"
     elif outcome == "timeout":
         status = "timeout"
@@ -165,6 +178,24 @@ def main(run_dir):
         tail = tail[-15:]
 
     t_scenario_from = meta.get("t_world") if int(meta.get("t_world") or 0) else meta.get("t_compiled")
+    game_version = version or meta.get("pinned_version") or None
+    timings_ms = {
+        "sync": int(meta.get("sync_ms") or 0),
+        "prepare": span(meta.get("t_start"), meta.get("t0")),
+        "start_compile": span(meta.get("t_compiled"), meta.get("t_start")),
+        "world_load": span(meta.get("t_world"), meta.get("t_compiled")),
+        "scenario": span(meta.get("t_done"), t_scenario_from),
+        "collect_teardown": "__COLLECT_MS__",
+        "total": "__TOTAL_MS__",
+    }
+    listed = ([d for d in errors if d["addon"]] or errors) + [d for d in own if d["severity"] != "error"]
+    if message is None:
+        message = reason
+        if status == "failed" and reason == "compile_error" and listed:
+            message = f"compile_error: {len([d for d in listed if d['severity'] == 'error'])} error(s), first in {listed[0]['file']}:{listed[0]['line']}"
+        elif status == "failed" and reason == "smoke_failed":
+            failed = [a["label"] for a in assertions if not a["passed"]]
+            message = f"smoke_failed: {len(failed)} of {len(assertions)} assertion(s) failed"
     result = {
         "schema_version": 1,
         "tool": "mod-check",
@@ -172,30 +203,30 @@ def main(run_dir):
         "scenario": scenario,
         "status": status,
         "reason": reason,
-        "source_hash": meta.get("source_hash"),
+        "message": message,
+        "source_hash": meta.get("source_hash") or None,
+        "game_version": game_version,
         "game": {
-            "version": version or meta.get("pinned_version") or None,
+            "version": game_version,
             "version_source": "server_log" if version else "game.lock",
             "steam_app_id": 1874900,
             "steam_build_id": meta.get("build_id"),
             "pinned_build_id": meta.get("pinned_build") or None,
         },
         "addon": {"guid": "6A4B4D6187F605E0", "loaded_from": "loose_files"},
-        "timings_ms": {
-            "sync": int(meta.get("sync_ms") or 0),
-            "prepare": span(meta.get("t_start"), meta.get("t0")),
-            "start_compile": span(meta.get("t_compiled"), meta.get("t_start")),
-            "world_load": span(meta.get("t_world"), meta.get("t_compiled")),
-            "scenario": span(meta.get("t_done"), t_scenario_from),
-            "collect_teardown": "__COLLECT_MS__",
-            "total": "__TOTAL_MS__",
-        },
+        "timings_ms": timings_ms,
+        # The same facts in the shape the host agent's contract carries.
+        "timings": [{"step": step, "ms": ms} for step, ms in timings_ms.items() if ms is not None],
+        "diagnostics": [
+            {"file": d["file"], "line": d["line"], "message": f"{d['severity']}: {d['message']}"}
+            for d in listed
+        ],
+        "assertions": [{"name": a["label"], "passed": a["passed"], "message": None} for a in assertions],
         "compile": {
             "ok": not errors and bool(int(meta.get("t_compiled") or 0)) and outcome != "compile_error",
             # An error in the addon cascades into unrelated base-game files;
             # when the addon has errors of its own, only those are listed.
-            "diagnostics": ([d for d in errors if d["addon"]] or errors)
-            + [d for d in own if d["severity"] != "error"],
+            "diagnostics": listed,
             "cascade_errors_omitted": sum(1 for d in errors if not d["addon"])
             if any(d["addon"] for d in errors)
             else 0,
@@ -205,9 +236,9 @@ def main(run_dir):
             "exit_code": int(meta.get("exit_code") or -1),
             "errors": tail,
         },
-        "container_removed": meta.get("container_removed") == "true",
+        "container_removed": "__CONTAINER_REMOVED__",
         "artifacts": {
-            "run_dir": meta.get("run_dir"),
+            "run_dir": meta.get("run_dir") or None,
             "files": sorted(
                 os.path.relpath(p, run_dir)
                 for p in glob.glob(os.path.join(profile, "stavka-*.json"))
@@ -229,7 +260,8 @@ def main(run_dir):
     if capture_done:
         result["capture"] = capture_done
     text = json.dumps(result, indent=2)
-    text = text.replace('"__COLLECT_MS__"', "__COLLECT_MS__").replace('"__TOTAL_MS__"', "__TOTAL_MS__")
+    for placeholder in ("__COLLECT_MS__", "__TOTAL_MS__", "__CONTAINER_REMOVED__"):
+        text = text.replace(f'"{placeholder}"', placeholder)
     print(text)
 
 
