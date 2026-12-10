@@ -140,14 +140,14 @@ one whose bridge stopped, with the reason in `message`.
 (`mods/Stavka/scripts/Game/Stavka/StavkaRuntime.c`), for the current server
 process only (lines since the container's last start):
 
-| Line after `SCRIPT … : [Stavka] `                                                                            | State                                               |
-| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| `Authority bridge enabled`, `Mission epoch <n>.`                                                             | `connecting`, with `mission_epoch`                  |
-| `Commander connected.`                                                                                       | `connected`                                         |
+| Line after `SCRIPT … : [Stavka] `                                                                                        | State                                                               |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| `Authority bridge enabled`, `Mission epoch <n>.`                                                                         | `connecting`, with `mission_epoch`                                  |
+| `Commander connected.`                                                                                                   | `connected`                                                         |
 | `First snapshot acknowledged.`, `Snapshot acknowledged: tick=`, `Commander orders received:`, `Native terrain accepted.` | `connected`: the addon prints them only while the Commander answers |
-| `Bridge stopped after HTTP <code>`                                                                           | `stopped`, with `stopped_http_status`               |
-| `… bridge stopped …`, `… bridge disabled.`, `REST headers rejected.`                                         | `stopped`, with the line in `stopped_reason`        |
-| `Request failed; retry in …`, `Request rejected: …`, orders, receipts, anything else                         | no change                                           |
+| `Bridge stopped after HTTP <code>`                                                                                       | `stopped`, with `stopped_http_status`                               |
+| `… bridge stopped …`, `… bridge disabled.`, `REST headers rejected.`                                                     | `stopped`, with the line in `stopped_reason`                        |
+| `Request failed; retry in …`, `Request rejected: …`, orders, receipts, anything else                                     | no change                                                           |
 
 No bridge line at all is `unknown`: the addon is not loaded, has no profile,
 or has not started yet. `bridge_connected` is `state === "connected"`, so it

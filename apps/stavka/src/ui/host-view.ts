@@ -63,7 +63,8 @@ export const bridgeView = (server: ServerStatus): BridgeView => {
     case "stopped": {
       const status = bridge.stopped_http_status;
       const label = status === null ? "Stopped" : `Stopped after HTTP ${status}`;
-      const said = status === null && bridge.stopped_reason !== null ? ` ${bridge.stopped_reason}` : "";
+      const said =
+        status === null && bridge.stopped_reason !== null ? ` ${bridge.stopped_reason}` : "";
       return {
         ...seen,
         tone: "red",

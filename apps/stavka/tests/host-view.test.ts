@@ -31,15 +31,21 @@ describe("Host page: the Stavka bridge", () => {
       lastLineAtMs: 1_796_923_300_000,
       stopped: null,
     });
-    expect(bridgeView({ ...serverStatus, bridge: { ...bridge, state: "connecting" } })).toMatchObject(
-      { tone: "orange", label: "Connecting", epoch: 1796926371 },
-    );
+    expect(
+      bridgeView({ ...serverStatus, bridge: { ...bridge, state: "connecting" } }),
+    ).toMatchObject({ tone: "orange", label: "Connecting", epoch: 1796926371 });
     expect(
       bridgeView({
         ...serverStatus,
         bridge: { ...bridge, state: "unknown", mission_epoch: null, last_line_at_ms: null },
       }),
-    ).toEqual({ tone: "neutral", label: "Unknown", epoch: null, lastLineAtMs: null, stopped: null });
+    ).toEqual({
+      tone: "neutral",
+      label: "Unknown",
+      epoch: null,
+      lastLineAtMs: null,
+      stopped: null,
+    });
     expect(bridgeView({ ...serverStatus, state: "stopped", bridge: null }).label).toBe(
       "Server not running",
     );
@@ -50,7 +56,12 @@ describe("Host page: the Stavka bridge", () => {
       bridgeView({
         ...serverStatus,
         bridge_connected: false,
-        bridge: { ...bridge, state: "stopped", stopped_http_status: status, stopped_reason: reason },
+        bridge: {
+          ...bridge,
+          state: "stopped",
+          stopped_http_status: status,
+          stopped_reason: reason,
+        },
       });
     const refused = stopped(401, "Bridge stopped after HTTP 401; inspect server configuration.");
     expect(refused).toMatchObject({ tone: "red", label: "Stopped after HTTP 401" });

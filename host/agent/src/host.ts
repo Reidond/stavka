@@ -345,7 +345,9 @@ export const HostLive = Layer.effect(
           waited_ms: (yield* Clock.currentTimeMillis) - began,
           server: current,
           message:
-            current.bridge?.state === "stopped" ? cut(bridgeStopMessage(current.bridge), 2000) : null,
+            current.bridge?.state === "stopped"
+              ? cut(bridgeStopMessage(current.bridge), 2000)
+              : null,
         };
         return result;
       }).pipe(
