@@ -386,7 +386,9 @@ class StavkaSmoke
     }
     UpdateSeizing(now);
     if (mainDone && seizePhase >= 9) { Finish(); return; }
-    if (now - started > 420)
+    float limit = 150;
+    if (ChainAsked()) limit = 420;
+    if (now - started > limit)
     {
       Check(false, "native smoke timeout at phase " + phase.ToString());
       if (group) registry.DeleteGroup(group);
@@ -630,6 +632,12 @@ class StavkaSmoke
     return nearest;
   }
 
+  static bool ChainAsked()
+  {
+    string chain;
+    return System.GetCLIParam("stavkaSmokeChain", chain) && chain == "1";
+  }
+
   void UpdateChain(float now)
   {
     if (seizePhase == 6)
@@ -665,6 +673,14 @@ class StavkaSmoke
       Print("[StavkaSmoke] chain " + chainRound.ToString() + ": " + next + " can be taken " + Math.Round(now - chainAt).ToString() + " s after " + chainFrom + " was taken; "
         + Math.Round(held).ToString() + " m from the nearest held base", LogLevel.NORMAL);
       Check(true, "a base out of radio range at the start can be taken after " + chainFrom + " fell (" + next + ")");
+      // Taking the two bases is the `chain` scenario (`-stavkaSmokeChain 1`);
+      // the smoke stops here, with the network shown to have grown.
+      if (!ChainAsked())
+      {
+        Print("[StavkaSmoke] SKIP the radio chain takes two more bases (the chain scenario)", LogLevel.NORMAL);
+        seizePhase = 9;
+        return;
+      }
       SCR_CampaignSeizingComponent rule = StavkaGroups.Seizing(registry.bases.Get(next));
       vector target = registry.objectives.Get(next).position;
       // Manpower is not this track's subject.

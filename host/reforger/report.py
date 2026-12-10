@@ -156,7 +156,7 @@ def main(run_dir):
         status, reason = "failed", "server_exited"
     elif scenario == "compile":
         status, reason = "passed", "compiled"
-    elif scenario == "smoke":
+    elif scenario in ("smoke", "chain"):
         ok = bool(smoke_result) and smoke_result.get("passed") is True
         ok = ok and smoke_result.get("run_id") == meta.get("run_id")
         ok = ok and smoke_result.get("source_hash") == meta.get("source_hash")
@@ -249,7 +249,7 @@ def main(run_dir):
             ),
         },
     }
-    if scenario == "smoke":
+    if scenario in ("smoke", "chain"):
         result["smoke"] = {
             "passed": bool(smoke_result and smoke_result.get("passed")),
             "phase": (smoke_result or {}).get("phase"),
