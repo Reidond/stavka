@@ -16,6 +16,8 @@ import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-stat
 import { ago, bytes, dateTime, duration, span } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
 import {
+  type BridgeView,
+  bridgeView,
   buildSource,
   defaultLogFilter,
   type LogFilter,
@@ -44,6 +46,13 @@ function Fact(props: { readonly label: string; readonly children: ReactNode }) {
 
 const unknown = <span className="text-kumo-subtle">Unknown</span>;
 
+const bridgeText: Record<BridgeView["tone"], string> = {
+  green: "",
+  neutral: "text-kumo-subtle",
+  orange: "text-kumo-warning",
+  red: "text-kumo-danger",
+};
+
 /** The public game server: what it is running, and start, stop and restart. */
 function ServerPanel(props: {
   readonly server: ServerStatus;
@@ -58,6 +67,7 @@ function ServerPanel(props: {
     setRunning(action);
     void lifecycle.run(action).then(() => setRunning(null));
   };
+  const bridge = bridgeView(server);
   const missing = server.state === "missing";
   const up = server.state === "running" || server.state === "starting";
   const down = server.state === "stopped" || server.state === "failed";
@@ -84,6 +94,13 @@ function ServerPanel(props: {
             description="The host agent starts and stops the container but never creates it; the host's own unit does. Start, stop, restart and install need it."
           />
         ) : null}
+        {bridge.stopped === null ? null : (
+          <Banner
+            variant="error"
+            title={bridge.stopped.title}
+            description={bridge.stopped.explanation}
+          />
+        )}
         <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
           <Fact label="State">{server.state}</Fact>
           <Fact label="Game version">{server.game_version ?? unknown}</Fact>
@@ -99,14 +116,18 @@ function ServerPanel(props: {
           </Fact>
           <Fact label="Players">{server.player_count ?? unknown}</Fact>
           <Fact label="Stavka bridge">
-            {server.bridge_connected === null ? (
-              unknown
-            ) : server.bridge_connected ? (
-              "Connected"
-            ) : (
-              <span className="text-kumo-warning">Not connected since the last start</span>
-            )}
+            <span
+              className={bridgeText[bridge.tone]}
+              title={
+                bridge.lastLineAtMs === null
+                  ? undefined
+                  : `Last bridge line in the server log ${dateTime(bridge.lastLineAtMs)}`
+              }
+            >
+              {bridge.label}
+            </span>
           </Fact>
+          <Fact label="Mission epoch">{bridge.epoch ?? unknown}</Fact>
           <Fact label="Container">{server.container}</Fact>
           <Fact label="Image">{server.image ?? unknown}</Fact>
         </dl>
@@ -170,6 +191,15 @@ function InstallBanner(props: { readonly install: InstallState; readonly now: nu
         />
       );
     case "installed":
+      if (install.message !== null && install.message !== "") {
+        return (
+          <Banner
+            variant="error"
+            title={`Build ${install.build} is installed, but the bridge stopped`}
+            description={`${install.message} The server restarted on the build ${ago(install.finished_at_ms, props.now)}.`}
+          />
+        );
+      }
       return (
         <Banner
           variant="alert"

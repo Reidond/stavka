@@ -18,6 +18,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `agent/` | The host agent: control API and CLI for the containers above (`agent/README.md`) |
 | `cloudflared/` | The Cloudflare Tunnel connector (`cloudflared/README.md`) |
 | `bin/host-setup` | Explicit operator action: build the image, create the volume, install or update the game, install the server unit |
+| `bin/agent-update` | Explicit operator action: build the host agent on the host from a commit and restart it, or roll it back (`agent/README.md`) |
 | `bin/mod-check` | The check loop, run from a developer machine |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
@@ -39,6 +40,12 @@ version label, and a check is `blocked` (`game_version_mismatch`) when the
 volume holds another build. Checks mount the volume read-only and never
 contact Steam. The host agent and the tunnel connector are installed as their
 own READMEs describe.
+
+Build contexts on the host are fixed: `~/stavka/build/reforger` for the game
+image (`host-setup`) and `~/stavka/build/agent` for the host agent
+(`host/bin/agent-update [<commit>]`, `--rollback` to go back to the previous
+image). Both are replaced on every run; nothing is built from any other copy
+of the repository on the host.
 
 ## Two ways to run a check
 
@@ -182,7 +189,12 @@ sources were dirty, the label and the upload time in
 `~/stavka/agent/builds/.meta/<build>.json`, and asks the agent to install the
 build. It prints one JSON document: the agent's install result with `build`,
 `commit`, `dirty` and `label`, or, when the agent did not install it, those
-four with `"status":"not_installed"` and a non-zero exit.
+four with `"status":"not_installed"` and a non-zero exit. When the server
+restarted on the build and its bridge then stopped (`server.bridge.state` is
+`stopped`), the agent ends the wait at once, and the task prints the same
+document and exits non-zero with the reason: the HTTP status the bridge
+stopped after and its usual cause (401/403: the profile's credentials or the
+Access policy; 409: a replayed epoch; 400: a body the Commander refused).
 
 The agent lists builds (`host-agent builds`, the Host page) and, at every
 install, keeps the installed build and the newest `STAVKA_KEEP_BUILDS`

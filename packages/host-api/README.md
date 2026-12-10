@@ -50,11 +50,27 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
 - **Unknown is `null`, never omitted**, in everything the agent returns.
   `game_version`, `addon_build`, `player_count` and `bridge_connected` are
   `null` until the agent can read them from the container's labels and log.
+- **`ServerStatus.bridge` is the bridge's state for the current server
+  process**, read from the addon's own lines in the server log:
+  `{ state, mission_epoch, stopped_http_status, stopped_reason, last_line_at_ms }`
+  with `state` one of `connecting` (the bridge started), `connected` (the
+  Commander accepted it and nothing since says it stopped), `stopped` (the
+  addon gave up, after the HTTP status in `stopped_http_status` or for the
+  reason in `stopped_reason`; it stays stopped until the server restarts) and
+  `unknown` (no bridge line of this process that the agent could read). It is
+  `null` when the server is not running. The field was added in agent 0.3.0
+  and is the one optional key in the contract, so that the reply of an older
+  agent still decodes; `bridge_connected` is kept for older callers and is
+  `bridge.state === "connected"`. `bridgeStopCause` and `bridgeStopMessage`
+  give the usual cause of a stop by its status (401/403: credentials or the
+  Access policy; 409: a replayed epoch; 400: a body the Commander refused).
 - **`installAddon` installs a build that is already on the host** (by `build`
   id, under the agent's builds directory), restarts the server and waits up to
-  `wait_seconds` (default 90, at most 300) for the bridge's connected marker.
-  `connected` means the marker appeared; `installed` means the server is up on
-  the build but the marker did not appear in time. Uploading a build through
+  `wait_seconds` (default 90, at most 300) for the bridge to connect.
+  `connected` means it did; `installed` means the server is up on the build
+  but the bridge did not connect: the wait ran out, or the bridge stopped, in
+  which case the wait ends at once and `message` (and the `message` of the
+  recorded `InstallState`) says why. Uploading a build through
   this API is not in the contract: builds reach the host by the modding loop
   (`pnpm mod:deploy`), and the Host page lists and installs them.
 - **An install can be started without waiting for it.** `startInstall` takes

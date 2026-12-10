@@ -76,9 +76,18 @@ export const selectLines = (
   return { lines: matched.slice(-limit), truncated: matched.length > limit };
 };
 
-const PLAYERS = /\bPlayers?: (\d+)\b/;
+/**
+ * The `-logStats` line of 1.9.0.47, as the server on the host writes it:
+ * `DEFAULT      : FPS: 60.0, frame time (avg: 16.7 ms, …), Mem: 207974 kB, Player: 0, AI: 54, …`.
+ * Only a line that starts as that one does is read, so `Player: 3` in a chat
+ * message or a script line is not a count.
+ */
+const PLAYERS = /^\s*(?:[A-Z]+\s*(?:\([A-Z]\))?\s*:\s*)?FPS: [\d.]+,.*?\bPlayer: (\d+)\b/;
 
-/** The server's statistics line carries `Player: N`; the newest one wins. */
+/**
+ * The newest statistics line wins; `null` when the lines hold none (a server
+ * started without `-logStats`, or one that has not written its first yet).
+ */
 export const lastPlayerCount = (raw: ReadonlyArray<RawLogLine>): number | null => {
   for (let index = raw.length - 1; index >= 0; index -= 1) {
     const match = PLAYERS.exec(raw[index]?.text ?? "");

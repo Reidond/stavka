@@ -1,4 +1,5 @@
 import {
+  bridgeStopCause,
   type Build,
   type CheckRun,
   type CheckStatus,
@@ -6,6 +7,7 @@ import {
   type LogSource,
   MAX_LOG_LINES,
   type ServerState,
+  type ServerStatus,
   Slug,
 } from "@stavka/host-api";
 import { Schema } from "effect";
@@ -21,6 +23,59 @@ export const serverTone: Record<ServerState, Tone> = {
   stopped: "neutral",
   missing: "neutral",
   failed: "red",
+};
+
+/** What the Host page says about the addon's bridge to the Commander. */
+export interface BridgeView {
+  readonly tone: Tone;
+  readonly label: string;
+  /** The mission epoch the bridge announced, when the host could read it. */
+  readonly epoch: number | null;
+  /** When the server log last said something about the bridge. */
+  readonly lastLineAtMs: number | null;
+  /** Only for a bridge that stopped: what the log said and the usual cause. */
+  readonly stopped: { readonly title: string; readonly explanation: string } | null;
+}
+
+/**
+ * The bridge as the host reports it. An agent older than the `bridge` field
+ * only says whether the connected marker is in the log, which stays true
+ * after the bridge stops; that is shown as what it is.
+ */
+export const bridgeView = (server: ServerStatus): BridgeView => {
+  const none = { epoch: null, lastLineAtMs: null, stopped: null };
+  const bridge = server.bridge;
+  if (bridge === undefined) {
+    if (server.bridge_connected === null) return { ...none, tone: "neutral", label: "Unknown" };
+    return server.bridge_connected
+      ? { ...none, tone: "neutral", label: "Connected at some point since the last start" }
+      : { ...none, tone: "orange", label: "Not connected since the last start" };
+  }
+  if (bridge === null) return { ...none, tone: "neutral", label: "Server not running" };
+  const seen = { epoch: bridge.mission_epoch, lastLineAtMs: bridge.last_line_at_ms };
+  switch (bridge.state) {
+    case "connected":
+      return { ...seen, tone: "green", label: "Connected", stopped: null };
+    case "connecting":
+      return { ...seen, tone: "orange", label: "Connecting", stopped: null };
+    case "unknown":
+      return { ...seen, tone: "neutral", label: "Unknown", stopped: null };
+    case "stopped": {
+      const status = bridge.stopped_http_status;
+      const label = status === null ? "Stopped" : `Stopped after HTTP ${status}`;
+      const said =
+        status === null && bridge.stopped_reason !== null ? ` ${bridge.stopped_reason}` : "";
+      return {
+        ...seen,
+        tone: "red",
+        label,
+        stopped: {
+          title: `The Stavka bridge stopped${status === null ? "" : ` after HTTP ${status}`}`,
+          explanation: `${bridgeStopCause(status)}${said} The bridge stays stopped until the server is restarted.`,
+        },
+      };
+    }
+  }
 };
 
 export const checkTone: Record<CheckStatus, Tone> = {

@@ -24,7 +24,7 @@ export interface AgentSettings {
 
 export const TEST_CONTAINER_PREFIX = "reforger-test-";
 export const CONNECTED_MARKER = "[Stavka] Commander connected.";
-export const AGENT_VERSION = "0.2.0";
+export const AGENT_VERSION = "0.3.0";
 export const DEFAULT_KEEP_BUILDS = 5;
 
 export class AgentConfig extends Context.Service<AgentConfig, AgentSettings>()(

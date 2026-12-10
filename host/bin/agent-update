@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# agent-update — explicit operator action that builds the host agent on the
+# game host from one commit of this repository and restarts it on that build.
+#
+#   host/bin/agent-update [<commit>]               build <commit> (default HEAD),
+#                                                  make it :latest, restart the
+#                                                  agent, print its doctor report
+#   host/bin/agent-update --build-only [<commit>]  build and tag :<commit> only
+#   host/bin/agent-update --rollback               put :previous back as :latest
+#                                                  and restart the agent
+#
+# The build context is always ~/stavka/build/agent on the host, replaced on
+# every run with exactly the files of that commit the image needs (git archive:
+# uncommitted changes are never built). Images are tagged
+# localhost/stavka/host-agent:<first 12 characters of the commit>; an update
+# keeps the image it replaces as :previous. Only the stavka-host-agent unit is
+# restarted: the game server and the tunnel are not touched.
+set -eu
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+host="${STAVKA_HOST:-silverblue}"
+image="localhost/stavka/host-agent"
+context="stavka/build/agent"
+unit="stavka-host-agent.service"
+container="stavka-host-agent"
+mode=update; ref=HEAD
+for arg in "$@"; do
+  case "$arg" in
+    --rollback) mode=rollback ;;
+    --build-only) mode=build ;;
+    -*) echo "agent-update: unknown argument $arg" >&2; exit 64 ;;
+    *) ref="$arg" ;;
+  esac
+done
+on_host() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$host" "$@"; }
+# Restart the unit, wait for the agent to answer, and print what it is.
+restart="systemctl --user restart $unit
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 2
+  if podman exec $container host-agent doctor; then
+    podman inspect $container --format 'agent image {{.Image}} ({{.ImageName}})' >&2
+    exit 0
+  fi
+done
+echo 'agent-update: the agent did not answer after the restart' >&2
+exit 69"
+
+if [ "$mode" = rollback ]; then
+  on_host "set -eu
+podman image exists $image:previous || { echo 'agent-update: there is no $image:previous to go back to' >&2; exit 66; }
+podman tag $image:latest $image:rolled-back
+podman tag $image:previous $image:latest
+$restart"
+  exit 0
+fi
+
+commit="$(git -C "$repo" rev-parse --verify "$ref^{commit}")"
+tag="${commit:0:12}"
+on_host "rm -rf ~/$context && mkdir -p ~/$context"
+git -C "$repo" archive "$commit" \
+  package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json packages/host-api host/agent \
+  | on_host "tar -x -C ~/$context"
+on_host "cd ~/$context && podman build -f host/agent/Dockerfile --label stavka.commit=$commit -t $image:$tag . >&2"
+echo "agent-update: built $image:$tag on $host" >&2
+[ "$mode" = build ] && exit 0
+
+on_host "set -eu
+new=\$(podman image inspect $image:$tag --format '{{.Id}}')
+old=\$(podman image inspect $image:latest --format '{{.Id}}' 2>/dev/null || true)
+# Building the same commit twice must not make :previous the same image.
+if [ -n \"\$old\" ] && [ \"\$old\" != \"\$new\" ]; then podman tag $image:latest $image:previous; fi
+podman tag $image:$tag $image:latest
+$restart"

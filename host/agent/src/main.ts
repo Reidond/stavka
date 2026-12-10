@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Data, Effect, FileSystem, Layer, Logger, Redacted } from "effect";
+import { Console, Data, Duration, Effect, FileSystem, Layer, Logger, Redacted } from "effect";
 import { HttpRouter } from "effect/unstable/http";
 
 import { authLayer } from "./auth";
@@ -20,6 +20,20 @@ const HostLayer = HostLive.pipe(
   Layer.provide(AgentConfigLive),
   Layer.provide(NodeServices.layer),
 );
+
+/**
+ * The bridge's state is read from the part of the server log written since
+ * the last read. Reading the status on a timer keeps that part short, so a
+ * stop is not missed while nobody has the Host page open.
+ */
+const FOLLOW_INTERVAL = Duration.seconds(30);
+const followBridge = Effect.gen(function* () {
+  const host = yield* Host;
+  while (true) {
+    yield* Effect.ignore(host.status);
+    yield* Effect.sleep(FOLLOW_INTERVAL);
+  }
+}).pipe(Effect.provide(HostLayer));
 
 const serve = Effect.gen(function* () {
   const settings = yield* serverSettings;
@@ -42,6 +56,7 @@ const serve = Effect.gen(function* () {
       message: `STAVKA_HOST_AGENT_BEARER must be at least ${MIN_BEARER_LENGTH} characters`,
     });
   }
+  yield* Effect.forkDetach(followBridge);
   const server = HttpRouter.serve(HostApiLive.pipe(Layer.provide(authLayer(bearer)))).pipe(
     Layer.provide(NodeHttpServer.layer(createServer, { host: settings.host, port: settings.port })),
     Layer.provide(HostLayer),

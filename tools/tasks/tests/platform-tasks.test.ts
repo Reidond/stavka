@@ -18,6 +18,7 @@ import {
   buildId,
   MOD_CHECK_SCRIPT,
   buildMeta,
+  bridgeStopped,
   deployDocument,
   modInstallCommand,
   modUploadTask,
@@ -265,6 +266,31 @@ describe("mod tasks", () => {
         status: "not_installed",
       });
     }
+  });
+
+  it("fails a deploy whose bridge stopped, with the agent's reason", () => {
+    const stopped = {
+      build: "b-1",
+      status: "installed",
+      waited_ms: 9000,
+      message: "The bridge stopped after HTTP 409. Usual cause: a replayed mission epoch.",
+      server: {
+        state: "running",
+        bridge_connected: false,
+        bridge: { state: "stopped", mission_epoch: 7, stopped_http_status: 409 },
+      },
+    };
+    expect(bridgeStopped(deployDocument("b-1", source, JSON.stringify(stopped)))).toBe(
+      stopped.message,
+    );
+    const { message: _dropped, ...bare } = stopped;
+    expect(bridgeStopped(bare)).toBe("The bridge stopped after HTTP 409.");
+    // Connected, still connecting when the wait ran out, an older agent, not installed.
+    for (const state of ["connected", "connecting", "unknown"]) {
+      expect(bridgeStopped({ ...stopped, server: { bridge: { state } } }), state).toBeNull();
+    }
+    expect(bridgeStopped({ status: "installed", server: { bridge_connected: false } })).toBeNull();
+    expect(bridgeStopped(deployDocument("b-1", source, null))).toBeNull();
   });
 
   it("reads --wait and --label and refuses anything else", () => {

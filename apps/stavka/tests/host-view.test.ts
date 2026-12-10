@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { bytes, span } from "../src/ui/format";
 import {
+  bridgeView,
   buildSource,
   defaultLogFilter,
   isActive,
@@ -11,7 +12,79 @@ import {
   runElapsedMs,
   runSummary,
 } from "../src/ui/host-view";
-import { buildList, checkRun } from "./harness";
+import { buildList, checkRun, serverStatus } from "./harness";
+
+describe("Host page: the Stavka bridge", () => {
+  const bridge = {
+    state: "connected" as const,
+    mission_epoch: 1796926371,
+    stopped_http_status: null,
+    stopped_reason: null,
+    last_line_at_ms: 1_796_923_300_000,
+  };
+
+  it("shows the state and the epoch the host reports", () => {
+    expect(bridgeView({ ...serverStatus, bridge })).toEqual({
+      tone: "green",
+      label: "Connected",
+      epoch: 1796926371,
+      lastLineAtMs: 1_796_923_300_000,
+      stopped: null,
+    });
+    expect(
+      bridgeView({ ...serverStatus, bridge: { ...bridge, state: "connecting" } }),
+    ).toMatchObject({ tone: "orange", label: "Connecting", epoch: 1796926371 });
+    expect(
+      bridgeView({
+        ...serverStatus,
+        bridge: { ...bridge, state: "unknown", mission_epoch: null, last_line_at_ms: null },
+      }),
+    ).toEqual({
+      tone: "neutral",
+      label: "Unknown",
+      epoch: null,
+      lastLineAtMs: null,
+      stopped: null,
+    });
+    expect(bridgeView({ ...serverStatus, state: "stopped", bridge: null }).label).toBe(
+      "Server not running",
+    );
+  });
+
+  it("explains a stop by its HTTP status", () => {
+    const stopped = (status: number | null, reason: string) =>
+      bridgeView({
+        ...serverStatus,
+        bridge_connected: false,
+        bridge: {
+          ...bridge,
+          state: "stopped",
+          stopped_http_status: status,
+          stopped_reason: reason,
+        },
+      });
+    const refused = stopped(401, "Bridge stopped after HTTP 401; inspect server configuration.");
+    expect(refused).toMatchObject({ tone: "red", label: "Stopped after HTTP 401" });
+    expect(refused.stopped?.title).toBe("The Stavka bridge stopped after HTTP 401");
+    expect(refused.stopped?.explanation).toContain("credentials");
+    expect(refused.stopped?.explanation).toContain("until the server is restarted");
+    expect(stopped(403, "x").stopped?.explanation).toContain("Access policy");
+    expect(stopped(409, "x").stopped?.explanation).toContain("replayed mission epoch");
+    expect(stopped(400, "x").stopped?.explanation).toContain("body the Commander refused");
+    const other = stopped(null, "REST headers rejected.");
+    expect(other.label).toBe("Stopped");
+    expect(other.stopped?.explanation).toContain("REST headers rejected.");
+  });
+
+  it("does not call an older agent's marker a live connection", () => {
+    expect(bridgeView(serverStatus).label).toBe("Connected at some point since the last start");
+    expect(bridgeView({ ...serverStatus, bridge_connected: false })).toMatchObject({
+      tone: "orange",
+      label: "Not connected since the last start",
+    });
+    expect(bridgeView({ ...serverStatus, bridge_connected: null }).label).toBe("Unknown");
+  });
+});
 
 describe("Host page: what it asks the host for", () => {
   it("reads the server's errors only, bounded, until the operator widens it", () => {

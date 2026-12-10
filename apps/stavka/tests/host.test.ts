@@ -50,6 +50,37 @@ describe("host endpoints: a reachable agent", () => {
     ]);
   });
 
+  it("passes the bridge's state on, and reads a reply with fields it does not know", async () => {
+    const bridge = {
+      state: "stopped",
+      mission_epoch: 1796927291,
+      stopped_http_status: 409,
+      stopped_reason: "Bridge stopped after HTTP 409; inspect server configuration.",
+      last_line_at_ms: 1_796_923_300_000,
+    };
+    // The reply as agent 0.3.0 writes it, with a field a later agent might add:
+    // an app built from an older contract must keep reading it.
+    const raw = (body: unknown): HostAgentBinding => ({
+      fetch: () =>
+        Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+    });
+    const newer = { ...serverStatus, bridge_connected: false, bridge, a_later_field: { x: 1 } };
+    const response = await get(harness({ HOST_AGENT: raw(newer) }), "/status");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      reachable: true,
+      server: { ...serverStatus, bridge_connected: false, bridge },
+    });
+    // An agent older than the field: the status still reads, without `bridge`.
+    const older = await get(harness({ HOST_AGENT: raw(serverStatus) }), "/status");
+    expect(await older.json()).toEqual({ reachable: true, server: serverStatus });
+  });
+
   it("never shows the bearer to the browser", async () => {
     const app = harness();
     for (const path of ["/status", "/doctor", "/checks", "/logs"]) {

@@ -35,6 +35,35 @@ export const ServerState = Schema.Literals([
 ]);
 export type ServerState = typeof ServerState.Type;
 
+/**
+ * What the addon's bridge to the Commander last said in the server log, for
+ * the current server process only. `connecting`: the bridge started and has
+ * not connected yet. `connected`: the Commander accepted it and nothing since
+ * says it stopped. `stopped`: the addon gave up and will not try again until
+ * the server restarts. `unknown`: the log of this process has no bridge line
+ * the agent can read (the addon is not loaded, has no profile, or the lines
+ * left the part of the log the agent reads).
+ */
+export const BridgeState = Schema.Literals(["connecting", "connected", "stopped", "unknown"]);
+export type BridgeState = typeof BridgeState.Type;
+
+export const BridgeStatus = Schema.Struct({
+  state: BridgeState,
+  /** The mission epoch the bridge announced when it started. */
+  mission_epoch: Schema.NullOr(Natural),
+  /** The HTTP status after which a `stopped` bridge stopped; `null` for any other stop. */
+  stopped_http_status: Schema.NullOr(Natural),
+  /** The addon's own line for a `stopped` bridge, without the `[Stavka]` tag. */
+  stopped_reason: Schema.NullOr(Message),
+  /**
+   * When the newest log line that says something about the bridge's state was
+   * written. The server flushes its log in bursts, so this can be a couple of
+   * minutes late.
+   */
+  last_line_at_ms: Schema.NullOr(EpochMs),
+});
+export type BridgeStatus = typeof BridgeStatus.Type;
+
 /** The public game server (`reforger-server`). Unknown values are `null`. */
 export const ServerStatus = Schema.Struct({
   state: ServerState,
@@ -47,8 +76,13 @@ export const ServerStatus = Schema.Struct({
   started_at_ms: Schema.NullOr(EpochMs),
   uptime_seconds: Schema.NullOr(Natural),
   player_count: Schema.NullOr(Natural),
-  /** Whether the bridge's connected marker is in the log since the last start. */
+  /** `bridge.state === "connected"`, kept for callers older than `bridge`. */
   bridge_connected: Schema.NullOr(Schema.Boolean),
+  /**
+   * `null` when the server is not running. Optional so that the reply of an
+   * agent older than 0.3.0 still decodes; an agent from 0.3.0 always sends it.
+   */
+  bridge: Schema.optionalKey(Schema.NullOr(BridgeStatus)),
   checked_at_ms: EpochMs,
 });
 export type ServerStatus = typeof ServerStatus.Type;
@@ -66,19 +100,24 @@ export type InstallAddonRequest = typeof InstallAddonRequest.Type;
 
 /**
  * `connected`: installed, restarted and the bridge connected. `installed`: the
- * server restarted on the build but the marker did not appear in time.
+ * server restarted on the build but the bridge did not connect: the marker did
+ * not appear in time, or the bridge stopped (`server.bridge` says why) and the
+ * wait ended at once.
  */
 export const InstallAddonResult = Schema.Struct({
   build: Slug,
   status: Schema.Literals(["connected", "installed"]),
   waited_ms: Natural,
   server: ServerStatus,
+  /** Why the bridge of an `installed` build stopped; absent or `null` otherwise. */
+  message: Schema.optionalKey(Schema.NullOr(Message)),
 });
 export type InstallAddonResult = typeof InstallAddonResult.Type;
 
 /**
  * `running`: the build is being copied, the server restarted, or the bridge
- * awaited. `connected` and `installed` are `InstallAddonResult`'s. `failed`:
+ * awaited. `connected` and `installed` are `InstallAddonResult`'s; an
+ * `installed` whose bridge stopped carries the reason in `message`. `failed`:
  * the install stopped before the server was restarted on the build, or the
  * agent was interrupted; `message` says which.
  */
@@ -99,7 +138,7 @@ export const InstallState = Schema.Struct({
   finished_at_ms: Schema.NullOr(EpochMs),
   /** From the restart to the end of the wait; `null` until the install ends. */
   waited_ms: Schema.NullOr(Natural),
-  /** Why a `failed` install failed. */
+  /** Why a `failed` install failed, or why the bridge of an `installed` one stopped. */
   message: Schema.NullOr(Message),
 });
 export type InstallState = typeof InstallState.Type;

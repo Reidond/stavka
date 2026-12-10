@@ -1,8 +1,9 @@
 import { statfs } from "node:fs/promises";
 
-import { CheckRun, InstallState, Slug } from "@stavka/host-api";
+import { BridgeStatus, CheckRun, InstallState, Slug } from "@stavka/host-api";
 import { Clock, Context, Data, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 
+import type { BridgeScan } from "./bridge";
 import { AgentConfig } from "./config";
 import type { RawLogLine } from "./podman";
 
@@ -84,6 +85,12 @@ export const buildIdTime = (build: string): number | null => {
   return Number.isFinite(time) && time >= 0 ? time : null;
 };
 
+const StoredBridgeScan = Schema.Struct({
+  started_at_ms: Schema.Number,
+  scanned_to_ms: Schema.NullOr(Schema.Number),
+  bridge: BridgeStatus,
+});
+
 const StoredLog = Schema.Array(
   Schema.Struct({ atMs: Schema.NullOr(Schema.Number), text: Schema.String }),
 );
@@ -103,6 +110,9 @@ export interface StoreShape {
   /** The install in progress or the last one; `null` when none is recorded or readable. */
   readonly install: Effect.Effect<InstallState | null, StoreError>;
   readonly setInstall: (state: InstallState) => Effect.Effect<void, StoreError>;
+  /** How far the server log has been read for the bridge's state; `null` when none is readable. */
+  readonly bridgeScan: Effect.Effect<BridgeScan | null, StoreError>;
+  readonly setBridgeScan: (scan: BridgeScan) => Effect.Effect<void, StoreError>;
   readonly saveRun: (run: CheckRun) => Effect.Effect<void, StoreError>;
   readonly getRun: (runId: string) => Effect.Effect<Option.Option<CheckRun>, StoreError>;
   /** Newest first. */
@@ -177,6 +187,7 @@ export const StoreLive = Layer.effect(
     const buildsRoot = path.join(root, "builds");
     const metaFile = (build: string) => path.join(buildsRoot, ".meta", `${build}.json`);
     const installFile = path.join(agent, "install.json");
+    const bridgeFile = path.join(agent, "bridge.json");
     const isSlug = Schema.is(Slug);
     const text = (value: string | null | undefined): string | null => {
       const trimmed = (value ?? "").trim().slice(0, 128).trim();
@@ -267,6 +278,11 @@ export const StoreLive = Layer.effect(
         return yield* readJson(InstallState, installFile).pipe(Effect.orElseSucceed(() => null));
       }),
       setInstall: (state) => writeJson(installFile, state),
+      bridgeScan: Effect.gen(function* () {
+        if (!(yield* exists(bridgeFile))) return null;
+        return yield* readJson(StoredBridgeScan, bridgeFile).pipe(Effect.orElseSucceed(() => null));
+      }),
+      setBridgeScan: (scan) => writeJson(bridgeFile, scan),
       saveRun: (run) => writeJson(path.join(runs, `${run.run_id}.json`), run),
       getRun: (runId) =>
         Effect.gen(function* () {
