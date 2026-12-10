@@ -1,0 +1,231 @@
+import { Schema } from "effect";
+
+const Text = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128), Schema.isTrimmed());
+const Message = Schema.String.check(Schema.isMaxLength(2000));
+const Finite = Schema.Number.check(Schema.isFinite());
+const Natural = Finite.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const EpochMs = Natural;
+
+/**
+ * An identifier the agent may turn into a container name, a directory name or
+ * a file name: letters, digits, dot, underscore and dash, starting with a
+ * letter or digit. Nothing that can leave a directory or reach a shell.
+ */
+export const Slug = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
+  Schema.makeFilter((value) => (value.includes("..") ? "must not contain '..'" : undefined)),
+);
+export type Slug = typeof Slug.Type;
+
+/** A check run id, issued by the agent. */
+export const RunId = Slug;
+export type RunId = typeof RunId.Type;
+
+/**
+ * `missing`: the container does not exist. `failed`: it exited non-zero or is
+ * in a state Podman reports as dead. The rest are Podman's own states.
+ */
+export const ServerState = Schema.Literals([
+  "missing",
+  "stopped",
+  "starting",
+  "running",
+  "stopping",
+  "failed",
+]);
+export type ServerState = typeof ServerState.Type;
+
+/** The public game server (`reforger-server`). Unknown values are `null`. */
+export const ServerStatus = Schema.Struct({
+  state: ServerState,
+  container: Text,
+  image: Schema.NullOr(Message),
+  /** The pinned game version the server files were installed at. */
+  game_version: Schema.NullOr(Text),
+  /** The addon build installed by the last `installAddon`. */
+  addon_build: Schema.NullOr(Slug),
+  started_at_ms: Schema.NullOr(EpochMs),
+  uptime_seconds: Schema.NullOr(Natural),
+  player_count: Schema.NullOr(Natural),
+  /** Whether the bridge's connected marker is in the log since the last start. */
+  bridge_connected: Schema.NullOr(Schema.Boolean),
+  checked_at_ms: EpochMs,
+});
+export type ServerStatus = typeof ServerStatus.Type;
+
+/**
+ * Install a build that is already on the host under the agent's builds
+ * directory, restart the server and wait for the bridge's connected marker.
+ */
+export const InstallAddonRequest = Schema.Struct({
+  build: Slug,
+  /** How long to wait for the connected marker; default 90, at most 300. */
+  wait_seconds: Schema.optionalKey(Natural.check(Schema.isBetween({ minimum: 0, maximum: 300 }))),
+});
+export type InstallAddonRequest = typeof InstallAddonRequest.Type;
+
+/**
+ * `connected`: installed, restarted and the bridge connected. `installed`: the
+ * server restarted on the build but the marker did not appear in time.
+ */
+export const InstallAddonResult = Schema.Struct({
+  build: Slug,
+  status: Schema.Literals(["connected", "installed"]),
+  waited_ms: Natural,
+  server: ServerStatus,
+});
+export type InstallAddonResult = typeof InstallAddonResult.Type;
+
+/** `compile` stops after the server's script compilation; `smoke` runs the scenario. */
+export const CheckKind = Schema.Literals(["compile", "smoke"]);
+export type CheckKind = typeof CheckKind.Type;
+
+export const StartCheckRequest = Schema.Struct({
+  kind: CheckKind,
+  /** A build under the agent's builds directory; omitted means the synced sources. */
+  build: Schema.optionalKey(Slug),
+});
+export type StartCheckRequest = typeof StartCheckRequest.Type;
+
+export const CheckStarted = Schema.Struct({ run_id: RunId });
+export type CheckStarted = typeof CheckStarted.Type;
+
+/** `queued` and `running` are not terminal; the other four are `PRODUCT.md` 9.4's. */
+export const CheckStatus = Schema.Literals([
+  "queued",
+  "running",
+  "passed",
+  "failed",
+  "blocked",
+  "timeout",
+]);
+export type CheckStatus = typeof CheckStatus.Type;
+
+export const Diagnostic = Schema.Struct({
+  file: Message,
+  line: Schema.NullOr(Natural),
+  message: Message,
+});
+export type Diagnostic = typeof Diagnostic.Type;
+
+export const Assertion = Schema.Struct({
+  name: Message,
+  passed: Schema.Boolean,
+  message: Schema.NullOr(Message),
+});
+export type Assertion = typeof Assertion.Type;
+
+/** One step of a run and how long it took. */
+export const Timing = Schema.Struct({ step: Text, ms: Natural });
+export type Timing = typeof Timing.Type;
+
+export const CheckRun = Schema.Struct({
+  run_id: RunId,
+  kind: CheckKind,
+  status: CheckStatus,
+  build: Schema.NullOr(Slug),
+  created_at_ms: EpochMs,
+  started_at_ms: Schema.NullOr(EpochMs),
+  finished_at_ms: Schema.NullOr(EpochMs),
+  /** Why a run is `blocked`, `timeout` or `failed` outside the game. */
+  message: Schema.NullOr(Message),
+  source_hash: Schema.NullOr(Text),
+  game_version: Schema.NullOr(Text),
+  diagnostics: Schema.Array(Diagnostic),
+  assertions: Schema.Array(Assertion),
+  timings: Schema.Array(Timing),
+});
+export type CheckRun = typeof CheckRun.Type;
+
+export const CheckRunParams = { run_id: RunId };
+
+export const CheckList = Schema.Struct({ runs: Schema.Array(CheckRun) });
+export type CheckList = typeof CheckList.Type;
+
+/** Which container's log to read. */
+export const LogSource = Schema.Literals(["server", "check", "agent"]);
+export type LogSource = typeof LogSource.Type;
+
+/** `error` is the default; `warning` adds warnings; `all` is unfiltered. */
+export const LogLevel = Schema.Literals(["error", "warning", "all"]);
+export type LogLevel = typeof LogLevel.Type;
+
+export const MAX_LOG_LINES = 500;
+export const DEFAULT_LOG_LINES = 100;
+export const MAX_LOG_LINE_LENGTH = 2000;
+
+const IntegerFromString = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
+/** Query of `GET /v1/logs`; every key is optional and arrives as a string. */
+export const LogQuery = {
+  source: Schema.optionalKey(LogSource),
+  level: Schema.optionalKey(LogLevel),
+  /** 1 to 500 lines, newest last; default 100. */
+  limit: Schema.optionalKey(
+    IntegerFromString.check(Schema.isBetween({ minimum: 1, maximum: MAX_LOG_LINES })),
+  ),
+  /** Only lines at or after this time. */
+  since_ms: Schema.optionalKey(IntegerFromString),
+  /** Only lines containing this text, case-insensitive. Not a pattern. */
+  contains: Schema.optionalKey(Text),
+  /** Required when `source` is `check`. */
+  run_id: Schema.optionalKey(RunId),
+};
+
+export const LogLine = Schema.Struct({
+  at_ms: Schema.NullOr(EpochMs),
+  level: Schema.Literals(["error", "warning", "info"]),
+  /** At most 2000 characters; longer lines are cut. */
+  text: Schema.String,
+});
+export type LogLine = typeof LogLine.Type;
+
+export const LogPage = Schema.Struct({
+  source: LogSource,
+  level: LogLevel,
+  lines: Schema.Array(LogLine),
+  /** True when more matching lines existed than `limit`; the oldest were dropped. */
+  truncated: Schema.Boolean,
+});
+export type LogPage = typeof LogPage.Type;
+
+export const DoctorFinding = Schema.Struct({
+  name: Text,
+  status: Schema.Literals(["ok", "warning", "failed"]),
+  message: Message,
+});
+export type DoctorFinding = typeof DoctorFinding.Type;
+
+export const DoctorContainer = Schema.Struct({
+  name: Message,
+  image: Message,
+  state: Text,
+  created_at_ms: Schema.NullOr(EpochMs),
+  /** A check container that outlived its run, or a managed one that is dead. */
+  stale: Schema.Boolean,
+});
+export type DoctorContainer = typeof DoctorContainer.Type;
+
+export const DoctorLock = Schema.Struct({
+  name: Text,
+  holder: Schema.NullOr(Message),
+  held_since_ms: Schema.NullOr(EpochMs),
+});
+export type DoctorLock = typeof DoctorLock.Type;
+
+export const DoctorReport = Schema.Struct({
+  /** False when any finding is `failed`. */
+  ok: Schema.Boolean,
+  checked_at_ms: EpochMs,
+  agent_version: Text,
+  podman_version: Schema.NullOr(Text),
+  game_version: Schema.NullOr(Text),
+  disk: Schema.NullOr(Schema.Struct({ path: Message, free_bytes: Natural, total_bytes: Natural })),
+  containers: Schema.Array(DoctorContainer),
+  locks: Schema.Array(DoctorLock),
+  findings: Schema.Array(DoctorFinding),
+});
+export type DoctorReport = typeof DoctorReport.Type;

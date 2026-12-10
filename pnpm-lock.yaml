@@ -44,6 +44,12 @@ importers:
         specifier: 4.0.0-beta.102
         version: 4.0.0-beta.102
 
+  packages/host-api:
+    dependencies:
+      effect:
+        specifier: 4.0.0-beta.102
+        version: 4.0.0-beta.102
+
   packages/inference-api:
     dependencies:
       effect:
