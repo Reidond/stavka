@@ -382,15 +382,20 @@ export const HostLive = Layer.effect(
           lock.holder === installHolder(recorded.build) &&
           lock.expires_at_ms > now,
       );
+      if (held) return { install: recorded };
+      // The lock is released only after the end of an install is recorded, so
+      // an install that ended between the two reads above shows in a second one.
+      const settled = yield* store.install;
       return {
-        install: held
-          ? recorded
-          : {
-              ...recorded,
-              status: "failed" as const,
-              message:
-                "the install was interrupted before it finished; read the server status and install again",
-            },
+        install:
+          settled === null || settled.status !== "running"
+            ? settled
+            : {
+                ...recorded,
+                status: "failed" as const,
+                message:
+                  "the install was interrupted before it finished; read the server status and install again",
+              },
       };
     });
 
