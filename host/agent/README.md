@@ -57,6 +57,7 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 | `addons/Stavka/`            | The installed build; the game server mounts it                         |
 | `agent/state.json`          | The installed build id                                                 |
 | `agent/install.json`        | The install in progress, or the last one                               |
+| `agent/bridge.json`         | How far the server log was read for the bridge's state, and that state |
 | `agent/runs/<run_id>.json`  | Check runs                                                             |
 | `agent/results/<run_id>/`   | `result.json` written by the check container, and its log              |
 | `agent/locks/*.lock`        | Held locks                                                             |
@@ -129,11 +130,46 @@ A check with no `--build` runs `sources/`, which `host/bin/mod-check`
 (`pnpm mod:check`) fills on every run.
 
 `install` copies the build, restarts the container and waits for the bridge
-only while the server is up: a server that refuses to start without its
-profile returns `installed` at once. `bridge_connected` is the log line
-`[Stavka] Commander connected.` since the last start; `player_count` is the
-newest `Player: N` in the server's statistics lines (the unit passes
-`-logStats 10000`), or `null`.
+only while the server is up and the bridge has not stopped: a server that
+refuses to start without its profile returns `installed` at once, and so does
+one whose bridge stopped, with the reason in `message`.
+
+## The bridge's state
+
+`status.bridge` is read from the addon's own lines in the server log
+(`mods/Stavka/scripts/Game/Stavka/StavkaRuntime.c`), for the current server
+process only (lines since the container's last start):
+
+| Line after `SCRIPT … : [Stavka] `                                                                            | State                                               |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| `Authority bridge enabled`, `Mission epoch <n>.`                                                             | `connecting`, with `mission_epoch`                  |
+| `Commander connected.`                                                                                       | `connected`                                         |
+| `First snapshot acknowledged.`, `Snapshot acknowledged: tick=`, `Commander orders received:`, `Native terrain accepted.` | `connected`: the addon prints them only while the Commander answers |
+| `Bridge stopped after HTTP <code>`                                                                           | `stopped`, with `stopped_http_status`               |
+| `… bridge stopped …`, `… bridge disabled.`, `REST headers rejected.`                                         | `stopped`, with the line in `stopped_reason`        |
+| `Request failed; retry in …`, `Request rejected: …`, orders, receipts, anything else                         | no change                                           |
+
+No bridge line at all is `unknown`: the addon is not loaded, has no profile,
+or has not started yet. `bridge_connected` is `state === "connected"`, so it
+is no longer true for a bridge that connected and then stopped.
+`last_line_at_ms` is Podman's time for the newest of those lines; the server
+writes its log in bursts, so it can be a minute or two behind.
+
+A busy server writes about 150 log lines a minute, so the lines that set the
+state leave any bounded part of the log within the hour. The agent therefore
+keeps the state and the time of the last line it read in `agent/bridge.json`
+and only applies what was written since: each read asks Podman for the newest
+5 000 lines since the start, the first read of a process for 40 000. `serve`
+reads the status every 30 s so that nothing is missed while nobody is
+looking. If more than 5 000 lines were written between two reads anyway (the
+agent was down for more than half an hour), the agent does not pretend: the
+state is what the newest 5 000 lines show, `unknown` if they show nothing,
+with the epoch it knew.
+
+`player_count` is the `Player: N` of the newest statistics line
+(`FPS: …, Mem: …, Player: 0, AI: …`; the unit passes `-logStats 10000`) among
+the newest 5 000 lines, and `null` when there is none: a line that merely
+contains `Player:` is not read as a count.
 
 Measured on the host on 2026-12-10, game 1.9.0.47, through the CLI:
 `status`, `doctor`, `checks`, `check-result` and `logs` 0.2–0.4 s;
@@ -163,18 +199,55 @@ Names only; values live in the unit and in Podman secrets.
 ## Install on the host
 
 Rootless, under the operator's account. Nothing is installed on the host; the
-units go where Podman reads quadlets.
+units go where Podman reads quadlets. The image is built on the host from one
+commit of this repository, in one fixed place, `~/stavka/build/agent`
+(next to `~/stavka/build/reforger`, the game image's context).
 
 ```
-# from the repository root, on the host
-podman build -f host/agent/Dockerfile -t localhost/stavka/host-agent:latest .
+# from a checkout on a developer machine: build the image on the host
+host/bin/agent-update --build-only
+# once, on the host
+podman tag localhost/stavka/host-agent:<tag printed above> localhost/stavka/host-agent:latest
 openssl rand -hex 32 | tr -d '\n' | podman secret create stavka-host-agent-bearer -
 mkdir -p ~/stavka/agent ~/.config/containers/systemd
-cp host/agent/stavka.network host/agent/stavka-host-agent.container ~/.config/containers/systemd/
+cp ~/stavka/build/agent/host/agent/stavka.network ~/stavka/build/agent/host/agent/stavka-host-agent.container ~/.config/containers/systemd/
 systemctl --user enable --now podman.socket
 systemctl --user daemon-reload
 systemctl --user start stavka-host-agent.service
 ```
+
+## Update and roll back
+
+```
+host/bin/agent-update [<commit>]   # default HEAD
+host/bin/agent-update --rollback
+```
+
+`agent-update` replaces `~/stavka/build/agent` with the files of that commit
+the image needs (`git archive`, so uncommitted changes are never built),
+builds `localhost/stavka/host-agent:<first 12 characters of the commit>` with
+the label `stavka.commit`, keeps the image that was `:latest` as `:previous`,
+moves `:latest` to the new image, restarts `stavka-host-agent.service` and
+prints the agent's `doctor` report, whose `agent_version` says what answers.
+Only that unit is restarted: the game server and the tunnel keep running, and
+an install or a check in progress is cut short (its lock expires; see above).
+`--build-only` stops after the build and leaves `:latest` and the unit alone.
+
+`--rollback` moves `:latest` back to `:previous`, keeps the image it left as
+`:rolled-back` and restarts the unit. By hand, for any earlier image that
+`podman images localhost/stavka/host-agent` still lists:
+
+```
+podman tag localhost/stavka/host-agent:<tag> localhost/stavka/host-agent:latest
+systemctl --user restart stavka-host-agent.service
+podman exec stavka-host-agent host-agent doctor
+```
+
+An older agent ignores `agent/bridge.json` and answers without `bridge`; the
+app then shows what `bridge_connected` meant before 0.3.0. The unit file is
+not copied by an update: after a change to
+`host/agent/stavka-host-agent.container`, copy it from `~/stavka/build/agent`
+as above, then `systemctl --user daemon-reload` and restart the unit.
 
 The same bearer is the Worker secret `HOST_AGENT_BEARER` on the app. The unit
 restarts on failure and, with lingering enabled for the account, starts at
