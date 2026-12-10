@@ -68,7 +68,11 @@ export const accessLogin: FakeReply = {
   body: "<html><body>Redirecting to Cloudflare Access</body></html>",
 };
 
-export const tickReply = (tick: TickRequest, requestFull: boolean, groups: number): TickResponse => ({
+export const tickReply = (
+  tick: TickRequest,
+  requestFull: boolean,
+  groups: number,
+): TickResponse => ({
   protocol_version: 1,
   tick_id: tick.tick_id,
   tick_rate_hint: 1000,

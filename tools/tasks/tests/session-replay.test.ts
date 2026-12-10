@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -205,7 +205,12 @@ describe("session replay against the fake origin", () => {
     const run = await play({ accessClientSecret: "another-secret-that-does-not-match-0000" });
     const { failure } = run.report;
     expect(run.report.ok).toBe(false);
-    expect(failure).toMatchObject({ kind: "AccessRefused", path: "/api/connect", status: 302, step: 1 });
+    expect(failure).toMatchObject({
+      kind: "AccessRefused",
+      path: "/api/connect",
+      status: 302,
+      step: 1,
+    });
     expect(failure?.hint).toContain("Service Auth");
     expect(failure?.message).toContain("login page");
     expect(run.report.steps[0]?.reply).toMatchObject({
@@ -222,7 +227,11 @@ describe("session replay against the fake origin", () => {
 
   it("names Access for an edge 403 and for the app's own Access errors", async () => {
     const edge = await play({
-      override: () => ({ status: 403, headers: { "content-type": "text/html" }, body: "Forbidden" }),
+      override: () => ({
+        status: 403,
+        headers: { "content-type": "text/html" },
+        body: "Forbidden",
+      }),
     });
     expect(edge.report.failure).toMatchObject({ kind: "AccessRefused", status: 403 });
     expect(edge.report.failure?.hint).toContain("Service Auth");
@@ -363,12 +372,17 @@ describe("session replay against the fake origin", () => {
     expect(stale.origin.requests.filter((request) => request.path === "/api/tick")).toHaveLength(1);
     await fake?.close();
 
-    const empty = await play({
-      override: (request) =>
-        request.path === "/api/connect" ? errorReply(400, "EMPTY_REQUEST_BODY") : undefined,
-    }, { maxRetries: 6 });
+    const empty = await play(
+      {
+        override: (request) =>
+          request.path === "/api/connect" ? errorReply(400, "EMPTY_REQUEST_BODY") : undefined,
+      },
+      { maxRetries: 6 },
+    );
     // `StavkaWire.RetryEmptyBody`: three retries, then the bridge stops.
-    expect(empty.origin.requests.filter((request) => request.path === "/api/connect")).toHaveLength(4);
+    expect(empty.origin.requests.filter((request) => request.path === "/api/connect")).toHaveLength(
+      4,
+    );
     expect(empty.report.failure).toMatchObject({ kind: "RequestRefused", status: 400 });
   });
 
@@ -423,9 +437,9 @@ describe("session replay against the fake origin", () => {
     expect(types.slice(1).map((tick) => tick.full_snapshot_interval)).toEqual(
       Array.from({ length: 40 }, () => 2),
     );
-    expect(types.filter((tick) => tick.tick_id % 2 === 0).every((tick) => tick.type === "full")).toBe(
-      true,
-    );
+    expect(
+      types.filter((tick) => tick.tick_id % 2 === 0).every((tick) => tick.type === "full"),
+    ).toBe(true);
     expect(run.report.warnings.join(" ")).toContain("detection range");
     // 1 ms and 20 ms hints are held to the addon's floor of 100 ms between requests.
     expect(Date.now() - started).toBeGreaterThanOrEqual(42 * 100);
@@ -498,19 +512,27 @@ describe("session replay against the fake origin", () => {
 });
 
 describe("the command", () => {
-  const cli = (args: ReadonlyArray<string>, environment: Readonly<Record<string, string>>) =>
-    new Promise<{ code: number; stdout: string; stderr: string }>((done) => {
-      execFile(
-        process.execPath,
-        ["--import", "tsx", "src/cli.ts", "session-replay", ...args],
-        {
-          cwd: packageRoot,
-          env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? "", ...environment },
-        },
-        (error, stdout, stderr) =>
-          done({ code: error === null ? 0 : Number(error.code ?? 1), stdout, stderr }),
-      );
+  const start = (args: ReadonlyArray<string>, environment: Readonly<Record<string, string>>) => {
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", "src/cli.ts", "session-replay", ...args],
+      {
+        cwd: packageRoot,
+        env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? "", ...environment },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
+    const done = new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+      child.on("close", (code) => resolve({ code, stdout, stderr }));
     });
+    return { child, done };
+  };
+  const cli = (args: ReadonlyArray<string>, environment: Readonly<Record<string, string>>) =>
+    start(args, environment).done;
 
   it("prints one JSON document, progress on stderr, and reads credentials from files", async () => {
     fake = await startFakeOrigin(secrets);
@@ -567,6 +589,32 @@ describe("the command", () => {
     expect((JSON.parse(result.stdout) as ReplayReport).failure?.kind).toBe("AccessRefused");
     expect(result.stderr).toContain("AccessRefused");
     expect(result.stderr).toContain("Service Auth");
+    expectNoSecrets(result.stdout + result.stderr);
+  }, 30_000);
+
+  it("disconnects and prints its document on SIGINT", async () => {
+    fake = await startFakeOrigin({
+      ...secrets,
+      override: (request) => (request.index === 6 ? "hang" : undefined),
+    });
+    const origin = fake;
+    const { child, done } = start(["--pace", "fast", "--timeout", "60"], {
+      STAVKA_ORIGIN: origin.origin,
+      STAVKA_ACCESS_CLIENT_ID: secrets.accessClientId,
+      STAVKA_ACCESS_CLIENT_SECRET: secrets.accessClientSecret,
+      STAVKA_GAME_BEARER: secrets.gameBearer,
+    });
+    for (let waited = 0; origin.requests.length < 7 && waited < 20_000; waited += 20) {
+      await new Promise((wake) => setTimeout(wake, 20));
+    }
+    expect(origin.requests).toHaveLength(7);
+    child.kill("SIGINT");
+    const result = await done;
+    expect(result.code).not.toBe(0);
+    const report = JSON.parse(result.stdout) as ReplayReport;
+    expect(report.failure?.kind).toBe("ReplayInterrupted");
+    expect(report.totals).toMatchObject({ ticks_acknowledged: 4, disconnect_accepted: true });
+    expect(origin.requests.at(-1)?.path).toBe("/api/disconnect");
     expectNoSecrets(result.stdout + result.stderr);
   }, 30_000);
 
@@ -687,10 +735,7 @@ describe("session replay inputs", () => {
     expect(capture.sessionId).toBe("check-capture");
     expect(capture.ticks).toHaveLength(41);
     const missing = await Effect.runPromise(
-      loadCapture(captureDirectory, "BLUFOR").pipe(
-        Effect.provide(NodeServices.layer),
-        Effect.flip,
-      ),
+      loadCapture(captureDirectory, "BLUFOR").pipe(Effect.provide(NodeServices.layer), Effect.flip),
     );
     expect(missing._tag).toBe("CaptureInvalid");
     expect(missing.message).toContain("OPFOR");
@@ -704,7 +749,7 @@ describe("session replay stays an explicit operator action", () => {
         readonly scripts: Readonly<Record<string, string>>;
       }
     ).scripts;
-    expect(scripts["session:replay"]).toBe("pnpm --filter @stavka/tasks session:replay");
+    expect(scripts["session:replay"]).toBe("pnpm --silent --filter @stavka/tasks session:replay");
     const words = [...verificationTask, ...workspaceReplayTask].flatMap((c) => c.arguments);
     expect(words.join(" ")).not.toContain("session");
     const ci = readFileSync(join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");

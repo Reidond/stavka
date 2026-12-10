@@ -1118,11 +1118,19 @@ const bodyFor = (
   fullInterval: number,
   capturedInterval: number,
   own: (text: string) => string,
-): { readonly meta: Pick<Step, "file" | "tick_id" | "body" | "body_type">; readonly body: string } => {
+): {
+  readonly meta: Pick<Step, "file" | "tick_id" | "body" | "body_type">;
+  readonly body: string;
+} => {
   const { tick, entry } = captured;
   if (tick.type === "delta" && wantsFull) {
     return {
-      meta: { file: entry.file, tick_id: tick.tick_id, body: "synthesized_full", body_type: "full" },
+      meta: {
+        file: entry.file,
+        tick_id: tick.tick_id,
+        body: "synthesized_full",
+        body_type: "full",
+      },
       // Through the same rewrite, so event ids carry this session's id too.
       body: own(fullFromDelta(tick, world, fullInterval)),
     };
@@ -1223,9 +1231,13 @@ export const sessionReplay = (repositoryRoot: string, args: ReadonlyArray<string
       const named = parsed.success.capture ?? DEFAULT_CAPTURE;
       const underCaptures = path.join(repositoryRoot, CAPTURES, named);
       const directory =
-        !named.includes("/") && (yield* fs.exists(underCaptures).pipe(Effect.orElseSucceed(() => false)))
+        !named.includes("/") &&
+        (yield* fs.exists(underCaptures).pipe(Effect.orElseSucceed(() => false)))
           ? underCaptures
-          : path.resolve(Option.getOrElse(found.callerDirectory, () => process.cwd()), named);
+          : path.resolve(
+              Option.getOrElse(found.callerDirectory, () => process.cwd()),
+              named,
+            );
       const echoed = echoedIn(credentials, {
         "the command line": args.join(" "),
         "the origin": origin.success,
