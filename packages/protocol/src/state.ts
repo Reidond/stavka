@@ -25,7 +25,11 @@ export const ObjectiveState = Schema.Struct({
 });
 export type ObjectiveState = typeof ObjectiveState.Type;
 
-/** Every status `StavkaGroups.c` assigns. */
+/**
+ * Every status `StavkaGroups.c` assigns. A status names the group's standing
+ * order, not what it is doing: `engaged` means an `attack_group` or
+ * `sweep_group` order was accepted, with or without an enemy in sight.
+ */
 export const GroupStatus = Schema.Literals([
   "initializing",
   "idle",
@@ -36,7 +40,11 @@ export const GroupStatus = Schema.Literals([
 ]);
 export type GroupStatus = typeof GroupStatus.Type;
 
-/** `current` may be 0 with `max` 0 while a spawned group is `initializing`. */
+/**
+ * `current` may be 0 with `max` 0 while a spawned group is `initializing`;
+ * both then grow together as members appear (2, 4, 6 over three ticks in the
+ * 1.9.0.47 captures).
+ */
 export const Strength = Schema.Struct({ current: Natural, max: Natural });
 
 export const GroupState = Schema.Struct({
