@@ -12,9 +12,10 @@ description: |
 
 ## Stavka CLI workflow
 
-For this repository, prefer the native CLI tooling over desktop automation.
-Read [the command guide](../../../docs/arma/cli-tooling.md) for options and
-evidence semantics. The following paths were exercised on Windows with 1.8.0.13:
+The native CLI tooling below was removed in the 2026-12-10 workspace reset and
+exists only in git history at `f4efa4d` (`tools/tasks`, with its guide at
+`docs/arma/cli-tooling.md`). Once it is rebuilt, prefer it over desktop
+automation. The following paths were exercised on Windows with 1.8.0.13:
 
 - `pnpm mod:doctor` checks the installed game/Tools and conflicting editors.
 - `pnpm mod:validate -- --target PC` provides fast native compilation;

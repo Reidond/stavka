@@ -2,7 +2,7 @@
 
 ## Reset state
 
-- The workspace was reset on 2026-12-10. Only this contract, `PRODUCT.md`, selected `docs/`, the `.agents/skills`, and the Arma Reforger addons in `mods/` remain; the previous implementation is preserved in git history at `f4efa4d`.
+- The workspace was reset on 2026-12-10. Only this contract, `PRODUCT.md`, the Arma Reforger skills in `.agents/skills`, and the Arma Reforger addons in `mods/` remain; the previous implementation is preserved in git history at `f4efa4d`.
 - The rules below are the contract for the rebuild. A rule that names a package, script, workflow, or deployed service that does not exist yet describes the target and applies from the moment that piece is recreated. Do not claim a check passed when its command does not exist.
 
 ## Python
@@ -11,7 +11,7 @@
 
 ## Backend architecture
 
-- Use Effect v4 for application, domain, service, orchestration, validation, configuration, concurrency, and infrastructure code. Follow the `effect-v4` skill when writing or reviewing Effect code.
+- Use Effect v4 for application, domain, service, orchestration, validation, configuration, concurrency, and infrastructure code.
 - Define every HTTP API contract-first with Effect v4 `HttpApi`, `HttpApiGroup`, and `HttpApiEndpoint`, implement it with `HttpApiBuilder`, and run it through the appropriate Node or web-standard Effect adapter. Do not add Hono, `effect-http`, or hand-written URL pathname dispatch.
 - Keep Promise- and callback-based code at unavoidable framework boundaries only (React rendering, Cloudflare/SDK inheritance hooks, and tiny runtime adapters); enter Effect immediately at the boundary.
 - Model dependencies as Effect services and Layers, expected failures as typed errors, configuration with Effect Config, and wire/persistence validation with Effect Schema. Avoid `Effect.runPromise` below an application entrypoint or framework adapter.
