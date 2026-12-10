@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HostAgentBinding } from "../src/worker/upstream";
 import {
   accessToken,
+  buildList,
   checkRun,
   doctorReport,
   errorCode,
@@ -10,6 +11,7 @@ import {
   harness,
   HOST_BEARER,
   hostScript,
+  installRunning,
   logPage,
   ORIGIN,
   serverStatus,
@@ -93,10 +95,51 @@ describe("host endpoints: a reachable agent", () => {
   it("refuses a build id that is not a slug before anything reaches the host", async () => {
     const app = harness();
     for (const build of ["../etc", "a/b", "", "x".repeat(65)]) {
-      const response = await post(app, "/server/addon", { build });
-      expect(response.status, build).toBe(400);
+      for (const path of ["/server/addon", "/server/addon/start"]) {
+        const response = await post(app, path, { build });
+        expect(response.status, `${path} ${build}`).toBe(400);
+      }
     }
     expect(app.host.requests).toEqual([]);
+  });
+
+  it("lists the builds on the host", async () => {
+    const app = harness();
+    const response = await get(app, "/builds");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(buildList);
+    expect(app.host.requests.map((entry) => `${entry.method} ${entry.url}`)).toEqual([
+      "GET http://host-agent/v1/builds",
+    ]);
+  });
+
+  it("starts an install without waiting for it and reads its state", async () => {
+    const app = harness();
+    const started = await post(app, "/server/addon/start", {
+      build: "20261210-abc",
+      wait_seconds: 300,
+    });
+    expect(started.status).toBe(202);
+    expect(await started.json()).toEqual({
+      ...installRunning,
+      build: "20261210-abc",
+      wait_seconds: 300,
+    });
+    const state = await get(app, "/server/addon");
+    expect(state.status).toBe(200);
+    expect(await state.json()).toEqual({ install: installRunning });
+    expect(app.host.received).toEqual([
+      { call: "startInstall", payload: { build: "20261210-abc", wait_seconds: 300 } },
+      { call: "installState", payload: null },
+    ]);
+    expect(app.host.requests.map((entry) => `${entry.method} ${entry.url}`)).toEqual([
+      "POST http://host-agent/v1/server/addon/start",
+      "GET http://host-agent/v1/server/addon",
+    ]);
+    app.host.fail = { code: "BUSY", message: "server is held by install 20261210-abc" };
+    const busy = await post(app, "/server/addon/start", { build: "20261210-abc" });
+    expect(busy.status).toBe(409);
+    expect(await errorCode(busy)).toBe("BUSY");
   });
 
   it("starts a check and reads recent runs and one run", async () => {
@@ -175,6 +218,9 @@ const expectUnreachable = async (
   for (const call of [
     () => post(app, "/server/restart"),
     () => post(app, "/server/addon", { build: "20261210-abc" }),
+    () => post(app, "/server/addon/start", { build: "20261210-abc" }),
+    () => get(app, "/server/addon"),
+    () => get(app, "/builds"),
     () => post(app, "/checks", { kind: "compile" }),
     () => get(app, "/checks"),
     () => get(app, "/logs"),
@@ -240,6 +286,122 @@ describe("host endpoints: an unreachable host", () => {
 
   it("reports a missing binding as not configured", async () => {
     await expectUnreachable(harness({ HOST_AGENT: undefined }), "HOST_NOT_CONFIGURED", 503);
+  });
+});
+
+/**
+ * A `HOST_AGENT` whose `fetch` never settles: the tunnel accepted the request
+ * and nothing came back. Time is the test's: only the timers are faked, so
+ * the app's own limit is what ends each call.
+ */
+describe("host endpoints: a host that never answers", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  /**
+   * Let real work (the Access check's cryptography) and zero-delay timers run
+   * until `done`, without moving the faked clock. Bounded by real time.
+   */
+  const until = async (done: () => boolean) => {
+    const deadline = performance.now() + 10_000;
+    while (!done() && performance.now() < deadline) {
+      await vi.advanceTimersByTimeAsync(0);
+      await turn();
+    }
+  };
+
+  const unanswered = async (
+    run: (app: ReturnType<typeof harness>) => Promise<Response>,
+    limitSeconds: number,
+  ) => {
+    const signals: Array<AbortSignal> = [];
+    const silent: HostAgentBinding = {
+      fetch: (input, init) => {
+        signals.push(new Request(input, init).signal);
+        return new Promise<Response>(() => {});
+      },
+    };
+    const app = harness({ HOST_AGENT: silent });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let response: Response | undefined;
+    void run(app).then((answered) => {
+      response = answered;
+    });
+    await until(() => signals.length > 0);
+    expect(signals).toHaveLength(1);
+    // One millisecond short of the limit the app is still waiting.
+    await vi.advanceTimersByTimeAsync(limitSeconds * 1000 - 1);
+    await turn();
+    expect(response).toBeUndefined();
+    expect(signals[0]?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => response !== undefined);
+    vi.useRealTimers();
+    if (response === undefined) throw new Error("the app did not answer at its own limit");
+    // The app stopped waiting and gave the request up; it does not leak it.
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals).toHaveLength(1);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    return response;
+  };
+
+  const expectTimeout = async (response: Response, limitSeconds: number) => {
+    expect(response.status).toBe(504);
+    const body = (await response.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("HOST_TIMEOUT");
+    expect(body.error.message).toContain(`within ${limitSeconds} s`);
+  };
+
+  it("answers a status read after 15 s as a state of the page", async () => {
+    const response = await unanswered((app) => get(app, "/status"), 15);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      reachable: false,
+      reason: "HOST_TIMEOUT",
+      message: expect.stringContaining("within 15 s"),
+    });
+  });
+
+  it.each(["/builds", "/server/addon", "/checks", "/logs", "/doctor"])(
+    "answers the read %s after 15 s with 504 HOST_TIMEOUT",
+    async (path) => {
+      await expectTimeout(await unanswered((app) => get(app, path), 15), 15);
+    },
+  );
+
+  it.each(["start", "stop", "restart"])(
+    "answers the lifecycle call %s after 120 s with 504 HOST_TIMEOUT",
+    async (action) => {
+      await expectTimeout(await unanswered((app) => post(app, `/server/${action}`), 120), 120);
+    },
+  );
+
+  it("answers the install the page uses after 15 s, whatever the bridge wait", async () => {
+    const response = await unanswered(
+      (app) => post(app, "/server/addon/start", { build: "20261210-abc", wait_seconds: 300 }),
+      15,
+    );
+    await expectTimeout(response, 15);
+  });
+
+  it("answers the waiting install after its wait plus 60 s", async () => {
+    const chosen = await unanswered(
+      (app) => post(app, "/server/addon", { build: "20261210-abc", wait_seconds: 120 }),
+      180,
+    );
+    await expectTimeout(chosen, 180);
+    const defaulted = await unanswered(
+      (app) => post(app, "/server/addon", { build: "20261210-abc" }),
+      150,
+    );
+    await expectTimeout(defaulted, 150);
+    const longest = await unanswered(
+      (app) => post(app, "/server/addon", { build: "20261210-abc", wait_seconds: 300 }),
+      360,
+    );
+    await expectTimeout(longest, 360);
   });
 });
 

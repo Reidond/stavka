@@ -129,7 +129,8 @@ export interface HostAgentService {
   /**
    * Run one call of the host agent's contract. Fails with the agent's own
    * error, or with `HostUnreachable`: a missing binding or bearer, a thrown
-   * `fetch`, a timeout, a 401, or an answer outside the contract.
+   * `fetch`, no answer within `timeout` (the request is then aborted), a 401,
+   * or an answer outside the contract.
    */
   readonly call: <A>(
     run: (client: HostClient) => Effect.Effect<A, unknown>,
@@ -182,8 +183,8 @@ export const HostAgentLive = Layer.effect(
               orElse: () =>
                 Effect.fail(
                   unreachable(
-                    "HOST_UNREACHABLE",
-                    `The host agent did not answer within ${Duration.toSeconds(timeout)} s`,
+                    "HOST_TIMEOUT",
+                    `The host agent did not answer within ${Duration.toSeconds(timeout)} s; the app stopped waiting`,
                   ),
                 ),
             }),

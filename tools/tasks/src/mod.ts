@@ -47,16 +47,40 @@ export const buildId = (commit: string, dirty: boolean, nowMs: number): string =
   return `b-${stamp}-${commit.slice(0, 12)}${dirty ? "-dirty" : ""}`;
 };
 
-/** Copy the addon sources to the host as a build, then install it and wait for the bridge. */
-export const modDeployTask = (
+/** What an upload records beside the build, for the agent's list of builds. */
+export interface BuildSource {
+  readonly commit: string;
+  readonly dirty: boolean;
+  readonly label: string | null;
+  readonly uploadedAtMs: number;
+}
+
+/** The file the host agent reads as `builds/.meta/<build>.json`. */
+export const buildMeta = (source: BuildSource): string =>
+  JSON.stringify({
+    commit: source.commit,
+    dirty: source.dirty,
+    label: source.label,
+    uploaded_at_ms: source.uploadedAtMs,
+  });
+
+/** Copy the addon sources to the host as a build and record where they came from. */
+export const modUploadTask = (
   host: string,
   build: string,
-  waitSeconds: number,
+  source: BuildSource,
 ): ReadonlyArray<ProcessCommand> => [
   {
     label: `Create the build directory on ${host}`,
     executable: "ssh",
-    arguments: [...SSH_OPTIONS, host, `mkdir -p ${shellQuote(`${HOST_BUILDS}/${build}`)}`],
+    arguments: [
+      ...SSH_OPTIONS,
+      host,
+      [
+        `mkdir -p ${shellQuote(`${HOST_BUILDS}/${build}`)} ${shellQuote(`${HOST_BUILDS}/.meta`)}`,
+        `printf %s ${shellQuote(buildMeta(source))} > ${shellQuote(`${HOST_BUILDS}/.meta/${build}.json`)}`,
+      ].join(" && "),
+    ],
   },
   {
     label: `Copy ${ADDON_SOURCES} to ${host} as ${build}`,
@@ -70,13 +94,42 @@ export const modDeployTask = (
       `${host}:${HOST_BUILDS}/${build}/`,
     ],
   },
+];
+
+/** Ask the agent to install an uploaded build and wait for the bridge. */
+export const modInstallCommand = (host: string, build: string, waitSeconds: number) =>
   agentCommand(host, `Install ${build} and wait for the bridge`, [
     "install",
     build,
     "--wait",
     String(waitSeconds),
-  ]),
-];
+  ]);
+
+/**
+ * The one document `pnpm mod:deploy` prints once the build is on the host:
+ * the build id and its source, with the agent's install result, or with
+ * `not_installed` when the agent did not install it.
+ */
+export const deployDocument = (
+  build: string,
+  source: BuildSource,
+  installOutput: string | null,
+) => {
+  const uploaded = { build, commit: source.commit, dirty: source.dirty, label: source.label };
+  let result: unknown = null;
+  try {
+    result = installOutput === null ? null : JSON.parse(installOutput);
+  } catch {
+    result = null;
+  }
+  return typeof result === "object" && result !== null && !Array.isArray(result)
+    ? { ...result, ...uploaded }
+    : {
+        ...uploaded,
+        status: "not_installed" as const,
+        message: `${build} is on the host but the agent did not install it; its error is on standard error`,
+      };
+};
 
 /** The result `pnpm mod:check` prints when it cannot run at all. */
 export const blockedResult = (message: string) => ({
@@ -113,24 +166,41 @@ export const modCheck = (repositoryRoot: string, args: ReadonlyArray<string>) =>
     ]);
   });
 
-/** `pnpm mod:deploy [--wait <seconds>]`. */
+const DEPLOY_USAGE = "usage: pnpm mod:deploy [-- --wait <0-300>] [--label <text>]";
+
+/** `--wait` and `--label` of `pnpm mod:deploy`; a string is a usage error. */
+export const parseDeployArguments = (
+  args: ReadonlyArray<string>,
+): { readonly waitSeconds: number; readonly label: string | null } | string => {
+  let waitSeconds = 120;
+  let label: string | null = null;
+  if (args.length % 2 !== 0) return DEPLOY_USAGE;
+  for (let index = 0; index < args.length; index += 2) {
+    const value = args[index + 1] ?? "";
+    if (args[index] === "--wait") {
+      const seconds = Number(value);
+      if (value.trim() === "" || !Number.isInteger(seconds) || seconds < 0 || seconds > 300) {
+        return DEPLOY_USAGE;
+      }
+      waitSeconds = seconds;
+    } else if (args[index] === "--label") {
+      const trimmed = value.trim();
+      if (trimmed === "" || trimmed.length > 128) return DEPLOY_USAGE;
+      label = trimmed;
+    } else return DEPLOY_USAGE;
+  }
+  return { waitSeconds, label };
+};
+
+/**
+ * `pnpm mod:deploy [-- --wait <seconds>] [--label <text>]`. Prints one JSON
+ * document carrying the id of the build it uploaded. The agent's install
+ * applies the host's retention rule to older builds.
+ */
 export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
-    const rest = forwarded(args);
-    let waitSeconds = 120;
-    if (rest.length > 0) {
-      const value = Number(rest[1]);
-      if (
-        rest.length !== 2 ||
-        rest[0] !== "--wait" ||
-        !Number.isInteger(value) ||
-        value < 0 ||
-        value > 300
-      ) {
-        return yield* new ModUsageError({ message: "usage: pnpm mod:deploy [-- --wait <0-300>]" });
-      }
-      waitSeconds = value;
-    }
+    const options = parseDeployArguments(forwarded(args));
+    if (typeof options === "string") return yield* new ModUsageError({ message: options });
     const host = yield* hostAlias;
     const commit = yield* captureOutput(repositoryRoot, {
       label: "Read the commit",
@@ -142,8 +212,21 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
       executable: "git",
       arguments: ["status", "--porcelain", "--", ADDON_SOURCES],
     });
-    const build = buildId(commit, changes !== "", Date.now());
-    yield* runSequentially(repositoryRoot, modDeployTask(host, build, waitSeconds));
+    const now = Date.now();
+    const source: BuildSource = {
+      commit,
+      dirty: changes !== "",
+      label: options.label,
+      uploadedAtMs: now,
+    };
+    const build = buildId(commit, source.dirty, now);
+    yield* runSequentially(repositoryRoot, modUploadTask(host, build, source));
+    const install = modInstallCommand(host, build, options.waitSeconds);
+    yield* Console.error(`\n> ${install.label}`);
+    const installed = yield* Effect.result(captureOutput(repositoryRoot, install));
+    const output = installed._tag === "Success" ? installed.success : null;
+    yield* Console.log(JSON.stringify(deployDocument(build, source, output)));
+    if (installed._tag === "Failure") return yield* Effect.fail(installed.failure);
   });
 
 /** `pnpm mod:logs [-- --level all --limit 200 …]`: bounded, filtered, errors only by default. */

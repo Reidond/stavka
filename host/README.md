@@ -19,7 +19,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `cloudflared/` | The Cloudflare Tunnel connector (`cloudflared/README.md`) |
 | `bin/host-setup` | Explicit operator action: build the image, create the volume, install or update the game, install the server unit |
 | `bin/mod-check` | The check loop, run from a developer machine |
-| `captures/arma-<version>/` | Request bodies posted by the real addon, byte for byte, with `index.json` |
+| `captures/arma-<version>/` | Request bodies posted by the real addon, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 
 One image, one tag, one volume: `localhost/stavka/reforger-server:latest` and
 `stavka-reforger-server`. Checks, the server unit and the host agent
@@ -120,6 +120,7 @@ the agent is not a failure and stays stopped until the next start or boot.
 | Action | Effect |
 |---|---|
 | `host-agent start`, `stop`, `restart`, `install <build>` | The normal way; `pnpm mod:deploy` uses `install` |
+| `host-agent builds`, `install-state`, `prune-builds` | The builds on the host, the last install, and the retention rule on demand |
 | `systemctl --user stop reforger-server` | Removes the container; the agent reports `missing` |
 | `systemctl --user restart reforger-server` | Defines it again from the unit, as a boot does. Needed after rebuilding the image or editing the unit |
 
@@ -129,6 +130,134 @@ The server does not start without credentials. Until
 prints why and exits 0, and the container is `stopped`. Only two starts skip
 that test, because they cannot reach a backend: `-noBackend`, and the
 check-only capture mode.
+
+## Builds
+
+`pnpm mod:deploy [-- --wait <0-300>] [--label <text>]` copies `mods/Stavka` to
+`~/stavka/agent/builds/<build>/`, records the commit, whether the addon
+sources were dirty, the label and the upload time in
+`~/stavka/agent/builds/.meta/<build>.json`, and asks the agent to install the
+build. It prints one JSON document: the agent's install result with `build`,
+`commit`, `dirty` and `label`, or, when the agent did not install it, those
+four with `"status":"not_installed"` and a non-zero exit.
+
+The agent lists builds (`host-agent builds`, the Host page) and, at every
+install, keeps the installed build and the newest `STAVKA_KEEP_BUILDS`
+(default 5) and removes the rest; see `agent/README.md`. A build is about
+100 KB of loose files, so the rule is about a tidy list more than about disk.
+
+## Session replay
+
+`pnpm session:replay` checks the whole live path without the game: it plays a
+captured session (`captures/arma-1.9.0.47` by default) against the deployment
+as the addon would, through Cloudflare Access, the app's game ingress and the
+Commander. It runs from a developer machine, not on this host. It is an
+explicit operator action: it sends real requests with the game server's
+credentials, and it is not part of `pnpm verify` or CI, where only its tests
+run, against an in-process fake origin.
+
+### Once: the service token and the bearer
+
+1. In Cloudflare Zero Trust, under Access, create a service token (for example
+   `stavka-game-server`). Copy the client id and the client secret; the secret
+   is shown once.
+2. Open the Access application that protects `stavka.sands.red` and add a
+   policy with the action **Service Auth** that includes that service token.
+   An Allow policy does not admit a service token: without a Service Auth
+   policy Access answers with a redirect to its login page, which the replay
+   reports as `AccessRefused`.
+3. The app Worker needs its `GAME_BEARER` secret (`apps/stavka/README.md`).
+   The game's machine bearer is that same value.
+4. Keep the three values outside the repository, in the environment or in
+   owner-only files (`chmod 600`) that the environment names:
+
+   | Value | Variable | Or a file named by |
+   |---|---|---|
+   | Access client id | `STAVKA_ACCESS_CLIENT_ID` | `STAVKA_ACCESS_CLIENT_ID_FILE` |
+   | Access client secret | `STAVKA_ACCESS_CLIENT_SECRET` | `STAVKA_ACCESS_CLIENT_SECRET_FILE` |
+   | Machine bearer | `STAVKA_GAME_BEARER` | `STAVKA_GAME_BEARER_FILE` |
+
+   They are never options of the command: pnpm prints the command line it
+   runs. An option that looks like a credential, or a credential found in the
+   origin, the session id or a path, stops the run before anything is sent.
+
+The same three values go into the game server profile on this host,
+`~/stavka/server/profile/profile/stavka.json`, as `access_client_id`,
+`access_client_secret` and `api_key` (`reforger/profile.example/README.md`).
+A replay that passes proves that pair of token and bearer; the profile then
+only has to hold the same strings.
+
+### Run
+
+```bash
+export STAVKA_ACCESS_CLIENT_ID_FILE=$HOME/.config/stavka/access-client-id
+export STAVKA_ACCESS_CLIENT_SECRET_FILE=$HOME/.config/stavka/access-client-secret
+export STAVKA_GAME_BEARER_FILE=$HOME/.config/stavka/game-bearer
+pnpm --silent session:replay > replay.json
+```
+
+The file names are examples. Progress goes to stderr, one line per request.
+Stdout is exactly one JSON document; without `--silent`, pnpm adds a line of
+its own to stdout when the command fails. The exit code is 0 only when the
+document says `"ok": true`.
+
+| Option (after `--`) | Meaning |
+|---|---|
+| `--pace capture` | Default. Each body goes out at the capture's own offset, about 48 s in all |
+| `--pace hint` | The addon's rhythm: wait the reply's `tick_rate_hint`, held to 0.1–60 s |
+| `--pace fast` | As fast as replies allow |
+| `--session-id replay-<id>` | Default `replay-<UTC time>-<random>`. The prefix is required, so a replay is never mistaken for a match |
+| `--faction <name>` | The faction to play when a capture holds more than one |
+| `--capture <name or path>` | A directory under `captures/`, or any capture directory |
+| `--origin <url>` | Default `https://stavka.sands.red`, or `STAVKA_ORIGIN`. `https` only, except a loopback address |
+| `--timeout <seconds>` | Per request, default 20 as in the addon |
+| `--retries <count>` | Retries of one body before giving up, default 3. The addon never gives up |
+
+### What it does
+
+- Sends each captured body with the engine's method, path, media type, user
+  agent, `Expect: 100-continue` and chunked transfer encoding, and the addon's
+  three headers. Only the session id changes, in the envelope and in event
+  ids; every other byte is the capture's, timestamps included.
+- Accepts a reply only if the addon would: the `@stavka/protocol` schemas, and
+  the tick id echoed. The first reply it would not accept ends the run.
+- Follows the addon on retries (5xx, 408, 429, a timeout and an empty-body 400
+  are retried with the identical body and its 2, 4, 8 … s backoff; any other
+  4xx stops), on the full snapshot interval a reply sets, and on
+  `request_full_snapshot`: where the capture holds a delta, it sends a full
+  snapshot folded from the bodies so far (`"body": "synthesized_full"`).
+- Always sends the disconnect last, also after a failure or Ctrl-C.
+
+It does not execute commands. Orders in replies are listed under `commands`
+and get no receipt; the receipts in the captured bodies name the capture's own
+commands. With the default pace the capture lasts about 48 s and holds one
+group and, near the end, one objective, so a rule commander on its default
+interval may order nothing: `commands: []` is not a failure.
+
+### Reading the result
+
+| Field | Meaning |
+|---|---|
+| `ok` | True when every reply was one the addon accepts |
+| `session_id` | The id to look for on the Sessions page; AI is off for it until granted |
+| `steps[]` | One entry per request: `path`, `status`, `latency_ms`, `attempt`, `outcome`, and a summary of the `reply` |
+| `totals` | Requests, retries, ticks acknowledged, full and delta bodies, latency, whether the disconnect was accepted |
+| `commands[]` | Every command a tick reply carried, with its tick |
+| `warnings[]` | What differed from a real session, and replies off the contract that the addon tolerates |
+| `failure` | Null, or `kind`, the failing `step`, `path` and `status`, a `message`, what was `expected`, and a `hint` |
+
+| `failure.kind` | Meaning | What to do |
+|---|---|---|
+| `MissingCredentials` | A value is unset, unreadable, or one the addon would refuse | Set the variables above |
+| `SecretWouldBeEchoed` | A credential was on the command line or in a shown value | Move it to the environment; rotate it if it was typed into a shell |
+| `AccessRefused` | Access did not admit the service token, or the app saw no service token identity | Add the Service Auth policy; check the id and secret pair and its expiry |
+| `BearerRefused` | Access passed, the app answered 401 `MACHINE_AUTH_REQUIRED` | Make `STAVKA_GAME_BEARER` equal the Worker's `GAME_BEARER` |
+| `ProtocolInvalidReply` | A 2xx reply the addon would discard | A defect in the app or the Commander; `expected` names the rule |
+| `ReplayTimeout` | No reply within the timeout, retries included | Check the deployment and the Commander binding |
+| `RequestRefused` | Another 4xx, on which the addon stops its bridge | Read `steps[].reply.error_code`; for a 409 run again with a fresh session id |
+| `OriginUnavailable` | 5xx, 408, 429 or no connection, retries included | `INGRESS_MISCONFIGURED` means `GAME_BEARER` is unset on the Worker |
+| `CaptureInvalid`, `SessionReplayUsage` | The capture directory or an option is wrong | Nothing was sent |
+| `ReplayInterrupted` | Stopped by the operator | The disconnect was still sent |
 
 ## What is left for the operator
 

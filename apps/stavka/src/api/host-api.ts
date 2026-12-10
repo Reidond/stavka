@@ -1,4 +1,5 @@
 import {
+  BuildList,
   CheckList,
   CheckRun,
   CheckRunParams,
@@ -6,6 +7,8 @@ import {
   DoctorReport,
   InstallAddonRequest,
   InstallAddonResult,
+  InstallProgress,
+  InstallState,
   LogPage,
   LogQuery,
   ServerStatus,
@@ -22,14 +25,18 @@ import { OperatorBadRequest, OperatorInternal, OwnerGate } from "./operator-api"
  *
  * - `HOST_NOT_CONFIGURED`: the `HOST_AGENT` binding or the `HOST_AGENT_BEARER`
  *   secret is absent from this deployment.
- * - `HOST_UNREACHABLE`: the binding's `fetch` threw or timed out, or something
- *   in front of the agent answered 5xx: the tunnel or the agent is down.
+ * - `HOST_UNREACHABLE`: the binding's `fetch` threw, or something in front of
+ *   the agent answered 5xx: the tunnel or the agent is down.
+ * - `HOST_TIMEOUT`: the request was sent and no answer came within the app's
+ *   limit for that call. The app stopped waiting; whether the host acted is
+ *   unknown until its status is read.
  * - `HOST_REFUSED`: the agent answered 401; the two bearers do not match.
  * - `HOST_BAD_REPLY`: an answer outside the `@stavka/host-api` contract.
  */
 export const HostUnreachableReason = Schema.Literals([
   "HOST_NOT_CONFIGURED",
   "HOST_UNREACHABLE",
+  "HOST_TIMEOUT",
   "HOST_REFUSED",
   "HOST_BAD_REPLY",
 ]);
@@ -59,6 +66,8 @@ export const HostBadGateway = errorEnvelope(502, [
   "HOST_REFUSED",
   "HOST_BAD_REPLY",
 ]);
+/** The host agent did not answer within the app's limit for the call. */
+export const HostGatewayTimeout = errorEnvelope(504, ["HOST_TIMEOUT"]);
 /** The deployment has no host agent configured, or the agent cannot reach Podman. */
 export const HostUnavailable = errorEnvelope(503, ["HOST_NOT_CONFIGURED", "PODMAN_UNAVAILABLE"]);
 
@@ -73,6 +82,7 @@ const hostErrors = [
   OperatorInternal,
   HostBadGateway,
   HostUnavailable,
+  HostGatewayTimeout,
 ] as const;
 
 export type HostError = (typeof hostErrors)[number]["Type"];
@@ -102,6 +112,19 @@ export const HostGroup = HttpApiGroup.make("host")
       success: InstallAddonResult,
       error: hostErrors,
     }),
+    // The install the Host page uses: answered as soon as the host records it,
+    // then `installState` is polled. `installAddon` above waits for the whole
+    // install inside one request and stays for callers that still use it.
+    HttpApiEndpoint.post("startInstall", "/host/server/addon/start", {
+      payload: InstallAddonRequest,
+      success: InstallState.pipe(HttpApiSchema.status(202)),
+      error: hostErrors,
+    }),
+    HttpApiEndpoint.get("installState", "/host/server/addon", {
+      success: InstallProgress,
+      error: hostErrors,
+    }),
+    HttpApiEndpoint.get("listBuilds", "/host/builds", { success: BuildList, error: hostErrors }),
     HttpApiEndpoint.post("startCheck", "/host/checks", {
       payload: StartCheckRequest,
       success: CheckStarted.pipe(HttpApiSchema.status(202)),

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { sameSecret } from "../src/auth";
 import { parseCommand } from "../src/cli";
-import { serverState } from "../src/host";
+import { buildsToPrune, serverState } from "../src/host";
 import {
   classify,
   demuxLogStream,
@@ -11,6 +11,7 @@ import {
   selectLines,
 } from "../src/log-lines";
 import { createBody } from "../src/podman-live";
+import { buildIdTime } from "../src/store";
 import { container } from "./fake-podman";
 
 const frame = (stream: number, text: string): Uint8Array => {
@@ -30,6 +31,37 @@ const concat = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => {
   }
   return out;
 };
+
+describe("builds", () => {
+  it("keeps the newest N and whatever is protected", () => {
+    const builds = ["b-5", "b-4", "b-3", "b-2", "b-1"];
+    expect(buildsToPrune(builds, 2, new Set())).toEqual(["b-3", "b-2", "b-1"]);
+    expect(buildsToPrune(builds, 2, new Set(["b-1", "b-3"]))).toEqual(["b-2"]);
+    expect(buildsToPrune(builds, 0, new Set(["b-5"]))).toEqual(["b-4", "b-3", "b-2", "b-1"]);
+    expect(buildsToPrune(builds, 5, new Set())).toEqual([]);
+    expect(buildsToPrune(builds, 99, new Set())).toEqual([]);
+    // A negative N is no N: only protected builds are kept.
+    expect(buildsToPrune(builds, -3, new Set(["b-2"]))).toEqual(["b-5", "b-4", "b-3", "b-1"]);
+    expect(buildsToPrune([], 2, new Set(["b-1"]))).toEqual([]);
+  });
+
+  it("reads the upload time from an id of mod:deploy's form only", () => {
+    expect(buildIdTime("b-20261210T160509-52a9d4b0c1d2-dirty")).toBe(
+      Date.UTC(2026, 11, 10, 16, 5, 9),
+    );
+    expect(buildIdTime("b-19700101T000000")).toBe(0);
+    for (const other of ["20261210-8d51e4f", "b-1", "b-20261210-1", "xb-20261210T160509-a"]) {
+      expect(buildIdTime(other), other).toBeNull();
+    }
+  });
+
+  it("parses the build commands and gives them no arguments", () => {
+    for (const name of ["builds", "prune-builds", "install-state"]) {
+      expect(parseCommand([name])).toEqual({ name });
+      expect(typeof parseCommand([name, "b-1"])).toBe("string");
+    }
+  });
+});
 
 describe("log parsing", () => {
   it("demultiplexes stdout and stderr frames into lines", () => {

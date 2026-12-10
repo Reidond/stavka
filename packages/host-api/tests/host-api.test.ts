@@ -2,11 +2,15 @@ import { Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
+  Build,
+  BuildList,
   CheckRun,
   DoctorReport,
   HostAgentAuth,
   HostApi,
   InstallAddonRequest,
+  InstallProgress,
+  InstallState,
   LogPage,
   LogQuery,
   type ServerStatus,
@@ -40,14 +44,17 @@ describe("host agent contract", () => {
       ),
     );
     expect(endpoints.sort()).toEqual([
+      "builds.listBuilds GET /v1/builds",
       "checks.getCheck GET /v1/checks/:run_id",
       "checks.listChecks GET /v1/checks",
       "checks.startCheck POST /v1/checks",
       "observe.doctor GET /v1/doctor",
       "observe.logs GET /v1/logs",
       "server.installAddon POST /v1/server/addon",
+      "server.installState GET /v1/server/addon",
       "server.restart POST /v1/server/restart",
       "server.start POST /v1/server/start",
+      "server.startInstall POST /v1/server/addon/start",
       "server.status GET /v1/server",
       "server.stop POST /v1/server/stop",
     ]);
@@ -98,6 +105,55 @@ describe("host agent contract", () => {
     expect(accepts(StartCheckRequest, { kind: "smoke" })).toBe(true);
     expect(accepts(StartCheckRequest, { kind: "compile", build: "b1" })).toBe(true);
     expect(accepts(StartCheckRequest, { kind: "shell" })).toBe(false);
+  });
+
+  it("describes a build with what its upload recorded, or null", () => {
+    const build = {
+      build: "b-20261210T173044-06cc0c1b7960",
+      created_at_ms: 1_796_923_844_000,
+      size_bytes: 104_000,
+      installed: true,
+      commit: "06cc0c1b7960",
+      label: null,
+      dirty: false,
+    };
+    expect(accepts(Build, build)).toBe(true);
+    expect(accepts(Build, { ...build, commit: null, dirty: null })).toBe(true);
+    expect(accepts(Build, { ...build, build: "../x" })).toBe(false);
+    expect(accepts(Build, { ...build, size_bytes: -1 })).toBe(false);
+    const { installed: _omitted, ...withoutMark } = build;
+    expect(accepts(Build, withoutMark)).toBe(false);
+    expect(accepts(BuildList, { builds: [build], truncated: false, keep: 5 })).toBe(true);
+    expect(accepts(BuildList, { builds: [], truncated: false, keep: 0 })).toBe(true);
+    expect(accepts(BuildList, { builds: [] })).toBe(false);
+  });
+
+  it("carries an install from running to one of three ends", () => {
+    const running = {
+      build: "b-1",
+      status: "running",
+      wait_seconds: 90,
+      started_at_ms: 1_788_645_000_000,
+      finished_at_ms: null,
+      waited_ms: null,
+      message: null,
+    };
+    expect(accepts(InstallState, running)).toBe(true);
+    for (const status of ["connected", "installed", "failed"]) {
+      expect(
+        accepts(InstallState, {
+          ...running,
+          status,
+          finished_at_ms: 1_788_645_030_000,
+          waited_ms: 30_000,
+          message: status === "failed" ? "Podman refused to restart the server" : null,
+        }),
+      ).toBe(true);
+    }
+    expect(accepts(InstallState, { ...running, status: "queued" })).toBe(false);
+    expect(accepts(InstallProgress, { install: null })).toBe(true);
+    expect(accepts(InstallProgress, { install: running })).toBe(true);
+    expect(accepts(InstallProgress, {})).toBe(false);
   });
 
   it("carries a check result with diagnostics, assertions and timings", () => {

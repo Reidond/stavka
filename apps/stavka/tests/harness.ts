@@ -6,10 +6,12 @@ import {
   type SessionSummary,
 } from "@stavka/commander-api";
 import {
+  type BuildList,
   type CheckRun,
   type DoctorReport,
   HostAgentAuth,
   HostApi,
+  type InstallState,
   type LogPage,
   type ServerStatus,
 } from "@stavka/host-api";
@@ -328,6 +330,41 @@ export const checkRun: CheckRun = {
   timings: [{ step: "compile", ms: 61_000 }],
 };
 
+export const buildList: BuildList = {
+  builds: [
+    {
+      build: "b-20261210T173044-06cc0c1b7960",
+      created_at_ms: 1_796_923_844_000,
+      size_bytes: 104_000,
+      installed: false,
+      commit: "06cc0c1b7960aa11bb22cc33dd44ee55ff667788",
+      label: null,
+      dirty: true,
+    },
+    {
+      build: "20261210-8d51e4f",
+      created_at_ms: 1_796_918_000_000,
+      size_bytes: 103_000,
+      installed: true,
+      commit: null,
+      label: null,
+      dirty: null,
+    },
+  ],
+  truncated: false,
+  keep: 5,
+};
+
+export const installRunning: InstallState = {
+  build: "20261210-abc",
+  status: "running",
+  wait_seconds: 90,
+  started_at_ms: 1_796_923_400_000,
+  finished_at_ms: null,
+  waited_ms: null,
+  message: null,
+};
+
 export const logPage: LogPage = {
   source: "server",
   level: "error",
@@ -401,7 +438,18 @@ export const fakeHostAgent = (script: HostScript, bearer = HOST_BEARER): HostAge
           waited_ms: 21_000,
           server: { ...serverStatus, addon_build: payload.build },
         }),
-      ),
+      )
+      .handle("startInstall", ({ payload }) =>
+        run("startInstall", payload, {
+          ...installRunning,
+          build: payload.build,
+          wait_seconds: payload.wait_seconds ?? 90,
+        }),
+      )
+      .handle("installState", () => run("installState", null, { install: installRunning })),
+  );
+  const builds = HttpApiBuilder.group(HostApi, "builds", (handlers) =>
+    handlers.handle("listBuilds", () => run("listBuilds", null, buildList)),
   );
   const checks = HttpApiBuilder.group(HostApi, "checks", (handlers) =>
     handlers
@@ -427,7 +475,7 @@ export const fakeHostAgent = (script: HostScript, bearer = HOST_BEARER): HostAge
   });
   const agent = toBinding(
     HttpApiBuilder.layer(HostApi).pipe(
-      Layer.provide([server, checks, observe]),
+      Layer.provide([server, builds, checks, observe]),
       Layer.provide(auth),
     ),
   );

@@ -10,22 +10,25 @@ it with `HttpApiClient`.
 import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka/host-api";
 ```
 
-| Group     | Id             | Endpoint                  | Input                 | Success              |
-| --------- | -------------- | ------------------------- | --------------------- | -------------------- |
-| `server`  | `status`       | `GET /v1/server`          | —                     | `ServerStatus`       |
-| `server`  | `start`        | `POST /v1/server/start`   | —                     | `ServerStatus`       |
-| `server`  | `stop`         | `POST /v1/server/stop`    | —                     | `ServerStatus`       |
-| `server`  | `restart`      | `POST /v1/server/restart` | —                     | `ServerStatus`       |
-| `server`  | `installAddon` | `POST /v1/server/addon`   | `InstallAddonRequest` | `InstallAddonResult` |
-| `checks`  | `startCheck`   | `POST /v1/checks`         | `StartCheckRequest`   | 202 `CheckStarted`   |
-| `checks`  | `listChecks`   | `GET /v1/checks`          | —                     | `CheckList`          |
-| `checks`  | `getCheck`     | `GET /v1/checks/:run_id`  | —                     | `CheckRun`           |
-| `observe` | `logs`         | `GET /v1/logs`            | query `LogQuery`      | `LogPage`            |
-| `observe` | `doctor`       | `GET /v1/doctor`          | —                     | `DoctorReport`       |
+| Group     | Id             | Endpoint                      | Input                 | Success              |
+| --------- | -------------- | ----------------------------- | --------------------- | -------------------- |
+| `server`  | `status`       | `GET /v1/server`              | —                     | `ServerStatus`       |
+| `server`  | `start`        | `POST /v1/server/start`       | —                     | `ServerStatus`       |
+| `server`  | `stop`         | `POST /v1/server/stop`        | —                     | `ServerStatus`       |
+| `server`  | `restart`      | `POST /v1/server/restart`     | —                     | `ServerStatus`       |
+| `server`  | `installAddon` | `POST /v1/server/addon`       | `InstallAddonRequest` | `InstallAddonResult` |
+| `server`  | `startInstall` | `POST /v1/server/addon/start` | `InstallAddonRequest` | 202 `InstallState`   |
+| `server`  | `installState` | `GET /v1/server/addon`        | —                     | `InstallProgress`    |
+| `builds`  | `listBuilds`   | `GET /v1/builds`              | —                     | `BuildList`          |
+| `checks`  | `startCheck`   | `POST /v1/checks`             | `StartCheckRequest`   | 202 `CheckStarted`   |
+| `checks`  | `listChecks`   | `GET /v1/checks`              | —                     | `CheckList`          |
+| `checks`  | `getCheck`     | `GET /v1/checks/:run_id`      | —                     | `CheckRun`           |
+| `observe` | `logs`         | `GET /v1/logs`                | query `LogQuery`      | `LogPage`            |
+| `observe` | `doctor`       | `GET /v1/doctor`              | —                     | `DoctorReport`       |
 
 ## Decisions
 
-- **These ten operations are the whole surface.** No endpoint takes a command,
+- **These thirteen operations are the whole surface.** No endpoint takes a command,
   an image, a container name or a path. The only free identifiers are `build`
   and `run_id`, both `Slug`: 1–64 characters of letters, digits, `.`, `_`, `-`,
   starting with a letter or digit, never containing `..`.
@@ -54,6 +57,26 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   the build but the marker did not appear in time. Uploading a build through
   this API is not in the contract: builds reach the host by the modding loop
   (`pnpm mod:deploy`), and the Host page lists and installs them.
+- **An install can be started without waiting for it.** `startInstall` takes
+  the same request, answers 202 as soon as the install is recorded as
+  `running`, and refuses what `installAddon` refuses (404 `BUILD_NOT_FOUND`,
+  409 `SERVER_MISSING`, 409 `BUSY`). `installState` returns the host's one
+  install record, `{ install: InstallState | null }`: `running`, then
+  `connected`, `installed` or `failed` with a `message`. Every install is
+  recorded there, including `installAddon`'s and the CLI's. A caller behind a
+  proxy with a response-header timeout uses this pair; the app does, because a
+  wait of up to 300 s inside one request is not known to pass Cloudflare's
+  edge (see `host/agent/README.md`).
+- **`listBuilds` returns the builds on the host, newest first, at most 50**
+  (`MAX_BUILDS`), with `truncated` when there are more. A `Build` is its id,
+  `created_at_ms`, `size_bytes`, `installed`, and `commit`, `label` and `dirty`
+  as its upload recorded them, each `null` when it did not. `keep` is the
+  agent's retention setting: at every install it keeps the installed build
+  and the newest `keep` and removes the rest. There is no operation that
+  uploads or deletes a build.
+- **The contract only grows.** The three operations above were added after
+  the first deployment; nothing was changed or removed, so an app built from
+  the earlier contract keeps working against a newer agent.
 - **A check is asynchronous.** `startCheck` returns 202 with a `run_id`;
   `getCheck` returns the run, whose `status` is `queued` or `running` until it
   reaches one of the four terminal values of `PRODUCT.md` section 9.4:

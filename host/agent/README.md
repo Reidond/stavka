@@ -14,6 +14,10 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 | `status`                                                         | `GET /v1/server`                                 |
 | `start`, `stop`, `restart`                                       | `POST /v1/server/<action>`                       |
 | `install <build> [--wait <s>]`                                   | `POST /v1/server/addon`                          |
+| —                                                                | `POST /v1/server/addon/start` (does not wait)    |
+| `install-state`                                                  | `GET /v1/server/addon`                           |
+| `builds`                                                         | `GET /v1/builds`                                 |
+| `prune-builds`                                                   | — (the retention rule, on demand)                |
 | `check <compile\|smoke> [--build <build>]`                       | `POST /v1/checks` (the CLI waits for the result) |
 | `checks`, `check-result <run_id>`                                | `GET /v1/checks`, `GET /v1/checks/:run_id`       |
 | `logs [--source --level --limit --since-ms --contains --run-id]` | `GET /v1/logs`                                   |
@@ -45,15 +49,65 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 
 `~/stavka/agent` on the host, `/data` in the container.
 
-| Path                       | Holds                                                     |
-| -------------------------- | --------------------------------------------------------- |
-| `builds/<build>/`          | Addon builds, put there by `pnpm mod:deploy`              |
-| `sources/`                 | Synced addon sources a check runs when no build is named  |
-| `addons/Stavka/`           | The installed build; the game server mounts it            |
-| `agent/state.json`         | The installed build id                                    |
-| `agent/runs/<run_id>.json` | Check runs                                                |
-| `agent/results/<run_id>/`  | `result.json` written by the check container, and its log |
-| `agent/locks/*.lock`       | Held locks                                                |
+| Path                        | Holds                                                                  |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `builds/<build>/`           | Addon builds, put there by `pnpm mod:deploy`                           |
+| `builds/.meta/<build>.json` | What the upload recorded: `commit`, `dirty`, `label`, `uploaded_at_ms` |
+| `sources/`                  | Synced addon sources a check runs when no build is named               |
+| `addons/Stavka/`            | The installed build; the game server mounts it                         |
+| `agent/state.json`          | The installed build id                                                 |
+| `agent/install.json`        | The install in progress, or the last one                               |
+| `agent/runs/<run_id>.json`  | Check runs                                                             |
+| `agent/results/<run_id>/`   | `result.json` written by the check container, and its log              |
+| `agent/locks/*.lock`        | Held locks                                                             |
+
+## Builds and retention
+
+`pnpm mod:deploy` uploads a build over SSH: the addon sources into
+`builds/<build>/` and one small JSON file beside them in `builds/.meta/`. The
+agent only reads that directory. `builds` (`GET /v1/builds`) lists every
+directory whose name is a valid build id, newest first and at most 50, with
+its size, whether it is the installed one, and the commit, label and dirty
+flag from its record when there is one. A build's time is the upload time in
+its record; without a record, the time in an id of `mod:deploy`'s form
+(`b-YYYYMMDDTHHMMSS-…`, UTC); otherwise the directory's modification time,
+which `rsync --archive` copies from the developer's machine.
+
+Retention runs at every install, successful or not, once the install has been
+admitted: the agent keeps the build being installed, the installed build, any
+build a queued or running check is mounted from, and the newest
+`STAVKA_KEEP_BUILDS` (default 5), and removes the rest with their records. An
+upload is not seen by the agent, so nothing is pruned at upload itself;
+`mod:deploy` installs straight after uploading, which is when the rule runs.
+`prune-builds` applies the rule on demand and prints
+`{"removed":[…],"keep":N}`. `0` keeps only the protected builds. The installed
+addon in `addons/Stavka` is a copy and is never touched by pruning. Pruning
+never fails an install: an error is logged and the install's result stands.
+
+To try another value once, without changing the unit:
+`podman exec -e STAVKA_KEEP_BUILDS=2 stavka-host-agent host-agent prune-builds`.
+To change it for the API, add `Environment=STAVKA_KEEP_BUILDS=<n>` to the unit.
+
+## Installing without holding a request open
+
+`install` and `POST /v1/server/addon` wait for the bridge inside the call, up
+to 300 s. `POST /v1/server/addon/start` records the install as `running`,
+answers 202 and carries on in the agent; `install-state`
+(`GET /v1/server/addon`) reports it until it is `connected`, `installed` or
+`failed`. Both paths hold the `server` lock for the whole install and write
+the same record, so the CLI's install is visible to the app and the reverse.
+A `running` record whose lock is gone (the agent was stopped mid-install) is
+reported as `failed` with "interrupted"; while a stale lock file remains, up
+to its 10 minute expiry, it still reads `running`.
+
+The app uses the second path. Cloudflare documents no wall-clock limit for an
+HTTP-triggered Worker or for one subrequest while the client stays connected,
+and waiting on `fetch` is not CPU time; but it documents a 125 s Proxy Read
+Timeout (error 524) between its edge and a proxied origin, tunnels' published
+applications included, and no document says whether a Workers VPC service is
+subject to it. A 180 s wait with no response bytes is therefore unproven on
+that path, and Cloudflare's own advice for longer work is to poll. With
+`start` every request of the app to the agent is short.
 
 ## What the game server image provides
 
@@ -104,6 +158,7 @@ Names only; values live in the unit and in Podman secrets.
 | `STAVKA_AGENT_DATA`                                           | `/data`                                                                  |
 | `STAVKA_HOST_DATA_DIR`                                        | unset; the data directory as the host sees it, needed for checks         |
 | `STAVKA_CHECK_TIMEOUT_SECONDS`, `STAVKA_STOP_TIMEOUT_SECONDS` | `180`, `30`                                                              |
+| `STAVKA_KEEP_BUILDS`                                          | `5`; the newest builds an install keeps besides the installed one        |
 
 ## Install on the host
 
