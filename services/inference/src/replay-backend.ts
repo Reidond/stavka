@@ -47,9 +47,7 @@ const recordedFailure = (
  * The repair attempt of a decision hashes like its first attempt, so a
  * recorded `invalid` stays `invalid`.
  */
-export const replayBackendLayer = (
-  cases: ReadonlyArray<ReplayCase>,
-): Layer.Layer<ModelBackend> => {
+export const replayBackendLayer = (cases: ReadonlyArray<ReplayCase>): Layer.Layer<ModelBackend> => {
   const recordings = new Map(cases.flatMap((entry) => Object.entries(entry.recordings)));
   return Layer.succeed(ModelBackend, {
     classify: Effect.fn("Replay.classify")(function* (call) {

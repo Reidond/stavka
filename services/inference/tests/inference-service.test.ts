@@ -40,8 +40,17 @@ const failures: ReadonlyArray<{
 }> = [
   {
     name: "limited",
-    error: new BackendLimited({ reason: "rate_limit", reset_at_ms: 1_800_000, message: "slow down" }),
-    expected: { status: "limited", reason: "rate_limit", reset_at_ms: 1_800_000, message: "slow down" },
+    error: new BackendLimited({
+      reason: "rate_limit",
+      reset_at_ms: 1_800_000,
+      message: "slow down",
+    }),
+    expected: {
+      status: "limited",
+      reason: "rate_limit",
+      reset_at_ms: 1_800_000,
+      message: "slow down",
+    },
   },
   {
     name: "unauthenticated",
@@ -302,9 +311,7 @@ describe("decide", () => {
   });
 
   it.each(failures)("maps a backend $name outcome to that status", async ({ error, expected }) => {
-    const h = harness(
-      withProbes({ decide: () => Effect.fail(error) }),
-    );
+    const h = harness(withProbes({ decide: () => Effect.fail(error) }));
     const result = await h.run(
       Effect.gen(function* () {
         const service = yield* saved;
@@ -661,9 +668,7 @@ describe("tiers", () => {
         const service = yield* InferenceService;
         const before = yield* service.putTiers(SETTINGS);
         reject = true;
-        yield* Effect.flip(
-          service.putTiers({ ...SETTINGS, "stavka/heavy": null }),
-        );
+        yield* Effect.flip(service.putTiers({ ...SETTINGS, "stavka/heavy": null }));
         return { before, after: yield* service.getTiers };
       }),
     );

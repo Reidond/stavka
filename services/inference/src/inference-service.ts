@@ -245,22 +245,20 @@ export const InferenceServiceLive = Layer.effect(
       ) =>
       (usage: Meter) => {
         const attempt = (repair: { previous: string; problems: ReadonlyArray<string> } | null) =>
-          backend
-            .decide(repair === null ? { model, request } : { model, request, repair })
-            .pipe(
-              Effect.map((output) => {
-                charge(usage, output.usage);
-                return { text: output.text, checked: check(output.text) };
-              }),
-              Effect.catchTag("BackendInvalid", (error) => {
-                charge(usage, error.usage);
-                const checked: ReturnType<typeof check> = {
-                  valid: false,
-                  problems: [error.message],
-                };
-                return Effect.succeed({ text: "", checked });
-              }),
-            );
+          backend.decide(repair === null ? { model, request } : { model, request, repair }).pipe(
+            Effect.map((output) => {
+              charge(usage, output.usage);
+              return { text: output.text, checked: check(output.text) };
+            }),
+            Effect.catchTag("BackendInvalid", (error) => {
+              charge(usage, error.usage);
+              const checked: ReturnType<typeof check> = {
+                valid: false,
+                problems: [error.message],
+              };
+              return Effect.succeed({ text: "", checked });
+            }),
+          );
         const outcomeOf = (last: {
           readonly checked: ReturnType<typeof check>;
         }): Outcome<unknown> =>
@@ -289,7 +287,9 @@ export const InferenceServiceLive = Layer.effect(
       const price = config.prices[model];
       if (price === undefined) return undefined;
       // USD per million tokens is 1000 nano-dollars per token.
-      return Math.round((usage.input_tokens * price.input + usage.output_tokens * price.output) * 1000);
+      return Math.round(
+        (usage.input_tokens * price.input + usage.output_tokens * price.output) * 1000,
+      );
     };
 
     /**
@@ -297,7 +297,11 @@ export const InferenceServiceLive = Layer.effect(
      * the daily cap, the call, the usage record and the stored result.
      */
     const execute = <
-      Request extends { readonly request_id: string; readonly tier: Tier; readonly deadline_ms: number },
+      Request extends {
+        readonly request_id: string;
+        readonly tier: Tier;
+        readonly deadline_ms: number;
+      },
       Value,
       Result extends { readonly request_id: string },
     >(options: {
@@ -362,6 +366,18 @@ export const InferenceServiceLive = Layer.effect(
           output_tokens: usage.output_tokens,
           spend_nano_usd: spendOf(saved.model, usage) ?? 0,
         });
+        // Metadata only: never the state, the input or the model's output.
+        yield* Effect.logInfo("inference call").pipe(
+          Effect.annotateLogs({
+            operation,
+            tier: request.tier,
+            model: saved.model,
+            status: outcome.status,
+            latency_ms,
+            input_tokens: usage.input_tokens,
+            output_tokens: usage.output_tokens,
+          }),
+        );
         return options.shape(outcome, { model: saved.model, latency_ms, usage });
       });
 
@@ -406,15 +422,16 @@ export const InferenceServiceLive = Layer.effect(
         }
         return yield* owned.pipe(
           Effect.onExit((exit) =>
-            Effect.sync(() => inFlight.delete(key)).pipe(
-              Effect.andThen(Deferred.done(done, exit)),
-            ),
+            Effect.sync(() => inFlight.delete(key)).pipe(Effect.andThen(Deferred.done(done, exit))),
           ),
         );
       });
     };
 
-    const shapeFailure = (requestId: string, outcome: Exclude<Outcome<unknown>, { status: "ok" }>) =>
+    const shapeFailure = (
+      requestId: string,
+      outcome: Exclude<Outcome<unknown>, { status: "ok" }>,
+    ) =>
       outcome.status === "limited"
         ? {
             status: outcome.status,

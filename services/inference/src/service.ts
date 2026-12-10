@@ -8,6 +8,7 @@ export * from "./inference-service";
 export * from "./layers";
 export * from "./model-backend";
 export * from "./replay-backend";
+export * from "./replay-service";
 export * from "./scripted-backend";
 export * from "./sql";
 export * from "./node-sqlite";

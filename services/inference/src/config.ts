@@ -28,30 +28,51 @@ export class InferenceConfig extends Context.Service<InferenceConfig, InferenceC
   "stavka/inference/InferenceConfig",
 ) {}
 
-const NO_TIERS: TierSettings = {
-  "stavka/sergeant": null,
-  "stavka/commander": null,
-  "stavka/heavy": null,
+/**
+ * The shipped proposals. They are shown by `GET /v1/tiers` with
+ * `last_probe: null` and resolve nothing until the owner saves them, which
+ * probes each exact model. Override with the `PROPOSED_TIERS` variable.
+ *
+ * Ids are Cloudflare's catalog ids on 2026-12-10. `typesafe/jev-1.13.0` is
+ * this service's name for the catalog's `typesafe/jev`, checked against the
+ * version each response reports. Cloudflare's Anthropic ids carry no snapshot
+ * date; the id is as exact as that catalog allows.
+ */
+export const PROPOSED_TIERS: TierSettings = {
+  "stavka/sergeant": { model: "typesafe/jev-1.13.0", daily_spend_cap_usd: 1 },
+  "stavka/commander": { model: "anthropic/claude-sonnet-5.5", daily_spend_cap_usd: 5 },
+  "stavka/heavy": { model: "anthropic/claude-opus-5.5", daily_spend_cap_usd: 5 },
+};
+
+/**
+ * USD per million tokens from Cloudflare's catalog pages on 2026-12-10. A
+ * model without a price cannot be saved to a tier, because its spend cap could
+ * not be enforced. Override with the `MODEL_PRICES` variable.
+ */
+export const MODEL_PRICES: Readonly<Record<string, Price>> = {
+  "typesafe/jev-1.13.0": { input: 0.042, output: 0 },
+  "typesafe/jev-1.14.0": { input: 0.042, output: 0 },
+  "anthropic/claude-sonnet-5": { input: 2, output: 10 },
+  "anthropic/claude-sonnet-5.5": { input: 2, output: 10 },
+  "anthropic/claude-opus-5": { input: 5, output: 25 },
+  "anthropic/claude-opus-5.5": { input: 4, output: 20 },
+  "anthropic/claude-fable-5.2": { input: 8, output: 40 },
 };
 
 const config = Config.all({
   gatewayId: Config.nonEmptyString("AI_GATEWAY_ID").pipe(Config.withDefault("default")),
-  anthropicKeyInGateway: Config.boolean("ANTHROPIC_KEY_IN_GATEWAY").pipe(
-    Config.withDefault(false),
-  ),
+  anthropicKeyInGateway: Config.boolean("ANTHROPIC_KEY_IN_GATEWAY").pipe(Config.withDefault(false)),
   structuredOutput: Config.literals(
     ["prompt", "output_config"],
     "ANTHROPIC_STRUCTURED_OUTPUT",
   ).pipe(Config.withDefault("prompt")),
   decideMaxOutputTokens: Config.int("DECIDE_MAX_OUTPUT_TOKENS").pipe(Config.withDefault(4096)),
-  idempotencyRetentionHours: Config.int("IDEMPOTENCY_RETENTION_HOURS").pipe(
-    Config.withDefault(24),
-  ),
+  idempotencyRetentionHours: Config.int("IDEMPOTENCY_RETENTION_HOURS").pipe(Config.withDefault(24)),
   proposedTiers: Config.schema(Schema.fromJsonString(TierSettings), "PROPOSED_TIERS").pipe(
-    Config.withDefault(NO_TIERS),
+    Config.withDefault(PROPOSED_TIERS),
   ),
   prices: Config.schema(Schema.fromJsonString(Prices), "MODEL_PRICES").pipe(
-    Config.withDefault({}),
+    Config.withDefault(MODEL_PRICES),
   ),
 });
 

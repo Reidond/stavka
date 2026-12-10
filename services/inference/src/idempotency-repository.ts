@@ -50,9 +50,7 @@ export const IdempotencyRepositoryLive = Layer.effect(
         stored_at_ms INTEGER NOT NULL,
         PRIMARY KEY (operation, request_id)
       )`);
-      sql.exec(
-        `CREATE INDEX IF NOT EXISTS idempotency_stored_at ON idempotency (stored_at_ms)`,
-      );
+      sql.exec(`CREATE INDEX IF NOT EXISTS idempotency_stored_at ON idempotency (stored_at_ms)`);
     });
 
     return {

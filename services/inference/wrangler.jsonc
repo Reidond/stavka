@@ -28,12 +28,8 @@
     "ANTHROPIC_STRUCTURED_OUTPUT": "prompt",
     "DECIDE_MAX_OUTPUT_TOKENS": "4096",
     "IDEMPOTENCY_RETENTION_HOURS": "24",
-    // Proposals only: shown by GET /v1/tiers with `last_probe: null` and used
-    // by nothing until the owner saves them with PUT /v1/tiers.
-    "PROPOSED_TIERS": "{\"stavka/sergeant\":{\"model\":\"typesafe/jev-1.13.0\",\"daily_spend_cap_usd\":1},\"stavka/commander\":{\"model\":\"anthropic/claude-sonnet-5.5\",\"daily_spend_cap_usd\":5},\"stavka/heavy\":{\"model\":\"anthropic/claude-opus-5.5\",\"daily_spend_cap_usd\":5}}",
-    // USD per million tokens, from Cloudflare's catalog pages on 2026-12-10.
-    // A model without a price cannot be saved to a tier.
-    "MODEL_PRICES": "{\"typesafe/jev-1.13.0\":{\"input\":0.042,\"output\":0},\"typesafe/jev-1.14.0\":{\"input\":0.042,\"output\":0},\"anthropic/claude-sonnet-5.5\":{\"input\":2,\"output\":10},\"anthropic/claude-sonnet-5\":{\"input\":2,\"output\":10},\"anthropic/claude-opus-5.5\":{\"input\":4,\"output\":20},\"anthropic/claude-opus-5\":{\"input\":5,\"output\":25},\"anthropic/claude-fable-5.2\":{\"input\":8,\"output\":40}}",
+    // PROPOSED_TIERS and MODEL_PRICES (JSON) override the proposals and
+    // prices shipped in src/config.ts; they are not set here.
   },
   "observability": {
     "enabled": true,
