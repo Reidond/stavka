@@ -19,12 +19,19 @@ import {
  * Cloudflare's documentation; `signal` is only in `@cloudflare/workers-types`
  * (spike S12 confirms whether an abort stops the upstream call).
  */
+type AiRun = (
+  model: string,
+  inputs: Record<string, unknown>,
+  options: { readonly gateway: { readonly id: string }; readonly signal: AbortSignal },
+) => Promise<unknown>;
+
 export interface AiBindingShape {
-  readonly run: (
-    model: string,
-    inputs: Record<string, unknown>,
-    options: { readonly gateway: { readonly id: string }; readonly signal: AbortSignal },
-  ) => Promise<unknown>;
+  readonly run: AiRun;
+  /**
+   * The same call, started outside the request that asked for it, so it does
+   * not carry that request's location to the provider (see `DetachedCalls`).
+   */
+  readonly runDetached: AiRun;
 }
 
 export class AiBinding extends Context.Service<AiBinding, AiBindingShape>()(
@@ -46,6 +53,9 @@ const LIMITED_CODES: Readonly<Record<string, "rate_limit" | "usage">> = {
   "2052": "usage", // insufficient balance
   "2021": "usage", // payment error
 };
+// 2054 is not on that page: the provider answered 403. For Anthropic that was
+// a refusal by caller location with a valid key (see `DetachedCalls`), so it
+// stays a plain failure and is not reported as a bad key.
 const UNAUTHENTICATED_CODES = new Set([
   "2009", // provider rejected the stored key
   "2044", // provider credentials required and none stored
@@ -231,11 +241,16 @@ export const WorkersAiBackendLive = Layer.effect(
     const config = yield* InferenceConfig;
 
     // Interrupting the fiber (a deadline) aborts the signal given to the binding.
-    const run = (id: string, inputs: Record<string, unknown>) =>
+    const through = (start: AiRun) => (id: string, inputs: Record<string, unknown>) =>
       Effect.tryPromise({
-        try: (signal) => ai.run(id, inputs, { gateway: { id: config.gatewayId }, signal }),
+        try: (signal) => start(id, inputs, { gateway: { id: config.gatewayId }, signal }),
         catch: backendErrorFromThrown,
       });
+    // Jev is bound by latency and is not refused by caller location, so it is
+    // called directly. Anthropic refuses some caller locations, so decide is
+    // started detached.
+    const run = through(ai.run);
+    const runDetached = through(ai.runDetached);
 
     const classify = Effect.fn("WorkersAi.classify")(function* (call: ClassifyCall) {
       const target = jevTarget(call.model);
@@ -282,7 +297,7 @@ export const WorkersAiBackendLive = Layer.effect(
           message: `${call.model} is not a decide model (expected anthropic/claude-<model>)`,
         });
       }
-      const raw = yield* run(
+      const raw = yield* runDetached(
         call.model,
         anthropicInputs(call, {
           maxOutputTokens: config.decideMaxOutputTokens,

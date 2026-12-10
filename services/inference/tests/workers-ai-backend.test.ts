@@ -15,6 +15,7 @@ interface Recorded {
   readonly model: string;
   readonly inputs: Record<string, unknown>;
   readonly options: Parameters<AiBindingShape["run"]>[2];
+  readonly detached: boolean;
 }
 
 const backend = (
@@ -26,7 +27,12 @@ const backend = (
     Layer.provide(
       Layer.succeed(AiBinding, {
         run: (model, inputs, options) => {
-          const call = { model, inputs, options };
+          const call = { model, inputs, options, detached: false };
+          calls.push(call);
+          return respond(call);
+        },
+        runDetached: (model, inputs, options) => {
+          const call = { model, inputs, options, detached: true };
           calls.push(call);
           return respond(call);
         },
@@ -93,6 +99,7 @@ describe("Workers AI classify (Jev)", () => {
     const output = await b.run(classify());
     expect(b.calls).toHaveLength(1);
     expect(b.calls[0]?.model).toBe("typesafe/jev");
+    expect(b.calls[0]?.detached).toBe(false);
     expect(b.calls[0]?.options.gateway).toEqual({ id: "test-gateway" });
     expect(b.calls[0]?.options.signal).toBeInstanceOf(AbortSignal);
     expect(b.calls[0]?.inputs).toEqual({
@@ -179,6 +186,7 @@ describe("Workers AI decide (Anthropic)", () => {
     });
     const call = b.calls[0];
     expect(call?.model).toBe(SONNET);
+    expect(call?.detached).toBe(true);
     expect(call?.options.gateway).toEqual({ id: "test-gateway" });
     expect(Object.keys(call?.inputs ?? {}).sort()).toEqual(["max_tokens", "messages", "system"]);
     expect(call?.inputs.max_tokens).toBe(4096);

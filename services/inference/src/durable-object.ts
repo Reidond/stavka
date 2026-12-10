@@ -1,6 +1,7 @@
 import { ConfigProvider, Layer } from "effect";
 
 import { configProviderFromEnv, InferenceConfigLive } from "./config";
+import { DetachedCalls } from "./detached-calls";
 import { makeWebHandler } from "./http";
 import { inferenceLayer } from "./layers";
 import { SqlClient, type SqlRow, type SqlValue } from "./sql";
@@ -14,7 +15,10 @@ interface SqlStorageLike {
   ) => { readonly toArray: () => Array<Record<string, unknown>> };
 }
 interface DurableObjectStateLike {
-  readonly storage: { readonly sql: SqlStorageLike };
+  readonly storage: {
+    readonly sql: SqlStorageLike;
+    readonly setAlarm: (scheduledTimeMs: number) => Promise<void>;
+  };
 }
 
 export interface InferenceEnv {
@@ -29,18 +33,29 @@ export interface InferenceEnv {
  * The one instance that serves the contract. It owns the SQLite storage for
  * the tier mapping, idempotency records and usage, so every request sees the
  * same spend and the same stored results. Model calls are I/O, so requests
- * still overlap inside it.
+ * still overlap inside it. Decide calls are started from the alarm (see
+ * `DetachedCalls`); nothing else uses the alarm.
  */
 export class InferenceStore {
   readonly #handler: (request: Request) => Promise<Response>;
+  readonly #detached: DetachedCalls;
 
   constructor(state: DurableObjectStateLike, env: InferenceEnv) {
     const sql = Layer.succeed(SqlClient, {
       exec: <Row extends SqlRow>(query: string, ...bindings: ReadonlyArray<SqlValue>) =>
         state.storage.sql.exec(query, ...bindings).toArray() as Array<Row>,
     });
+    const run = env.AI.run.bind(env.AI);
+    const detached = new DetachedCalls(() => state.storage.setAlarm(Date.now()));
+    this.#detached = detached;
     const backend = WorkersAiBackendLive.pipe(
-      Layer.provide(Layer.succeed(AiBinding, { run: env.AI.run.bind(env.AI) })),
+      Layer.provide(
+        Layer.succeed(AiBinding, {
+          run,
+          runDetached: (model, inputs, options) =>
+            detached.run(() => run(model, inputs, options), options.signal),
+        }),
+      ),
       Layer.provide(InferenceConfigLive),
     );
     const service = inferenceLayer(backend, sql).pipe(
@@ -54,5 +69,9 @@ export class InferenceStore {
 
   fetch(request: Request): Promise<Response> {
     return this.#handler(request);
+  }
+
+  alarm(): void {
+    this.#detached.startWaiting();
   }
 }

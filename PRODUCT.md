@@ -220,6 +220,10 @@ used and latency.
 
 - No tools, no file or network access for any model, one turn per request.
 - Target deadlines are 2 seconds for classify and 60 seconds for decide.
+- A decide call is started from the service's own timer, not from the request
+  that asked for it, so it carries the data centre's location and not the
+  caller's. Anthropic's edge refused calls whose chain started in Ukraine
+  while the key was valid (measured 2026-12-10).
 - `request_id` is idempotent: a repeat returns the stored result.
 - Each tier carries an owner-set daily spend cap; reaching it returns
   `limited`.
@@ -730,6 +734,6 @@ tasks players; a second commander for the opposing faction.
 | S9 | Should the commander act through Conflict's native HQ Commander seat and spend real supplies, as AI Commander does, instead of an abstract reserve | After release |
 | S10 | Play General Staff and AI Commander on the host: what do they already do well, and where do the three release items visibly differ | M1 |
 | S11 | Jev in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether it needs a TypeSafe key or bills through Cloudflare | M2 |
-| S12 | Anthropic models through `env.AI.run`: structured output behaviour and where the operator's key is stored | M2 |
+| S12 | Anthropic models through `env.AI.run`: structured output behaviour and where the operator's key is stored. Answered in part: the key is a Secrets Store secret named `<gateway>_anthropic_default` plus a provider entry on the gateway; a call whose chain starts from a caller in Ukraine is refused by Anthropic's edge, so decide calls start from a timer. Structured output behaviour is still open | M2 |
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
 | S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless. **Answered 2026-12-10 for the units:** a stock quadlet service removes its container on stop and does not see one started through the API, which is how the host agent works, so the server unit is a oneshot with `--rm=false --restart=on-failure:5 -d`; on Podman 6.2.1 a stop through the API then stays stopped, a start works, and a non-zero exit is restarted by Podman. Published UDP ports and GPU access are untested | M0 |
