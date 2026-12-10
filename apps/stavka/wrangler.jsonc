@@ -21,11 +21,19 @@
     { "binding": "COMMANDER", "service": "stavka-commander-v2" },
     { "binding": "INFERENCE", "service": "stavka-inference-v2" },
   ],
-  // HOST_AGENT is deliberately absent until the host agent's binding type is
-  // documented; the Host page reports the host as unavailable meanwhile.
+  // The host agent on the game host, through the Cloudflare Tunnel: a Workers
+  // VPC service (host/cloudflared/README.md). No public hostname exists for it.
+  "vpc_services": [
+    {
+      "binding": "HOST_AGENT",
+      "service_id": "01a260b2-73ad-7151-99e2-b0453aa1e1db",
+      "remote": true,
+    },
+  ],
   "vars": {
     "ACCESS_TEAM_DOMAIN": "https://andriishafar.cloudflareaccess.com",
   },
-  // Set out of band: ACCESS_AUD, OWNER_EMAILS and the secret GAME_BEARER.
+  // Set out of band: ACCESS_AUD, OWNER_EMAILS and the secrets GAME_BEARER and
+  // HOST_AGENT_BEARER.
   "observability": { "enabled": true },
 }

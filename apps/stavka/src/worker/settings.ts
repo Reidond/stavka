@@ -21,6 +21,8 @@ export interface AppSettings {
   readonly ownerEmails: ReadonlySet<string>;
   /** The machine bearer the game server presents. Absent means ingress is closed. */
   readonly gameBearer: Option.Option<Redacted.Redacted<string>>;
+  /** The bearer the host agent expects from the app. Absent means the host is not configured. */
+  readonly hostAgentBearer: Option.Option<Redacted.Redacted<string>>;
 }
 
 const settingsConfig = Config.all({
@@ -30,6 +32,7 @@ const settingsConfig = Config.all({
   audience: Config.nonEmptyString("ACCESS_AUD"),
   ownerEmails: Config.string("OWNER_EMAILS").pipe(Config.withDefault("")),
   gameBearer: Config.option(Config.redacted("GAME_BEARER")),
+  hostAgentBearer: Config.option(Config.redacted("HOST_AGENT_BEARER")),
 });
 
 export class Misconfigured extends Data.TaggedError("Misconfigured") {}
@@ -62,6 +65,7 @@ export const SettingsLive = Layer.effect(
         audience: config.audience,
         ownerEmails: parseEmails(config.ownerEmails),
         gameBearer: config.gameBearer,
+        hostAgentBearer: config.hostAgentBearer,
       };
       return settings;
     }).pipe(

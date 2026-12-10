@@ -1,10 +1,12 @@
 import { HttpApi } from "effect/unstable/httpapi";
 
 import { GameIngressGroup } from "./game-api";
-import { HostGroup, MeGroup, ModelsGroup, SessionsGroup } from "./operator-api";
+import { HostGroup } from "./host-api";
+import { MeGroup, ModelsGroup, SessionsGroup } from "./operator-api";
 
 export * from "./errors";
 export * from "./game-api";
+export * from "./host-api";
 export * from "./identity";
 export * from "./operator-api";
 

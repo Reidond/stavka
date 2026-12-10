@@ -44,8 +44,6 @@ export const OperatorProbeRejected = Schema.Struct({
   }),
 }).pipe(HttpApiSchema.status(409));
 export const OperatorInternal = errorEnvelope(500, ["INTERNAL"]);
-/** The host agent binding is not part of this deployment yet. */
-export const OperatorNotImplemented = errorEnvelope(501, ["HOST_AGENT_UNAVAILABLE"]);
 /** Commander or inference could not be reached, or answered outside its contract. */
 export const OperatorBadGateway = errorEnvelope(502, ["UPSTREAM_UNAVAILABLE"]);
 
@@ -57,12 +55,6 @@ const modelErrors = [...upstreamErrors, OperatorProbeRejected] as const;
 export type GateError = (typeof gateErrors)[number]["Type"];
 export type SessionError = (typeof sessionErrors)[number]["Type"];
 export type ModelError = (typeof modelErrors)[number]["Type"];
-
-export type OperatorError =
-  | GateError
-  | SessionError
-  | ModelError
-  | typeof OperatorNotImplemented.Type;
 
 /** The owner on whose behalf an operator route runs. */
 export class Owner extends Context.Service<Owner, { readonly email: string }>()(
@@ -91,22 +83,6 @@ export const OperatorGrant = Schema.Struct({
   expires_at_ms: GrantRequest.fields.expires_at_ms,
 });
 export type OperatorGrant = typeof OperatorGrant.Type;
-
-/** The fixed operations the host agent accepts (`PRODUCT.md` section 9.3). */
-export const HostAction = Schema.Literals(["start", "stop", "restart", "install", "logs"]);
-export type HostAction = typeof HostAction.Type;
-
-/**
- * Host status as the Host page reads it. Until the `HOST_AGENT` binding is
- * configured this is always `{ available: false }` with the reason.
- */
-export const HostStatus = Schema.Struct({
-  available: Schema.Boolean,
-  reason: Schema.NullOr(Schema.String),
-});
-export type HostStatus = typeof HostStatus.Type;
-
-export const HostActionResult = Schema.Struct({ accepted: Schema.Boolean });
 
 const session = "/sessions/:session_id/factions/:faction" as const;
 
@@ -173,19 +149,6 @@ export const ModelsGroup = HttpApiGroup.make("models")
       query: { from: Schema.optionalKey(Day), to: Schema.optionalKey(Day) },
       success: UsageReport,
       error: modelErrors,
-    }),
-  )
-  .middleware(OwnerGate)
-  .prefix("/api/operator");
-
-/** The game host, reached through the private `HOST_AGENT` binding. */
-export const HostGroup = HttpApiGroup.make("host")
-  .add(
-    HttpApiEndpoint.get("status", "/host/status", { success: HostStatus }),
-    HttpApiEndpoint.post("action", "/host/actions/:action", {
-      params: { action: HostAction },
-      success: HostActionResult,
-      error: [OperatorNotImplemented, OperatorBadGateway],
     }),
   )
   .middleware(OwnerGate)

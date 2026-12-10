@@ -164,17 +164,4 @@ describe("operator API", () => {
     expect(body.error.code).toBe("PROBE_REJECTED");
     expect(body.error.probes.map((probe) => probe.status)).toEqual(["unauthenticated"]);
   });
-
-  it("reports the host as unavailable until the host agent is wired", async () => {
-    const app = harness();
-    const status = await app.fetch("/api/operator/host/status", { headers: await as() });
-    expect(status.status).toBe(200);
-    expect(await status.json()).toMatchObject({ available: false });
-    const action = await app.fetch("/api/operator/host/actions/restart", {
-      method: "POST",
-      headers: await as(),
-    });
-    expect(action.status).toBe(501);
-    expect(await errorCode(action)).toBe("HOST_AGENT_UNAVAILABLE");
-  });
 });
