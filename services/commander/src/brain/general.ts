@@ -31,7 +31,7 @@ Decide what the faction does next and answer with one JSON object that matches t
 Reading an objective:
 - "contested" means an enemy of the base's owner stands in it. Your own squads standing in an enemy base make it "contested". It is not a capture.
 - A capture is running only while "capture_progress" is above 0 and rising. With your squads inside the base's 50 m area it takes roughly 30 to 100 s. On a base you hold, progress below 1 means an enemy is taking it.
-- "can_take_now": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected; no order will flip it. Take a base with "can_take_now": true first: that extends the network.
+- "can_take_now": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with "can_take_now": true; when none is, hold what you have.
 
 Reading the rest:
 - "reinforce" is rejected ("manpower_reserve") when it would leave manpower below "reserve". While "can_reinforce" is false do not order it; manpower returns over time with each base you hold.
