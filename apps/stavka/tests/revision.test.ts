@@ -7,6 +7,7 @@ import { type Deployment, deploymentState } from "../src/api";
 import { revisionTitle, revisionView } from "../src/ui/revision-view";
 import type { FetchBinding } from "../src/worker/upstream";
 import { accessToken, errorCode, harness } from "./harness";
+import { makeStack } from "./session-smoke/stack";
 
 const NEW = "52a9d4b0c1d2e3f4a5b6c7d8e9f0011223344556";
 const OLD = "0f1e2d3c4b5a69788796a5b4c3d2e1f001122334";
@@ -90,6 +91,24 @@ describe("GET /api/operator/revision", () => {
       harness({ ...stamp(NEW), COMMANDER: undefined, INFERENCE: serving(revision(NEW)) }),
     );
     expect(unbound).toMatchObject({ commander: null, inference: revision(NEW), state: "unknown" });
+  });
+
+  it("reads the real Commander and inference handlers over their bindings", async () => {
+    // The three services in one process, none of them deployed by the task:
+    // each answers, and each says `unknown`.
+    const stack = await makeStack({ startMs: 1_800_000_000_000, models: {} });
+    const response = await stack.operator("GET", "/revision");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      app: UNKNOWN_REVISION,
+      commander: UNKNOWN_REVISION,
+      inference: UNKNOWN_REVISION,
+      state: "unknown",
+    });
+    const asked = { method: "GET", path: "/v1/revision", status: 200 };
+    expect(stack.bindings.commander).toEqual([asked]);
+    expect(stack.bindings.inference).toEqual([asked]);
+    await stack.dispose();
   });
 
   it("is owner-only", async () => {
