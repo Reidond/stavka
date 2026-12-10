@@ -1,0 +1,32 @@
+{
+  "name": "@stavka/inference",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./service": {
+      "types": "./src/service.ts",
+      "import": "./src/service.ts"
+    }
+  },
+  "scripts": {
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "eval:replay": "tsx scripts/eval-replay.ts"
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "4.1.8",
+    "@stavka/inference-api": "workspace:*",
+    "effect": "4.0.0-beta.102"
+  },
+  "devDependencies": {
+    "@types/node": "24.3.0",
+    "tsx": "4.20.5",
+    "typescript": "7.0.2",
+    "wrangler": "4.118.0"
+  }
+}

@@ -1,0 +1,239 @@
+{
+  "version": 1,
+  "name": "squad-contact",
+  "requests": [
+    {
+      "operation": "classify",
+      "request": {
+        "request_id": "capture-1",
+        "tier": "stavka/sergeant",
+        "state": {
+          "squad": "bravo-2",
+          "facts": [
+            "contact reported 140 m north-east",
+            "squad strength 6 of 8",
+            "objective alpha is 220 m south",
+            "no friendly group within 300 m"
+          ]
+        },
+        "questions": {
+          "threat": {
+            "type": "noul",
+            "text": "Is this contact a threat to objective alpha?"
+          },
+          "reaction": {
+            "type": "choice",
+            "text": "What should the squad do now?",
+            "criteria": {
+              "press": "attack the contact",
+              "hold": "keep the current position",
+              "fall_back": "withdraw toward the objective"
+            }
+          },
+          "urgency": {
+            "type": "score",
+            "text": "How urgent is a reaction?",
+            "criteria": ["can wait", "soon", "immediately"]
+          }
+        },
+        "deadline_ms": 2000
+      }
+    },
+    {
+      "operation": "decide",
+      "request": {
+        "request_id": "capture-2",
+        "tier": "stavka/commander",
+        "instructions": "You command the defending faction. Give each listed group one order.",
+        "input": {
+          "objectives": [
+            {
+              "id": "alpha",
+              "held": true
+            },
+            {
+              "id": "bravo",
+              "held": false
+            }
+          ],
+          "groups": [
+            {
+              "id": "bravo-2",
+              "strength": 6
+            },
+            {
+              "id": "charlie-1",
+              "strength": 8
+            }
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "intent": {
+              "type": "string"
+            },
+            "orders": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "group": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "enum": ["move", "defend", "attack"]
+                  },
+                  "objective": {
+                    "type": "string"
+                  }
+                },
+                "required": ["group", "action", "objective"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["intent", "orders"],
+          "additionalProperties": false
+        },
+        "deadline_ms": 60000
+      }
+    },
+    {
+      "operation": "decide",
+      "request": {
+        "request_id": "capture-3",
+        "tier": "stavka/commander",
+        "instructions": "You command the defending faction. Give each listed group one order.",
+        "input": {
+          "objectives": [
+            {
+              "id": "alpha",
+              "held": true
+            },
+            {
+              "id": "bravo",
+              "held": false
+            }
+          ],
+          "groups": [
+            {
+              "id": "bravo-2",
+              "strength": 6
+            },
+            {
+              "id": "charlie-1",
+              "strength": 8
+            }
+          ],
+          "note": "second cycle"
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "intent": {
+              "type": "string"
+            },
+            "orders": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "group": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "enum": ["move", "defend", "attack"]
+                  },
+                  "objective": {
+                    "type": "string"
+                  }
+                },
+                "required": ["group", "action", "objective"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["intent", "orders"],
+          "additionalProperties": false
+        },
+        "deadline_ms": 60000
+      }
+    }
+  ],
+  "recordings": {
+    "f6704559e997fdda6ad32c6f16cd6f43760547952b152b4d4631830cc23908c7": {
+      "operation": "classify",
+      "result": {
+        "status": "ok",
+        "request_id": "capture-1",
+        "model": "typesafe/jev-1.13.0",
+        "latency_ms": 180,
+        "usage": {
+          "input_tokens": 212,
+          "output_tokens": 0
+        },
+        "answers": {
+          "threat": {
+            "type": "noul",
+            "probability": 0.83
+          },
+          "reaction": {
+            "type": "choice",
+            "label": "hold",
+            "confidence": 0.71,
+            "probabilities": {
+              "press": 0.12,
+              "hold": 0.71,
+              "fall_back": 0.17
+            }
+          },
+          "urgency": {
+            "type": "score",
+            "score": 1,
+            "confidence": 0.64,
+            "probabilities": [0.08, 0.64, 0.28]
+          }
+        }
+      }
+    },
+    "f9bcd9df83d35a827599fcb81ccc32c987f464d2c074f7d7b881a8e581fa6064": {
+      "operation": "decide",
+      "result": {
+        "status": "ok",
+        "request_id": "capture-2",
+        "model": "anthropic/claude-sonnet-5.5",
+        "latency_ms": 7400,
+        "usage": {
+          "input_tokens": 640,
+          "output_tokens": 96
+        },
+        "output": {
+          "intent": "Hold alpha and retake bravo with the stronger group.",
+          "orders": [
+            {
+              "group": "bravo-2",
+              "action": "defend",
+              "objective": "alpha"
+            },
+            {
+              "group": "charlie-1",
+              "action": "attack",
+              "objective": "bravo"
+            }
+          ]
+        }
+      }
+    },
+    "ea18cdd45cebcf4c737efb11e6fb553cf535883341bd6bc426114005eccc8f82": {
+      "operation": "decide",
+      "result": {
+        "status": "limited",
+        "request_id": "capture-3",
+        "reason": "rate_limit",
+        "reset_at_ms": null,
+        "message": "AiGatewayError: 2018: rate limited"
+      }
+    }
+  }
+}
