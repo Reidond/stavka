@@ -2,7 +2,7 @@
 import { createServer } from "node:http";
 
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Data, Effect, FileSystem, Layer, Redacted } from "effect";
+import { Console, Data, Effect, FileSystem, Layer, Logger, Redacted } from "effect";
 import { HttpRouter } from "effect/unstable/http";
 
 import { authLayer } from "./auth";
@@ -51,6 +51,13 @@ const serve = Effect.gen(function* () {
 
 const print = (value: unknown) => Console.log(JSON.stringify(value));
 
+/**
+ * A CLI command's standard output is its one JSON document and nothing else:
+ * whatever an operation logs on the way (pruned builds, say) goes to standard
+ * error.
+ */
+const CliLogger = Logger.layer([Logger.withConsoleError(Logger.formatLogFmt)]);
+
 const run = (command: Exclude<Command, { readonly name: "serve" }>) =>
   Effect.gen(function* () {
     const host = yield* Host;
@@ -82,7 +89,7 @@ const run = (command: Exclude<Command, { readonly name: "serve" }>) =>
       case "doctor":
         return yield* host.doctor;
     }
-  }).pipe(Effect.flatMap(print), Effect.provide(HostLayer));
+  }).pipe(Effect.flatMap(print), Effect.provide(HostLayer), Effect.provide(CliLogger));
 
 const program = Effect.gen(function* () {
   const command = parseCommand(process.argv.slice(2));
