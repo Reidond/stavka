@@ -123,12 +123,19 @@ case "$scenario" in
   compile)
     podman_args+=(--network none); server_args+=(-noBackend -stavkaSmoke 1) ;;
   capture)
-    podman_args+=(--env STAVKA_CAPTURE=1 --env STAVKA_CAPTURE_PLAN=tour --env STAVKA_CAPTURE_TICKS=40)
+    # The bridge needs the engine REST API, which exists only with Bohemia's
+    # backend reachable (offline without -noBackend the server waits 60 s and
+    # exits). So this scenario has outbound network through rootless pasta, no
+    # published port, and the entrypoint pins stavka.sands.red to loopback and
+    # refuses to start the server unless that pin resolves.
+    podman_args+=(--network pasta
+      --env STAVKA_CAPTURE=1 --env STAVKA_CAPTURE_PLAN=tour --env STAVKA_CAPTURE_TICKS=40)
     done_file="$run_dir/out/capture-done.json" ;;
   stats)
     # Spike S8: the real bridge spawns N squads on the scripted commander's
     # orders while the server logs its own statistics every 5 seconds.
-    podman_args+=(--env STAVKA_CAPTURE=1 --env STAVKA_CAPTURE_PLAN=load
+    podman_args+=(--network pasta
+      --env STAVKA_CAPTURE=1 --env STAVKA_CAPTURE_PLAN=load
       --env "STAVKA_CAPTURE_GROUPS=$groups" --env "STAVKA_CAPTURE_TICKS=$(( groups + 15 + duration_s ))"
       --env "STAVKA_CAPTURE_MAX_GROUPS=$groups" --env "STAVKA_CAPTURE_MANPOWER=$(( groups * 6 ))")
     server_args+=(-logStats 5000)
@@ -189,6 +196,7 @@ outcome=$outcome
 source_hash=$source_hash
 build_id=$build_id
 pinned_build=$pinned_build
+pinned_version=$(sed -n 's/^GAME_VERSION=//p' "$ROOT/src/game.lock" 2>/dev/null | head -n 1)
 image=$IMAGE
 timeout_s=$timeout_s
 deliberate_fail=$deliberate_fail

@@ -101,7 +101,12 @@ class Commander:
             "path": path,
             "http_version": handler.request_version,
             "content_type": handler.headers.get("Content-Type"),
-            "content_length": len(body),
+            "content_length_header": handler.headers.get("Content-Length"),
+            "transfer_encoding": handler.headers.get("Transfer-Encoding"),
+            "expect": handler.headers.get("Expect"),
+            "accept": handler.headers.get("Accept"),
+            "user_agent": handler.headers.get("User-Agent"),
+            "body_bytes": len(body),
             "header_names": sorted(k for k in handler.headers.keys()),
             "sha256": hashlib.sha256(body).hexdigest(),
             "valid_json": parsed is not None,
@@ -153,8 +158,7 @@ def make_handler(commander):
         protocol_version = "HTTP/1.1"
 
         def do_POST(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(length) if length else b""
+            body = self.read_body()
             parsed = commander.record(self, body)
             status, payload = commander.reply(self, parsed)
             data = json.dumps(payload, separators=(",", ":")).encode()
@@ -163,6 +167,22 @@ def make_handler(commander):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
+        def read_body(self):
+            # The 1.9 engine posts with `Transfer-Encoding: chunked` and
+            # `Expect: 100-continue` and sends no Content-Length.
+            if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+                body = b""
+                while True:
+                    size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                    if size == 0:
+                        while self.rfile.readline().strip():
+                            pass
+                        return body
+                    body += self.rfile.read(size)
+                    self.rfile.readline()
+            length = int(self.headers.get("Content-Length") or 0)
+            return self.rfile.read(length) if length else b""
 
         do_GET = do_POST
 

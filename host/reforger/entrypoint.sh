@@ -13,18 +13,13 @@ build_id() {
 
 # Check-only capture mode (STAVKA_CAPTURE=1, set by run-check and never by the
 # long-running server unit). The addon pins its origin to stavka.sands.red; in
-# a container without any network that name is pointed at a loopback capture
-# endpoint with a certificate trusted by this one container. The addon is not
-# modified and no request can leave the container.
+# this one throwaway container that name is pointed at a loopback capture
+# endpoint whose certificate only this container trusts. The addon is not
+# modified, its origin pin stays, and its requests never leave the container.
 start_capture() {
   out=/run/stavka/out
   tls=/tmp/stavka-capture-tls
   mkdir -p "$out/captures" "$tls"
-  if ip_out="$(cat /sys/class/net/*/operstate 2>/dev/null | grep -c up)" && [ "$ip_out" != "0" ] \
-     && [ "${STAVKA_CAPTURE_ALLOW_NETWORK:-0}" != "1" ]; then
-    echo "reforger: capture mode refuses to run with a network interface up; use --network none" >&2
-    exit 78
-  fi
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
     -keyout "$tls/key.pem" -out "$tls/cert.pem" \
     -subj "/CN=stavka.sands.red" \
@@ -34,6 +29,13 @@ start_capture() {
   cp "$tls/cert.pem" /usr/local/share/ca-certificates/stavka-capture.crt
   update-ca-certificates >/dev/null 2>&1 || true
   echo "127.0.0.1 stavka.sands.red" >> /etc/hosts
+  # Refuse to continue unless the pinned origin resolves to loopback and
+  # nothing else, through the same resolver path the engine uses.
+  resolved="$(getent ahosts stavka.sands.red | awk '{print $1}' | sort -u | tr '\n' ' ')"
+  [ "$resolved" = "127.0.0.1 " ] || {
+    echo "reforger: stavka.sands.red resolves to '$resolved', not loopback; refusing to start" >&2
+    exit 78
+  }
   uv run --script /opt/stavka/capture.py \
     --out "$out/captures" --cert "$tls/cert.pem" --key "$tls/key.pem" \
     --plan "${STAVKA_CAPTURE_PLAN:-tour}" --ticks "${STAVKA_CAPTURE_TICKS:-40}" \
@@ -43,7 +45,9 @@ start_capture() {
   [ -f "$out/capture-ready" ] || { echo "reforger: capture endpoint did not start" >&2; cat "$out/capture.log" >&2; exit 70; }
   # Placeholder identity for the bridge. These are not credentials: the only
   # listener is the loopback capture endpoint above.
-  cat > /profile/stavka.json <<JSON
+  # With `-profile /profile` the engine's \$profile: is /profile/profile.
+  mkdir -p /profile/profile
+  cat > /profile/profile/stavka.json <<JSON
 {
   "enabled": true,
   "session_id": "check-capture",

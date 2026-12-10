@@ -38,10 +38,11 @@ now_ms() { # milliseconds; BSD date has no %N
 run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 t0="$(now_ms)"
 blocked() { # reason, message
-  local message
+  local message hash_json=null
+  [ -n "${source_hash:-}" ] && hash_json="\"$source_hash\""
   message="$(printf '%s' "$2" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
   printf '{"schema_version":1,"tool":"mod-check","run_id":"%s","scenario":"%s","status":"blocked","reason":"%s","message":"%s","source_hash":%s,"game":null,"timings_ms":{"sync":null,"total":%s},"container_removed":true}\n' \
-    "$run_id" "$scenario" "$1" "$message" "${source_hash:+\"$source_hash\"}${source_hash:-null}" "$(( $(now_ms) - t0 ))"
+    "$run_id" "$scenario" "$1" "$message" "$hash_json" "$(( $(now_ms) - t0 ))"
   exit 2
 }
 
@@ -71,6 +72,12 @@ sync_ms=$(( $(now_ms) - t0 ))
 remote="bash ~/stavka/bin/run-check --run-id $run_id --scenario $scenario --timeout $timeout_s --sync-ms $sync_ms --expect-hash $source_hash ${passthrough[*]:-}"
 out="$(ssh "${ssh_opts[@]}" -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$host" "timeout -k 10 $(( timeout_s + 60 )) $remote" 2>/dev/null)"
 code=$?
+if [ -z "$out" ]; then
+  # The link may have dropped while the host finished on its own: the host
+  # writes the same document to the run directory, so fetch it once.
+  sleep 2
+  out="$(ssh "${ssh_opts[@]}" "$host" "cat ~/stavka/runs/$run_id/result.json" 2>/dev/null)"
+fi
 if [ -z "$out" ]; then
   # Never leave a container behind when the remote side died without reporting.
   ssh "${ssh_opts[@]}" "$host" 'podman rm -f -t 0 reforger-test' >/dev/null 2>&1

@@ -152,7 +152,8 @@ def main(run_dir):
         "reason": reason,
         "source_hash": meta.get("source_hash"),
         "game": {
-            "version": version,
+            "version": version or meta.get("pinned_version") or None,
+            "version_source": "server_log" if version else "game.lock",
             "steam_app_id": 1874900,
             "steam_build_id": meta.get("build_id"),
             "pinned_build_id": meta.get("pinned_build") or None,
