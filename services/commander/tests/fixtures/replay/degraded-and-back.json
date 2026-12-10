@@ -84,9 +84,9 @@
               "faction": "USSR",
               "template": "infantry_squad",
               "position": [
-                520,
+                620,
                 20,
-                520
+                620
               ],
               "strength": {
                 "current": 8,
@@ -100,9 +100,9 @@
               "faction": "USSR",
               "template": "infantry_squad",
               "position": [
-                600,
+                700,
                 20,
-                450
+                400
               ],
               "strength": {
                 "current": 8,
@@ -116,9 +116,9 @@
               "faction": "USSR",
               "template": "infantry_squad",
               "position": [
-                480,
+                400,
                 20,
-                600
+                650
               ],
               "strength": {
                 "current": 8,
@@ -885,9 +885,9 @@
               "faction": "USSR",
               "template": "infantry_squad",
               "position": [
-                520,
+                620,
                 20,
-                520
+                620
               ],
               "strength": {
                 "current": 8,
@@ -901,9 +901,9 @@
               "faction": "USSR",
               "template": "infantry_squad",
               "position": [
-                600,
+                700,
                 20,
-                450
+                400
               ],
               "strength": {
                 "current": 8,
@@ -917,9 +917,9 @@
               "faction": "USSR",
               "template": "infantry_squad",
               "position": [
-                480,
+                400,
                 20,
-                600
+                650
               ],
               "strength": {
                 "current": 8,
@@ -1007,8 +1007,8 @@
               {
                 "id": "g-a",
                 "position": [
-                  520,
-                  520
+                  620,
+                  620
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1027,8 +1027,8 @@
               {
                 "id": "g-b",
                 "position": [
-                  600,
-                  450
+                  700,
+                  400
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1047,8 +1047,8 @@
               {
                 "id": "g-c",
                 "position": [
-                  480,
-                  600
+                  400,
+                  650
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1240,8 +1240,8 @@
               {
                 "id": "g-a",
                 "position": [
-                  520,
-                  520
+                  620,
+                  620
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1260,8 +1260,8 @@
               {
                 "id": "g-b",
                 "position": [
-                  600,
-                  450
+                  700,
+                  400
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1280,8 +1280,8 @@
               {
                 "id": "g-c",
                 "position": [
-                  480,
-                  600
+                  400,
+                  650
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1480,8 +1480,8 @@
               {
                 "id": "g-a",
                 "position": [
-                  520,
-                  520
+                  620,
+                  620
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1500,8 +1500,8 @@
               {
                 "id": "g-b",
                 "position": [
-                  600,
-                  450
+                  700,
+                  400
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1520,8 +1520,8 @@
               {
                 "id": "g-c",
                 "position": [
-                  480,
-                  600
+                  400,
+                  650
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1667,7 +1667,7 @@
       }
     ],
     "recordings": {
-      "1a5a85819e0c1c53bd881103ea65f6c8ce54a2612ed21d427044fbe79f02c4a8": {
+      "f5005314046f4a4894ffe702954fe0d19c9eae2deb11d3a824cad641343ad659": {
         "operation": "decide",
         "result": {
           "status": "limited",
@@ -1677,7 +1677,7 @@
           "request_id": "60eabe85074d22c1:7:g1"
         }
       },
-      "1d3caab7f5eca75fe3361592dfd5435e68d215ef013a098478ae37c4447b030c": {
+      "b8f8863949164478a3984784f0c757c150066cb22dae548f972a973e8263b0ef": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -1702,7 +1702,7 @@
           "request_id": "60eabe85074d22c1:7:g2"
         }
       },
-      "5f27a51cf6bf618865c09fb0f382e053d190d7de0ac89ad67a2c18a2459cc346": {
+      "6dc98e5eb2bc7fb8fcd3a1bded6d23d51b7c15d6c00f98ce81f8b59583c92947": {
         "operation": "decide",
         "result": {
           "status": "unauthenticated",
@@ -1824,7 +1824,7 @@
           "group_id": null,
           "id": "d7-5",
           "inference_status": null,
-          "intent": "Rule commander (defensive): 4 order(s).",
+          "intent": "Rule commander (defensive): 3 order(s).",
           "model": null,
           "orders": [
             {
@@ -1838,21 +1838,13 @@
             {
               "command_id": "c7-7",
               "group_id": "g-b",
-              "intent": "Take Farm with g-b.",
-              "outcome": "queued",
-              "reason": null,
-              "type": "attack_group"
-            },
-            {
-              "command_id": "c7-8",
-              "group_id": "g-c",
-              "intent": "Hold HQ with g-c.",
+              "intent": "Hold HQ with g-b.",
               "outcome": "queued",
               "reason": null,
               "type": "defend_group"
             },
             {
-              "command_id": "c7-9",
+              "command_id": "c7-8",
               "group_id": null,
               "intent": "Reinforce at HQ.",
               "outcome": "queued",
@@ -1914,17 +1906,10 @@
           "decision_id": "d7-5",
           "reason": null,
           "status": "pending",
-          "type": "attack_group"
-        },
-        {
-          "command_id": "c7-8",
-          "decision_id": "d7-5",
-          "reason": null,
-          "status": "pending",
           "type": "defend_group"
         },
         {
-          "command_id": "c7-9",
+          "command_id": "c7-8",
           "decision_id": "d7-5",
           "reason": null,
           "status": "pending",
@@ -2183,19 +2168,7 @@
           {
             "command_id": "c7-7",
             "params": {
-              "destination": [
-                1500,
-                20,
-                800
-              ],
-              "group_id": "g-b"
-            },
-            "type": "attack_group"
-          },
-          {
-            "command_id": "c7-8",
-            "params": {
-              "group_id": "g-c",
+              "group_id": "g-b",
               "position": [
                 500,
                 20,
@@ -2206,7 +2179,7 @@
             "type": "defend_group"
           },
           {
-            "command_id": "c7-9",
+            "command_id": "c7-8",
             "params": {
               "position": [
                 500,

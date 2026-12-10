@@ -3,6 +3,7 @@ import type {
   DecisionDetail,
   EndMissionRequest,
   GrantRequest,
+  RewriteDebriefRequest,
   SessionDetail,
   SessionList,
   SessionSummary,
@@ -32,7 +33,8 @@ export type SessionCall =
   | { readonly op: "setMode"; readonly mode: "rule" | "llm" }
   | { readonly op: "getDebrief" }
   | { readonly op: "getDecision"; readonly decision_id: string }
-  | { readonly op: "endMission"; readonly body: EndMissionRequest };
+  | { readonly op: "endMission"; readonly body: EndMissionRequest }
+  | { readonly op: "rewriteDebrief"; readonly body: RewriteDebriefRequest };
 
 export interface SessionReplies {
   readonly connect: ConnectResponse;
@@ -46,6 +48,7 @@ export interface SessionReplies {
   readonly getDebrief: Debrief;
   readonly getDecision: DecisionDetail;
   readonly endMission: SessionSummary;
+  readonly rewriteDebrief: Debrief;
 }
 
 /** The contract's errors, as plain values that cross the object boundary. */
@@ -109,6 +112,8 @@ export const runCall = (
         return engine.getDecision(call.decision_id);
       case "endMission":
         return engine.endMission(call.body);
+      case "rewriteDebrief":
+        return engine.rewriteDebrief(call.body);
     }
   };
   return run().pipe(

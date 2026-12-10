@@ -169,7 +169,7 @@ describe("receipts for commands this session did not send", () => {
       op: "tick",
       body: deltaTick({ tickId: 2, sinceTick: 1, objectives }),
     });
-    expect(sent.commands.map((command) => command.command_id)).toEqual(["c7-1", "c7-2", "c7-3"]);
+    expect(sent.commands.map((command) => command.command_id)).toEqual(["c7-1", "c7-2"]);
     const reply = await session.ok({
       op: "tick",
       body: deltaTick({
@@ -187,7 +187,7 @@ describe("receipts for commands this session did not send", () => {
     expect(detail.unmatched_receipts?.map((receipt) => receipt.command_id)).toEqual(["c9-404"]);
     expect(
       Object.fromEntries(detail.receipts.map((receipt) => [receipt.command_id, receipt.status])),
-    ).toEqual({ "c7-1": "accepted", "c7-2": "pending", "c7-3": "pending" });
+    ).toEqual({ "c7-1": "accepted", "c7-2": "pending" });
   });
 
   it("does not keep a receipt twice when the addon repeats it", async () => {
@@ -266,7 +266,7 @@ describe("the order behind each command receipt", () => {
     const session = await opened();
     await session.alarm();
     const queued = (await session.ok({ op: "getSession" })).receipts;
-    expect(queued.map((receipt) => receipt.order?.state)).toEqual(["queued", "queued", "queued"]);
+    expect(queued.map((receipt) => receipt.order?.state)).toEqual(["queued", "queued"]);
     expect(queued.every((receipt) => receipt.order?.sent_at_ms === null)).toBe(true);
 
     const sent = await tickOf(session)(2);
@@ -302,10 +302,9 @@ describe("the order behind each command receipt", () => {
       state: "failed",
       answer: { status: "failed", reason: "invalid_position" },
     });
-    expect(byId.get("c7-3")).toMatchObject({ state: "sent", answer: null });
     const decision = detail.decisions.find((entry) => entry.actor === "rule");
     expect(decision?.orders.map((order) => order.intent)).toEqual(
-      ["c7-1", "c7-2", "c7-3"].map((id) => byId.get(id)?.intent),
+      ["c7-1", "c7-2"].map((id) => byId.get(id)?.intent),
     );
   });
 
@@ -320,22 +319,22 @@ describe("the order behind each command receipt", () => {
         receipt.order?.answer,
       ]);
     await tick(2);
-    expect(await states()).toEqual(Array.from({ length: 3 }, () => ["sent", 1, null]));
+    expect(await states()).toEqual(Array.from({ length: 2 }, () => ["sent", 1, null]));
     session.clock.now += 16_000;
     await tick(3);
-    expect(await states()).toEqual(Array.from({ length: 3 }, () => ["resent", 2, null]));
+    expect(await states()).toEqual(Array.from({ length: 2 }, () => ["resent", 2, null]));
     session.clock.now += 16_000;
     await tick(4);
     session.clock.now += 16_000;
     await tick(5);
-    expect(await states()).toEqual(Array.from({ length: 3 }, () => ["expired", 3, null]));
+    expect(await states()).toEqual(Array.from({ length: 2 }, () => ["expired", 3, null]));
     // The legacy fields still say what they said before.
     expect(
       (await session.ok({ op: "getSession" })).receipts.map((receipt) => [
         receipt.status,
         receipt.reason,
       ]),
-    ).toEqual(Array.from({ length: 3 }, () => ["failed", "receipt_timeout"]));
+    ).toEqual(Array.from({ length: 2 }, () => ["failed", "receipt_timeout"]));
   });
 
   it("marks a command closed by a new epoch as expired", async () => {
@@ -349,10 +348,6 @@ describe("the order behind each command receipt", () => {
     const closed = (await session.ok({ op: "getSession" })).receipts.filter((receipt) =>
       receipt.command_id.startsWith("c7-"),
     );
-    expect(closed.map((receipt) => receipt.order?.state)).toEqual([
-      "expired",
-      "expired",
-      "expired",
-    ]);
+    expect(closed.map((receipt) => receipt.order?.state)).toEqual(["expired", "expired"]);
   });
 });

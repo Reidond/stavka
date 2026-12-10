@@ -44,8 +44,11 @@ export interface CommanderSettings {
   readonly tickReplyWindow: number;
   readonly registryPublishMs: number;
   readonly debriefDeadlineMs: number;
-  /** Manpower the rule commander never spends below, per doctrine weight. */
-  readonly ruleReserveManpower: number;
+  /**
+   * Manpower no spawn takes the faction below: the rule commander does not
+   * propose one, and the planner refuses one from any decider.
+   */
+  readonly reserveManpower: number;
 }
 
 export const defaultSettings: CommanderSettings = {
@@ -73,7 +76,7 @@ export const defaultSettings: CommanderSettings = {
   tickReplyWindow: 64,
   registryPublishMs: 10_000,
   debriefDeadlineMs: 120_000,
-  ruleReserveManpower: 12,
+  reserveManpower: 12,
 };
 
 export class CommanderConfig extends Context.Service<CommanderConfig, CommanderSettings>()(

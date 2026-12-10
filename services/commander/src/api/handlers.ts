@@ -82,6 +82,9 @@ const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =
     )
     .handle("endMission", ({ params, payload }) =>
       operator(params, { op: "endMission", body: payload }),
+    )
+    .handle("rewriteDebrief", ({ params, payload }) =>
+      operator(params, { op: "rewriteDebrief", body: payload }),
     ),
 );
 

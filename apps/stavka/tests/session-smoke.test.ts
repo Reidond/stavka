@@ -394,14 +394,7 @@ describe("one captured session through the app, the Commander and inference", ()
       expect(general.orders.filter((order) => order.outcome === "rejected")).toHaveLength(8);
 
       // Nothing the addon received in the whole session came from a rejected order.
-      expect([...run.addon.delivered.keys()]).toEqual([
-        "c1-1",
-        "c1-2",
-        "c1-3",
-        "c1-4",
-        "c1-5",
-        "c1-6",
-      ]);
+      expect([...run.addon.delivered.keys()]).toEqual(["c1-1", "c1-2", "c1-3", "c1-4", "c1-5"]);
       const sent = JSON.stringify(run.commands);
       for (const never of ["g-ghost", "9000", "hill-404", "xxxx", "[125,", "[2000,"]) {
         expect(sent).not.toContain(never);
@@ -475,15 +468,14 @@ describe("one captured session through the app, the Commander and inference", ()
   });
 
   describe("4. limits", () => {
-    it("falls to degraded on a limited answer and the rule commander orders at once", () => {
+    it("falls to degraded on a limited answer and the rule commander leaves the squad on its order", () => {
       expect(modes(25, 29)).toEqual(["llm", "degraded", "degraded", "degraded", "degraded"]);
-      expect(commandsOf(26)).toEqual([
-        {
-          command_id: "c1-4",
-          type: "attack_group",
-          params: { group_id: GROUP, destination: [2179, 47.831, 2047] },
-        },
-      ]);
+      // The squad is carrying out the general's move, accepted three ticks
+      // earlier. The rule commander takes the cycle and keeps it there: a new
+      // order would make the game fail the move as superseded (PRODUCT.md
+      // section 5.3, "Orders are stable"). Before that rule this was an
+      // attack order, c1-4, in the reply to tick 26.
+      for (const id of [26, 27, 28, 29]) expect(commandsOf(id)).toEqual([]);
       const after = detail(28);
       expect(after.summary.mode).toBe("degraded");
       expect(decision(after, "d1-3")).toMatchObject({
@@ -492,16 +484,10 @@ describe("one captured session through the app, the Commander and inference", ()
         inference_status: "limited",
         orders: [],
       });
-      expect(decision(after, "d1-4")).toMatchObject({
-        actor: "rule",
-        trigger: "fallback:d1-3",
-        status: "applied",
-      });
-      expect(decision(after, "d1-4").orders[0]).toMatchObject({
-        command_id: "c1-4",
-        intent: "Take capture-obj with g-capture-spawn.",
-        outcome: "accepted",
-      });
+      expect(after.decisions.map((entry) => entry.id)).not.toContain("d1-4");
+      expect(
+        decision(after, "d1-2").orders.find((order) => order.command_id === "c1-2"),
+      ).toMatchObject({ outcome: "accepted", reason: null });
     });
 
     it("returns to llm at the reported reset and the next decision is applied", () => {
@@ -509,21 +495,21 @@ describe("one captured session through the app, the Commander and inference", ()
       expect(modes(29, 34)).toEqual(["degraded", "llm", "llm", "llm", "llm", "llm"]);
       expect(commandsOf(31)).toEqual([
         {
-          command_id: "c1-5",
+          command_id: "c1-4",
           type: "patrol_group",
           params: { group_id: GROUP, position: [2179, 47.831, 2047], radius: 120 },
         },
       ]);
       const after = detail(34);
       expect(after.summary.mode).toBe("llm");
-      expect(decision(after, "d1-5")).toMatchObject({
+      expect(decision(after, "d1-4")).toMatchObject({
         actor: "general",
         status: "applied",
         intent: PLAN_B.intent,
         inference_status: "ok",
       });
-      expect(decision(after, "d1-5").orders[0]).toMatchObject({
-        command_id: "c1-5",
+      expect(decision(after, "d1-4").orders[0]).toMatchObject({
+        command_id: "c1-4",
         intent: "Probe around capture-obj and report.",
         outcome: "completed",
       });
@@ -538,18 +524,19 @@ describe("one captured session through the app, the Commander and inference", ()
       expect(modes(35, 36)).toEqual(["llm", "llm"]);
       expect(commandsOf(35)).toEqual([
         {
-          command_id: "c1-6",
+          command_id: "c1-5",
           type: "attack_group",
           params: { group_id: GROUP, destination: [2179, 47.831, 2047] },
         },
       ]);
       const after = detail(39);
-      expect(decision(after, "d1-6")).toMatchObject({
+      expect(decision(after, "d1-5")).toMatchObject({
         actor: "general",
         status: "failed",
         inference_status: "invalid",
       });
-      expect(decision(after, "d1-7")).toMatchObject({ actor: "rule", trigger: "fallback:d1-6" });
+      // The patrol is finished, so the squad is free and the rules order it.
+      expect(decision(after, "d1-6")).toMatchObject({ actor: "rule", trigger: "fallback:d1-5" });
     });
 
     it("falls to degraded when the tier's daily spend cap is reached, without a model call", () => {
@@ -557,7 +544,7 @@ describe("one captured session through the app, the Commander and inference", ()
       expect(tick(40).commander_status.mode).toBe("degraded");
       const after = detail(40);
       expect(after.summary.mode).toBe("degraded");
-      expect(decision(after, "d1-8")).toMatchObject({
+      expect(decision(after, "d1-7")).toMatchObject({
         actor: "general",
         status: "failed",
         inference_status: "limited",
@@ -628,8 +615,11 @@ describe("one captured session through the app, the Commander and inference", ()
         last_tick_id: 40,
         group_count: 0,
       });
-      // Five general calls and the debrief.
-      expect(list.sessions[0]?.grant?.requests_used).toBe(6);
+      // Four general calls that reached a model, and the debrief. The fifth
+      // general call was refused at the spend cap before any provider call,
+      // so its charge was returned (PRODUCT.md section 5.3, decision of
+      // 2026-12-10). Before that decision this was 6.
+      expect(list.sessions[0]?.grant?.requests_used).toBe(5);
     });
 
     it("keeps every decision, newest first, with who made it and how it ended", async () => {
@@ -646,11 +636,10 @@ describe("one captured session through the app, the Commander and inference", ()
           entry.orders.filter((order) => order.outcome !== "rejected").length,
         ]),
       ).toEqual([
-        ["d1-8", "general", "failed", "limited", 0],
-        ["d1-7", "rule", "applied", null, 1],
-        ["d1-6", "general", "failed", "invalid", 0],
-        ["d1-5", "general", "applied", "ok", 1],
-        ["d1-4", "rule", "applied", null, 1],
+        ["d1-7", "general", "failed", "limited", 0],
+        ["d1-6", "rule", "applied", null, 1],
+        ["d1-5", "general", "failed", "invalid", 0],
+        ["d1-4", "general", "applied", "ok", 1],
         ["d1-3", "general", "failed", "limited", 0],
         ["d1-2", "general", "applied", "ok", 2],
         ["d1-1", "rule", "applied", null, 1],
@@ -680,10 +669,9 @@ describe("one captured session through the app, the Commander and inference", ()
         ["c1-1", "attack_group", "d1-1", 18, "failed", "superseded"],
         ["c1-2", "move_group", "d1-2", 22, "failed", "superseded"],
         ["c1-3", "spawn_group", "d1-2", 22, "failed", "reinforcement_limit"],
-        ["c1-4", "attack_group", "d1-4", 26, "failed", "superseded"],
-        ["c1-5", "patrol_group", "d1-5", 31, "completed", null],
+        ["c1-4", "patrol_group", "d1-4", 31, "completed", null],
         // The group was destroyed at tick 37 with this order open.
-        ["c1-6", "attack_group", "d1-7", 35, "failed", "despawned"],
+        ["c1-5", "attack_group", "d1-6", 35, "failed", "despawned"],
       ]);
       // Every receipt the addon reported named a command the Commander had sent.
       for (const receipt of run.addon.reported) {

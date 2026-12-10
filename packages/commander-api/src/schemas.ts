@@ -50,6 +50,15 @@ export type AiGrant = typeof AiGrant.Type;
 export const EndMissionRequest = Schema.Struct({ mission_epoch: Natural, ended_by: Text });
 export type EndMissionRequest = typeof EndMissionRequest.Type;
 
+/**
+ * The owner has the model write a debrief that was written without one. It is
+ * the owner's authorization of exactly one `stavka/heavy` call, outside any
+ * grant, and works once per debrief. `requested_by` is the Access identity the
+ * app verified.
+ */
+export const RewriteDebriefRequest = Schema.Struct({ mission_epoch: Natural, requested_by: Text });
+export type RewriteDebriefRequest = typeof RewriteDebriefRequest.Type;
+
 /** An operator chooses `rule` or `llm`; only the Commander enters `degraded`. */
 export const ModeRequest = Schema.Struct({ mode: Schema.Literals(["rule", "llm"]) });
 export type ModeRequest = typeof ModeRequest.Type;
@@ -355,6 +364,21 @@ export const DebriefCause = Schema.Literals([
 ]);
 export type DebriefCause = typeof DebriefCause.Type;
 
+/**
+ * Why a debrief has no model's text. `no_grant`: the mission epoch has no AI
+ * grant (none was given, or the owner revoked it). `budget_spent`: the grant's
+ * request budget was used up. `grant_expired`: an interim debrief was due
+ * after the grant's expiry (a final one may still use the model). `model_failed`:
+ * `stavka/heavy` was asked and did not return a debrief.
+ */
+export const DebriefWithoutModel = Schema.Literals([
+  "no_grant",
+  "budget_spent",
+  "grant_expired",
+  "model_failed",
+]);
+export type DebriefWithoutModel = typeof DebriefWithoutModel.Type;
+
 export const Debrief = Schema.Struct({
   /** `unavailable` until a debrief is started; `failed` when `stavka/heavy` could not write it. */
   status: Schema.Literals(["unavailable", "writing", "ready", "failed"]),
@@ -363,5 +387,9 @@ export const Debrief = Schema.Struct({
   written_at_ms: Schema.NullOr(EpochMs),
   /** Absent while `unavailable` and from a Commander that predates the key. */
   cause: Schema.optionalKey(DebriefCause),
+  /** Present when the text was written from the decision log without a model. */
+  without_model: Schema.optionalKey(DebriefWithoutModel),
+  /** True when `rewriteDebrief` would be accepted: a final, model-less debrief not yet rewritten. */
+  rewritable: Schema.optionalKey(Schema.Boolean),
 });
 export type Debrief = typeof Debrief.Type;

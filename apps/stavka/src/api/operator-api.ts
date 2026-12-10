@@ -5,6 +5,7 @@ import {
   EndMissionRequest,
   GrantRequest,
   ModeRequest,
+  RewriteDebriefRequest,
   SessionDetail,
   SessionList,
   SessionParams,
@@ -96,6 +97,15 @@ export const OperatorEndMission = Schema.Struct({
 });
 export type OperatorEndMission = typeof OperatorEndMission.Type;
 
+/**
+ * "Rewrite the debrief with the model" as the UI sends it: the epoch the owner
+ * was looking at. The app adds `requested_by` from the verified Access identity.
+ */
+export const OperatorRewriteDebrief = Schema.Struct({
+  mission_epoch: RewriteDebriefRequest.fields.mission_epoch,
+});
+export type OperatorRewriteDebrief = typeof OperatorRewriteDebrief.Type;
+
 const session = "/sessions/:session_id/factions/:faction" as const;
 
 export const MeGroup = HttpApiGroup.make("me")
@@ -142,6 +152,12 @@ export const SessionsGroup = HttpApiGroup.make("sessions")
     }),
     HttpApiEndpoint.get("debrief", `${session}/debrief`, {
       params: SessionParams,
+      success: Debrief,
+      error: sessionErrors,
+    }),
+    HttpApiEndpoint.post("rewriteDebrief", `${session}/debrief/rewrite`, {
+      params: SessionParams,
+      payload: OperatorRewriteDebrief,
       success: Debrief,
       error: sessionErrors,
     }),

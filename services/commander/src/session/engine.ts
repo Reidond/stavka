@@ -1,6 +1,7 @@
 import {
   type Debrief,
   type DebriefCause,
+  type DebriefWithoutModel,
   DECISION_JSON_LIMIT,
   DECISION_LIST_LIMITS,
   type DecisionDetail,
@@ -12,6 +13,7 @@ import {
   type ModelPause,
   type ReceiptEntry,
   type ReceiptOrder,
+  type RewriteDebriefRequest,
   type SessionDetail,
   type SessionSummary,
   UNMATCHED_RECEIPT_LIMIT,
@@ -55,7 +57,8 @@ import {
   GeneralOutput,
   toPlan,
 } from "../brain/general";
-import { checkOrder, type PlannerContext, planOrders } from "../brain/planner";
+import { currentOrders } from "../brain/orders";
+import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
 import { ruleOrders } from "../brain/rules";
 import {
   actionDraft,
@@ -68,7 +71,7 @@ import {
   triageFacts,
 } from "../brain/sergeant";
 import { CommanderConfig } from "../config";
-import { Inference } from "../inference/inference";
+import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
 import {
   type CommandBody,
@@ -127,6 +130,8 @@ export interface SessionEngineShape {
   readonly getDecision: (decisionId: string) => Effect.Effect<DecisionDetail, EngineError>;
   /** The owner ends the mission: nothing more is decided in this epoch and the debrief is written. */
   readonly endMission: (request: EndMissionRequest) => Effect.Effect<SessionSummary, EngineError>;
+  /** The owner authorizes one `stavka/heavy` call to replace a debrief written without a model. */
+  readonly rewriteDebrief: (request: RewriteDebriefRequest) => Effect.Effect<Debrief, EngineError>;
   /** The Durable Object alarm: housekeeping, rules, sergeants, the general. */
   readonly alarm: Effect.Effect<void, StorageError>;
 }
@@ -147,7 +152,15 @@ const INTERIM_DEBRIEF: ReadonlySet<DebriefCause | undefined> = new Set<DebriefCa
 /** Reasons the Commander itself writes on a command it closes without a receipt. */
 const RECEIPT_TIMEOUT = "receipt_timeout";
 const EPOCH_ENDED = "epoch_ended";
-const COMMANDER_CLOSED: ReadonlySet<string> = new Set([RECEIPT_TIMEOUT, EPOCH_ENDED]);
+/** A sent command that got no receipt before its group was gone, or lost to the Commander. */
+const GROUP_GONE = "group_gone";
+const GROUP_LOST = "group_lost";
+const COMMANDER_CLOSED: ReadonlySet<string> = new Set([
+  RECEIPT_TIMEOUT,
+  EPOCH_ENDED,
+  GROUP_GONE,
+  GROUP_LOST,
+]);
 type Actor = DecisionRecord["actor"];
 const ACTORS: ReadonlyArray<Actor> = ["general", "rule", "sergeant"];
 /**
@@ -230,15 +243,22 @@ interface State {
   readonly now: number;
 }
 
+/** Which grant a request was charged to: its `granted_at_ms`, or `null` for none. */
+type Charge = number | null;
+
 interface GeneralJob {
   readonly decisionId: string;
   readonly epoch: number;
   readonly request: DecideRequest;
+  readonly charge: Charge;
 }
 
 interface DebriefJob {
   readonly epoch: number;
   readonly request: DecideRequest;
+  readonly charge: Charge;
+  /** The owner asked for this call directly; no grant pays for it. */
+  readonly rewrite?: boolean;
 }
 
 interface SergeantJob {
@@ -248,6 +268,7 @@ interface SergeantJob {
     readonly request: ClassifyRequest;
     readonly cases: ReadonlyArray<SergeantCase>;
     readonly events: ReadonlyArray<GameEvent>;
+    readonly charge: Charge;
   }>;
 }
 
@@ -514,12 +535,32 @@ export const makeSessionEngine = Effect.gen(function* () {
     };
   };
 
-  /** Memory follows the snapshot: new groups get a row, vanished groups lose theirs. */
-  const reconcileGroups = (state: State): void => {
-    const groups: Record<string, GroupMemory> = {};
-    for (const group of state.world.groups) groups[group.id] = memoryOf(state, group.id);
-    state.tactical = { ...state.tactical, groups };
-  };
+  /**
+   * Memory follows the snapshot: new groups get a row, vanished groups lose
+   * theirs. A new group named after one of this epoch's spawn commands
+   * (`g-<command id>`, `StavkaGroups.Spawn`) is the Commander's own, whether
+   * or not the spawn's receipt has arrived yet.
+   */
+  const reconcileGroups = (state: State) =>
+    Effect.gen(function* () {
+      const groups: Record<string, GroupMemory> = {};
+      for (const group of state.world.groups) {
+        const known = state.tactical.groups[group.id];
+        if (known !== undefined) {
+          groups[group.id] = known;
+          continue;
+        }
+        const spawn = group.id.startsWith("g-") ? yield* repo.findCommand(group.id.slice(2)) : null;
+        groups[group.id] = {
+          ...newGroupMemory(),
+          spawned:
+            spawn !== null &&
+            spawn.mission_epoch === state.meta.mission_epoch &&
+            spawn.command.type === "spawn_group",
+        };
+      }
+      state.tactical = { ...state.tactical, groups };
+    });
 
   // --- commands ---------------------------------------------------------------
 
@@ -530,7 +571,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         !state.world.groups.some((group) => group.id === `g-${command.command_id}`),
     ).length;
 
-  const plannerContext = (state: State, spawns: number) =>
+  const plannerContext = (state: State, open: ReadonlyArray<CommandRecord>, spawns: number) =>
     Effect.map(
       loadMapIndex,
       (map): PlannerContext => ({
@@ -539,6 +580,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         map,
         groups: state.tactical.groups,
         pendingSpawns: spawns,
+        reserveManpower: settings.reserveManpower,
+        current: currentOrders(open),
+        nowMs: state.now,
       }),
     );
 
@@ -549,7 +593,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   const enqueue = (state: State, drafts: ReadonlyArray<OrderDraft>, decisionId: string) =>
     Effect.gen(function* () {
       const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
-      const context = yield* plannerContext(state, pendingSpawns(state, open));
+      const context = yield* plannerContext(state, open, pendingSpawns(state, open));
       const logged: Array<LoggedOrder> = [];
       for (const planned of planOrders(context, drafts)) {
         const { draft } = planned;
@@ -635,13 +679,29 @@ export const makeSessionEngine = Effect.gen(function* () {
     return `${sessionKey(state.meta)}:${state.meta.mission_epoch}:${kind}${seq}`;
   };
 
-  /** One model request against the grant's budget. */
-  const spend = (state: State): void => {
-    if (state.meta.grant === null) return;
+  /**
+   * One model request against the grant's budget, charged when it is made so
+   * that calls in flight can never exceed the budget.
+   */
+  const spend = (state: State): Charge => {
+    if (state.meta.grant === null) return null;
     state.meta = {
       ...state.meta,
       grant: { ...state.meta.grant, requests_used: state.meta.grant.requests_used + 1 },
     };
+    return state.meta.grant?.granted_at_ms ?? null;
+  };
+
+  /**
+   * The budget counts calls that reached a provider (`PRODUCT.md` section
+   * 5.3). A request inference refused before calling one gets its charge
+   * back, on the grant it was charged to and no other.
+   */
+  const settle = (state: State, charge: Charge, result: ClassifyResult | DecideResult): void => {
+    const grant = state.meta.grant;
+    if (charge === null || grant === null || !refusedBeforeProvider(result)) return;
+    if (grant.granted_at_ms !== charge || grant.requests_used === 0) return;
+    state.meta = { ...state.meta, grant: { ...grant, requests_used: grant.requests_used - 1 } };
   };
 
   // --- rules ------------------------------------------------------------------
@@ -656,10 +716,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       const drafts = ruleOrders({
         world: state.world,
         groups: state.tactical.groups,
+        current: currentOrders(open),
         doctrine: state.meta.doctrine,
         nowMs: state.now,
         pendingSpawns: pendingSpawns(state, open),
-        reserveManpower: settings.ruleReserveManpower,
+        reserveManpower: settings.reserveManpower,
         threatRangeMeters: settings.contactRangeMeters,
       });
       if (drafts.length === 0) return;
@@ -905,7 +966,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         output_schema: GENERAL_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
         deadline_ms: settings.generalDeadlineMs,
       };
-      spend(state);
+      const charge = spend(state);
       state.meta = {
         ...state.meta,
         general_inflight_since_ms: now,
@@ -932,7 +993,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         output_tokens: null,
         note: null,
       });
-      const job: GeneralJob = { decisionId: decision.id, epoch: meta.mission_epoch, request };
+      const job: GeneralJob = {
+        decisionId: decision.id,
+        epoch: meta.mission_epoch,
+        request,
+        charge,
+      };
       return job;
     });
 
@@ -961,6 +1027,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
         return;
       }
+      settle(state, job.charge, result);
       state.meta = {
         ...state.meta,
         general_inflight_since_ms: null,
@@ -1134,7 +1201,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           questions,
           deadline_ms: settings.sergeantDeadlineMs,
         };
-        spend(state);
+        const charge = spend(state);
         for (const entry of batch) {
           remember(state, entry.group.id, { sergeant_last_at_ms: now, sergeant_due: null });
         }
@@ -1144,7 +1211,13 @@ export const makeSessionEngine = Effect.gen(function* () {
           ...state.meta,
           next_decision: decisionSeq + batch.length + (triage === null ? 0 : 1),
         };
-        batches.push({ decisionSeq, request, cases: batch, events: triage === null ? [] : events });
+        batches.push({
+          decisionSeq,
+          request,
+          cases: batch,
+          events: triage === null ? [] : events,
+          charge,
+        });
       }
       if (batches.length === 0) return null;
       state.tactical = { ...state.tactical, untriaged: [] };
@@ -1165,6 +1238,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         const outcome = results[index];
         if (outcome === undefined) continue;
         const { result } = outcome;
+        settle(state, batch.charge, result);
         const shared = {
           mission_epoch: job.epoch,
           actor: "sergeant" as const,
@@ -1350,6 +1424,11 @@ export const makeSessionEngine = Effect.gen(function* () {
     Effect.gen(function* () {
       const state = yield* load;
       const doc = yield* repo.loadDebrief;
+      if (state !== null && state.meta.mission_epoch === job.epoch) {
+        const before = state.meta.grant;
+        settle(state, job.charge, result);
+        if (state.meta.grant !== before) yield* repo.saveMeta(state.meta);
+      }
       if (
         state === null ||
         doc === null ||
@@ -1362,8 +1441,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       const decoded = result.status === "ok" ? decodeDebrief(result.output) : null;
       if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
+        const { without_model: _, ...written } = doc;
         yield* repo.saveDebrief({
-          ...doc,
+          ...written,
           status: "ready",
           markdown: decoded.value.markdown,
           model: result.model,
@@ -1371,15 +1451,44 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
         return;
       }
-      // The model could not write it; the log itself is kept as the text.
+      // The model could not write it; the log itself is kept as the text. A
+      // rewrite that inference refused before any provider call was not the
+      // owner's one call: it may be asked for again.
+      const { rewrite: _rewrite, ...kept } = doc;
       yield* repo.saveDebrief({
-        ...doc,
+        ...(job.rewrite === true && refusedBeforeProvider(result) ? kept : doc),
         status: "failed",
         markdown: ruleDebrief(yield* debriefInput(state)),
         model: null,
         written_at_ms: state.now,
+        without_model: "model_failed",
       });
     });
+
+  /**
+   * Whether `stavka/heavy` may write this debrief, and if not, why. Game-server
+   * credentials never authorize model use: without a grant for the epoch there
+   * is no model. A final debrief (`mission_ended`, `operator`) may make its one
+   * call after the grant's expiry: the grant covered the mission the debrief
+   * describes (`PRODUCT.md` section 5.3). A grant the owner revoked is gone,
+   * and a spent budget stays spent. An interim debrief needs a live grant.
+   */
+  const debriefWithoutModel = (state: State, cause: DebriefCause): DebriefWithoutModel | null => {
+    const grant = state.meta.grant;
+    if (grant === null || grant.mission_epoch !== state.meta.mission_epoch) return "no_grant";
+    if (grant.requests_used >= grant.request_budget) return "budget_spent";
+    if (INTERIM_DEBRIEF.has(cause) && grant.expires_at_ms <= state.now) return "grant_expired";
+    return null;
+  };
+
+  const debriefRequest = (state: State, input: DebriefInput): DecideRequest => ({
+    request_id: nextRequestId(state, "h"),
+    tier: "stavka/heavy",
+    instructions: DEBRIEF_INSTRUCTIONS,
+    input: buildDebriefInput(input) as unknown as DecideRequest["input"],
+    output_schema: DEBRIEF_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
+    deadline_ms: settings.debriefDeadlineMs,
+  });
 
   /**
    * One debrief per epoch. `mission_ended` and `operator` always write it. A
@@ -1412,27 +1521,21 @@ export const makeSessionEngine = Effect.gen(function* () {
         cause,
         request_id: null,
       };
-      // Game-server credentials never authorize model use: no grant, no model.
-      if (!grantLive(state.meta, state.now)) {
+      const withoutModel = debriefWithoutModel(state, cause);
+      if (withoutModel !== null) {
         yield* repo.saveDebrief({
           ...doc,
           status: "ready",
           markdown: ruleDebrief(input),
           written_at_ms: state.now,
+          without_model: withoutModel,
         });
         return null;
       }
-      const request: DecideRequest = {
-        request_id: nextRequestId(state, "h"),
-        tier: "stavka/heavy",
-        instructions: DEBRIEF_INSTRUCTIONS,
-        input: buildDebriefInput(input) as unknown as DecideRequest["input"],
-        output_schema: DEBRIEF_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
-        deadline_ms: settings.debriefDeadlineMs,
-      };
-      spend(state);
+      const request = debriefRequest(state, input);
+      const charge = spend(state);
       yield* repo.saveDebrief({ ...doc, request_id: request.request_id });
-      const job: DebriefJob = { epoch, request };
+      const job: DebriefJob = { epoch, request, charge };
       return job;
     });
 
@@ -1464,27 +1567,46 @@ export const makeSessionEngine = Effect.gen(function* () {
         // A terminal receipt is final; `accepted` never overwrites anything later.
         if (command.status === "completed" || command.status === "failed") continue;
         if (receipt.status === "accepted" && command.status === "accepted") continue;
+        if (command.command.type === "spawn_group") {
+          // A spawn is answered `accepted (<group>)`, then a bare `accepted`
+          // for the squad's first order, then `completed (<group>)`
+          // (`StavkaGroups.Refresh`). The group id is the receipt's `reason`;
+          // a receipt without one keeps the id an earlier receipt gave, and
+          // the addon's own naming stands in when none has given it yet.
+          const failed = receipt.status === "failed";
+          const earlier = command.status === "accepted" ? command.reason : null;
+          const groupId = failed ? null : (receipt.reason ?? earlier ?? `g-${command.command_id}`);
+          yield* repo.updateCommand(command.command_id, {
+            status: receipt.status,
+            reason: failed ? (receipt.reason ?? null) : groupId,
+            updated_at_ms: state.now,
+          });
+          // Only a group the snapshot already shows has a memory row to mark;
+          // one that appears later is recognised by `reconcileGroups`.
+          if (groupId !== null && state.tactical.groups[groupId] !== undefined) {
+            remember(state, groupId, { spawned: true });
+          }
+          continue;
+        }
         yield* repo.updateCommand(command.command_id, {
           status: receipt.status,
           reason: receipt.reason ?? null,
           updated_at_ms: state.now,
         });
-        if (command.command.type === "spawn_group") {
-          // A spawn receipt carries the new group's id in `reason`.
-          if (receipt.status !== "failed" && receipt.reason !== undefined) {
-            remember(state, receipt.reason, { spawned: true });
-          }
-          continue;
-        }
         if (receipt.status !== "failed" || command.group_id === null) continue;
         const memory = state.tactical.groups[command.group_id];
         if (memory === undefined) continue;
         const lost =
           receipt.reason === "group_not_controllable" || receipt.reason === "control_lost";
+        // Only the failure of the order the group was last given frees it for
+        // the same order again; an older order's late failure says nothing.
+        const last = memory.assignment;
         remember(state, command.group_id, {
           ...(lost ? { uncontrollable: true } : {}),
-          ...(receipt.reason !== "superseded" && memory.assignment !== null
-            ? { assignment: { ...memory.assignment, active: false } }
+          ...(receipt.reason !== "superseded" &&
+          last !== null &&
+          last.at_ms === command.created_at_ms
+            ? { assignment: { ...last, active: false } }
             : {}),
         });
       }
@@ -1541,11 +1663,27 @@ export const makeSessionEngine = Effect.gen(function* () {
       const open = yield* repo.listCommands(state.meta.mission_epoch, ["queued", "sent"]);
       const accepted = yield* repo.listCommands(state.meta.mission_epoch, ["accepted"]);
       const inFlight = [...open.filter((command) => command.status === "sent"), ...accepted];
-      const context = yield* plannerContext(state, pendingSpawns(state, inFlight));
+      const context = yield* plannerContext(
+        state,
+        [...open, ...accepted],
+        pendingSpawns(state, inFlight),
+      );
       const commands: Array<Command> = [];
       let spawns = 0;
       for (const command of open) {
         if (command.status === "sent") {
+          // A sent order with no receipt is checked against this tick before
+          // it is sent again: its group may be gone or lost by now, and then
+          // the order is closed, never repeated.
+          const problem = command.group_id === null ? null : checkGroup(context, command.group_id);
+          if (problem === "unknown_group" || problem === "group_not_controllable") {
+            yield* repo.updateCommand(command.command_id, {
+              status: "failed",
+              reason: problem === "unknown_group" ? GROUP_GONE : GROUP_LOST,
+              updated_at_ms: state.now,
+            });
+            continue;
+          }
           if (state.now - (command.sent_at_ms ?? state.now) < settings.commandResendMs) continue;
           if (command.attempts >= settings.commandMaxAttempts) {
             yield* repo.updateCommand(command.command_id, {
@@ -1641,10 +1779,10 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (body.type === "full") {
         state.world = fromSnapshot(body.snapshot);
         state.meta = { ...state.meta, baseline: true };
-        reconcileGroups(state);
+        yield* reconcileGroups(state);
       } else if (state.meta.baseline && body.since_tick === state.meta.last_tick_id) {
         state.world = applyChanges(state.world, body.changes);
-        reconcileGroups(state);
+        yield* reconcileGroups(state);
       } else {
         requestFull = true;
         state.meta = { ...state.meta, baseline: false };
@@ -2009,21 +2147,87 @@ export const makeSessionEngine = Effect.gen(function* () {
       return summaryOf(state);
     });
 
+  /**
+   * A final debrief of this epoch that has text and no model's words, and that
+   * the owner has not had rewritten yet.
+   */
+  const rewritable = (doc: DebriefDoc, epoch: number): boolean =>
+    doc.mission_epoch === epoch &&
+    (doc.status === "ready" || doc.status === "failed") &&
+    doc.model === null &&
+    !INTERIM_DEBRIEF.has(doc.cause) &&
+    doc.rewrite === undefined;
+
+  const debriefOf = (doc: DebriefDoc | null, epoch: number): Debrief =>
+    doc === null || doc.mission_epoch !== epoch
+      ? { status: "unavailable", markdown: null, model: null, written_at_ms: null }
+      : {
+          status: doc.status,
+          markdown: doc.markdown,
+          model: asText(doc.model),
+          written_at_ms: doc.written_at_ms,
+          ...(doc.cause === undefined ? {} : { cause: doc.cause }),
+          ...(doc.without_model === undefined || doc.status === "writing"
+            ? {}
+            : { without_model: doc.without_model }),
+          rewritable: rewritable(doc, epoch),
+        };
+
   const getDebrief = Effect.gen(function* () {
     const state = yield* requireState;
-    const doc = yield* repo.loadDebrief;
-    const debrief: Debrief =
-      doc === null || doc.mission_epoch !== state.meta.mission_epoch
-        ? { status: "unavailable", markdown: null, model: null, written_at_ms: null }
-        : {
-            status: doc.status,
-            markdown: doc.markdown,
-            model: asText(doc.model),
-            written_at_ms: doc.written_at_ms,
-            ...(doc.cause === undefined ? {} : { cause: doc.cause }),
-          };
-    return debrief;
+    return debriefOf(yield* repo.loadDebrief, state.meta.mission_epoch);
   });
+
+  /**
+   * The owner's explicit authorization of one `stavka/heavy` call, outside any
+   * grant and charged to none. The model-less text stays readable while the
+   * model writes, and comes back if the model fails.
+   */
+  const rewriteDebrief = (request: RewriteDebriefRequest) =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      const epoch = state.meta.mission_epoch;
+      if (request.mission_epoch !== epoch) {
+        return yield* new StaleEpoch({
+          message: `the request names mission epoch ${request.mission_epoch}; the session is at ${epoch}`,
+        });
+      }
+      const doc = yield* repo.loadDebrief;
+      if (doc === null || !rewritable(doc, epoch)) {
+        const why =
+          doc === null || doc.mission_epoch !== epoch
+            ? "this mission epoch has no debrief yet"
+            : doc.status === "writing"
+              ? "the debrief is being written"
+              : doc.model !== null
+                ? "the debrief was written by a model"
+                : INTERIM_DEBRIEF.has(doc.cause)
+                  ? "the debrief is interim; ending the mission writes the final one"
+                  : "the debrief was already rewritten once";
+        return yield* new BadRequest({ message: `nothing to rewrite: ${why}` });
+      }
+      const job: DebriefJob = {
+        epoch,
+        request: debriefRequest(state, yield* debriefInput(state)),
+        charge: null,
+        rewrite: true,
+      };
+      const writing: DebriefDoc = {
+        ...doc,
+        status: "writing",
+        started_at_ms: state.now,
+        request_id: job.request.request_id,
+        rewrite: { requested_by: request.requested_by, at_ms: state.now },
+      };
+      yield* repo.saveDebrief(writing);
+      note(
+        state,
+        `debrief: ${request.requested_by} authorized one stavka/heavy call to rewrite it`,
+      );
+      yield* publish(state);
+      yield* commit(state);
+      return { debrief: debriefOf(writing, epoch), job };
+    });
 
   const endMission = (request: EndMissionRequest) =>
     Effect.gen(function* () {
@@ -2115,7 +2319,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         ...debrief,
         status: "failed",
         markdown: ruleDebrief(yield* debriefInput(state)),
+        model: null,
         written_at_ms: now,
+        without_model: "model_failed",
       });
     }
     const live = isConnected(state.meta, now) && !state.meta.mission_ended;
@@ -2214,6 +2420,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         const { summary, job } = yield* locked(endMission(request));
         yield* writeDebrief(job);
         return summary;
+      }),
+    rewriteDebrief: (request) =>
+      Effect.gen(function* () {
+        const { debrief, job } = yield* locked(rewriteDebrief(request));
+        yield* writeDebrief(job);
+        return debrief;
       }),
     alarm: onAlarm,
   };

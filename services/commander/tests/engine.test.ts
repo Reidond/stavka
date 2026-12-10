@@ -22,7 +22,10 @@ const objectives = [
 const squads = [group("g-a", [520, 20, 520]), group("g-b", [600, 20, 450])];
 const first = fullTick({ tickId: 1, groups: squads, objectives });
 
-/** Connect, one full snapshot and the first alarm: the rule commander has spoken. */
+/**
+ * Connect and one full snapshot. Both squads stand idle at the headquarters,
+ * so the first rule cycle gives each an order and asks for no reinforcement.
+ */
 const opened = async (...args: Parameters<typeof openSession>) => {
   const session = await openSession(...args);
   await session.ok({ op: "connect", body: connectBody() });
@@ -252,7 +255,7 @@ describe("command queue and receipts", () => {
       body: deltaTick({ tickId: 2, sinceTick: 1, objectives }),
     });
     const ids = sent.commands.map((command) => command.command_id);
-    expect(ids).toEqual(["c7-1", "c7-2", "c7-3"]);
+    expect(ids).toEqual(["c7-1", "c7-2"]);
     expect(new Set(ids).size).toBe(ids.length);
     const pending = (await session.ok({ op: "getSession" })).receipts;
     expect(
@@ -268,7 +271,6 @@ describe("command queue and receipts", () => {
         receipts: [
           { command_id: "c7-1", status: "accepted" },
           { command_id: "c7-2", status: "failed", reason: "invalid_position" },
-          { command_id: "c7-3", status: "accepted", reason: "g-c7-3" },
           { command_id: "c9-404", status: "completed" },
         ],
       }),
@@ -293,14 +295,9 @@ describe("command queue and receipts", () => {
     expect(byId).toEqual({
       "c7-1": ["completed", null],
       "c7-2": ["failed", "invalid_position"],
-      "c7-3": ["accepted", "g-c7-3"],
     });
     const decision = detail.decisions.find((entry) => entry.actor === "rule");
-    expect(decision?.orders.map((order) => order.outcome)).toEqual([
-      "completed",
-      "failed",
-      "accepted",
-    ]);
+    expect(decision?.orders.map((order) => order.outcome)).toEqual(["completed", "failed"]);
     expect(decision?.orders.every((order) => order.intent.length > 0)).toBe(true);
   });
 
@@ -314,18 +311,18 @@ describe("command queue and receipts", () => {
           body: deltaTick({ tickId, sinceTick: tickId - 1, objectives }),
         })
       ).commands.length;
-    expect(await tick(2)).toBe(3);
+    expect(await tick(2)).toBe(2);
     session.clock.now += 5_000;
     expect(await tick(3)).toBe(0);
     session.clock.now += 11_000;
-    expect(await tick(4)).toBe(3);
+    expect(await tick(4)).toBe(2);
     session.clock.now += 16_000;
-    expect(await tick(5)).toBe(3);
+    expect(await tick(5)).toBe(2);
     session.clock.now += 16_000;
     expect(await tick(6)).toBe(0);
     const receipts = (await session.ok({ op: "getSession" })).receipts;
     expect(receipts.map((receipt) => [receipt.status, receipt.reason])).toEqual(
-      Array.from({ length: 3 }, () => ["failed", "receipt_timeout"]),
+      Array.from({ length: 2 }, () => ["failed", "receipt_timeout"]),
     );
   });
 
@@ -356,7 +353,7 @@ describe("command queue and receipts", () => {
       op: "tick",
       body: deltaTick({ tickId: 2, sinceTick: 1, objectives, destroyed: ["g-b"] }),
     });
-    expect(reply.commands.map((command) => command.command_id)).toEqual(["c7-1", "c7-3"]);
+    expect(reply.commands.map((command) => command.command_id)).toEqual(["c7-1"]);
     const decision = (await session.ok({ op: "getSession" })).decisions[0];
     expect(decision?.orders[1]).toMatchObject({ outcome: "rejected", reason: "unknown_group" });
   });

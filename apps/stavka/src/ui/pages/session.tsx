@@ -20,8 +20,8 @@ import {
 } from "../components/session-controls";
 import { TacticalMap } from "../components/tactical-map";
 import { ago, clock, count, dateTime, duration } from "../format";
-import { useNow, usePolled } from "../hooks";
-import { commandsTabLabel, debriefCauseText } from "../session-view";
+import { useAction, useNow, usePolled } from "../hooks";
+import { commandsTabLabel, debriefCauseText, debriefWriterText } from "../session-view";
 
 type Tab = "decisions" | "receipts" | "debrief" | "log";
 
@@ -147,6 +147,7 @@ function Decision(props: {
 function Debrief(props: {
   readonly sessionId: string;
   readonly faction: string;
+  readonly epoch: number;
   readonly ended: boolean;
 }) {
   const params = { session_id: props.sessionId, faction: props.faction };
@@ -156,6 +157,12 @@ function Debrief(props: {
     `debrief/${props.sessionId}/${props.faction}/${String(props.ended)}`,
     (api) => api.sessions.debrief({ params }),
     10_000,
+  );
+  // The owner's own authorization of one stavka/heavy call, outside any grant.
+  const rewrite = useAction(
+    (api, _: null) =>
+      api.sessions.rewriteDebrief({ params, payload: { mission_epoch: props.epoch } }),
+    debrief.refresh,
   );
   if (debrief.loading) return <LoadingPane />;
   if (debrief.data === undefined) {
@@ -176,23 +183,37 @@ function Debrief(props: {
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-kumo-hairline px-4 py-2 text-xs text-kumo-subtle">
           <span>
-            {status === "failed"
-              ? "The heavy tier could not write the debrief; this is the decision log. "
-              : ""}
-            Written {dateTime(writtenAt)}
-            {model === null ? " from the decision log, without a model" : ` by ${model}`}
+            {debriefWriterText(debrief.data)} Written {dateTime(writtenAt)}
             {cause === null ? "" : `. ${cause}`}
           </span>
-          {status === "ready" ? (
-            <a
-              href={href}
-              download
-              className="font-medium text-kumo-link underline-offset-2 hover:underline"
-            >
-              Export Markdown
-            </a>
-          ) : null}
+          <span className="flex shrink-0 items-center gap-3">
+            {model === null && debrief.data.rewritable === true ? (
+              <Button
+                size="sm"
+                loading={rewrite.pending}
+                disabled={rewrite.pending}
+                title="Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once."
+                onClick={() => void rewrite.run(null)}
+              >
+                Rewrite the debrief with the model
+              </Button>
+            ) : null}
+            {status === "ready" ? (
+              <a
+                href={href}
+                download
+                className="font-medium text-kumo-link underline-offset-2 hover:underline"
+              >
+                Export Markdown
+              </a>
+            ) : null}
+          </span>
         </div>
+        {rewrite.error === undefined ? null : (
+          <div className="shrink-0 px-4 pt-2">
+            <FailureBanner title="The debrief was not rewritten" error={rewrite.error} />
+          </div>
+        )}
         <pre className="m-0 min-h-0 flex-1 overflow-auto overscroll-contain p-4 font-sans text-sm whitespace-pre-wrap">
           {markdown}
         </pre>
@@ -399,6 +420,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
             <Debrief
               sessionId={props.sessionId}
               faction={props.faction}
+              epoch={summary.mission_epoch}
               ended={summary.mission_ended}
             />
           ) : null}

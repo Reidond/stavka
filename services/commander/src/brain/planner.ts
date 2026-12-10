@@ -1,4 +1,4 @@
-import { Command, MAX_COMMANDS_PER_REPLY, type Vector3 } from "@stavka/protocol";
+import { Command, MAX_COMMANDS_PER_REPLY } from "@stavka/protocol";
 import { Schema } from "effect";
 
 import {
@@ -9,6 +9,7 @@ import {
   type World,
 } from "../session/model";
 import { checkPosition, type MapIndex } from "../session/world";
+import { type CurrentOrder, isFresh, positionOf, sameEffect } from "./orders";
 
 /** Each spawned squad costs six manpower (`StavkaGroups.Spawn`). */
 export const SPAWN_COST = 6;
@@ -34,6 +35,7 @@ export type Rejection =
   | "unknown_objective"
   | "objective_exists"
   | "duplicate_group_order"
+  | "already_ordered"
   | "too_many_orders";
 
 export interface PlannerContext {
@@ -43,28 +45,16 @@ export interface PlannerContext {
   readonly groups: Readonly<Record<string, GroupMemory>>;
   /** Spawn commands already queued or sent whose group has not appeared yet. */
   readonly pendingSpawns: number;
+  /** Manpower no spawn may take the faction below, whoever orders it. */
+  readonly reserveManpower: number;
+  /** The order each group holds now, by group id. */
+  readonly current: Readonly<Record<string, CurrentOrder>>;
+  readonly nowMs: number;
 }
 
 const isCommand = Schema.is(Command);
 
-const positionOf = (body: CommandBody): Vector3 | null => {
-  switch (body.type) {
-    case "spawn_group":
-    case "defend_group":
-    case "patrol_group":
-      return body.params.position;
-    case "move_group":
-    case "attack_group":
-    case "sweep_group":
-      return body.params.destination;
-    case "set_objective":
-      return "position" in body.params ? (body.params.position ?? null) : null;
-    case "despawn_group":
-      return null;
-  }
-};
-
-const checkGroup = (context: PlannerContext, groupId: string): Rejection | null => {
+export const checkGroup = (context: PlannerContext, groupId: string): Rejection | null => {
   const group = context.world.groups.find((candidate) => candidate.id === groupId);
   if (group === undefined) return "unknown_group";
   if (context.groups[groupId]?.uncontrollable === true) return "group_not_controllable";
@@ -114,7 +104,9 @@ export const checkOrder = (
       const pending = context.pendingSpawns + spawnsBefore;
       if (resources.reinforcement_cooldown_seconds > 0) return "reinforcement_cooldown";
       if (context.world.groups.length + pending >= resources.max_active_units) return "group_cap";
-      if (resources.manpower < SPAWN_COST * (pending + 1)) return "manpower_reserve";
+      if (resources.manpower - SPAWN_COST * (pending + 1) < context.reserveManpower) {
+        return "manpower_reserve";
+      }
       return null;
     }
     case "despawn_group":
@@ -139,8 +131,25 @@ export interface PlannedOrder {
 }
 
 /**
+ * Whether the group already holds this very order and can still be carrying
+ * it out. A change of kind or of place is a decision and is never this.
+ */
+const alreadyOrdered = (context: PlannerContext, groupId: string, body: CommandBody): boolean => {
+  const order = context.current[groupId];
+  const group = context.world.groups.find((candidate) => candidate.id === groupId);
+  return (
+    order !== undefined &&
+    group !== undefined &&
+    isFresh(order, group, context.nowMs) &&
+    sameEffect(body, order)
+  );
+};
+
+/**
  * Checks a decider's orders in the order given. One order per group per
- * decision, and never more orders than one reply can carry.
+ * decision, never more orders than one reply can carry, and no order that
+ * repeats the one its group is already carrying out: the addon would fail the
+ * running order as `superseded` and start the same one again.
  */
 export const planOrders = (
   context: PlannerContext,
@@ -156,6 +165,9 @@ export const planOrders = (
     if (groupId !== null && seenGroups.has(groupId)) return reject("duplicate_group_order");
     const rejection = checkOrder(context, draft.body, spawns);
     if (rejection !== null) return reject(rejection);
+    if (groupId !== null && alreadyOrdered(context, groupId, draft.body)) {
+      return reject("already_ordered");
+    }
     if (groupId !== null) seenGroups.add(groupId);
     if (draft.body.type === "spawn_group") spawns += 1;
     accepted += 1;

@@ -49,11 +49,13 @@ beforeAll(async () => {
             : okDecide({
                 intent: "Take the farm.",
                 orders: [
+                  // The rule commander already has g-b attacking the farm; the
+                  // general changes the kind of order, which is a decision.
                   {
-                    action: "attack",
+                    action: "sweep",
                     group_id: "g-b",
                     objective_id: "obj-farm",
-                    intent: "Assault.",
+                    intent: "Clear it.",
                   },
                 ],
                 standing_orders: [],
@@ -146,7 +148,7 @@ describe("in-process smoke: connect to disconnect over the HTTP contract", () =>
     );
     expect(fourth.commander_status.mode).toBe("llm");
     expect(fourth.commands).toMatchObject([
-      { type: "attack_group", params: { group_id: "g-b", destination: [1500, 20, 800] } },
+      { type: "sweep_group", params: { group_id: "g-b", destination: [1500, 20, 800] } },
     ]);
 
     const detail = await withClient((client) => client.operator.getSession({ params: address }));

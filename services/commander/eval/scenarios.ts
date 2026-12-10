@@ -112,10 +112,15 @@ const sequence = (parts: {
   };
 };
 
+/**
+ * Three squads around the headquarters, each more than 150 m from it: the rule
+ * commander reinforces in its first cycle only because no squad stands idle
+ * where the new one would appear.
+ */
 const squads = () => [
-  group("g-a", [520, 20, 520]),
-  group("g-b", [600, 20, 450]),
-  group("g-c", [480, 20, 600]),
+  group("g-a", [620, 20, 620]),
+  group("g-b", [700, 20, 400]),
+  group("g-c", [400, 20, 650]),
 ];
 
 const accepted = (...ids: ReadonlyArray<string>) =>
@@ -126,7 +131,7 @@ const completed = (...ids: ReadonlyArray<string>) =>
 const generalTakesOver: Scenario = {
   name: "general-takes-over",
   description:
-    "Rules open the mission, the owner grants AI, the general orders with stated intents, the planner rejects an unknown group and a spawn outside the map, and stavka/heavy writes the debrief.",
+    "Rules open the mission, the owner grants AI, the general orders with stated intents, the planner rejects an unknown group, a spawn outside the map and the repeat of an order a squad is already carrying out, and stavka/heavy writes the debrief.",
   startMs: START,
   script: sequence({
     general: [
@@ -234,9 +239,11 @@ const generalTakesOver: Scenario = {
         sinceTick: 4,
         objectives: objectives("friendly"),
         moved: [{ id: "g-b", position: FARM }],
+        // The general's attack on the farm with g-b repeated the rule
+        // commander's c7-2 and was never sent: c7-5 is the sweep, c7-6 the spawn.
         receipts: [
-          ...accepted("c7-5", "c7-6"),
-          { command_id: "c7-7", status: "failed", reason: "reinforcement_limit" },
+          ...accepted("c7-5"),
+          { command_id: "c7-6", status: "failed", reason: "reinforcement_limit" },
           ...completed("c7-2"),
         ],
         manpower: 42,
