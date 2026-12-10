@@ -642,7 +642,14 @@ describe("install without waiting", () => {
     expect(JSON.stringify(failed)).not.toContain("ENOENT");
     fake.down = false;
     fake.onRestart = () => {};
-    expect((await call("POST", "/v1/server/restart")).status).toBe(200);
+    // The install's end is recorded before its lock is released, so the lock
+    // can still be held for a moment after `failed` is read.
+    let restart = await call("POST", "/v1/server/restart");
+    for (let attempt = 0; attempt < 200 && restart.status === 409; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      restart = await call("POST", "/v1/server/restart");
+    }
+    expect(restart.status).toBe(200);
   });
 
   it("records the waiting install too, and reports one cut short as failed", async () => {
