@@ -11,8 +11,8 @@ import {
   type GameBodyError,
   MAX_BODY_BYTES,
 } from "@stavka/protocol";
-import { Effect, Option } from "effect";
-import { type HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
+import { Effect, Option, Stream } from "effect";
+import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
 import { HttpApiBuilder } from "effect/unstable/httpapi";
 
 import { AppApi, CurrentIdentity, errorBody, type GameError } from "../api";
@@ -60,17 +60,48 @@ const admit = (
     }
   });
 
-/** The request's bytes exactly as sent, whatever media type they were labelled with. */
+const tooLarge = (): GameError =>
+  errorBody("BODY_TOO_LARGE", `Body exceeds ${MAX_BODY_BYTES} bytes`);
+
+const unreadable = (): GameError =>
+  errorBody("MALFORMED_BODY", "The request body could not be read");
+
+/**
+ * The request's bytes exactly as sent, whatever media type they were labelled
+ * with. The engine sends `Transfer-Encoding: chunked` and no `Content-Length`,
+ * so the limit cannot rest on the declared length: the stream is counted as it
+ * is read, and reading stops at the first byte over the limit.
+ */
 const readRawBody = (request: HttpServerRequest.HttpServerRequest) =>
   Effect.gen(function* () {
     const declared = Number(request.headers["content-length"]);
     if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
-      return yield* refuse(errorBody("BODY_TOO_LARGE", `Body exceeds ${MAX_BODY_BYTES} bytes`));
+      return yield* refuse(tooLarge());
     }
-    const buffer = yield* request.arrayBuffer.pipe(
-      Effect.mapError(() => errorBody("MALFORMED_BODY", "The request body could not be read")),
+    const web = yield* HttpServerRequest.toWeb(request).pipe(Effect.mapError(unreadable));
+    const body = web.body;
+    if (body === null) return new Uint8Array(0);
+    const read = yield* Stream.fromReadableStream({
+      evaluate: () => body,
+      onError: unreadable,
+    }).pipe(
+      Stream.runFoldEffect(
+        () => ({ chunks: [] as Array<Uint8Array>, size: 0 }),
+        (state, chunk) => {
+          const size = state.size + chunk.byteLength;
+          if (size > MAX_BODY_BYTES) return refuse(tooLarge());
+          state.chunks.push(chunk);
+          return Effect.succeed({ chunks: state.chunks, size });
+        },
+      ),
     );
-    return new Uint8Array(buffer);
+    const bytes = new Uint8Array(read.size);
+    let offset = 0;
+    for (const chunk of read.chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return bytes;
   });
 
 const bodyError = (error: GameBodyError): GameError => {
@@ -78,7 +109,7 @@ const bodyError = (error: GameBodyError): GameError => {
     case "EmptyBody":
       return errorBody(EMPTY_REQUEST_BODY, "The request body is empty");
     case "BodyTooLarge":
-      return errorBody("BODY_TOO_LARGE", `Body exceeds ${MAX_BODY_BYTES} bytes`);
+      return tooLarge();
     case "MalformedBody":
       return errorBody("MALFORMED_BODY", "The request body is not strict UTF-8 JSON");
     case "InvalidMessage":

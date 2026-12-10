@@ -14,6 +14,7 @@
     "@cloudflare/kumo": "2.9.2",
     "@phosphor-icons/react": "2.1.10",
     "@stavka/commander-api": "workspace:*",
+    "@stavka/host-api": "workspace:*",
     "@stavka/inference-api": "workspace:*",
     "@stavka/protocol": "workspace:*",
     "effect": "4.0.0-beta.102",

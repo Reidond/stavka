@@ -28,3 +28,27 @@ export const count = (value: number): string => value.toLocaleString("en-US");
 /** UTC calendar day, `YYYY-MM-DD`, `daysBack` days before `now`. */
 export const utcDay = (now: number, daysBack = 0): string =>
   new Date(now - daysBack * 86_400_000).toISOString().slice(0, 10);
+
+/** "42 s", "12 min 5 s", "3 h 20 min", "2 d 4 h": how long something has lasted. */
+export const span = (seconds: number): string => {
+  const whole = Math.max(0, Math.floor(seconds));
+  const days = Math.floor(whole / 86_400);
+  const hours = Math.floor((whole % 86_400) / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  if (days > 0) return `${days} d ${hours} h`;
+  if (hours > 0) return `${hours} h ${minutes} min`;
+  if (minutes > 0) return `${minutes} min ${whole % 60} s`;
+  return `${whole} s`;
+};
+
+/** "512 B", "1.4 GB": a size in binary units. */
+export const bytes = (value: number): string => {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let scaled = Math.max(0, value);
+  let unit = 0;
+  while (scaled >= 1024 && unit < units.length - 1) {
+    scaled /= 1024;
+    unit += 1;
+  }
+  return `${unit === 0 ? String(scaled) : scaled.toFixed(1)} ${units[unit] ?? "B"}`;
+};

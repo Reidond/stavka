@@ -46,6 +46,9 @@ importers:
       '@stavka/commander-api':
         specifier: workspace:*
         version: link:../../packages/commander-api
+      '@stavka/host-api':
+        specifier: workspace:*
+        version: link:../../packages/host-api
       '@stavka/inference-api':
         specifier: workspace:*
         version: link:../../packages/inference-api

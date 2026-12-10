@@ -379,9 +379,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         else if (state.world.contacts.length > 0) candidates.push(now + settings.sergeantPollMs);
         if (meta.grant !== null) candidates.push(meta.grant.expires_at_ms);
       } else {
-        candidates.push(
-          meta.rule_last_at_ms === null ? now : meta.rule_last_at_ms + settings.ruleIntervalMs,
-        );
+        // Rules need a baseline: the first cycle follows the first full snapshot.
+        if (meta.baseline) {
+          candidates.push(
+            meta.rule_last_at_ms === null ? now : meta.rule_last_at_ms + settings.ruleIntervalMs,
+          );
+        }
         if (meta.degraded !== null) candidates.push(meta.degraded.until_ms);
       }
       candidates.push(
@@ -558,8 +561,10 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   const runRules = (state: State, trigger: string) =>
     Effect.gen(function* () {
-      state.meta = { ...state.meta, rule_last_at_ms: state.now };
+      // A cycle without a baseline is not a cycle: the interval starts with the
+      // first one that could see the world.
       if (!state.meta.baseline) return;
+      state.meta = { ...state.meta, rule_last_at_ms: state.now };
       const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
       const drafts = ruleOrders({
         world: state.world,
@@ -1413,9 +1418,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       reviewMode(state);
       const commands = requestFull ? [] : yield* dispatch(state, body.tick_id);
 
-      const active =
-        state.world.contacts.length > 0 ||
-        state.world.groups.some((group) => group.status === "engaged");
+      // Contact is a known enemy. A group's `engaged` status only says it holds
+      // an attack or sweep order (`StavkaGroups.c`), enemy in sight or not.
+      const active = state.world.contacts.length > 0;
       const reply: TickResponse = {
         protocol_version: 1,
         tick_id: body.tick_id,

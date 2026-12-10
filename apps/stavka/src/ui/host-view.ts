@@ -1,0 +1,141 @@
+import {
+  type CheckRun,
+  type CheckStatus,
+  type LogLevel,
+  type LogSource,
+  MAX_LOG_LINES,
+  type ServerState,
+  Slug,
+} from "@stavka/host-api";
+import { Schema } from "effect";
+
+import type { HostUnreachableReason } from "../api";
+
+type Tone = "green" | "red" | "orange" | "neutral";
+
+export const serverTone: Record<ServerState, Tone> = {
+  running: "green",
+  starting: "orange",
+  stopping: "orange",
+  stopped: "neutral",
+  missing: "neutral",
+  failed: "red",
+};
+
+export const checkTone: Record<CheckStatus, Tone> = {
+  passed: "green",
+  failed: "red",
+  blocked: "orange",
+  timeout: "orange",
+  queued: "neutral",
+  running: "neutral",
+};
+
+export const isActive = (run: CheckRun): boolean =>
+  run.status === "queued" || run.status === "running";
+
+/** How long a run took, or has been going, in milliseconds; `null` before it starts. */
+export const runElapsedMs = (run: CheckRun, now: number): number | null => {
+  if (run.started_at_ms === null) return null;
+  return Math.max(0, (run.finished_at_ms ?? now) - run.started_at_ms);
+};
+
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** One line that says what a run found: its message, or counts of what failed. */
+export const runSummary = (run: CheckRun): string => {
+  if (run.message !== null && run.message !== "") return run.message;
+  const failed = run.assertions.filter((assertion) => !assertion.passed).length;
+  const parts: Array<string> = [];
+  if (run.diagnostics.length > 0) parts.push(plural(run.diagnostics.length, "diagnostic"));
+  if (run.assertions.length > 0) {
+    parts.push(
+      failed === 0
+        ? `${plural(run.assertions.length, "assertion")} passed`
+        : `${failed} of ${plural(run.assertions.length, "assertion")} failed`,
+    );
+  }
+  if (parts.length > 0) return parts.join(", ");
+  return isActive(run) ? "In progress" : "No details reported";
+};
+
+export const unreachableTitle: Record<HostUnreachableReason, string> = {
+  HOST_NOT_CONFIGURED: "The host agent is not configured in this deployment",
+  HOST_UNREACHABLE: "The game host is unreachable",
+  HOST_REFUSED: "The host agent refused the app",
+  HOST_BAD_REPLY: "The host agent answered outside its contract",
+};
+
+export const unreachableAdvice: Record<HostUnreachableReason, string> = {
+  HOST_NOT_CONFIGURED:
+    "The app needs the HOST_AGENT binding in its Wrangler configuration and the HOST_AGENT_BEARER secret.",
+  HOST_UNREACHABLE:
+    "Check that the stavka-cloudflared and stavka-host-agent units are running on the game host.",
+  HOST_REFUSED: "Set HOST_AGENT_BEARER on the app to the bearer the host agent was installed with.",
+  HOST_BAD_REPLY: "The app and the host agent may be built from different contract versions.",
+};
+
+const isSlug = Schema.is(Slug);
+
+/** A build or run id as the agent accepts it; `undefined` for anything else. */
+export const parseSlug = (text: string): string | undefined => {
+  const trimmed = text.trim();
+  return isSlug(trimmed) ? trimmed : undefined;
+};
+
+/** Seconds to wait for the bridge after an install: a whole number from 0 to 300. */
+export const parseWaitSeconds = (text: string): number | undefined => {
+  const value = Number(text);
+  return text.trim() !== "" && Number.isInteger(value) && value >= 0 && value <= 300
+    ? value
+    : undefined;
+};
+
+export interface LogFilter {
+  readonly source: LogSource;
+  readonly level: LogLevel;
+  readonly limit: number;
+  readonly contains: string;
+  readonly runId: string;
+}
+
+/** What the page shows first: the server's errors, bounded. */
+export const defaultLogFilter: LogFilter = {
+  source: "server",
+  level: "error",
+  limit: 100,
+  contains: "",
+  runId: "",
+};
+
+export interface LogQueryInput {
+  readonly source: LogSource;
+  readonly level: LogLevel;
+  readonly limit: number;
+  readonly contains?: string;
+  readonly run_id?: string;
+}
+
+/**
+ * The query for a filter, or why there is none yet. The agent bounds the
+ * reply itself; this only keeps the request inside what its contract accepts.
+ */
+export const logQuery = (
+  filter: LogFilter,
+):
+  | { readonly ok: true; readonly query: LogQueryInput }
+  | { readonly ok: false; readonly hint: string } => {
+  const limit = Math.min(MAX_LOG_LINES, Math.max(1, Math.floor(filter.limit)));
+  const contains = filter.contains.trim().slice(0, 128).trim();
+  const base = {
+    source: filter.source,
+    level: filter.level,
+    limit,
+    ...(contains === "" ? {} : { contains }),
+  };
+  if (filter.source !== "check") return { ok: true, query: base };
+  const runId = parseSlug(filter.runId);
+  return runId === undefined
+    ? { ok: false, hint: "Enter the id of a check run, or open a run's log from the list above." }
+    : { ok: true, query: { ...base, run_id: runId } };
+};

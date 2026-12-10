@@ -28,11 +28,29 @@ service binding. It has no route, no `workers.dev` host and no preview URLs.
 - `pnpm test` (root): unit tests, the in-process smoke test over the HTTP
   contract, the replay tests and the architecture test.
 - `pnpm --filter @stavka/commander eval:replay`: replays every case in
-  `tests/fixtures/replay`. Run by `pnpm eval -- --replay`.
+  `tests/fixtures/replay`, then every engine capture case in
+  `tests/fixtures/captures/cases.json`. Run by `pnpm eval -- --replay`.
 - `pnpm --filter @stavka/commander build`: `wrangler deploy --dry-run`.
 - `pnpm --filter @stavka/commander eval:fixtures`: rebuilds the fixtures from
   `eval/scenarios.ts`. The cases are scripted (`"source": "scripted"`): their
-  inference answers were written by hand, not captured from a provider.
+  inference answers were written by hand, not captured from a provider. The
+  same command rewrites `tests/fixtures/captures/cases.json`.
+
+## Engine captures
+
+`eval/captures.ts` posts the request bodies in `host/captures/<game version>/`
+through the real HTTP handlers in `rule` mode: the bytes are read in place,
+decoded with the protocol's body codecs as the app's game ingress does, and
+sent in the order and at the times `index.json` gives, with the session alarm
+fired when the engine set it. Every reply must be a 200 the addon decodes;
+`request_full_snapshot`, command ids, resends, targets and the Commander's
+world are checked against the engine's own bodies on every tick.
+`tests/captures.test.ts` runs it, and `cases.json` records what the Commander
+did (never the bodies) for `eval:replay`.
+
+The captures were answered by `host/reforger/capture.py`, not by this service.
+Their receipts name that script's commands, so the Commander matches none of
+them, and no order the Commander sends in a replay is ever answered.
 
 ## Tuning
 

@@ -6,8 +6,9 @@ import { AppApi } from "../api";
 import { AccessGate, type AccessKeys, AccessKeysRemote } from "./access";
 import { StaticRoutesLive } from "./assets";
 import { GameHandlersLive } from "./game-handlers";
+import { HostAgentLive } from "./host-agent";
+import { HostHandlersLive } from "./host-handlers";
 import {
-  HostHandlersLive,
   MeHandlersLive,
   ModelsHandlersLive,
   OwnerGateLive,
@@ -44,7 +45,7 @@ export const makeApp = (env: WorkerEnv, options: AppOptions = {}) => {
 
   const AppLive = Layer.mergeAll(ApiLive, StaticRoutesLive).pipe(
     Layer.provide(AccessGate),
-    Layer.provide([CommanderLive, InferenceLive]),
+    Layer.provide([CommanderLive, InferenceLive, HostAgentLive]),
     Layer.provide(options.accessKeys ?? AccessKeysRemote),
     Layer.provide(SettingsLive),
     Layer.provide(Layer.succeed(Bindings, env)),

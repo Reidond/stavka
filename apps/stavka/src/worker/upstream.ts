@@ -9,13 +9,21 @@ export interface FetchBinding {
   readonly fetch: (request: Request) => Promise<Response>;
 }
 
+/**
+ * The Workers VPC service binding, called as its documentation shows: an
+ * absolute URL and an init. The URL's host only becomes the `Host` header.
+ */
+export interface HostAgentBinding {
+  readonly fetch: (input: string | Request, init?: RequestInit) => Promise<Response>;
+}
+
 /** The Worker's bindings. Any of them may be absent in a broken deployment. */
 export interface WorkerBindings {
   readonly COMMANDER?: FetchBinding | undefined;
   readonly INFERENCE?: FetchBinding | undefined;
   readonly ASSETS?: FetchBinding | undefined;
-  /** Not configured yet; see the Host section of the README. */
-  readonly HOST_AGENT?: FetchBinding | undefined;
+  /** The Workers VPC service in front of the host agent; see `host-agent.ts`. */
+  readonly HOST_AGENT?: HostAgentBinding | undefined;
 }
 
 export class Bindings extends Context.Service<Bindings, WorkerBindings>()("stavka/app/Bindings") {}
