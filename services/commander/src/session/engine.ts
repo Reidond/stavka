@@ -1,7 +1,9 @@
 import {
   type Debrief,
+  DECISION_LIST_LIMITS,
   type DecisionEntry,
   type GrantRequest,
+  type ModelPause,
   type ReceiptEntry,
   type ReceiptOrder,
   type SessionDetail,
@@ -35,6 +37,7 @@ import { Context, Data, Effect, Exit, Layer, Schema, Semaphore } from "effect";
 import {
   buildDebriefInput,
   DEBRIEF_INSTRUCTIONS,
+  type DebriefInput,
   DEBRIEF_OUTPUT_SCHEMA,
   DebriefOutput,
   ruleDebrief,
@@ -66,6 +69,7 @@ import {
   type CommandRecord,
   type DebriefDoc,
   type DecisionRecord,
+  type Degraded,
   emptyTactical,
   emptyWorld,
   groupIdOf,
@@ -79,7 +83,7 @@ import {
   type World,
 } from "./model";
 import { SessionRepository, type StorageError } from "./session-repository";
-import { applyChanges, fromSnapshot, indexMap, type MapIndex } from "./world";
+import { applyChanges, distance, fromSnapshot, indexMap, type MapIndex } from "./world";
 
 export class StaleEpoch extends Data.TaggedError("StaleEpoch")<{ readonly message: string }> {}
 export class TickReplayed extends Data.TaggedError("TickReplayed")<{ readonly message: string }> {}
@@ -125,9 +129,26 @@ const MISSION_ENDED = "mission_ended";
 const RECEIPT_TIMEOUT = "receipt_timeout";
 const EPOCH_ENDED = "epoch_ended";
 const COMMANDER_CLOSED: ReadonlySet<string> = new Set([RECEIPT_TIMEOUT, EPOCH_ENDED]);
-const DETAIL_DECISIONS = 100;
+type Actor = DecisionRecord["actor"];
+const ACTORS: ReadonlyArray<Actor> = ["general", "rule", "sergeant"];
+/**
+ * The decision lists are bounded per decider, newest first, so that the
+ * sergeants (one entry per group per question, plus triage) cannot push the
+ * general out. The war room shows the general's last 200 decisions: 150
+ * minutes at its 45-second interval.
+ */
+const DETAIL_DECISIONS: Readonly<Record<Actor, number>> = DECISION_LIST_LIMITS;
 const DETAIL_RECEIPTS = 200;
-const DEBRIEF_DECISIONS = 400;
+/**
+ * What the debrief reads of one epoch: five hours of the general or of the
+ * rule commander at their 45-second interval, listed in full, and the newest
+ * 2000 sergeant entries, which the debrief only counts.
+ */
+const DEBRIEF_DECISIONS: Readonly<Record<Actor, number>> = {
+  general: 400,
+  rule: 400,
+  sergeant: 2000,
+};
 const MEMORY_DECISIONS = 6;
 
 /** A protocol `Text`: 1–128 characters, trimmed, or `null` when nothing is left. */
@@ -280,6 +301,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     sergeant_failures: 0,
     rule_last_at_ms: null,
     degraded: null,
+    sergeants_suspended: null,
     alarm_at_ms: null,
     published_at_ms: null,
     notes: [],
@@ -302,6 +324,20 @@ export const makeSessionEngine = Effect.gen(function* () {
     meta.grant.expires_at_ms > now &&
     meta.grant.requests_used < meta.grant.request_budget;
 
+  const pauseOf = (pause: Degraded | null | undefined): ModelPause | null =>
+    pause == null
+      ? null
+      : {
+          reason: pause.reason,
+          since_ms: Math.max(0, Math.round(pause.since_ms)),
+          until_ms: Math.max(0, Math.round(pause.until_ms)),
+          flagged: pause.flagged,
+        };
+
+  /** Suspended and not yet due for a retry: no classify may be sent. */
+  const sergeantsHeld = (meta: Meta, now: number): boolean =>
+    meta.sergeants_suspended != null && now < meta.sergeants_suspended.until_ms;
+
   const summaryOf = (state: State): SessionSummary => ({
     session_id: state.meta.session_id,
     faction: state.meta.faction,
@@ -316,6 +352,8 @@ export const makeSessionEngine = Effect.gen(function* () {
     last_tick_at_ms: state.meta.last_tick_at_ms,
     group_count: state.world.groups.length,
     grant: state.meta.grant,
+    degraded: pauseOf(state.meta.degraded),
+    sergeants_suspended: pauseOf(state.meta.sergeants_suspended),
   });
 
   const publish = (state: State) =>
@@ -342,6 +380,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         mode: "rule",
         grant: null,
         degraded: null,
+        sergeants_suspended: null,
         connected: true,
         connected_at_ms: state.now,
         mission_ended: false,
@@ -380,11 +419,19 @@ export const makeSessionEngine = Effect.gen(function* () {
         } else {
           candidates.push(meta.general_last_at_ms + settings.generalIntervalMs);
         }
-        const due =
-          state.tactical.untriaged.length > 0 ||
-          Object.values(state.tactical.groups).some((memory) => memory.sergeant_due !== null);
-        if (due) candidates.push(now + 1_000);
-        else if (state.world.contacts.length > 0) candidates.push(now + settings.sergeantPollMs);
+        if (sergeantsHeld(meta, now)) {
+          // Nothing is asked until the retry; a waiting group or event does not
+          // keep the alarm busy.
+          if (state.world.contacts.length > 0) {
+            candidates.push(meta.sergeants_suspended?.until_ms ?? now);
+          }
+        } else {
+          const due =
+            state.tactical.untriaged.length > 0 ||
+            Object.values(state.tactical.groups).some((memory) => memory.sergeant_due !== null);
+          if (due) candidates.push(now + 1_000);
+          else if (state.world.contacts.length > 0) candidates.push(now + settings.sergeantPollMs);
+        }
         if (meta.grant !== null) candidates.push(meta.grant.expires_at_ms);
       } else {
         // Rules need a baseline: the first cycle follows the first full snapshot.
@@ -649,7 +696,47 @@ export const makeSessionEngine = Effect.gen(function* () {
     };
     note(
       state,
-      `degraded: ${reason}; the rule commander has the session until the model path is retried`,
+      `degraded: ${reason}; the rule commander has the session until the general's tier is retried`,
+    );
+  };
+
+  /**
+   * A failing sergeant tier takes only the sergeants out (`PRODUCT.md` section
+   * 5.3): same backoff and probation as `degraded`, but the mode stays `llm`
+   * and the general keeps deciding.
+   */
+  const suspendSergeants = (
+    state: State,
+    reason: string,
+    options: { readonly untilMs?: number | null; readonly flagged?: boolean } = {},
+  ): void => {
+    const previous = state.meta.sergeants_suspended ?? null;
+    // Several batches of one alarm fail together: that is one failure.
+    if (previous !== null && previous.since_ms === state.now) return;
+    const backoff =
+      previous === null
+        ? settings.degradedBackoffMs
+        : Math.min(settings.degradedBackoffMaxMs, previous.backoff_ms * 2);
+    const until =
+      options.untilMs != null && options.untilMs > state.now
+        ? options.untilMs
+        : state.now + backoff;
+    state.meta = {
+      ...state.meta,
+      sergeants_suspended: {
+        reason,
+        since_ms: state.now,
+        until_ms: until,
+        backoff_ms: backoff,
+        flagged: options.flagged === true,
+      },
+      sergeant_failures: 0,
+    };
+    // Events waiting for triage will not get it; the general reads the world.
+    state.tactical = { ...state.tactical, untriaged: [] };
+    note(
+      state,
+      `sergeants suspended: ${reason}; the general keeps deciding and urgent events go to it directly until the sergeant tier is retried`,
     );
   };
 
@@ -660,6 +747,23 @@ export const makeSessionEngine = Effect.gen(function* () {
     result: Exclude<ClassifyResult | DecideResult, { readonly status: "ok" }>,
   ): void => {
     if (state.meta.mode !== "llm") return;
+    if (path === "sergeant") {
+      if (result.status === "limited") {
+        suspendSergeants(state, `limited (${result.reason})`, { untilMs: result.reset_at_ms });
+      } else if (result.status === "unauthenticated") {
+        suspendSergeants(state, "unauthenticated", { flagged: true });
+      } else if (state.meta.sergeants_suspended != null) {
+        // The retry after a suspension: one more failure is enough.
+        suspendSergeants(state, `still failing (${result.status})`);
+      } else {
+        const failures = state.meta.sergeant_failures + 1;
+        state.meta = { ...state.meta, sergeant_failures: failures };
+        if (failures >= settings.sergeantFailureLimit) {
+          suspendSergeants(state, `${failures} sergeant failures in a row (${result.status})`);
+        }
+      }
+      return;
+    }
     if (result.status === "limited") {
       enterDegraded(state, `limited (${result.reason})`, { untilMs: result.reset_at_ms });
       return;
@@ -673,29 +777,29 @@ export const makeSessionEngine = Effect.gen(function* () {
       enterDegraded(state, `still failing (${result.status})`);
       return;
     }
-    if (path === "general") {
-      const failures = state.meta.general_failures + 1;
-      state.meta = { ...state.meta, general_failures: failures };
-      if (failures >= settings.generalFailureLimit) {
-        enterDegraded(state, `${failures} general failures in a row (${result.status})`);
-      }
-    } else {
-      const failures = state.meta.sergeant_failures + 1;
-      state.meta = { ...state.meta, sergeant_failures: failures };
-      if (failures >= settings.sergeantFailureLimit) {
-        enterDegraded(state, `${failures} sergeant failures in a row (${result.status})`);
-      }
+    const failures = state.meta.general_failures + 1;
+    state.meta = { ...state.meta, general_failures: failures };
+    if (failures >= settings.generalFailureLimit) {
+      enterDegraded(state, `${failures} general failures in a row (${result.status})`);
     }
   };
 
+  /** Each path answers for itself: a sergeant that works says nothing about the general's tier. */
   const onModelSuccess = (state: State, path: "general" | "sergeant"): void => {
+    if (path === "sergeant") {
+      if (state.meta.sergeants_suspended != null) {
+        note(state, "sergeant tier recovered; sergeants are asked again");
+      }
+      state.meta = { ...state.meta, sergeants_suspended: null, sergeant_failures: 0 };
+      return;
+    }
     if (state.meta.degraded !== null && state.meta.mode === "llm") {
-      note(state, "model path recovered; back in llm mode");
+      note(state, "the general's tier recovered; back in llm mode");
     }
     state.meta = {
       ...state.meta,
       degraded: state.meta.mode === "llm" ? null : state.meta.degraded,
-      ...(path === "general" ? { general_failures: 0 } : { sergeant_failures: 0 }),
+      general_failures: 0,
     };
   };
 
@@ -716,7 +820,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     if (meta.mode === "degraded" && meta.degraded !== null && now >= meta.degraded.until_ms) {
       // Probation: `degraded` stays set until a model call succeeds.
       state.meta = { ...meta, mode: "llm" };
-      note(state, "retrying the model path");
+      note(state, "retrying the general's tier");
       return true;
     }
     return false;
@@ -900,6 +1004,29 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   // --- sergeants and triage ---------------------------------------------------
 
+  /** A group a sergeant could be asked about has a known enemy within range. */
+  const anyGroupInContact = (state: State): boolean =>
+    state.world.groups.some((group) => {
+      if (group.status === "initializing" || memoryOf(state, group.id).uncontrollable) return false;
+      return state.world.contacts.some(
+        (enemy) =>
+          distance(enemy.last_known_position, group.position) <= settings.contactRangeMeters,
+      );
+    });
+
+  /**
+   * Events that get no triage (sergeants suspended, or no group in contact):
+   * an urgent one wakes the general itself, the rest wait for its interval.
+   */
+  const routeDirect = (state: State, events: ReadonlyArray<GameEvent>): boolean => {
+    const urgent = events.find((event) => event.significance === "urgent");
+    if (urgent === undefined) return false;
+    if (state.meta.general_early === null) {
+      state.meta = { ...state.meta, general_early: `event:${urgent.id}` };
+    }
+    return true;
+  };
+
   const startSergeants = (state: State) =>
     Effect.sync(() => {
       const { meta, now } = state;
@@ -910,6 +1037,17 @@ export const makeSessionEngine = Effect.gen(function* () {
         !meta.baseline ||
         !grantLive(meta, now)
       ) {
+        return null;
+      }
+      if (sergeantsHeld(meta, now)) return null;
+      if (!anyGroupInContact(state)) {
+        // No group has a contact in range: there is nothing to ask a sergeant
+        // and no classify is sent for triage alone.
+        routeDirect(state, state.tactical.untriaged);
+        state.tactical = { ...state.tactical, untriaged: [] };
+        for (const [groupId, memory] of Object.entries(state.tactical.groups)) {
+          if (memory.sergeant_due !== null) remember(state, groupId, { sergeant_due: null });
+        }
         return null;
       }
       const cases: Array<SergeantCase> = [];
@@ -988,6 +1126,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const state = yield* load;
       if (state === null || state.meta.mission_epoch !== job.epoch) return;
       const before = state.meta.mode;
+      const heldBefore = state.meta.sergeants_suspended ?? null;
       for (const [index, batch] of job.batches.entries()) {
         const outcome = results[index];
         if (outcome === undefined) continue;
@@ -1133,24 +1272,41 @@ export const makeSessionEngine = Effect.gen(function* () {
           });
         }
       }
-      yield* publishIfModeChanged(state, before);
+      // The Sessions list reads the registry: a suspension has to reach it.
+      if (state.meta.mode !== before || (state.meta.sergeants_suspended ?? null) !== heldBefore) {
+        yield* publish(state);
+      }
       yield* commit(state);
     });
 
   // --- debrief ----------------------------------------------------------------
 
+  /** The newest decisions of each decider up to its own limit, merged newest first. */
+  const listDecisionsByActor = (limits: Readonly<Record<Actor, number>>) =>
+    Effect.forEach(ACTORS, (actor) => repo.listDecisions(limits[actor], actor)).pipe(
+      Effect.map((lists) => lists.flat().sort((left, right) => right.seq - left.seq)),
+    );
+
   const debriefInput = (state: State) =>
     Effect.gen(function* () {
-      const decisions = (yield* repo.listDecisions(DEBRIEF_DECISIONS)).filter(
-        (decision) => decision.mission_epoch === state.meta.mission_epoch,
+      const epoch = state.meta.mission_epoch;
+      const decisions = (yield* listDecisionsByActor(DEBRIEF_DECISIONS)).filter(
+        (decision) => decision.mission_epoch === epoch,
       );
-      const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
-      return {
+      const commands = yield* repo.listCommandsOfEpoch(epoch);
+      const input: DebriefInput = {
         meta: state.meta,
         world: state.world,
         decisions: [...decisions].reverse(),
         commands,
+        // A decider at its limit may have older entries the debrief did not read.
+        capped: ACTORS.filter(
+          (actor) =>
+            decisions.filter((decision) => decision.actor === actor).length >=
+            DEBRIEF_DECISIONS[actor],
+        ),
       };
+      return input;
     });
 
   const decodeDebrief = Schema.decodeUnknownExit(DebriefOutput);
@@ -1308,6 +1464,11 @@ export const makeSessionEngine = Effect.gen(function* () {
             break;
         }
         if (state.meta.mode === "llm") {
+          if (sergeantsHeld(state.meta, state.now)) {
+            // No triage while the sergeants are suspended.
+            if (routeDirect(state, [event])) urgent = true;
+            continue;
+          }
           state.tactical = {
             ...state.tactical,
             untriaged: [...state.tactical.untriaged, event].slice(-32),
@@ -1599,7 +1760,7 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   const getSession = Effect.gen(function* () {
     const state = yield* requireState;
-    const decisions = yield* repo.listDecisions(DETAIL_DECISIONS);
+    const decisions = yield* listDecisionsByActor(DETAIL_DECISIONS);
     const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
     const byId = new Map(commands.map((command) => [command.command_id, command]));
     const recent = yield* repo.listRecentCommands(DETAIL_RECEIPTS);
@@ -1665,6 +1826,9 @@ export const makeSessionEngine = Effect.gen(function* () {
           received_at_ms: receipt.received_at_ms,
         }),
       ),
+      notes: state.meta.notes
+        .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
+        .reverse(),
     };
     return detail;
   });
@@ -1686,6 +1850,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         // The grant is the owner's decision to let the models command.
         mode: "llm",
         degraded: null,
+        sergeants_suspended: null,
         general_failures: 0,
         sergeant_failures: 0,
         alarm_at_ms: null,
@@ -1707,6 +1872,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       grant: null,
       mode: "rule",
       degraded: null,
+      sergeants_suspended: null,
       general_early: null,
       alarm_at_ms: null,
     };
@@ -1724,11 +1890,16 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: "llm mode needs a live grant for this session, epoch and faction",
         });
       }
-      if (state.meta.mode !== mode || state.meta.degraded !== null) {
+      if (
+        state.meta.mode !== mode ||
+        state.meta.degraded !== null ||
+        state.meta.sergeants_suspended != null
+      ) {
         state.meta = {
           ...state.meta,
           mode,
           degraded: null,
+          sergeants_suspended: null,
           general_failures: 0,
           sergeant_failures: 0,
           general_early: null,

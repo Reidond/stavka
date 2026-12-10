@@ -45,6 +45,29 @@ export type AiGrant = typeof AiGrant.Type;
 export const ModeRequest = Schema.Struct({ mode: Schema.Literals(["rule", "llm"]) });
 export type ModeRequest = typeof ModeRequest.Type;
 
+/**
+ * Why a model path is paused and when it is tried again. `until_ms` in the
+ * past means the pause is over and the next model call decides: a success
+ * clears it, a failure renews it for twice as long.
+ */
+export const ModelPause = Schema.Struct({
+  /** The inference status or failure run that caused it, in the Commander's words. */
+  reason: Schema.String,
+  since_ms: EpochMs,
+  /** When the path is tried again. */
+  until_ms: EpochMs,
+  /** True when inference answered `unauthenticated`: a key was rejected and the operator has to act. */
+  flagged: Schema.Boolean,
+});
+export type ModelPause = typeof ModelPause.Type;
+
+/** How many notes a session keeps. */
+export const SESSION_NOTE_LIMIT = 50;
+
+/** One line of the session's own log: a mode change, a grant, a disconnect. */
+export const SessionNote = Schema.Struct({ at_ms: EpochMs, text: Schema.String });
+export type SessionNote = typeof SessionNote.Type;
+
 export const SessionSummary = Schema.Struct({
   session_id: Text,
   faction: Text,
@@ -60,6 +83,20 @@ export const SessionSummary = Schema.Struct({
   last_tick_at_ms: Schema.NullOr(EpochMs),
   group_count: Natural,
   grant: Schema.NullOr(AiGrant),
+  /**
+   * Why the mode is `degraded`, or was until the retry now under way: the
+   * general's tier was limited, unauthenticated or failing. `null` when the
+   * general's path is healthy. Optional, like every key added after the first
+   * release of this contract, so that an app built against it still reads a
+   * Commander from before the key.
+   */
+  degraded: Schema.optionalKey(Schema.NullOr(ModelPause)),
+  /**
+   * Set while the sergeants are suspended: the `stavka/sergeant` tier was
+   * limited, unauthenticated or failing. The session stays in `llm` and the
+   * general keeps deciding. `null` when sergeants run. Optional as above.
+   */
+  sergeants_suspended: Schema.optionalKey(Schema.NullOr(ModelPause)),
 });
 export type SessionSummary = typeof SessionSummary.Type;
 
@@ -198,6 +235,13 @@ export const UnmatchedReceipt = Schema.Struct({
 });
 export type UnmatchedReceipt = typeof UnmatchedReceipt.Type;
 
+/**
+ * How many decisions `SessionDetail.decisions` holds at most, per decider. The
+ * limits are separate so that the sergeants, who log one entry per group per
+ * question, cannot push the general's decisions out of the list.
+ */
+export const DECISION_LIST_LIMITS = { general: 200, rule: 100, sergeant: 100 } as const;
+
 /** The war room. Lists are newest first and bounded by the Commander. */
 export const SessionDetail = Schema.Struct({
   summary: SessionSummary,
@@ -207,6 +251,7 @@ export const SessionDetail = Schema.Struct({
   objectives: Schema.Array(ObjectiveState),
   /** Fog of war: only what this faction's groups perceive. */
   contacts: Schema.Array(KnownEnemy),
+  /** Newest first: the newest of each decider up to `DECISION_LIST_LIMITS`. */
   decisions: Schema.Array(DecisionEntry),
   receipts: Schema.Array(ReceiptEntry),
   /**
@@ -215,6 +260,13 @@ export const SessionDetail = Schema.Struct({
    */
   unmatched_receipts: Schema.optionalKey(
     Schema.Array(UnmatchedReceipt).check(Schema.isMaxLength(UNMATCHED_RECEIPT_LIMIT)),
+  ),
+  /**
+   * The session's own log, newest first, at most `SESSION_NOTE_LIMIT`: mode
+   * changes with their cause, grants, disconnects. Optional as above.
+   */
+  notes: Schema.optionalKey(
+    Schema.Array(SessionNote).check(Schema.isMaxLength(SESSION_NOTE_LIMIT)),
   ),
 });
 export type SessionDetail = typeof SessionDetail.Type;

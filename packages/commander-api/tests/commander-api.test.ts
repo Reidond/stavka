@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 import {
   CommanderApi,
   Debrief,
+  DECISION_LIST_LIMITS,
   GrantRequest,
+  ModelPause,
   ModeRequest,
   ReceiptOrder,
   SessionDetail,
-  type SessionSummary,
+  SessionSummary,
   UNMATCHED_RECEIPT_LIMIT,
   UnmatchedReceipt,
 } from "../src";
@@ -209,5 +211,65 @@ describe("commander contract", () => {
     expect(
       accepts(Debrief, { status: "unavailable", markdown: null, model: null, written_at_ms: null }),
     ).toBe(true);
+  });
+
+  it("says why a model path is paused and keeps the session log, without breaking older bodies", () => {
+    const pause = {
+      reason: "3 general failures in a row (timeout)",
+      since_ms: 1_788_645_100_000,
+      until_ms: 1_788_645_220_000,
+      flagged: false,
+    };
+    expect(accepts(ModelPause, pause)).toBe(true);
+    expect(accepts(ModelPause, { ...pause, flagged: "yes" })).toBe(false);
+    // A Commander from before the keys sends neither; one that knows them sends both.
+    expect(accepts(SessionSummary, summary)).toBe(true);
+    const paused = {
+      ...summary,
+      mode: "degraded",
+      degraded: pause,
+      sergeants_suspended: null,
+    };
+    expect(accepts(SessionSummary, paused)).toBe(true);
+    expect(
+      accepts(SessionSummary, {
+        ...summary,
+        degraded: null,
+        sergeants_suspended: { ...pause, reason: "unauthenticated", flagged: true },
+      }),
+    ).toBe(true);
+    // An app from before the keys drops them and still reads the summary.
+    const {
+      degraded: _degraded,
+      sergeants_suspended: _sergeants,
+      ...olderFields
+    } = SessionSummary.fields;
+    const read = Schema.decodeUnknownExit(Schema.Struct(olderFields))(paused);
+    expect(Exit.isSuccess(read) && !("degraded" in read.value)).toBe(true);
+
+    const detail = {
+      summary: paused,
+      mission: null,
+      resources: null,
+      groups: [],
+      objectives: [],
+      contacts: [],
+      decisions: [],
+      receipts: [],
+    };
+    expect(accepts(SessionDetail, detail)).toBe(true);
+    expect(
+      accepts(SessionDetail, {
+        ...detail,
+        notes: [{ at_ms: 1_788_645_100_000, text: "degraded: 3 general failures in a row" }],
+      }),
+    ).toBe(true);
+    expect(
+      accepts(SessionDetail, {
+        ...detail,
+        notes: Array.from({ length: 51 }, () => ({ at_ms: 1, text: "note" })),
+      }),
+    ).toBe(false);
+    expect(DECISION_LIST_LIMITS).toEqual({ general: 200, rule: 100, sergeant: 100 });
   });
 });

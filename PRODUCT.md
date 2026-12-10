@@ -313,7 +313,7 @@ queued commands, the cadence hint and commander status.
 |---|---|---|
 | `rule` | Deterministic rule commander | Before a grant; always available |
 | `llm` | The LLM general through `stavka/commander` and model sergeants through `stavka/sergeant`, rules as safety net | Owner has granted AI for this session, epoch and faction |
-| `degraded` | Rules, while a model path is unavailable | Limits, rejected key, repeated failures |
+| `degraded` | Rules, while the general's tier is unavailable | `stavka/commander` limited, its key rejected, or repeated failures |
 
 **The general** runs on a Durable Object alarm, about every 45 seconds, and
 early when triage says an event warrants it. Triggers coalesce; at most one
@@ -331,7 +331,19 @@ the general's standing order; otherwise the group keeps its order. Several
 groups are batched into one call where they fit.
 
 **Triage** uses the same model: does this event warrant an early decision from
-the general. It keeps the LLM off routine noise and on what matters.
+the general. It keeps the LLM off routine noise and on what matters. No
+classify request is sent while no group has a known enemy in range: an urgent
+event then wakes the general directly and the rest wait for its interval.
+
+**A failing sergeant tier suspends only the sergeants.** When
+`stavka/sergeant` is limited, has its key rejected, or fails five times in a
+row, the sergeants and triage stop, with the same backoff and one-call
+probation as `degraded`. The session stays in `llm`, the general keeps
+deciding, urgent events go to it directly, and the operator sees the
+suspension and its reason. `degraded` is only what happens when the general's
+own tier is limited, unauthenticated or failing. *Decision of 2026-12-10,
+taken while the owner was away; the owner may reverse it. Before it, five
+sergeant failures put the whole session in `degraded`.*
 
 All model calls run off the tick path. At the listed price, twelve groups each
 asking six times a minute cost roughly ten cents an hour; that estimate is
