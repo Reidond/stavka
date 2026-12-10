@@ -78,22 +78,27 @@ export const InferenceApiLive = HttpApiBuilder.layer(InferenceApi).pipe(
   Layer.provide(HttpServer.layerServices),
 );
 
-const UNDECODABLE = JSON.stringify({
-  code: "BAD_REQUEST",
-  message: "the request does not match the contract",
-});
+const json = (status: number, body: unknown): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
 
 /**
- * `HttpApi` rejects a payload or query it cannot decode with an empty 400.
- * The contract promises a `BAD_REQUEST` body there, so one is filled in.
+ * `HttpApi` answers a payload or query it cannot decode with an empty 400, and
+ * a defect with an empty 500. The contract promises a body for both, so the
+ * adapter fills them in. Responses that already have a body pass through.
  */
-const withBadRequestBody = (response: Response): Response =>
-  response.status === 400 && response.body === null
-    ? new Response(UNDECODABLE, {
-        status: 400,
-        headers: { "content-type": "application/json" },
-      })
-    : response;
+const withErrorBody = (response: Response): Response => {
+  if (response.body !== null) return response;
+  if (response.status === 400) {
+    return json(400, { code: "BAD_REQUEST", message: "the request does not match the contract" });
+  }
+  if (response.status === 500) {
+    return json(500, { code: "INTERNAL", message: "the inference service failed" });
+  }
+  return response;
+};
 
 /**
  * A web-standard handler for the whole contract. `service` supplies
@@ -109,7 +114,7 @@ export const makeWebHandler = (
     disableLogger: true,
   });
   return {
-    handler: (request) => web.handler(request).then(withBadRequestBody),
+    handler: (request) => web.handler(request).then(withErrorBody),
     dispose: web.dispose,
   };
 };

@@ -1,16 +1,18 @@
 import { InferenceApi } from "@stavka/inference-api";
-import { Effect, Layer } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/unstable/http";
 import { HttpApiClient } from "effect/unstable/httpapi";
 import { describe, expect, it } from "vitest";
 
 import { makeWebHandler } from "../src/http";
 import { BackendFailed } from "../src/model-backend";
+import { replayInferenceLayer } from "../src/replay-service";
 import {
   classifyOk,
   classifyRequest,
   decideRequest,
   decideText,
+  ENV,
   harness,
   JEV,
   OPUS,
@@ -111,6 +113,29 @@ describe("InferenceApi over the web handler", () => {
     const response = await handler(request);
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("answers 500 INTERNAL for a replay miss and for a defect", async () => {
+    const miss = makeWebHandler(
+      replayInferenceLayer([]).pipe(
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: ENV }))),
+        Layer.orDie,
+      ),
+    );
+    const missed = await miss.handler(json("POST", "/v1/classify", classifyRequest()));
+    expect(missed.status).toBe(500);
+    expect(await missed.json()).toMatchObject({ code: "INTERNAL" });
+
+    const broken = makeWebHandler(
+      harness(withProbes({ classify: () => Effect.die("backend bug") })).layer,
+    );
+    await broken.handler(json("PUT", "/v1/tiers", SETTINGS));
+    const defect = await broken.handler(json("POST", "/v1/classify", classifyRequest()));
+    expect(defect.status).toBe(500);
+    expect(await defect.json()).toEqual({
+      code: "INTERNAL",
+      message: "the inference service failed",
+    });
   });
 
   it("has no route outside the contract", async () => {
