@@ -10,6 +10,7 @@ import {
   MapBriefing,
   MissionState,
   ObjectiveState,
+  type ReceiptStatus,
   Resources,
 } from "@stavka/protocol";
 import { Schema } from "effect";
@@ -219,6 +220,22 @@ export interface CommandRecord {
   readonly attempts: number;
   readonly created_at_ms: number;
   readonly updated_at_ms: number;
+}
+
+/**
+ * A receipt for a command id this session did not send in the receipt's epoch:
+ * no such command, one of an earlier epoch, or one the planner rejected before
+ * it reached the addon. Kept for the operator; nothing acts on it.
+ */
+export interface UnmatchedReceiptRecord {
+  readonly mission_epoch: number;
+  readonly command_id: string;
+  readonly status: ReceiptStatus;
+  /** The addon's `reason`; `null` when the receipt had none. */
+  readonly reason: string | null;
+  /** The tick that first carried it. */
+  readonly tick_id: number;
+  readonly received_at_ms: number;
 }
 
 // --- decision log -----------------------------------------------------------
