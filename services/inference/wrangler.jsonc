@@ -22,7 +22,7 @@
     // Set to "true" by the operator once the Anthropic key is stored in the
     // gateway's key store. The Worker cannot read the store; this is the only
     // thing `credentials.anthropic_key_present` reports.
-    "ANTHROPIC_KEY_IN_GATEWAY": "false",
+    "ANTHROPIC_KEY_IN_GATEWAY": "true",
     // "prompt": the schema is given in the system prompt (documented path).
     // "output_config": also send Anthropic's `output_config.format` (spike S12).
     "ANTHROPIC_STRUCTURED_OUTPUT": "prompt",

@@ -51,6 +51,20 @@ calls are I/O, so requests overlap inside it.
 There is no secret. The Anthropic key lives in AI Gateway's key store
 (Secrets Store, named `<gateway id>_anthropic_default`), is used by the
 gateway, and never reaches this Worker, so it cannot be returned or logged.
+The secret alone is not enough: the gateway also needs a provider entry for
+it. Adding the key on the gateway's Provider Keys page creates both; a secret
+made with `wrangler secrets-store` needs
+`cf ai-gateway gateways providers create <gateway id> --provider-slug anthropic --alias default --default-config`
+afterwards, and `cf ai-gateway gateways providers test <entry id> --gateway-id <gateway id>`
+checks it.
+
+Decide calls are started from the Durable Object's alarm, not from the request
+that asked for them (`src/detached-calls.ts`). A call made inside a request
+carries the country of whoever started the chain, and Anthropic's edge refused
+every call whose chain started in Ukraine with 403 `Request not allowed`
+(surfaced as `AiGatewayError: 2054`) while the key was valid. Started from the
+alarm, the call carries the data centre's own location. Classify calls are
+made directly.
 
 ## Models
 
