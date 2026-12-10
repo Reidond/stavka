@@ -22,6 +22,7 @@ export type Rejection =
   | "group_initializing"
   | "position_outside_map"
   | "position_not_traversable"
+  | "position_outside_known_area"
   | "template_not_allowed"
   | "faction_not_allowed"
   | "unknown_target_objective"
@@ -91,7 +92,7 @@ export const checkOrder = (
   const position = positionOf(body);
   if (position !== null) {
     if (!position.every((value) => Number.isFinite(value))) return "invalid_command";
-    const problem = checkPosition(context.map, position);
+    const problem = checkPosition(context.map, position, context.world);
     if (problem !== null) return problem;
   }
 

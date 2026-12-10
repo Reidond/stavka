@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checkOrder, planOrders, type PlannerContext } from "../src/brain/planner";
 import { type CommandBody, newGroupMemory, type OrderDraft } from "../src/session/model";
 import { indexMap } from "../src/session/world";
-import { group, mapBody, objective } from "../eval/support/bodies";
+import { contact, group, mapBody, objective } from "../eval/support/bodies";
 
 const context = (overrides: Partial<PlannerContext> = {}): PlannerContext => ({
   faction: "USSR",
@@ -58,8 +58,83 @@ describe("planner", () => {
     expect(checkOrder(context(), move("g-a", -5, 10))).toBe("position_outside_map");
     expect(checkOrder(context(), move("g-a", 4001, 10))).toBe("position_outside_map");
     expect(checkOrder(context(), move("g-a", 3700, 3700))).toBe("position_not_traversable");
-    // Without a map only the protocol's coordinate bounds apply.
-    expect(checkOrder(context({ map: null }), move("g-a", 9000, 9000))).toBeNull();
+  });
+
+  describe("without a stored map", () => {
+    // Everything the snapshots place lies between (500, 500) and (1500, 800).
+    const base = context();
+    const unmapped = context({
+      map: null,
+      world: {
+        ...base.world,
+        objectives: [
+          objective("obj-hq", "HQ", [500, 20, 500], "friendly"),
+          objective("obj-farm", "Farm", [1500, 20, 800], "neutral"),
+        ],
+        contacts: [contact("k-1", "g-a", [900, 20, 650])],
+      },
+    });
+
+    it("accepts positions inside and up to 500 m around what the snapshots report", () => {
+      expect(checkOrder(unmapped, move("g-a", 1500, 800))).toBeNull();
+      expect(checkOrder(unmapped, move("g-a", 900, 650))).toBeNull();
+      // A flank or a patrol just beyond the outermost objective.
+      expect(checkOrder(unmapped, move("g-a", 2000, 1300))).toBeNull();
+      expect(checkOrder(unmapped, move("g-a", 0, 0))).toBeNull();
+      // Not traversable on the test map, but without a map the ground is unknown.
+      expect(checkOrder(context({ map: null }), move("g-a", 700, 700))).toBeNull();
+    });
+
+    it("rejects positions the snapshots give no reason to believe in", () => {
+      expect(checkOrder(unmapped, move("g-a", 9000, 9000))).toBe("position_outside_known_area");
+      expect(checkOrder(unmapped, move("g-a", 2001, 800))).toBe("position_outside_known_area");
+      expect(checkOrder(unmapped, move("g-a", 1500, 1301))).toBe("position_outside_known_area");
+      // West or south of the world origin is outside any map.
+      expect(checkOrder(unmapped, move("g-a", -1, 500))).toBe("position_outside_known_area");
+      expect(checkOrder(unmapped, move("g-a", 500, -1))).toBe("position_outside_known_area");
+      // Still the protocol's own bound first.
+      expect(checkOrder(unmapped, move("g-a", 2_000_000, 10))).toBe("invalid_command");
+    });
+
+    it("checks every command that carries a position, and the whole batch", () => {
+      const far = [9000, 20, 9000] as const;
+      const bodies: ReadonlyArray<CommandBody> = [
+        { type: "spawn_group", params: { template: "infantry_squad", position: far } },
+        { type: "attack_group", params: { group_id: "g-a", destination: far } },
+        { type: "sweep_group", params: { group_id: "g-a", destination: far } },
+        { type: "defend_group", params: { group_id: "g-a", position: far } },
+        { type: "patrol_group", params: { group_id: "g-a", position: far, radius: 100 } },
+        {
+          type: "set_objective",
+          params: { objective_id: "obj-new", action: "create", position: far },
+        },
+      ];
+      for (const body of bodies) {
+        expect(checkOrder(unmapped, body)).toBe("position_outside_known_area");
+      }
+      const planned = planOrders(unmapped, [
+        draft(move("g-a", 9000, 9000)),
+        draft(move("g-a", 1500, 800)),
+      ]);
+      expect(planned.map((order) => order.rejection)).toEqual([
+        "position_outside_known_area",
+        null,
+      ]);
+    });
+
+    it("sends nothing anywhere when the snapshots report no position at all", () => {
+      const empty = context({
+        map: null,
+        world: { ...base.world, groups: [], objectives: [], contacts: [] },
+        groups: {},
+      });
+      expect(checkOrder(empty, spawn())).toBe("position_outside_known_area");
+    });
+
+    it("uses the map again as soon as one is stored", () => {
+      expect(checkOrder(context(), move("g-a", 3700, 3700))).toBe("position_not_traversable");
+      expect(checkOrder(context(), move("g-a", 1000, 1000))).toBeNull();
+    });
   });
 
   it("lets a spawn through only inside the manpower reserve and the group cap", () => {

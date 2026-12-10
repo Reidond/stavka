@@ -1,5 +1,6 @@
 import type { SessionSummary } from "@stavka/commander-api";
 import { Badge } from "@cloudflare/kumo/components/badge";
+import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { Input } from "@cloudflare/kumo/components/input";
@@ -7,12 +8,57 @@ import { useState } from "react";
 
 import { ago, dateTime } from "../format";
 import { useAction } from "../hooks";
+import { pauseNotices } from "../session-view";
 import { FailureBanner } from "./page-state";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
   if (props.mode === "llm") return <Badge variant="green">LLM</Badge>;
   if (props.mode === "degraded") return <Badge variant="orange">Degraded</Badge>;
   return <Badge variant="neutral">Rules</Badge>;
+}
+
+/**
+ * Why the session is degraded or its sergeants are suspended. `compact` is one
+ * line per notice for a table cell; otherwise a banner each.
+ */
+export function PauseNotices(props: {
+  readonly summary: SessionSummary;
+  readonly now: number;
+  readonly compact?: boolean;
+}) {
+  const notices = pauseNotices(props.summary, props.now);
+  if (notices.length === 0) return null;
+  if (props.compact === true) {
+    return (
+      <>
+        {notices.map((notice) => (
+          <span
+            key={notice.kind}
+            className={
+              notice.tone === "error"
+                ? "block max-w-64 text-xs text-kumo-danger"
+                : "block max-w-64 text-xs text-kumo-warning"
+            }
+            title={`${notice.text} Retry at ${dateTime(notice.until_ms)}.`}
+          >
+            {notice.title}
+          </span>
+        ))}
+      </>
+    );
+  }
+  return (
+    <div className="flex shrink-0 flex-col gap-2">
+      {notices.map((notice) => (
+        <Banner
+          key={notice.kind}
+          variant={notice.tone}
+          title={notice.title}
+          description={`${notice.text} Retry at ${dateTime(notice.until_ms)}.`}
+        />
+      ))}
+    </div>
+  );
 }
 
 export function ConnectionBadge(props: { readonly summary: SessionSummary }) {
@@ -178,6 +224,73 @@ export function SessionControls(props: {
         </Dialog>
       </Dialog.Root>
     </div>
+  );
+}
+
+/**
+ * The owner ends the mission for this session and faction, after confirming:
+ * the Commander stops deciding for the rest of this mission epoch and writes
+ * the debrief. It cannot be taken back for the epoch.
+ */
+export function EndMission(props: {
+  readonly summary: SessionSummary;
+  readonly onChanged: () => void;
+}) {
+  const { summary, onChanged } = props;
+  const [open, setOpen] = useState(false);
+  const end = useAction(
+    (api, _: null) =>
+      api.sessions.endMission({
+        params: { session_id: summary.session_id, faction: summary.faction },
+        payload: { mission_epoch: summary.mission_epoch },
+      }),
+    () => {
+      setOpen(false);
+      onChanged();
+    },
+  );
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary-destructive"
+        disabled={summary.mission_ended || end.pending}
+        title={summary.mission_ended ? "The mission has ended" : undefined}
+        onClick={() => {
+          end.clear();
+          setOpen(true);
+        }}
+      >
+        End mission
+      </Button>
+      <Dialog.Root open={open} onOpenChange={setOpen}>
+        <Dialog className="flex flex-col gap-4 p-6">
+          <Dialog.Title className="m-0 text-lg font-semibold">End mission</Dialog.Title>
+          <Dialog.Description className="m-0 text-sm text-kumo-subtle">
+            Ends mission epoch {summary.mission_epoch} of {summary.session_id}, faction{" "}
+            {summary.faction}, for the Commander. It issues no more orders in this epoch, orders
+            that have not been sent are dropped, and the debrief is written from the decision log.
+            The game server is not stopped: groups keep their last orders. This cannot be undone for
+            this epoch; the Commander decides again when the mission restarts or the server
+            reconnects.
+          </Dialog.Description>
+          {end.error === undefined ? null : (
+            <FailureBanner title="The mission was not ended" error={end.error} />
+          )}
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setOpen(false)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              loading={end.pending}
+              disabled={end.pending}
+              onClick={() => void end.run(null)}
+            >
+              End mission and write the debrief
+            </Button>
+          </div>
+        </Dialog>
+      </Dialog.Root>
+    </>
   );
 }
 

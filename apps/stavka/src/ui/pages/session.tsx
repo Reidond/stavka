@@ -6,21 +6,24 @@ import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { cn } from "@cloudflare/kumo/utils";
 import { useState } from "react";
 
+import { DecisionEndToEnd } from "../components/decision-detail";
 import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-state";
 import { SessionCommands } from "../components/session-commands";
 import {
   ConnectionBadge,
+  EndMission,
   GrantSummary,
   ModeBadge,
+  PauseNotices,
   SessionControls,
   TickAge,
 } from "../components/session-controls";
 import { TacticalMap } from "../components/tactical-map";
 import { ago, clock, count, dateTime, duration } from "../format";
 import { useNow, usePolled } from "../hooks";
-import { commandsTabLabel } from "../session-view";
+import { commandsTabLabel, debriefCauseText } from "../session-view";
 
-type Tab = "decisions" | "receipts" | "debrief";
+type Tab = "decisions" | "receipts" | "debrief" | "log";
 
 const outcomeVariant = {
   rejected: "red",
@@ -40,6 +43,8 @@ const decisionVariant = {
 const actorLabel = { general: "General", sergeant: "Sergeant", rule: "Rules" } as const;
 
 function Decision(props: {
+  readonly sessionId: string;
+  readonly faction: string;
   readonly decision: DecisionEntry;
   readonly receipts: ReadonlyArray<ReceiptEntry>;
   readonly open: boolean;
@@ -91,41 +96,48 @@ function Decision(props: {
                 : `, ${count(decision.input_tokens)} in / ${count(decision.output_tokens)} out tokens`}
             </dd>
           </dl>
-          {decision.orders.length === 0 ? (
-            <p className="m-0 text-kumo-subtle">This decision issued no orders.</p>
-          ) : (
-            <ol className="m-0 flex list-none flex-col gap-2 p-0">
-              {decision.orders.map((order) => {
-                const receipt = receipts.find((entry) => entry.command_id === order.command_id);
-                return (
-                  <li
-                    key={order.command_id}
-                    className="rounded-md border border-kumo-hairline bg-kumo-base px-3 py-2"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{order.type}</span>
-                      {order.group_id === null ? null : (
-                        <span className="text-kumo-subtle">{order.group_id}</span>
-                      )}
-                      <Badge variant={outcomeVariant[order.outcome]}>{order.outcome}</Badge>
-                      {order.reason === null ? null : (
-                        <span className="text-kumo-subtle">{order.reason}</span>
-                      )}
-                    </div>
-                    <p className="mx-0 mt-1 mb-0 text-sm">
-                      {order.intent === "" ? "No stated intent" : order.intent}
-                    </p>
-                    <p className="mx-0 mt-1 mb-0 font-mono text-kumo-subtle">
-                      {order.command_id}
-                      {receipt === undefined
-                        ? ""
-                        : ` · ${receipt.order?.state ?? receipt.status}${receipt.sent_tick_id === null ? "" : `, sent on tick ${receipt.sent_tick_id}`}, updated ${clock(receipt.updated_at_ms)}`}
-                    </p>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+          <DecisionEndToEnd
+            sessionId={props.sessionId}
+            faction={props.faction}
+            decision={decision}
+            fallback={
+              decision.orders.length === 0 ? (
+                <p className="m-0 text-kumo-subtle">This decision issued no orders.</p>
+              ) : (
+                <ol className="m-0 flex list-none flex-col gap-2 p-0">
+                  {decision.orders.map((order) => {
+                    const receipt = receipts.find((entry) => entry.command_id === order.command_id);
+                    return (
+                      <li
+                        key={order.command_id}
+                        className="rounded-md border border-kumo-hairline bg-kumo-base px-3 py-2"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium">{order.type}</span>
+                          {order.group_id === null ? null : (
+                            <span className="text-kumo-subtle">{order.group_id}</span>
+                          )}
+                          <Badge variant={outcomeVariant[order.outcome]}>{order.outcome}</Badge>
+                          {order.reason === null ? null : (
+                            <span className="text-kumo-subtle">{order.reason}</span>
+                          )}
+                        </div>
+                        <p className="mx-0 mt-1 mb-0 text-sm">
+                          {order.intent === "" ? "No stated intent" : order.intent}
+                        </p>
+                        <p className="mx-0 mt-1 mb-0 font-mono text-kumo-subtle">
+                          {order.command_id}
+                          {receipt === undefined
+                            ? ""
+                            : ` · ${receipt.order?.state ?? receipt.status}${receipt.sent_tick_id === null ? "" : `, sent on tick ${receipt.sent_tick_id}`}, updated ${clock(receipt.updated_at_ms)}`}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )
+            }
+          />
         </div>
       ) : null}
     </li>
@@ -138,10 +150,12 @@ function Debrief(props: {
   readonly ended: boolean;
 }) {
   const params = { session_id: props.sessionId, faction: props.faction };
+  // A debrief can also be written while the mission is not over (the session
+  // dropped), so the tab keeps checking either way.
   const debrief = usePolled(
     `debrief/${props.sessionId}/${props.faction}/${String(props.ended)}`,
     (api) => api.sessions.debrief({ params }),
-    props.ended ? 10_000 : undefined,
+    10_000,
   );
   if (debrief.loading) return <LoadingPane />;
   if (debrief.data === undefined) {
@@ -154,22 +168,30 @@ function Debrief(props: {
     );
   }
   const { status, markdown, model, written_at_ms: writtenAt } = debrief.data;
-  if (status === "ready" && markdown !== null) {
+  const cause = debriefCauseText(debrief.data.cause);
+  // A failed debrief still has text: the decision log, laid out without a model.
+  if ((status === "ready" || status === "failed") && markdown !== null) {
     const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export`;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-kumo-hairline px-4 py-2 text-xs text-kumo-subtle">
           <span>
+            {status === "failed"
+              ? "The heavy tier could not write the debrief; this is the decision log. "
+              : ""}
             Written {dateTime(writtenAt)}
-            {model === null ? "" : ` by ${model}`}
+            {model === null ? " from the decision log, without a model" : ` by ${model}`}
+            {cause === null ? "" : `. ${cause}`}
           </span>
-          <a
-            href={href}
-            download
-            className="font-medium text-kumo-link underline-offset-2 hover:underline"
-          >
-            Export Markdown
-          </a>
+          {status === "ready" ? (
+            <a
+              href={href}
+              download
+              className="font-medium text-kumo-link underline-offset-2 hover:underline"
+            >
+              Export Markdown
+            </a>
+          ) : null}
         </div>
         <pre className="m-0 min-h-0 flex-1 overflow-auto overscroll-contain p-4 font-sans text-sm whitespace-pre-wrap">
           {markdown}
@@ -178,14 +200,17 @@ function Debrief(props: {
     );
   }
   const text = {
-    unavailable: ["No debrief yet", "The debrief is written when the mission ends."],
+    unavailable: [
+      "No debrief yet",
+      "The debrief is written when the mission ends: when the game reports it, or when you end the mission here.",
+    ],
     writing: [
       "Writing the debrief",
       "The heavy tier is writing it from the decision log. This page checks again every 10 seconds.",
     ],
     failed: [
       "The debrief could not be written",
-      "The heavy tier did not return a debrief for this mission.",
+      "The heavy tier did not return a debrief for this mission. The decision log itself is kept as its text.",
     ],
     ready: ["No debrief text", "The debrief is marked ready but has no text."],
   }[status] as [string, string];
@@ -199,6 +224,34 @@ function Debrief(props: {
         </Button>
       }
     />
+  );
+}
+
+/** The session's own notes: mode changes with their cause, grants, disconnects. */
+function SessionLog(props: { readonly notes: SessionDetail["notes"] }) {
+  const notes = props.notes;
+  if (notes === undefined || notes.length === 0) {
+    return (
+      <Empty
+        title="Nothing logged yet"
+        description="Mode changes with their cause, grants and disconnects appear here, newest first."
+      />
+    );
+  }
+  return (
+    <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0">
+      {notes.map((note, index) => (
+        <li
+          key={`${note.at_ms}-${index}`}
+          className="flex gap-3 border-b border-kumo-hairline px-4 py-2 text-sm last:border-b-0"
+        >
+          <span className="shrink-0 text-xs text-kumo-subtle" title={dateTime(note.at_ms)}>
+            {clock(note.at_ms)}
+          </span>
+          <span>{note.text}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -235,7 +288,8 @@ function Facts(props: { readonly detail: SessionDetail; readonly now: number }) 
 
 /**
  * The war room for one session and faction. It reads the whole `SessionDetail`
- * every 3 seconds: the map, the decisions with their intent and outcome, the
+ * every 3 seconds: the map, the decisions with their intent and outcome (an
+ * opened decision reads its full log record on its own), the
  * commands with their order, state and the addon's answer, the receipts for
  * commands this Commander did not send, and the debrief once the mission has
  * ended.
@@ -280,8 +334,12 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
           </div>
           <Facts detail={data} now={now} />
         </div>
-        <SessionControls summary={summary} onChanged={detail.refresh} />
+        <div className="flex flex-col items-end gap-2">
+          <SessionControls summary={summary} onChanged={detail.refresh} />
+          <EndMission summary={summary} onChanged={detail.refresh} />
+        </div>
       </header>
+      <PauseNotices summary={summary} now={now} />
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1">
         <Panel title="Map" aside={<span>Updated {ago(detail.updatedAt, now)}</span>}>
           <TacticalMap detail={data} />
@@ -297,6 +355,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
                 { value: "decisions", label: `Decisions ${decisions.length}` },
                 { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
                 { value: "debrief", label: "Debrief" },
+                { value: "log", label: "Log" },
               ]}
             />
           }
@@ -312,6 +371,8 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
                 {decisions.map((decision) => (
                   <Decision
                     key={decision.id}
+                    sessionId={props.sessionId}
+                    faction={props.faction}
                     decision={decision}
                     receipts={receipts}
                     open={openDecision === decision.id}
@@ -341,6 +402,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
               ended={summary.mission_ended}
             />
           ) : null}
+          {tab === "log" ? <SessionLog notes={data.notes} /> : null}
         </Panel>
       </div>
     </div>

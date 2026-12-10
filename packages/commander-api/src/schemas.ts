@@ -41,9 +41,41 @@ export const AiGrant = Schema.Struct({
 });
 export type AiGrant = typeof AiGrant.Type;
 
+/**
+ * The owner ends the mission for this session and faction: the Commander
+ * decides nothing more in this `mission_epoch` and writes the debrief. Like a
+ * grant it names the epoch, so a click on a stale page cannot end a mission
+ * that has since restarted. `ended_by` is the Access identity the app verified.
+ */
+export const EndMissionRequest = Schema.Struct({ mission_epoch: Natural, ended_by: Text });
+export type EndMissionRequest = typeof EndMissionRequest.Type;
+
 /** An operator chooses `rule` or `llm`; only the Commander enters `degraded`. */
 export const ModeRequest = Schema.Struct({ mode: Schema.Literals(["rule", "llm"]) });
 export type ModeRequest = typeof ModeRequest.Type;
+
+/**
+ * Why a model path is paused and when it is tried again. `until_ms` in the
+ * past means the pause is over and the next model call decides: a success
+ * clears it, a failure renews it for twice as long.
+ */
+export const ModelPause = Schema.Struct({
+  /** The inference status or failure run that caused it, in the Commander's words. */
+  reason: Schema.String,
+  since_ms: EpochMs,
+  /** When the path is tried again. */
+  until_ms: EpochMs,
+  /** True when inference answered `unauthenticated`: a key was rejected and the operator has to act. */
+  flagged: Schema.Boolean,
+});
+export type ModelPause = typeof ModelPause.Type;
+
+/** How many notes a session keeps. */
+export const SESSION_NOTE_LIMIT = 50;
+
+/** One line of the session's own log: a mode change, a grant, a disconnect. */
+export const SessionNote = Schema.Struct({ at_ms: EpochMs, text: Schema.String });
+export type SessionNote = typeof SessionNote.Type;
 
 export const SessionSummary = Schema.Struct({
   session_id: Text,
@@ -60,6 +92,20 @@ export const SessionSummary = Schema.Struct({
   last_tick_at_ms: Schema.NullOr(EpochMs),
   group_count: Natural,
   grant: Schema.NullOr(AiGrant),
+  /**
+   * Why the mode is `degraded`, or was until the retry now under way: the
+   * general's tier was limited, unauthenticated or failing. `null` when the
+   * general's path is healthy. Optional, like every key added after the first
+   * release of this contract, so that an app built against it still reads a
+   * Commander from before the key.
+   */
+  degraded: Schema.optionalKey(Schema.NullOr(ModelPause)),
+  /**
+   * Set while the sergeants are suspended: the `stavka/sergeant` tier was
+   * limited, unauthenticated or failing. The session stays in `llm` and the
+   * general keeps deciding. `null` when sergeants run. Optional as above.
+   */
+  sergeants_suspended: Schema.optionalKey(Schema.NullOr(ModelPause)),
 });
 export type SessionSummary = typeof SessionSummary.Type;
 
@@ -174,6 +220,66 @@ export const ReceiptEntry = Schema.Struct({
 });
 export type ReceiptEntry = typeof ReceiptEntry.Type;
 
+/** One decision is named by session, faction and its id in the log. */
+export const DecisionParams = { ...SessionParams, decision_id: Text };
+
+/** The most characters of JSON text one logged value is sent with. */
+export const DECISION_JSON_LIMIT = 200_000;
+
+/**
+ * A logged value as indented JSON text. Text, not a JSON value, so that the
+ * Commander bounds its size: `truncated` says the log holds more than `json`.
+ */
+export const LoggedJson = Schema.Struct({
+  json: Schema.String.check(Schema.isMaxLength(DECISION_JSON_LIMIT)),
+  truncated: Schema.Boolean,
+});
+export type LoggedJson = typeof LoggedJson.Type;
+
+/**
+ * What the planner did with one order. `accepted`: it was queued. `rejected`:
+ * refused when the decision was made, never queued. `dropped`: queued, then
+ * refused or replaced before it could be sent (the group died, a newer order
+ * superseded it, the mission ended).
+ */
+export const PlannerVerdict = Schema.Literals(["accepted", "rejected", "dropped"]);
+export type PlannerVerdict = typeof PlannerVerdict.Type;
+
+export const DecisionOrderDetail = Schema.Struct({
+  ...DecisionOrder.fields,
+  verdict: PlannerVerdict,
+  /** Why the planner rejected or dropped it; `null` when `accepted`. */
+  verdict_reason: Schema.NullOr(Text),
+  /** The parameters the decider proposed, as the planner saw them. */
+  params: LoggedJson,
+  /**
+   * The command the order became and the receipt it got. `null` when the
+   * planner rejected or dropped it: no command reached the addon.
+   */
+  command: Schema.NullOr(ReceiptEntry),
+});
+export type DecisionOrderDetail = typeof DecisionOrderDetail.Type;
+
+/**
+ * One decision end to end, from the log of `PRODUCT.md` section 5.4: the facts
+ * the decider was given, what the model answered before any validation, and
+ * each order with the planner's verdict, the command it became and its receipt.
+ */
+export const DecisionDetail = Schema.Struct({
+  /** The same entry `SessionDetail.decisions` lists. */
+  entry: DecisionEntry,
+  mission_epoch: Natural,
+  /** The inference request, to find the call in the inference log. */
+  request_id: Schema.NullOr(Schema.String),
+  /** Why the decision was discarded or failed, in words. */
+  note: Schema.NullOr(Schema.String),
+  input: LoggedJson,
+  /** `null` when no model answered: the rule commander, a pending or a failed call. */
+  raw_output: Schema.NullOr(LoggedJson),
+  orders: Schema.Array(DecisionOrderDetail),
+});
+export type DecisionDetail = typeof DecisionDetail.Type;
+
 /**
  * How many unmatched receipts the Commander keeps per session and faction:
  * twice the 64 commands one tick reply may carry, so a full reply's worth of
@@ -198,6 +304,13 @@ export const UnmatchedReceipt = Schema.Struct({
 });
 export type UnmatchedReceipt = typeof UnmatchedReceipt.Type;
 
+/**
+ * How many decisions `SessionDetail.decisions` holds at most, per decider. The
+ * limits are separate so that the sergeants, who log one entry per group per
+ * question, cannot push the general's decisions out of the list.
+ */
+export const DECISION_LIST_LIMITS = { general: 200, rule: 100, sergeant: 100 } as const;
+
 /** The war room. Lists are newest first and bounded by the Commander. */
 export const SessionDetail = Schema.Struct({
   summary: SessionSummary,
@@ -207,6 +320,7 @@ export const SessionDetail = Schema.Struct({
   objectives: Schema.Array(ObjectiveState),
   /** Fog of war: only what this faction's groups perceive. */
   contacts: Schema.Array(KnownEnemy),
+  /** Newest first: the newest of each decider up to `DECISION_LIST_LIMITS`. */
   decisions: Schema.Array(DecisionEntry),
   receipts: Schema.Array(ReceiptEntry),
   /**
@@ -216,14 +330,38 @@ export const SessionDetail = Schema.Struct({
   unmatched_receipts: Schema.optionalKey(
     Schema.Array(UnmatchedReceipt).check(Schema.isMaxLength(UNMATCHED_RECEIPT_LIMIT)),
   ),
+  /**
+   * The session's own log, newest first, at most `SESSION_NOTE_LIMIT`: mode
+   * changes with their cause, grants, disconnects. Optional as above.
+   */
+  notes: Schema.optionalKey(
+    Schema.Array(SessionNote).check(Schema.isMaxLength(SESSION_NOTE_LIMIT)),
+  ),
 });
 export type SessionDetail = typeof SessionDetail.Type;
 
+/**
+ * What made the Commander write a debrief. `mission_ended`: the addon said so
+ * on disconnect. `operator`: the owner ended the mission. `disconnected` and
+ * `timed_out`: a granted session that had made decisions went away without
+ * saying the mission was over; that debrief is interim, and a later
+ * `mission_ended` or `operator` end of the same epoch writes the final one.
+ */
+export const DebriefCause = Schema.Literals([
+  "mission_ended",
+  "operator",
+  "disconnected",
+  "timed_out",
+]);
+export type DebriefCause = typeof DebriefCause.Type;
+
 export const Debrief = Schema.Struct({
-  /** `unavailable` until the mission ends; `failed` when `stavka/heavy` could not write it. */
+  /** `unavailable` until a debrief is started; `failed` when `stavka/heavy` could not write it. */
   status: Schema.Literals(["unavailable", "writing", "ready", "failed"]),
   markdown: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Text),
   written_at_ms: Schema.NullOr(EpochMs),
+  /** Absent while `unavailable` and from a Commander that predates the key. */
+  cause: Schema.optionalKey(DebriefCause),
 });
 export type Debrief = typeof Debrief.Type;

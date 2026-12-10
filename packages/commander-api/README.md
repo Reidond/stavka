@@ -47,6 +47,28 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   than the session's is a 409 `STALE_EPOCH`.
 - **`setMode` accepts `rule` or `llm`.** `degraded` is entered and left by the
   Commander. `llm` without a live grant is a 409 `GRANT_REQUIRED`.
+- **`SessionSummary` says why a model path is paused.** `degraded` is set while
+  the general's tier is limited, unauthenticated or failing (the mode is then
+  `degraded`, or `llm` again during the one-call retry); `sergeants_suspended`
+  is set while only the sergeant tier is, and the mode stays `llm`. Each is a
+  `ModelPause`: `reason`, `since_ms`, `until_ms` (when it is tried again) and
+  `flagged` (a key was rejected; the operator has to act). `SessionDetail.notes`
+  is the session's own log of mode changes, newest first, at most 50. All three
+  keys are optional on the wire: a Commander from before them sends none.
+- **`endMission` is the owner's end of a mission**: `POST …/end` with the
+  `mission_epoch` (another epoch is a 409 `STALE_EPOCH`) and `ended_by`, the
+  Access identity the app verified. The Commander marks the mission ended,
+  drops orders it has not sent, decides nothing more in that epoch and starts
+  the debrief. It is idempotent and returns the `SessionSummary`.
+- **`Debrief.cause` says what started it**: `mission_ended` (the addon's
+  disconnect), `operator` (`endMission`), or `disconnected` / `timed_out` for
+  a granted session that had logged a decision and went away without ending
+  the mission. The last two are interim: one per epoch, replaced by the
+  debrief of a later `mission_ended` or `operator` end of the same epoch. A
+  session without a grant in the epoch, or without a decision, gets none.
+- **`SessionDetail.decisions` is bounded per decider** (`DECISION_LIST_LIMITS`:
+  200 for the general, 100 each for the rule commander and the sergeants),
+  merged newest first, so sergeant entries cannot push the general's out.
 - **`SessionDetail` is the whole war room in one read**: summary, mission,
   resources, groups, objectives, contacts, decisions and receipts, newest
   first, bounded by the Commander. Live updates poll it; a WebSocket or a
@@ -54,8 +76,17 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
 - **A decision log entry** has an overall `intent`, and `orders` each with
   their own one-line `intent` and an `outcome` of `rejected` (by the planner),
   `queued`, `accepted`, `completed` or `failed`. The full log record of
-  `PRODUCT.md` section 5.4 (raw input and output) is not in this contract yet;
-  add a `getDecision` endpoint when the Session page needs it.
+  `PRODUCT.md` section 5.4 is read one decision at a time with `getDecision`.
+- **`getDecision` is one decision end to end**: `GET …/decisions/:decision_id`
+  returns a `DecisionDetail`: the same `entry`, the `input` the decider was
+  given, the model's `raw_output` before validation (`null` when no model
+  answered), and each order with the planner's `verdict` (`accepted`,
+  `rejected` when refused at decision time, `dropped` when its queued command
+  was taken back before sending), the `verdict_reason`, the proposed `params`
+  and the `command` it became, a `ReceiptEntry` with the addon's answer.
+  Logged values are indented JSON text of at most `DECISION_JSON_LIMIT`
+  characters; `truncated` says the log holds more. An unknown decision is a
+  404 `DECISION_NOT_FOUND`.
 - **A receipt entry is one command the Commander queued**, and its `order`
   says what was ordered and why: the protocol `command`, the `intent`, the
   `state` and the addon's `answer`. `state` is the Commander's own tracking:

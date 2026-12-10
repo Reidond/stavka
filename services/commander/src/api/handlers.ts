@@ -30,6 +30,15 @@ const operatorErrors = only(
   "GRANT_REQUIRED",
 );
 
+const decisionErrors = only(
+  "BAD_REQUEST",
+  "SESSION_NOT_FOUND",
+  "DECISION_NOT_FOUND",
+  "STALE_EPOCH",
+  "TICK_REPLAYED",
+  "GRANT_REQUIRED",
+);
+
 const game = <Call extends Extract<SessionCall, { readonly body: SessionAddress }>>(call: Call) =>
   Effect.gen(function* () {
     const sessions = yield* Sessions;
@@ -64,7 +73,16 @@ const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =
     .handle("setMode", ({ params, payload }) =>
       operator(params, { op: "setMode", mode: payload.mode }),
     )
-    .handle("getDebrief", ({ params }) => operator(params, { op: "getDebrief" })),
+    .handle("getDebrief", ({ params }) => operator(params, { op: "getDebrief" }))
+    .handle("getDecision", ({ params }) =>
+      Effect.gen(function* () {
+        const sessions = yield* Sessions;
+        return yield* sessions.call(params, { op: "getDecision", decision_id: params.decision_id });
+      }).pipe(Effect.mapError(decisionErrors)),
+    )
+    .handle("endMission", ({ params, payload }) =>
+      operator(params, { op: "endMission", body: payload }),
+    ),
 );
 
 /** `CommanderApi`, implemented. Needs only a `Sessions` service per request. */

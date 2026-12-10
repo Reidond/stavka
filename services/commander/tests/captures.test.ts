@@ -14,6 +14,7 @@ import {
   replayCapture,
 } from "../eval/captures";
 import { captureCases, replayCaptureCase } from "../eval/replay";
+import { emptyWorld } from "../src/session/model";
 import { checkPosition, indexMap } from "../src/session/world";
 
 /**
@@ -94,10 +95,10 @@ describe("the 1.9.0.47 engine capture under the release defaults", () => {
     const map = indexMap(briefing);
     // Arland's grid is 16 by 16 cells of 250 m, sent without its last row.
     expect(briefing.terrain_grid).toHaveLength(240);
-    expect(checkPosition(map, [2179, 47.831, 2047])).toBeNull();
-    expect(checkPosition(map, [2125, 0, 3875])).toBe("position_not_traversable");
-    expect(checkPosition(map, [125, 0, 125])).toBe("position_not_traversable");
-    expect(checkPosition(map, [2125, 0, 4125])).toBe("position_outside_map");
+    expect(checkPosition(map, [2179, 47.831, 2047], emptyWorld)).toBeNull();
+    expect(checkPosition(map, [2125, 0, 3875], emptyWorld)).toBe("position_not_traversable");
+    expect(checkPosition(map, [125, 0, 125], emptyWorld)).toBe("position_not_traversable");
+    expect(checkPosition(map, [2125, 0, 4125], emptyWorld)).toBe("position_outside_map");
   });
 
   it("matches no captured receipt to a command, having sent none", () => {

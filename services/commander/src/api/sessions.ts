@@ -1,5 +1,7 @@
 import type {
   Debrief,
+  DecisionDetail,
+  EndMissionRequest,
   GrantRequest,
   SessionDetail,
   SessionList,
@@ -28,7 +30,9 @@ export type SessionCall =
   | { readonly op: "grantAi"; readonly body: GrantRequest }
   | { readonly op: "revokeAi" }
   | { readonly op: "setMode"; readonly mode: "rule" | "llm" }
-  | { readonly op: "getDebrief" };
+  | { readonly op: "getDebrief" }
+  | { readonly op: "getDecision"; readonly decision_id: string }
+  | { readonly op: "endMission"; readonly body: EndMissionRequest };
 
 export interface SessionReplies {
   readonly connect: ConnectResponse;
@@ -40,12 +44,15 @@ export interface SessionReplies {
   readonly revokeAi: SessionSummary;
   readonly setMode: SessionSummary;
   readonly getDebrief: Debrief;
+  readonly getDecision: DecisionDetail;
+  readonly endMission: SessionSummary;
 }
 
 /** The contract's errors, as plain values that cross the object boundary. */
 export type CallError =
   | { readonly code: "BAD_REQUEST"; readonly message: string }
   | { readonly code: "SESSION_NOT_FOUND"; readonly message: string }
+  | { readonly code: "DECISION_NOT_FOUND"; readonly message: string }
   | { readonly code: "STALE_EPOCH" | "TICK_REPLAYED" | "GRANT_REQUIRED"; readonly message: string }
   | { readonly code: "INTERNAL"; readonly message: string };
 
@@ -63,6 +70,8 @@ export const toCallError = (error: EngineError): CallError => {
       return { code: "GRANT_REQUIRED", message: error.message };
     case "SessionNotFound":
       return { code: "SESSION_NOT_FOUND", message: error.message };
+    case "DecisionNotFound":
+      return { code: "DECISION_NOT_FOUND", message: error.message };
     case "BadRequest":
       return { code: "BAD_REQUEST", message: error.message };
     case "StorageError":
@@ -96,6 +105,10 @@ export const runCall = (
         return engine.setMode(call.mode);
       case "getDebrief":
         return engine.getDebrief;
+      case "getDecision":
+        return engine.getDecision(call.decision_id);
+      case "endMission":
+        return engine.endMission(call.body);
     }
   };
   return run().pipe(

@@ -2810,6 +2810,137 @@
           },
           "deadline_ms": 60000
         }
+      },
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:h6",
+          "tier": "stavka/heavy",
+          "instructions": "You are writing the after-action debrief of an AI commander for the operator who ran the mission.\nYou receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, and how its mode changed.\n\nWrite Markdown with these sections: \"What the commander believed\", \"What it ordered and why\", \"Where it was wrong\", \"How the fight turned\".\nBe specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {\"markdown\": \"...\"}.",
+          "input": {
+            "mission": {
+              "id": "conflict-arland",
+              "map": "Arland",
+              "faction": "USSR",
+              "doctrine": "balanced",
+              "elapsed_seconds": 16
+            },
+            "final_state": {
+              "objectives": [
+                {
+                  "id": "obj-hq",
+                  "name": "HQ",
+                  "status": "friendly"
+                },
+                {
+                  "id": "obj-farm",
+                  "name": "Farm",
+                  "status": "contested"
+                },
+                {
+                  "id": "obj-town",
+                  "name": "Town",
+                  "status": "enemy"
+                }
+              ],
+              "groups": 3,
+              "manpower": 48
+            },
+            "mode_changes": [
+              "llm mode: granted by owner@example.com for 100 request(s)",
+              "disconnected: server_shutdown"
+            ],
+            "decisions": [
+              {
+                "actor": "general",
+                "trigger": "alarm",
+                "status": "applied",
+                "intent": "Push two squads onto the farm; the HQ squad stays.",
+                "note": null,
+                "orders": [
+                  {
+                    "type": "attack_group",
+                    "group_id": "g-b",
+                    "objective_id": "obj-farm",
+                    "intent": "Assault the farm.",
+                    "outcome": "accepted",
+                    "reason": null
+                  },
+                  {
+                    "type": "attack_group",
+                    "group_id": "g-c",
+                    "objective_id": "obj-farm",
+                    "intent": "Support the assault.",
+                    "outcome": "accepted",
+                    "reason": null
+                  },
+                  {
+                    "type": "defend_group",
+                    "group_id": "g-a",
+                    "objective_id": "obj-hq",
+                    "intent": "Garrison the HQ.",
+                    "outcome": "accepted",
+                    "reason": null
+                  }
+                ],
+                "rejected": []
+              },
+              {
+                "actor": "general",
+                "trigger": "sergeant:g-b",
+                "status": "applied",
+                "intent": "The farm fight is critical: reinforce from the HQ.",
+                "note": null,
+                "orders": [
+                  {
+                    "type": "spawn_group",
+                    "group_id": null,
+                    "objective_id": "obj-hq",
+                    "intent": "Raise a squad to relieve g-b.",
+                    "outcome": "sent",
+                    "reason": null
+                  }
+                ],
+                "rejected": []
+              },
+              {
+                "actor": "general",
+                "trigger": "alarm",
+                "status": "applied",
+                "intent": "Hold course; nothing has changed.",
+                "note": null,
+                "orders": [],
+                "rejected": []
+              }
+            ],
+            "sergeants": {
+              "decisions": 7,
+              "actions": {
+                "kept order": 4,
+                "press": 1,
+                "hold": 2
+              }
+            },
+            "order_outcomes": {
+              "accepted": 4,
+              "sent": 3
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "markdown"
+            ],
+            "properties": {
+              "markdown": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "deadline_ms": 120000
+        }
       }
     ],
     "recordings": {
@@ -3086,15 +3217,24 @@
           },
           "request_id": "60eabe85074d22c1:7:g5"
         }
+      },
+      "1f00e438706f60dddb8a272e7799be00d3183782482f60716faae556f5d56444": {
+        "operation": "decide",
+        "result": {
+          "status": "failed",
+          "message": "no debrief was scripted",
+          "request_id": "60eabe85074d22c1:7:h6"
+        }
       }
     }
   },
   "expect": {
     "debrief": {
-      "markdown": null,
+      "cause": "disconnected",
+      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 16 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): contested\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## Decisions\n\n- **general** (alarm, applied): Push two squads onto the farm; the HQ squad stays.\n  - attack_group g-b — Assault the farm. → accepted\n  - attack_group g-c — Support the assault. → accepted\n  - defend_group g-a — Garrison the HQ. → accepted\n- **general** (sergeant:g-b, applied): The farm fight is critical: reinforce from the HQ.\n  - spawn_group — Raise a squad to relieve g-b. → sent\n- **general** (alarm, applied): Hold course; nothing has changed.\n\n## Sergeants\n\n7 sergeant decisions.\n- kept order: 4\n- press: 1\n- hold: 2\n\n## Order outcomes\n\n- accepted: 4\n- sent: 3\n\n## Mode changes\n\n- llm mode: granted by owner@example.com for 100 request(s)\n- disconnected: server_shutdown\n",
       "model": null,
-      "status": "unavailable",
-      "written_at_ms": null
+      "status": "failed",
+      "written_at_ms": 1800000078000
     },
     "errors": [],
     "final": {
@@ -3324,7 +3464,7 @@
           "type": "defend_group"
         }
       ],
-      "requests_used": 5
+      "requests_used": 6
     },
     "ticks": [
       {

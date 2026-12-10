@@ -69,6 +69,8 @@ export interface SessionRepositoryShape {
   readonly listCommandsOfDecisions: (
     decisionIds: ReadonlyArray<string>,
   ) => Read<ReadonlyArray<CommandRecord>>;
+  /** Every command of one epoch, oldest first. */
+  readonly listCommandsOfEpoch: (epoch: number) => Read<ReadonlyArray<CommandRecord>>;
 
   readonly saveDecision: (record: DecisionRecord) => Read<void>;
   readonly findDecision: (id: string) => Read<DecisionRecord | null>;
@@ -185,6 +187,20 @@ const toCommand = (row: SqlRow): CommandRecord => ({
 });
 
 const marks = (count: number): string => Array.from({ length: count }, () => "?").join(", ");
+
+/**
+ * Durable Object SQLite accepts at most 100 bound parameters in one statement.
+ * A list of ids longer than this is read in several statements.
+ */
+const MAX_BINDINGS = 90;
+
+const slices = <A>(items: ReadonlyArray<A>, size: number): ReadonlyArray<ReadonlyArray<A>> => {
+  const parts: Array<ReadonlyArray<A>> = [];
+  for (let index = 0; index < items.length; index += size) {
+    parts.push(items.slice(index, index + size));
+  }
+  return parts;
+};
 
 /**
  * Builds the repository over one SQLite database. Documents are decoded with
@@ -351,13 +367,28 @@ export const makeSessionRepository = (
           limit,
         ).pipe(Effect.map((rows) => rows.map(toCommand))),
       listCommandsOfDecisions: (decisionIds) =>
-        decisionIds.length === 0
-          ? Effect.succeed([])
-          : run(
-              "list commands of decisions",
-              `SELECT * FROM commands WHERE decision_id IN (${marks(decisionIds.length)}) ORDER BY seq`,
-              ...decisionIds,
-            ).pipe(Effect.map((rows) => rows.map(toCommand))),
+        Effect.forEach(slices(decisionIds, MAX_BINDINGS), (ids) =>
+          run(
+            "list commands of decisions",
+            `SELECT * FROM commands WHERE decision_id IN (${marks(ids.length)}) ORDER BY seq`,
+            ...ids,
+          ),
+        ).pipe(
+          Effect.map((parts) =>
+            parts
+              .flat()
+              .map(toCommand)
+              .sort(
+                (left, right) => left.mission_epoch - right.mission_epoch || left.seq - right.seq,
+              ),
+          ),
+        ),
+      listCommandsOfEpoch: (epoch) =>
+        run(
+          "list commands of epoch",
+          "SELECT * FROM commands WHERE mission_epoch = ? ORDER BY seq",
+          epoch,
+        ).pipe(Effect.map((rows) => rows.map(toCommand))),
 
       saveDecision: (record) =>
         run(

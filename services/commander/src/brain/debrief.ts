@@ -24,6 +24,8 @@ export interface DebriefInput {
   /** Oldest first. */
   readonly decisions: ReadonlyArray<DecisionRecord>;
   readonly commands: ReadonlyArray<CommandRecord>;
+  /** Deciders whose list reached its limit: older entries of theirs were not read. */
+  readonly capped?: ReadonlyArray<DecisionRecord["actor"]>;
 }
 
 const outcomeCounts = (commands: ReadonlyArray<CommandRecord>) => {
@@ -91,6 +93,13 @@ export const buildDebriefInput = (input: DebriefInput) => {
       })),
     sergeants: { decisions: sergeants.length, actions: sergeantActions },
     order_outcomes: outcomeCounts(input.commands),
+    // Present only when the log was longer than what was read, so the writer
+    // does not take the start of the list for the start of the mission.
+    ...(input.capped === undefined || input.capped.length === 0
+      ? {}
+      : {
+          log_limits: `Only the newest decisions were read for: ${input.capped.join(", ")}. Earlier ones exist and are not shown.`,
+        }),
   };
 };
 

@@ -102,15 +102,74 @@ export const indexMap = (briefing: MapBriefing): MapIndex => {
   };
 };
 
-export type PositionProblem = "position_outside_map" | "position_not_traversable";
+export type PositionProblem =
+  | "position_outside_map"
+  | "position_not_traversable"
+  | "position_outside_known_area";
 
 /**
- * The grid origin is world (0, 0). Without a map only the protocol's own
- * coordinate bounds apply, which the command schema already enforces.
+ * Without a map, an order may point this far beyond everything the snapshots
+ * have placed. It covers a sergeant's 400 m leash and its 120 m flank offset
+ * around a group or contact at the edge of what is known.
  */
-export const checkPosition = (map: MapIndex | null, position: Vector3): PositionProblem | null => {
-  if (map === null) return null;
+export const NO_MAP_MARGIN_METERS = 500;
+
+export interface KnownArea {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+/**
+ * The rectangle around every position the snapshots report: own groups,
+ * objectives and the last known positions of contacts. `null` when they report
+ * none.
+ */
+export const knownArea = (world: World): KnownArea | null => {
+  const positions: ReadonlyArray<Vector3> = [
+    ...world.groups.map((group) => group.position),
+    ...world.objectives.map((objective) => objective.position),
+    ...world.contacts.map((enemy) => enemy.last_known_position),
+  ];
+  const first = positions[0];
+  if (first === undefined) return null;
+  let area: KnownArea = { minX: first[0], maxX: first[0], minZ: first[2], maxZ: first[2] };
+  for (const [x, , z] of positions) {
+    area = {
+      minX: Math.min(area.minX, x),
+      maxX: Math.max(area.maxX, x),
+      minZ: Math.min(area.minZ, z),
+      maxZ: Math.max(area.maxZ, z),
+    };
+  }
+  return area;
+};
+
+/**
+ * The grid origin is world (0, 0). With a map, a position has to be inside it
+ * and on a traversable cell. Without one the planner cannot know the map's
+ * extent or its ground, so it holds an order to what the snapshots themselves
+ * imply: not west or south of the origin, and no farther than
+ * `NO_MAP_MARGIN_METERS` outside the rectangle of everything reported so far.
+ * A world that reports no position at all implies no place to send anything.
+ */
+export const checkPosition = (
+  map: MapIndex | null,
+  position: Vector3,
+  world: World,
+): PositionProblem | null => {
   const [x, , z] = position;
+  if (map === null) {
+    const area = knownArea(world);
+    if (area === null || x < 0 || z < 0) return "position_outside_known_area";
+    const outside =
+      x < area.minX - NO_MAP_MARGIN_METERS ||
+      x > area.maxX + NO_MAP_MARGIN_METERS ||
+      z < area.minZ - NO_MAP_MARGIN_METERS ||
+      z > area.maxZ + NO_MAP_MARGIN_METERS;
+    return outside ? "position_outside_known_area" : null;
+  }
   if (x < 0 || z < 0 || x > map.widthMeters || z > map.heightMeters) return "position_outside_map";
   const key = `${Math.floor(x / map.resolution)}:${Math.floor(z / map.resolution)}`;
   return map.open.has(key) ? null : "position_not_traversable";

@@ -1,7 +1,15 @@
 import {
   type Debrief,
+  type DebriefCause,
+  DECISION_JSON_LIMIT,
+  DECISION_LIST_LIMITS,
+  type DecisionDetail,
   type DecisionEntry,
+  type DecisionOrderDetail,
+  type EndMissionRequest,
   type GrantRequest,
+  type LoggedJson,
+  type ModelPause,
   type ReceiptEntry,
   type ReceiptOrder,
   type SessionDetail,
@@ -35,6 +43,7 @@ import { Context, Data, Effect, Exit, Layer, Schema, Semaphore } from "effect";
 import {
   buildDebriefInput,
   DEBRIEF_INSTRUCTIONS,
+  type DebriefInput,
   DEBRIEF_OUTPUT_SCHEMA,
   DebriefOutput,
   ruleDebrief,
@@ -66,6 +75,7 @@ import {
   type CommandRecord,
   type DebriefDoc,
   type DecisionRecord,
+  type Degraded,
   emptyTactical,
   emptyWorld,
   groupIdOf,
@@ -79,7 +89,7 @@ import {
   type World,
 } from "./model";
 import { SessionRepository, type StorageError } from "./session-repository";
-import { applyChanges, fromSnapshot, indexMap, type MapIndex } from "./world";
+import { applyChanges, distance, fromSnapshot, indexMap, type MapIndex } from "./world";
 
 export class StaleEpoch extends Data.TaggedError("StaleEpoch")<{ readonly message: string }> {}
 export class TickReplayed extends Data.TaggedError("TickReplayed")<{ readonly message: string }> {}
@@ -89,6 +99,9 @@ export class GrantRequired extends Data.TaggedError("GrantRequired")<{
 export class SessionNotFound extends Data.TaggedError("SessionNotFound")<{
   readonly message: string;
 }> {}
+export class DecisionNotFound extends Data.TaggedError("DecisionNotFound")<{
+  readonly message: string;
+}> {}
 export class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
 
 export type EngineError =
@@ -96,6 +109,7 @@ export type EngineError =
   | TickReplayed
   | GrantRequired
   | SessionNotFound
+  | DecisionNotFound
   | BadRequest
   | StorageError;
 
@@ -109,6 +123,10 @@ export interface SessionEngineShape {
   readonly revokeAi: Effect.Effect<SessionSummary, EngineError>;
   readonly setMode: (mode: "rule" | "llm") => Effect.Effect<SessionSummary, EngineError>;
   readonly getDebrief: Effect.Effect<Debrief, EngineError>;
+  /** One decision in full: what it was given, what the model said, what became of each order. */
+  readonly getDecision: (decisionId: string) => Effect.Effect<DecisionDetail, EngineError>;
+  /** The owner ends the mission: nothing more is decided in this epoch and the debrief is written. */
+  readonly endMission: (request: EndMissionRequest) => Effect.Effect<SessionSummary, EngineError>;
   /** The Durable Object alarm: housekeeping, rules, sergeants, the general. */
   readonly alarm: Effect.Effect<void, StorageError>;
 }
@@ -121,13 +139,35 @@ export class SessionEngine extends Context.Service<SessionEngine, SessionEngineS
 const ACK: Acknowledgement = { protocol_version: 1, accepted: true };
 const OPEN: ReadonlyArray<CommandRecord["status"]> = ["queued", "sent", "accepted"];
 const MISSION_ENDED = "mission_ended";
+/** A debrief written because the session went away, not because the mission ended. */
+const INTERIM_DEBRIEF: ReadonlySet<DebriefCause | undefined> = new Set<DebriefCause | undefined>([
+  "disconnected",
+  "timed_out",
+]);
 /** Reasons the Commander itself writes on a command it closes without a receipt. */
 const RECEIPT_TIMEOUT = "receipt_timeout";
 const EPOCH_ENDED = "epoch_ended";
 const COMMANDER_CLOSED: ReadonlySet<string> = new Set([RECEIPT_TIMEOUT, EPOCH_ENDED]);
-const DETAIL_DECISIONS = 100;
+type Actor = DecisionRecord["actor"];
+const ACTORS: ReadonlyArray<Actor> = ["general", "rule", "sergeant"];
+/**
+ * The decision lists are bounded per decider, newest first, so that the
+ * sergeants (one entry per group per question, plus triage) cannot push the
+ * general out. The war room shows the general's last 200 decisions: 150
+ * minutes at its 45-second interval.
+ */
+const DETAIL_DECISIONS: Readonly<Record<Actor, number>> = DECISION_LIST_LIMITS;
 const DETAIL_RECEIPTS = 200;
-const DEBRIEF_DECISIONS = 400;
+/**
+ * What the debrief reads of one epoch: five hours of the general or of the
+ * rule commander at their 45-second interval, listed in full, and the newest
+ * 2000 sergeant entries, which the debrief only counts.
+ */
+const DEBRIEF_DECISIONS: Readonly<Record<Actor, number>> = {
+  general: 400,
+  rule: 400,
+  sergeant: 2000,
+};
 const MEMORY_DECISIONS = 6;
 
 /** A protocol `Text`: 1–128 characters, trimmed, or `null` when nothing is left. */
@@ -139,6 +179,14 @@ const asText = (value: string | null | undefined): string | null => {
     .slice(0, 128)
     .trim();
   return text.length === 0 ? null : text;
+};
+
+/** A logged value as bounded, indented JSON text. */
+const loggedJson = (value: unknown): LoggedJson => {
+  const json = JSON.stringify(value ?? null, null, 2) ?? "null";
+  return json.length <= DECISION_JSON_LIMIT
+    ? { json, truncated: false }
+    : { json: json.slice(0, DECISION_JSON_LIMIT), truncated: true };
 };
 
 const fnv = (value: string, seed: number): string => {
@@ -184,6 +232,11 @@ interface State {
 
 interface GeneralJob {
   readonly decisionId: string;
+  readonly epoch: number;
+  readonly request: DecideRequest;
+}
+
+interface DebriefJob {
   readonly epoch: number;
   readonly request: DecideRequest;
 }
@@ -280,6 +333,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     sergeant_failures: 0,
     rule_last_at_ms: null,
     degraded: null,
+    sergeants_suspended: null,
     alarm_at_ms: null,
     published_at_ms: null,
     notes: [],
@@ -302,6 +356,20 @@ export const makeSessionEngine = Effect.gen(function* () {
     meta.grant.expires_at_ms > now &&
     meta.grant.requests_used < meta.grant.request_budget;
 
+  const pauseOf = (pause: Degraded | null | undefined): ModelPause | null =>
+    pause == null
+      ? null
+      : {
+          reason: pause.reason,
+          since_ms: Math.max(0, Math.round(pause.since_ms)),
+          until_ms: Math.max(0, Math.round(pause.until_ms)),
+          flagged: pause.flagged,
+        };
+
+  /** Suspended and not yet due for a retry: no classify may be sent. */
+  const sergeantsHeld = (meta: Meta, now: number): boolean =>
+    meta.sergeants_suspended != null && now < meta.sergeants_suspended.until_ms;
+
   const summaryOf = (state: State): SessionSummary => ({
     session_id: state.meta.session_id,
     faction: state.meta.faction,
@@ -316,6 +384,8 @@ export const makeSessionEngine = Effect.gen(function* () {
     last_tick_at_ms: state.meta.last_tick_at_ms,
     group_count: state.world.groups.length,
     grant: state.meta.grant,
+    degraded: pauseOf(state.meta.degraded),
+    sergeants_suspended: pauseOf(state.meta.sergeants_suspended),
   });
 
   const publish = (state: State) =>
@@ -342,6 +412,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         mode: "rule",
         grant: null,
         degraded: null,
+        sergeants_suspended: null,
         connected: true,
         connected_at_ms: state.now,
         mission_ended: false,
@@ -380,11 +451,19 @@ export const makeSessionEngine = Effect.gen(function* () {
         } else {
           candidates.push(meta.general_last_at_ms + settings.generalIntervalMs);
         }
-        const due =
-          state.tactical.untriaged.length > 0 ||
-          Object.values(state.tactical.groups).some((memory) => memory.sergeant_due !== null);
-        if (due) candidates.push(now + 1_000);
-        else if (state.world.contacts.length > 0) candidates.push(now + settings.sergeantPollMs);
+        if (sergeantsHeld(meta, now)) {
+          // Nothing is asked until the retry; a waiting group or event does not
+          // keep the alarm busy.
+          if (state.world.contacts.length > 0) {
+            candidates.push(meta.sergeants_suspended?.until_ms ?? now);
+          }
+        } else {
+          const due =
+            state.tactical.untriaged.length > 0 ||
+            Object.values(state.tactical.groups).some((memory) => memory.sergeant_due !== null);
+          if (due) candidates.push(now + 1_000);
+          else if (state.world.contacts.length > 0) candidates.push(now + settings.sergeantPollMs);
+        }
         if (meta.grant !== null) candidates.push(meta.grant.expires_at_ms);
       } else {
         // Rules need a baseline: the first cycle follows the first full snapshot.
@@ -649,7 +728,47 @@ export const makeSessionEngine = Effect.gen(function* () {
     };
     note(
       state,
-      `degraded: ${reason}; the rule commander has the session until the model path is retried`,
+      `degraded: ${reason}; the rule commander has the session until the general's tier is retried`,
+    );
+  };
+
+  /**
+   * A failing sergeant tier takes only the sergeants out (`PRODUCT.md` section
+   * 5.3): same backoff and probation as `degraded`, but the mode stays `llm`
+   * and the general keeps deciding.
+   */
+  const suspendSergeants = (
+    state: State,
+    reason: string,
+    options: { readonly untilMs?: number | null; readonly flagged?: boolean } = {},
+  ): void => {
+    const previous = state.meta.sergeants_suspended ?? null;
+    // Several batches of one alarm fail together: that is one failure.
+    if (previous !== null && previous.since_ms === state.now) return;
+    const backoff =
+      previous === null
+        ? settings.degradedBackoffMs
+        : Math.min(settings.degradedBackoffMaxMs, previous.backoff_ms * 2);
+    const until =
+      options.untilMs != null && options.untilMs > state.now
+        ? options.untilMs
+        : state.now + backoff;
+    state.meta = {
+      ...state.meta,
+      sergeants_suspended: {
+        reason,
+        since_ms: state.now,
+        until_ms: until,
+        backoff_ms: backoff,
+        flagged: options.flagged === true,
+      },
+      sergeant_failures: 0,
+    };
+    // Events waiting for triage will not get it; the general reads the world.
+    state.tactical = { ...state.tactical, untriaged: [] };
+    note(
+      state,
+      `sergeants suspended: ${reason}; the general keeps deciding and urgent events go to it directly until the sergeant tier is retried`,
     );
   };
 
@@ -660,6 +779,23 @@ export const makeSessionEngine = Effect.gen(function* () {
     result: Exclude<ClassifyResult | DecideResult, { readonly status: "ok" }>,
   ): void => {
     if (state.meta.mode !== "llm") return;
+    if (path === "sergeant") {
+      if (result.status === "limited") {
+        suspendSergeants(state, `limited (${result.reason})`, { untilMs: result.reset_at_ms });
+      } else if (result.status === "unauthenticated") {
+        suspendSergeants(state, "unauthenticated", { flagged: true });
+      } else if (state.meta.sergeants_suspended != null) {
+        // The retry after a suspension: one more failure is enough.
+        suspendSergeants(state, `still failing (${result.status})`);
+      } else {
+        const failures = state.meta.sergeant_failures + 1;
+        state.meta = { ...state.meta, sergeant_failures: failures };
+        if (failures >= settings.sergeantFailureLimit) {
+          suspendSergeants(state, `${failures} sergeant failures in a row (${result.status})`);
+        }
+      }
+      return;
+    }
     if (result.status === "limited") {
       enterDegraded(state, `limited (${result.reason})`, { untilMs: result.reset_at_ms });
       return;
@@ -673,29 +809,29 @@ export const makeSessionEngine = Effect.gen(function* () {
       enterDegraded(state, `still failing (${result.status})`);
       return;
     }
-    if (path === "general") {
-      const failures = state.meta.general_failures + 1;
-      state.meta = { ...state.meta, general_failures: failures };
-      if (failures >= settings.generalFailureLimit) {
-        enterDegraded(state, `${failures} general failures in a row (${result.status})`);
-      }
-    } else {
-      const failures = state.meta.sergeant_failures + 1;
-      state.meta = { ...state.meta, sergeant_failures: failures };
-      if (failures >= settings.sergeantFailureLimit) {
-        enterDegraded(state, `${failures} sergeant failures in a row (${result.status})`);
-      }
+    const failures = state.meta.general_failures + 1;
+    state.meta = { ...state.meta, general_failures: failures };
+    if (failures >= settings.generalFailureLimit) {
+      enterDegraded(state, `${failures} general failures in a row (${result.status})`);
     }
   };
 
+  /** Each path answers for itself: a sergeant that works says nothing about the general's tier. */
   const onModelSuccess = (state: State, path: "general" | "sergeant"): void => {
+    if (path === "sergeant") {
+      if (state.meta.sergeants_suspended != null) {
+        note(state, "sergeant tier recovered; sergeants are asked again");
+      }
+      state.meta = { ...state.meta, sergeants_suspended: null, sergeant_failures: 0 };
+      return;
+    }
     if (state.meta.degraded !== null && state.meta.mode === "llm") {
-      note(state, "model path recovered; back in llm mode");
+      note(state, "the general's tier recovered; back in llm mode");
     }
     state.meta = {
       ...state.meta,
       degraded: state.meta.mode === "llm" ? null : state.meta.degraded,
-      ...(path === "general" ? { general_failures: 0 } : { sergeant_failures: 0 }),
+      general_failures: 0,
     };
   };
 
@@ -716,7 +852,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     if (meta.mode === "degraded" && meta.degraded !== null && now >= meta.degraded.until_ms) {
       // Probation: `degraded` stays set until a model call succeeds.
       state.meta = { ...meta, mode: "llm" };
-      note(state, "retrying the model path");
+      note(state, "retrying the general's tier");
       return true;
     }
     return false;
@@ -834,12 +970,14 @@ export const makeSessionEngine = Effect.gen(function* () {
       const decoded = result.status === "ok" ? decodeGeneral(result.output) : null;
       if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
         const output = decoded.value;
-        if (state.meta.mode !== "llm") {
+        if (state.meta.mode !== "llm" || state.meta.mission_ended) {
           yield* repo.saveDecision({
             ...base,
             status: "discarded",
             intent: output.intent,
-            note: `the session left llm mode (${state.meta.mode}) while the general was deciding`,
+            note: state.meta.mission_ended
+              ? "the mission ended while the general was deciding"
+              : `the session left llm mode (${state.meta.mode}) while the general was deciding`,
           });
         } else {
           onModelSuccess(state, "general");
@@ -900,6 +1038,29 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   // --- sergeants and triage ---------------------------------------------------
 
+  /** A group a sergeant could be asked about has a known enemy within range. */
+  const anyGroupInContact = (state: State): boolean =>
+    state.world.groups.some((group) => {
+      if (group.status === "initializing" || memoryOf(state, group.id).uncontrollable) return false;
+      return state.world.contacts.some(
+        (enemy) =>
+          distance(enemy.last_known_position, group.position) <= settings.contactRangeMeters,
+      );
+    });
+
+  /**
+   * Events that get no triage (sergeants suspended, or no group in contact):
+   * an urgent one wakes the general itself, the rest wait for its interval.
+   */
+  const routeDirect = (state: State, events: ReadonlyArray<GameEvent>): boolean => {
+    const urgent = events.find((event) => event.significance === "urgent");
+    if (urgent === undefined) return false;
+    if (state.meta.general_early === null) {
+      state.meta = { ...state.meta, general_early: `event:${urgent.id}` };
+    }
+    return true;
+  };
+
   const startSergeants = (state: State) =>
     Effect.sync(() => {
       const { meta, now } = state;
@@ -910,6 +1071,17 @@ export const makeSessionEngine = Effect.gen(function* () {
         !meta.baseline ||
         !grantLive(meta, now)
       ) {
+        return null;
+      }
+      if (sergeantsHeld(meta, now)) return null;
+      if (!anyGroupInContact(state)) {
+        // No group has a contact in range: there is nothing to ask a sergeant
+        // and no classify is sent for triage alone.
+        routeDirect(state, state.tactical.untriaged);
+        state.tactical = { ...state.tactical, untriaged: [] };
+        for (const [groupId, memory] of Object.entries(state.tactical.groups)) {
+          if (memory.sergeant_due !== null) remember(state, groupId, { sergeant_due: null });
+        }
         return null;
       }
       const cases: Array<SergeantCase> = [];
@@ -988,6 +1160,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const state = yield* load;
       if (state === null || state.meta.mission_epoch !== job.epoch) return;
       const before = state.meta.mode;
+      const heldBefore = state.meta.sergeants_suspended ?? null;
       for (const [index, batch] of job.batches.entries()) {
         const outcome = results[index];
         if (outcome === undefined) continue;
@@ -1057,7 +1230,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           continue;
         }
         onModelSuccess(state, "sergeant");
-        const acting = state.meta.mode === "llm";
+        const acting = state.meta.mode === "llm" && !state.meta.mission_ended;
         for (const [offset, entry] of batch.cases.entries()) {
           const key = `g${offset}`;
           const groupId = entry.group.id;
@@ -1070,7 +1243,8 @@ export const makeSessionEngine = Effect.gen(function* () {
           let orders: ReadonlyArray<LoggedOrder> = [];
           let reason = verdict.reason;
           let applied = false;
-          if (!acting) reason = `mode_${state.meta.mode}`;
+          if (!acting)
+            reason = state.meta.mission_ended ? "mission_ended" : `mode_${state.meta.mode}`;
           else if (verdict.action !== null) {
             const draft = actionDraft(verdict.action, entry, state.world);
             const standing = memoryOf(state, groupId).standing;
@@ -1133,37 +1307,56 @@ export const makeSessionEngine = Effect.gen(function* () {
           });
         }
       }
-      yield* publishIfModeChanged(state, before);
+      // The Sessions list reads the registry: a suspension has to reach it.
+      if (state.meta.mode !== before || (state.meta.sergeants_suspended ?? null) !== heldBefore) {
+        yield* publish(state);
+      }
       yield* commit(state);
     });
 
   // --- debrief ----------------------------------------------------------------
 
+  /** The newest decisions of each decider up to its own limit, merged newest first. */
+  const listDecisionsByActor = (limits: Readonly<Record<Actor, number>>) =>
+    Effect.forEach(ACTORS, (actor) => repo.listDecisions(limits[actor], actor)).pipe(
+      Effect.map((lists) => lists.flat().sort((left, right) => right.seq - left.seq)),
+    );
+
   const debriefInput = (state: State) =>
     Effect.gen(function* () {
-      const decisions = (yield* repo.listDecisions(DEBRIEF_DECISIONS)).filter(
-        (decision) => decision.mission_epoch === state.meta.mission_epoch,
+      const epoch = state.meta.mission_epoch;
+      const decisions = (yield* listDecisionsByActor(DEBRIEF_DECISIONS)).filter(
+        (decision) => decision.mission_epoch === epoch,
       );
-      const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
-      return {
+      const commands = yield* repo.listCommandsOfEpoch(epoch);
+      const input: DebriefInput = {
         meta: state.meta,
         world: state.world,
         decisions: [...decisions].reverse(),
         commands,
+        // A decider at its limit may have older entries the debrief did not read.
+        capped: ACTORS.filter(
+          (actor) =>
+            decisions.filter((decision) => decision.actor === actor).length >=
+            DEBRIEF_DECISIONS[actor],
+        ),
       };
+      return input;
     });
 
   const decodeDebrief = Schema.decodeUnknownExit(DebriefOutput);
 
-  const finishDebrief = (epoch: number, result: DecideResult) =>
+  const finishDebrief = (job: DebriefJob, result: DecideResult) =>
     Effect.gen(function* () {
       const state = yield* load;
       const doc = yield* repo.loadDebrief;
       if (
         state === null ||
         doc === null ||
-        doc.mission_epoch !== epoch ||
-        doc.status !== "writing"
+        doc.mission_epoch !== job.epoch ||
+        doc.status !== "writing" ||
+        // A final debrief was started while this interim one was being written.
+        (doc.request_id != null && doc.request_id !== job.request.request_id)
       ) {
         return;
       }
@@ -1188,18 +1381,36 @@ export const makeSessionEngine = Effect.gen(function* () {
       });
     });
 
-  const startDebrief = (state: State) =>
+  /**
+   * One debrief per epoch. `mission_ended` and `operator` always write it. A
+   * session that only went away (`disconnected`, `timed_out`) gets one if it
+   * was granted AI in this epoch and logged a decision, never otherwise; that
+   * one is interim, and a later real end of the same epoch replaces it.
+   */
+  const startDebrief = (state: State, cause: DebriefCause) =>
     Effect.gen(function* () {
+      const epoch = state.meta.mission_epoch;
+      const interim = INTERIM_DEBRIEF.has(cause);
       const existing = yield* repo.loadDebrief;
-      if (existing !== null && existing.mission_epoch === state.meta.mission_epoch) return null;
+      if (existing !== null && existing.mission_epoch === epoch) {
+        if (interim || !INTERIM_DEBRIEF.has(existing.cause)) return null;
+      }
+      if (interim) {
+        const granted = state.meta.grant !== null && state.meta.grant.mission_epoch === epoch;
+        if (!granted) return null;
+        const newest = yield* repo.listDecisions(1);
+        if (newest[0]?.mission_epoch !== epoch) return null;
+      }
       const input = yield* debriefInput(state);
       const doc: DebriefDoc = {
-        mission_epoch: state.meta.mission_epoch,
+        mission_epoch: epoch,
         status: "writing",
         markdown: null,
         model: null,
         started_at_ms: state.now,
         written_at_ms: null,
+        cause,
+        request_id: null,
       };
       // Game-server credentials never authorize model use: no grant, no model.
       if (!grantLive(state.meta, state.now)) {
@@ -1220,8 +1431,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         deadline_ms: settings.debriefDeadlineMs,
       };
       spend(state);
-      yield* repo.saveDebrief(doc);
-      return { epoch: state.meta.mission_epoch, request };
+      yield* repo.saveDebrief({ ...doc, request_id: request.request_id });
+      const job: DebriefJob = { epoch, request };
+      return job;
     });
 
   // --- ticks ------------------------------------------------------------------
@@ -1308,6 +1520,11 @@ export const makeSessionEngine = Effect.gen(function* () {
             break;
         }
         if (state.meta.mode === "llm") {
+          if (sergeantsHeld(state.meta, state.now)) {
+            // No triage while the sergeants are suspended.
+            if (routeDirect(state, [event])) urgent = true;
+            continue;
+          }
           state.tactical = {
             ...state.tactical,
             untriaged: [...state.tactical.untriaged, event].slice(-32),
@@ -1552,7 +1769,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         mission_ended: state.meta.mission_ended || ended,
       };
       note(state, `disconnected: ${body.reason}`);
-      const job = ended ? yield* startDebrief(state) : null;
+      const job = yield* startDebrief(state, ended ? "mission_ended" : "disconnected");
       yield* publish(state);
       yield* commit(state);
       return { ack: ACK, job };
@@ -1597,9 +1814,52 @@ export const makeSessionEngine = Effect.gen(function* () {
     };
   };
 
+  const receiptOf = (command: CommandRecord): ReceiptEntry => ({
+    command_id: command.command_id,
+    status:
+      command.status === "queued" || command.status === "sent"
+        ? "pending"
+        : (command.status as ReceiptEntry["status"]),
+    reason: asText(command.reason),
+    type: command.command.type,
+    decision_id: command.decision_id,
+    sent_tick_id: command.sent_tick_id,
+    updated_at_ms: command.updated_at_ms,
+    order: orderOf(command),
+  });
+
+  const entryOf = (
+    decision: DecisionRecord,
+    byId: ReadonlyMap<string, CommandRecord>,
+  ): DecisionEntry => ({
+    id: decision.id,
+    actor: decision.actor,
+    group_id: asText(decision.group_id),
+    trigger: asText(decision.trigger) ?? "unknown",
+    status: decision.status,
+    intent: decision.intent,
+    orders: decision.orders.map((order, index) => {
+      const command = order.command_id === null ? undefined : byId.get(order.command_id);
+      return {
+        command_id: order.command_id ?? `${decision.id}-r${index + 1}`,
+        type: asText(order.type) ?? "unknown",
+        group_id: asText(order.group_id),
+        intent: order.intent,
+        outcome: command === undefined ? "rejected" : outcomeOf(command.status),
+        reason: asText(command === undefined ? order.rejection : command.reason),
+      };
+    }),
+    model: asText(decision.model),
+    inference_status: asText(decision.inference_status),
+    started_at_ms: decision.started_at_ms,
+    latency_ms: decision.latency_ms,
+    input_tokens: decision.input_tokens,
+    output_tokens: decision.output_tokens,
+  });
+
   const getSession = Effect.gen(function* () {
     const state = yield* requireState;
-    const decisions = yield* repo.listDecisions(DETAIL_DECISIONS);
+    const decisions = yield* listDecisionsByActor(DETAIL_DECISIONS);
     const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
     const byId = new Map(commands.map((command) => [command.command_id, command]));
     const recent = yield* repo.listRecentCommands(DETAIL_RECEIPTS);
@@ -1611,50 +1871,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       groups: state.world.groups,
       objectives: state.world.objectives,
       contacts: state.world.contacts,
-      decisions: decisions.map(
-        (decision): DecisionEntry => ({
-          id: decision.id,
-          actor: decision.actor,
-          group_id: asText(decision.group_id),
-          trigger: asText(decision.trigger) ?? "unknown",
-          status: decision.status,
-          intent: decision.intent,
-          orders: decision.orders.map((order, index) => {
-            const command = order.command_id === null ? undefined : byId.get(order.command_id);
-            return {
-              command_id: order.command_id ?? `${decision.id}-r${index + 1}`,
-              type: asText(order.type) ?? "unknown",
-              group_id: asText(order.group_id),
-              intent: order.intent,
-              outcome: command === undefined ? "rejected" : outcomeOf(command.status),
-              reason: asText(command === undefined ? order.rejection : command.reason),
-            };
-          }),
-          model: asText(decision.model),
-          inference_status: asText(decision.inference_status),
-          started_at_ms: decision.started_at_ms,
-          latency_ms: decision.latency_ms,
-          input_tokens: decision.input_tokens,
-          output_tokens: decision.output_tokens,
-        }),
-      ),
-      receipts: recent
-        .filter((command) => command.status !== "rejected")
-        .map(
-          (command): ReceiptEntry => ({
-            command_id: command.command_id,
-            status:
-              command.status === "queued" || command.status === "sent"
-                ? "pending"
-                : (command.status as ReceiptEntry["status"]),
-            reason: asText(command.reason),
-            type: command.command.type,
-            decision_id: command.decision_id,
-            sent_tick_id: command.sent_tick_id,
-            updated_at_ms: command.updated_at_ms,
-            order: orderOf(command),
-          }),
-        ),
+      decisions: decisions.map((decision) => entryOf(decision, byId)),
+      receipts: recent.filter((command) => command.status !== "rejected").map(receiptOf),
       unmatched_receipts: unmatched.map(
         (receipt): UnmatchedReceipt => ({
           command_id: receipt.command_id,
@@ -1665,9 +1883,52 @@ export const makeSessionEngine = Effect.gen(function* () {
           received_at_ms: receipt.received_at_ms,
         }),
       ),
+      notes: state.meta.notes
+        .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
+        .reverse(),
     };
     return detail;
   });
+
+  const getDecision = (decisionId: string) =>
+    Effect.gen(function* () {
+      yield* requireState;
+      const record = yield* repo.findDecision(decisionId);
+      if (record === null) {
+        return yield* new DecisionNotFound({
+          message: `no decision ${decisionId} in this session's log`,
+        });
+      }
+      const commands = yield* repo.listCommandsOfDecisions([record.id]);
+      const byId = new Map(commands.map((command) => [command.command_id, command]));
+      const entry = entryOf(record, byId);
+      const detail: DecisionDetail = {
+        entry,
+        mission_epoch: record.mission_epoch,
+        request_id: record.request_id,
+        note: record.note,
+        input: loggedJson(record.input),
+        raw_output: record.raw_output == null ? null : loggedJson(record.raw_output),
+        orders: record.orders.map((order, index): DecisionOrderDetail => {
+          const command = order.command_id === null ? undefined : byId.get(order.command_id);
+          const refused = command === undefined || order.rejection !== null;
+          const dropped = !refused && command.status === "rejected";
+          return {
+            // Same order, same index: `entryOf` maps `record.orders` one to one.
+            ...entry.orders[index]!,
+            verdict: refused ? "rejected" : dropped ? "dropped" : "accepted",
+            verdict_reason: refused
+              ? asText(order.rejection)
+              : dropped
+                ? asText(command.reason)
+                : null,
+            params: loggedJson(order.params),
+            command: refused || dropped ? null : receiptOf(command),
+          };
+        }),
+      };
+      return detail;
+    });
 
   const grantAi = (request: GrantRequest) =>
     Effect.gen(function* () {
@@ -1686,6 +1947,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         // The grant is the owner's decision to let the models command.
         mode: "llm",
         degraded: null,
+        sergeants_suspended: null,
         general_failures: 0,
         sergeant_failures: 0,
         alarm_at_ms: null,
@@ -1707,6 +1969,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       grant: null,
       mode: "rule",
       degraded: null,
+      sergeants_suspended: null,
       general_early: null,
       alarm_at_ms: null,
     };
@@ -1724,11 +1987,16 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: "llm mode needs a live grant for this session, epoch and faction",
         });
       }
-      if (state.meta.mode !== mode || state.meta.degraded !== null) {
+      if (
+        state.meta.mode !== mode ||
+        state.meta.degraded !== null ||
+        state.meta.sergeants_suspended != null
+      ) {
         state.meta = {
           ...state.meta,
           mode,
           degraded: null,
+          sergeants_suspended: null,
           general_failures: 0,
           sergeant_failures: 0,
           general_early: null,
@@ -1752,9 +2020,46 @@ export const makeSessionEngine = Effect.gen(function* () {
             markdown: doc.markdown,
             model: asText(doc.model),
             written_at_ms: doc.written_at_ms,
+            ...(doc.cause === undefined ? {} : { cause: doc.cause }),
           };
     return debrief;
   });
+
+  const endMission = (request: EndMissionRequest) =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      const epoch = state.meta.mission_epoch;
+      if (request.mission_epoch !== epoch) {
+        return yield* new StaleEpoch({
+          message: `the request names mission epoch ${request.mission_epoch}; the session is at ${epoch}`,
+        });
+      }
+      if (!state.meta.mission_ended) {
+        // Orders that have not left yet never will; sent ones keep their receipts.
+        for (const command of yield* repo.listCommands(epoch, ["queued"])) {
+          yield* repo.updateCommand(command.command_id, {
+            status: "rejected",
+            reason: MISSION_ENDED,
+            updated_at_ms: state.now,
+          });
+        }
+        state.meta = {
+          ...state.meta,
+          mission_ended: true,
+          general_early: null,
+          alarm_at_ms: null,
+        };
+        state.tactical = { ...state.tactical, untriaged: [] };
+        note(
+          state,
+          `mission ended by ${request.ended_by}: nothing more is decided in epoch ${epoch}`,
+        );
+      }
+      const job = yield* startDebrief(state, "operator");
+      yield* publish(state);
+      yield* commit(state);
+      return { summary: summaryOf(state), job };
+    });
 
   // --- the alarm --------------------------------------------------------------
 
@@ -1765,10 +2070,12 @@ export const makeSessionEngine = Effect.gen(function* () {
     const before = state.meta.mode;
     state.meta = { ...state.meta, alarm_at_ms: null };
     let changed = false;
+    let debriefJob: DebriefJob | null = null;
     if (state.meta.connected && !isConnected(state.meta, now)) {
       state.meta = { ...state.meta, connected: false };
       note(state, "ticks stopped arriving");
       changed = true;
+      if (!state.meta.mission_ended) debriefJob = yield* startDebrief(state, "timed_out");
     }
     reviewMode(state);
     const inflight = state.meta.general_inflight_since_ms;
@@ -1823,7 +2130,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     const sergeants = yield* startSergeants(state);
     if (changed || state.meta.mode !== before) yield* publish(state);
     yield* commit(state);
-    return sergeants;
+    return { sergeants, debrief: debriefJob };
   });
 
   const callSergeants = (job: SergeantJob) =>
@@ -1853,8 +2160,22 @@ export const makeSessionEngine = Effect.gen(function* () {
       Effect.catch((error) => Effect.logError("commander background work failed", error)),
     );
 
+  /** The heavy tier can take two minutes; nothing waits for it. */
+  const writeDebrief = (job: DebriefJob | null) =>
+    job === null
+      ? Effect.void
+      : background.run(
+          quiet(
+            inference
+              .decide(job.request)
+              .pipe(Effect.flatMap((result) => locked(finishDebrief(job, result)))),
+          ),
+        );
+
   const onAlarm = Effect.gen(function* () {
-    const sergeants = yield* locked(housekeeping);
+    const kept = yield* locked(housekeeping);
+    const sergeants = kept?.sergeants ?? null;
+    yield* writeDebrief(kept?.debrief ?? null);
     if (sergeants !== null) {
       const results = yield* callSergeants(sergeants);
       yield* locked(finishSergeants(sergeants, results));
@@ -1879,15 +2200,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     disconnect: (body) =>
       Effect.gen(function* () {
         const { ack, job } = yield* locked(disconnect(body));
-        if (job !== null) {
-          yield* background.run(
-            quiet(
-              inference
-                .decide(job.request)
-                .pipe(Effect.flatMap((result) => locked(finishDebrief(job.epoch, result)))),
-            ),
-          );
-        }
+        yield* writeDebrief(job);
         return ack;
       }),
     getSession: locked(getSession),
@@ -1895,6 +2208,13 @@ export const makeSessionEngine = Effect.gen(function* () {
     revokeAi: locked(revokeAi),
     setMode: (mode) => locked(setMode(mode)),
     getDebrief: locked(getDebrief),
+    getDecision: (decisionId) => locked(getDecision(decisionId)),
+    endMission: (request) =>
+      Effect.gen(function* () {
+        const { summary, job } = yield* locked(endMission(request));
+        yield* writeDebrief(job);
+        return summary;
+      }),
     alarm: onAlarm,
   };
   return shape;

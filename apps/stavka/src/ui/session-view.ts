@@ -1,5 +1,16 @@
-import type { CommandState, ReceiptEntry, UnmatchedReceipt } from "@stavka/commander-api";
+import type {
+  CommandState,
+  Debrief,
+  DecisionEntry,
+  DecisionOrderDetail,
+  ModelPause,
+  ReceiptEntry,
+  SessionSummary,
+  UnmatchedReceipt,
+} from "@stavka/commander-api";
 import type { Command, Vector3 } from "@stavka/protocol";
+
+import { duration } from "./format";
 
 type Tone = "green" | "red" | "orange" | "blue" | "neutral";
 
@@ -130,3 +141,110 @@ export const UNMATCHED_TITLE = "Receipts for commands this Commander did not sen
 
 export const UNMATCHED_EXPLANATION =
   "The addon reported on these command ids, but this Commander has no record of sending them. That usually means a previous Commander instance, a restart, or another controller is commanding this faction. The Commander does not act on them.";
+
+/** One thing the operator should know about why the models are not all deciding. */
+export interface PauseNotice {
+  readonly kind: "degraded" | "sergeants";
+  /** `error` when a key was rejected: nothing recovers until the operator acts. */
+  readonly tone: "alert" | "error";
+  readonly title: string;
+  readonly text: string;
+  /** When the paused path is tried again, for a tooltip with the wall-clock time. */
+  readonly until_ms: number;
+}
+
+const KEY_REJECTED =
+  "Inference rejected the key for this tier. Retries will keep failing until the credential is fixed: check the tier on the Models page.";
+
+const retry = (pause: ModelPause, now: number, what: string): string =>
+  pause.until_ms > now
+    ? `${what} is tried again in ${duration(pause.until_ms - now)}.`
+    : `${what} is being retried: its next call decides.`;
+
+/**
+ * Why a session is `degraded`, and whether its sergeants are suspended, in
+ * words. Empty when every model path is healthy, and for a Commander from
+ * before these keys.
+ */
+export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArray<PauseNotice> => {
+  const notices: Array<PauseNotice> = [];
+  const { degraded, sergeants_suspended: sergeants } = summary;
+  if (degraded != null) {
+    const waiting = summary.mode === "degraded";
+    notices.push({
+      kind: "degraded",
+      tone: degraded.flagged ? "error" : "alert",
+      title: waiting
+        ? `Degraded: ${degraded.reason}`
+        : `Retrying after degraded: ${degraded.reason}`,
+      text: [
+        waiting
+          ? "The rule commander has the session."
+          : "The session is back in LLM mode on probation.",
+        retry(degraded, now, "The general's tier"),
+        ...(degraded.flagged ? [KEY_REJECTED] : []),
+      ].join(" "),
+      until_ms: degraded.until_ms,
+    });
+  }
+  if (sergeants != null) {
+    notices.push({
+      kind: "sergeants",
+      tone: sergeants.flagged ? "error" : "alert",
+      title: `Sergeants suspended: ${sergeants.reason}`,
+      text: [
+        "The general keeps deciding and urgent events go to it directly.",
+        retry(sergeants, now, "The sergeant tier"),
+        ...(sergeants.flagged ? [KEY_REJECTED] : []),
+      ].join(" "),
+      until_ms: sergeants.until_ms,
+    });
+  }
+  return notices;
+};
+
+/** Why a debrief was written, and whether a later one will replace it. */
+export const debriefCauseText = (cause: Debrief["cause"]): string | null => {
+  switch (cause) {
+    case "mission_ended":
+      return "Written when the game reported the end of the mission.";
+    case "operator":
+      return "Written when the owner ended the mission.";
+    case "disconnected":
+      return "Interim: written when the server disconnected without ending the mission. Ending the mission writes the final debrief.";
+    case "timed_out":
+      return "Interim: written when ticks stopped arriving. Ending the mission writes the final debrief.";
+    case undefined:
+      return null;
+  }
+};
+
+export const verdictTone: Record<DecisionOrderDetail["verdict"], Tone> = {
+  accepted: "green",
+  rejected: "red",
+  dropped: "orange",
+};
+
+/** What the planner did with an order, and why, in a sentence. */
+export const verdictText = (
+  order: Pick<DecisionOrderDetail, "verdict" | "verdict_reason">,
+): string => {
+  const reason = order.verdict_reason ?? "no reason logged";
+  switch (order.verdict) {
+    case "accepted":
+      return "The planner accepted it and queued a command.";
+    case "rejected":
+      return `The planner rejected it, so no command was queued: ${reason}.`;
+    case "dropped":
+      return `The planner accepted it, then dropped the command before it was sent: ${reason}.`;
+  }
+};
+
+/** Why a decision has no raw model answer in the log. */
+export const noAnswerText = (
+  entry: Pick<DecisionEntry, "actor" | "status" | "inference_status">,
+): string => {
+  if (entry.actor === "rule") return "None: the rule commander decides in code, without a model.";
+  if (entry.status === "pending") return "None yet: the model has not answered.";
+  return `None: no answer was kept (inference status ${entry.inference_status ?? "unknown"}).`;
+};

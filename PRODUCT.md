@@ -313,7 +313,7 @@ queued commands, the cadence hint and commander status.
 |---|---|---|
 | `rule` | Deterministic rule commander | Before a grant; always available |
 | `llm` | The LLM general through `stavka/commander` and model sergeants through `stavka/sergeant`, rules as safety net | Owner has granted AI for this session, epoch and faction |
-| `degraded` | Rules, while a model path is unavailable | Limits, rejected key, repeated failures |
+| `degraded` | Rules, while the general's tier is unavailable | `stavka/commander` limited, its key rejected, or repeated failures |
 
 **The general** runs on a Durable Object alarm, about every 45 seconds, and
 early when triage says an event warrants it. Triggers coalesce; at most one
@@ -331,7 +331,19 @@ the general's standing order; otherwise the group keeps its order. Several
 groups are batched into one call where they fit.
 
 **Triage** uses the same model: does this event warrant an early decision from
-the general. It keeps the LLM off routine noise and on what matters.
+the general. It keeps the LLM off routine noise and on what matters. No
+classify request is sent while no group has a known enemy in range: an urgent
+event then wakes the general directly and the rest wait for its interval.
+
+**A failing sergeant tier suspends only the sergeants.** When
+`stavka/sergeant` is limited, has its key rejected, or fails five times in a
+row, the sergeants and triage stop, with the same backoff and one-call
+probation as `degraded`. The session stays in `llm`, the general keeps
+deciding, urgent events go to it directly, and the operator sees the
+suspension and its reason. `degraded` is only what happens when the general's
+own tier is limited, unauthenticated or failing. *Decision of 2026-12-10,
+taken while the owner was away; the owner may reverse it. Before it, five
+sergeant failures put the whole session in `degraded`.*
 
 All model calls run off the tick path. At the listed price, twelve groups each
 asking six times a minute cost roughly ten cents an hour; that estimate is
@@ -341,7 +353,9 @@ checked in spike S11.
 is controllable, the position is finite, inside the map and traversable, the
 manpower reserve and group cap allow a spawn, ids are unique, and no reply
 carries more than 64 commands. Rejected orders are logged with a reason and
-never sent.
+never sent. While no map briefing is stored, a position must lie no farther
+than 500 m outside the rectangle of everything the snapshots have reported
+(groups, objectives, contacts) and not west or south of the world origin.
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
@@ -355,11 +369,18 @@ Game-server credentials never authorize model use.
 - **Log** — every decision in full, for the general and the sergeants:
   trigger, input, raw output, intent, validated orders, rejections, exact
   model, tokens, latency. Stored in the Durable Object; export to R2 is added
-  when a session outgrows it.
+  when a session outgrows it. The war room opens one decision end to end from
+  it: the facts given, the raw answer, each order with the planner's verdict
+  and reason, the command it became and its receipt.
 
 **The debrief** is written at mission end by `stavka/heavy` from the log: what
 the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
+The mission ends when the addon says so on disconnect or when the owner ends
+it from the war room; the owner's end also stops the Commander deciding for
+the rest of that epoch. A granted session that made decisions and then timed
+out or disconnected for another reason gets one interim debrief per epoch,
+which a real end replaces; a session with no grant or no decisions gets none.
 
 Replay lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
@@ -388,8 +409,8 @@ those bytes as strict JSON. An empty body returns HTTP 400 with error code
 
 | Page | Shows | Actions |
 |---|---|---|
-| Sessions | Connected sessions, faction, mode, tick age, group count | Grant or revoke AI, switch mode |
-| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the debrief once the mission ends | Inspect a decision end to end, export the debrief |
+| Sessions | Connected sessions, faction, mode and why it is degraded, tick age, group count | Grant or revoke AI, switch mode |
+| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; why the session is degraded or its sergeants suspended; the debrief once the mission ends | Inspect a decision end to end, end the mission, export the debrief |
 | Models | Tier mapping, key presence, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, recent check runs | Start, stop, restart, install a build, view logs |
 

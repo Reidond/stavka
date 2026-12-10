@@ -4,11 +4,16 @@ import { describe, expect, it } from "vitest";
 import {
   CommanderApi,
   Debrief,
+  DECISION_JSON_LIMIT,
+  DECISION_LIST_LIMITS,
+  DecisionDetail,
+  EndMissionRequest,
   GrantRequest,
+  ModelPause,
   ModeRequest,
   ReceiptOrder,
   SessionDetail,
-  type SessionSummary,
+  SessionSummary,
   UNMATCHED_RECEIPT_LIMIT,
   UnmatchedReceipt,
 } from "../src";
@@ -52,7 +57,9 @@ describe("commander contract", () => {
       "game.disconnect POST /v1/game/disconnect",
       "game.map POST /v1/game/map",
       "game.tick POST /v1/game/tick",
+      "operator.endMission POST /v1/sessions/:session_id/factions/:faction/end",
       "operator.getDebrief GET /v1/sessions/:session_id/factions/:faction/debrief",
+      "operator.getDecision GET /v1/sessions/:session_id/factions/:faction/decisions/:decision_id",
       "operator.getSession GET /v1/sessions/:session_id/factions/:faction",
       "operator.grantAi PUT /v1/sessions/:session_id/factions/:faction/grant",
       "operator.listSessions GET /v1/sessions",
@@ -209,5 +216,132 @@ describe("commander contract", () => {
     expect(
       accepts(Debrief, { status: "unavailable", markdown: null, model: null, written_at_ms: null }),
     ).toBe(true);
+  });
+
+  it("says why a model path is paused and keeps the session log, without breaking older bodies", () => {
+    const pause = {
+      reason: "3 general failures in a row (timeout)",
+      since_ms: 1_788_645_100_000,
+      until_ms: 1_788_645_220_000,
+      flagged: false,
+    };
+    expect(accepts(ModelPause, pause)).toBe(true);
+    expect(accepts(ModelPause, { ...pause, flagged: "yes" })).toBe(false);
+    // A Commander from before the keys sends neither; one that knows them sends both.
+    expect(accepts(SessionSummary, summary)).toBe(true);
+    const paused = {
+      ...summary,
+      mode: "degraded",
+      degraded: pause,
+      sergeants_suspended: null,
+    };
+    expect(accepts(SessionSummary, paused)).toBe(true);
+    expect(
+      accepts(SessionSummary, {
+        ...summary,
+        degraded: null,
+        sergeants_suspended: { ...pause, reason: "unauthenticated", flagged: true },
+      }),
+    ).toBe(true);
+    // An app from before the keys drops them and still reads the summary.
+    const {
+      degraded: _degraded,
+      sergeants_suspended: _sergeants,
+      ...olderFields
+    } = SessionSummary.fields;
+    const read = Schema.decodeUnknownExit(Schema.Struct(olderFields))(paused);
+    expect(Exit.isSuccess(read) && !("degraded" in read.value)).toBe(true);
+
+    const detail = {
+      summary: paused,
+      mission: null,
+      resources: null,
+      groups: [],
+      objectives: [],
+      contacts: [],
+      decisions: [],
+      receipts: [],
+    };
+    expect(accepts(SessionDetail, detail)).toBe(true);
+    expect(
+      accepts(SessionDetail, {
+        ...detail,
+        notes: [{ at_ms: 1_788_645_100_000, text: "degraded: 3 general failures in a row" }],
+      }),
+    ).toBe(true);
+    expect(
+      accepts(SessionDetail, {
+        ...detail,
+        notes: Array.from({ length: 51 }, () => ({ at_ms: 1, text: "note" })),
+      }),
+    ).toBe(false);
+    expect(DECISION_LIST_LIMITS).toEqual({ general: 200, rule: 100, sergeant: 100 });
+  });
+
+  it("ends a mission by epoch and says why a debrief was written", () => {
+    const end = { mission_epoch: 3, ended_by: "owner@example.com" };
+    expect(accepts(EndMissionRequest, end)).toBe(true);
+    expect(accepts(EndMissionRequest, { ended_by: "owner@example.com" })).toBe(false);
+    expect(accepts(EndMissionRequest, { mission_epoch: 3 })).toBe(false);
+    const debrief = {
+      status: "ready",
+      markdown: "# Debrief",
+      model: null,
+      written_at_ms: 1_788_645_300_000,
+    };
+    // A Commander from before `cause` sends none.
+    expect(accepts(Debrief, debrief)).toBe(true);
+    for (const cause of ["mission_ended", "operator", "disconnected", "timed_out"]) {
+      expect(accepts(Debrief, { ...debrief, cause })).toBe(true);
+    }
+    expect(accepts(Debrief, { ...debrief, cause: "crashed" })).toBe(false);
+  });
+
+  it("carries one decision end to end, with bounded logged values", () => {
+    const logged = { json: "{}", truncated: false };
+    const order = {
+      command_id: "d-1-r1",
+      type: "attack_group",
+      group_id: "g-9",
+      intent: "Support.",
+      outcome: "rejected",
+      reason: "unknown_group",
+      verdict: "rejected",
+      verdict_reason: "unknown_group",
+      params: logged,
+      command: null,
+    };
+    const detail = {
+      entry: {
+        id: "d-1",
+        actor: "general",
+        group_id: null,
+        trigger: "alarm",
+        status: "applied",
+        intent: "Take the farm.",
+        orders: [],
+        model: null,
+        inference_status: null,
+        started_at_ms: 1_788_645_090_000,
+        latency_ms: null,
+        input_tokens: null,
+        output_tokens: null,
+      },
+      mission_epoch: 3,
+      request_id: null,
+      note: null,
+      input: logged,
+      raw_output: null,
+      orders: [order],
+    };
+    expect(accepts(DecisionDetail, detail)).toBe(true);
+    expect(accepts(DecisionDetail, { ...detail, raw_output: logged })).toBe(true);
+    expect(accepts(DecisionDetail, { ...detail, orders: [{ ...order, verdict: "ignored" }] })).toBe(
+      false,
+    );
+    const { input: _input, ...partial } = detail;
+    expect(accepts(DecisionDetail, partial)).toBe(false);
+    const long = { json: "x".repeat(DECISION_JSON_LIMIT + 1), truncated: true };
+    expect(accepts(DecisionDetail, { ...detail, input: long })).toBe(false);
   });
 });

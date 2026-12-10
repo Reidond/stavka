@@ -1,4 +1,4 @@
-import { AiGrant } from "@stavka/commander-api";
+import { AiGrant, DebriefCause } from "@stavka/commander-api";
 import {
   type Command,
   CommanderMode,
@@ -145,6 +145,13 @@ export const Meta = Schema.Struct({
   sergeant_failures: Nat,
   rule_last_at_ms: NullableNumber,
   degraded: Schema.NullOr(Degraded),
+  /**
+   * Set while the sergeants are suspended: their tier was limited,
+   * unauthenticated or failing. The mode is not touched. Past `until_ms` the
+   * next classify is the retry. Optional: a session stored before the key
+   * existed has none.
+   */
+  sergeants_suspended: Schema.optionalKey(Schema.NullOr(Degraded)),
   alarm_at_ms: NullableNumber,
   published_at_ms: NullableNumber,
   /** Mode changes and other things the debrief should know, at most 50. */
@@ -179,6 +186,10 @@ export const DebriefDoc = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   started_at_ms: Nat,
   written_at_ms: NullableNumber,
+  /** Why it was written. Optional: a debrief stored before the key has none and is final. */
+  cause: Schema.optionalKey(DebriefCause),
+  /** The heavy request that is writing it, so a superseded call cannot fill it in. */
+  request_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type DebriefDoc = typeof DebriefDoc.Type;
 

@@ -6,6 +6,7 @@ import {
   ConnectionBadge,
   GrantSummary,
   ModeBadge,
+  PauseNotices,
   SessionControls,
   TickAge,
 } from "../components/session-controls";
@@ -66,6 +67,7 @@ export function SessionsPage() {
                     </Table.Cell>
                     <Table.Cell>
                       <ModeBadge mode={summary.mode} />
+                      <PauseNotices summary={summary} now={now} compact />
                     </Table.Cell>
                     <Table.Cell>
                       <ConnectionBadge summary={summary} />

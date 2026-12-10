@@ -20,6 +20,7 @@ export interface CommanderSettings {
   readonly sergeantMinSpacingMs: number;
   readonly sergeantDeadlineMs: number;
   readonly sergeantBatchSize: number;
+  /** Consecutive failed classify calls before the sergeants, not the session, are suspended. */
   readonly sergeantFailureLimit: number;
   /** A sergeant answer is acted on only at or above this confidence. */
   readonly sergeantConfidence: number;
@@ -29,7 +30,7 @@ export interface CommanderSettings {
   readonly contactRangeMeters: number;
   /** While the model path is polled for due sergeants. */
   readonly sergeantPollMs: number;
-  /** `degraded` lasts this long when inference gives no reset time. */
+  /** `degraded`, or a sergeant suspension, lasts this long when inference gives no reset time. */
   readonly degradedBackoffMs: number;
   readonly degradedBackoffMaxMs: number;
   readonly tickRateIdleMs: number;

@@ -1,5 +1,8 @@
 import {
   Debrief,
+  DecisionDetail,
+  DecisionParams,
+  EndMissionRequest,
   GrantRequest,
   ModeRequest,
   SessionDetail,
@@ -28,7 +31,7 @@ import { AccessRequired, AppUnavailable, errorEnvelope } from "./errors";
 export const OperatorBadRequest = errorEnvelope(400, ["BAD_REQUEST"]);
 /** A verified Access identity that is not on the owner allow-list, or a cross-site write. */
 export const OperatorForbidden = errorEnvelope(403, ["OWNER_REQUIRED", "CROSS_ORIGIN"]);
-export const OperatorNotFound = errorEnvelope(404, ["SESSION_NOT_FOUND"]);
+export const OperatorNotFound = errorEnvelope(404, ["SESSION_NOT_FOUND", "DECISION_NOT_FOUND"]);
 export const OperatorConflict = errorEnvelope(409, [
   "STALE_EPOCH",
   "TICK_REPLAYED",
@@ -84,6 +87,15 @@ export const OperatorGrant = Schema.Struct({
 });
 export type OperatorGrant = typeof OperatorGrant.Type;
 
+/**
+ * "End mission" as the UI sends it: the epoch the owner was looking at. The app
+ * adds `ended_by` from the verified Access identity.
+ */
+export const OperatorEndMission = Schema.Struct({
+  mission_epoch: EndMissionRequest.fields.mission_epoch,
+});
+export type OperatorEndMission = typeof OperatorEndMission.Type;
+
 const session = "/sessions/:session_id/factions/:faction" as const;
 
 export const MeGroup = HttpApiGroup.make("me")
@@ -114,6 +126,17 @@ export const SessionsGroup = HttpApiGroup.make("sessions")
     HttpApiEndpoint.put("setMode", `${session}/mode`, {
       params: SessionParams,
       payload: ModeRequest,
+      success: SessionSummary,
+      error: sessionErrors,
+    }),
+    HttpApiEndpoint.get("decision", `${session}/decisions/:decision_id`, {
+      params: DecisionParams,
+      success: DecisionDetail,
+      error: sessionErrors,
+    }),
+    HttpApiEndpoint.post("endMission", `${session}/end`, {
+      params: SessionParams,
+      payload: OperatorEndMission,
       success: SessionSummary,
       error: sessionErrors,
     }),
