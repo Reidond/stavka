@@ -2,7 +2,7 @@
 
 ## Reset state
 
-- The workspace was reset on 2026-12-10. Only this contract, `PRODUCT.md`, the Arma Reforger skills in `.agents/skills`, and the Arma Reforger addons in `mods/` remain; the previous implementation is preserved in git history at `f4efa4d`.
+- The workspace was reset on 2026-12-10. Only this contract, `PRODUCT.md`, `ENGINE_RESEARCH.md`, the Arma Reforger skills in `.agents/skills`, and the Arma Reforger addons in `mods/` remain; the previous implementation is preserved in git history at `f4efa4d`.
 - The rules below are the contract for the rebuild. A rule that names a package, script, workflow, or deployed service that does not exist yet describes the target and applies from the moment that piece is recreated. Do not claim a check passed when its command does not exist.
 
 ## Python
@@ -34,7 +34,7 @@
 ## Production deployment
 
 - `.github/workflows/ci.yml` is verification-only. Production is the separate manual `.github/workflows/deploy.yml` workflow, restricted to `main` and the GitHub `production` environment.
-- The production task deploys exactly three Cloudflare services sequentially: private inference, private Commander, then the unified Stavka app. The hosted Maskirovka seat is optional and is not part of production deployment.
+- The production task deploys exactly three Cloudflare services sequentially: private inference, private Commander, then the unified Stavka app.
 - `stavka.sands.red` is the only public application origin and must stay behind Cloudflare Access. Commander and inference keep `workers_dev: false` and `preview_urls: false` and are reached through service bindings.
 - Local, manual, and live deployment commands remain explicit operator actions. Never run `pnpm run deploy:production` during repository-only verification.
 - Configure the GitHub `production` environment with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The account-scoped token needs Workers Scripts Edit and Containers Edit; add KV, R2, or route permissions only if a future CI task provisions or manages those resources.
@@ -43,6 +43,7 @@
 
 ## Warbench studies
 
+- Warbench is not rebuilt before the post-release comparison sessions in `PRODUCT.md`; the rules below apply from then.
 - Warbench is an operator-local CLI and must remain independent of Commander, protocol, Cloudflare, and provider implementations through the `@stavka/warbench-core` firewall.
 - Use an owner-only data directory outside the repository. Never print or commit Codex access tokens, refresh tokens, account IDs, cookies, passwords, or MFA data.
 - Full and smoke studies require an explicit exact model. Probe that exact model before candidate execution; never select the first provider model implicitly.
@@ -55,6 +56,8 @@
 - Run the app, live models, and integration/visual acceptance on Cloudflare at `https://stavka.sands.red`, behind the existing Cloudflare Access policy. Do not start local app servers, a local model gateway, local account profiles, or a local browser acceptance stack.
 - Keep CI simple: lint, formatting, Tailwind, typechecks, builds, deterministic unit tests, in-process mock smoke, and replay tests. CI never deploys or calls live providers. Do not reintroduce Playwright local-server suites or standalone local performance/acceptance harnesses.
 - Build and inspect source locally as needed; verify app behavior against the deployed revision on Cloudflare. Record the commit/version being tested. A source change needs an explicit deployment before it can be verified in the deployed app.
-- Code requests only `stavka/commander`, `stavka/sergeant`, or `stavka/heavy`; Maskirovka owns concrete seat/model resolution. OpenAI clients use Responses; Anthropic clients use Messages.
-- Use the deployed Models page or the signed-in owner's Cloudflare profile for live model probes. Provider credentials stay in the CLI account store and encrypted Cloudflare vault; no browser token entry or local `.dev.vars` provisioning. Service tokens do not authorize provider execution.
+- Code requests only `stavka/commander`, `stavka/sergeant`, or `stavka/heavy`; the inference service owns concrete model resolution and pins exact model versions. Reach models through the Cloudflare Workers AI binding and AI Gateway; for subscription accounts, added after release 0.1, use only the official runtimes (the Claude Agent SDK and the Codex CLI) in a Container. Do not add provider HTTP clients or implement a provider's OAuth.
+- Use the deployed Models page for live model probes. The Anthropic API key is set out of band, in AI Gateway's key store or as a Worker secret; later subscription credentials are created by runtime logins inside the inference Container and persist only as an encrypted snapshot in its Durable Object storage. No browser token entry or local `.dev.vars` provisioning. Service tokens do not authorize provider execution.
+- Run native Arma checks (compile, pack, smoke, dedicated-server sessions) on the `silverblue` host through `@stavka/tasks`. They are explicit operator actions and stay out of CI and `pnpm verify`.
+- Everything Stavka runs on `silverblue` runs in a container built from a Dockerfile in this repository; install nothing on the host itself. The deployment reaches the host only through the Cloudflare Tunnel and the host agent's fixed operations; SSH is a developer path, not part of the product.
 - Run `pnpm verify` and `pnpm eval -- --replay` before commit. Replay misses fail without invoking a provider. Live provider calls, record mode, Warbench candidate studies, and deployment remain explicit operator actions.
