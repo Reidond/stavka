@@ -176,6 +176,11 @@ describe("commander contract", () => {
       unmatched_receipts: [unmatched],
     };
     expect(accepts(SessionDetail, full)).toBe(true);
+    // An app from before the fields decodes as `HttpApiClient` does, without
+    // the strict option: a key its schema does not know is dropped, not refused.
+    const { unmatched_receipts: _later, ...older } = SessionDetail.fields;
+    const read = Schema.decodeUnknownExit(Schema.Struct(older))(full);
+    expect(Exit.isSuccess(read) && !("unmatched_receipts" in read.value)).toBe(true);
     expect(accepts(SessionDetail, { ...full, unmatched_receipts: [] })).toBe(true);
     for (const state of ["queued", "sent", "resent", "expired"]) {
       expect(accepts(ReceiptOrder, { ...order, state })).toBe(true);
