@@ -62,3 +62,19 @@ modded class SCR_CampaignSeizingComponent
     return text;
   }
 }
+
+// The engine completes a group's waypoint itself when a move on foot fails
+// (scripts/Game/AI/ScriptedNodes/Groups/SCR_AIProcessFailedMovementResult.c)
+// and tells the group's utility component why first. The bridge keeps that
+// reason for the server log; nothing about the move is changed.
+modded class SCR_AIGroupUtilityComponent
+{
+  int m_iStavkaMoveError = -1;
+
+  //------------------------------------------------------------------------------------------------
+  override void OnMoveFailed(int moveResult, IEntity vehicleUsed, bool isWaypointRelated, vector moveLocation)
+  {
+    m_iStavkaMoveError = moveResult;
+    super.OnMoveFailed(moveResult, vehicleUsed, isWaypointRelated, moveLocation);
+  }
+}

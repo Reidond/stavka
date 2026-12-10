@@ -42,6 +42,7 @@ class Commander:
         self.last_groups = 0
         self.done = False
         # The seize plan: what the snapshots said about objectives so far.
+        self.capturable = None
         self.objectives = {}
         self.target = None
         self.spawned = set()
@@ -93,6 +94,15 @@ class Commander:
         if self.target is None and self.objectives:
             held = [o for o in self.objectives.values() if o["status"] == "friendly"]
             others = [o for o in self.objectives.values() if o["status"] != "friendly"]
+            # The addon says which bases can be taken once it has read
+            # `report_capturable` in a reply, so from the second tick. An addon
+            # that never says is given three ticks, then the nearest base.
+            said = [o for o in others if "capturable" in o]
+            if said:
+                others = [o for o in said if o["capturable"]]
+                self.capturable = {o["id"]: o["capturable"] for o in said}
+            elif tick < 3:
+                others = []
             if held and others:
                 home = held[0]["position"]
                 nearest = min(others, key=lambda o: (o["position"][0] - home[0]) ** 2 + (o["position"][2] - home[2]) ** 2)
@@ -170,6 +180,14 @@ class Commander:
                 json.dump(self.index, handle, indent=1)
         return parsed
 
+    def config_updates(self, tick):
+        updates = {"full_snapshot_interval": 12} if tick == 0 else {}
+        # As the Commander does on every reply; only the seize plan, so the
+        # other plans keep recording the bodies an addon sends unasked.
+        if self.args.plan == "seize":
+            updates["report_capturable"] = True
+        return updates
+
     def reply(self, handler, parsed):
         path = handler.path
         if not isinstance(parsed, dict):
@@ -191,7 +209,7 @@ class Commander:
                 "tick_rate_hint": 2000 if self.args.plan == "seize" else 1000,
                 # Ask for one extra full snapshot mid-run so both shapes repeat.
                 "request_full_snapshot": self.args.plan == "tour" and tick == 12,
-                "config_updates": {"full_snapshot_interval": 12} if tick == 0 else {},
+                "config_updates": self.config_updates(tick),
                 "commander_status": {
                     "mode": "rule", "connected": True, "decision_pending": False,
                     "active_groups": self.last_groups, "doctrine": "balanced",
@@ -210,6 +228,8 @@ class Commander:
                     "attack_ordered_at_tick": self.attack_tick, "friendly_at_tick": self.taken_tick,
                     "seconds_from_attack_order_to_friendly": self.taken_after_s,
                     "progress_values_seen": len(self.progress_seen),
+                    # What the addon said when the target was chosen: base id -> capturable.
+                    "capturable_when_chosen": self.capturable,
                 }
             if finished and not self.done:
                 self.done = True

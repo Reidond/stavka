@@ -13,6 +13,10 @@ class StavkaManagedGroup
   // Where a move, attack or sweep order sends the squad, and how close counts.
   vector destination;
   float arrivalRadius;
+  // The waypoint prefab of the running order, and whether the order was
+  // already given again after the engine dropped its waypoint.
+  ResourceName waypointPrefab;
+  bool retried;
   float deadline;
   float strengthChangedAt;
   int previousStrength = -1;
@@ -39,6 +43,12 @@ class StavkaGroups
   // Set by the bridge, never by the smoke runner's first phases: lift
   // Conflict's player requirement for seizing once the campaign exists.
   bool allowAISeizing;
+  // Set by the bridge: manpower comes back with ground held (Income).
+  bool income;
+  float incomeAt = -1;
+  float incomeCarry;
+  // Income never lifts manpower above what the mission started with.
+  int manpowerCap;
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
@@ -46,10 +56,32 @@ class StavkaGroups
   // Metres beyond an order's radius within which the leader still counts as
   // arrived: the engine completes a waypoint when any member is inside it.
   static const float ARRIVAL_MARGIN = 50;
+  // Manpower a held campaign base returns per minute, headquarters included.
+  static const float INCOME_PER_BASE_PER_MINUTE = 1;
 
   void StavkaGroups(StavkaConfig settings)
   {
     config = settings;
+    manpowerCap = settings.manpower;
+  }
+
+  // The abstract reserve refills with ground held: every campaign base of the
+  // commander's faction returns INCOME_PER_BASE_PER_MINUTE, up to the manpower
+  // the mission started with. A world without bases has no income.
+  void Income(float seconds)
+  {
+    if (seconds <= 0) return;
+    if (config.manpower >= manpowerCap) { incomeCarry = 0; return; }
+    int held;
+    foreach (string id, string owner : baseOwners)
+    {
+      if (owner == config.engineFaction) held++;
+    }
+    incomeCarry += held * seconds * INCOME_PER_BASE_PER_MINUTE / 60;
+    int whole = Math.Floor(incomeCarry);
+    if (whole <= 0) return;
+    incomeCarry -= whole;
+    config.manpower = Math.Min(config.manpower + whole, manpowerCap);
   }
 
   float Now()
@@ -259,7 +291,40 @@ class StavkaGroups
     managed.previousLods.Clear();
   }
 
-  void Assign(StavkaManagedGroup managed, StavkaCommand command)
+  // The waypoint of an order, placed and given to the squad; null when the
+  // engine refuses the prefab or the spawn.
+  AIWaypoint PlaceWaypoint(StavkaManagedGroup managed, ResourceName prefab, vector position, float radius)
+  {
+    Resource resource = Resource.Load(prefab);
+    if (!resource || !resource.IsValid()) return null;
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = position;
+    AIWaypoint waypoint = AIWaypoint.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
+    if (!waypoint) return null;
+    waypoint.SetCompletionRadius(radius);
+    managed.entity.AddWaypoint(waypoint);
+    return waypoint;
+  }
+
+  SCR_AIGroupUtilityComponent Utility(StavkaManagedGroup managed)
+  {
+    if (!managed.entity) return null;
+    return SCR_AIGroupUtilityComponent.Cast(managed.entity.FindComponent(SCR_AIGroupUtilityComponent));
+  }
+
+  // The engine's last reason for a failed move of this squad since its order
+  // (EMoveError by name), or "none".
+  string MoveError(StavkaManagedGroup managed)
+  {
+    SCR_AIGroupUtilityComponent utility = Utility(managed);
+    if (!utility || utility.m_iStavkaMoveError < 0) return "none";
+    return SCR_Enum.GetEnumName(EMoveError, utility.m_iStavkaMoveError);
+  }
+
+  // `announce` is false for the order a spawn gives its own squad: that order
+  // shares the spawn's command id, whose receipt is already `accepted`.
+  void Assign(StavkaManagedGroup managed, StavkaCommand command, bool announce = true)
   {
     vector position;
     if (!GroundPosition(command.position, position)) { Result(command.id, "failed", "invalid_position"); return; }
@@ -292,9 +357,13 @@ class StavkaGroups
     managed.targetBase = "";
     managed.destination = position;
     managed.arrivalRadius = command.radius;
+    managed.waypointPrefab = prefab;
+    managed.retried = false;
+    SCR_AIGroupUtilityComponent utility = Utility(managed);
+    if (utility) utility.m_iStavkaMoveError = -1;
     if (command.kind == "attack_group" || command.kind == "sweep_group") managed.targetBase = BaseAt(position);
     managed.deadline = Now() + 900;
-    Result(command.id, "accepted");
+    if (announce) Result(command.id, "accepted");
   }
 
   void Objective(StavkaCommand command)
@@ -347,6 +416,11 @@ class StavkaGroups
   {
     RefreshBases();
     float now = Now();
+    if (income)
+    {
+      if (incomeAt >= 0) Income(now - incomeAt);
+      incomeAt = now;
+    }
     array<string> removed = {};
     foreach (string id, StavkaManagedGroup managed : groups)
     {
@@ -388,7 +462,7 @@ class StavkaGroups
             initialOrder.position = managed.state.position;
             StavkaObjectiveState targetObjective = objectives.Get(managed.spawnObjective);
             if (targetObjective) { initialOrder.kind = "move_group"; initialOrder.position = targetObjective.position; }
-            Assign(managed, initialOrder);
+            Assign(managed, initialOrder, false);
             // Completion acknowledges the spawn and initial assignment, not arrival.
             // The initial order was refused and its receipt already says why:
             // the spawn failed, so the squad goes and its manpower comes back.
@@ -428,12 +502,34 @@ class StavkaGroups
           // (SCR_AIProcessFailedMovementResult). Only a squad that is near
           // where it was sent has carried the order out.
           bool travels = managed.pendingKind == "move_group" || managed.pendingKind == "attack_group" || managed.pendingKind == "sweep_group";
-          if (travels && vector.DistanceXZ(managed.state.position, managed.destination) > managed.arrivalRadius + ARRIVAL_MARGIN)
-            Result(managed.pendingCommand, "failed", "destination_not_reached");
-          else Result(managed.pendingCommand, "completed");
-          managed.pendingCommand = "";
-          ClearWaypoint(managed);
-          managed.state.status = "idle";
+          float remaining = vector.DistanceXZ(managed.state.position, managed.destination);
+          bool lost = travels && remaining > managed.arrivalRadius + ARRIVAL_MARGIN;
+          bool again;
+          if (lost)
+          {
+            // The operator's record of why: the engine's own move error.
+            string dropped = "[Stavka] Order " + managed.pendingCommand + ": waypoint dropped " + Math.Round(remaining).ToString() + " m from its destination, "
+              + Math.Round(now - (managed.deadline - 900)).ToString() + " s after the order, move error " + MoveError(managed);
+            // Once per order the same waypoint is given again before the order
+            // fails: the first move of a squad often fails and the second holds.
+            if (!managed.retried)
+            {
+              ClearWaypoint(managed);
+              managed.waypoint = PlaceWaypoint(managed, managed.waypointPrefab, managed.destination, managed.arrivalRadius);
+              managed.retried = true;
+              again = managed.waypoint != null;
+            }
+            if (again) Print(dropped + "; given again once.", LogLevel.NORMAL);
+            else Print(dropped + ".", LogLevel.NORMAL);
+          }
+          if (!again)
+          {
+            if (lost) Result(managed.pendingCommand, "failed", "destination_not_reached");
+            else Result(managed.pendingCommand, "completed");
+            managed.pendingCommand = "";
+            ClearWaypoint(managed);
+            managed.state.status = "idle";
+          }
         }
         else if (BaseTaken(managed.targetBase))
         {
@@ -521,6 +617,19 @@ class StavkaGroups
     return base && faction && base.IsHQRadioTrafficPossible(faction);
   }
 
+  // Whether the engine would start the commander's faction's seizing timer on
+  // this base with its squads in the area, by the tests of
+  // SCR_CampaignSeizingComponent.EvaluatePrevailingFaction: the base has a
+  // seizing component (a headquarters has none), the faction may capture
+  // bases, and the base is in radio range of the faction's network
+  // (SCR_CampaignMilitaryBaseComponent.IsHQRadioTrafficPossible).
+  bool CanTakeNow(SCR_CampaignMilitaryBaseComponent base)
+  {
+    SCR_CampaignFaction faction = SCR_CampaignFaction.Cast(GetGame().GetFactionManager().GetFactionByKey(config.engineFaction));
+    if (!base || !faction || !Seizing(base)) return false;
+    return faction.CanCaptureBases() && base.IsHQRadioTrafficPossible(faction);
+  }
+
   // The engine's own figures for a base, for the server log.
   string DescribeBase(string id)
   {
@@ -529,7 +638,7 @@ class StavkaGroups
     string owner = "none";
     if (base.GetFaction()) owner = base.GetFaction().GetFactionKey();
     string text = id + ": owner=" + owner + " hq=" + base.IsHQ().ToString() + " initialized=" + base.IsInitialized().ToString();
-    text += " type=" + base.GetType().ToString() + " in_radio_range=" + InRadioRange(base).ToString();
+    text += " type=" + base.GetType().ToString() + " in_radio_range=" + InRadioRange(base).ToString() + " can_take_now=" + CanTakeNow(base).ToString();
     text += " enemies_present=" + base.AreEnemiesPresent().ToString();
     SCR_CampaignSeizingComponent seizing = Seizing(base);
     if (seizing) text += " " + seizing.StavkaDescribe();
@@ -597,6 +706,13 @@ class StavkaGroups
       if (baseOwners.Contains(id) && baseOwners.Get(id) != owner)
         Print("[Stavka] Base " + id + ": owner " + baseOwners.Get(id) + " -> " + owner + ".", LogLevel.NORMAL);
       baseOwners.Set(id, owner);
+      // Only a base that is not the commander's says whether it can be taken.
+      objective.capturable = -1;
+      if (owner != config.engineFaction)
+      {
+        if (CanTakeNow(base)) objective.capturable = 1;
+        else objective.capturable = 0;
+      }
       // While the engine's seizing timer runs, progress is its share: towards
       // the commander's faction on a base it attacks, away from it on a base
       // it is losing.

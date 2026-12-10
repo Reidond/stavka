@@ -70,7 +70,7 @@ const TickBase = {
   /** Unix seconds. */
   timestamp: NonNegativeFinite,
   full_snapshot_interval: PositiveInteger,
-  /** Always `[]` from the shipped addon (PRODUCT.md section 8, gap 6). */
+  /** Always `[]` from the shipped addon (PRODUCT.md section 8, gap 5). */
   sergeant_reports: Schema.Array(Schema.Unknown).check(Schema.isMaxLength(0)),
   events: Schema.Array(GameEvent).check(
     Schema.isMaxLength(MAX_EVENTS_PER_TICK),
@@ -111,6 +111,13 @@ export const ConfigUpdates = Schema.Struct({
   delta_movement_threshold_meters: Schema.optionalKey(NonNegativeFinite),
   contact_expiry_seconds: Schema.optionalKey(PositiveFinite),
   detection_range_meters: Schema.optionalKey(PositiveFinite),
+  /**
+   * `true` asks the addon to put `capturable` on its objectives from the next
+   * tick, for the rest of the game process. Bodies are decoded with unknown
+   * keys refused, so an addon sends that key only to a Commander that asked;
+   * an addon that does not know this update ignores it.
+   */
+  report_capturable: Schema.optionalKey(Schema.Boolean),
 });
 export type ConfigUpdates = typeof ConfigUpdates.Type;
 

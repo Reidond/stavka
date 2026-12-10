@@ -16,12 +16,26 @@ export const MissionState = Schema.Struct({
 });
 export type MissionState = typeof MissionState.Type;
 
+/**
+ * `capture_progress` is the engine's capture timer: 0 while no capture runs,
+ * above 0 and below 1 while one does, 1 on a base the faction holds.
+ *
+ * `capturable` says whether the faction can take the base now. It is on a
+ * campaign base the faction does not hold, and only from an addon that was
+ * asked for it (`config_updates.report_capturable`): `true` when the engine
+ * would run the faction's capture timer with its squads in the area, `false`
+ * when it would not (a headquarters, or a base out of radio range of the
+ * faction's network). It is absent on a base the faction holds, on a planning
+ * objective and from an addon that does not know the key; absent means
+ * unknown, never `false`.
+ */
 export const ObjectiveState = Schema.Struct({
   id: Text,
   name: Text,
   position: Vector3,
   status: ObjectiveStatus,
   capture_progress: NonNegativeFinite.check(Schema.isLessThanOrEqualTo(1)),
+  capturable: Schema.optionalKey(Schema.Boolean),
 });
 export type ObjectiveState = typeof ObjectiveState.Type;
 

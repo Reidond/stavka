@@ -956,6 +956,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           commands: commands.filter((command) => command.decision_id === decision.id),
         })),
         contactRangeMeters: settings.contactRangeMeters,
+        reserveManpower: settings.reserveManpower,
       });
       const decision = nextDecision(state);
       const request: DecideRequest = {
@@ -1807,7 +1808,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_id: body.tick_id,
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
-        config_updates: {},
+        config_updates: { report_capturable: true },
         commander_status: {
           mode: state.meta.mode,
           connected: true,

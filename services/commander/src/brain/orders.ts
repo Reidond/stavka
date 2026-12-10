@@ -1,4 +1,4 @@
-import type { CommandType, GroupState, Vector3 } from "@stavka/protocol";
+import type { CommandType, GroupState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
 import { type CommandBody, type CommandRecord, groupIdOf, type World } from "../session/model";
 import { distance } from "../session/world";
@@ -106,10 +106,21 @@ export const isFresh = (
 };
 
 /**
- * Whether the order still has a point in the world as it is now: an attack or
- * sweep on an objective that is not held yet, a defence or patrol of one that
- * is held or fought over. An order that names no objective, and a plain move,
- * cannot be judged this way and pass.
+ * Whether the faction can take the objective now. Only an objective that says
+ * `capturable: false` cannot; one that does not say is treated as takeable,
+ * which is how every objective was treated before the field existed.
+ */
+export const canBeTaken = (objective: Pick<ObjectiveState, "capturable">): boolean =>
+  objective.capturable !== false;
+
+/** The campaign's capture area around a base (`m_iRadius` of its seizing component). */
+export const CAPTURE_RADIUS_METERS = 50;
+
+/**
+ * Whether the order still has a point in the world as it is now: an attack on
+ * an objective that is not held yet and can be taken, a sweep of one not held
+ * yet, a defence or patrol of one that is held or fought over. An order that
+ * names no objective, and a plain move, cannot be judged this way and pass.
  */
 export const stillMakesSense = (order: CurrentOrder, world: World): boolean => {
   if (order.objective_id === null) return true;
@@ -117,6 +128,7 @@ export const stillMakesSense = (order: CurrentOrder, world: World): boolean => {
   if (objective === undefined) return false;
   switch (order.type) {
     case "attack_group":
+      return objective.status !== "friendly" && canBeTaken(objective);
     case "sweep_group":
       return objective.status !== "friendly";
     case "defend_group":

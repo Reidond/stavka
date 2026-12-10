@@ -107,7 +107,12 @@ export const CommandReceipt = Schema.Struct({
 });
 export type CommandReceipt = typeof CommandReceipt.Type;
 
-/** Every `reason` the addon emits on a `failed` receipt (`StavkaGroups.c`). */
+/**
+ * Every `reason` the addon emits on a `failed` receipt (`StavkaGroups.c`).
+ * `destination_not_reached`: the engine gave up a move, attack or sweep while
+ * the squad was still far from where it was sent, and the addon's one repeat
+ * of the order ended the same way. The squad could not walk there.
+ */
 export const KNOWN_FAILURE_REASONS = [
   "invalid_or_unsupported_command",
   "unsupported_behavior",
@@ -131,4 +136,5 @@ export const KNOWN_FAILURE_REASONS = [
   "control_lost",
   "group_destroyed",
   "order_timeout",
+  "destination_not_reached",
 ] as const;

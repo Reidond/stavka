@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   Command,
+  ConfigUpdates,
   ConnectResponse,
   decodeConnectRequest,
   decodeDisconnectRequest,
@@ -14,6 +15,7 @@ import {
   MAX_BODY_BYTES,
   MAX_COMMANDS_PER_REPLY,
   MAX_RECEIPTS_PER_TICK,
+  ObjectiveState,
   TickResponse,
   type TickResponse as TickReply,
 } from "../src";
@@ -404,5 +406,30 @@ describe("replies as the addon parses them", () => {
     for (const reason of KNOWN_FAILURE_REASONS) {
       expect(reason).toMatch(/^[a-z_]{1,128}$/);
     }
+  });
+});
+
+describe("whether an objective can be taken now", () => {
+  const withKey = (value: string) =>
+    JSON.parse(addon.objective.replace("}", `,"capturable":${value}}`)) as unknown;
+
+  it("is optional on an objective, and a boolean when present", () => {
+    expect(accepts(ObjectiveState, JSON.parse(addon.objective))).toBe(true);
+    expect(accepts(ObjectiveState, withKey("true"))).toBe(true);
+    expect(accepts(ObjectiveState, withKey("false"))).toBe(true);
+    expect(accepts(ObjectiveState, withKey("1"))).toBe(false);
+    expect(accepts(ObjectiveState, withKey("null"))).toBe(false);
+  });
+
+  it("is asked for in config_updates, which an older addon ignores", () => {
+    const asked = reply({ config_updates: { report_capturable: true } });
+    expect(accepts(TickResponse, asked)).toBe(true);
+    expect(ok(encodeTickResponse(asked))).toContain(`"config_updates":{"report_capturable":true}`);
+    expect(accepts(TickResponse, reply({ config_updates: {} }))).toBe(true);
+    expect(accepts(ConfigUpdates, { report_capturable: "yes" })).toBe(false);
+  });
+
+  it("lists destination_not_reached among the addon's failure reasons", () => {
+    expect(KNOWN_FAILURE_REASONS).toContain("destination_not_reached");
   });
 });
