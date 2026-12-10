@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   configurationProblems,
   credentialProblems,
+  DEPLOYED_SOURCES,
   deployStamp,
   productionDeployTask,
   productionTargets,
@@ -87,6 +88,27 @@ describe("production deployment", () => {
     expect(stampArguments(deployStamp(COMMIT, true, 0))).toContain("STAVKA_COMMIT_DIRTY:true");
   });
 
+  it("judges the tree by what a Worker is built from", () => {
+    expect(DEPLOYED_SOURCES).toEqual([
+      "apps",
+      "packages",
+      "services",
+      "tools",
+      "package.json",
+      "pnpm-lock.yaml",
+      "pnpm-workspace.yaml",
+      "tsconfig.base.json",
+      "vite.config.ts",
+    ]);
+    // Every deployed service, and every workspace glob a Worker can import from, is covered.
+    for (const target of productionTargets) {
+      expect(DEPLOYED_SOURCES).toContain(target.directory.split("/")[0]);
+    }
+    for (const file of DEPLOYED_SOURCES.filter((source) => source.includes("."))) {
+      expect(root(file).length).toBeGreaterThan(0);
+    }
+  });
+
   it("writes the stamp into no tracked configuration", () => {
     for (const target of productionTargets) {
       expect(root(`${target.directory}/wrangler.jsonc`)).not.toContain("STAVKA_COMMIT");
@@ -97,12 +119,18 @@ describe("production deployment", () => {
     expect(stampProblems({ commit: COMMIT, changes: "", allowDirty: false })).toEqual([]);
     const dirty = stampProblems({
       commit: COMMIT,
-      changes: " M apps/stavka/src/ui/shell.tsx\n?? notes.txt",
+      changes: "M apps/stavka/src/ui/shell.tsx\n?? services/commander/notes.txt",
       allowDirty: false,
     });
     expect(dirty).toHaveLength(1);
-    expect(dirty[0]).toContain("2 uncommitted or untracked path(s)");
+    expect(dirty[0]).toContain(
+      "2 uncommitted or untracked path(s): M apps/stavka/src/ui/shell.tsx, ?? services/commander/notes.txt.",
+    );
     expect(dirty[0]).toContain("DEPLOY_ALLOW_DIRTY=true");
+    const many = Array.from({ length: 8 }, (_, index) => `?? apps/stavka/f${index}`).join("\n");
+    expect(stampProblems({ commit: COMMIT, changes: many, allowDirty: false })[0]).toContain(
+      "?? apps/stavka/f4 and 3 more.",
+    );
     expect(stampProblems({ commit: COMMIT, changes: " M a", allowDirty: true })).toEqual([]);
     expect(stampProblems({ commit: undefined, changes: "", allowDirty: false })).toHaveLength(1);
     expect(stampProblems({ commit: "HEAD", changes: "", allowDirty: true })).toHaveLength(1);

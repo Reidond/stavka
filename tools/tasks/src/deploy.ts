@@ -34,7 +34,7 @@ export interface DeployStamp {
   /** The full SHA of `HEAD`. */
   readonly commit: string;
   readonly commitShort: string;
-  /** The tree had uncommitted or untracked files when the task started. */
+  /** The deployed sources had uncommitted or untracked files when the task started. */
   readonly dirty: boolean;
   /** When the task started, ISO 8601 UTC. The same for all three services. */
   readonly deployedAt: string;
@@ -150,14 +150,35 @@ export const credentialProblems = (present: {
       ];
 
 /**
- * Production is deployed from a commit. A tree with uncommitted or untracked
- * files is refused, because its stamp would name a commit that is not what
- * runs; `DEPLOY_ALLOW_DIRTY=true` is the operator's explicit override, and the
- * deployment is then stamped dirty.
+ * Everything a deployed Worker is built from: the workspaces and the root
+ * files that decide their dependencies and compilation. The addon, the game
+ * host's files and an operator's own untracked files are not part of a Worker
+ * and do not make a deployment dirty.
+ */
+export const DEPLOYED_SOURCES: ReadonlyArray<string> = [
+  "apps",
+  "packages",
+  "services",
+  "tools",
+  "package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "tsconfig.base.json",
+  "vite.config.ts",
+];
+
+/** How many changed paths a refusal names before it says how many more there are. */
+const NAMED_PATHS = 5;
+
+/**
+ * Production is deployed from a commit. A tree whose deployed sources have
+ * uncommitted or untracked files is refused, because its stamp would name a
+ * commit that is not what runs; `DEPLOY_ALLOW_DIRTY=true` is the operator's
+ * explicit override, and the deployment is then stamped dirty.
  */
 export const stampProblems = (found: {
   readonly commit: string | undefined;
-  /** `git status --porcelain`; `undefined` when git could not be asked. */
+  /** `git status --porcelain` of the deployed sources; `undefined` when git could not be asked. */
   readonly changes: string | undefined;
   readonly allowDirty: boolean;
 }): ReadonlyArray<string> => {
@@ -170,9 +191,14 @@ export const stampProblems = (found: {
   if (found.changes === undefined) {
     problems.push("cannot read the state of the tree: `git status --porcelain` failed");
   } else if (found.changes !== "" && !found.allowDirty) {
-    const paths = found.changes.split("\n").length;
+    const paths = found.changes.split("\n").map((line) => line.trim());
+    const more = paths.length - NAMED_PATHS;
     problems.push(
-      `the working tree has ${paths} uncommitted or untracked path(s); commit them, or set DEPLOY_ALLOW_DIRTY=true to deploy a build stamped dirty`,
+      `the deployed sources have ${paths.length} uncommitted or untracked path(s): ${paths
+        .slice(0, NAMED_PATHS)
+        .join(
+          ", ",
+        )}${more > 0 ? ` and ${more} more` : ""}. Commit them, or set DEPLOY_ALLOW_DIRTY=true to deploy a build stamped dirty`,
     );
   }
   return problems;
@@ -216,9 +242,11 @@ export const deployProduction = (repositoryRoot: string) =>
     const commit = yield* git(repositoryRoot, "Read the commit", "rev-parse", "HEAD");
     const changes = yield* git(
       repositoryRoot,
-      "Read the state of the tree",
+      "Read the state of the deployed sources",
       "status",
       "--porcelain",
+      "--",
+      ...DEPLOYED_SOURCES,
     );
     problems.push(...stampProblems({ commit, changes, allowDirty: found.allowDirty }));
     if (problems.length > 0 || commit === undefined || changes === undefined) {
