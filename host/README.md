@@ -151,13 +151,18 @@ is not stamped, so its bodies keep `mission_epoch` 1.
 The server's log names the epoch and every order and receipt:
 
 ```text
-reforger: mission epoch 1796926494 for this game process
-[Stavka] Mission epoch 1796926494.
+reforger: mission epoch 1796927291 for this game process
+[Stavka] Mission epoch 1796927291.
 [Stavka] Commander connected.
-[Stavka] Order c1796926494-6: spawn_group.
-[Stavka] Receipt c1796926494-6: accepted (g-c1796926494-6).
-[Stavka] Receipt c1796926494-6: completed (g-c1796926494-6).
+[Stavka] Order c1796927291-47: spawn_group objective=base-HQWest at=1158,3282.
+[Stavka] Receipt c1796927291-47: accepted (g-c1796927291-47).
+[Stavka] Receipt c1796927291-47: completed (g-c1796927291-47).
+[Stavka] Order c1796927291-48: attack_group group=g-c1796927291-47 at=947,2896.
+[Stavka] Receipt c1796927291-48: accepted.
 ```
+
+The first line is in the container's log (`podman logs reforger-server`), the
+rest in the game's `console.log`. `at=` is the order's x and z in metres.
 
 ### Credentials
 
