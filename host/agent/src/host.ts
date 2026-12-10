@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import {
+  type BuildList,
   type CheckRun,
   type CheckStarted,
   DEFAULT_LOG_LINES,
@@ -8,9 +9,12 @@ import {
   type DoctorReport,
   type InstallAddonRequest,
   type InstallAddonResult,
+  type InstallProgress,
+  type InstallState,
   type LogLevel,
   type LogPage,
   type LogSource,
+  MAX_BUILDS,
   type ServerState,
   type ServerStatus,
   type StartCheckRequest,
@@ -55,6 +59,19 @@ export interface HostShape {
   readonly installAddon: (
     request: InstallAddonRequest,
   ) => Effect.Effect<InstallAddonResult, Infra | Busy | ServerMissing | BuildNotFound>;
+  /** Returns as soon as the install is recorded; it continues in the background. */
+  readonly startInstall: (
+    request: InstallAddonRequest,
+  ) => Effect.Effect<InstallState, Infra | Busy | ServerMissing | BuildNotFound>;
+  /** The install in progress, or the last one. */
+  readonly installState: Effect.Effect<InstallProgress, Infra>;
+  /** Newest first, at most `MAX_BUILDS`. */
+  readonly listBuilds: Effect.Effect<BuildList, Infra>;
+  /** Apply the retention rule now; the ids of the builds removed. Never fails. */
+  readonly pruneBuilds: Effect.Effect<{
+    readonly removed: ReadonlyArray<string>;
+    readonly keep: number;
+  }>;
   /** Returns as soon as the run is recorded; the run continues in the background. */
   readonly startCheck: (
     request: StartCheckRequest,
@@ -107,6 +124,31 @@ const cut = (text: string, length: number): string => text.slice(0, length);
 
 const describe = (error: Infra): string =>
   error._tag === "PodmanFailed" ? `podman ${error.status}: ${error.message}` : error.message;
+
+/** Why an install failed, as a caller may read it: no internals. */
+const installFailure = (error: { readonly _tag: string; readonly message: string }): string => {
+  switch (error._tag) {
+    case "PodmanUnavailable":
+      return "the agent cannot reach the Podman API socket";
+    case "PodmanFailed":
+      return "Podman refused to restart the server";
+    case "StoreError":
+      return "the agent could not read or write its data directory";
+    default:
+      return cut(error.message, 2000);
+  }
+};
+
+/**
+ * The retention rule: keep the newest `keep` builds and every protected one
+ * (the installed build, one being installed, one a check is running on).
+ * `builds` is newest first; the result is what to remove.
+ */
+export const buildsToPrune = (
+  builds: ReadonlyArray<string>,
+  keep: number,
+  protect: ReadonlySet<string>,
+): ReadonlyArray<string> => builds.slice(Math.max(0, keep)).filter((build) => !protect.has(build));
 
 export const HostLive = Layer.effect(
   Host,
@@ -195,7 +237,40 @@ export const HostLive = Layer.effect(
         return yield* status;
       }).pipe(locked(SERVER_LOCK, holder, SERVER_LOCK_TTL_MS));
 
-    const installAddon: HostShape["installAddon"] = (request) =>
+    const pruneBuilds = (protect: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const installed = yield* store.addonBuild;
+        const runs = yield* store.listRuns(RECENT_RUNS);
+        const kept = new Set<string>(protect);
+        if (installed !== null) kept.add(installed);
+        for (const run of runs) {
+          if ((run.status === "queued" || run.status === "running") && run.build !== null) {
+            kept.add(run.build);
+          }
+        }
+        const all = yield* store.builds;
+        const removed: Array<string> = [];
+        for (const build of buildsToPrune(
+          all.map((entry) => entry.build),
+          settings.keepBuilds,
+          kept,
+        )) {
+          yield* store.removeBuild(build);
+          removed.push(build);
+        }
+        if (removed.length > 0) yield* Effect.logInfo(`pruned builds: ${removed.join(", ")}`);
+        return removed;
+      }).pipe(
+        // Retention never fails the operation it follows.
+        Effect.catch((error) =>
+          Effect.logWarning(`pruning builds failed: ${describe(error)}`).pipe(Effect.as([])),
+        ),
+      );
+
+    const installHolder = (build: string) => `install ${build}`;
+
+    /** What must hold before an install is recorded: the build and the container exist. */
+    const admitInstall = (request: InstallAddonRequest) =>
       Effect.gen(function* () {
         if (!(yield* store.buildExists(request.build))) {
           return yield* new BuildNotFound({
@@ -203,11 +278,27 @@ export const HostLive = Layer.effect(
           });
         }
         yield* requireServer;
-        yield* store.installBuild(request.build);
-        yield* store.setAddonBuild(request.build);
+        const state: InstallState = {
+          build: request.build,
+          status: "running",
+          wait_seconds: request.wait_seconds ?? 90,
+          started_at_ms: yield* Clock.currentTimeMillis,
+          finished_at_ms: null,
+          waited_ms: null,
+          message: null,
+        };
+        yield* store.setInstall(state);
+        return state;
+      });
+
+    /** Copy, restart and wait, recording how it ended. The caller holds the server lock. */
+    const performInstall = (running: InstallState) =>
+      Effect.gen(function* () {
+        yield* store.installBuild(running.build);
+        yield* store.setAddonBuild(running.build);
         const began = yield* Clock.currentTimeMillis;
         yield* podman.restart(server, settings.stopTimeoutSeconds);
-        const deadline = began + (request.wait_seconds ?? 90) * 1000;
+        const deadline = began + running.wait_seconds * 1000;
         let current = yield* status;
         // A server that is no longer up cannot connect: one that refuses to
         // start without its profile, or one that exited, ends the wait at once.
@@ -220,14 +311,117 @@ export const HostLive = Layer.effect(
           yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
           current = yield* status;
         }
-        return {
-          build: request.build,
-          status:
-            current.bridge_connected === true ? ("connected" as const) : ("installed" as const),
+        const result: InstallAddonResult = {
+          build: running.build,
+          status: current.bridge_connected === true ? "connected" : "installed",
           waited_ms: (yield* Clock.currentTimeMillis) - began,
           server: current,
         };
-      }).pipe(locked(SERVER_LOCK, `install ${request.build}`, SERVER_LOCK_TTL_MS));
+        return result;
+      }).pipe(
+        Effect.tap((result) =>
+          Effect.gen(function* () {
+            yield* store.setInstall({
+              ...running,
+              status: result.status,
+              finished_at_ms: yield* Clock.currentTimeMillis,
+              waited_ms: result.waited_ms,
+            });
+          }).pipe(Effect.ignore),
+        ),
+        Effect.tapError((error) =>
+          Effect.gen(function* () {
+            yield* store.setInstall({
+              ...running,
+              status: "failed",
+              finished_at_ms: yield* Clock.currentTimeMillis,
+              message: installFailure(error),
+            });
+          }).pipe(Effect.ignore),
+        ),
+        // The build being installed is kept whether or not the install got that far.
+        Effect.ensuring(pruneBuilds([running.build])),
+      );
+
+    const installAddon: HostShape["installAddon"] = (request) =>
+      admitInstall(request).pipe(
+        Effect.flatMap(performInstall),
+        locked(SERVER_LOCK, installHolder(request.build), SERVER_LOCK_TTL_MS),
+      );
+
+    const startInstall: HostShape["startInstall"] = (request) =>
+      Effect.gen(function* () {
+        yield* store
+          .acquireLock(SERVER_LOCK, installHolder(request.build), SERVER_LOCK_TTL_MS)
+          .pipe(
+            Effect.catchTag("LockHeld", (held) =>
+              Effect.fail(new Busy({ message: `${held.name} is held by ${held.holder}` })),
+            ),
+          );
+        const running = yield* admitInstall(request).pipe(
+          Effect.tapError(() => store.releaseLock(SERVER_LOCK)),
+        );
+        yield* Effect.forkDetach(
+          performInstall(running).pipe(
+            Effect.ignore,
+            Effect.ensuring(store.releaseLock(SERVER_LOCK)),
+          ),
+        );
+        return running;
+      });
+
+    const installState: HostShape["installState"] = Effect.gen(function* () {
+      const recorded = yield* store.install;
+      if (recorded === null || recorded.status !== "running") return { install: recorded };
+      // An install is `running` only while it holds the server lock. Without
+      // it the agent stopped in the middle, and the record would never end.
+      const now = yield* Clock.currentTimeMillis;
+      const held = (yield* store.locks).some(
+        (lock) =>
+          lock.name === SERVER_LOCK &&
+          lock.holder === installHolder(recorded.build) &&
+          lock.expires_at_ms > now,
+      );
+      if (held) return { install: recorded };
+      // The lock is released only after the end of an install is recorded, so
+      // an install that ended between the two reads above shows in a second one.
+      const settled = yield* store.install;
+      return {
+        install:
+          settled === null || settled.status !== "running"
+            ? settled
+            : {
+                ...recorded,
+                status: "failed" as const,
+                message:
+                  "the install was interrupted before it finished; read the server status and install again",
+              },
+      };
+    });
+
+    const listBuilds: HostShape["listBuilds"] = Effect.gen(function* () {
+      const installed = yield* store.addonBuild;
+      const all = yield* store.builds;
+      const listed = all.slice(0, MAX_BUILDS);
+      const builds = yield* Effect.forEach(
+        listed,
+        (entry) =>
+          store.buildSize(entry.build).pipe(
+            Effect.orElseSucceed(() => 0),
+            Effect.map((size) => ({
+              ...entry,
+              size_bytes: size,
+              installed: entry.build === installed,
+            })),
+          ),
+        { concurrency: 4 },
+      );
+      return {
+        builds,
+        truncated: all.length > listed.length,
+        keep: Math.max(0, settings.keepBuilds),
+      };
+    });
 
     type Outcome = Pick<
       CheckRun,
@@ -509,6 +703,13 @@ export const HostLive = Layer.effect(
       stop: lifecycle("stop", () => podman.stop(server, settings.stopTimeoutSeconds)),
       restart: lifecycle("restart", () => podman.restart(server, settings.stopTimeoutSeconds)),
       installAddon,
+      startInstall,
+      installState,
+      listBuilds,
+      pruneBuilds: Effect.map(pruneBuilds([]), (removed) => ({
+        removed,
+        keep: Math.max(0, settings.keepBuilds),
+      })),
       startCheck: (request) =>
         Effect.gen(function* () {
           const run = yield* admitCheck(request);

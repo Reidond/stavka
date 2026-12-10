@@ -76,6 +76,73 @@ export const InstallAddonResult = Schema.Struct({
 });
 export type InstallAddonResult = typeof InstallAddonResult.Type;
 
+/**
+ * `running`: the build is being copied, the server restarted, or the bridge
+ * awaited. `connected` and `installed` are `InstallAddonResult`'s. `failed`:
+ * the install stopped before the server was restarted on the build, or the
+ * agent was interrupted; `message` says which.
+ */
+export const InstallStatus = Schema.Literals(["running", "connected", "installed", "failed"]);
+export type InstallStatus = typeof InstallStatus.Type;
+
+/**
+ * The host's one install slot: the install in progress, or the last one. Every
+ * install is recorded here, whether `installAddon`, `startInstall` or the CLI
+ * began it.
+ */
+export const InstallState = Schema.Struct({
+  build: Slug,
+  status: InstallStatus,
+  /** How long this install waits for the connected marker. */
+  wait_seconds: Natural,
+  started_at_ms: EpochMs,
+  finished_at_ms: Schema.NullOr(EpochMs),
+  /** From the restart to the end of the wait; `null` until the install ends. */
+  waited_ms: Schema.NullOr(Natural),
+  /** Why a `failed` install failed. */
+  message: Schema.NullOr(Message),
+});
+export type InstallState = typeof InstallState.Type;
+
+/** `install` is `null` when no install has been recorded on this host. */
+export const InstallProgress = Schema.Struct({ install: Schema.NullOr(InstallState) });
+export type InstallProgress = typeof InstallProgress.Type;
+
+/** The most builds `listBuilds` returns. */
+export const MAX_BUILDS = 50;
+
+/** One addon build in the agent's builds directory. */
+export const Build = Schema.Struct({
+  build: Slug,
+  /**
+   * When the build was uploaded: the time its upload recorded, else the time in
+   * an id of `pnpm mod:deploy`'s form, else the directory's modification time.
+   */
+  created_at_ms: EpochMs,
+  /** The sum of its files' sizes. */
+  size_bytes: Natural,
+  /** Whether this is the build the server runs (`ServerStatus.addon_build`). */
+  installed: Schema.Boolean,
+  /** The source commit, a label and whether the tree was dirty, if the upload recorded them. */
+  commit: Schema.NullOr(Text),
+  label: Schema.NullOr(Text),
+  dirty: Schema.NullOr(Schema.Boolean),
+});
+export type Build = typeof Build.Type;
+
+export const BuildList = Schema.Struct({
+  /** Newest first, at most `MAX_BUILDS`. */
+  builds: Schema.Array(Build),
+  /** True when the host holds more builds than were returned. */
+  truncated: Schema.Boolean,
+  /**
+   * The retention rule: at every install the agent keeps the installed build
+   * and the newest `keep` builds and removes the rest.
+   */
+  keep: Natural,
+});
+export type BuildList = typeof BuildList.Type;
+
 /** `compile` stops after the server's script compilation; `smoke` runs the scenario. */
 export const CheckKind = Schema.Literals(["compile", "smoke"]);
 export type CheckKind = typeof CheckKind.Type;

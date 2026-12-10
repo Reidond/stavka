@@ -120,6 +120,7 @@ the agent is not a failure and stays stopped until the next start or boot.
 | Action | Effect |
 |---|---|
 | `host-agent start`, `stop`, `restart`, `install <build>` | The normal way; `pnpm mod:deploy` uses `install` |
+| `host-agent builds`, `install-state`, `prune-builds` | The builds on the host, the last install, and the retention rule on demand |
 | `systemctl --user stop reforger-server` | Removes the container; the agent reports `missing` |
 | `systemctl --user restart reforger-server` | Defines it again from the unit, as a boot does. Needed after rebuilding the image or editing the unit |
 
@@ -129,6 +130,21 @@ The server does not start without credentials. Until
 prints why and exits 0, and the container is `stopped`. Only two starts skip
 that test, because they cannot reach a backend: `-noBackend`, and the
 check-only capture mode.
+
+## Builds
+
+`pnpm mod:deploy [-- --wait <0-300>] [--label <text>]` copies `mods/Stavka` to
+`~/stavka/agent/builds/<build>/`, records the commit, whether the addon
+sources were dirty, the label and the upload time in
+`~/stavka/agent/builds/.meta/<build>.json`, and asks the agent to install the
+build. It prints one JSON document: the agent's install result with `build`,
+`commit`, `dirty` and `label`, or, when the agent did not install it, those
+four with `"status":"not_installed"` and a non-zero exit.
+
+The agent lists builds (`host-agent builds`, the Host page) and, at every
+install, keeps the installed build and the newest `STAVKA_KEEP_BUILDS`
+(default 5) and removes the rest; see `agent/README.md`. A build is about
+100 KB of loose files, so the rule is about a tidy list more than about disk.
 
 ## Session replay
 
