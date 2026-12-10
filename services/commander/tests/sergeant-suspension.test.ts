@@ -22,8 +22,13 @@ const objectives = [
 const squads = [group("g-a", [520, 20, 520]), group("g-b", [600, 20, 450])];
 const enemy = [contact("k-1", "g-b", [700, 20, 450])];
 
+/**
+ * These tests are about which tier is paused, not about the general's
+ * cadence: every look of the general is a call here, as it was before it
+ * learned to skip an unchanged situation (`general-skips.test.ts`).
+ */
 const granted = async (script: Script) => {
-  const session = await openSession(script);
+  const session = await openSession(script, { settings: { generalMaxSilenceMs: 45_000 } });
   await session.ok({ op: "connect", body: connectBody() });
   await session.ok({ op: "tick", body: fullTick({ tickId: 1, groups: squads, objectives }) });
   await session.ok({ op: "grantAi", body: grantRequest(session.clock.now) });

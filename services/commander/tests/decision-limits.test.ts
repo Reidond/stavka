@@ -23,18 +23,23 @@ const squads = [group("g-a", [520, 20, 520]), group("g-b", [600, 20, 450])];
 describe("decision lists", () => {
   it("keep the general's decisions in the war room and the debrief however many the sergeants log", async () => {
     let generals = 0;
-    const session = await openSession({
-      decide: (request) => {
-        if (request.tier === "stavka/heavy") return okDecide({ markdown: "# Debrief" });
-        generals += 1;
-        return okDecide({
-          intent: `General decision ${generals}.`,
-          orders: [],
-          standing_orders: [],
-        });
+    const session = await openSession(
+      {
+        decide: (request) => {
+          if (request.tier === "stavka/heavy") return okDecide({ markdown: "# Debrief" });
+          generals += 1;
+          return okDecide({
+            intent: `General decision ${generals}.`,
+            orders: [],
+            standing_orders: [],
+          });
+        },
+        classify: () => okClassify({}),
       },
-      classify: () => okClassify({}),
-    });
+      // The lists are the subject: the general is called at every look, also
+      // on a situation that did not change (`general-skips.test.ts`).
+      { settings: { generalMaxSilenceMs: 45_000 } },
+    );
     await session.ok({ op: "connect", body: connectBody() });
     await session.ok({ op: "tick", body: fullTick({ tickId: 1, groups: squads, objectives }) });
     await session.ok({

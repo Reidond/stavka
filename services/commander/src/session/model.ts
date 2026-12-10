@@ -141,6 +141,26 @@ export const Meta = Schema.Struct({
   general_inflight_id: Schema.NullOr(Schema.String),
   /** Set by triage or a sergeant: decide before the interval is up. */
   general_early: Schema.NullOr(Schema.String),
+  /**
+   * sha256 of the situation digest (`brain/general-digest.ts`) the general's
+   * last applied decision was given. `null` or absent: the next look is a
+   * call. Optional, like the two keys below: a session stored before they
+   * existed has none.
+   */
+  general_seen: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /**
+   * Counts what a call must answer whatever the world looks like (a grant, a
+   * mode change, a reconnect, an order that failed or was rejected). It is
+   * part of the digest, so one that happens while a call is in flight is not
+   * hidden by that call's result.
+   */
+  general_recalls: Schema.optionalKey(Nat),
+  /** The run of looks that found nothing new since the last decision, and its line in the notes. */
+  general_quiet: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({ since_ms: Nat, last_at_ms: Nat, looks: Nat, note: Schema.String }),
+    ),
+  ),
   general_failures: Nat,
   sergeant_failures: Nat,
   rule_last_at_ms: NullableNumber,

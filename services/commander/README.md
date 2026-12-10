@@ -71,6 +71,31 @@ rejected before sending) changes nothing in the engine. It is kept in the
 
 ## Tuning
 
-Defaults are in `src/config.ts`. Five are Worker variables: `GENERAL_INTERVAL_SECONDS`,
-`RULE_INTERVAL_SECONDS`, `SERGEANT_HEARTBEAT_SECONDS`, `SERGEANT_CONFIDENCE`,
-`TRIAGE_THRESHOLD`.
+Defaults are in `src/config.ts`. Six are Worker variables: `GENERAL_INTERVAL_SECONDS`,
+`GENERAL_MAX_SILENCE_SECONDS`, `RULE_INTERVAL_SECONDS`, `SERGEANT_HEARTBEAT_SECONDS`,
+`SERGEANT_CONFIDENCE`, `TRIAGE_THRESHOLD`.
+
+## When the general is called
+
+Every `GENERAL_INTERVAL_SECONDS` (45) the general looks; it is called only if
+the look finds something new (`PRODUCT.md` section 5.3).
+
+- `src/brain/general-digest.ts` lists what counts: `situationFacts` is the
+  short document, `situationDigest` its canonical JSON. The engine keeps the
+  SHA-256 of the one the last applied decision was given (`Meta.general_seen`).
+- `Meta.general_recalls` is part of the digest. The engine adds one for a
+  grant, a mode set by the operator, the retry after `degraded`, a connect,
+  ticks returning after a timeout, a failed receipt, an order closed or
+  dropped at dispatch, and a general's decision with a rejected order. A new
+  mission epoch clears the stored digest.
+- A decision that failed, was discarded or never came back leaves no digest:
+  the next look is a call.
+- An early trigger (`event:…`, `sergeant:…`) is never compared.
+- `GENERAL_MAX_SILENCE_SECONDS` (300) after the last decision the general is
+  called whatever the digest says. At or below the interval, every look is a
+  call, which is the behaviour before the digest existed.
+- A look without a call spends no request and writes no decision row. It
+  rewrites one line of the session's notes (`SessionDetail.notes`, the war
+  room's log): `general: nothing new since its last decision, …; N look(s)
+  since HH:MM:SS UTC`, stamped with the time of the last look. Each run of
+  such looks has one line.
