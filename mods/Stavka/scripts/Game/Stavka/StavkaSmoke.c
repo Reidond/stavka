@@ -17,6 +17,15 @@ class StavkaSmoke
   int reserve;
   bool basesChecked;
   bool objectiveSpawnChecked;
+  bool mainDone;
+  // The seizing track: a squad takes an undefended base the engine's way.
+  int seizePhase;
+  string seizeBase;
+  float seizeOrderedAt;
+  float seizeArrivedAt;
+  float seizeAllowedAt;
+  float seizeTakenAt;
+  bool seizeProgressSeen;
 
   void Check(bool condition, string label)
   {
@@ -359,16 +368,164 @@ class StavkaSmoke
       despawn.groupId = group.state.id;
       despawn.valid = true;
       registry.Execute(despawn);
-      Check(registry.groups.Count() == 0, "native group despawned");
+      Check(!registry.groups.Contains(group.state.id), "native group despawned");
       Save("removed", snapshot.Build(4, false));
       phase = 4;
-      Finish();
+      mainDone = true;
     }
+    UpdateSeizing(now);
+    if (mainDone && seizePhase >= 6) { Finish(); return; }
     if (now - started > 150)
     {
       Check(false, "native smoke timeout at phase " + phase.ToString());
       if (group) registry.DeleteGroup(group);
       Finish();
+    }
+  }
+
+  // Members of a group inside a base's capture area.
+  int MembersInside(StavkaManagedGroup group, SCR_CampaignMilitaryBaseComponent base, float radius)
+  {
+    int inside;
+    array<AIAgent> agents = {};
+    group.entity.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (agent && agent.GetControlledEntity() && vector.DistanceXZ(agent.GetControlledEntity().GetOrigin(), base.GetOwner().GetOrigin()) <= radius) inside++;
+    }
+    return inside;
+  }
+
+  StavkaCommand AttackOrder(string id, string groupId, vector position)
+  {
+    StavkaCommand attack = new StavkaCommand();
+    attack.id = id;
+    attack.kind = "attack_group";
+    attack.groupId = groupId;
+    attack.position = position;
+    attack.hasPosition = true;
+    attack.valid = true;
+    return attack;
+  }
+
+  // Two commanded squads are ordered against an undefended base that the
+  // campaign's own rules let their faction take (not a headquarters, in radio
+  // range). With the engine's attribute as shipped nothing happens while they
+  // stand in the capture area; once the bridge's switch is on, the engine's
+  // seizing timer runs and the engine changes the owner. Two squads, because
+  // the engine's timer is shortest with twelve attackers and a check is short.
+  void UpdateSeizing(float now)
+  {
+    if (seizePhase >= 6) return;
+    if (seizePhase == 0)
+    {
+      if (!basesChecked || !objectiveSpawnChecked) return;
+      if (!SCR_GameModeCampaign.Cast(GetGame().GetGameMode()))
+      {
+        Print("[StavkaSmoke] SKIP an AI squad seizes a base (not a Conflict world)", LogLevel.NORMAL);
+        seizePhase = 6;
+        return;
+      }
+      vector home;
+      foreach (string homeId, SCR_CampaignMilitaryBaseComponent homeBase : registry.bases)
+      {
+        if (homeBase.IsHQ() && registry.objectives.Get(homeId).status == "friendly") home = homeBase.GetOwner().GetOrigin();
+      }
+      float nearest = 100000;
+      foreach (string id, SCR_CampaignMilitaryBaseComponent base : registry.bases)
+      {
+        Print("[StavkaSmoke] seizing " + registry.DescribeBase(id), LogLevel.NORMAL);
+        if (base.IsHQ() || registry.objectives.Get(id).status != "enemy" || !registry.InRadioRange(base)) continue;
+        float distance = vector.DistanceXZ(home, base.GetOwner().GetOrigin());
+        if (distance < nearest) { nearest = distance; seizeBase = id; }
+      }
+      Check(!seizeBase.IsEmpty(), "an enemy base in radio range of the headquarters exists");
+      if (seizeBase.IsEmpty()) { seizePhase = 6; return; }
+      SCR_CampaignSeizingComponent rule = StavkaGroups.Seizing(registry.bases.Get(seizeBase));
+      Check(rule && !SCR_CampaignSeizingComponent.s_bStavkaAISeizing, "the seizing switch is off until the bridge turns it on");
+      vector target = registry.objectives.Get(seizeBase).position;
+      registry.Execute(SpawnOrder("smoke-seize", target + Vector(rule.GetRadius() + 25, 0, 0)));
+      registry.Execute(SpawnOrder("smoke-seize-2", target - Vector(rule.GetRadius() + 25, 0, 0)));
+      Check(registry.receipts.Get("smoke-seize").status == "accepted" && registry.receipts.Get("smoke-seize-2").status == "accepted", "squads for the seizing track are accepted");
+      seizePhase = 1;
+      return;
+    }
+    SCR_CampaignMilitaryBaseComponent base = registry.bases.Get(seizeBase);
+    StavkaManagedGroup group = registry.groups.Get("g-smoke-seize");
+    SCR_CampaignSeizingComponent seizing = StavkaGroups.Seizing(base);
+    StavkaManagedGroup second = registry.groups.Get("g-smoke-seize-2");
+    if (!base || !group || !second || !seizing) { Check(false, "seizing track lost its base or squad at phase " + seizePhase.ToString()); seizePhase = 6; return; }
+    StavkaObjectiveState objective = registry.objectives.Get(seizeBase);
+    if (seizePhase == 1 && registry.receipts.Get("smoke-seize").status == "completed" && registry.receipts.Get("smoke-seize-2").status == "completed")
+    {
+      // The engine drops a waypoint it gives up on (a move that failed), which
+      // looks like one it finished. Stand-in for that: the waypoint is taken
+      // from the squad while it is still far from the destination.
+      registry.Execute(AttackOrder("smoke-lost-attack", second.state.id, objective.position));
+      second.entity.RemoveWaypoint(second.waypoint);
+      registry.Refresh();
+      StavkaCommandReceipt lost = registry.receipts.Get("smoke-lost-attack");
+      Check(lost.status == "failed" && lost.reason == "destination_not_reached", "an order whose waypoint ends far from its destination fails as destination_not_reached");
+      Check(second.state.status == "idle", "a squad whose order failed is idle");
+      registry.Execute(AttackOrder("smoke-seize-attack", group.state.id, objective.position));
+      registry.Execute(AttackOrder("smoke-seize-attack-2", second.state.id, objective.position));
+      Check(registry.receipts.Get("smoke-seize-attack").status == "accepted" && group.targetBase == seizeBase, "attack order on a base is accepted and tied to that base");
+      seizeOrderedAt = now;
+      seizePhase = 2;
+      return;
+    }
+    if (seizePhase == 2 && MembersInside(group, base, seizing.GetRadius()) + MembersInside(second, base, seizing.GetRadius()) >= 9)
+    {
+      Print("[StavkaSmoke] seizing squads inside the capture area after " + Math.Round(now - seizeOrderedAt).ToString() + " s: " + registry.DescribeBase(seizeBase), LogLevel.NORMAL);
+      seizeArrivedAt = now;
+      seizePhase = 3;
+      return;
+    }
+    if (seizePhase == 3 && now - seizeArrivedAt >= 8)
+    {
+      Print("[StavkaSmoke] seizing as shipped, 8 s inside: " + registry.DescribeBase(seizeBase), LogLevel.NORMAL);
+      Check(seizing.StavkaRequiresPlayer(), "the base's seizing component requires a player in the capture area, as the prefab ships it");
+      Check(objective.status != "friendly" && !base.IsBeingCaptured() && objective.progress == 0, "as shipped, AI squads in the capture area do not start a capture");
+      Check(StavkaGroups.EnableAISeizing(), "the bridge's seizing switch applies on a Conflict world");
+      seizeAllowedAt = now;
+      seizePhase = 4;
+      return;
+    }
+    if (seizePhase == 4)
+    {
+      if (Math.Mod(Math.Floor(now - seizeAllowedAt), 10) == 0) Print("[StavkaSmoke] seizing allowed: " + registry.DescribeBase(seizeBase), LogLevel.NORMAL);
+      if (objective.status != "friendly")
+      {
+        if (objective.progress > 0 && objective.progress < 1 && !seizeProgressSeen)
+        {
+          seizeProgressSeen = true;
+          Check(base.IsBeingCaptured(), "the engine's seizing timer is reported as capture progress between 0 and 1");
+        }
+        return;
+      }
+      seizeTakenAt = now;
+      Check(seizeProgressSeen && objective.progress == 1, "capture progress rose during the capture and is 1 once the base is held");
+      Print("[StavkaSmoke] base " + seizeBase + " taken " + Math.Round(now - seizeAllowedAt).ToString() + " s after AI seizing was allowed, "
+        + Math.Round(now - seizeOrderedAt).ToString() + " s after the attack order: " + registry.DescribeBase(seizeBase), LogLevel.NORMAL);
+      Check(true, "AI squads ordered to attack an undefended base take it");
+      Check(base.GetFaction() && base.GetFaction().GetFactionKey() == config.engineFaction, "the engine reports the commander's faction as the base's owner");
+      Check(registry.receipts.Get("smoke-seize-attack").status == "accepted" || registry.receipts.Get("smoke-seize-attack").status == "completed", "the attack order did not fail before the base fell");
+      seizePhase = 5;
+      // The next Refresh() sees the base friendly and settles the order.
+      return;
+    }
+    if (seizePhase == 5)
+    {
+      Check(registry.receipts.Get("smoke-seize-attack").status == "completed", "attack order on a base completes once the base is held");
+      StavkaCommand again = AttackOrder("smoke-seize-again", group.state.id, objective.position);
+      registry.Execute(again);
+      registry.Refresh();
+      Check(registry.receipts.Get(again.id).status == "completed", "attack order on a base already held completes at once");
+      StavkaCommand garrison = SpawnOrder("smoke-garrison", objective.position + Vector(12, 0, 0));
+      garrison.objectiveId = seizeBase;
+      registry.Execute(garrison);
+      Check(registry.receipts.Get(garrison.id).status == "accepted", "spawn at a base just taken is accepted");
+      seizePhase = 6;
     }
   }
 
@@ -387,6 +544,13 @@ class StavkaSmoke
     done = true;
     if (!basesChecked) Check(false, "conflict bases are reported with an owner on each side");
     if (!objectiveSpawnChecked) Check(false, "spawn whose initial order is refused fails and returns its manpower");
+    if (seizePhase < 6) Check(false, "seizing track ended at phase " + seizePhase.ToString());
+    array<string> leftovers = {"g-smoke-seize", "g-smoke-seize-2", "g-smoke-garrison"};
+    foreach (string leftover : leftovers)
+    {
+      StavkaManagedGroup remaining = registry.groups.Get(leftover);
+      if (remaining) registry.DeleteGroup(remaining);
+    }
     string deliberateFailure;
     if (System.GetCLIParam("stavkaSmokeFailure", deliberateFailure) && deliberateFailure == "1")
       Check(false, "deliberate CLI failure check");

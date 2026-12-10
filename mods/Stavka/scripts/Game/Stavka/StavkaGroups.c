@@ -7,6 +7,12 @@ class StavkaManagedGroup
   string pendingKind;
   string initialBehavior;
   string spawnObjective;
+  // The campaign base an attack or sweep order is aimed at, when its
+  // destination lies inside that base's capture area.
+  string targetBase;
+  // Where a move, attack or sweep order sends the squad, and how close counts.
+  vector destination;
+  float arrivalRadius;
   float deadline;
   float strengthChangedAt;
   int previousStrength = -1;
@@ -26,10 +32,17 @@ class StavkaGroups
   ref map<string, string> dirtyReceipts = new map<string, string>();
   ref map<string, ref StavkaObjectiveState> objectives = new map<string, ref StavkaObjectiveState>();
   ref map<string, ref StavkaKnownEnemy> contacts = new map<string, ref StavkaKnownEnemy>();
+  // The campaign's bases behind the `base-` objectives, and the owner each was
+  // last seen with, so a change of owner is logged once.
+  ref map<string, SCR_CampaignMilitaryBaseComponent> bases = new map<string, SCR_CampaignMilitaryBaseComponent>();
+  ref map<string, string> baseOwners = new map<string, string>();
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
   static const int SPAWN_COST = 6;
+  // Metres beyond an order's radius within which the leader still counts as
+  // arrived: the engine completes a waypoint when any member is inside it.
+  static const float ARRIVAL_MARGIN = 50;
 
   void StavkaGroups(StavkaConfig settings)
   {
@@ -273,6 +286,10 @@ class StavkaGroups
     managed.state.status = status;
     managed.pendingCommand = command.id;
     managed.pendingKind = command.kind;
+    managed.targetBase = "";
+    managed.destination = position;
+    managed.arrivalRadius = command.radius;
+    if (command.kind == "attack_group" || command.kind == "sweep_group") managed.targetBase = BaseAt(position);
     managed.deadline = Now() + 900;
     Result(command.id, "accepted");
   }
@@ -403,6 +420,22 @@ class StavkaGroups
         managed.entity.GetWaypoints(active);
         if (!managed.waypoint || active.Find(managed.waypoint) < 0)
         {
+          // The engine also drops a waypoint it gives up on: a move that
+          // fails on foot completes its waypoint
+          // (SCR_AIProcessFailedMovementResult). Only a squad that is near
+          // where it was sent has carried the order out.
+          bool travels = managed.pendingKind == "move_group" || managed.pendingKind == "attack_group" || managed.pendingKind == "sweep_group";
+          if (travels && vector.DistanceXZ(managed.state.position, managed.destination) > managed.arrivalRadius + ARRIVAL_MARGIN)
+            Result(managed.pendingCommand, "failed", "destination_not_reached");
+          else Result(managed.pendingCommand, "completed");
+          managed.pendingCommand = "";
+          ClearWaypoint(managed);
+          managed.state.status = "idle";
+        }
+        else if (BaseTaken(managed.targetBase))
+        {
+          // The base the squad was sent against is the commander's and no
+          // enemy stands in it: the order has nothing left to do.
           Result(managed.pendingCommand, "completed");
           managed.pendingCommand = "";
           ClearWaypoint(managed);
@@ -460,18 +493,82 @@ class StavkaGroups
     return id;
   }
 
+  // Conflict lets a faction seize a base only while one of its players stands
+  // in the capture area (StavkaSeizing.c). The commander's squads are AI, so
+  // the authority that runs the bridge lifts that one requirement, for this
+  // game process. Returns whether the world has a campaign to apply it to.
+  static bool EnableAISeizing()
+  {
+    if (!Replication.IsServer() || !SCR_GameModeCampaign.Cast(GetGame().GetGameMode())) return false;
+    SCR_CampaignSeizingComponent.s_bStavkaAISeizing = true;
+    return true;
+  }
+
+  static SCR_CampaignSeizingComponent Seizing(SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!base || !base.GetOwner()) return null;
+    return SCR_CampaignSeizingComponent.Cast(base.GetOwner().FindComponent(SCR_CampaignSeizingComponent));
+  }
+
+  // Whether the commander's faction may seize this base by the campaign's own
+  // radio rule: the base hears the faction's headquarters.
+  bool InRadioRange(SCR_CampaignMilitaryBaseComponent base)
+  {
+    SCR_CampaignFaction faction = SCR_CampaignFaction.Cast(GetGame().GetFactionManager().GetFactionByKey(config.engineFaction));
+    return base && faction && base.IsHQRadioTrafficPossible(faction);
+  }
+
+  // The engine's own figures for a base, for the server log.
+  string DescribeBase(string id)
+  {
+    SCR_CampaignMilitaryBaseComponent base = bases.Get(id);
+    if (!base) return id + ": not a campaign base";
+    string owner = "none";
+    if (base.GetFaction()) owner = base.GetFaction().GetFactionKey();
+    string text = id + ": owner=" + owner + " hq=" + base.IsHQ().ToString() + " initialized=" + base.IsInitialized().ToString();
+    text += " type=" + base.GetType().ToString() + " in_radio_range=" + InRadioRange(base).ToString();
+    text += " enemies_present=" + base.AreEnemiesPresent().ToString();
+    SCR_CampaignSeizingComponent seizing = Seizing(base);
+    if (seizing) text += " " + seizing.StavkaDescribe();
+    else text += " no seizing component";
+    return text;
+  }
+
+  // The id of the campaign base whose capture area holds the position, or "".
+  string BaseAt(vector position)
+  {
+    foreach (string id, SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.GetOwner()) continue;
+      float radius = 50;
+      SCR_CampaignSeizingComponent seizing = Seizing(base);
+      if (seizing) radius = seizing.GetRadius();
+      if (vector.DistanceXZ(base.GetOwner().GetOrigin(), position) <= radius) return id;
+    }
+    return "";
+  }
+
+  bool BaseTaken(string id)
+  {
+    if (id.IsEmpty()) return false;
+    StavkaObjectiveState objective = objectives.Get(id);
+    return objective && objective.nativeBase && objective.status == "friendly";
+  }
+
   void RefreshBases()
   {
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.Cast(GetGame().GetGameMode());
     if (!campaign || !campaign.GetBaseManager()) return;
-    array<SCR_CampaignMilitaryBaseComponent> bases = {};
-    campaign.GetBaseManager().GetBases(bases);
+    array<SCR_CampaignMilitaryBaseComponent> campaignBases = {};
+    campaign.GetBaseManager().GetBases(campaignBases);
     array<string> live = {};
-    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    bases.Clear();
+    foreach (SCR_CampaignMilitaryBaseComponent base : campaignBases)
     {
       if (!base || !base.GetOwner()) continue;
       string id = BaseId(base, live);
       live.Insert(id);
+      bases.Set(id, base);
       StavkaObjectiveState objective = objectives.Get(id);
       if (!objective)
       {
@@ -484,10 +581,27 @@ class StavkaGroups
       objective.status = "neutral";
       objective.progress = 0;
       Faction faction = base.GetFaction();
+      string owner = "none";
       if (faction)
       {
-        if (faction.GetFactionKey() == config.engineFaction) { objective.status = "friendly"; objective.progress = 1; }
+        owner = faction.GetFactionKey();
+        if (owner == config.engineFaction) { objective.status = "friendly"; objective.progress = 1; }
         else objective.status = "enemy";
+      }
+      // The operator's record of a capture: which base, from whom, to whom.
+      if (baseOwners.Contains(id) && baseOwners.Get(id) != owner)
+        Print("[Stavka] Base " + id + ": owner " + baseOwners.Get(id) + " -> " + owner + ".", LogLevel.NORMAL);
+      baseOwners.Set(id, owner);
+      // While the engine's seizing timer runs, progress is its share: towards
+      // the commander's faction on a base it attacks, away from it on a base
+      // it is losing.
+      SCR_CampaignSeizingComponent seizing = Seizing(base);
+      if (seizing)
+      {
+        string seizedBy;
+        float share = seizing.StavkaProgress(seizedBy);
+        if (seizedBy == config.engineFaction && owner != config.engineFaction) objective.progress = share;
+        else if (!seizedBy.IsEmpty() && owner == config.engineFaction) objective.progress = 1 - share;
       }
       if (base.AreEnemiesPresent()) objective.status = "contested";
       objectives.Set(id, objective);
@@ -497,7 +611,7 @@ class StavkaGroups
     {
       if (existing.nativeBase && live.Find(objectiveId) < 0) removed.Insert(objectiveId);
     }
-    foreach (string removedId : removed) objectives.Remove(removedId);
+    foreach (string removedId : removed) { objectives.Remove(removedId); baseOwners.Remove(removedId); }
   }
 
   void Observe(StavkaManagedGroup managed, float now)
