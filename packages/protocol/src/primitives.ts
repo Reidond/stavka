@@ -1,0 +1,67 @@
+import { Schema } from "effect";
+
+/** Protocol v1 limits. `StavkaWire.c` and `StavkaSnapshot.c` enforce the same numbers. */
+export const PROTOCOL_VERSION = 1 as const;
+export const MAX_BODY_BYTES = 900_000;
+export const MAX_COMMANDS_PER_REPLY = 64;
+export const MAX_RECEIPTS_PER_TICK = 256;
+export const MAX_EVENTS_PER_TICK = 256;
+export const MAX_TEXT_LENGTH = 128;
+export const MAX_COORDINATE = 1_000_000;
+
+const hasNoControlCharacters = Schema.makeFilter<string>((value) => {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) < 32) return "text must not contain control characters";
+  }
+  return undefined;
+});
+
+/** `StavkaWire.IsText`: 1–128 characters, trimmed, no control characters. */
+export const Text = Schema.String.check(
+  Schema.isNonEmpty(),
+  Schema.isMaxLength(MAX_TEXT_LENGTH),
+  Schema.isTrimmed(),
+  hasNoControlCharacters,
+);
+export type Text = typeof Text.Type;
+
+export const Finite = Schema.Number.check(Schema.isFinite());
+export const NonNegativeFinite = Finite.check(Schema.isGreaterThanOrEqualTo(0));
+export const PositiveFinite = Finite.check(Schema.isGreaterThan(0));
+export const Natural = NonNegativeFinite.check(Schema.isInt());
+export const PositiveInteger = PositiveFinite.check(Schema.isInt());
+
+/** `StavkaWire.ReadPosition`: finite and within ±1,000,000. */
+export const Coordinate = Finite.check(
+  Schema.isBetween({ minimum: -MAX_COORDINATE, maximum: MAX_COORDINATE }),
+);
+
+/** World position `[x, y, z]`; `y` is height. */
+export const Vector3 = Schema.Tuple([Coordinate, Coordinate, Coordinate]);
+export type Vector3 = typeof Vector3.Type;
+
+export const Faction = Text;
+export const Doctrine = Schema.Literals(["balanced", "aggressive", "defensive"]);
+export type Doctrine = typeof Doctrine.Type;
+
+export const CommanderMode = Schema.Literals(["rule", "llm", "degraded"]);
+export type CommanderMode = typeof CommanderMode.Type;
+
+/** Every game body carries these four fields (`StavkaConfig.IdentityJson`). */
+export const Envelope = {
+  protocol_version: Schema.Literal(PROTOCOL_VERSION),
+  session_id: Text,
+  faction: Faction,
+  mission_epoch: Natural,
+};
+
+export const uniqueBy = <A>(key: (item: A) => string, label: string) =>
+  Schema.makeFilter<ReadonlyArray<A>>((items) => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const id = key(item);
+      if (seen.has(id)) return `${label} must be unique; duplicate "${id}"`;
+      seen.add(id);
+    }
+    return undefined;
+  });

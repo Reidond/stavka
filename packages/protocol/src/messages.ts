@@ -1,0 +1,156 @@
+import { Schema } from "effect";
+
+import { Command, CommandReceipt } from "./commands";
+import { GameEvent } from "./events";
+import { MapBriefing } from "./map";
+import {
+  CommanderMode,
+  Doctrine,
+  Envelope,
+  MAX_COMMANDS_PER_REPLY,
+  MAX_EVENTS_PER_TICK,
+  MAX_RECEIPTS_PER_TICK,
+  Natural,
+  NonNegativeFinite,
+  PositiveFinite,
+  PositiveInteger,
+  PROTOCOL_VERSION,
+  Text,
+  uniqueBy,
+} from "./primitives";
+import { Changes, Snapshot } from "./state";
+
+/** `StavkaConfig.ConnectJson`. */
+export const ConnectRequest = Schema.Struct({
+  ...Envelope,
+  mission_id: Text,
+  map_name: Text,
+  doctrine: Doctrine,
+});
+export type ConnectRequest = typeof ConnectRequest.Type;
+
+/**
+ * `StavkaWire.DecodeConnect`. The addon treats `accepted: false` as a failed
+ * request and retries with backoff; refuse a connect with a 4xx instead.
+ */
+export const ConnectResponse = Schema.Struct({
+  protocol_version: Schema.Literal(PROTOCOL_VERSION),
+  accepted: Schema.Literal(true),
+  request_full_snapshot: Schema.Boolean,
+  /** Milliseconds. The addon clamps the resulting interval to 0.1–60 seconds. */
+  tick_rate_hint: PositiveFinite,
+});
+export type ConnectResponse = typeof ConnectResponse.Type;
+
+/** `StavkaTerrain.Upload`. */
+export const MapRequest = Schema.Struct({
+  ...Envelope,
+  mission_id: Text,
+  briefing: MapBriefing,
+});
+export type MapRequest = typeof MapRequest.Type;
+
+/** `StavkaRuntime.Stop` sends `reason: "mission_ended"`, best effort. */
+export const DisconnectRequest = Schema.Struct({ ...Envelope, reason: Text });
+export type DisconnectRequest = typeof DisconnectRequest.Type;
+
+/**
+ * Reply to `map` and `disconnect`. The addon reads only the HTTP status of
+ * these two calls, so the body is for logs and tests.
+ */
+export const Acknowledgement = Schema.Struct({
+  protocol_version: Schema.Literal(PROTOCOL_VERSION),
+  accepted: Schema.Literal(true),
+});
+export type Acknowledgement = typeof Acknowledgement.Type;
+
+const TickBase = {
+  ...Envelope,
+  tick_id: Natural,
+  /** Unix seconds. */
+  timestamp: NonNegativeFinite,
+  full_snapshot_interval: PositiveInteger,
+  /** Always `[]` from the shipped addon (PRODUCT.md section 8, gap 6). */
+  sergeant_reports: Schema.Array(Schema.Unknown).check(Schema.isMaxLength(0)),
+  events: Schema.Array(GameEvent).check(
+    Schema.isMaxLength(MAX_EVENTS_PER_TICK),
+    uniqueBy<GameEvent>((event) => event.id, "events"),
+  ),
+  command_results: Schema.Array(CommandReceipt).check(
+    Schema.isMaxLength(MAX_RECEIPTS_PER_TICK),
+    uniqueBy<CommandReceipt>((receipt) => receipt.command_id, "command_results"),
+  ),
+};
+
+export const FullTickRequest = Schema.Struct({
+  ...TickBase,
+  type: Schema.Literal("full"),
+  snapshot: Snapshot,
+});
+export type FullTickRequest = typeof FullTickRequest.Type;
+
+export const DeltaTickRequest = Schema.Struct({
+  ...TickBase,
+  type: Schema.Literal("delta"),
+  /** The last tick the addon saw acknowledged. */
+  since_tick: Natural,
+  changes: Changes,
+}).check(
+  Schema.makeFilter((tick) =>
+    tick.since_tick < tick.tick_id ? undefined : "since_tick must precede tick_id",
+  ),
+);
+export type DeltaTickRequest = typeof DeltaTickRequest.Type;
+
+export const TickRequest = Schema.Union([FullTickRequest, DeltaTickRequest]);
+export type TickRequest = typeof TickRequest.Type;
+
+/** `StavkaWire.DecodeTick` rejects values outside these bounds; `StavkaRuntime` then clamps. */
+export const ConfigUpdates = Schema.Struct({
+  full_snapshot_interval: Schema.optionalKey(PositiveInteger),
+  delta_movement_threshold_meters: Schema.optionalKey(NonNegativeFinite),
+  contact_expiry_seconds: Schema.optionalKey(PositiveFinite),
+  detection_range_meters: Schema.optionalKey(PositiveFinite),
+});
+export type ConfigUpdates = typeof ConfigUpdates.Type;
+
+export const CommanderStatus = Schema.Struct({
+  mode: CommanderMode,
+  connected: Schema.Boolean,
+  decision_pending: Schema.Boolean,
+  active_groups: Natural,
+  doctrine: Text,
+});
+export type CommanderStatus = typeof CommanderStatus.Type;
+
+/**
+ * `StavkaWire.DecodeTick`. Every key is required, `config_updates` included
+ * (send `{}`). `tick_id` must echo the request or the addon discards the reply
+ * and retries the same body.
+ */
+export const TickResponse = Schema.Struct({
+  protocol_version: Schema.Literal(PROTOCOL_VERSION),
+  tick_id: Natural,
+  /** Milliseconds. */
+  tick_rate_hint: PositiveFinite,
+  request_full_snapshot: Schema.Boolean,
+  config_updates: ConfigUpdates,
+  commander_status: CommanderStatus,
+  commands: Schema.Array(Command).check(
+    Schema.isMaxLength(MAX_COMMANDS_PER_REPLY),
+    uniqueBy<Command>((command) => command.command_id, "commands"),
+  ),
+});
+export type TickResponse = typeof TickResponse.Type;
+
+export const EMPTY_REQUEST_BODY = "EMPTY_REQUEST_BODY" as const;
+
+/**
+ * Error body for non-2xx replies. The addon reads only `error.code`, and only
+ * to recognise `EMPTY_REQUEST_BODY` on a 400 in a body of at most 4096
+ * characters, which it retries up to three times.
+ */
+export const ErrorEnvelope = Schema.Struct({
+  error: Schema.Struct({ code: Text, message: Schema.String }),
+});
+export type ErrorEnvelope = typeof ErrorEnvelope.Type;

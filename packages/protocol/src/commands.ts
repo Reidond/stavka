@@ -1,0 +1,134 @@
+import { Schema } from "effect";
+
+import { PositiveFinite, Text, Vector3 } from "./primitives";
+
+/**
+ * The addon reads any text as `behavior` but executes only these two; anything
+ * else is answered with a `failed` receipt, reason `unsupported_behavior`.
+ */
+export const GroupBehavior = Schema.Literals(["native", "defend"]);
+export type GroupBehavior = typeof GroupBehavior.Type;
+
+export const ObjectiveStatus = Schema.Literals(["friendly", "enemy", "neutral", "contested"]);
+export type ObjectiveStatus = typeof ObjectiveStatus.Type;
+
+/** `StavkaCommand.ReadParams`: finite, above 0 and at most 2000 metres. */
+export const Radius = PositiveFinite.check(Schema.isLessThanOrEqualTo(2000));
+export const DEFAULT_DEFEND_RADIUS_METERS = 30;
+
+const command = <const Type extends string, Params extends Schema.Top>(
+  type: Type,
+  params: Params,
+) => Schema.Struct({ command_id: Text, type: Schema.Literal(type), params });
+
+const destination = Schema.Struct({
+  group_id: Text,
+  destination: Vector3,
+  behavior: Schema.optionalKey(GroupBehavior),
+});
+
+export const SpawnGroupCommand = command(
+  "spawn_group",
+  Schema.Struct({
+    template: Text,
+    position: Vector3,
+    faction: Schema.optionalKey(Text),
+    behavior: Schema.optionalKey(GroupBehavior),
+    target_objective: Schema.optionalKey(Text),
+  }),
+);
+export const DespawnGroupCommand = command("despawn_group", Schema.Struct({ group_id: Text }));
+export const MoveGroupCommand = command("move_group", destination);
+export const AttackGroupCommand = command("attack_group", destination);
+export const SweepGroupCommand = command("sweep_group", destination);
+export const DefendGroupCommand = command(
+  "defend_group",
+  Schema.Struct({ group_id: Text, position: Vector3, radius: Schema.optionalKey(Radius) }),
+);
+export const PatrolGroupCommand = command(
+  "patrol_group",
+  Schema.Struct({ group_id: Text, position: Vector3, radius: Radius }),
+);
+
+export const SetObjectiveParams = Schema.Union([
+  Schema.Struct({
+    objective_id: Text,
+    action: Schema.Literal("create"),
+    position: Vector3,
+    status: Schema.optionalKey(ObjectiveStatus),
+  }),
+  Schema.Struct({
+    objective_id: Text,
+    action: Schema.Literal("update"),
+    position: Schema.optionalKey(Vector3),
+    status: Schema.optionalKey(ObjectiveStatus),
+  }).check(
+    Schema.makeFilter((params) =>
+      params.position !== undefined || params.status !== undefined
+        ? undefined
+        : "objective update requires position or status",
+    ),
+  ),
+  Schema.Struct({ objective_id: Text, action: Schema.Literal("remove") }),
+  Schema.Struct({
+    objective_id: Text,
+    action: Schema.Literal("assign"),
+    assignee_group_id: Text,
+  }),
+]);
+export const SetObjectiveCommand = command("set_objective", SetObjectiveParams);
+
+/** The eight commands the addon executes. */
+export const Command = Schema.Union([
+  SpawnGroupCommand,
+  DespawnGroupCommand,
+  MoveGroupCommand,
+  AttackGroupCommand,
+  SweepGroupCommand,
+  DefendGroupCommand,
+  PatrolGroupCommand,
+  SetObjectiveCommand,
+]);
+export type Command = typeof Command.Type;
+export type CommandType = Command["type"];
+
+export const ReceiptStatus = Schema.Literals(["accepted", "completed", "failed"]);
+export type ReceiptStatus = typeof ReceiptStatus.Type;
+
+/**
+ * `StavkaCommandReceipt.ToJson`. `reason` is omitted when empty. It is not only
+ * a failure reason: a `spawn_group` receipt carries the new group id in
+ * `reason` on both `accepted` and `completed`.
+ */
+export const CommandReceipt = Schema.Struct({
+  command_id: Text,
+  status: ReceiptStatus,
+  reason: Schema.optionalKey(Text),
+});
+export type CommandReceipt = typeof CommandReceipt.Type;
+
+/** Every `reason` the addon emits on a `failed` receipt (`StavkaGroups.c`). */
+export const KNOWN_FAILURE_REASONS = [
+  "invalid_or_unsupported_command",
+  "unsupported_behavior",
+  "unsupported_command",
+  "group_not_controllable",
+  "mission_group_cannot_be_deleted",
+  "template_or_faction_not_allowed",
+  "unknown_target_objective",
+  "reinforcement_limit",
+  "invalid_position",
+  "prefab_unavailable",
+  "spawn_failed",
+  "spawn_timeout",
+  "waypoint_unavailable",
+  "waypoint_spawn_failed",
+  "native_capture_is_engine_owned",
+  "objective_exists_or_limit",
+  "unknown_objective",
+  "despawned",
+  "superseded",
+  "control_lost",
+  "group_destroyed",
+  "order_timeout",
+] as const;
