@@ -1,16 +1,15 @@
-import { Button } from "@cloudflare/kumo/components/button";
-import { Empty } from "@cloudflare/kumo/components/empty";
-import { Input } from "@cloudflare/kumo/components/input";
 import type { LogLevel, LogLine, LogSource } from "@stavka/host-api";
-import { cn } from "@cloudflare/kumo/utils";
 import { Effect } from "effect";
 import { useState } from "react";
 
 import { ago, clock } from "../format";
 import { usePolled } from "../hooks";
 import { type LogFilter, logQuery } from "../host-view";
-import { Choice } from "./choice";
-import { FailureBanner, Panel } from "./page-state";
+import { Button } from "../kit/button";
+import { cn } from "../kit/cn";
+import { Empty, FailureBanner } from "../kit/feedback";
+import { Choice, Segmented, TextField } from "../kit/form";
+import { Panel } from "../kit/layout";
 
 const sources: ReadonlyArray<{ readonly value: LogSource; readonly label: string }> = [
   { value: "server", label: "Game server" },
@@ -19,7 +18,7 @@ const sources: ReadonlyArray<{ readonly value: LogSource; readonly label: string
 ];
 
 const levels: ReadonlyArray<{ readonly value: LogLevel; readonly label: string }> = [
-  { value: "error", label: "Errors only" },
+  { value: "error", label: "Errors" },
   { value: "warning", label: "Errors and warnings" },
   { value: "all", label: "Everything" },
 ];
@@ -34,9 +33,9 @@ const limitValue = (limit: number): "100" | "200" | "500" =>
   limit >= 500 ? "500" : limit >= 200 ? "200" : "100";
 
 const levelClass: Record<LogLine["level"], string> = {
-  error: "text-kumo-danger",
-  warning: "text-kumo-warning",
-  info: "text-kumo-subtle",
+  error: "text-bad",
+  warning: "text-warn",
+  info: "text-fg-subtle",
 };
 
 /**
@@ -70,65 +69,55 @@ export function LogsPanel(props: {
   return (
     <Panel
       title="Logs"
-      className="shrink-0"
+      className="shrink-0 xl:min-h-0 xl:flex-1 xl:shrink"
       aside={<span>{request.ok ? `Updated ${ago(logs.updatedAt, props.now)}` : "Not read"}</span>}
     >
       <form
-        className="flex flex-wrap items-end gap-3 p-4"
+        className="flex shrink-0 flex-wrap items-start gap-2.5 p-3"
         onSubmit={(event) => {
           event.preventDefault();
           apply();
         }}
       >
-        <div className="w-44">
-          <Choice
-            label="Source"
-            value={filter.source}
-            options={sources}
-            onChange={(source) => onFilter({ ...filter, source, contains, runId })}
-          />
-        </div>
-        <div className="w-52">
-          <Choice
-            label="Level"
-            value={filter.level}
-            options={levels}
-            onChange={(level) => onFilter({ ...filter, level, contains, runId })}
-          />
-        </div>
-        <div className="w-44">
-          <Choice
-            label="Amount"
-            value={limitValue(filter.limit)}
-            options={limits}
-            onChange={(limit) => onFilter({ ...filter, limit: Number(limit), contains, runId })}
-          />
-        </div>
+        <Segmented
+          label="Source"
+          value={filter.source}
+          options={sources}
+          onChange={(source) => onFilter({ ...filter, source, contains, runId })}
+        />
+        <Segmented
+          label="Level"
+          value={filter.level}
+          options={levels}
+          onChange={(level) => onFilter({ ...filter, level, contains, runId })}
+        />
+        <Choice
+          className="w-36"
+          label="Amount"
+          value={limitValue(filter.limit)}
+          options={limits}
+          onChange={(limit) => onFilter({ ...filter, limit: Number(limit), contains, runId })}
+        />
         {filter.source === "check" ? (
-          <div className="w-56">
-            <Input
-              label="Run id"
-              value={runId}
-              onChange={(event) => setRunId(event.target.value)}
-            />
-          </div>
+          <TextField className="w-52" label="Run id" value={runId} onChange={setRunId} />
         ) : null}
-        <div className="min-w-48 flex-1">
-          <Input
-            label="Containing"
-            placeholder="Any text"
-            maxLength={128}
-            value={contains}
-            onChange={(event) => setContains(event.target.value)}
-          />
+        <TextField
+          className="min-w-40 flex-1"
+          label="Containing"
+          placeholder="Any text"
+          maxLength={128}
+          value={contains}
+          onChange={setContains}
+        />
+        <div className="mt-4.5 flex gap-1.5">
+          <Button type="submit">Apply</Button>
+          <Button variant="ghost" disabled={!request.ok} onClick={logs.refresh}>
+            Refresh
+          </Button>
         </div>
-        <Button type="submit">Apply</Button>
-        <Button type="button" variant="ghost" disabled={!request.ok} onClick={logs.refresh}>
-          Refresh
-        </Button>
       </form>
       {request.ok && logs.error !== undefined ? (
-        <div className="px-4 pb-4">
+        <div className="shrink-0 px-3 pb-3">
           <FailureBanner title="The log could not be read" error={logs.error} />
         </div>
       ) : null}
@@ -146,20 +135,22 @@ export function LogsPanel(props: {
       ) : (
         <>
           {page.truncated ? (
-            <p className="m-0 border-t border-kumo-hairline px-4 py-2 text-xs text-kumo-warning">
+            <p className="m-0 shrink-0 border-t border-line px-3 py-2 text-xs text-warn">
               Older matching lines were dropped: only the last {page.lines.length} are shown. Narrow
               the filter to see further back.
             </p>
           ) : null}
           <ol
             aria-label="Log lines, oldest first"
-            className="m-0 max-h-96 min-h-0 list-none overflow-auto overscroll-contain border-t border-kumo-hairline bg-kumo-recessed p-0 py-2 font-mono text-xs"
+            className="m-0 max-h-96 min-h-0 list-none overflow-auto overscroll-contain border-t border-line bg-sunken p-0 py-2 font-mono text-xs/4.5 xl:max-h-none xl:flex-1"
           >
             {page.lines.map((line, index) => (
-              <li key={`${line.at_ms ?? "none"}/${index}`} className="flex gap-3 px-4 py-0.5">
-                <span className="shrink-0 text-kumo-subtle">{clock(line.at_ms)}</span>
+              <li key={`${line.at_ms ?? "none"}/${index}`} className="flex gap-2.5 px-3">
+                <span className="shrink-0 text-fg-subtle">{clock(line.at_ms)}</span>
                 <span className={cn("w-14 shrink-0", levelClass[line.level])}>{line.level}</span>
-                <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">{line.text}</span>
+                <span className="min-w-0 wrap-anywhere whitespace-pre-wrap text-fg-muted">
+                  {line.text}
+                </span>
               </li>
             ))}
           </ol>

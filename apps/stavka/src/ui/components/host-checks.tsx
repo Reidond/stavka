@@ -1,16 +1,14 @@
-import { Badge } from "@cloudflare/kumo/components/badge";
-import { Button } from "@cloudflare/kumo/components/button";
-import { Empty } from "@cloudflare/kumo/components/empty";
-import { Input } from "@cloudflare/kumo/components/input";
-import { Table } from "@cloudflare/kumo/components/table";
 import type { CheckKind, CheckRun } from "@stavka/host-api";
 import { useState } from "react";
 
 import { ago, dateTime, duration } from "../format";
 import { useAction, usePolled } from "../hooks";
 import { checkTone, isActive, parseSlug, runElapsedMs, runSummary } from "../host-view";
-import { Choice } from "./choice";
-import { FailureBanner, Panel } from "./page-state";
+import { Button } from "../kit/button";
+import { label } from "../kit/cn";
+import { Badge, Empty, FailureBanner } from "../kit/feedback";
+import { Choice, TextField } from "../kit/form";
+import { Panel, SectionLabel, Table } from "../kit/layout";
 
 const kinds: ReadonlyArray<{ readonly value: CheckKind; readonly label: string }> = [
   { value: "smoke", label: "Smoke: compile and run the scenario" },
@@ -20,38 +18,38 @@ const kinds: ReadonlyArray<{ readonly value: CheckKind; readonly label: string }
 function RunDetail(props: { readonly run: CheckRun; readonly onShowLog: () => void }) {
   const { run } = props;
   return (
-    <div className="flex flex-col gap-3 border-t border-kumo-hairline bg-kumo-recessed p-4 text-sm">
+    <div className="flex flex-col gap-3 border-t border-line bg-sunken p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="font-medium">
+        <span className="font-mono font-medium text-fg">
           {run.run_id} · {run.kind}
         </span>
         <Button size="sm" onClick={props.onShowLog}>
           Show this run's log
         </Button>
       </div>
-      <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
-        <dt className="text-kumo-subtle">Result</dt>
+      <dl className="m-0 grid grid-cols-[max-content_1fr] items-baseline gap-x-4 gap-y-1 text-xs">
+        <dt className={label}>Result</dt>
         <dd className="m-0">{run.status}</dd>
-        <dt className="text-kumo-subtle">Reason</dt>
+        <dt className={label}>Reason</dt>
         <dd className="m-0">{run.message ?? "—"}</dd>
-        <dt className="text-kumo-subtle">Build</dt>
+        <dt className={label}>Build</dt>
         <dd className="m-0">{run.build ?? "Synced sources"}</dd>
-        <dt className="text-kumo-subtle">Source hash</dt>
+        <dt className={label}>Source hash</dt>
         <dd className="m-0 break-all">{run.source_hash ?? "—"}</dd>
-        <dt className="text-kumo-subtle">Game version</dt>
+        <dt className={label}>Game version</dt>
         <dd className="m-0">{run.game_version ?? "—"}</dd>
-        <dt className="text-kumo-subtle">Created</dt>
+        <dt className={label}>Created</dt>
         <dd className="m-0">{dateTime(run.created_at_ms)}</dd>
-        <dt className="text-kumo-subtle">Finished</dt>
+        <dt className={label}>Finished</dt>
         <dd className="m-0">{dateTime(run.finished_at_ms)}</dd>
       </dl>
       {run.diagnostics.length === 0 ? null : (
         <div>
-          <h3 className="m-0 mb-1 text-xs font-semibold text-kumo-subtle">Diagnostics</h3>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0 font-mono text-xs">
+          <SectionLabel>Diagnostics</SectionLabel>
+          <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 font-mono text-xs">
             {run.diagnostics.map((diagnostic, index) => (
               <li key={`${diagnostic.file}/${index}`} className="wrap-anywhere">
-                <span className="text-kumo-subtle">
+                <span className="text-fg-muted">
                   {diagnostic.file}
                   {diagnostic.line === null ? "" : `:${diagnostic.line}`}
                 </span>{" "}
@@ -63,16 +61,16 @@ function RunDetail(props: { readonly run: CheckRun; readonly onShowLog: () => vo
       )}
       {run.assertions.length === 0 ? null : (
         <div>
-          <h3 className="m-0 mb-1 text-xs font-semibold text-kumo-subtle">Assertions</h3>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-xs">
+          <SectionLabel>Assertions</SectionLabel>
+          <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-xs">
             {run.assertions.map((assertion, index) => (
               <li key={`${assertion.name}/${index}`} className="flex flex-wrap items-center gap-2">
-                <Badge variant={assertion.passed ? "green" : "red"}>
+                <Badge tone={assertion.passed ? "green" : "red"}>
                   {assertion.passed ? "passed" : "failed"}
                 </Badge>
                 <span>{assertion.name}</span>
                 {assertion.message === null ? null : (
-                  <span className="text-kumo-subtle">{assertion.message}</span>
+                  <span className="text-fg-muted">{assertion.message}</span>
                 )}
               </li>
             ))}
@@ -81,8 +79,8 @@ function RunDetail(props: { readonly run: CheckRun; readonly onShowLog: () => vo
       )}
       {run.timings.length === 0 ? null : (
         <div>
-          <h3 className="m-0 mb-1 text-xs font-semibold text-kumo-subtle">Timings</h3>
-          <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs">
+          <SectionLabel>Timings</SectionLabel>
+          <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 font-mono text-xs">
             {run.timings.map((timing, index) => (
               <li key={`${timing.step}/${index}`}>
                 {timing.step}: {duration(timing.ms)}
@@ -129,21 +127,19 @@ export function ChecksPanel(props: {
       className="shrink-0"
       aside={<span>Updated {ago(checks.updatedAt, props.now)}</span>}
     >
-      <div className="flex flex-col gap-3 p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-72">
-            <Choice label="Check" value={kind} options={kinds} onChange={setKind} />
-          </div>
-          <div className="w-64">
-            <Input
-              label="Build (optional)"
-              placeholder="Synced sources"
-              value={build}
-              onChange={(event) => setBuild(event.target.value)}
-              {...(parsedBuild === undefined ? { error: "Letters, digits, dot, dash" } : {})}
-            />
-          </div>
+      <div className="flex flex-col gap-3 p-3">
+        <div className="flex flex-wrap items-start gap-2.5">
+          <Choice className="w-72" label="Check" value={kind} options={kinds} onChange={setKind} />
+          <TextField
+            className="w-56"
+            label="Build (optional)"
+            placeholder="Synced sources"
+            value={build}
+            onChange={setBuild}
+            error={parsedBuild === undefined ? "Letters, digits, dot, dash" : undefined}
+          />
           <Button
+            className="mt-4.5"
             variant="primary"
             disabled={parsedBuild === undefined || active || start.pending}
             loading={start.pending}
@@ -156,7 +152,7 @@ export function ChecksPanel(props: {
             Run check
           </Button>
         </div>
-        <p className="m-0 text-xs text-kumo-subtle">
+        <p className="m-0 text-xs text-fg-subtle">
           A check compiles the addon on a throwaway server container with no network and, for a
           smoke check, runs the scenario. One check runs at a time; the public server is not
           touched.
@@ -174,37 +170,39 @@ export function ChecksPanel(props: {
           description="Runs appear here with their result: passed, failed, blocked or timeout."
         />
       ) : (
-        <div className="min-w-0 overflow-x-auto border-t border-kumo-hairline">
+        <div className="min-w-0 overflow-x-auto border-t border-line">
           <Table>
-            <Table.Header>
-              <Table.Row>
-                <Table.Head>Run</Table.Head>
-                <Table.Head>Check</Table.Head>
-                <Table.Head>Result</Table.Head>
-                <Table.Head>Build</Table.Head>
-                <Table.Head>Created</Table.Head>
-                <Table.Head>Took</Table.Head>
-                <Table.Head>Summary</Table.Head>
-                <Table.Head className="text-right">Details</Table.Head>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Check</th>
+                <th>Result</th>
+                <th>Build</th>
+                <th>Created</th>
+                <th>Took</th>
+                <th>Summary</th>
+                <th className="cell-end">Details</th>
+              </tr>
+            </thead>
+            <tbody>
               {runs.map((run) => {
                 const elapsed = runElapsedMs(run, props.now);
                 return (
-                  <Table.Row key={run.run_id}>
-                    <Table.Cell className="font-mono text-xs">{run.run_id}</Table.Cell>
-                    <Table.Cell>{run.kind}</Table.Cell>
-                    <Table.Cell>
-                      <Badge variant={checkTone[run.status]}>{run.status}</Badge>
-                    </Table.Cell>
-                    <Table.Cell>{run.build ?? "Synced sources"}</Table.Cell>
-                    <Table.Cell>{ago(run.created_at_ms, props.now)}</Table.Cell>
-                    <Table.Cell>{elapsed === null ? "—" : duration(elapsed)}</Table.Cell>
-                    <Table.Cell className="max-w-96 truncate" title={runSummary(run)}>
+                  <tr key={run.run_id} aria-selected={selected === run.run_id}>
+                    <td className="font-mono text-xs whitespace-nowrap text-fg">{run.run_id}</td>
+                    <td>{run.kind}</td>
+                    <td>
+                      <Badge tone={checkTone[run.status]}>{run.status}</Badge>
+                    </td>
+                    <td>{run.build ?? "Synced sources"}</td>
+                    <td className="whitespace-nowrap">{ago(run.created_at_ms, props.now)}</td>
+                    <td className="font-mono whitespace-nowrap">
+                      {elapsed === null ? "—" : duration(elapsed)}
+                    </td>
+                    <td className="max-w-72 truncate" title={runSummary(run)}>
                       {runSummary(run)}
-                    </Table.Cell>
-                    <Table.Cell className="text-right">
+                    </td>
+                    <td className="cell-end">
                       <Button
                         size="sm"
                         aria-expanded={selected === run.run_id}
@@ -212,11 +210,11 @@ export function ChecksPanel(props: {
                       >
                         {selected === run.run_id ? "Hide" : "Show"}
                       </Button>
-                    </Table.Cell>
-                  </Table.Row>
+                    </td>
+                  </tr>
                 );
               })}
-            </Table.Body>
+            </tbody>
           </Table>
         </div>
       )}

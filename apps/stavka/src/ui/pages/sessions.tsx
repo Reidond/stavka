@@ -1,7 +1,5 @@
-import { Empty } from "@cloudflare/kumo/components/empty";
-import { Table } from "@cloudflare/kumo/components/table";
+import type { SessionSummary } from "@stavka/commander-api";
 
-import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-state";
 import {
   ConnectionBadge,
   GrantSummary,
@@ -12,83 +10,129 @@ import {
 } from "../components/session-controls";
 import { ago } from "../format";
 import { useNow, usePolled } from "../hooks";
+import { Empty, FailureBanner, LoadingPane } from "../kit/feedback";
+import { PageHeader, Pane, Panel, Table } from "../kit/layout";
 import { RouteLink, sessionPath } from "../router";
 
-/** Connected sessions with their mode and tick age; grant or revoke AI, switch mode. */
+function SessionsTable(props: {
+  readonly rows: ReadonlyArray<SessionSummary>;
+  readonly now: number;
+  readonly onChanged: () => void;
+}) {
+  const { now } = props;
+  return (
+    <div className="min-w-0 overflow-x-auto">
+      <Table>
+        <thead>
+          <tr>
+            <th>Session</th>
+            <th>Mission</th>
+            <th>Control</th>
+            <th>Link</th>
+            <th>Last tick</th>
+            <th>Groups</th>
+            <th>AI grant</th>
+            <th className="cell-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.rows.map((summary) => (
+            <tr key={`${summary.session_id}/${summary.faction}`}>
+              <td>
+                <RouteLink
+                  to={sessionPath(summary.session_id, summary.faction)}
+                  className="font-mono font-medium text-fg underline decoration-line-strong underline-offset-3 hover:decoration-accent"
+                >
+                  {summary.session_id}
+                </RouteLink>
+                <span className="block text-xs text-fg-subtle">{summary.faction}</span>
+              </td>
+              <td>
+                {summary.mission_id}
+                <span className="block text-xs text-fg-subtle">
+                  {summary.map_name}, epoch {summary.mission_epoch}, {summary.doctrine}
+                </span>
+              </td>
+              <td>
+                <ModeBadge mode={summary.mode} />
+                <PauseNotices summary={summary} now={now} compact />
+              </td>
+              <td>
+                <ConnectionBadge summary={summary} />
+              </td>
+              <td className="whitespace-nowrap">
+                <TickAge summary={summary} now={now} />
+              </td>
+              <td className="font-mono">{summary.group_count}</td>
+              <td>
+                <GrantSummary summary={summary} now={now} />
+              </td>
+              <td className="cell-end">
+                <SessionControls summary={summary} onChanged={props.onChanged} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    </div>
+  );
+}
+
+/**
+ * Sessions with their mode and tick age; grant or revoke AI, switch mode.
+ * Sessions whose mission is still running come first; ended ones sit below.
+ */
 export function SessionsPage() {
   const sessions = usePolled("sessions", (api) => api.sessions.list(), 5000);
   const now = useNow();
-  if (sessions.loading) return <LoadingPane />;
+  const header = (
+    <PageHeader
+      title="Sessions"
+      aside={sessions.loading ? undefined : <span>Updated {ago(sessions.updatedAt, now)}</span>}
+    />
+  );
+  if (sessions.loading) {
+    return (
+      <>
+        {header}
+        <LoadingPane />
+      </>
+    );
+  }
   const rows = sessions.data?.sessions ?? [];
+  const running = rows.filter((summary) => !summary.mission_ended);
+  const ended = rows.filter((summary) => summary.mission_ended);
   return (
-    <Pane className="flex flex-col gap-4">
-      {sessions.error === undefined ? null : (
-        <FailureBanner title="Sessions could not be read" error={sessions.error} />
-      )}
-      <Panel title="Sessions" aside={<span>Updated {ago(sessions.updatedAt, now)}</span>}>
-        {rows.length === 0 ? (
-          <Empty
-            title="No sessions"
-            description="A session appears here when a game server with the Stavka addon connects. AI stays off until you grant it."
-          />
-        ) : (
-          <div className="min-w-0 overflow-x-auto">
-            <Table>
-              <Table.Header>
-                <Table.Row>
-                  <Table.Head>Session</Table.Head>
-                  <Table.Head>Faction</Table.Head>
-                  <Table.Head>Mission</Table.Head>
-                  <Table.Head>Mode</Table.Head>
-                  <Table.Head>State</Table.Head>
-                  <Table.Head>Last tick</Table.Head>
-                  <Table.Head>Groups</Table.Head>
-                  <Table.Head>AI grant</Table.Head>
-                  <Table.Head className="text-right">Actions</Table.Head>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {rows.map((summary) => (
-                  <Table.Row key={`${summary.session_id}/${summary.faction}`}>
-                    <Table.Cell>
-                      <RouteLink
-                        to={sessionPath(summary.session_id, summary.faction)}
-                        className="font-medium text-kumo-link underline-offset-2 hover:underline"
-                      >
-                        {summary.session_id}
-                      </RouteLink>
-                    </Table.Cell>
-                    <Table.Cell>{summary.faction}</Table.Cell>
-                    <Table.Cell>
-                      {summary.mission_id}
-                      <span className="block text-xs text-kumo-subtle">
-                        {summary.map_name}, epoch {summary.mission_epoch}, {summary.doctrine}
-                      </span>
-                    </Table.Cell>
-                    <Table.Cell>
-                      <ModeBadge mode={summary.mode} />
-                      <PauseNotices summary={summary} now={now} compact />
-                    </Table.Cell>
-                    <Table.Cell>
-                      <ConnectionBadge summary={summary} />
-                    </Table.Cell>
-                    <Table.Cell>
-                      <TickAge summary={summary} now={now} />
-                    </Table.Cell>
-                    <Table.Cell>{summary.group_count}</Table.Cell>
-                    <Table.Cell>
-                      <GrantSummary summary={summary} now={now} />
-                    </Table.Cell>
-                    <Table.Cell>
-                      <SessionControls summary={summary} onChanged={sessions.refresh} />
-                    </Table.Cell>
-                  </Table.Row>
-                ))}
-              </Table.Body>
-            </Table>
-          </div>
+    <>
+      {header}
+      <Pane className="flex flex-col gap-2.5">
+        {sessions.error === undefined ? null : (
+          <FailureBanner title="Sessions could not be read" error={sessions.error} />
         )}
-      </Panel>
-    </Pane>
+        <Panel
+          title="Sessions"
+          className="shrink-0"
+          aside={rows.length === 0 ? undefined : <span>{running.length} running</span>}
+        >
+          {running.length === 0 ? (
+            <Empty
+              title={rows.length === 0 ? "No sessions" : "No running sessions"}
+              description="A session appears here when a game server with the Stavka addon connects. AI stays off until you grant it."
+            />
+          ) : (
+            <SessionsTable rows={running} now={now} onChanged={sessions.refresh} />
+          )}
+        </Panel>
+        {ended.length === 0 ? null : (
+          <Panel
+            title="Mission ended"
+            className="shrink-0"
+            aside={<span>{ended.length} ended</span>}
+          >
+            <SessionsTable rows={ended} now={now} onChanged={sessions.refresh} />
+          </Panel>
+        )}
+      </Pane>
+    </>
   );
 }

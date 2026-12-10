@@ -1,9 +1,10 @@
 import type { DecisionEntry, DecisionOrderDetail, LoggedJson } from "@stavka/commander-api";
-import { Badge } from "@cloudflare/kumo/components/badge";
 import type { ReactNode } from "react";
 
 import { clock } from "../format";
 import { usePolled } from "../hooks";
+import { cn, label } from "../kit/cn";
+import { Badge, FailureBanner } from "../kit/feedback";
 import {
   answerText,
   noAnswerText,
@@ -12,11 +13,10 @@ import {
   verdictText,
   verdictTone,
 } from "../session-view";
-import { FailureBanner } from "./page-state";
 
-const heading = "m-0 text-xs font-semibold text-kumo-subtle";
+const heading = cn("m-0", label);
 const code =
-  "m-0 max-h-64 overflow-auto overscroll-contain rounded-md border border-kumo-hairline bg-kumo-base p-2 font-mono text-xs whitespace-pre-wrap";
+  "m-0 max-h-64 overflow-auto overscroll-contain rounded-sm border border-line bg-sunken p-2 font-mono text-xs whitespace-pre-wrap text-fg-muted";
 
 function Logged(props: { readonly title: string; readonly value: LoggedJson }) {
   return (
@@ -34,40 +34,40 @@ function Order(props: { readonly order: DecisionOrderDetail }) {
   const { order } = props;
   const receipt = order.command;
   return (
-    <li className="flex flex-col gap-1 rounded-md border border-kumo-hairline bg-kumo-base px-3 py-2">
+    <li className="flex flex-col gap-1 rounded-sm border border-line bg-panel px-2.5 py-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{order.type}</span>
+        <span className="font-mono font-medium text-fg">{order.type}</span>
         {order.group_id === null ? null : (
-          <span className="text-kumo-subtle">{order.group_id}</span>
+          <span className="font-mono text-fg-muted">{order.group_id}</span>
         )}
-        <Badge variant={verdictTone[order.verdict]}>{order.verdict}</Badge>
+        <Badge tone={verdictTone[order.verdict]}>{order.verdict}</Badge>
       </div>
       <p className="m-0 text-sm">
-        <span className="text-kumo-subtle">Intent: </span>
+        <span className="text-fg-subtle">Intent: </span>
         {order.intent === "" ? "none stated" : order.intent}
       </p>
-      <p className="m-0 text-kumo-subtle">{verdictText(order)}</p>
+      <p className="m-0 text-fg-muted">{verdictText(order)}</p>
       <details>
-        <summary className="cursor-pointer text-kumo-subtle">
+        <summary className="cursor-pointer text-fg-subtle hover:text-fg">
           Parameters the decider proposed
         </summary>
         <pre className={code}>{order.params.json}</pre>
       </details>
       {receipt === null ? (
-        <p className="m-0 text-kumo-subtle">No command was sent for this order.</p>
+        <p className="m-0 text-fg-muted">No command was sent for this order.</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-kumo-subtle">Command</span>
+            <span className="text-fg-subtle">Command</span>
             <span className="font-mono">{receipt.command_id}</span>
             {receipt.order === undefined ? null : (
               <>
-                <Badge variant={stateTone[receipt.order.state]}>{receipt.order.state}</Badge>
+                <Badge tone={stateTone[receipt.order.state]}>{receipt.order.state}</Badge>
                 <span>{orderText(receipt.order.command)}</span>
               </>
             )}
           </div>
-          <p className="m-0 text-kumo-subtle">
+          <p className="m-0 text-fg-muted">
             {answerText(receipt)}
             {receipt.sent_tick_id === null ? "" : ` · sent on tick ${receipt.sent_tick_id}`} ·
             updated {clock(receipt.updated_at_ms)}
@@ -105,7 +105,7 @@ export function DecisionEndToEnd(props: {
       <>
         {props.fallback}
         {record.error === undefined ? (
-          <p className="m-0 text-kumo-subtle" role="status">
+          <p className="m-0 text-fg-muted" role="status">
             Reading the log record…
           </p>
         ) : (
@@ -119,18 +119,18 @@ export function DecisionEndToEnd(props: {
     <div className="flex flex-col gap-3">
       {detail.note === null ? null : (
         <p className="m-0">
-          <span className="text-kumo-subtle">Note: </span>
+          <span className="text-fg-subtle">Note: </span>
           {detail.note}
         </p>
       )}
-      <p className="m-0 text-kumo-subtle">
+      <p className="m-0 text-fg-muted">
         Inference request {detail.request_id ?? "none"} · mission epoch {detail.mission_epoch}
       </p>
       <Logged title="Facts given" value={detail.input} />
       {detail.raw_output === null ? (
         <section className="flex flex-col gap-1">
           <h4 className={heading}>Raw answer</h4>
-          <p className="m-0 text-kumo-subtle">{noAnswerText(detail.entry)}</p>
+          <p className="m-0 text-fg-muted">{noAnswerText(detail.entry)}</p>
         </section>
       ) : (
         <Logged title="Raw answer" value={detail.raw_output} />
@@ -138,7 +138,7 @@ export function DecisionEndToEnd(props: {
       <section className="flex flex-col gap-2">
         <h4 className={heading}>Orders, the planner's verdict, and what became of them</h4>
         {detail.orders.length === 0 ? (
-          <p className="m-0 text-kumo-subtle">This decision issued no orders.</p>
+          <p className="m-0 text-fg-muted">This decision issued no orders.</p>
         ) : (
           <ol className="m-0 flex list-none flex-col gap-2 p-0">
             {detail.orders.map((order) => (

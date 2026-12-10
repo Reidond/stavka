@@ -1,13 +1,8 @@
 import type { DecisionEntry, ReceiptEntry, SessionDetail } from "@stavka/commander-api";
-import { Badge } from "@cloudflare/kumo/components/badge";
-import { Button } from "@cloudflare/kumo/components/button";
-import { Empty } from "@cloudflare/kumo/components/empty";
-import { Tabs } from "@cloudflare/kumo/components/tabs";
-import { cn } from "@cloudflare/kumo/utils";
-import { useState } from "react";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { type ReactNode, useState } from "react";
 
 import { DecisionEndToEnd } from "../components/decision-detail";
-import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-state";
 import { SessionCommands } from "../components/session-commands";
 import {
   ConnectionBadge,
@@ -18,29 +13,46 @@ import {
   SessionControls,
   TickAge,
 } from "../components/session-controls";
-import { TacticalMap } from "../components/tactical-map";
+import { coordinates, type MapSelection, TacticalMap } from "../components/tactical-map";
 import { ago, clock, count, dateTime, duration } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
+import { Button } from "../kit/button";
+import { cn, label, type Tone } from "../kit/cn";
+import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
+import { segment } from "../kit/form";
+import { PageHeader, Pane, Panel, Table } from "../kit/layout";
+import { RouteLink } from "../router";
 import { commandsTabLabel, debriefCauseText, debriefWriterText } from "../session-view";
 
 type Tab = "decisions" | "receipts" | "debrief" | "log";
 
-const outcomeVariant = {
+const outcomeTone: Record<DecisionEntry["orders"][number]["outcome"], Tone> = {
   rejected: "red",
   queued: "neutral",
   accepted: "blue",
   completed: "green",
   failed: "red",
-} as const;
+};
 
-const decisionVariant = {
+const decisionTone: Record<DecisionEntry["status"], Tone> = {
   pending: "blue",
   applied: "green",
   discarded: "neutral",
   failed: "red",
-} as const;
+};
 
 const actorLabel = { general: "General", sergeant: "Sergeant", rule: "Rules" } as const;
+
+/** Who holds control, as the strip's headline: the word, its colour, and what it means. */
+const control = {
+  llm: { word: "LLM", colour: "text-accent", text: "The model general commands." },
+  rule: { word: "RULES", colour: "text-fg", text: "The rule commander commands." },
+  degraded: {
+    word: "DEGRADED",
+    colour: "text-warn",
+    text: "The rule commander commands while the general's tier is unavailable.",
+  },
+} as const;
 
 function Decision(props: {
   readonly sessionId: string;
@@ -52,23 +64,23 @@ function Decision(props: {
 }) {
   const { decision, receipts } = props;
   return (
-    <li className="border-b border-kumo-hairline last:border-b-0">
+    <li className="border-b border-line last:border-b-0">
       <button
         type="button"
         aria-expanded={props.open}
         onClick={props.onToggle}
         className={cn(
-          "flex w-full cursor-pointer flex-col gap-1 border-0 bg-transparent px-4 py-3 text-left text-kumo-default hover:bg-kumo-tint",
-          props.open && "bg-kumo-tint",
+          "flex w-full cursor-pointer flex-col gap-1 border-0 px-3 py-2 text-left font-sans text-fg hover:bg-hover",
+          props.open ? "bg-raised" : "bg-transparent",
         )}
       >
-        <span className="flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
-          <span className="font-medium text-kumo-default">
+        <span className="flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
+          <span className="font-semibold text-fg">
             {actorLabel[decision.actor]}
             {decision.group_id === null ? "" : ` · ${decision.group_id}`}
           </span>
-          <Badge variant={decisionVariant[decision.status]}>{decision.status}</Badge>
-          <span>{clock(decision.started_at_ms)}</span>
+          <Badge tone={decisionTone[decision.status]}>{decision.status}</Badge>
+          <span className="font-mono">{clock(decision.started_at_ms)}</span>
           <span>trigger {decision.trigger}</span>
           <span>
             {decision.orders.length} {decision.orders.length === 1 ? "order" : "orders"}
@@ -79,15 +91,15 @@ function Decision(props: {
         </span>
       </button>
       {props.open ? (
-        <div className="flex flex-col gap-3 bg-kumo-elevated px-4 py-3 text-xs">
-          <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-kumo-subtle">Decision</dt>
+        <div className="flex flex-col gap-3 border-t border-line bg-raised px-3 py-2.5 text-xs">
+          <dl className="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1">
+            <dt className={label}>Decision</dt>
             <dd className="m-0 font-mono">{decision.id}</dd>
-            <dt className="text-kumo-subtle">Started</dt>
+            <dt className={label}>Started</dt>
             <dd className="m-0">{dateTime(decision.started_at_ms)}</dd>
-            <dt className="text-kumo-subtle">Model</dt>
+            <dt className={label}>Model</dt>
             <dd className="m-0">{decision.model ?? "none (rule commander)"}</dd>
-            <dt className="text-kumo-subtle">Inference</dt>
+            <dt className={label}>Inference</dt>
             <dd className="m-0">
               {decision.inference_status ?? "—"}
               {decision.latency_ms === null ? "" : `, ${duration(decision.latency_ms)}`}
@@ -102,7 +114,7 @@ function Decision(props: {
             decision={decision}
             fallback={
               decision.orders.length === 0 ? (
-                <p className="m-0 text-kumo-subtle">This decision issued no orders.</p>
+                <p className="m-0 text-fg-muted">This decision issued no orders.</p>
               ) : (
                 <ol className="m-0 flex list-none flex-col gap-2 p-0">
                   {decision.orders.map((order) => {
@@ -110,22 +122,22 @@ function Decision(props: {
                     return (
                       <li
                         key={order.command_id}
-                        className="rounded-md border border-kumo-hairline bg-kumo-base px-3 py-2"
+                        className="rounded-sm border border-line bg-panel px-2.5 py-2"
                       >
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium">{order.type}</span>
+                          <span className="font-mono font-medium text-fg">{order.type}</span>
                           {order.group_id === null ? null : (
-                            <span className="text-kumo-subtle">{order.group_id}</span>
+                            <span className="font-mono text-fg-muted">{order.group_id}</span>
                           )}
-                          <Badge variant={outcomeVariant[order.outcome]}>{order.outcome}</Badge>
+                          <Badge tone={outcomeTone[order.outcome]}>{order.outcome}</Badge>
                           {order.reason === null ? null : (
-                            <span className="text-kumo-subtle">{order.reason}</span>
+                            <span className="text-fg-muted">{order.reason}</span>
                           )}
                         </div>
                         <p className="mx-0 mt-1 mb-0 text-sm">
                           {order.intent === "" ? "No stated intent" : order.intent}
                         </p>
-                        <p className="mx-0 mt-1 mb-0 font-mono text-kumo-subtle">
+                        <p className="mx-0 mt-1 mb-0 font-mono text-fg-subtle">
                           {order.command_id}
                           {receipt === undefined
                             ? ""
@@ -167,7 +179,7 @@ function Debrief(props: {
   if (debrief.loading) return <LoadingPane />;
   if (debrief.data === undefined) {
     return (
-      <div className="p-4">
+      <div className="p-3">
         {debrief.error === undefined ? null : (
           <FailureBanner title="The debrief could not be read" error={debrief.error} />
         )}
@@ -181,12 +193,12 @@ function Debrief(props: {
     const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export`;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-kumo-hairline px-4 py-2 text-xs text-kumo-subtle">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-2 text-xs text-fg-muted">
           <span>
             {debriefWriterText(debrief.data)} Written {dateTime(writtenAt)}
             {cause === null ? "" : `. ${cause}`}
           </span>
-          <span className="flex shrink-0 items-center gap-3">
+          <span className="flex shrink-0 items-center gap-2">
             {model === null && debrief.data.rewritable === true ? (
               <Button
                 size="sm"
@@ -199,22 +211,18 @@ function Debrief(props: {
               </Button>
             ) : null}
             {status === "ready" ? (
-              <a
-                href={href}
-                download
-                className="font-medium text-kumo-link underline-offset-2 hover:underline"
-              >
+              <Button size="sm" render={<a href={href} download />}>
                 Export Markdown
-              </a>
+              </Button>
             ) : null}
           </span>
         </div>
         {rewrite.error === undefined ? null : (
-          <div className="shrink-0 px-4 pt-2">
+          <div className="shrink-0 px-3 pt-2">
             <FailureBanner title="The debrief was not rewritten" error={rewrite.error} />
           </div>
         )}
-        <pre className="m-0 min-h-0 flex-1 overflow-auto overscroll-contain p-4 font-sans text-sm whitespace-pre-wrap">
+        <pre className="m-0 min-h-0 flex-1 overflow-auto overscroll-contain p-3 font-sans text-sm/5 whitespace-pre-wrap text-fg">
           {markdown}
         </pre>
       </div>
@@ -236,15 +244,11 @@ function Debrief(props: {
     ready: ["No debrief text", "The debrief is marked ready but has no text."],
   }[status] as [string, string];
   return (
-    <Empty
-      title={text[0]}
-      description={text[1]}
-      contents={
-        <Button size="sm" onClick={debrief.refresh}>
-          Check again
-        </Button>
-      }
-    />
+    <Empty title={text[0]} description={text[1]}>
+      <Button size="sm" onClick={debrief.refresh}>
+        Check again
+      </Button>
+    </Empty>
   );
 }
 
@@ -264,9 +268,9 @@ function SessionLog(props: { readonly notes: SessionDetail["notes"] }) {
       {notes.map((note, index) => (
         <li
           key={`${note.at_ms}-${index}`}
-          className="flex gap-3 border-b border-kumo-hairline px-4 py-2 text-sm last:border-b-0"
+          className="flex gap-3 border-b border-line px-3 py-1.5 text-sm last:border-b-0"
         >
-          <span className="shrink-0 text-xs text-kumo-subtle" title={dateTime(note.at_ms)}>
+          <span className="shrink-0 font-mono text-xs text-fg-subtle" title={dateTime(note.at_ms)}>
             {clock(note.at_ms)}
           </span>
           <span>{note.text}</span>
@@ -276,34 +280,148 @@ function SessionLog(props: { readonly notes: SessionDetail["notes"] }) {
   );
 }
 
-function Facts(props: { readonly detail: SessionDetail; readonly now: number }) {
-  const { summary, mission, resources } = props.detail;
-  const items: Array<[string, React.ReactNode]> = [
-    ["Mission", `${summary.mission_id}, ${summary.map_name}, epoch ${summary.mission_epoch}`],
-    ["Doctrine", summary.doctrine],
-    ["Last tick", <TickAge key="tick" summary={summary} now={props.now} />],
-    ["Elapsed", mission === null ? "—" : duration(mission.time_elapsed_seconds * 1000)],
-    [
-      "Players",
-      mission === null
-        ? "—"
-        : `${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`,
-    ],
-    [
-      "Manpower",
-      resources === null ? "—" : `${resources.manpower}, cap ${resources.max_active_units} groups`,
-    ],
-    ["AI grant", <GrantSummary key="grant" summary={summary} now={props.now} />],
-  ];
+function Cell(props: {
+  readonly label: string;
+  readonly children: ReactNode;
+  readonly className?: string;
+}) {
   return (
-    <dl className="m-0 flex flex-wrap gap-x-6 gap-y-2 text-xs">
-      {items.map(([label, value]) => (
-        <div key={label} className="flex flex-col gap-0.5">
-          <dt className="text-kumo-subtle">{label}</dt>
-          <dd className="m-0 text-sm">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div
+      className={cn(
+        "flex min-w-0 flex-col justify-center gap-0.5 border-r border-line px-3.5 py-2",
+        props.className,
+      )}
+    >
+      <dt className={label}>{props.label}</dt>
+      <dd className="m-0 text-sm text-fg">{props.children}</dd>
+    </div>
+  );
+}
+
+/**
+ * The strip over the war room: who holds control, the facts of the mission,
+ * the AI grant, and the controls that change them.
+ */
+function ControlStrip(props: {
+  readonly detail: SessionDetail;
+  readonly now: number;
+  readonly onChanged: () => void;
+}) {
+  const { summary, mission, resources } = props.detail;
+  const holder = control[summary.mode];
+  return (
+    <section
+      aria-label="Control"
+      className="flex shrink-0 flex-wrap overflow-hidden rounded-md border border-line bg-panel"
+    >
+      <dl className="m-0 flex min-w-0 flex-1 flex-wrap">
+        <Cell label="In control" className="max-w-72">
+          <span
+            className={cn("block font-mono text-xl font-semibold tracking-label", holder.colour)}
+          >
+            {holder.word}
+          </span>
+          <span className="block text-xs text-fg-muted">{holder.text}</span>
+        </Cell>
+        <Cell label="Mission">
+          {summary.mission_id}
+          <span className="block text-xs text-fg-muted">
+            {summary.map_name}, epoch {summary.mission_epoch}
+          </span>
+        </Cell>
+        <Cell label="Doctrine">{summary.doctrine}</Cell>
+        <Cell label="Last tick">
+          <TickAge summary={summary} now={props.now} />
+        </Cell>
+        <Cell label="Elapsed">
+          {mission === null ? "—" : duration(mission.time_elapsed_seconds * 1000)}
+        </Cell>
+        <Cell label="Players">
+          {mission === null
+            ? "—"
+            : `${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`}
+        </Cell>
+        <Cell label="Manpower">
+          {resources === null
+            ? "—"
+            : `${resources.manpower}, cap ${resources.max_active_units} groups`}
+        </Cell>
+        <Cell label="AI grant" className="border-r-0">
+          <GrantSummary summary={summary} now={props.now} />
+        </Cell>
+      </dl>
+      <div className="flex flex-col items-end justify-center gap-1.5 border-l border-line px-3 py-2">
+        <SessionControls summary={summary} onChanged={props.onChanged} />
+        <EndMission summary={summary} onChanged={props.onChanged} />
+      </div>
+    </section>
+  );
+}
+
+/** The faction's own groups as a table; a row and its marker on the map select each other. */
+function Roster(props: {
+  readonly groups: SessionDetail["groups"];
+  readonly selection: MapSelection | null;
+  readonly onSelect: (selection: MapSelection | null) => void;
+}) {
+  if (props.groups.length === 0) {
+    return (
+      <p className="m-0 px-3 py-2.5 text-sm text-fg-muted">
+        No groups yet. They appear with the first full snapshot.
+      </p>
+    );
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+      <Table>
+        <thead>
+          <tr>
+            <th>Group</th>
+            <th>Template</th>
+            <th>Strength</th>
+            <th>Status</th>
+            <th>Behaviour</th>
+            <th>Position</th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.groups.map((group) => {
+            const chosen = props.selection?.kind === "group" && props.selection.id === group.id;
+            const share = group.strength.max > 0 ? group.strength.current / group.strength.max : 0;
+            return (
+              <tr
+                key={group.id}
+                aria-selected={chosen}
+                className="cursor-pointer hover:bg-hover"
+                onClick={() => props.onSelect(chosen ? null : { kind: "group", id: group.id })}
+              >
+                <td>
+                  <button
+                    type="button"
+                    aria-pressed={chosen}
+                    className="cursor-pointer border-0 bg-transparent p-0 font-mono text-sm font-medium text-info"
+                  >
+                    {group.id}
+                  </button>
+                </td>
+                <td>{group.template}</td>
+                <td>
+                  <span className="flex w-24 flex-col gap-1 font-mono">
+                    {group.strength.current} / {group.strength.max}
+                    <Bar share={share} tone={share < 0.5 ? "orange" : "blue"} />
+                  </span>
+                </td>
+                <td>{group.status}</td>
+                <td>{group.behavior}</td>
+                <td className="font-mono whitespace-nowrap text-fg-muted">
+                  {coordinates(group.position)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </Table>
+    </div>
   );
 }
 
@@ -322,111 +440,152 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
   const now = useNow();
   const [tab, setTab] = useState<Tab>("decisions");
   const [openDecision, setOpenDecision] = useState<string | null>(null);
+  const [selection, setSelection] = useState<MapSelection | null>(null);
+  const back = (
+    <>
+      <RouteLink to="/" className="text-fg-muted no-underline hover:text-fg">
+        Sessions
+      </RouteLink>
+      <span aria-hidden className="text-fg-subtle">
+        /
+      </span>
+    </>
+  );
+  const title = `${props.sessionId} · ${props.faction}`;
 
-  if (detail.loading) return <LoadingPane />;
+  if (detail.loading) {
+    return (
+      <>
+        <PageHeader title={title} lead={back} />
+        <LoadingPane />
+      </>
+    );
+  }
   if (detail.data === undefined) {
     return (
-      <Pane>
-        {detail.error === undefined ? null : (
-          <FailureBanner title="This session could not be read" error={detail.error} />
-        )}
-      </Pane>
+      <>
+        <PageHeader title={title} lead={back} />
+        <Pane>
+          {detail.error === undefined ? null : (
+            <FailureBanner title="This session could not be read" error={detail.error} />
+          )}
+        </Pane>
+      </>
     );
   }
   const data = detail.data;
   const { summary, decisions, receipts, unmatched_receipts: unmatched } = data;
+  const tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }> = [
+    { value: "decisions", label: `Decisions ${decisions.length}` },
+    { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
+    { value: "debrief", label: "Debrief" },
+    { value: "log", label: "Log" },
+  ];
+  const panel = "flex min-h-0 flex-1 flex-col";
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-4">
-      {detail.error === undefined ? null : (
-        <FailureBanner
-          title={`Showing the last good read, from ${ago(detail.updatedAt, now)}`}
-          error={detail.error}
-        />
-      )}
-      <header className="flex shrink-0 flex-wrap items-start justify-between gap-4 rounded-lg border border-kumo-hairline bg-kumo-base px-4 py-3">
-        <div className="flex min-w-0 flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="m-0 text-base font-semibold">
-              {summary.session_id} · {summary.faction}
-            </h2>
-            <ModeBadge mode={summary.mode} />
-            <ConnectionBadge summary={summary} />
+    <>
+      <PageHeader
+        title={`${summary.session_id} · ${summary.faction}`}
+        lead={back}
+        aside={<span>Updated {ago(detail.updatedAt, now)}</span>}
+      >
+        <ModeBadge mode={summary.mode} />
+        <ConnectionBadge summary={summary} />
+      </PageHeader>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 p-2.5">
+        {detail.error === undefined ? null : (
+          <FailureBanner
+            title={`Showing the last good read, from ${ago(detail.updatedAt, now)}`}
+            error={detail.error}
+          />
+        )}
+        <ControlStrip detail={data} now={now} onChanged={detail.refresh} />
+        <PauseNotices summary={summary} now={now} />
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-2.5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1">
+          <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
+            <Panel title="Map" className="flex-3">
+              <TacticalMap detail={data} selection={selection} onSelect={setSelection} />
+            </Panel>
+            <Panel
+              title="Groups"
+              className="max-h-64 flex-1"
+              aside={<span>{data.groups.length} on the roster</span>}
+            >
+              <Roster groups={data.groups} selection={selection} onSelect={setSelection} />
+            </Panel>
           </div>
-          <Facts detail={data} now={now} />
-        </div>
-        <div className="flex flex-col items-end gap-2">
-          <SessionControls summary={summary} onChanged={detail.refresh} />
-          <EndMission summary={summary} onChanged={detail.refresh} />
-        </div>
-      </header>
-      <PauseNotices summary={summary} now={now} />
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1">
-        <Panel title="Map" aside={<span>Updated {ago(detail.updatedAt, now)}</span>}>
-          <TacticalMap detail={data} />
-        </Panel>
-        <Panel
-          title="Command"
-          aside={
-            <Tabs
-              size="sm"
-              value={tab}
-              onValueChange={(value) => setTab(value as Tab)}
-              tabs={[
-                { value: "decisions", label: `Decisions ${decisions.length}` },
-                { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
-                { value: "debrief", label: "Debrief" },
-                { value: "log", label: "Log" },
-              ]}
-            />
-          }
-        >
-          {tab === "decisions" ? (
-            decisions.length === 0 ? (
-              <Empty
-                title="No decisions yet"
-                description="Decisions appear here as the commander makes them, newest first, each with its stated intent."
-              />
-            ) : (
-              <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0">
-                {decisions.map((decision) => (
-                  <Decision
-                    key={decision.id}
-                    sessionId={props.sessionId}
-                    faction={props.faction}
-                    decision={decision}
-                    receipts={receipts}
-                    open={openDecision === decision.id}
-                    onToggle={() =>
-                      setOpenDecision(openDecision === decision.id ? null : decision.id)
-                    }
-                  />
+          <Tabs<Tab>
+            value={tab}
+            onValueChange={(next) => {
+              if (next !== null) setTab(next);
+            }}
+            className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel"
+          >
+            <header className="flex min-h-8.5 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line py-1 pr-2 pl-3">
+              <h2 className="m-0 font-mono text-xs/none font-semibold tracking-label text-fg-muted uppercase">
+                Command
+              </h2>
+              <TabsList
+                aria-label="Command views"
+                className="ml-auto inline-flex h-7 items-center gap-0.5 rounded-sm border border-line bg-sunken p-0.5"
+              >
+                {tabs.map((entry) => (
+                  <TabsTab key={entry.value} value={entry.value} className={segment}>
+                    {entry.label}
+                  </TabsTab>
                 ))}
-              </ol>
-            )
-          ) : null}
-          {tab === "receipts" ? (
-            <SessionCommands
-              receipts={receipts}
-              unmatched={unmatched}
-              epoch={summary.mission_epoch}
-              onOpenDecision={(decisionId) => {
-                setOpenDecision(decisionId);
-                setTab("decisions");
-              }}
-            />
-          ) : null}
-          {tab === "debrief" ? (
-            <Debrief
-              sessionId={props.sessionId}
-              faction={props.faction}
-              epoch={summary.mission_epoch}
-              ended={summary.mission_ended}
-            />
-          ) : null}
-          {tab === "log" ? <SessionLog notes={data.notes} /> : null}
-        </Panel>
+              </TabsList>
+            </header>
+            <TabsPanel value="decisions" className={panel}>
+              {decisions.length === 0 ? (
+                <Empty
+                  title="No decisions yet"
+                  description="Decisions appear here as the commander makes them, newest first, each with its stated intent."
+                />
+              ) : (
+                <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0">
+                  {decisions.map((decision) => (
+                    <Decision
+                      key={decision.id}
+                      sessionId={props.sessionId}
+                      faction={props.faction}
+                      decision={decision}
+                      receipts={receipts}
+                      open={openDecision === decision.id}
+                      onToggle={() =>
+                        setOpenDecision(openDecision === decision.id ? null : decision.id)
+                      }
+                    />
+                  ))}
+                </ol>
+              )}
+            </TabsPanel>
+            <TabsPanel value="receipts" className={panel}>
+              <SessionCommands
+                receipts={receipts}
+                unmatched={unmatched}
+                epoch={summary.mission_epoch}
+                onOpenDecision={(decisionId) => {
+                  setOpenDecision(decisionId);
+                  setTab("decisions");
+                }}
+              />
+            </TabsPanel>
+            <TabsPanel value="debrief" className={panel}>
+              <Debrief
+                sessionId={props.sessionId}
+                faction={props.faction}
+                epoch={summary.mission_epoch}
+                ended={summary.mission_ended}
+              />
+            </TabsPanel>
+            <TabsPanel value="log" className={panel}>
+              <SessionLog notes={data.notes} />
+            </TabsPanel>
+          </Tabs>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

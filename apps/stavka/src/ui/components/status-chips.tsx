@@ -1,0 +1,112 @@
+import type { ReactNode } from "react";
+
+import { usd, utcDay } from "../format";
+import { useNow, usePolled } from "../hooks";
+import { serverTone } from "../host-view";
+import { cn, type Tone } from "../kit/cn";
+import { Dot } from "../kit/feedback";
+import { RouteLink } from "../router";
+
+/** Slower than the pages' own reads: the bar is a glance, not the working view. */
+const SESSIONS_MS = 10_000;
+const HOST_MS = 15_000;
+const SPEND_MS = 60_000;
+
+const frame: Record<"quiet" | "warn" | "bad", string> = {
+  quiet: "border-line",
+  warn: "border-warn/45 bg-warn/13",
+  bad: "border-bad/45 bg-bad/12",
+};
+
+function Chip(props: {
+  readonly to: string;
+  readonly label: string;
+  readonly tone: Tone;
+  readonly frame?: keyof typeof frame;
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
+  const kind = props.frame ?? "quiet";
+  return (
+    <RouteLink
+      to={props.to}
+      className={cn(
+        "flex h-6.5 shrink-0 items-center gap-1.5 rounded-sm border px-2 text-xs whitespace-nowrap text-fg-muted no-underline hover:bg-hover",
+        frame[kind],
+      )}
+    >
+      <span className="contents" title={props.title}>
+        <Dot tone={props.tone} />
+        {props.label}
+        <span className="font-medium text-fg">{props.children}</span>
+      </span>
+    </RouteLink>
+  );
+}
+
+/**
+ * What the operator should see from any page: live sessions and who commands
+ * them, the game host, and what the models cost today. Each links to its
+ * section. A read that fails shows a dash, never a stale number as if fresh.
+ */
+export function StatusChips() {
+  const now = useNow(60_000);
+  const today = utcDay(now);
+  const sessions = usePolled("bar/sessions", (api) => api.sessions.list(), SESSIONS_MS);
+  const host = usePolled("bar/host", (api) => api.host.status(), HOST_MS);
+  const usage = usePolled(
+    `bar/usage/${today}`,
+    (api) => api.models.usage({ query: { from: today, to: today } }),
+    SPEND_MS,
+  );
+
+  const live = (sessions.data?.sessions ?? []).filter(
+    (entry) => entry.connected && !entry.mission_ended,
+  );
+  const llm = live.filter((entry) => entry.mode === "llm").length;
+  const degraded = live.filter((entry) => entry.mode === "degraded").length;
+  const sessionsFailed = sessions.data === undefined || sessions.error !== undefined;
+
+  const status = host.error === undefined ? host.data : undefined;
+  const spend = (usage.data?.rows ?? []).reduce((sum, row) => sum + row.spend_usd, 0);
+  const usageFailed = usage.data === undefined || usage.error !== undefined;
+
+  return (
+    <>
+      <Chip
+        to="/"
+        label="Sessions"
+        tone={sessionsFailed ? "neutral" : degraded > 0 ? "orange" : llm > 0 ? "accent" : "neutral"}
+        frame={degraded > 0 && !sessionsFailed ? "warn" : "quiet"}
+        title="Connected sessions whose mission has not ended, and how many the LLM commands"
+      >
+        {sessionsFailed
+          ? "—"
+          : `${live.length} live · ${llm} LLM${degraded > 0 ? ` · ${degraded} degraded` : ""}`}
+      </Chip>
+      <Chip
+        to="/host"
+        label="Host"
+        tone={
+          status === undefined
+            ? "neutral"
+            : status.reachable
+              ? serverTone[status.server.state]
+              : "red"
+        }
+        frame={status !== undefined && !status.reachable ? "bad" : "quiet"}
+        title="The game server on the host, as the host agent last reported it"
+      >
+        {status === undefined ? "—" : status.reachable ? status.server.state : "unreachable"}
+      </Chip>
+      <Chip
+        to="/models"
+        label="Spend today"
+        tone="neutral"
+        title="Model spend across all tiers today (UTC)"
+      >
+        {usageFailed ? "—" : usd(spend)}
+      </Chip>
+    </>
+  );
+}

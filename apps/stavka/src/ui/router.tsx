@@ -31,12 +31,15 @@ export const followInPlace = (event: MouseEvent, to: string): void => {
 export function RouteLink(props: {
   readonly to: string;
   readonly className?: string;
+  /** Marks the link of the section the operator is in. */
+  readonly current?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <a
       href={props.to}
       className={props.className}
+      aria-current={props.current === true ? "page" : undefined}
       onClick={(event) => followInPlace(event, props.to)}
     >
       {props.children}
