@@ -13,7 +13,7 @@ import {
   type SessionError,
 } from "../api";
 import { Settings } from "./settings";
-import { Bindings, Commander, describeFailure, Inference } from "./upstream";
+import { Commander, describeFailure, Inference } from "./upstream";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -208,25 +208,5 @@ export const ModelsHandlersLive = HttpApiBuilder.group(AppApi, "models", (handle
       .handle("usage", ({ query }) =>
         inference.inference.usage({ query }).pipe(Effect.catch(failed)),
       );
-  }),
-);
-
-const hostUnavailable =
-  "The HOST_AGENT binding is not configured in this deployment; host control is not wired yet";
-
-/**
- * Placeholder until the host agent's contract and binding type are settled:
- * status reports that the host is not reachable, and every action is a 501.
- */
-export const HostHandlersLive = HttpApiBuilder.group(AppApi, "host", (handlers) =>
-  Effect.gen(function* () {
-    const bindings = yield* Bindings;
-    const reason =
-      bindings.HOST_AGENT === undefined
-        ? hostUnavailable
-        : "The HOST_AGENT binding is present, but this build has no host agent client yet";
-    return handlers
-      .handle("status", () => Effect.succeed({ available: false, reason }))
-      .handle("action", () => Effect.fail(errorBody("HOST_AGENT_UNAVAILABLE", reason)));
   }),
 );

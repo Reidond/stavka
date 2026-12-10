@@ -1,20 +1,29 @@
 import { CommanderApi, type Debrief, type SessionSummary } from "@stavka/commander-api";
+import {
+  type CheckRun,
+  type DoctorReport,
+  HostAgentAuth,
+  HostApi,
+  type LogPage,
+  type ServerStatus,
+} from "@stavka/host-api";
 import { InferenceApi, type ProbeResult, type TierMapping } from "@stavka/inference-api";
 import type { TickResponse } from "@stavka/protocol";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServer } from "effect/unstable/http";
 import { HttpApiBuilder } from "effect/unstable/httpapi";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { AccessKeys } from "../src/worker/access";
 import { makeApp, type WorkerEnv } from "../src/worker/app";
-import type { FetchBinding } from "../src/worker/upstream";
+import type { FetchBinding, HostAgentBinding } from "../src/worker/upstream";
 
 export const TEAM = "https://team.example.cloudflareaccess.com";
 export const AUDIENCE = "aud-stavka-app";
 export const OWNER = "owner@example.com";
 export const BEARER = "machine-bearer-for-tests";
 export const ORIGIN = "https://stavka.sands.red";
+export const HOST_BEARER = "host-agent-bearer-for-tests-0123456789abcdef";
 
 const signer = await generateKeyPair("RS256");
 const stranger = await generateKeyPair("RS256");
@@ -259,9 +268,152 @@ export const fakeAssets: FetchBinding = {
     ),
 };
 
+export const serverStatus: ServerStatus = {
+  state: "running",
+  container: "reforger-server",
+  image: "localhost/stavka/reforger-server:dev",
+  game_version: "1.9.0.47",
+  addon_build: "20261210-8d51e4f",
+  started_at_ms: 1_796_918_000_000,
+  uptime_seconds: 5400,
+  player_count: 3,
+  bridge_connected: true,
+  checked_at_ms: 1_796_923_400_000,
+};
+
+export const checkRun: CheckRun = {
+  run_id: "run-20261210-0001",
+  kind: "smoke",
+  status: "failed",
+  build: null,
+  created_at_ms: 1_796_920_000_000,
+  started_at_ms: 1_796_920_001_000,
+  finished_at_ms: 1_796_920_095_000,
+  message: null,
+  source_hash: "sha256:0f1e2d",
+  game_version: "1.9.0.47",
+  diagnostics: [{ file: "scripts/Game/StavkaWire.c", line: 41, message: "Unknown type" }],
+  assertions: [{ name: "bridge connects", passed: false, message: "no connected marker" }],
+  timings: [{ step: "compile", ms: 61_000 }],
+};
+
+export const logPage: LogPage = {
+  source: "server",
+  level: "error",
+  lines: [{ at_ms: 1_796_923_000_000, level: "error", text: "SCRIPT (E): StavkaBridge: timeout" }],
+  truncated: false,
+};
+
+export const doctorReport: DoctorReport = {
+  ok: true,
+  checked_at_ms: 1_796_923_400_000,
+  agent_version: "0.1.0",
+  podman_version: "6.2.1",
+  game_version: "1.9.0.47",
+  disk: { path: "/data", free_bytes: 200_000_000_000, total_bytes: 500_000_000_000 },
+  containers: [
+    {
+      name: "reforger-server",
+      image: "localhost/stavka/reforger-server:dev",
+      state: "running",
+      created_at_ms: 1_796_900_000_000,
+      stale: false,
+    },
+  ],
+  locks: [{ name: "server", holder: null, held_since_ms: null }],
+  findings: [{ name: "podman", status: "ok", message: "Podman 6.2.1 answers" }],
+};
+
+type HostFailure =
+  | { readonly code: "BAD_REQUEST"; readonly message: string }
+  | { readonly code: "RUN_NOT_FOUND" | "BUILD_NOT_FOUND"; readonly message: string }
+  | { readonly code: "BUSY" | "SERVER_MISSING"; readonly message: string }
+  | { readonly code: "PODMAN_UNAVAILABLE"; readonly message: string }
+  | { readonly code: "INTERNAL"; readonly message: string };
+
+/** What the fake host agent does next, and what reached it. */
+export interface HostScript {
+  fail: HostFailure | null;
+  readonly received: Array<{ readonly call: string; readonly payload: unknown }>;
+  /** Every request as the binding's `fetch` was called: the URL and the bearer header. */
+  readonly requests: Array<{
+    readonly url: string;
+    readonly method: string;
+    readonly authorization: string | null;
+  }>;
+}
+
+export const hostScript = (): HostScript => ({ fail: null, received: [], requests: [] });
+
+/**
+ * A host agent that implements the real `HostApi` contract in process,
+ * bearer middleware included, behind the same `fetch(url, init)` shape as the
+ * Workers VPC binding.
+ */
+export const fakeHostAgent = (script: HostScript, bearer = HOST_BEARER): HostAgentBinding => {
+  const run = <A>(call: string, payload: unknown, value: A): Effect.Effect<A> => {
+    script.received.push({ call, payload });
+    return script.fail === null
+      ? Effect.succeed(value)
+      : (Effect.fail(script.fail) as unknown as Effect.Effect<never>);
+  };
+  const server = HttpApiBuilder.group(HostApi, "server", (handlers) =>
+    handlers
+      .handle("status", () => run("status", null, serverStatus))
+      .handle("start", () => run("start", null, serverStatus))
+      .handle("stop", () => run("stop", null, { ...serverStatus, state: "stopped" as const }))
+      .handle("restart", () => run("restart", null, serverStatus))
+      .handle("installAddon", ({ payload }) =>
+        run("installAddon", payload, {
+          build: payload.build,
+          status: "connected" as const,
+          waited_ms: 21_000,
+          server: { ...serverStatus, addon_build: payload.build },
+        }),
+      ),
+  );
+  const checks = HttpApiBuilder.group(HostApi, "checks", (handlers) =>
+    handlers
+      .handle("startCheck", ({ payload }) =>
+        run("startCheck", payload, { run_id: checkRun.run_id }),
+      )
+      .handle("listChecks", () => run("listChecks", null, { runs: [checkRun] }))
+      .handle("getCheck", ({ params }) => run("getCheck", params, checkRun)),
+  );
+  const observe = HttpApiBuilder.group(HostApi, "observe", (handlers) =>
+    handlers
+      .handle("logs", ({ query }) => run("logs", query, logPage))
+      .handle("doctor", () => run("doctor", null, doctorReport)),
+  );
+  const auth = Layer.succeed(HostAgentAuth, {
+    bearer: (httpEffect, { credential }) =>
+      Redacted.value(credential) === bearer
+        ? httpEffect
+        : Effect.fail({ code: "UNAUTHORIZED" as const, message: "missing or wrong machine bearer" }),
+  });
+  const agent = toBinding(
+    HttpApiBuilder.layer(HostApi).pipe(
+      Layer.provide([server, checks, observe]),
+      Layer.provide(auth),
+    ),
+  );
+  return {
+    fetch: (input, init) => {
+      const request = new Request(input, init);
+      script.requests.push({
+        url: request.url,
+        method: request.method,
+        authorization: request.headers.get("authorization"),
+      });
+      return agent.fetch(request);
+    },
+  };
+};
+
 export interface Harness {
   readonly commander: CommanderScript;
   readonly inference: InferenceScript;
+  readonly host: HostScript;
   readonly fetch: (path: string, init?: RequestInit) => Promise<Response>;
 }
 
@@ -269,6 +421,7 @@ export interface Harness {
 export const harness = (overrides: Partial<WorkerEnv> = {}): Harness => {
   const commander = commanderScript();
   const inference: InferenceScript = { rejectTiers: false, received: [] };
+  const host = hostScript();
   const env: WorkerEnv = {
     ACCESS_TEAM_DOMAIN: TEAM,
     ACCESS_AUD: AUDIENCE,
@@ -277,12 +430,15 @@ export const harness = (overrides: Partial<WorkerEnv> = {}): Harness => {
     COMMANDER: fakeCommander(commander),
     INFERENCE: fakeInference(inference),
     ASSETS: fakeAssets,
+    HOST_AGENT: fakeHostAgent(host),
+    HOST_AGENT_BEARER: HOST_BEARER,
     ...overrides,
   };
   const app = makeApp(env, { accessKeys: TestAccessKeys, disableLogger: true });
   return {
     commander,
     inference,
+    host,
     fetch: (path, init) => app.handler(new Request(`${ORIGIN}${path}`, init)),
   };
 };
