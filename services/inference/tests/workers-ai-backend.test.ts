@@ -149,7 +149,7 @@ describe("Workers AI classify (Jev)", () => {
     });
   });
 
-  it.each(["typesafe/jev", "typesafe/jev-latest", SONNET])(
+  it.each(["typesafe/jev", "typesafe/jev-latest", "openai/gpt-5.6"])(
     "refuses %s without calling the binding",
     async (model) => {
       const b = backend(async () => jevResponse());
