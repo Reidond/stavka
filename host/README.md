@@ -358,12 +358,14 @@ interval may order nothing: `commands: []` is not a failure.
   `m_bCapturingRequiresPlayer` set: with no player in the 50 m capture area
   an AI squad contests the base and never takes it. The world sets the timer
   to 15–90 s. With the requirement lifted by the addon, twelve AI took Moss
-  Hill 28 s after it was lifted and six in 103 s. Only a base in radio range
-  of the attacker's headquarters can be taken: from `HQEast` that is Moss Hill
-  alone at the start, the other five answer `in_radio_range=false`.
+  Hill about 30 s after it was lifted and six in 103 s. Only a base in radio
+  range of the attacker's headquarters can be taken: from `HQEast` that is
+  Moss Hill alone at the start, the other five answer `in_radio_range=false`;
+  from `HQWest` the live server's first base was Airport North.
 - The engine completes a group's waypoint when a move on foot fails
   (`SCR_AIProcessFailedMovementResult`), so a waypoint that disappears is not
-  proof of arrival.
+  proof of arrival. On the live server an attack order 440 m from the squad
+  lost its waypoint 12 s after it was given; the same order sent again held.
 - `WidgetManager.Translate` works on the headless server, so a base's
   `#AR-…` name key becomes "Moss Hill". `GetCallsignDisplayName()` is empty
   there.
