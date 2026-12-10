@@ -1,0 +1,36 @@
+# Podman quadlet for the host agent (rootless, the operator's account).
+# Install to ~/.config/containers/systemd/ (see host/agent/README.md).
+[Unit]
+Description=Stavka host agent
+Requires=podman.socket
+After=podman.socket
+
+[Container]
+ContainerName=stavka-host-agent
+Image=localhost/stavka/host-agent:latest
+Exec=serve
+# A fixed address on the private network: the Workers VPC service targets it.
+Network=stavka.network
+IP=10.89.87.2
+# Localhost only, for a developer on the host. The tunnel does not use it.
+PublishPort=127.0.0.1:8787:8787
+# The rootless Podman API socket. The agent has no other way to act.
+Volume=%t/podman/podman.sock:/run/podman/podman.sock
+Volume=%h/stavka/agent:/data
+Environment=STAVKA_HOST_DATA_DIR=%h/stavka/agent
+# The machine bearer, from a Podman secret mounted as a file at
+# /run/secrets/stavka-host-agent-bearer; never in this file or the environment.
+Secret=stavka-host-agent-bearer
+# SELinux would otherwise deny the container the API socket.
+SecurityLabelDisable=true
+NoNewPrivileges=true
+DropCapability=ALL
+ReadOnly=true
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

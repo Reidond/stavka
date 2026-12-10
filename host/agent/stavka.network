@@ -1,0 +1,6 @@
+# The private network the tunnel connector reaches the host agent on.
+# Install to ~/.config/containers/systemd/ (see host/agent/README.md).
+[Network]
+NetworkName=stavka
+Subnet=10.89.87.0/24
+Gateway=10.89.87.1

@@ -2,8 +2,8 @@ import { defineConfig } from "vite-plus";
 
 // `host/` and `mods/` are owned by the game-host and addon work and opt in to
 // lint and format on their own; everything under the four workspace globs is
-// checked.
-const foreign = ["mods/**", "host/**", ".agents/**"];
+// checked, and so is the host agent, which is a workspace package.
+const foreign = ["mods/**", "host/*", "!host/agent", ".agents/**"];
 
 export default defineConfig({
   test: {
@@ -12,6 +12,7 @@ export default defineConfig({
       "apps/**/*.test.{ts,tsx}",
       "services/**/*.test.{ts,tsx}",
       "tools/**/*.test.{ts,tsx}",
+      "host/agent/**/*.test.{ts,tsx}",
     ],
     passWithNoTests: true,
   },

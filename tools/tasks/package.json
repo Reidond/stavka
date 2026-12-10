@@ -4,8 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "deploy:production": "node --import tsx src/cli.ts deploy-production",
     "eval": "node --import tsx src/cli.ts eval",
     "lint:tailwind": "node --import tsx src/cli.ts lint-tailwind",
+    "mod:check": "node --import tsx src/cli.ts mod-check",
+    "mod:deploy": "node --import tsx src/cli.ts mod-deploy",
+    "mod:doctor": "node --import tsx src/cli.ts mod-doctor",
+    "mod:logs": "node --import tsx src/cli.ts mod-logs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify": "node --import tsx src/cli.ts verify"
   },

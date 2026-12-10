@@ -1,0 +1,94 @@
+import { HostApi } from "@stavka/host-api";
+import { Effect, Layer } from "effect";
+import { HttpApiBuilder } from "effect/unstable/httpapi";
+
+import {
+  type BadInput,
+  type BuildNotFound,
+  type Busy,
+  Host,
+  type RunNotFound,
+  type ServerMissing,
+} from "./host";
+import type { PodmanFailed, PodmanUnavailable } from "./podman";
+import type { StoreError } from "./store";
+
+/** One wire error per operation error. Internals never reach the caller's message. */
+const wire = {
+  Busy: (error: Busy) => ({ code: "BUSY" as const, message: error.message }),
+  ServerMissing: (error: ServerMissing) => ({
+    code: "SERVER_MISSING" as const,
+    message: error.message,
+  }),
+  RunNotFound: (error: RunNotFound) => ({ code: "RUN_NOT_FOUND" as const, message: error.message }),
+  BuildNotFound: (error: BuildNotFound) => ({
+    code: "BUILD_NOT_FOUND" as const,
+    message: error.message,
+  }),
+  BadInput: (error: BadInput) => ({ code: "BAD_REQUEST" as const, message: error.message }),
+  PodmanUnavailable: (_: PodmanUnavailable) => ({
+    code: "PODMAN_UNAVAILABLE" as const,
+    message: "the agent cannot reach the Podman API socket",
+  }),
+  PodmanFailed: (error: PodmanFailed) => ({
+    code: "INTERNAL" as const,
+    message: `Podman answered ${error.status}`,
+  }),
+  StoreError: (_: StoreError) => ({
+    code: "INTERNAL" as const,
+    message: "the agent could not read or write its data directory",
+  }),
+};
+
+type Tag = keyof typeof wire;
+type Wire<E extends { readonly _tag: Tag }> = ReturnType<(typeof wire)[E["_tag"]]>;
+
+const respond = <A, E extends { readonly _tag: Tag }, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, Wire<E>, R> =>
+  effect.pipe(
+    Effect.tapError((error) => Effect.logWarning("operation failed", error)),
+    Effect.mapError((error) =>
+      (wire[error._tag] as (error: { readonly _tag: Tag }) => Wire<E>)(error),
+    ),
+  );
+
+const use = <A, E extends { readonly _tag: Tag }>(
+  select: (host: Host["Service"]) => Effect.Effect<A, E>,
+) =>
+  respond(
+    Effect.gen(function* () {
+      return yield* select(yield* Host);
+    }),
+  );
+
+const ServerHandlers = HttpApiBuilder.group(HostApi, "server", (handlers) =>
+  handlers
+    .handle("status", () => use((host) => host.status))
+    .handle("start", () => use((host) => host.start))
+    .handle("stop", () => use((host) => host.stop))
+    .handle("restart", () => use((host) => host.restart))
+    .handle("installAddon", ({ payload }) => use((host) => host.installAddon(payload))),
+);
+
+const ChecksHandlers = HttpApiBuilder.group(HostApi, "checks", (handlers) =>
+  handlers
+    .handle("startCheck", ({ payload }) => use((host) => host.startCheck(payload)))
+    .handle("listChecks", () => use((host) => Effect.map(host.listChecks, (runs) => ({ runs }))))
+    .handle("getCheck", ({ params }) => use((host) => host.getCheck(params.run_id))),
+);
+
+const ObserveHandlers = HttpApiBuilder.group(HostApi, "observe", (handlers) =>
+  handlers
+    .handle("logs", ({ query }) => use((host) => host.logs(query)))
+    .handle("doctor", () =>
+      Effect.gen(function* () {
+        return yield* (yield* Host).doctor;
+      }),
+    ),
+);
+
+/** The contract, implemented. Needs `Host` and the `HostAgentAuth` layer. */
+export const HostApiLive = HttpApiBuilder.layer(HostApi).pipe(
+  Layer.provide([ServerHandlers, ChecksHandlers, ObserveHandlers]),
+);

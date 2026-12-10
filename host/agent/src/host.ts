@@ -1,0 +1,524 @@
+import { randomBytes } from "node:crypto";
+
+import {
+  type CheckRun,
+  type CheckStarted,
+  DEFAULT_LOG_LINES,
+  type DoctorFinding,
+  type DoctorReport,
+  type InstallAddonRequest,
+  type InstallAddonResult,
+  type LogLevel,
+  type LogPage,
+  type LogSource,
+  type ServerState,
+  type ServerStatus,
+  type StartCheckRequest,
+} from "@stavka/host-api";
+import { Clock, Context, Data, Duration, Effect, Layer, Option } from "effect";
+
+import { AGENT_VERSION, AgentConfig, CONNECTED_MARKER, TEST_CONTAINER_PREFIX } from "./config";
+import { lastPlayerCount, selectLines } from "./log-lines";
+import { type ContainerInfo, Podman, type PodmanError } from "./podman";
+import { layout, type ResultFile, Store, type StoreError } from "./store";
+
+export class Busy extends Data.TaggedError("Busy")<{ readonly message: string }> {}
+export class ServerMissing extends Data.TaggedError("ServerMissing")<{
+  readonly message: string;
+}> {}
+export class RunNotFound extends Data.TaggedError("RunNotFound")<{ readonly message: string }> {}
+export class BuildNotFound extends Data.TaggedError("BuildNotFound")<{
+  readonly message: string;
+}> {}
+export class BadInput extends Data.TaggedError("BadInput")<{ readonly message: string }> {}
+
+type Infra = PodmanError | StoreError;
+
+export interface LogRequest {
+  readonly source?: LogSource;
+  readonly level?: LogLevel;
+  readonly limit?: number;
+  readonly since_ms?: number;
+  readonly contains?: string;
+  readonly run_id?: string;
+}
+
+/**
+ * The agent's operations. The HTTP handlers and the CLI both call these and
+ * nothing else; there is no operation that takes a command or a container name.
+ */
+export interface HostShape {
+  readonly status: Effect.Effect<ServerStatus, Infra>;
+  readonly start: Effect.Effect<ServerStatus, Infra | Busy | ServerMissing>;
+  readonly stop: Effect.Effect<ServerStatus, Infra | Busy | ServerMissing>;
+  readonly restart: Effect.Effect<ServerStatus, Infra | Busy | ServerMissing>;
+  readonly installAddon: (
+    request: InstallAddonRequest,
+  ) => Effect.Effect<InstallAddonResult, Infra | Busy | ServerMissing | BuildNotFound>;
+  /** Returns as soon as the run is recorded; the run continues in the background. */
+  readonly startCheck: (
+    request: StartCheckRequest,
+  ) => Effect.Effect<CheckStarted, Infra | Busy | BuildNotFound>;
+  /** The same run, awaited. The CLI uses this. */
+  readonly runCheck: (
+    request: StartCheckRequest,
+  ) => Effect.Effect<CheckRun, Infra | Busy | BuildNotFound>;
+  readonly listChecks: Effect.Effect<ReadonlyArray<CheckRun>, Infra>;
+  readonly getCheck: (runId: string) => Effect.Effect<CheckRun, Infra | RunNotFound>;
+  readonly logs: (request: LogRequest) => Effect.Effect<LogPage, Infra | RunNotFound | BadInput>;
+  readonly doctor: Effect.Effect<DoctorReport>;
+}
+
+export class Host extends Context.Service<Host, HostShape>()("@stavka/host-agent/Host") {}
+
+const SERVER_LOCK = "server";
+const CHECK_LOCK = "check";
+const SERVER_LOCK_TTL_MS = 10 * 60 * 1000;
+/** How many of the newest log lines are searched for a filter or a marker. */
+const LOG_SCAN_LINES = 5000;
+const RECENT_RUNS = 20;
+const LOW_DISK_BYTES = 10 * 1024 ** 3;
+
+/** Exit codes of a container that was stopped rather than one that crashed. */
+const STOPPED_EXIT_CODES: ReadonlyArray<number | null> = [0, 137, 143, null];
+
+export const serverState = (info: ContainerInfo): ServerState => {
+  switch (info.state) {
+    case "running":
+      return "running";
+    case "stopping":
+      return "stopping";
+    case "initialized":
+    case "starting":
+      return "starting";
+    case "created":
+    case "configured":
+    case "paused":
+      return "stopped";
+    case "exited":
+    case "stopped":
+      return STOPPED_EXIT_CODES.includes(info.exitCode) ? "stopped" : "failed";
+    default:
+      return "failed";
+  }
+};
+
+const cut = (text: string, length: number): string => text.slice(0, length);
+
+const describe = (error: Infra): string =>
+  error._tag === "PodmanFailed" ? `podman ${error.status}: ${error.message}` : error.message;
+
+export const HostLive = Layer.effect(
+  Host,
+  Effect.gen(function* () {
+    const podman = yield* Podman;
+    const store = yield* Store;
+    const settings = yield* AgentConfig;
+    const server = settings.serverContainer;
+
+    const locked =
+      (name: string, holder: string, ttlMs: number) =>
+      <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.acquireUseRelease(
+          store
+            .acquireLock(name, holder, ttlMs)
+            .pipe(
+              Effect.catchTag("LockHeld", (held) =>
+                Effect.fail(new Busy({ message: `${held.name} is held by ${held.holder}` })),
+              ),
+            ),
+          () => effect,
+          () => store.releaseLock(name),
+        );
+
+    const status: HostShape["status"] = Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const addonBuild = yield* store.addonBuild;
+      const found = yield* podman.inspect(server);
+      if (Option.isNone(found)) {
+        return {
+          state: "missing",
+          container: server,
+          image: null,
+          game_version: null,
+          addon_build: addonBuild,
+          started_at_ms: null,
+          uptime_seconds: null,
+          player_count: null,
+          bridge_connected: null,
+          checked_at_ms: now,
+        };
+      }
+      const info = found.value;
+      const state = serverState(info);
+      const running = state === "running";
+      const lines = running
+        ? yield* podman.logs(server, {
+            sinceMs: info.startedAtMs ?? undefined,
+            tail: LOG_SCAN_LINES,
+          })
+        : [];
+      return {
+        state,
+        container: server,
+        image: info.image === "" ? null : cut(info.image, 2000),
+        game_version: info.labels["stavka.game-version"] ?? null,
+        addon_build: addonBuild,
+        started_at_ms: running ? info.startedAtMs : null,
+        uptime_seconds:
+          running && info.startedAtMs !== null
+            ? Math.max(0, Math.floor((now - info.startedAtMs) / 1000))
+            : null,
+        player_count: running ? lastPlayerCount(lines) : null,
+        bridge_connected: running
+          ? lines.some((line) => line.text.includes(CONNECTED_MARKER))
+          : null,
+        checked_at_ms: now,
+      };
+    });
+
+    const requireServer = podman.inspect(server).pipe(
+      Effect.flatMap((found) =>
+        Option.isSome(found)
+          ? Effect.succeed(found.value)
+          : Effect.fail(
+              new ServerMissing({
+                message: `the ${server} container has not been created on the host`,
+              }),
+            ),
+      ),
+    );
+
+    const lifecycle = (holder: string, act: (info: ContainerInfo) => Effect.Effect<void, Infra>) =>
+      Effect.gen(function* () {
+        yield* act(yield* requireServer);
+        return yield* status;
+      }).pipe(locked(SERVER_LOCK, holder, SERVER_LOCK_TTL_MS));
+
+    const installAddon: HostShape["installAddon"] = (request) =>
+      Effect.gen(function* () {
+        if (!(yield* store.buildExists(request.build))) {
+          return yield* new BuildNotFound({
+            message: `no build ${request.build} in the agent's builds directory`,
+          });
+        }
+        yield* requireServer;
+        yield* store.installBuild(request.build);
+        yield* store.setAddonBuild(request.build);
+        const began = yield* Clock.currentTimeMillis;
+        yield* podman.restart(server, settings.stopTimeoutSeconds);
+        const deadline = began + (request.wait_seconds ?? 90) * 1000;
+        let current = yield* status;
+        while (current.bridge_connected !== true && (yield* Clock.currentTimeMillis) < deadline) {
+          yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
+          current = yield* status;
+        }
+        return {
+          build: request.build,
+          status:
+            current.bridge_connected === true ? ("connected" as const) : ("installed" as const),
+          waited_ms: (yield* Clock.currentTimeMillis) - began,
+          server: current,
+        };
+      }).pipe(locked(SERVER_LOCK, `install ${request.build}`, SERVER_LOCK_TTL_MS));
+
+    type Outcome = Pick<
+      CheckRun,
+      | "status"
+      | "message"
+      | "source_hash"
+      | "game_version"
+      | "diagnostics"
+      | "assertions"
+      | "timings"
+    >;
+    const outcome = (status: CheckRun["status"], message: string | null): Outcome => ({
+      status,
+      message: message === null ? null : cut(message, 2000),
+      source_hash: null,
+      game_version: null,
+      diagnostics: [],
+      assertions: [],
+      timings: [],
+    });
+    const fromResult = (result: ResultFile): Outcome => ({
+      status: result.status,
+      message: result.message == null ? null : cut(result.message, 2000),
+      source_hash: result.source_hash == null ? null : cut(result.source_hash, 128),
+      game_version: result.game_version == null ? null : cut(result.game_version, 128),
+      diagnostics: (result.diagnostics ?? []).map((entry) => ({
+        file: cut(entry.file, 2000),
+        line:
+          entry.line != null && Number.isInteger(entry.line) && entry.line >= 0 ? entry.line : null,
+        message: cut(entry.message, 2000),
+      })),
+      assertions: (result.assertions ?? []).map((entry) => ({
+        name: cut(entry.name, 2000),
+        passed: entry.passed,
+        message: entry.message == null ? null : cut(entry.message, 2000),
+      })),
+      timings: (result.timings ?? []).flatMap((entry) =>
+        entry.step.trim() !== "" && Number.isFinite(entry.ms) && entry.ms >= 0
+          ? [{ step: cut(entry.step.trim(), 128), ms: Math.round(entry.ms) }]
+          : [],
+      ),
+    });
+
+    /** Never fails: whatever goes wrong becomes the run's status and message. */
+    const executeCheck = (queued: CheckRun): Effect.Effect<CheckRun> =>
+      Effect.gen(function* () {
+        const name = `${TEST_CONTAINER_PREFIX}${queued.run_id}`;
+        const running: CheckRun = {
+          ...queued,
+          status: "running",
+          started_at_ms: yield* Clock.currentTimeMillis,
+        };
+        const attempt = Effect.gen(function* () {
+          yield* store.saveRun(running);
+          if (settings.hostDataDir === undefined) {
+            return outcome(
+              "blocked",
+              "STAVKA_HOST_DATA_DIR is not set, so a check container cannot be given its directories",
+            );
+          }
+          if (!(yield* podman.imageExists(settings.reforgerImage))) {
+            return outcome("blocked", `the image ${settings.reforgerImage} is not on the host`);
+          }
+          const host = layout(settings.hostDataDir);
+          yield* store.prepareResult(queued.run_id);
+          yield* podman.create({
+            name,
+            image: settings.reforgerImage,
+            command: ["check", queued.kind],
+            env: { STAVKA_CHECK_RUN: queued.run_id, STAVKA_CHECK_KIND: queued.kind },
+            labels: { "stavka.role": "check", "stavka.run": queued.run_id },
+            binds: [
+              { source: host.result(queued.run_id), destination: "/result", readOnly: false },
+              {
+                source: queued.build === null ? host.sources : host.build(queued.build),
+                destination: "/addons/Stavka",
+                readOnly: true,
+              },
+            ],
+            volumes: [{ name: settings.gameVolume, destination: "/reforger", readOnly: true }],
+          });
+          yield* podman.start(name);
+          const exit = yield* podman
+            .wait(name)
+            .pipe(Effect.timeoutOption(Duration.seconds(settings.checkTimeoutSeconds)));
+          const lines = yield* podman
+            .logs(name, { sinceMs: undefined, tail: LOG_SCAN_LINES })
+            .pipe(Effect.orElseSucceed(() => []));
+          yield* store.saveRunLog(queued.run_id, lines);
+          if (Option.isNone(exit)) {
+            return outcome(
+              "timeout",
+              `no result after ${settings.checkTimeoutSeconds} s; the container was removed`,
+            );
+          }
+          const result = yield* store.readResult(queued.run_id);
+          if (result === "invalid") {
+            return outcome("blocked", "the check wrote a result file the agent cannot read");
+          }
+          if (Option.isNone(result)) {
+            return outcome(
+              "blocked",
+              `the check container exited with code ${exit.value} and wrote no result file`,
+            );
+          }
+          return fromResult(result.value);
+        }).pipe(
+          Effect.catch((error) => Effect.succeed(outcome("blocked", describe(error)))),
+          Effect.ensuring(podman.remove(name).pipe(Effect.ignore)),
+        );
+        const finished: CheckRun = {
+          ...running,
+          ...(yield* attempt),
+          finished_at_ms: yield* Clock.currentTimeMillis,
+        };
+        yield* store.saveRun(finished).pipe(Effect.ignore);
+        return finished;
+      });
+
+    /** Validate, take the host's one check slot and record the run as queued. */
+    const admitCheck = (request: StartCheckRequest) =>
+      Effect.gen(function* () {
+        if (request.build !== undefined && !(yield* store.buildExists(request.build))) {
+          return yield* new BuildNotFound({
+            message: `no build ${request.build} in the agent's builds directory`,
+          });
+        }
+        const now = yield* Clock.currentTimeMillis;
+        const runId = `r-${Math.floor(now / 1000)}-${randomBytes(3).toString("hex")}`;
+        yield* store
+          .acquireLock(CHECK_LOCK, runId, (settings.checkTimeoutSeconds + 120) * 1000)
+          .pipe(
+            Effect.catchTag("LockHeld", (held) =>
+              Effect.fail(new Busy({ message: `check ${held.holder} is still running` })),
+            ),
+          );
+        const run: CheckRun = {
+          run_id: runId,
+          kind: request.kind,
+          status: "queued",
+          build: request.build ?? null,
+          created_at_ms: now,
+          started_at_ms: null,
+          finished_at_ms: null,
+          message: null,
+          source_hash: null,
+          game_version: null,
+          diagnostics: [],
+          assertions: [],
+          timings: [],
+        };
+        yield* store.saveRun(run).pipe(Effect.tapError(() => store.releaseLock(CHECK_LOCK)));
+        return run;
+      });
+    const finishCheck = (run: CheckRun) =>
+      executeCheck(run).pipe(Effect.ensuring(store.releaseLock(CHECK_LOCK)));
+
+    const logs: HostShape["logs"] = (request) =>
+      Effect.gen(function* () {
+        const source = request.source ?? "server";
+        const level = request.level ?? "error";
+        let raw;
+        if (source === "check") {
+          if (request.run_id === undefined) {
+            return yield* new BadInput({ message: "source=check needs run_id" });
+          }
+          if (Option.isNone(yield* store.getRun(request.run_id))) {
+            return yield* new RunNotFound({ message: `no check run ${request.run_id}` });
+          }
+          raw = yield* store.readRunLog(request.run_id);
+        } else {
+          const name = source === "server" ? server : settings.agentContainer;
+          if (Option.isNone(yield* podman.inspect(name))) {
+            return { source, level, lines: [], truncated: false };
+          }
+          raw = yield* podman.logs(name, { sinceMs: request.since_ms, tail: LOG_SCAN_LINES });
+        }
+        const selected = selectLines(raw, {
+          level,
+          limit: request.limit ?? DEFAULT_LOG_LINES,
+          sinceMs: request.since_ms,
+          contains: request.contains,
+        });
+        return { source, level, lines: selected.lines, truncated: selected.truncated };
+      });
+
+    const doctor: HostShape["doctor"] = Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const findings: Array<DoctorFinding> = [];
+      const note = (name: string, status: DoctorFinding["status"], message: string) =>
+        findings.push({ name, status, message: cut(message, 2000) });
+
+      const version = yield* Effect.result(podman.version);
+      const podmanVersion = version._tag === "Success" ? version.success : null;
+      if (version._tag === "Success") note("podman", "ok", `Podman ${version.success}`);
+      else note("podman", "failed", `cannot reach the Podman API: ${describe(version.failure)}`);
+
+      const listed = yield* podman.list.pipe(Effect.orElseSucceed(() => []));
+      const runs = yield* store.listRuns(RECENT_RUNS).pipe(Effect.orElseSucceed(() => []));
+      const active = new Set(
+        runs
+          .filter((run) => run.status === "queued" || run.status === "running")
+          .map((run) => `${TEST_CONTAINER_PREFIX}${run.run_id}`),
+      );
+      const managed = listed.filter(
+        (container) =>
+          container.name === server ||
+          container.name === settings.agentContainer ||
+          container.name.startsWith(TEST_CONTAINER_PREFIX),
+      );
+      const containers = managed.map((container) => ({
+        name: cut(container.name, 2000),
+        image: cut(container.image, 2000),
+        state: cut(container.state.trim() === "" ? "unknown" : container.state.trim(), 128),
+        created_at_ms: container.createdAtMs,
+        stale: container.name.startsWith(TEST_CONTAINER_PREFIX)
+          ? !active.has(container.name)
+          : container.state === "dead",
+      }));
+      const stale = containers.filter((container) => container.stale);
+      if (stale.length > 0) {
+        note("stale-containers", "warning", `stale: ${stale.map((c) => c.name).join(", ")}`);
+      } else note("stale-containers", "ok", "none");
+
+      const serverInfo = managed.find((container) => container.name === server);
+      if (version._tag === "Success") {
+        if (serverInfo === undefined) {
+          note("server", "warning", `the ${server} container has not been created`);
+        } else note("server", "ok", `${server} is ${serverInfo.state}`);
+        const image = yield* podman
+          .imageExists(settings.reforgerImage)
+          .pipe(Effect.orElseSucceed(() => false));
+        if (image) note("image", "ok", settings.reforgerImage);
+        else note("image", "warning", `the image ${settings.reforgerImage} is not on the host`);
+      }
+
+      const disk = yield* store.disk;
+      if (disk === null) note("disk", "warning", "cannot read the data directory's file system");
+      else if (disk.free_bytes < LOW_DISK_BYTES) {
+        note("disk", "warning", `${Math.floor(disk.free_bytes / 1024 ** 3)} GiB free`);
+      } else note("disk", "ok", `${Math.floor(disk.free_bytes / 1024 ** 3)} GiB free`);
+
+      const held = yield* store.locks.pipe(Effect.orElseSucceed(() => []));
+      const expired = held.filter((lock) => lock.expires_at_ms <= now);
+      if (expired.length > 0) {
+        note("locks", "warning", `expired: ${expired.map((lock) => lock.name).join(", ")}`);
+      } else note("locks", "ok", held.length === 0 ? "none held" : `${held.length} held`);
+
+      if (settings.hostDataDir === undefined) {
+        note("host-data-dir", "warning", "STAVKA_HOST_DATA_DIR is not set; checks will be blocked");
+      } else note("host-data-dir", "ok", settings.hostDataDir);
+
+      return {
+        ok: findings.every((finding) => finding.status !== "failed"),
+        checked_at_ms: now,
+        agent_version: AGENT_VERSION,
+        podman_version: podmanVersion === null ? null : cut(podmanVersion, 128),
+        game_version: serverInfo?.labels["stavka.game-version"] ?? null,
+        disk,
+        containers,
+        locks: held.map((lock) => ({
+          name: lock.name,
+          holder: cut(lock.holder, 2000),
+          held_since_ms: lock.held_since_ms,
+        })),
+        findings,
+      };
+    });
+
+    const host: HostShape = {
+      status,
+      start: lifecycle("start", (info) =>
+        serverState(info) === "running" ? Effect.void : podman.start(server),
+      ),
+      stop: lifecycle("stop", () => podman.stop(server, settings.stopTimeoutSeconds)),
+      restart: lifecycle("restart", () => podman.restart(server, settings.stopTimeoutSeconds)),
+      installAddon,
+      startCheck: (request) =>
+        Effect.gen(function* () {
+          const run = yield* admitCheck(request);
+          yield* Effect.forkDetach(finishCheck(run));
+          return { run_id: run.run_id };
+        }),
+      runCheck: (request) => Effect.flatMap(admitCheck(request), finishCheck),
+      listChecks: store.listRuns(RECENT_RUNS),
+      getCheck: (runId) =>
+        store
+          .getRun(runId)
+          .pipe(
+            Effect.flatMap((run) =>
+              Option.isSome(run)
+                ? Effect.succeed(run.value)
+                : Effect.fail(new RunNotFound({ message: `no check run ${runId}` })),
+            ),
+          ),
+      logs,
+      doctor,
+    };
+    return host;
+  }),
+);

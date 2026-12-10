@@ -3,6 +3,7 @@ packages:
   - "apps/*"
   - "services/*"
   - "tools/*"
+  - "host/agent"
 
 allowBuilds:
   esbuild: true

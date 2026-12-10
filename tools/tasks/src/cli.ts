@@ -4,9 +4,11 @@ import { fileURLToPath } from "node:url";
 
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Data, Effect, Schema } from "effect";
-import { ChildProcess } from "effect/unstable/process";
 
+import { deployProduction } from "./deploy";
+import { modCheck, modDeploy, modDoctor, modLogs } from "./mod";
 import { runReplay } from "./replay";
+import { runSequentially } from "./run";
 import {
   parseEvalArguments,
   tailwindLintTask,
@@ -15,12 +17,16 @@ import {
   workspaceReplayTask,
 } from "./task-plan";
 
-const TaskName = Schema.Literals(["verify", "eval", "lint-tailwind"]);
-
-class TaskCommandFailed extends Data.TaggedError("TaskCommandFailed")<{
-  readonly label: string;
-  readonly exitCode: number;
-}> {}
+const TaskName = Schema.Literals([
+  "verify",
+  "eval",
+  "lint-tailwind",
+  "deploy-production",
+  "mod-check",
+  "mod-deploy",
+  "mod-logs",
+  "mod-doctor",
+]);
 
 class TaskUsageError extends Data.TaggedError("TaskUsageError")<{
   readonly message: string;
@@ -30,29 +36,7 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = resolve(packageRoot, "../..");
 const defaultFixtures = resolve(packageRoot, "fixtures/replay");
 
-const runCommand = (command: TaskCommand) =>
-  Effect.gen(function* () {
-    yield* Console.log(`\n> ${command.label}`);
-    const handle = yield* ChildProcess.make(command.executable, command.arguments, {
-      cwd: repositoryRoot,
-      detached: false,
-      stdin: "inherit",
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    const exitCode = Number(yield* handle.exitCode);
-    if (exitCode !== 0) {
-      return yield* new TaskCommandFailed({ label: command.label, exitCode });
-    }
-  }).pipe(
-    Effect.scoped,
-    Effect.catchTag("PlatformError", () =>
-      Effect.fail(new TaskCommandFailed({ label: command.label, exitCode: 1 })),
-    ),
-  );
-
-const runAll = (commands: ReadonlyArray<TaskCommand>) =>
-  Effect.forEach(commands, runCommand, { discard: true });
+const runAll = (commands: ReadonlyArray<TaskCommand>) => runSequentially(repositoryRoot, commands);
 
 const evaluate = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -90,6 +74,16 @@ const program = Effect.gen(function* () {
         return yield* Console.log("lint:tailwind: no application with Tailwind classes yet.");
       }
       return yield* runAll(tailwindLintTask);
+    case "deploy-production":
+      return yield* deployProduction(repositoryRoot);
+    case "mod-check":
+      return yield* modCheck(repositoryRoot, args);
+    case "mod-deploy":
+      return yield* modDeploy(repositoryRoot, args);
+    case "mod-logs":
+      return yield* modLogs(repositoryRoot, args);
+    case "mod-doctor":
+      return yield* modDoctor(repositoryRoot);
   }
 }).pipe(
   Effect.tapError((error) => Console.error(`\n${error._tag}: ${JSON.stringify(error)}`)),
