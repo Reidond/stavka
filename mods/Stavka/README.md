@@ -51,7 +51,7 @@ logs the engine's reason, kept by a `modded class SCR_AIGroupUtilityComponent`
 in `StavkaSeizing.c` (`OnMoveFailed`):
 
 ```text
-[Stavka] Order c1-9: waypoint dropped 412 m from its destination, 11 s after the order, move error <EMoveError>; given again once.
+[Stavka] Order c1796934341-201: waypoint dropped 630 m from its destination, 13 s after the order, move error STUCK; given again once.
 ```
 
 A second drop fails the order with `destination_not_reached`.
