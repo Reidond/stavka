@@ -9,6 +9,7 @@ import { deployProduction } from "./deploy";
 import { modCheck, modDeploy, modDoctor, modLogs } from "./mod";
 import { runReplay } from "./replay";
 import { runSequentially } from "./run";
+import { sessionReplay } from "./session-replay";
 import {
   parseEvalArguments,
   tailwindLintTask,
@@ -26,6 +27,7 @@ const TaskName = Schema.Literals([
   "mod-deploy",
   "mod-logs",
   "mod-doctor",
+  "session-replay",
 ]);
 
 class TaskUsageError extends Data.TaggedError("TaskUsageError")<{
@@ -84,6 +86,8 @@ const program = Effect.gen(function* () {
       return yield* modLogs(repositoryRoot, args);
     case "mod-doctor":
       return yield* modDoctor(repositoryRoot);
+    case "session-replay":
+      return yield* sessionReplay(repositoryRoot, args);
   }
 }).pipe(
   Effect.tapError((error) => Console.error(`\n${error._tag}: ${JSON.stringify(error)}`)),
