@@ -1,0 +1,109 @@
+import { Config, Context, Effect, Layer } from "effect";
+
+/**
+ * Every interval and threshold the Commander uses. Each can be overridden by a
+ * Worker variable of the same name; the defaults are the values chosen for
+ * release 0.1 and listed in the pull request that introduced them.
+ */
+export interface CommanderSettings {
+  /** The general decides about this often (`PRODUCT.md` section 5.3). */
+  readonly generalIntervalMs: number;
+  /** Two general decisions are never closer than this, whatever triage says. */
+  readonly generalMinSpacingMs: number;
+  readonly generalDeadlineMs: number;
+  /** Consecutive `invalid`, `timeout` or `failed` results before `degraded`. */
+  readonly generalFailureLimit: number;
+  readonly ruleIntervalMs: number;
+  /** A group is asked again on its heartbeat only while a contact is this close. */
+  readonly sergeantHeartbeatMs: number;
+  /** Minimum time between two questions about the same group. */
+  readonly sergeantMinSpacingMs: number;
+  readonly sergeantDeadlineMs: number;
+  readonly sergeantBatchSize: number;
+  readonly sergeantFailureLimit: number;
+  /** A sergeant answer is acted on only at or above this confidence. */
+  readonly sergeantConfidence: number;
+  /** Probability at which triage wakes the general early. */
+  readonly triageThreshold: number;
+  /** Contacts farther than this are not a group's business. */
+  readonly contactRangeMeters: number;
+  /** While the model path is polled for due sergeants. */
+  readonly sergeantPollMs: number;
+  /** `degraded` lasts this long when inference gives no reset time. */
+  readonly degradedBackoffMs: number;
+  readonly degradedBackoffMaxMs: number;
+  readonly tickRateIdleMs: number;
+  readonly tickRateActiveMs: number;
+  /** No tick for this long means the session is not connected. */
+  readonly connectionTimeoutMs: number;
+  /** A sent command with no receipt is sent again after this long. */
+  readonly commandResendMs: number;
+  readonly commandMaxAttempts: number;
+  /** Stored tick replies kept behind the newest tick for idempotent retries. */
+  readonly tickReplyWindow: number;
+  readonly registryPublishMs: number;
+  readonly debriefDeadlineMs: number;
+  /** Manpower the rule commander never spends below, per doctrine weight. */
+  readonly ruleReserveManpower: number;
+}
+
+export const defaultSettings: CommanderSettings = {
+  generalIntervalMs: 45_000,
+  generalMinSpacingMs: 10_000,
+  generalDeadlineMs: 60_000,
+  generalFailureLimit: 3,
+  ruleIntervalMs: 45_000,
+  sergeantHeartbeatMs: 60_000,
+  sergeantMinSpacingMs: 10_000,
+  sergeantDeadlineMs: 2_000,
+  sergeantBatchSize: 6,
+  sergeantFailureLimit: 5,
+  sergeantConfidence: 0.6,
+  triageThreshold: 0.6,
+  contactRangeMeters: 600,
+  sergeantPollMs: 5_000,
+  degradedBackoffMs: 120_000,
+  degradedBackoffMaxMs: 900_000,
+  tickRateIdleMs: 2_000,
+  tickRateActiveMs: 1_000,
+  connectionTimeoutMs: 60_000,
+  commandResendMs: 15_000,
+  commandMaxAttempts: 3,
+  tickReplyWindow: 64,
+  registryPublishMs: 10_000,
+  debriefDeadlineMs: 120_000,
+  ruleReserveManpower: 12,
+};
+
+export class CommanderConfig extends Context.Service<CommanderConfig, CommanderSettings>()(
+  "@stavka/commander/CommanderConfig",
+) {}
+
+const seconds = (name: string, fallbackMs: number) =>
+  Config.number(name).pipe(
+    Config.withDefault(fallbackMs / 1000),
+    Config.map((value) => Math.max(0.1, value) * 1000),
+  );
+
+const settings = Config.all({
+  generalIntervalMs: seconds("GENERAL_INTERVAL_SECONDS", defaultSettings.generalIntervalMs),
+  ruleIntervalMs: seconds("RULE_INTERVAL_SECONDS", defaultSettings.ruleIntervalMs),
+  sergeantHeartbeatMs: seconds("SERGEANT_HEARTBEAT_SECONDS", defaultSettings.sergeantHeartbeatMs),
+  sergeantConfidence: Config.number("SERGEANT_CONFIDENCE").pipe(
+    Config.withDefault(defaultSettings.sergeantConfidence),
+  ),
+  triageThreshold: Config.number("TRIAGE_THRESHOLD").pipe(
+    Config.withDefault(defaultSettings.triageThreshold),
+  ),
+});
+
+/** Reads overrides through Effect Config; anything unset keeps its default. */
+export const CommanderConfigLive = Layer.effect(
+  CommanderConfig,
+  Effect.gen(function* () {
+    const overrides = yield* settings;
+    return { ...defaultSettings, ...overrides };
+  }),
+);
+
+export const CommanderConfigDefault = Layer.succeed(CommanderConfig, defaultSettings);

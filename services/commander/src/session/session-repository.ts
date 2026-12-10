@@ -1,0 +1,393 @@
+import type { Command, GameEvent, TickResponse } from "@stavka/protocol";
+import { Context, Data, Effect, Layer, Schema } from "effect";
+
+import type { SqlExecutor, SqlRow, SqlValue } from "../storage/sql";
+import {
+  type CommandRecord,
+  type CommandStatus,
+  DebriefDoc,
+  type DecisionRecord,
+  Meta,
+  StoredMap,
+  Tactical,
+  World,
+} from "./model";
+
+export class StorageError extends Data.TaggedError("StorageError")<{
+  readonly operation: string;
+  readonly cause: unknown;
+}> {}
+
+export interface StoredTickReply {
+  readonly body_hash: string;
+  readonly reply: TickResponse;
+}
+
+export interface CommandPatch {
+  readonly status: CommandStatus;
+  readonly reason?: string | null;
+  readonly sent_tick_id?: number | null;
+  readonly sent_at_ms?: number | null;
+  readonly attempts?: number;
+  readonly updated_at_ms: number;
+}
+
+type Read<A> = Effect.Effect<A, StorageError>;
+
+export interface SessionRepositoryShape {
+  readonly loadMeta: Read<Meta | null>;
+  readonly saveMeta: (meta: Meta) => Read<void>;
+  readonly loadWorld: Read<World | null>;
+  readonly saveWorld: (world: World) => Read<void>;
+  readonly loadTactical: Read<Tactical | null>;
+  readonly saveTactical: (tactical: Tactical) => Read<void>;
+  readonly loadMap: Read<StoredMap | null>;
+  readonly saveMap: (map: StoredMap) => Read<void>;
+  readonly loadDebrief: Read<DebriefDoc | null>;
+  readonly saveDebrief: (debrief: DebriefDoc) => Read<void>;
+
+  readonly findTickReply: (epoch: number, tickId: number) => Read<StoredTickReply | null>;
+  readonly saveTickReply: (
+    epoch: number,
+    tickId: number,
+    bodyHash: string,
+    reply: TickResponse,
+  ) => Read<void>;
+  /** Drops replies of older epochs and of ticks before `keepFromTickId`. */
+  readonly pruneTickReplies: (epoch: number, keepFromTickId: number) => Read<void>;
+
+  readonly insertCommand: (record: CommandRecord) => Read<void>;
+  readonly updateCommand: (commandId: string, patch: CommandPatch) => Read<void>;
+  readonly findCommand: (commandId: string) => Read<CommandRecord | null>;
+  /** Commands of one epoch in the given statuses, oldest first. */
+  readonly listCommands: (
+    epoch: number,
+    statuses: ReadonlyArray<CommandStatus>,
+  ) => Read<ReadonlyArray<CommandRecord>>;
+  readonly listRecentCommands: (limit: number) => Read<ReadonlyArray<CommandRecord>>;
+  readonly listCommandsOfDecisions: (
+    decisionIds: ReadonlyArray<string>,
+  ) => Read<ReadonlyArray<CommandRecord>>;
+
+  readonly saveDecision: (record: DecisionRecord) => Read<void>;
+  readonly findDecision: (id: string) => Read<DecisionRecord | null>;
+  /** Newest first. `actor` narrows to one decider. */
+  readonly listDecisions: (
+    limit: number,
+    actor?: DecisionRecord["actor"],
+  ) => Read<ReadonlyArray<DecisionRecord>>;
+
+  /** Stores an event once; false when its id was already seen. */
+  readonly recordEvent: (epoch: number, event: GameEvent, atMs: number) => Read<boolean>;
+  readonly listRecentEvents: (limit: number) => Read<ReadonlyArray<GameEvent>>;
+}
+
+/** The only module that knows a session's SQL schema. */
+export class SessionRepository extends Context.Service<SessionRepository, SessionRepositoryShape>()(
+  "@stavka/commander/SessionRepository",
+) {}
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS documents (
+    name TEXT PRIMARY KEY,
+    body TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS tick_replies (
+    mission_epoch INTEGER NOT NULL,
+    tick_id INTEGER NOT NULL,
+    body_hash TEXT NOT NULL,
+    reply TEXT NOT NULL,
+    PRIMARY KEY (mission_epoch, tick_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS commands (
+    command_id TEXT PRIMARY KEY,
+    mission_epoch INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    command TEXT NOT NULL,
+    group_id TEXT,
+    objective_id TEXT,
+    intent TEXT NOT NULL,
+    decision_id TEXT,
+    status TEXT NOT NULL,
+    reason TEXT,
+    sent_tick_id INTEGER,
+    sent_at_ms INTEGER,
+    attempts INTEGER NOT NULL,
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS commands_by_status ON commands (mission_epoch, status, seq)`,
+  `CREATE INDEX IF NOT EXISTS commands_by_decision ON commands (decision_id)`,
+  `CREATE TABLE IF NOT EXISTS decisions (
+    id TEXT PRIMARY KEY,
+    seq INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    record TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS decisions_by_seq ON decisions (seq)`,
+  `CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY,
+    mission_epoch INTEGER NOT NULL,
+    received_at_ms INTEGER NOT NULL,
+    event TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS events_by_time ON events (received_at_ms)`,
+] as const;
+
+const text = (row: SqlRow, key: string): string => String(row[key]);
+const numberOrNull = (row: SqlRow, key: string): number | null =>
+  row[key] === null || row[key] === undefined ? null : Number(row[key]);
+const textOrNull = (row: SqlRow, key: string): string | null =>
+  row[key] === null || row[key] === undefined ? null : String(row[key]);
+
+const toCommand = (row: SqlRow): CommandRecord => ({
+  command_id: text(row, "command_id"),
+  mission_epoch: Number(row["mission_epoch"]),
+  seq: Number(row["seq"]),
+  command: JSON.parse(text(row, "command")) as Command,
+  group_id: textOrNull(row, "group_id"),
+  objective_id: textOrNull(row, "objective_id"),
+  intent: text(row, "intent"),
+  decision_id: textOrNull(row, "decision_id"),
+  status: text(row, "status") as CommandStatus,
+  reason: textOrNull(row, "reason"),
+  sent_tick_id: numberOrNull(row, "sent_tick_id"),
+  sent_at_ms: numberOrNull(row, "sent_at_ms"),
+  attempts: Number(row["attempts"]),
+  created_at_ms: Number(row["created_at_ms"]),
+  updated_at_ms: Number(row["updated_at_ms"]),
+});
+
+const marks = (count: number): string => Array.from({ length: count }, () => "?").join(", ");
+
+/**
+ * Builds the repository over one SQLite database. Documents are decoded with
+ * their schema once and then served from memory: a Durable Object is the only
+ * writer of its own storage.
+ */
+export const makeSessionRepository = (
+  sql: SqlExecutor,
+): Effect.Effect<SessionRepositoryShape, StorageError> =>
+  Effect.gen(function* () {
+    const attempt = <A>(operation: string, body: () => A): Read<A> =>
+      Effect.try({ try: body, catch: (cause) => new StorageError({ operation, cause }) });
+    const run = (operation: string, statement: string, ...bindings: ReadonlyArray<SqlValue>) =>
+      attempt(operation, () => sql.run(statement, ...bindings));
+
+    for (const statement of SCHEMA) yield* run("initialize", statement);
+
+    const cache = new Map<string, unknown>();
+    const document = <S extends Schema.Top & { readonly DecodingServices: never }>(
+      name: string,
+      schema: S,
+    ) => {
+      const load: Read<S["Type"] | null> = Effect.gen(function* () {
+        if (cache.has(name)) return cache.get(name) as S["Type"] | null;
+        const rows = yield* run(
+          `load ${name}`,
+          "SELECT body FROM documents WHERE name = ?",
+          name,
+        );
+        const row = rows[0];
+        if (row === undefined) {
+          cache.set(name, null);
+          return null;
+        }
+        const value = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(
+          text(row, "body"),
+        ).pipe(
+          Effect.mapError((cause) => new StorageError({ operation: `decode ${name}`, cause })),
+        );
+        cache.set(name, value);
+        return value as S["Type"];
+      });
+      const save = (value: S["Type"]): Read<void> =>
+        run(
+          `save ${name}`,
+          "INSERT INTO documents (name, body) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET body = excluded.body",
+          name,
+          JSON.stringify(value),
+        ).pipe(
+          Effect.map(() => {
+            cache.set(name, value);
+          }),
+        );
+      return { load, save };
+    };
+
+    const meta = document("meta", Meta);
+    const world = document("world", World);
+    const tactical = document("tactical", Tactical);
+    const map = document("map", StoredMap);
+    const debrief = document("debrief", DebriefDoc);
+
+    const decisionOf = (row: SqlRow): DecisionRecord =>
+      JSON.parse(text(row, "record")) as DecisionRecord;
+
+    return {
+      loadMeta: meta.load,
+      saveMeta: meta.save,
+      loadWorld: world.load,
+      saveWorld: world.save,
+      loadTactical: tactical.load,
+      saveTactical: tactical.save,
+      loadMap: map.load,
+      saveMap: map.save,
+      loadDebrief: debrief.load,
+      saveDebrief: debrief.save,
+
+      findTickReply: (epoch, tickId) =>
+        run(
+          "find tick reply",
+          "SELECT body_hash, reply FROM tick_replies WHERE mission_epoch = ? AND tick_id = ?",
+          epoch,
+          tickId,
+        ).pipe(
+          Effect.map((rows) => {
+            const row = rows[0];
+            return row === undefined
+              ? null
+              : {
+                  body_hash: text(row, "body_hash"),
+                  reply: JSON.parse(text(row, "reply")) as TickResponse,
+                };
+          }),
+        ),
+      saveTickReply: (epoch, tickId, bodyHash, reply) =>
+        run(
+          "save tick reply",
+          "INSERT OR REPLACE INTO tick_replies (mission_epoch, tick_id, body_hash, reply) VALUES (?, ?, ?, ?)",
+          epoch,
+          tickId,
+          bodyHash,
+          JSON.stringify(reply),
+        ).pipe(Effect.asVoid),
+      pruneTickReplies: (epoch, keepFromTickId) =>
+        run(
+          "prune tick replies",
+          "DELETE FROM tick_replies WHERE mission_epoch < ? OR (mission_epoch = ? AND tick_id < ?)",
+          epoch,
+          epoch,
+          keepFromTickId,
+        ).pipe(Effect.asVoid),
+
+      insertCommand: (record) =>
+        run(
+          "insert command",
+          `INSERT INTO commands (command_id, mission_epoch, seq, command, group_id, objective_id,
+            intent, decision_id, status, reason, sent_tick_id, sent_at_ms, attempts,
+            created_at_ms, updated_at_ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          record.command_id,
+          record.mission_epoch,
+          record.seq,
+          JSON.stringify(record.command),
+          record.group_id,
+          record.objective_id,
+          record.intent,
+          record.decision_id,
+          record.status,
+          record.reason,
+          record.sent_tick_id,
+          record.sent_at_ms,
+          record.attempts,
+          record.created_at_ms,
+          record.updated_at_ms,
+        ).pipe(Effect.asVoid),
+      updateCommand: (commandId, patch) =>
+        run(
+          "update command",
+          `UPDATE commands SET status = ?, reason = COALESCE(?, reason),
+            sent_tick_id = COALESCE(?, sent_tick_id), sent_at_ms = COALESCE(?, sent_at_ms),
+            attempts = COALESCE(?, attempts), updated_at_ms = ?
+           WHERE command_id = ?`,
+          patch.status,
+          patch.reason ?? null,
+          patch.sent_tick_id ?? null,
+          patch.sent_at_ms ?? null,
+          patch.attempts ?? null,
+          patch.updated_at_ms,
+          commandId,
+        ).pipe(Effect.asVoid),
+      findCommand: (commandId) =>
+        run("find command", "SELECT * FROM commands WHERE command_id = ?", commandId).pipe(
+          Effect.map((rows) => (rows[0] === undefined ? null : toCommand(rows[0]))),
+        ),
+      listCommands: (epoch, statuses) =>
+        statuses.length === 0
+          ? Effect.succeed([])
+          : run(
+              "list commands",
+              `SELECT * FROM commands WHERE mission_epoch = ? AND status IN (${marks(statuses.length)}) ORDER BY seq`,
+              epoch,
+              ...statuses,
+            ).pipe(Effect.map((rows) => rows.map(toCommand))),
+      listRecentCommands: (limit) =>
+        run(
+          "list recent commands",
+          "SELECT * FROM commands ORDER BY updated_at_ms DESC, seq DESC LIMIT ?",
+          limit,
+        ).pipe(Effect.map((rows) => rows.map(toCommand))),
+      listCommandsOfDecisions: (decisionIds) =>
+        decisionIds.length === 0
+          ? Effect.succeed([])
+          : run(
+              "list commands of decisions",
+              `SELECT * FROM commands WHERE decision_id IN (${marks(decisionIds.length)}) ORDER BY seq`,
+              ...decisionIds,
+            ).pipe(Effect.map((rows) => rows.map(toCommand))),
+
+      saveDecision: (record) =>
+        run(
+          "save decision",
+          `INSERT INTO decisions (id, seq, actor, record) VALUES (?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET record = excluded.record`,
+          record.id,
+          record.seq,
+          record.actor,
+          JSON.stringify(record),
+        ).pipe(Effect.asVoid),
+      findDecision: (id) =>
+        run("find decision", "SELECT record FROM decisions WHERE id = ?", id).pipe(
+          Effect.map((rows) => (rows[0] === undefined ? null : decisionOf(rows[0]))),
+        ),
+      listDecisions: (limit, actor) =>
+        (actor === undefined
+          ? run(
+              "list decisions",
+              "SELECT record FROM decisions ORDER BY seq DESC LIMIT ?",
+              limit,
+            )
+          : run(
+              "list decisions",
+              "SELECT record FROM decisions WHERE actor = ? ORDER BY seq DESC LIMIT ?",
+              actor,
+              limit,
+            )
+        ).pipe(Effect.map((rows) => rows.map(decisionOf))),
+
+      recordEvent: (epoch, event, atMs) =>
+        Effect.gen(function* () {
+          const seen = yield* run("find event", "SELECT id FROM events WHERE id = ?", event.id);
+          if (seen.length > 0) return false;
+          yield* run(
+            "insert event",
+            "INSERT INTO events (id, mission_epoch, received_at_ms, event) VALUES (?, ?, ?, ?)",
+            event.id,
+            epoch,
+            atMs,
+            JSON.stringify(event),
+          );
+          return true;
+        }),
+      listRecentEvents: (limit) =>
+        run(
+          "list recent events",
+          "SELECT event FROM events ORDER BY received_at_ms DESC, id DESC LIMIT ?",
+          limit,
+        ).pipe(Effect.map((rows) => rows.map((row) => JSON.parse(text(row, "event")) as GameEvent))),
+    };
+  });
+
+export const layerSessionRepository = (sql: SqlExecutor) =>
+  Layer.effect(SessionRepository, makeSessionRepository(sql));

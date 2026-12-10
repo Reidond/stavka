@@ -1,0 +1,81 @@
+import { CommanderApi } from "@stavka/commander-api";
+import { Effect, Layer } from "effect";
+import { HttpRouter, HttpServer } from "effect/unstable/http";
+import { HttpApiBuilder } from "effect/unstable/httpapi";
+
+import { type CallError, type SessionAddress, type SessionCall, Sessions } from "./sessions";
+
+type Code<E> = E extends { readonly code: infer C } ? C : never;
+
+/**
+ * Narrows what a session answered to what the endpoint's contract allows.
+ * Anything else is a defect on our side, and the contract's word for that is
+ * `INTERNAL` — a 5xx, which the addon retries with the same body.
+ */
+const only =
+  <const Codes extends ReadonlyArray<CallError["code"]>>(...codes: Codes) =>
+  (error: CallError): Extract<CallError, { readonly code: Codes[number] | "INTERNAL" }> =>
+    ((codes as ReadonlyArray<string>).includes(error.code) || error.code === "INTERNAL"
+      ? error
+      : {
+          code: "INTERNAL",
+          message: `unexpected ${error.code}: ${error.message}`,
+        }) as Extract<CallError, { readonly code: Codes[number] | "INTERNAL" }>;
+
+const gameErrors = only("BAD_REQUEST", "STALE_EPOCH", "TICK_REPLAYED", "GRANT_REQUIRED");
+const operatorErrors = only(
+  "BAD_REQUEST",
+  "SESSION_NOT_FOUND",
+  "STALE_EPOCH",
+  "TICK_REPLAYED",
+  "GRANT_REQUIRED",
+);
+
+const game = <Call extends Extract<SessionCall, { readonly body: SessionAddress }>>(call: Call) =>
+  Effect.gen(function* () {
+    const sessions = yield* Sessions;
+    return yield* sessions.call(call.body, call);
+  }).pipe(Effect.mapError(gameErrors));
+
+const operator = <Call extends SessionCall>(address: SessionAddress, call: Call) =>
+  Effect.gen(function* () {
+    const sessions = yield* Sessions;
+    return yield* sessions.call(address, call);
+  }).pipe(Effect.mapError(operatorErrors));
+
+export type { Code };
+
+const GameLive = HttpApiBuilder.group(CommanderApi, "game", (handlers) =>
+  handlers
+    .handle("connect", ({ payload }) => game({ op: "connect", body: payload }))
+    .handle("map", ({ payload }) => game({ op: "map", body: payload }))
+    .handle("tick", ({ payload }) => game({ op: "tick", body: payload }))
+    .handle("disconnect", ({ payload }) => game({ op: "disconnect", body: payload })),
+);
+
+const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =>
+  handlers
+    .handle("listSessions", () =>
+      Effect.gen(function* () {
+        const sessions = yield* Sessions;
+        return yield* sessions.list;
+      }).pipe(Effect.mapError(only())),
+    )
+    .handle("getSession", ({ params }) => operator(params, { op: "getSession" }))
+    .handle("grantAi", ({ params, payload }) => operator(params, { op: "grantAi", body: payload }))
+    .handle("revokeAi", ({ params }) => operator(params, { op: "revokeAi" }))
+    .handle("setMode", ({ params, payload }) =>
+      operator(params, { op: "setMode", mode: payload.mode }),
+    )
+    .handle("getDebrief", ({ params }) => operator(params, { op: "getDebrief" })),
+);
+
+/** `CommanderApi`, implemented. Needs only a `Sessions` service per request. */
+export const CommanderRoutes = HttpApiBuilder.layer(CommanderApi).pipe(
+  Layer.provide(GameLive),
+  Layer.provide(OperatorLive),
+  Layer.provide(HttpServer.layerServices),
+);
+
+/** One web handler for the whole API; `Sessions` is supplied with each request. */
+export const makeWebHandler = () => HttpRouter.toWebHandler(CommanderRoutes, { disableLogger: true });
