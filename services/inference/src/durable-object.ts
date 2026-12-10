@@ -1,4 +1,5 @@
-import { ConfigProvider, Layer } from "effect";
+import { readRevision } from "@stavka/inference-api";
+import { ConfigProvider, Effect, Layer } from "effect";
 
 import { configProviderFromEnv, InferenceConfigLive } from "./config";
 import { DetachedCalls } from "./detached-calls";
@@ -58,12 +59,17 @@ export class InferenceStore {
       ),
       Layer.provide(InferenceConfigLive),
     );
+    const variables = configProviderFromEnv(env);
     const service = inferenceLayer(backend, sql).pipe(
-      Layer.provide(ConfigProvider.layer(configProviderFromEnv(env))),
+      Layer.provide(ConfigProvider.layer(variables)),
       // A bad variable or a failed table creation is a deployment defect.
       Layer.orDie,
     );
-    const { handler } = makeWebHandler(service);
+    const { handler } = makeWebHandler(
+      service,
+      // Which commit this Worker was deployed from, from the deploy task's variables.
+      Effect.provideService(readRevision, ConfigProvider.ConfigProvider, variables),
+    );
     this.#handler = (request) => handler(request);
   }
 

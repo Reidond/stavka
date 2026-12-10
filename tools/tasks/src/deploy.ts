@@ -1,6 +1,7 @@
-import { Config, Console, Data, Effect, FileSystem, Option, Path } from "effect";
+import { REVISION_VARIABLES, SHORT_COMMIT_LENGTH } from "@stavka/inference-api";
+import { Clock, Config, Console, Data, Effect, FileSystem, Option, Path } from "effect";
 
-import { type ProcessCommand, runSequentially } from "./run";
+import { captureOutput, type ProcessCommand, runSequentially } from "./run";
 
 /** One Cloudflare service of the production deployment. */
 export interface DeployTarget {
@@ -28,13 +29,50 @@ const pnpm = (label: string, ...args: ReadonlyArray<string>): ProcessCommand => 
   arguments: args,
 });
 
+/** Which commit a deployment is made from; every service reports it afterwards. */
+export interface DeployStamp {
+  /** The full SHA of `HEAD`. */
+  readonly commit: string;
+  readonly commitShort: string;
+  /** The tree had uncommitted or untracked files when the task started. */
+  readonly dirty: boolean;
+  /** When the task started, ISO 8601 UTC. The same for all three services. */
+  readonly deployedAt: string;
+}
+
+export const deployStamp = (commit: string, dirty: boolean, nowMs: number): DeployStamp => ({
+  commit,
+  commitShort: commit.slice(0, SHORT_COMMIT_LENGTH),
+  dirty,
+  deployedAt: new Date(nowMs).toISOString(),
+});
+
+/**
+ * The stamp as `wrangler deploy` arguments. Wrangler 4 takes `--var KEY:VALUE`
+ * and splits at the first colon, so the colons of the time are part of the
+ * value. Variables given this way are bound for this deployment only and are
+ * written to no file; the services read them with Effect Config
+ * (`revisionConfig` in `@stavka/inference-api`).
+ */
+export const stampArguments = (stamp: DeployStamp): ReadonlyArray<string> => [
+  "--var",
+  `${REVISION_VARIABLES.commit}:${stamp.commit}`,
+  "--var",
+  `${REVISION_VARIABLES.commitShort}:${stamp.commitShort}`,
+  "--var",
+  `${REVISION_VARIABLES.dirty}:${String(stamp.dirty)}`,
+  "--var",
+  `${REVISION_VARIABLES.deployedAt}:${stamp.deployedAt}`,
+];
+
 /**
  * Every build first, so a broken build stops the run before anything is
- * uploaded; then one `wrangler deploy` per service, in order. Wrangler reads
- * the configuration in the service's directory, or the one a build redirected
- * it to (`.wrangler/deploy/config.json`, as the Cloudflare Vite plugin writes).
+ * uploaded; then one `wrangler deploy` per service, in order, each with the
+ * same stamp. Wrangler reads the configuration in the service's directory, or
+ * the one a build redirected it to (`.wrangler/deploy/config.json`, as the
+ * Cloudflare Vite plugin writes).
  */
-export const productionDeployTask: ReadonlyArray<ProcessCommand> = [
+export const productionDeployTask = (stamp: DeployStamp): ReadonlyArray<ProcessCommand> => [
   ...productionTargets.map((target) =>
     pnpm(
       `Build ${target.worker}`,
@@ -47,12 +85,13 @@ export const productionDeployTask: ReadonlyArray<ProcessCommand> = [
   ),
   ...productionTargets.map((target) =>
     pnpm(
-      `Deploy ${target.worker} (${target.visibility})`,
+      `Deploy ${target.worker} (${target.visibility}) at ${stamp.commitShort}`,
       "--filter",
       `./${target.directory}`,
       "exec",
       "wrangler",
       "deploy",
+      ...stampArguments(stamp),
     ),
   ),
 ];
@@ -110,22 +149,59 @@ export const credentialProblems = (present: {
           : "CLOUDFLARE_ACCOUNT_ID is set without CLOUDFLARE_API_TOKEN",
       ];
 
-const credentials = Config.all({
+/**
+ * Production is deployed from a commit. A tree with uncommitted or untracked
+ * files is refused, because its stamp would name a commit that is not what
+ * runs; `DEPLOY_ALLOW_DIRTY=true` is the operator's explicit override, and the
+ * deployment is then stamped dirty.
+ */
+export const stampProblems = (found: {
+  readonly commit: string | undefined;
+  /** `git status --porcelain`; `undefined` when git could not be asked. */
+  readonly changes: string | undefined;
+  readonly allowDirty: boolean;
+}): ReadonlyArray<string> => {
+  const problems: Array<string> = [];
+  if (found.commit === undefined || !/^[0-9a-f]{40,64}$/.test(found.commit)) {
+    problems.push(
+      "cannot read the commit: `git rev-parse HEAD` did not print a commit; deploy from a git checkout",
+    );
+  }
+  if (found.changes === undefined) {
+    problems.push("cannot read the state of the tree: `git status --porcelain` failed");
+  } else if (found.changes !== "" && !found.allowDirty) {
+    const paths = found.changes.split("\n").length;
+    problems.push(
+      `the working tree has ${paths} uncommitted or untracked path(s); commit them, or set DEPLOY_ALLOW_DIRTY=true to deploy a build stamped dirty`,
+    );
+  }
+  return problems;
+};
+
+const settings = Config.all({
   // Redacted: the value is only ever tested for presence here.
   token: Config.option(Config.redacted("CLOUDFLARE_API_TOKEN")),
   account: Config.option(Config.string("CLOUDFLARE_ACCOUNT_ID")),
+  allowDirty: Config.boolean("DEPLOY_ALLOW_DIRTY").pipe(Config.withDefault(false)),
 });
+
+const git = (repositoryRoot: string, label: string, ...args: ReadonlyArray<string>) =>
+  captureOutput(repositoryRoot, { label, executable: "git", arguments: args }).pipe(
+    Effect.option,
+    Effect.map(Option.getOrUndefined),
+  );
 
 /**
  * `pnpm run deploy:production`: check all three services are present and
- * configured as the contract requires, then build and deploy them in order.
- * An explicit operator action; nothing else in the repository calls it.
+ * configured as the contract requires and that the tree is a clean commit,
+ * then build and deploy them in order, each stamped with that commit. An
+ * explicit operator action; nothing else in the repository calls it.
  */
 export const deployProduction = (repositoryRoot: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const found = yield* credentials;
+    const found = yield* settings;
     const problems: Array<string> = [
       ...credentialProblems({
         token: Option.isSome(found.token),
@@ -137,14 +213,30 @@ export const deployProduction = (repositoryRoot: string) =>
       const text = yield* fs.readFileString(file).pipe(Effect.option);
       problems.push(...configurationProblems(target, Option.getOrUndefined(text)));
     }
-    if (problems.length > 0) return yield* new DeployNotReady({ problems });
-    yield* Console.error(
-      `Deploying ${productionTargets.map((target) => target.worker).join(" -> ")} with ${
-        Option.isSome(found.token) ? "CLOUDFLARE_API_TOKEN" : "the local Wrangler login"
-      }.`,
+    const commit = yield* git(repositoryRoot, "Read the commit", "rev-parse", "HEAD");
+    const changes = yield* git(
+      repositoryRoot,
+      "Read the state of the tree",
+      "status",
+      "--porcelain",
     );
-    yield* runSequentially(repositoryRoot, productionDeployTask);
+    problems.push(...stampProblems({ commit, changes, allowDirty: found.allowDirty }));
+    if (problems.length > 0 || commit === undefined || changes === undefined) {
+      return yield* new DeployNotReady({ problems });
+    }
+    const stamp = deployStamp(commit, changes !== "", yield* Clock.currentTimeMillis);
+    if (stamp.dirty) {
+      yield* Console.error(
+        `\nWARNING: DEPLOY_ALLOW_DIRTY is set and the tree is dirty. Production will run code that is not commit ${stamp.commitShort}, and every service will report dirty.\n`,
+      );
+    }
     yield* Console.error(
-      "\nUploaded. This proves upload and configuration only: probe https://stavka.sands.red and the private service path before calling the deployment healthy.",
+      `Deploying ${productionTargets.map((target) => target.worker).join(" -> ")} at ${stamp.commit}${
+        stamp.dirty ? " (dirty)" : ""
+      } with ${Option.isSome(found.token) ? "CLOUDFLARE_API_TOKEN" : "the local Wrangler login"}.`,
+    );
+    yield* runSequentially(repositoryRoot, productionDeployTask(stamp));
+    yield* Console.error(
+      `\nUploaded ${stamp.commitShort}. This proves upload and configuration only: probe https://stavka.sands.red and the private service path before calling the deployment healthy. The shell shows which commit each service reports.`,
     );
   });

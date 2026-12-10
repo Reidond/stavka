@@ -33,7 +33,7 @@ export class Bindings extends Context.Service<Bindings, WorkerBindings>()("stavk
  * placeholder: a binding routes by the binding, not by the URL. A missing
  * binding fails as a transport error, which callers answer with 502.
  */
-const overBinding =
+export const overBinding =
   (name: string, binding: FetchBinding | undefined) =>
   (client: HttpClient.HttpClient): HttpClient.HttpClient =>
     HttpClient.transform(client, (effect) =>
