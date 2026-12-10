@@ -1,4 +1,10 @@
-import type { Answer, ClassifyRequest, DecideRequest, Usage } from "@stavka/inference-api";
+import type {
+  Answer,
+  ClassifyRequest,
+  DecideRequest,
+  FailureKind,
+  Usage,
+} from "@stavka/inference-api";
 import { Context, Data, type Effect } from "effect";
 
 /** One classify call to an exact model. The backend never resolves a tier. */
@@ -54,9 +60,15 @@ export class BackendInvalid extends Data.TaggedError("BackendInvalid")<{
   readonly usage: Usage;
 }> {}
 
-/** Provider or platform error: `failed`. */
+/**
+ * Provider or platform error: `failed`. `failure` names the few causes the
+ * backend can tell apart. `sent: false` marks a call that never left the
+ * service, which therefore says nothing about the provider.
+ */
 export class BackendFailed extends Data.TaggedError("BackendFailed")<{
   readonly message: string;
+  readonly failure?: FailureKind;
+  readonly sent?: false;
 }> {}
 
 /**

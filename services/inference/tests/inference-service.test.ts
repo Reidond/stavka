@@ -17,6 +17,7 @@ import {
   classifyRequest,
   decideRequest,
   decideText,
+  HAIKU,
   harness,
   JEV,
   OPUS,
@@ -577,7 +578,8 @@ describe("tiers", () => {
         "stavka/commander": { model: SONNET, daily_spend_cap_usd: 5, last_probe: null },
         "stavka/heavy": { model: OPUS, daily_spend_cap_usd: 5, last_probe: null },
       },
-      credentials: { anthropic_key_present: false },
+      credentials: { anthropic_key_present: false, providers: [] },
+      detached_calls: { not_started: 0, last_not_started_at_ms: null },
       updated_at_ms: null,
     });
     const unmapped = (result: ClassifyResult | DecideResult) =>
@@ -668,11 +670,19 @@ describe("tiers", () => {
         const service = yield* InferenceService;
         const before = yield* service.putTiers(SETTINGS);
         reject = true;
-        yield* Effect.flip(service.putTiers({ ...SETTINGS, "stavka/heavy": null }));
+        // The sergeant's model changes, so it is probed, and the probe fails.
+        yield* Effect.flip(
+          service.putTiers({
+            ...SETTINGS,
+            "stavka/sergeant": { model: HAIKU, daily_spend_cap_usd: 1 },
+            "stavka/heavy": null,
+          }),
+        );
         return { before, after: yield* service.getTiers };
       }),
     );
-    expect(mapping.after).toEqual(mapping.before);
+    expect(mapping.after.tiers).toEqual(mapping.before.tiers);
+    expect(mapping.after.updated_at_ms).toBe(mapping.before.updated_at_ms);
   });
 
   it("leaves a tier set to null unmapped", async () => {
@@ -713,10 +723,11 @@ describe("tiers", () => {
     expect(h.backend.decideCalls).toHaveLength(0);
   });
 
-  it("reports only whether the operator declared the Anthropic key present", async () => {
+  it("reports the operator's statement about the key and no observation before any call", async () => {
     const h = harness({}, { ANTHROPIC_KEY_IN_GATEWAY: "true" });
     const mapping = await h.run(InferenceService.use((service) => service.getTiers));
-    expect(mapping.credentials).toEqual({ anthropic_key_present: true });
+    expect(mapping.credentials).toEqual({ anthropic_key_present: true, providers: [] });
+    expect(mapping.detached_calls).toEqual({ not_started: 0, last_not_started_at_ms: null });
   });
 });
 

@@ -193,7 +193,11 @@ describe("inference's logs", () => {
       });
       replies.push(decideText, await classify.text(), await probe.text());
     }
-    const rejected = await inference.call("/v1/tiers", "PUT", SETTINGS);
+    // Only a tier whose model changed is probed, so the save changes one.
+    const rejected = await inference.call("/v1/tiers", "PUT", {
+      ...SETTINGS,
+      "stavka/heavy": SETTINGS["stavka/commander"],
+    });
     expect(rejected.status).toBe(409);
     replies.push(await rejected.text());
     expect((await inference.call("/v1/classify", "POST", { tier: "stavka/heavy" })).status).toBe(
