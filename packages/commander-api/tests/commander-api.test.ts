@@ -6,8 +6,11 @@ import {
   Debrief,
   GrantRequest,
   ModeRequest,
+  ReceiptOrder,
   SessionDetail,
   type SessionSummary,
+  UNMATCHED_RECEIPT_LIMIT,
+  UnmatchedReceipt,
 } from "../src";
 
 const strict = { onExcessProperty: "error" } as const;
@@ -121,6 +124,85 @@ describe("commander contract", () => {
     expect(accepts(SessionDetail, { ...detail, summary: { ...summary, mode: "auto" } })).toBe(
       false,
     );
+  });
+
+  it("adds the order behind a receipt and the unmatched receipts without breaking older bodies", () => {
+    const base = {
+      summary,
+      mission: null,
+      resources: null,
+      groups: [],
+      objectives: [],
+      contacts: [],
+      decisions: [],
+    };
+    const receipt = {
+      command_id: "c3-1",
+      status: "pending",
+      reason: null,
+      type: "attack_group",
+      decision_id: "d-1",
+      sent_tick_id: 40,
+      updated_at_ms: 1_788_645_160_000,
+    };
+    const order = {
+      command: {
+        command_id: "c3-1",
+        type: "attack_group",
+        params: { group_id: "g-1", destination: [2179, 47.831, 2047] },
+      },
+      intent: "Assault the lighthouse from the east.",
+      group_id: "g-1",
+      objective_id: "obj-lighthouse",
+      state: "resent",
+      attempts: 2,
+      queued_at_ms: 1_788_645_100_000,
+      sent_at_ms: 1_788_645_160_000,
+      answer: null,
+    };
+    const unmatched = {
+      command_id: "capture-spawn",
+      status: "accepted",
+      reason: "g-capture-spawn",
+      mission_epoch: 3,
+      tick_id: 4,
+      received_at_ms: 1_788_645_020_000,
+    };
+    // A Commander from before the fields: no `order`, no `unmatched_receipts`.
+    expect(accepts(SessionDetail, { ...base, receipts: [receipt] })).toBe(true);
+    const full = {
+      ...base,
+      receipts: [{ ...receipt, order }],
+      unmatched_receipts: [unmatched],
+    };
+    expect(accepts(SessionDetail, full)).toBe(true);
+    // An app from before the fields decodes as `HttpApiClient` does, without
+    // the strict option: a key its schema does not know is dropped, not refused.
+    const { unmatched_receipts: _later, ...older } = SessionDetail.fields;
+    const read = Schema.decodeUnknownExit(Schema.Struct(older))(full);
+    expect(Exit.isSuccess(read) && !("unmatched_receipts" in read.value)).toBe(true);
+    expect(accepts(SessionDetail, { ...full, unmatched_receipts: [] })).toBe(true);
+    for (const state of ["queued", "sent", "resent", "expired"]) {
+      expect(accepts(ReceiptOrder, { ...order, state })).toBe(true);
+    }
+    expect(
+      accepts(ReceiptOrder, {
+        ...order,
+        state: "failed",
+        answer: { status: "failed", reason: "group_not_controllable" },
+      }),
+    ).toBe(true);
+    expect(accepts(ReceiptOrder, { ...order, state: "acknowledged" })).toBe(false);
+    expect(accepts(ReceiptOrder, { ...order, answer: { status: "pending", reason: null } })).toBe(
+      false,
+    );
+    // The addon's statuses only, and no more than the Commander's bound.
+    expect(accepts(UnmatchedReceipt, { ...unmatched, status: "pending" })).toBe(false);
+    expect(UNMATCHED_RECEIPT_LIMIT).toBe(128);
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ ...unmatched, command_id: `x-${index}` }));
+    expect(accepts(SessionDetail, { ...full, unmatched_receipts: many(128) })).toBe(true);
+    expect(accepts(SessionDetail, { ...full, unmatched_receipts: many(129) })).toBe(false);
   });
 
   it("reports a debrief that is not written yet", () => {

@@ -7,6 +7,7 @@ import { cn } from "@cloudflare/kumo/utils";
 import { useState } from "react";
 
 import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-state";
+import { SessionCommands } from "../components/session-commands";
 import {
   ConnectionBadge,
   GrantSummary,
@@ -17,6 +18,7 @@ import {
 import { TacticalMap } from "../components/tactical-map";
 import { ago, clock, count, dateTime, duration } from "../format";
 import { useNow, usePolled } from "../hooks";
+import { commandsTabLabel } from "../session-view";
 
 type Tab = "decisions" | "receipts" | "debrief";
 
@@ -32,13 +34,6 @@ const decisionVariant = {
   pending: "blue",
   applied: "green",
   discarded: "neutral",
-  failed: "red",
-} as const;
-
-const receiptVariant = {
-  pending: "neutral",
-  accepted: "blue",
-  completed: "green",
   failed: "red",
 } as const;
 
@@ -124,7 +119,7 @@ function Decision(props: {
                       {order.command_id}
                       {receipt === undefined
                         ? ""
-                        : ` · receipt ${receipt.status}${receipt.sent_tick_id === null ? "" : `, sent on tick ${receipt.sent_tick_id}`}, updated ${clock(receipt.updated_at_ms)}`}
+                        : ` · ${receipt.order?.state ?? receipt.status}${receipt.sent_tick_id === null ? "" : `, sent on tick ${receipt.sent_tick_id}`}, updated ${clock(receipt.updated_at_ms)}`}
                     </p>
                   </li>
                 );
@@ -241,7 +236,9 @@ function Facts(props: { readonly detail: SessionDetail; readonly now: number }) 
 /**
  * The war room for one session and faction. It reads the whole `SessionDetail`
  * every 3 seconds: the map, the decisions with their intent and outcome, the
- * command receipts, and the debrief once the mission has ended.
+ * commands with their order, state and the addon's answer, the receipts for
+ * commands this Commander did not send, and the debrief once the mission has
+ * ended.
  */
 export function SessionPage(props: { readonly sessionId: string; readonly faction: string }) {
   const params = { session_id: props.sessionId, faction: props.faction };
@@ -262,7 +259,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
     );
   }
   const data = detail.data;
-  const { summary, decisions, receipts } = data;
+  const { summary, decisions, receipts, unmatched_receipts: unmatched } = data;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 p-4">
@@ -298,7 +295,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
               onValueChange={(value) => setTab(value as Tab)}
               tabs={[
                 { value: "decisions", label: `Decisions ${decisions.length}` },
-                { value: "receipts", label: `Receipts ${receipts.length}` },
+                { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
                 { value: "debrief", label: "Debrief" },
               ]}
             />
@@ -327,51 +324,15 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
             )
           ) : null}
           {tab === "receipts" ? (
-            receipts.length === 0 ? (
-              <Empty
-                title="No commands sent"
-                description="A command appears here when it is queued for the game, and updates as the addon reports on it."
-              />
-            ) : (
-              <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0">
-                {receipts.map((receipt) => (
-                  <li
-                    key={receipt.command_id}
-                    className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-2 text-xs last:border-b-0"
-                  >
-                    <Badge variant={receiptVariant[receipt.status]}>{receipt.status}</Badge>
-                    <span className="text-sm font-medium">{receipt.type}</span>
-                    {receipt.reason === null ? null : (
-                      <span className="text-kumo-subtle">{receipt.reason}</span>
-                    )}
-                    <span className="ml-auto text-kumo-subtle">
-                      {receipt.sent_tick_id === null
-                        ? "not sent yet"
-                        : `tick ${receipt.sent_tick_id}`}{" "}
-                      · {clock(receipt.updated_at_ms)}
-                    </span>
-                    <span className="basis-full font-mono text-kumo-subtle">
-                      {receipt.command_id}
-                      {receipt.decision_id === null ? null : (
-                        <>
-                          {" · "}
-                          <button
-                            type="button"
-                            className="cursor-pointer border-0 bg-transparent p-0 font-mono text-xs text-kumo-link underline-offset-2 hover:underline"
-                            onClick={() => {
-                              setOpenDecision(receipt.decision_id);
-                              setTab("decisions");
-                            }}
-                          >
-                            decision {receipt.decision_id}
-                          </button>
-                        </>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )
+            <SessionCommands
+              receipts={receipts}
+              unmatched={unmatched}
+              epoch={summary.mission_epoch}
+              onOpenDecision={(decisionId) => {
+                setOpenDecision(decisionId);
+                setTab("decisions");
+              }}
+            />
           ) : null}
           {tab === "debrief" ? (
             <Debrief
