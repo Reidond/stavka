@@ -551,6 +551,22 @@ Behaviour that the backend can rely on:
   the base's entity name (`base-MossHill`), the same in every game process;
   its name is the map's own ("Moss Hill"), with the owner added for a
   headquarters.
+- A commanded squad takes a base the engine's way. Conflict's base prefab
+  counts a faction as an attacker only while one of its players stands in the
+  capture area (`m_bCapturingRequiresPlayer` on `SCR_CampaignSeizingComponent`);
+  the authority that runs the bridge lifts that one requirement for its game
+  process, and the engine's timer, radio rule and ownership change do the
+  rest. The campaign's other rules stay: a headquarters cannot be taken, and a
+  base can be taken only while it is in radio range of the attacker's network,
+  which at the start is the one base nearest the headquarters.
+- `capture_progress` is the share of the engine's seizing timer that has run
+  while a capture is running, 1 on a held base, 0 otherwise. `contested` means
+  an enemy of the base's owner stands in it, the commander's own squads on an
+  enemy base included.
+- An attack or sweep order aimed into a base's capture area completes when
+  that base is held with no enemy in it. A move, attack or sweep order whose
+  waypoint the engine drops while the squad is still far from the destination
+  fails with `destination_not_reached` instead of completing.
 - Contacts come from friendly agents' perception only.
 
 Known gaps, in the order they hurt:
@@ -559,7 +575,8 @@ Known gaps, in the order they hurt:
 2. Terrain classifier v1 reports only field or water, with no cover, roads,
    buildings or key features.
 3. Contacts are always `type: "unknown"`, `estimated_count: 1`.
-4. Capture progress reports ownership endpoints, not a continuous value.
+4. An objective does not say whether the base is in radio range, so the
+   backend cannot tell a base that can be taken now from one that cannot.
 5. Planning objectives create no player task UI.
 6. `sergeant_reports` is always empty; group summaries are derived in the
    Commander from events.
@@ -825,4 +842,5 @@ tasks players; a second commander for the opposing faction.
 | S11 | The sergeant model in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether Jev needs a TypeSafe key or bills through Cloudflare. Answered in part: Jev is refused by region (HTTP 451 for the operator in Ukraine, 2026-12-10), so the deployment classifies with `anthropic/claude-haiku-5.5` through the decide path. Still open, now for Haiku first: latency against the 2 second target, accuracy on recorded squad situations, how far its stated probabilities can be trusted as thresholds, and the hourly cost; for Jev, everything above where it is served | M2 |
 | S12 | Anthropic models through `env.AI.run`: structured output behaviour and where the operator's key is stored. Answered in part: the key is a Secrets Store secret named `<gateway>_anthropic_default` plus a provider entry on the gateway; a call whose chain starts from a caller in Ukraine is refused by Anthropic's edge, so decide calls start from a timer. Structured output behaviour is still open | M2 |
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
+| S15 | **Answered 2026-12-10.** Can the commander's AI squads take a Conflict base with no player present? Not as shipped: `ConflictMilitaryBase.et`, the prefab of every base on Conflict Arland except the two headquarters, sets `m_bCapturingRequiresPlayer` on `SCR_CampaignSeizingComponent`, so a faction with no player in the 50 m capture area is never the prevailing one and the timer never starts. With that requirement lifted by the addon on the bridge's authority, two squads took Moss Hill 28 s after it was lifted and one squad in 103 s, the owner changed by the engine. Still open: the objective does not carry radio range, and whether a base the commander holds should cost supplies as it does for players | M1 |
 | S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless. **Answered 2026-12-10 for the units:** a stock quadlet service removes its container on stop and does not see one started through the API, which is how the host agent works, so the server unit is a oneshot with `--rm=false --restart=on-failure:5 -d`; on Podman 6.2.1 a stop through the API then stays stopped, a start works, and a non-zero exit is restarted by Podman. Published UDP ports and GPU access are untested | M0 |

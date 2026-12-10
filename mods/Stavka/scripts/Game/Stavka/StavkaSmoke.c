@@ -26,6 +26,7 @@ class StavkaSmoke
   float seizeAllowedAt;
   float seizeTakenAt;
   bool seizeProgressSeen;
+  vector seizeHome;
 
   void Check(bool condition, string label)
   {
@@ -426,17 +427,16 @@ class StavkaSmoke
         seizePhase = 6;
         return;
       }
-      vector home;
       foreach (string homeId, SCR_CampaignMilitaryBaseComponent homeBase : registry.bases)
       {
-        if (homeBase.IsHQ() && registry.objectives.Get(homeId).status == "friendly") home = homeBase.GetOwner().GetOrigin();
+        if (homeBase.IsHQ() && registry.objectives.Get(homeId).status == "friendly") seizeHome = homeBase.GetOwner().GetOrigin();
       }
       float nearest = 100000;
       foreach (string id, SCR_CampaignMilitaryBaseComponent base : registry.bases)
       {
         Print("[StavkaSmoke] seizing " + registry.DescribeBase(id), LogLevel.NORMAL);
         if (base.IsHQ() || registry.objectives.Get(id).status != "enemy" || !registry.InRadioRange(base)) continue;
-        float distance = vector.DistanceXZ(home, base.GetOwner().GetOrigin());
+        float distance = vector.DistanceXZ(seizeHome, base.GetOwner().GetOrigin());
         if (distance < nearest) { nearest = distance; seizeBase = id; }
       }
       Check(!seizeBase.IsEmpty(), "an enemy base in radio range of the headquarters exists");
@@ -460,8 +460,8 @@ class StavkaSmoke
     {
       // The engine drops a waypoint it gives up on (a move that failed), which
       // looks like one it finished. Stand-in for that: the waypoint is taken
-      // from the squad while it is still far from the destination.
-      registry.Execute(AttackOrder("smoke-lost-attack", second.state.id, objective.position));
+      // from a squad ordered to its headquarters, hundreds of metres away.
+      registry.Execute(AttackOrder("smoke-lost-attack", second.state.id, seizeHome));
       second.entity.RemoveWaypoint(second.waypoint);
       registry.Refresh();
       StavkaCommandReceipt lost = registry.receipts.Get("smoke-lost-attack");

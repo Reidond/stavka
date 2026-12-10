@@ -66,7 +66,7 @@ class StavkaRuntime
     nextRequest = registry.Now() + 2;
     Print("[Stavka] Authority bridge enabled; protocol 1.", LogLevel.NORMAL);
     Print("[Stavka] Mission epoch " + config.epoch.ToString() + ".", LogLevel.NORMAL);
-    if (StavkaGroups.EnableAISeizing()) Print("[Stavka] Conflict bases can be seized by AI squads without a player in the capture area.", LogLevel.NORMAL);
+    registry.allowAISeizing = true;
     return true;
   }
 

@@ -36,6 +36,9 @@ class StavkaGroups
   // last seen with, so a change of owner is logged once.
   ref map<string, SCR_CampaignMilitaryBaseComponent> bases = new map<string, SCR_CampaignMilitaryBaseComponent>();
   ref map<string, string> baseOwners = new map<string, string>();
+  // Set by the bridge, never by the smoke runner's first phases: lift
+  // Conflict's player requirement for seizing once the campaign exists.
+  bool allowAISeizing;
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
@@ -559,6 +562,8 @@ class StavkaGroups
   {
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.Cast(GetGame().GetGameMode());
     if (!campaign || !campaign.GetBaseManager()) return;
+    if (allowAISeizing && !SCR_CampaignSeizingComponent.s_bStavkaAISeizing && EnableAISeizing())
+      Print("[Stavka] Conflict bases can be seized by AI squads without a player in the capture area.", LogLevel.NORMAL);
     array<SCR_CampaignMilitaryBaseComponent> campaignBases = {};
     campaign.GetBaseManager().GetBases(campaignBases);
     array<string> live = {};
