@@ -57,6 +57,7 @@ import {
   GeneralOutput,
   toPlan,
 } from "../brain/general";
+import { situationDigest } from "../brain/general-digest";
 import { currentOrders } from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
 import { ruleOrders } from "../brain/rules";
@@ -251,6 +252,8 @@ interface GeneralJob {
   readonly epoch: number;
   readonly request: DecideRequest;
   readonly charge: Charge;
+  /** `Meta.general_seen` for this call's situation, kept if the decision is applied. */
+  readonly seen: string;
 }
 
 interface DebriefJob {
@@ -350,6 +353,9 @@ export const makeSessionEngine = Effect.gen(function* () {
     general_inflight_since_ms: null,
     general_inflight_id: null,
     general_early: null,
+    general_seen: null,
+    general_recalls: 0,
+    general_quiet: null,
     general_failures: 0,
     sergeant_failures: 0,
     rule_last_at_ms: null,
@@ -365,6 +371,21 @@ export const makeSessionEngine = Effect.gen(function* () {
       ...state.meta,
       notes: [...state.meta.notes, { at_ms: state.now, text }].slice(-50),
     };
+  };
+
+  /**
+   * The general's next look is a call, whatever the situation digest says:
+   * something happened that it has to answer (`PRODUCT.md` section 5.3).
+   */
+  const recall = (state: State): void => {
+    state.meta = { ...state.meta, general_recalls: (state.meta.general_recalls ?? 0) + 1 };
+  };
+
+  /** When the general last decided or last looked without a call; its interval runs from here. */
+  const generalLookedAt = (meta: Meta): number | null => {
+    const quiet = meta.general_quiet?.last_at_ms ?? null;
+    if (meta.general_last_at_ms === null) return quiet;
+    return quiet === null ? meta.general_last_at_ms : Math.max(meta.general_last_at_ms, quiet);
   };
 
   const isConnected = (meta: Meta, now: number): boolean =>
@@ -444,6 +465,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_inflight_since_ms: null,
         general_inflight_id: null,
         general_early: null,
+        general_seen: null,
+        general_recalls: 0,
+        general_quiet: null,
         general_failures: 0,
         sergeant_failures: 0,
         rule_last_at_ms: null,
@@ -470,7 +494,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         } else if (meta.general_early !== null) {
           candidates.push(meta.general_last_at_ms + settings.generalMinSpacingMs);
         } else {
-          candidates.push(meta.general_last_at_ms + settings.generalIntervalMs);
+          candidates.push(
+            (generalLookedAt(meta) ?? meta.general_last_at_ms) + settings.generalIntervalMs,
+          );
         }
         if (sergeantsHeld(meta, now)) {
           // Nothing is asked until the retry; a waiting group or event does not
@@ -913,6 +939,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     if (meta.mode === "degraded" && meta.degraded !== null && now >= meta.degraded.until_ms) {
       // Probation: `degraded` stays set until a model call succeeds.
       state.meta = { ...meta, mode: "llm" };
+      recall(state);
       note(state, "retrying the general's tier");
       return true;
     }
@@ -920,6 +947,29 @@ export const makeSessionEngine = Effect.gen(function* () {
   };
 
   // --- the general ------------------------------------------------------------
+
+  /**
+   * A look that found nothing new: no request, no provider call, no decision
+   * row. The run of such looks is one line in the session's notes, rewritten
+   * at each look, so the operator sees when the general last looked.
+   */
+  const lookedWithoutCall = (state: State): void => {
+    const previous = state.meta.general_quiet ?? null;
+    const since = previous?.since_ms ?? state.now;
+    const looks = (previous?.looks ?? 0) + 1;
+    const text = `general: nothing new since its last decision, so no model call and no request spent; ${looks} look(s) since ${new Date(since).toISOString().slice(11, 19)} UTC. It is called when something changes, and after ${Math.round(settings.generalMaxSilenceMs / 1000)} s without a decision at the latest`;
+    const kept =
+      previous === null
+        ? state.meta.notes
+        : state.meta.notes.filter(
+            (entry) => !(entry.at_ms === previous.last_at_ms && entry.text === previous.note),
+          );
+    state.meta = {
+      ...state.meta,
+      notes: [...kept, { at_ms: state.now, text }].slice(-50),
+      general_quiet: { since_ms: since, last_at_ms: state.now, looks, note: text },
+    };
+  };
 
   const startGeneral = (state: State) =>
     Effect.gen(function* () {
@@ -939,10 +989,33 @@ export const makeSessionEngine = Effect.gen(function* () {
         since === null ||
         (meta.general_early !== null
           ? since >= settings.generalMinSpacingMs
-          : since >= settings.generalIntervalMs);
+          : now - (generalLookedAt(meta) ?? now) >= settings.generalIntervalMs);
       if (!due) return null;
       const trigger = meta.general_early ?? "alarm";
       const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
+      const seen = yield* sha256(
+        situationDigest({
+          world: state.world,
+          tactical: state.tactical,
+          doctrine: meta.doctrine,
+          current: currentOrders(open),
+          reserveManpower: settings.reserveManpower,
+          recalls: meta.general_recalls ?? 0,
+        }),
+      );
+      // An early trigger is always answered. On the interval the general is
+      // asked only about a situation that differs from the one its last
+      // applied decision was given, or after the longest allowed silence.
+      if (
+        trigger === "alarm" &&
+        since !== null &&
+        since < settings.generalMaxSilenceMs &&
+        meta.general_seen != null &&
+        meta.general_seen === seen
+      ) {
+        lookedWithoutCall(state);
+        return null;
+      }
       const decisions = yield* repo.listDecisions(MEMORY_DECISIONS, "general");
       const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
       const input = buildSituation({
@@ -973,6 +1046,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_inflight_since_ms: now,
         general_inflight_id: decision.id,
         general_early: null,
+        // Only an applied decision leaves a digest to compare against.
+        general_seen: null,
+        general_quiet: null,
       };
       yield* repo.saveDecision({
         ...decision,
@@ -999,6 +1075,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         epoch: meta.mission_epoch,
         request,
         charge,
+        seen,
       };
       return job;
     });
@@ -1051,6 +1128,12 @@ export const makeSessionEngine = Effect.gen(function* () {
           onModelSuccess(state, "general");
           const plan = toPlan(output, state.world);
           const orders = yield* enqueue(state, plan.drafts, job.decisionId);
+          state.meta = { ...state.meta, general_seen: job.seen };
+          // A rejected order of its own changes nothing the digest sees: the
+          // general is asked again at its next look.
+          if (plan.unresolved.length > 0 || orders.some((order) => order.rejection !== null)) {
+            recall(state);
+          }
           for (const standing of plan.standing) {
             remember(state, standing.group_id, { standing: standing.order });
           }
@@ -1568,6 +1651,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         // A terminal receipt is final; `accepted` never overwrites anything later.
         if (command.status === "completed" || command.status === "failed") continue;
         if (receipt.status === "accepted" && command.status === "accepted") continue;
+        if (receipt.status === "failed") recall(state);
         if (command.command.type === "spawn_group") {
           // A spawn is answered `accepted (<group>)`, then a bare `accepted`
           // for the squad's first order, then `completed (<group>)`
@@ -1683,6 +1767,7 @@ export const makeSessionEngine = Effect.gen(function* () {
               reason: problem === "unknown_group" ? GROUP_GONE : GROUP_LOST,
               updated_at_ms: state.now,
             });
+            recall(state);
             continue;
           }
           if (state.now - (command.sent_at_ms ?? state.now) < settings.commandResendMs) continue;
@@ -1692,6 +1777,7 @@ export const makeSessionEngine = Effect.gen(function* () {
               reason: RECEIPT_TIMEOUT,
               updated_at_ms: state.now,
             });
+            recall(state);
             continue;
           }
         } else {
@@ -1702,6 +1788,7 @@ export const makeSessionEngine = Effect.gen(function* () {
               reason: rejection,
               updated_at_ms: state.now,
             });
+            recall(state);
             const memory =
               command.group_id === null ? undefined : state.tactical.groups[command.group_id];
             if (command.group_id !== null && memory?.assignment != null) {
@@ -1794,6 +1881,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         last_tick_id: body.tick_id,
         last_tick_at_ms: now,
       };
+      // Ticks are back after a silence: the general looks at the world anew.
+      if (!wasConnected) recall(state);
 
       yield* applyReceipts(state, body.tick_id, body.command_results);
       const urgent = yield* applyEvents(state, body.events);
@@ -1863,6 +1952,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         // Whatever the addon had acknowledged, it starts again from a full snapshot.
         baseline: false,
       };
+      recall(state);
       yield* publish(state);
       yield* commit(state);
       const reply: ConnectResponse = {
@@ -2091,6 +2181,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         sergeant_failures: 0,
         alarm_at_ms: null,
       };
+      recall(state);
       note(
         state,
         `llm mode: granted by ${request.granted_by} for ${request.request_budget} request(s)`,
@@ -2141,6 +2232,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           general_early: null,
           alarm_at_ms: null,
         };
+        recall(state);
         note(state, `${mode} mode: set by the operator`);
       }
       yield* publish(state);

@@ -329,6 +329,26 @@ decision is in flight per faction. Its output is a set of orders, each with a
 one-line intent, plus a standing order per group that bounds what that group's
 sergeant may do.
 
+**The general is called only when there is something new.** On its interval
+the Commander compares a digest of the situation with the one the general's
+last applied decision was given, and makes no model call while they are equal.
+The digest holds each objective's status, whether it can be taken now and
+whether a capture is running; each group's order state (idle, ordered and with
+what, failed), whether it can be ordered and whether it is at or below half
+strength; which contacts are known; whether manpower is at the reserve and
+whether a squad can be spawned; and the doctrine. Positions, the clock, capture
+progress and contact ages are not in it. A grant, a change of mode, a
+reconnect, and any order that failed or was rejected are answered by a call at
+the next look whatever the digest says, and so is every early trigger. After
+five minutes without a decision the general is called anyway
+(`GENERAL_MAX_SILENCE_SECONDS`, default 300). A look without a call spends no
+request and writes no decision; the session's log carries one line per run of
+such looks, with the time of the last one. *Decision of 2026-12-10, taken
+while the owner was away; the owner may reverse it: with
+`GENERAL_MAX_SILENCE_SECONDS` at or below the interval every look is a call
+again. Before it, a general with nothing to do spent twelve requests in ten
+minutes answering "hold".*
+
 **Sergeants are a small classify model.** For each group, on an urgent or
 notable event and on a slow heartbeat, the Commander asks the sergeant tier
 (Jev or a small Claude model, section 4.2) a few typed questions:

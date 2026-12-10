@@ -10,6 +10,13 @@ export interface CommanderSettings {
   readonly generalIntervalMs: number;
   /** Two general decisions are never closer than this, whatever triage says. */
   readonly generalMinSpacingMs: number;
+  /**
+   * On its interval the general is called only when the situation changed
+   * since its last applied decision; after this long without a decision it is
+   * called anyway, so a change the digest does not see cannot freeze it. At or
+   * below the interval, every look is a call.
+   */
+  readonly generalMaxSilenceMs: number;
   readonly generalDeadlineMs: number;
   /** Consecutive `invalid`, `timeout` or `failed` results before `degraded`. */
   readonly generalFailureLimit: number;
@@ -54,6 +61,7 @@ export interface CommanderSettings {
 export const defaultSettings: CommanderSettings = {
   generalIntervalMs: 45_000,
   generalMinSpacingMs: 10_000,
+  generalMaxSilenceMs: 300_000,
   generalDeadlineMs: 60_000,
   generalFailureLimit: 3,
   ruleIntervalMs: 45_000,
@@ -91,6 +99,7 @@ const seconds = (name: string, fallbackMs: number) =>
 
 const settings = Config.all({
   generalIntervalMs: seconds("GENERAL_INTERVAL_SECONDS", defaultSettings.generalIntervalMs),
+  generalMaxSilenceMs: seconds("GENERAL_MAX_SILENCE_SECONDS", defaultSettings.generalMaxSilenceMs),
   ruleIntervalMs: seconds("RULE_INTERVAL_SECONDS", defaultSettings.ruleIntervalMs),
   sergeantHeartbeatMs: seconds("SERGEANT_HEARTBEAT_SECONDS", defaultSettings.sergeantHeartbeatMs),
   sergeantConfidence: Config.number("SERGEANT_CONFIDENCE").pipe(
