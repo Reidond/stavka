@@ -343,6 +343,9 @@ export const HostLive = Layer.effect(
           ...(yield* attempt),
           finished_at_ms: yield* Clock.currentTimeMillis,
         };
+        // Free the slot before the run is recorded as finished, so a caller
+        // that sees the final status can start the next check at once.
+        yield* store.releaseLock(CHECK_LOCK);
         yield* store.saveRun(finished).pipe(Effect.ignore);
         return finished;
       });
@@ -383,7 +386,8 @@ export const HostLive = Layer.effect(
         return run;
       });
     const finishCheck = (run: CheckRun) =>
-      executeCheck(run).pipe(Effect.ensuring(store.releaseLock(CHECK_LOCK)));
+      // The run releases the slot itself; this covers one that was cut short.
+      executeCheck(run).pipe(Effect.onError(() => store.releaseLock(CHECK_LOCK)));
 
     const logs: HostShape["logs"] = (request) =>
       Effect.gen(function* () {
