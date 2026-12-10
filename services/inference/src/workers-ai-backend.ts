@@ -13,6 +13,7 @@ import {
   type DecideCall,
   ModelBackend,
 } from "./model-backend";
+import { redactCredentials } from "./redact";
 
 /**
  * The part of the Workers AI binding this service uses. `gateway.id` is in
@@ -64,7 +65,10 @@ const UNAUTHENTICATED_CODES = new Set([
 
 /** Maps whatever `env.AI.run` threw to one backend outcome. */
 export const backendErrorFromThrown = (thrown: unknown): BackendError => {
-  const raw = thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown);
+  // The text goes into the result's `message`, so credentials are taken out first.
+  const raw = redactCredentials(
+    thrown instanceof Error ? `${thrown.name}: ${thrown.message}` : String(thrown),
+  );
   const message = raw.slice(0, MESSAGE_LIMIT);
   const code = /\b(\d{4}):/.exec(raw)?.[1];
   if (code !== undefined) {

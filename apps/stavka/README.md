@@ -49,3 +49,14 @@ When there is no usable answer the Host page shows a state instead of failing:
 `GET /api/operator/host/status` answers 200 with `{ reachable: false, reason, message }` for these,
 because the page polls it. The app waits 15 s for a read, 120 s for start, stop and restart, and the
 install's `wait_seconds` plus 60 s for an install.
+
+## Revision
+
+`GET /api/operator/revision` (owner-only) answers `{ app, commander, inference, state }`: the commit
+each service was deployed from. The app reads its own from the variables the production task sets
+(`STAVKA_COMMIT`, `STAVKA_COMMIT_SHORT`, `STAVKA_COMMIT_DIRTY`, `STAVKA_DEPLOYED_AT`; see
+`@stavka/inference-api`) and the other two from `GET /v1/revision` over `COMMANDER` and `INFERENCE`,
+5 s each. A service that does not answer is `null`. `state` is `match`, `mismatch` (two services
+name different commits) or `unknown` (a service did not answer or has no stamp). The shell shows
+the app's short commit at the foot of the navigation rail; hovering or clicking lists all three,
+and a mismatch or a dirty build is drawn as a warning.
