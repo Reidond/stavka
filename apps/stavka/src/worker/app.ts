@@ -1,0 +1,56 @@
+import { ConfigProvider, Layer } from "effect";
+import { HttpRouter, HttpServer } from "effect/unstable/http";
+import { HttpApiBuilder } from "effect/unstable/httpapi";
+
+import { AppApi } from "../api";
+import { AccessGate, type AccessKeys, AccessKeysRemote } from "./access";
+import { StaticRoutesLive } from "./assets";
+import { GameHandlersLive } from "./game-handlers";
+import {
+  HostHandlersLive,
+  MeHandlersLive,
+  ModelsHandlersLive,
+  OwnerGateLive,
+  SessionsHandlersLive,
+} from "./operator-handlers";
+import { configProviderFromEnv, SettingsLive } from "./settings";
+import { Bindings, CommanderLive, InferenceLive, type WorkerBindings } from "./upstream";
+
+/** The Worker's `env`: string configuration and secrets, plus bindings. */
+export type WorkerEnv = WorkerBindings & Readonly<Record<string, unknown>>;
+
+export interface AppOptions {
+  /** Replaces the remote Access JWKS; tests sign with their own key. */
+  readonly accessKeys?: Layer.Layer<AccessKeys>;
+  /** Silences the per-request log line; tests set it. */
+  readonly disableLogger?: boolean;
+}
+
+/**
+ * The whole application as one Fetch handler: contract-first API routes, the
+ * static UI, and the Access gate in front of all of it.
+ */
+export const makeApp = (env: WorkerEnv, options: AppOptions = {}) => {
+  const ApiLive = HttpApiBuilder.layer(AppApi).pipe(
+    Layer.provide([
+      GameHandlersLive,
+      MeHandlersLive,
+      SessionsHandlersLive,
+      ModelsHandlersLive,
+      HostHandlersLive,
+    ]),
+    Layer.provide(OwnerGateLive),
+  );
+
+  const AppLive = Layer.mergeAll(ApiLive, StaticRoutesLive).pipe(
+    Layer.provide(AccessGate),
+    Layer.provide([CommanderLive, InferenceLive]),
+    Layer.provide(options.accessKeys ?? AccessKeysRemote),
+    Layer.provide(SettingsLive),
+    Layer.provide(Layer.succeed(Bindings, env)),
+    Layer.provide(ConfigProvider.layer(configProviderFromEnv(env))),
+    Layer.provide(HttpServer.layerServices),
+  );
+
+  return HttpRouter.toWebHandler(AppLive, { disableLogger: options.disableLogger ?? false });
+};

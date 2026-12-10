@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The only public Stavka service. Commander and inference are reached
+  // through the service bindings below and have no route of their own.
+  "name": "stavka-app",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-08-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "stavka.sands.red", "custom_domain": true }],
+  "assets": {
+    // Built by `pnpm --filter @stavka/app build`.
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Every request, static files included, passes the Worker's Access gate.
+    "run_worker_first": true,
+  },
+  "services": [
+    { "binding": "COMMANDER", "service": "stavka-commander-v2" },
+    { "binding": "INFERENCE", "service": "stavka-inference-v2" },
+  ],
+  // HOST_AGENT is deliberately absent until the host agent's binding type is
+  // documented; the Host page reports the host as unavailable meanwhile.
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "https://andriishafar.cloudflareaccess.com",
+  },
+  // Set out of band: ACCESS_AUD, OWNER_EMAILS and the secret GAME_BEARER.
+  "observability": { "enabled": true },
+}

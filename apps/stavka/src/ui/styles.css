@@ -1,0 +1,36 @@
+@source "../../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles/tailwind";
+@import "tailwindcss";
+@source "./**/*.{ts,tsx}";
+
+@layer base {
+  /* A desktop shell: the document never scrolls; explicit panes do. */
+  html,
+  body,
+  #root {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+  body {
+    background: var(--color-kumo-canvas);
+    color: var(--text-color-kumo-default);
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  * {
+    box-sizing: border-box;
+    border-color: var(--color-kumo-hairline);
+  }
+}
+
+@layer components {
+  .stavka-shell {
+    display: flex;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
