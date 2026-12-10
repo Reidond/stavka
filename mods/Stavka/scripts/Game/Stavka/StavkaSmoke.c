@@ -14,6 +14,9 @@ class StavkaSmoke
   bool failed;
   SCR_AIGroup opponent;
   float contactPhaseAt;
+  int reserve;
+  bool basesChecked;
+  bool objectiveSpawnChecked;
 
   void Check(bool condition, string label)
   {
@@ -28,6 +31,153 @@ class StavkaSmoke
     if (!file) return;
     file.Write(body);
     file.Close();
+  }
+
+  // A credential-free profile in the smoke's own file, never $profile:stavka.json.
+  bool ProfileLoads(string extra, out string refused)
+  {
+    string path = "$profile:stavka-smoke-profile.json";
+    FileHandle file = FileIO.OpenFile(path, FileMode.WRITE);
+    if (!file) return false;
+    file.Write("{\"enabled\":true,\"session_id\":\"native-smoke\",\"mission_id\":\"native-arland\",\"mission_epoch\":1,"
+      + "\"api_key\":\"smoke-machine\",\"access_client_id\":\"smoke-client\",\"access_client_secret\":\"smoke-secret\"" + extra + "}");
+    file.Close();
+    StavkaConfig probe = new StavkaConfig();
+    bool loaded = probe.LoadFrom(path);
+    refused = probe.rejected;
+    FileIO.DeleteFile(path);
+    return loaded;
+  }
+
+  void CheckProfileRules()
+  {
+    string why;
+    Check(ProfileLoads("", why), "profile without an origin loads on the pinned origin");
+    Check(ProfileLoads(",\"origin\":\"https://stavka.sands.red\"", why), "profile naming the pinned origin loads");
+    Check(!ProfileLoads(",\"origin\":\"https://example.invalid\"", why) && why == "origin", "profile naming another origin is refused");
+    Check(!ProfileLoads(",\"origin\":\"http://stavka.sands.red\"", why) && why == "origin", "plain-http origin is refused");
+    Check(!ProfileLoads(",\"origin\":\"https://stavka.sands.red.example.invalid\"", why) && why == "origin", "look-alike origin is refused");
+    Check(!ProfileLoads(",\"origin\":\"https://stavka.sands.red/\"", why) && why == "origin", "origin with a path is refused");
+    Check(ProfileLoads(",\"max_groups\":20", why), "max_groups at the ceiling of 20 loads");
+    Check(!ProfileLoads(",\"max_groups\":21", why) && why == "max_groups", "max_groups above the ceiling is refused");
+    Check(!ProfileLoads(",\"max_groups\":0", why) && why == "max_groups", "max_groups below one is refused");
+    StavkaConfig stamped = new StavkaConfig();
+    Check(stamped.ApplyProcessEpoch("1765400000") && stamped.epoch == 1765400000, "process epoch stamp replaces the profile epoch");
+    bool refusedAll = !stamped.ApplyProcessEpoch("0") && !stamped.ApplyProcessEpoch("-5") && !stamped.ApplyProcessEpoch("12x") && !stamped.ApplyProcessEpoch("") && !stamped.ApplyProcessEpoch("99999999999");
+    Check(refusedAll && stamped.epoch == 1765400000, "malformed process epoch is refused");
+  }
+
+  StavkaCommand SpawnOrder(string id, vector position, string templateName = "infantry_squad")
+  {
+    StavkaCommand order = new StavkaCommand();
+    order.id = id;
+    order.kind = "spawn_group";
+    order.templateName = templateName;
+    order.position = position;
+    order.hasPosition = true;
+    order.valid = true;
+    return order;
+  }
+
+  // Manpower is returned when a spawn ends in a failed receipt.
+  void CheckSpawnRefund()
+  {
+    reserve = config.manpower;
+    registry.Execute(SpawnOrder("smoke-refused", Vector(2099, 0, 2047), "no_such_template"));
+    Check(registry.receipts.Get("smoke-refused").status == "failed" && config.manpower == reserve, "refused spawn takes no manpower");
+    registry.Execute(SpawnOrder("smoke-timeout", Vector(2099, 0, 2047)));
+    StavkaManagedGroup pending = registry.groups.Get("g-smoke-timeout");
+    Check(pending && config.manpower == reserve - StavkaGroups.SPAWN_COST, "accepted spawn takes six manpower");
+    if (!pending) return;
+    pending.deadline = registry.Now() - 1;
+    registry.Refresh();
+    StavkaCommandReceipt receipt = registry.receipts.Get("smoke-timeout");
+    Check(receipt.status == "failed" && receipt.reason == "spawn_timeout", "spawn past its deadline fails as spawn_timeout");
+    Check(!registry.groups.Contains("g-smoke-timeout"), "timed-out squad is removed");
+    Check(config.manpower == reserve, "timed-out spawn returns its manpower");
+    // A spawn whose initial order cannot be given fails after its members
+    // arrive; Update() checks the refund once the receipt is final.
+    StavkaObjectiveState unreachable = new StavkaObjectiveState();
+    unreachable.id = "smoke-unreachable";
+    unreachable.name = "smoke-unreachable";
+    unreachable.position = Vector(-5000, 0, -5000);
+    registry.objectives.Set(unreachable.id, unreachable);
+    StavkaCommand doomed = SpawnOrder("smoke-objective-spawn", Vector(2059, 0, 2107));
+    doomed.objectiveId = unreachable.id;
+    registry.Execute(doomed);
+    Check(registry.receipts.Get(doomed.id).status == "accepted" && config.manpower == reserve - StavkaGroups.SPAWN_COST, "spawn at an objective is accepted");
+  }
+
+  // A group the mission owns can be commanded but never deleted.
+  void CheckMissionGroup()
+  {
+    vector position = Vector(2019, 0, 2047);
+    position[1] = GetGame().GetWorld().GetSurfaceY(position[0], position[2]) + 0.3;
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = position;
+    Resource resource = Resource.Load(config.templates.Get("infantry_squad"));
+    SCR_AIGroup mission = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
+    Check(mission != null, "mission group stand-in spawned");
+    if (!mission) return;
+    registry.Adopt(mission);
+    StavkaManagedGroup adopted = registry.groups.Get("adopted-1");
+    Check(adopted && adopted.entity == mission && !adopted.spawnedByStavka, "existing group of the faction is adopted as a mission group");
+    StavkaCommand despawn = new StavkaCommand();
+    despawn.id = "smoke-despawn-mission";
+    despawn.kind = "despawn_group";
+    despawn.groupId = "adopted-1";
+    despawn.valid = true;
+    registry.Execute(despawn);
+    StavkaCommandReceipt receipt = registry.receipts.Get(despawn.id);
+    Check(receipt && receipt.status == "failed" && receipt.reason == "mission_group_cannot_be_deleted", "despawn of a mission group is refused");
+    Check(registry.groups.Contains("adopted-1") && mission && !mission.IsDeleted(), "refused despawn leaves the mission group in the world");
+    registry.groups.Remove("adopted-1");
+    SCR_EntityHelper.DeleteEntityAndChildren(mission);
+  }
+
+  // On a Conflict world the campaign's bases are the objectives. Headquarters
+  // are assigned shortly after the mode starts, so this waits for an owner on
+  // each side and Finish() fails the run if none ever appeared.
+  void CheckBases()
+  {
+    if (basesChecked) return;
+    if (!SCR_GameModeCampaign.Cast(GetGame().GetGameMode()))
+    {
+      basesChecked = true;
+      Print("[StavkaSmoke] SKIP conflict bases are reported as objectives (not a Conflict world)", LogLevel.NORMAL);
+      return;
+    }
+    int friendly, other, total;
+    bool named = true;
+    string nativeId;
+    foreach (string id, StavkaObjectiveState objective : registry.objectives)
+    {
+      if (!objective.nativeBase) continue;
+      total++;
+      nativeId = id;
+      if (objective.status == "friendly") friendly++;
+      else other++;
+      if (!StavkaWire.IsText(objective.name)) named = false;
+    }
+    if (friendly == 0 || other == 0) return;
+    basesChecked = true;
+    foreach (string baseId, StavkaObjectiveState base : registry.objectives)
+    {
+      if (base.nativeBase) Print("[StavkaSmoke] base " + baseId + " name=" + base.name + " status=" + base.status + " position=" + base.position.ToString(), LogLevel.NORMAL);
+    }
+    Check(true, "conflict bases are reported as objectives: " + total.ToString() + " bases, " + friendly.ToString() + " held");
+    Check(named, "every base name is protocol text");
+    StavkaCommand claim = new StavkaCommand();
+    claim.id = "smoke-claim-base";
+    claim.kind = "set_objective";
+    claim.objectiveId = nativeId;
+    claim.action = "update";
+    claim.status = "friendly";
+    claim.valid = true;
+    registry.Execute(claim);
+    StavkaCommandReceipt receipt = registry.receipts.Get(claim.id);
+    Check(receipt && receipt.status == "failed" && receipt.reason == "native_capture_is_engine_owned", "a base's owner cannot be set by command");
   }
 
   void Begin()
@@ -84,6 +234,9 @@ class StavkaSmoke
     }
     Check(!StavkaWire.RetryEmptyBody(400, "{\"error\":{\"code\":\"EMPTY_REQUEST_BODY\"}}", retryRuntime.emptyBodyFailures), "empty body retry budget exhausted");
     Check(!StavkaWire.RetryEmptyBody(401, "{\"error\":{\"code\":\"EMPTY_REQUEST_BODY\"}}", 0), "authentication failure is never retried");
+    CheckProfileRules();
+    CheckSpawnRefund();
+    CheckMissionGroup();
     Check(StavkaWire.DecodeConnect("{\"protocol_version\":1,\"accepted\":true,\"request_full_snapshot\":true,\"tick_rate_hint\":5}", interval), "connect decode");
     string command = "{\"command_id\":\"smoke-spawn\",\"type\":\"spawn_group\",\"params\":{\"template\":\"infantry_squad\",\"position\":[2059,0,2047]}}";
     string replyBody = "{\"protocol_version\":1,\"tick_id\":0,\"tick_rate_hint\":5,\"request_full_snapshot\":false,\"config_updates\":{},";
@@ -95,7 +248,7 @@ class StavkaSmoke
     Check(reply.commands[0].valid, "spawn params decode");
     registry.Execute(reply.commands[0]);
     registry.Execute(reply.commands[0]);
-    Check(registry.groups.Count() == 1, "duplicate spawn has one group");
+    Check(registry.groups.Contains("g-smoke-spawn") && registry.groups.Count() == 2, "duplicate spawn has one group");
     Save("connect", config.ConnectJson());
     Save("map", StavkaTerrain.Upload(config));
     Save("initial", snapshot.Build(0, true));
@@ -111,6 +264,16 @@ class StavkaSmoke
     if (now < refreshAt) return;
     refreshAt = now + 1;
     registry.Refresh();
+    CheckBases();
+    StavkaCommandReceipt objectiveSpawn = registry.receipts.Get("smoke-objective-spawn");
+    if (!objectiveSpawnChecked && objectiveSpawn && objectiveSpawn.status == "failed")
+    {
+      objectiveSpawnChecked = true;
+      Check(objectiveSpawn.reason == "invalid_position", "spawn whose initial order is refused fails with the order's reason");
+      Check(!registry.groups.Contains("g-smoke-objective-spawn"), "squad of a failed spawn is removed");
+      Check(config.manpower == reserve - StavkaGroups.SPAWN_COST, "failed spawn returns its manpower");
+      registry.objectives.Remove("smoke-unreachable");
+    }
     StavkaManagedGroup group = registry.groups.Get("g-smoke-spawn");
     if (group && Math.Mod(Math.Floor(now - started), 10) == 0)
     {
@@ -187,6 +350,7 @@ class StavkaSmoke
     if (phase == 3 && group && registry.contacts.Count() > 0)
     {
       Check(true, "native perception reports an observed enemy");
+      Check(opponent.GetFaction() && !registry.SafeGroup(opponent), "a group of another faction is not controllable");
       Save("contacts", snapshot.Build(3, false));
       snapshot.Acknowledge(3);
       StavkaCommand despawn = new StavkaCommand();
@@ -221,6 +385,8 @@ class StavkaSmoke
       SCR_EntityHelper.DeleteEntityAndChildren(opponent);
     }
     done = true;
+    if (!basesChecked) Check(false, "conflict bases are reported with an owner on each side");
+    if (!objectiveSpawnChecked) Check(false, "spawn whose initial order is refused fails and returns its manpower");
     string deliberateFailure;
     if (System.GetCLIParam("stavkaSmokeFailure", deliberateFailure) && deliberateFailure == "1")
       Check(false, "deliberate CLI failure check");

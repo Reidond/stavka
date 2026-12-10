@@ -491,13 +491,23 @@ Behaviour that the backend can rely on:
 
 - Squads are spawned from an allowlist of native prefabs; each costs six
   manpower against an abstract reserve, under a group cap (default 12,
-  maximum 50).
+  maximum 20: the server stops at 128 AI characters, spike S8, and 20 squads
+  of six leave eight for the mission's own). A spawn that ends in a failed
+  receipt, by timeout or because its first order was refused, deletes its
+  squad and returns the six.
+- Every game process plays its own `mission_epoch`: the host image stamps the
+  clock in seconds on the command line (`-stavkaEpoch`) and the addon uses it
+  in place of the profile's value, so a restart is a new epoch and never a
+  replay of the old one's tick ids.
 - Movement uses the forced-move waypoint. Attack, defend, patrol and sweep
   use their native waypoints.
 - Existing mission groups are adopted only when configured and can never be
   despawned. A player joining a group revokes Commander control of it.
 - Conflict bases are reported from the campaign base manager and their
-  ownership is never changed by the bridge.
+  ownership is never changed by the bridge. An objective's id is `base-` and
+  the base's entity name (`base-MossHill`), the same in every game process;
+  its name is the map's own ("Moss Hill"), with the owner added for a
+  headquarters.
 - Contacts come from friendly agents' perception only.
 
 Known gaps, in the order they hurt:
@@ -663,9 +673,12 @@ What makes it fast:
   without Workbench. Workbench is needed only for resource registration and
   packing, outside the inner loop — provided the Linux server loads the addon
   from loose files (spike S4).
-- The addon's Arland Game Master child world, started directly with
-  `-server <world>`. It loads in about 5 s, so no dedicated tiny world was
-  needed; a custom world would also need Workbench to build its navmesh.
+- The addon's child of the base game's Conflict world on Arland, started
+  directly with `-server <world>`; the long-running server plays the same
+  world. It loads in about 5.5 s, so no dedicated tiny world was needed; a
+  custom world would also need Workbench to build its navmesh. The campaign's
+  bases exist there, so the smoke run asserts that they are reported as
+  objectives with an owner on each side.
 - `-noBackend` with a container that has no network: the server skips
   Bohemia's backend (otherwise a 60 s wait, then exit when offline) and has no
   REST API, so a smoke or compile check cannot reach any backend.
@@ -759,7 +772,7 @@ tasks players; a second commander for the opposing faction.
 | S1 | Do Workbench's command-line validate and pack run under Proton inside a container on silverblue, as community projects report for bare Linux? What display and GPU access do they need? If they fail, packing needs a Windows machine. Not started: the Tools (Steam app 1874910) cannot be downloaded anonymously, so this needs one operator Steam sign-in inside a container, with Steam Guard. The inner loop no longer depends on it | M4 |
 | S2 | Can the Claude runtime's login be driven headless in a container with the URL relayed out and the code relayed in? Which files hold its credentials, and how does refresh behave | After release |
 | S3 | `codex app-server` in a Cloudflare Container: memory, cold start, several homes side by side | After release |
-| S4 | **Answered 2026-12-10 for loose files.** On game 1.9.0.47 (Steam build 26937022) the Linux dedicated server compiles and loads `mods/Stavka` from loose files with `-addonsDir <parent> -addons 6A4B4D6187F605E0`, no Workbench pack and no `resourceDatabase.rdb`; GUID resources resolve from the `.meta` files. No script needed porting from 1.8.0.13. The one change required: the script directory must be spelled `scripts/` (lower case, as in the base game), because the Linux filesystem is case-sensitive and `Scripts/` is silently ignored. `-config` cannot be combined with `-addons`; a loose addon is started with `-server <world>`. The engine posts with `Transfer-Encoding: chunked` and `Expect: 100-continue` and no `Content-Length`, which the ingress must accept. With `-noBackend` and no network the server also stays up (watched for half a minute) on the loose addon installed by the host agent, which is how the agent's start, stop and restart were shown. Still open: the packed addon on Linux, `-config` with a Workshop-installed addon, and whether a server started with `-server <world>` and no config can be listed and joined by players | M4 |
+| S4 | **Answered 2026-12-10 for loose files.** On game 1.9.0.47 (Steam build 26937022) the Linux dedicated server compiles and loads `mods/Stavka` from loose files with `-addonsDir <parent> -addons 6A4B4D6187F605E0`, no Workbench pack and no `resourceDatabase.rdb`; GUID resources resolve from the `.meta` files. No script needed porting from 1.8.0.13. The one change required: the script directory must be spelled `scripts/` (lower case, as in the base game), because the Linux filesystem is case-sensitive and `Scripts/` is silently ignored. `-config` cannot be combined with `-addons`; a loose addon is started with `-server <world>`. The engine posts with `Transfer-Encoding: chunked` and `Expect: 100-continue` and no `Content-Length`, which the ingress must accept. With `-noBackend` and no network the server also stays up (watched for half a minute) on the loose addon installed by the host agent, which is how the agent's start, stop and restart were shown. `-server` also takes a Conflict world with the loose addon: the base game's `worlds/MP/CTI_Campaign_Arland.ent` and the addon's child of it both run `SCR_GameModeCampaign` with no mission header, and the long-running server has played that child since 2026-12-10, with the rule commander's spawn and attack orders answered by receipts. Still open: the packed addon on Linux, `-config` with a Workshop-installed addon, and whether a server started with `-server <world>` and no config can be listed and joined by players | M4 |
 | S5 | Latency of one structured decision from Claude through the binding, called from a Durable Object | M2 |
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner. No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |

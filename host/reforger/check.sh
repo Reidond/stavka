@@ -24,9 +24,14 @@ GAME=/reforger
 RESULT=/result
 LOCK=/opt/stavka/game.lock
 ADDON_GUID="6A4B4D6187F605E0"
-# The addon's own development world: a child of the base Game Master Arland,
-# the smallest official terrain (about 5 s to load on the host).
-WORLD='{EC9A501F17BF46E8}Worlds/StavkaGM_Arland.ent'
+# The addon's Conflict world, the one the long-running server plays: a child of
+# the base game's Conflict on Arland, the smallest official terrain (about 7 s
+# to load on the host). The campaign's bases are the objectives the bridge
+# reports, so the smoke and capture scenarios see them.
+WORLD='{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent'
+# A build from before that world existed is checked on the Game Master world
+# it shipped, where no bases exist and the smoke runner skips them.
+[ -f "$ADDON/Worlds/StavkaConflict_Arland.ent" ] || WORLD='{EC9A501F17BF46E8}Worlds/StavkaGM_Arland.ent'
 
 now_ms() { date +%s%3N; }
 t_begin="$(now_ms)"

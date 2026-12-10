@@ -53,13 +53,19 @@ class StavkaRuntime
   {
     if (!Replication.IsServer()) return false;
     config = new StavkaConfig();
-    if (!config.Load()) return false;
+    if (!config.Load())
+    {
+      // Names the refused field only; a profile value is never printed.
+      if (!config.rejected.IsEmpty()) Print("[Stavka] Profile refused: " + config.rejected + " is not acceptable; bridge disabled.", LogLevel.ERROR);
+      return false;
+    }
     registry = new StavkaGroups(config);
     snapshot = new StavkaSnapshot(registry);
     registry.ScanExisting();
     active = true;
     nextRequest = registry.Now() + 2;
     Print("[Stavka] Authority bridge enabled; protocol 1.", LogLevel.NORMAL);
+    Print("[Stavka] Mission epoch " + config.epoch.ToString() + ".", LogLevel.NORMAL);
     return true;
   }
 

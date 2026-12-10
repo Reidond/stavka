@@ -35,8 +35,11 @@ Volume=%h/stavka/server/profile:/profile:Z
 # No PublishPort: the game ports stay closed until the operator opens them
 # (host/README.md). Outbound network only, for Bohemia's backend and the bridge.
 # `-server <world>` because the engine refuses `-config` together with a loose
-# `-addons`; `-logStats` feeds the agent's player count.
-Exec=server -server {EC9A501F17BF46E8}Worlds/StavkaGM_Arland.ent -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -logStats 10000
+# `-addons`; `-logStats` feeds the agent's player count. The world is the
+# addon's Conflict on Arland, a child of the base game's Conflict world, so the
+# campaign's bases exist and the bridge reports them as objectives. The image
+# adds `-stavkaEpoch <n>`, a new mission epoch for every game process.
+Exec=server -server {F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -logStats 10000
 PodmanArgs=--rm=false --restart=on-failure:5 --stop-timeout 30 -d
 
 [Service]

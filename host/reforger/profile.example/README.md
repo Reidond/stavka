@@ -19,11 +19,12 @@ ssh silverblue 'chmod 600 ~/stavka/server/profile/profile/stavka.json'
 | Field | Value |
 |---|---|
 | `enabled` | `true`; the bridge stays off otherwise |
-| `session_id`, `mission_id`, `mission_epoch` | The session this server plays, as the app knows it |
+| `session_id`, `mission_id` | The session this server plays, as the app knows it |
+| `mission_epoch` | Required, and replaced: the image gives every game process its own epoch (`-stavkaEpoch`, `host/README.md`). Leave it at 1 |
 | `api_key` | The game's machine bearer (`PRODUCT.md` section 10) |
 | `access_client_id`, `access_client_secret` | The Cloudflare Access service token for `stavka.sands.red` |
 | `map_name`, `engine_faction`, `faction`, `doctrine` | `Arland`; `USSR` or `US`; the commander's side; `balanced`, `aggressive` or `defensive` |
-| `max_groups`, `manpower` | Group cap (1–50) and the abstract reserve |
+| `max_groups`, `manpower` | Group cap (1–20; a profile asking for more is refused and the log says so) and the abstract reserve, which gets a failed spawn's six back |
 
 The origin is pinned to `https://stavka.sands.red` in the addon and is not a
 setting. Optional fields and their limits are in
