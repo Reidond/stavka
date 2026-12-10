@@ -33,7 +33,8 @@ modded class SCR_CampaignSeizingComponent
 
   //------------------------------------------------------------------------------------------------
   // The share of the engine's seizing timer that has run, and the faction it
-  // runs for; 0 and no faction when no capture is running.
+  // runs for; 0 and no faction when no capture is running. Never 1: the
+  // capture is over only when the engine has changed the owner.
   float StavkaProgress(out string factionKey)
   {
     factionKey = "";
@@ -42,7 +43,7 @@ modded class SCR_CampaignSeizingComponent
     if (total <= 0) return 0;
     ChimeraWorld world = GetOwner().GetWorld();
     factionKey = m_PrevailingFaction.GetFactionKey();
-    return Math.Clamp(world.GetServerTimestamp().DiffMilliseconds(m_fSeizingStartTimestamp) / total, 0, 1);
+    return Math.Clamp(world.GetServerTimestamp().DiffMilliseconds(m_fSeizingStartTimestamp) / total, 0, 0.99);
   }
 
   //------------------------------------------------------------------------------------------------

@@ -285,7 +285,8 @@ describe("recorded capture cases", () => {
     "%s replays exactly",
     async (_name, captureCase) => {
       const report = await Effect.runPromise(replayCaptureCase(captureFixtures, captureCase));
-      expect(report).toMatchObject({ bodies: 43, requests: 0 });
+      const bodies = loadCapture(resolve(capturesRoot, captureCase.capture)).length;
+      expect(report).toMatchObject({ bodies, requests: 0 });
     },
   );
 

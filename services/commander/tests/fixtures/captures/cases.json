@@ -2579,6 +2579,1397 @@
           }
         ]
       }
+    },
+    {
+      "name": "arma-1.9.0.47-seize-defaults",
+      "description": "The 31 bodies of the seize script on the Conflict world, under the release defaults: two squads the scripted endpoint spawned take Moss Hill, which goes from `enemy` through `contested` with rising capture progress to `friendly` at tick 24. The session lasts about a minute, so the rule commander decides twice: a reinforcement at the headquarters, then one captured squad to take Moss Hill and one to hold it.",
+      "capture": "arma-1.9.0.47-seize",
+      "settings": {},
+      "expect": {
+        "alarms_at_ms": [
+          12288,
+          57288
+        ],
+        "connect": {
+          "accepted": true,
+          "protocol_version": 1,
+          "request_full_snapshot": true,
+          "tick_rate_hint": 2000
+        },
+        "final": {
+          "connected": true,
+          "decisions": [
+            {
+              "actor": "rule",
+              "id": "d1-1",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-1",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-2",
+              "intent": "Rule commander (balanced): 2 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-2",
+                  "group_id": "g-seize-spawn-a",
+                  "intent": "Take Moss Hill with g-seize-spawn-a.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-3",
+                  "group_id": "g-seize-spawn-b",
+                  "intent": "Hold Moss Hill with g-seize-spawn-b.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "defend_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            }
+          ],
+          "groups": [
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-seize-spawn-a",
+              "position": [
+                2298.105,
+                87.056,
+                1210.336
+              ],
+              "status": "idle",
+              "strength": {
+                "current": 6,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            },
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-seize-spawn-b",
+              "position": [
+                2292.88,
+                89.444,
+                1223.674
+              ],
+              "status": "idle",
+              "strength": {
+                "current": 6,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            }
+          ],
+          "last_tick_id": 28,
+          "mode": "rule",
+          "objectives": [
+            {
+              "capture_progress": 0,
+              "id": "base-HQWest",
+              "name": "Main Operating Base US",
+              "position": [
+                1157.665,
+                1.156,
+                3282.457
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 1,
+              "id": "base-HQEast",
+              "name": "Main Operating Base USSR",
+              "position": [
+                1621.769,
+                4.045,
+                902.667
+              ],
+              "status": "friendly"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-Farm",
+              "name": "Farm",
+              "position": [
+                2208.907,
+                53.814,
+                2909.468
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-AirportNorth",
+              "name": "Airport Base",
+              "position": [
+                946.642,
+                38.24,
+                2895.52
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-MilitarySouth",
+              "name": "Military Training Area",
+              "position": [
+                1413.433,
+                10.959,
+                1857.548
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 1,
+              "id": "base-MossHill",
+              "name": "Moss Hill",
+              "position": [
+                2292.761,
+                89.208,
+                1223.622
+              ],
+              "status": "friendly"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-BeauregardBase",
+              "name": "Beauregard",
+              "position": [
+                3297.467,
+                2,
+                2860.182
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-ArlevilleBase",
+              "name": "Arleville",
+              "position": [
+                2727.073,
+                77.531,
+                1680.716
+              ],
+              "status": "enemy"
+            }
+          ],
+          "receipts": [
+            {
+              "command_id": "c1-1",
+              "decision_id": "d1-1",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 15,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-2",
+              "decision_id": "d1-2",
+              "reason": null,
+              "sent_tick_id": 22,
+              "status": "pending",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-3",
+              "decision_id": "d1-2",
+              "reason": null,
+              "sent_tick_id": 22,
+              "status": "pending",
+              "type": "defend_group"
+            }
+          ],
+          "resources": {
+            "manpower": 36,
+            "max_active_units": 12,
+            "reinforcement_cooldown_seconds": 0,
+            "vehicle_pool": 0
+          },
+          "unmatched_receipts": [
+            {
+              "command_id": "seize-spawn-a",
+              "mission_epoch": 1,
+              "reason": "g-seize-spawn-a",
+              "status": "accepted",
+              "tick_id": 1
+            },
+            {
+              "command_id": "seize-spawn-b",
+              "mission_epoch": 1,
+              "reason": "g-seize-spawn-b",
+              "status": "accepted",
+              "tick_id": 1
+            },
+            {
+              "command_id": "seize-spawn-a",
+              "mission_epoch": 1,
+              "reason": "g-seize-spawn-a",
+              "status": "completed",
+              "tick_id": 4
+            },
+            {
+              "command_id": "seize-spawn-b",
+              "mission_epoch": 1,
+              "reason": "g-seize-spawn-b",
+              "status": "completed",
+              "tick_id": 4
+            },
+            {
+              "command_id": "seize-attack-b",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 5
+            },
+            {
+              "command_id": "seize-attack-a",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 5
+            },
+            {
+              "command_id": "seize-attack-b",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 24
+            },
+            {
+              "command_id": "seize-attack-a",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 24
+            }
+          ]
+        },
+        "foreign_receipts": [
+          {
+            "command_id": "seize-spawn-a",
+            "status": "accepted",
+            "tick_id": 1
+          },
+          {
+            "command_id": "seize-spawn-b",
+            "status": "accepted",
+            "tick_id": 1
+          },
+          {
+            "command_id": "seize-spawn-a",
+            "status": "completed",
+            "tick_id": 4
+          },
+          {
+            "command_id": "seize-spawn-b",
+            "status": "completed",
+            "tick_id": 4
+          },
+          {
+            "command_id": "seize-attack-b",
+            "status": "accepted",
+            "tick_id": 5
+          },
+          {
+            "command_id": "seize-attack-a",
+            "status": "accepted",
+            "tick_id": 5
+          },
+          {
+            "command_id": "seize-attack-b",
+            "status": "completed",
+            "tick_id": 24
+          },
+          {
+            "command_id": "seize-attack-a",
+            "status": "completed",
+            "tick_id": 24
+          }
+        ],
+        "ticks": [
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 0,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
+                  ],
+                  "target_objective": "base-HQEast",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 1,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 2,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 3,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 4,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 5,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 6,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 7,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
+                  ],
+                  "target_objective": "base-HQEast",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 8,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 9,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 10,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 11,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 12,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 13,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 14,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
+                  ],
+                  "target_objective": "base-HQEast",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 15,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 16,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 17,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 18,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 19,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 20,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 21,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    2292.761,
+                    89.208,
+                    1223.622
+                  ],
+                  "group_id": "g-seize-spawn-a"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "group_id": "g-seize-spawn-b",
+                  "position": [
+                    2292.761,
+                    89.208,
+                    1223.622
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 22,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 23,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 24,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 25,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 26,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 27,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 28,
+            "tick_rate_hint": 2000
+          }
+        ]
+      }
+    },
+    {
+      "name": "arma-1.9.0.47-seize-rules-every-5s",
+      "description": "The seize bodies with RULE_INTERVAL_SECONDS=5, so the rule commander decides while the base is being taken and after it is held. While Moss Hill is contested it sends one captured squad to take it and one to hold it; in the cycle after the base is reported `friendly` it reinforces again and sends the first squad on to the next base, Arleville. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
+      "capture": "arma-1.9.0.47-seize",
+      "settings": {
+        "ruleIntervalMs": 5000
+      },
+      "expect": {
+        "alarms_at_ms": [
+          12288,
+          17288,
+          22288,
+          27288,
+          32288,
+          37288,
+          42288,
+          47288,
+          52288,
+          57288,
+          62288,
+          67288
+        ],
+        "connect": {
+          "accepted": true,
+          "protocol_version": 1,
+          "request_full_snapshot": true,
+          "tick_rate_hint": 2000
+        },
+        "final": {
+          "connected": true,
+          "decisions": [
+            {
+              "actor": "rule",
+              "id": "d1-1",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-1",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-2",
+              "intent": "Rule commander (balanced): 2 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-2",
+                  "group_id": "g-seize-spawn-a",
+                  "intent": "Take Moss Hill with g-seize-spawn-a.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-3",
+                  "group_id": "g-seize-spawn-b",
+                  "intent": "Hold Moss Hill with g-seize-spawn-b.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-3",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-4",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-4",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-5",
+                  "group_id": "g-seize-spawn-a",
+                  "intent": "Take Arleville with g-seize-spawn-a.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "attack_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            }
+          ],
+          "groups": [
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-seize-spawn-a",
+              "position": [
+                2298.105,
+                87.056,
+                1210.336
+              ],
+              "status": "idle",
+              "strength": {
+                "current": 6,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            },
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-seize-spawn-b",
+              "position": [
+                2292.88,
+                89.444,
+                1223.674
+              ],
+              "status": "idle",
+              "strength": {
+                "current": 6,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            }
+          ],
+          "last_tick_id": 28,
+          "mode": "rule",
+          "objectives": [
+            {
+              "capture_progress": 0,
+              "id": "base-HQWest",
+              "name": "Main Operating Base US",
+              "position": [
+                1157.665,
+                1.156,
+                3282.457
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 1,
+              "id": "base-HQEast",
+              "name": "Main Operating Base USSR",
+              "position": [
+                1621.769,
+                4.045,
+                902.667
+              ],
+              "status": "friendly"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-Farm",
+              "name": "Farm",
+              "position": [
+                2208.907,
+                53.814,
+                2909.468
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-AirportNorth",
+              "name": "Airport Base",
+              "position": [
+                946.642,
+                38.24,
+                2895.52
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-MilitarySouth",
+              "name": "Military Training Area",
+              "position": [
+                1413.433,
+                10.959,
+                1857.548
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 1,
+              "id": "base-MossHill",
+              "name": "Moss Hill",
+              "position": [
+                2292.761,
+                89.208,
+                1223.622
+              ],
+              "status": "friendly"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-BeauregardBase",
+              "name": "Beauregard",
+              "position": [
+                3297.467,
+                2,
+                2860.182
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-ArlevilleBase",
+              "name": "Arleville",
+              "position": [
+                2727.073,
+                77.531,
+                1680.716
+              ],
+              "status": "enemy"
+            }
+          ],
+          "receipts": [
+            {
+              "command_id": "c1-1",
+              "decision_id": "d1-1",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 15,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-2",
+              "decision_id": "d1-2",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 19,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-3",
+              "decision_id": "d1-2",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 19,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-4",
+              "decision_id": "d1-3",
+              "reason": null,
+              "sent_tick_id": 24,
+              "status": "pending",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-5",
+              "decision_id": "d1-4",
+              "reason": null,
+              "sent_tick_id": 26,
+              "status": "pending",
+              "type": "attack_group"
+            }
+          ],
+          "resources": {
+            "manpower": 36,
+            "max_active_units": 12,
+            "reinforcement_cooldown_seconds": 0,
+            "vehicle_pool": 0
+          },
+          "unmatched_receipts": [
+            {
+              "command_id": "seize-spawn-a",
+              "mission_epoch": 1,
+              "reason": "g-seize-spawn-a",
+              "status": "accepted",
+              "tick_id": 1
+            },
+            {
+              "command_id": "seize-spawn-b",
+              "mission_epoch": 1,
+              "reason": "g-seize-spawn-b",
+              "status": "accepted",
+              "tick_id": 1
+            },
+            {
+              "command_id": "seize-spawn-a",
+              "mission_epoch": 1,
+              "reason": "g-seize-spawn-a",
+              "status": "completed",
+              "tick_id": 4
+            },
+            {
+              "command_id": "seize-spawn-b",
+              "mission_epoch": 1,
+              "reason": "g-seize-spawn-b",
+              "status": "completed",
+              "tick_id": 4
+            },
+            {
+              "command_id": "seize-attack-b",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 5
+            },
+            {
+              "command_id": "seize-attack-a",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 5
+            },
+            {
+              "command_id": "seize-attack-b",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 24
+            },
+            {
+              "command_id": "seize-attack-a",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 24
+            }
+          ]
+        },
+        "foreign_receipts": [
+          {
+            "command_id": "seize-spawn-a",
+            "status": "accepted",
+            "tick_id": 1
+          },
+          {
+            "command_id": "seize-spawn-b",
+            "status": "accepted",
+            "tick_id": 1
+          },
+          {
+            "command_id": "seize-spawn-a",
+            "status": "completed",
+            "tick_id": 4
+          },
+          {
+            "command_id": "seize-spawn-b",
+            "status": "completed",
+            "tick_id": 4
+          },
+          {
+            "command_id": "seize-attack-b",
+            "status": "accepted",
+            "tick_id": 5
+          },
+          {
+            "command_id": "seize-attack-a",
+            "status": "accepted",
+            "tick_id": 5
+          },
+          {
+            "command_id": "seize-attack-b",
+            "status": "completed",
+            "tick_id": 24
+          },
+          {
+            "command_id": "seize-attack-a",
+            "status": "completed",
+            "tick_id": 24
+          }
+        ],
+        "ticks": [
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 0,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
+                  ],
+                  "target_objective": "base-HQEast",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 1,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 2,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 3,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 4,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    2292.761,
+                    89.208,
+                    1223.622
+                  ],
+                  "group_id": "g-seize-spawn-a"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "group_id": "g-seize-spawn-b",
+                  "position": [
+                    2292.761,
+                    89.208,
+                    1223.622
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 5,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 6,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 7,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
+                  ],
+                  "target_objective": "base-HQEast",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 8,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 9,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 10,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 11,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    2292.761,
+                    89.208,
+                    1223.622
+                  ],
+                  "group_id": "g-seize-spawn-a"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "group_id": "g-seize-spawn-b",
+                  "position": [
+                    2292.761,
+                    89.208,
+                    1223.622
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 12,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 13,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 14,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
+                  ],
+                  "target_objective": "base-HQEast",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 15,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 16,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 17,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 18,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    2292.761,
+                    89.208,
+                    1223.622
+                  ],
+                  "group_id": "g-seize-spawn-a"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "group_id": "g-seize-spawn-b",
+                  "position": [
+                    2292.761,
+                    89.208,
+                    1223.622
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 19,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 20,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 21,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 22,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 23,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-4",
+                "params": {
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
+                  ],
+                  "target_objective": "base-HQEast",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 24,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 25,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [
+              {
+                "command_id": "c1-5",
+                "params": {
+                  "destination": [
+                    2727.073,
+                    77.531,
+                    1680.716
+                  ],
+                  "group_id": "g-seize-spawn-a"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 26,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 27,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 28,
+            "tick_rate_hint": 2000
+          }
+        ]
+      }
     }
   ]
 }
