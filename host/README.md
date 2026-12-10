@@ -22,6 +22,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/mod-check` | The check loop, run from a developer machine |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
+| `captures/arma-<version>-seize/` | The `seize` scenario: two squads attack an enemy base and it becomes `friendly`, with the capture progress in between |
 
 One image, one tag, one volume: `localhost/stavka/reforger-server:latest` and
 `stavka-reforger-server`. Checks, the server unit and the host agent
@@ -78,6 +79,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--scenario smoke` | Default. Compile, load the Conflict world, run `StavkaSmoke` on the server. No network |
 | `--scenario compile` | Stop as soon as the scripts compile. No network |
 | `--scenario capture` | Run the unmodified bridge against the loopback capture endpoint and keep every request body |
+| `--scenario seize --timeout 400` | The same endpoint with another script: two squads are spawned beside the enemy base nearest the headquarters and ordered to attack it. Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |
 | `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures |
 | `--timeout S` | Hard deadline, default 240 |
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |
@@ -351,6 +353,19 @@ interval may order nothing: `commands: []` is not a failure.
   connected. Headquarters are assigned at once (`HQWest` to USSR, `HQEast` to
   US in every run so far); the other six bases have an owner that is not the
   commander's side, so the bridge reports them as `enemy`.
+- Every base of Conflict Arland except the two headquarters is the prefab
+  `ConflictMilitaryBase.et`, whose `SCR_CampaignSeizingComponent` has
+  `m_bCapturingRequiresPlayer` set: with no player in the 50 m capture area
+  an AI squad contests the base and never takes it. The world sets the timer
+  to 15–90 s. With the requirement lifted by the addon, twelve AI took Moss
+  Hill about 30 s after it was lifted and six in 103 s. Only a base in radio
+  range of the attacker's headquarters can be taken: from `HQEast` that is
+  Moss Hill alone at the start, the other five answer `in_radio_range=false`;
+  from `HQWest` the live server's first base was Airport North.
+- The engine completes a group's waypoint when a move on foot fails
+  (`SCR_AIProcessFailedMovementResult`), so a waypoint that disappears is not
+  proof of arrival. On the live server an attack order 440 m from the squad
+  lost its waypoint 12 s after it was given; the same order sent again held.
 - `WidgetManager.Translate` works on the headless server, so a base's
   `#AR-…` name key becomes "Moss Hill". `GetCallsignDisplayName()` is empty
   there.

@@ -11,7 +11,12 @@ with an index of method, path, media type and header *names* (never values).
 Replies follow protocol v1 as decoded by StavkaWire.c.
 
     uv run --script capture.py --out DIR --cert FILE --key FILE
-                               [--plan tour|load] [--ticks N] [--groups N]
+                               [--plan tour|load|seize] [--ticks N] [--groups N]
+
+The `seize` plan reads the campaign's bases from the snapshots: it spawns two
+squads beside the enemy base nearest the commander's headquarters, orders
+them to attack it and ends a few ticks after that base is reported `friendly`,
+or at the tick limit with `complete: false`.
 """
 import argparse
 import hashlib
@@ -36,6 +41,16 @@ class Commander:
         self.started = time.time()
         self.last_groups = 0
         self.done = False
+        # The seize plan: what the snapshots said about objectives so far.
+        self.objectives = {}
+        self.target = None
+        self.spawned = set()
+        self.target_from = None
+        self.attack_tick = None
+        self.attack_at = None
+        self.taken_tick = None
+        self.taken_after_s = None
+        self.progress_seen = []
 
     # -- scripted orders ---------------------------------------------------
     def tour(self, tick):
@@ -69,8 +84,45 @@ class Commander:
                     for i in range(n)]
         return []
 
-    def commands(self, tick):
-        chosen = self.load(tick) if self.args.plan == "load" else self.tour(tick)
+    def seize(self, tick, parsed):
+        snapshot = parsed.get("snapshot") or {}
+        changes = parsed.get("changes") or {}
+        for objective in snapshot.get("objectives", []) + changes.get("objectives_upserted", []):
+            self.objectives[objective["id"]] = objective
+        orders = []
+        if self.target is None and self.objectives:
+            held = [o for o in self.objectives.values() if o["status"] == "friendly"]
+            others = [o for o in self.objectives.values() if o["status"] != "friendly"]
+            if held and others:
+                home = held[0]["position"]
+                nearest = min(others, key=lambda o: (o["position"][0] - home[0]) ** 2 + (o["position"][2] - home[2]) ** 2)
+                self.target, self.target_from = nearest["id"], nearest["status"]
+                x, y, z = nearest["position"]
+                # 75 m either side: outside the 50 m capture area, a short walk.
+                orders.append(("seize-spawn-a", "spawn_group", {"template": "infantry_squad", "position": [x + 75, y, z]}))
+                orders.append(("seize-spawn-b", "spawn_group", {"template": "infantry_squad", "position": [x - 75, y, z]}))
+        if self.target is None:
+            return orders
+        target = self.objectives[self.target]
+        ready = {r["command_id"] for r in parsed.get("command_results", []) if r["status"] == "completed"}
+        self.spawned |= ready & {"seize-spawn-a", "seize-spawn-b"}
+        if self.attack_tick is None and len(self.spawned) == 2:
+            self.attack_tick, self.attack_at = tick, time.time()
+            for name in ("a", "b"):
+                orders.append((f"seize-attack-{name}", "attack_group",
+                               {"group_id": f"g-seize-spawn-{name}", "destination": target["position"]}))
+        if self.attack_tick is not None and self.taken_tick is None:
+            if 0 < target["capture_progress"] < 1:
+                self.progress_seen.append(target["capture_progress"])
+            if target["status"] == "friendly":
+                self.taken_tick, self.taken_after_s = tick, round(time.time() - self.attack_at, 1)
+        return orders
+
+    def commands(self, tick, parsed=None):
+        if self.args.plan == "seize":
+            chosen = self.seize(tick, parsed or {})
+        else:
+            chosen = self.load(tick) if self.args.plan == "load" else self.tour(tick)
         return [{"command_id": cid, "type": kind, "params": params} for cid, kind, params in chosen]
 
     # -- request handling --------------------------------------------------
@@ -131,10 +183,12 @@ class Commander:
             snapshot = parsed.get("snapshot") or {}
             if "friendly_groups" in snapshot:
                 self.last_groups = len(snapshot["friendly_groups"])
+            commands = self.commands(tick, parsed)
             body = {
                 "protocol_version": 1,
                 "tick_id": tick,
-                "tick_rate_hint": 1000,
+                # Two seconds a tick on the seize plan: a capture takes about a minute.
+                "tick_rate_hint": 2000 if self.args.plan == "seize" else 1000,
                 # Ask for one extra full snapshot mid-run so both shapes repeat.
                 "request_full_snapshot": self.args.plan == "tour" and tick == 12,
                 "config_updates": {"full_snapshot_interval": 12} if tick == 0 else {},
@@ -142,13 +196,25 @@ class Commander:
                     "mode": "rule", "connected": True, "decision_pending": False,
                     "active_groups": self.last_groups, "doctrine": "balanced",
                 },
-                "commands": self.commands(tick),
+                "commands": commands,
             }
-            if tick >= self.args.ticks and not self.done:
+            finished = tick >= self.args.ticks
+            summary = {"complete": True, "plan": self.args.plan, "ticks": tick,
+                       "requests": dict(self.counts), "groups_last_full_snapshot": self.last_groups}
+            if self.args.plan == "seize":
+                # A few more ticks after the base fell, so the receipts are in the capture.
+                finished = finished or (self.taken_tick is not None and tick >= self.taken_tick + 4)
+                summary["complete"] = self.taken_tick is not None
+                summary["seize"] = {
+                    "objective": self.target, "status_before": self.target_from,
+                    "attack_ordered_at_tick": self.attack_tick, "friendly_at_tick": self.taken_tick,
+                    "seconds_from_attack_order_to_friendly": self.taken_after_s,
+                    "progress_values_seen": len(self.progress_seen),
+                }
+            if finished and not self.done:
                 self.done = True
                 with open(os.path.join(os.path.dirname(self.args.out), "capture-done.json"), "w", encoding="utf-8") as handle:
-                    json.dump({"complete": True, "plan": self.args.plan, "ticks": tick,
-                               "requests": dict(self.counts), "groups_last_full_snapshot": self.last_groups}, handle)
+                    json.dump(summary, handle)
             return 200, body
         return 404, {"error": {"code": "NOT_FOUND"}}
 
@@ -197,7 +263,7 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--cert", required=True)
     parser.add_argument("--key", required=True)
-    parser.add_argument("--plan", choices=("tour", "load"), default="tour")
+    parser.add_argument("--plan", choices=("tour", "load", "seize"), default="tour")
     parser.add_argument("--ticks", type=int, default=40)
     parser.add_argument("--groups", type=int, default=4)
     parser.add_argument("--port", type=int, default=443)

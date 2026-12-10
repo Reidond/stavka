@@ -196,6 +196,14 @@ const foldTick = (truth: Truth, tick: TickRequest): void => {
 const byId = <A extends { readonly id: string }>(items: Iterable<A>): ReadonlyArray<A> =>
   [...items].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 
+/**
+ * What of an objective only a command or a new world changes. Its status and
+ * capture progress are the engine's own and move between two ticks while a
+ * base is being taken, so a full snapshot may differ in them from the delta
+ * before it.
+ */
+const lasting = ({ id, name, position }: ObjectiveState) => ({ id, name, position });
+
 const sortedIds = (items: Iterable<{ readonly id: string }>): ReadonlyArray<string> =>
   byId(items).map((item) => item.id);
 
@@ -326,8 +334,8 @@ export const replayCapture = async (options: CaptureRunOptions): Promise<Capture
       if (
         canonicalJson(sortedIds(truth.groups.values())) !==
           canonicalJson(sortedIds(snapshot.friendly_groups)) ||
-        canonicalJson(byId(truth.objectives.values())) !==
-          canonicalJson(byId(snapshot.objectives)) ||
+        canonicalJson(byId([...truth.objectives.values()].map(lasting))) !==
+          canonicalJson(byId(snapshot.objectives.map(lasting))) ||
         canonicalJson(truth.resources) !== canonicalJson(snapshot.resources)
       ) {
         fail("the deltas before this full snapshot do not fold into it");
@@ -649,6 +657,20 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
     description:
       "The Conflict bodies with RULE_INTERVAL_SECONDS=5. The rule commander orders the captured group against the nearest base and keeps it on that order when a nearer objective appears; the capture cannot answer, and when tick 37 reports the group gone the order is closed (`group_gone`) and never sent again. One reinforcement is on order at a time.",
     capture: "arma-1.9.0.47-conflict",
+    settings: { ruleIntervalMs: 5_000 },
+  },
+  {
+    name: "arma-1.9.0.47-seize-defaults",
+    description:
+      "The 31 bodies of the seize script on the Conflict world, under the release defaults: two squads the scripted endpoint spawned take Moss Hill, which goes from `enemy` through `contested` with rising capture progress to `friendly` at tick 24. The session lasts about a minute, so the rule commander decides twice: a reinforcement at the headquarters, then one captured squad to take Moss Hill and one to hold it.",
+    capture: "arma-1.9.0.47-seize",
+    settings: {},
+  },
+  {
+    name: "arma-1.9.0.47-seize-rules-every-5s",
+    description:
+      "The seize bodies with RULE_INTERVAL_SECONDS=5, so the rule commander decides while the base is being taken and after it is held. While Moss Hill is contested it sends one captured squad to take it and one to hold it; in the cycle after the base is reported `friendly` it reinforces again and sends the first squad on to the next base, Arleville. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
+    capture: "arma-1.9.0.47-seize",
     settings: { ruleIntervalMs: 5_000 },
   },
 ];

@@ -165,6 +165,9 @@ def main(run_dir):
     elif scenario == "capture":
         ok = bool(capture_done) and capture_done.get("complete") is True
         status, reason = ("passed", "captured") if ok else ("failed", "capture_incomplete")
+    elif scenario == "seize":
+        ok = bool(capture_done) and capture_done.get("complete") is True
+        status, reason = ("passed", "base_taken") if ok else ("failed", "base_not_taken")
     elif scenario == "stats":
         ok = bool(load_result) and bool(capture_done) and capture_done.get("complete") is True
         status, reason = ("passed", "measured") if ok else ("failed", "no_load_result")

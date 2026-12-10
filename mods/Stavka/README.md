@@ -19,6 +19,19 @@ Start parameters the addon reads: `-stavkaSmoke 1`, `-stavkaSmokeFailure 1`,
 of this game process (1 to 2147483647), which replaces the profile's
 `mission_epoch`. The host image sets it at every start.
 
+`scripts/Game/Stavka/StavkaSeizing.c` is a `modded class
+SCR_CampaignSeizingComponent`. Conflict's base prefab
+(`Prefabs/Systems/MilitaryBase/ConflictMilitaryBase.et`) sets
+`m_bCapturingRequiresPlayer`, so AI alone never seize a base. The class clears
+that attribute on the authority once the bridge has started (the log says
+`Conflict bases can be seized by AI squads without a player in the capture
+area.`), and never otherwise: a server that only loads the addon, with no
+enabled profile, plays vanilla Conflict. Everything else is the engine's: the
+50 m area, the timer (15 to 90 s by the number of attackers, longer with
+services), the radio rule (a base must be in range of the attacker's
+headquarters network), the owner change and what follows from it. The log
+names every change of owner: `[Stavka] Base base-MossHill: owner FIA -> USSR.`
+
 The smoke runner cannot reach two rules, because a check has no client: a
 player joining a group revokes control of it (`SafeGroup` asks the engine for
 the group's player count), and anything that needs a connected player. It
