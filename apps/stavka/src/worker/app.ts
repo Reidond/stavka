@@ -14,6 +14,7 @@ import {
   OwnerGateLive,
   SessionsHandlersLive,
 } from "./operator-handlers";
+import { DeploymentHandlersLive } from "./revision-handlers";
 import { configProviderFromEnv, SettingsLive } from "./settings";
 import { Bindings, CommanderLive, InferenceLive, type WorkerBindings } from "./upstream";
 
@@ -39,6 +40,7 @@ export const makeApp = (env: WorkerEnv, options: AppOptions = {}) => {
       SessionsHandlersLive,
       ModelsHandlersLive,
       HostHandlersLive,
+      DeploymentHandlersLive,
     ]),
     Layer.provide(OwnerGateLive),
   );

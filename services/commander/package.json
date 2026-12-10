@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./in-process": {
+      "types": "./eval/support/in-process.ts",
+      "import": "./eval/support/in-process.ts"
+    }
+  },
   "scripts": {
     "build": "wrangler deploy --dry-run --outdir dist",
     "eval:fixtures": "node --import tsx eval/build-fixtures.ts",

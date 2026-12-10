@@ -5,8 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   configurationProblems,
   credentialProblems,
+  DEPLOYED_SOURCES,
+  deployStamp,
   productionDeployTask,
   productionTargets,
+  stampArguments,
+  stampProblems,
 } from "../src/deploy";
 import {
   agentCommand,
@@ -19,6 +23,19 @@ import {
 import { verificationTask, workspaceReplayTask } from "../src/task-plan";
 
 const root = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), "utf8");
+
+const COMMIT = "52a9d4b0c1d2e3f4a5b6c7d8e9f0011223344556";
+const stamp = deployStamp(COMMIT, false, Date.UTC(2026, 11, 10, 16, 5, 9));
+const stampWords = [
+  "--var",
+  `STAVKA_COMMIT:${COMMIT}`,
+  "--var",
+  "STAVKA_COMMIT_SHORT:52a9d4b",
+  "--var",
+  "STAVKA_COMMIT_DIRTY:false",
+  "--var",
+  "STAVKA_DEPLOYED_AT:2026-12-10T16:05:09.000Z",
+];
 
 describe("production deployment", () => {
   it("is exactly three services in dependency order", () => {
@@ -34,23 +51,90 @@ describe("production deployment", () => {
     ]);
   });
 
-  it("builds everything, then runs one wrangler deploy per service in order", () => {
-    const deploys = productionDeployTask.filter((command) => command.arguments.includes("deploy"));
+  it("builds everything, then runs one stamped wrangler deploy per service in order", () => {
+    const task = productionDeployTask(stamp);
+    const deploys = task.filter((command) => command.arguments.includes("deploy"));
     expect(deploys.map((command) => command.arguments)).toEqual([
-      ["--filter", "./services/inference", "exec", "wrangler", "deploy"],
-      ["--filter", "./services/commander", "exec", "wrangler", "deploy"],
-      ["--filter", "./apps/stavka", "exec", "wrangler", "deploy"],
+      ["--filter", "./services/inference", "exec", "wrangler", "deploy", ...stampWords],
+      ["--filter", "./services/commander", "exec", "wrangler", "deploy", ...stampWords],
+      ["--filter", "./apps/stavka", "exec", "wrangler", "deploy", ...stampWords],
     ]);
-    const firstDeploy = productionDeployTask.indexOf(deploys[0] as never);
-    const builds = productionDeployTask.slice(0, firstDeploy);
+    const firstDeploy = task.indexOf(deploys[0] as never);
+    const builds = task.slice(0, firstDeploy);
     expect(builds.map((command) => command.arguments[1])).toEqual([
       "./services/inference",
       "./services/commander",
       "./apps/stavka",
     ]);
     expect(builds.every((command) => command.arguments.at(-1) === "build")).toBe(true);
-    expect(productionDeployTask).toHaveLength(6);
-    expect(productionDeployTask.every((command) => command.executable === "pnpm")).toBe(true);
+    expect(task).toHaveLength(6);
+    expect(task.every((command) => command.executable === "pnpm")).toBe(true);
+  });
+
+  it("stamps the commit, its short form, the dirty flag and the time as wrangler variables", () => {
+    expect(stamp).toEqual({
+      commit: COMMIT,
+      commitShort: "52a9d4b",
+      dirty: false,
+      deployedAt: "2026-12-10T16:05:09.000Z",
+    });
+    expect(stampArguments(stamp)).toEqual(stampWords);
+    // Wrangler splits `--var` at the first colon only; the time keeps its own.
+    for (const word of stampWords.filter((_, index) => index % 2 === 1)) {
+      const [name, ...value] = word.split(":");
+      expect(name).toMatch(/^STAVKA_[A-Z_]+$/);
+      expect(value.join(":")).not.toBe("");
+    }
+    expect(stampArguments(deployStamp(COMMIT, true, 0))).toContain("STAVKA_COMMIT_DIRTY:true");
+  });
+
+  it("judges the tree by what a Worker is built from", () => {
+    expect(DEPLOYED_SOURCES).toEqual([
+      "apps",
+      "packages",
+      "services",
+      "tools",
+      "package.json",
+      "pnpm-lock.yaml",
+      "pnpm-workspace.yaml",
+      "tsconfig.base.json",
+      "vite.config.ts",
+    ]);
+    // Every deployed service, and every workspace glob a Worker can import from, is covered.
+    for (const target of productionTargets) {
+      expect(DEPLOYED_SOURCES).toContain(target.directory.split("/")[0]);
+    }
+    for (const file of DEPLOYED_SOURCES.filter((source) => source.includes("."))) {
+      expect(root(file).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("writes the stamp into no tracked configuration", () => {
+    for (const target of productionTargets) {
+      expect(root(`${target.directory}/wrangler.jsonc`)).not.toContain("STAVKA_COMMIT");
+    }
+  });
+
+  it("refuses a dirty tree unless the operator allows it, and a checkout without a commit", () => {
+    expect(stampProblems({ commit: COMMIT, changes: "", allowDirty: false })).toEqual([]);
+    const dirty = stampProblems({
+      commit: COMMIT,
+      changes: "M apps/stavka/src/ui/shell.tsx\n?? services/commander/notes.txt",
+      allowDirty: false,
+    });
+    expect(dirty).toHaveLength(1);
+    expect(dirty[0]).toContain(
+      "2 uncommitted or untracked path(s): M apps/stavka/src/ui/shell.tsx, ?? services/commander/notes.txt.",
+    );
+    expect(dirty[0]).toContain("DEPLOY_ALLOW_DIRTY=true");
+    const many = Array.from({ length: 8 }, (_, index) => `?? apps/stavka/f${index}`).join("\n");
+    expect(stampProblems({ commit: COMMIT, changes: many, allowDirty: false })[0]).toContain(
+      "?? apps/stavka/f4 and 3 more.",
+    );
+    expect(stampProblems({ commit: COMMIT, changes: " M a", allowDirty: true })).toEqual([]);
+    expect(stampProblems({ commit: undefined, changes: "", allowDirty: false })).toHaveLength(1);
+    expect(stampProblems({ commit: "HEAD", changes: "", allowDirty: true })).toHaveLength(1);
+    expect(stampProblems({ commit: COMMIT, changes: undefined, allowDirty: true })).toHaveLength(1);
   });
 
   it("stays out of verification and replay", () => {

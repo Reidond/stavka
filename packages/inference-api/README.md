@@ -59,3 +59,18 @@ All endpoints are in one group, `inference`.
 - Request payloads are decoded with Effect's default excess-key policy
   (unknown keys are stripped) by `HttpApi`. The schemas are closed when decoded
   with `onExcessProperty: "error"`, which the tests use.
+
+## Revision
+
+`src/revision.ts` is the deployment's version stamp. It is here, and not in a package of its own,
+because all three services and `@stavka/tasks` already depend on this package.
+
+- `pnpm run deploy:production` passes four variables to each `wrangler deploy` as `--var`, so they
+  are in no tracked file: `STAVKA_COMMIT` (full SHA), `STAVKA_COMMIT_SHORT`, `STAVKA_COMMIT_DIRTY`
+  (`true`/`false`) and `STAVKA_DEPLOYED_AT` (ISO 8601 UTC, the same for the three services of one
+  run). The names are `REVISION_VARIABLES`.
+- `revisionConfig` reads them with Effect Config; `readRevision` never fails. A service deployed any
+  other way reports `{ commit: "unknown", commit_short: "unknown", dirty: null, deployed_at: null }`.
+- `RevisionApi` is `GET /v1/revision` → `Revision`. It is a second `HttpApi` served next to
+  `CommanderApi` and `InferenceApi` (`revisionRoutes`), so neither contract changed. The app calls
+  it over both service bindings and answers `GET /api/operator/revision`.

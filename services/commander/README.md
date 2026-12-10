@@ -50,7 +50,24 @@ did (never the bodies) for `eval:replay`.
 
 The captures were answered by `host/reforger/capture.py`, not by this service.
 Their receipts name that script's commands, so the Commander matches none of
-them, and no order the Commander sends in a replay is ever answered.
+them, and no order the Commander sends in a replay is ever answered. All 13
+are kept as unmatched receipts, which the replay checks.
+
+## Receipts for commands the session did not send
+
+A receipt whose `command_id` is not a command this session sent in the current
+epoch (unknown id, a command of an earlier epoch, or an order the planner
+rejected before sending) changes nothing in the engine. It is kept in the
+`unmatched_receipts` table of the session's own SQLite database, through
+`session-repository.ts`, and returned newest first on `SessionDetail`.
+
+- The bound is `UNMATCHED_RECEIPT_LIMIT` from `@stavka/commander-api`: 128 per
+  session and faction, twice the 64 commands one reply may carry. Older rows
+  are deleted in the same tick that adds newer ones.
+- One row per epoch, command id and status: the addon repeats a receipt until
+  its tick is acknowledged, and a repeat is not stored again. The row keeps
+  the tick and time of the first sighting.
+- Rows outlive an epoch change; each carries its `mission_epoch`.
 
 ## Tuning
 

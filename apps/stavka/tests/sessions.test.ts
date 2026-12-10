@@ -1,0 +1,165 @@
+import type { ReceiptEntry, SessionDetail, UnmatchedReceipt } from "@stavka/commander-api";
+import { describe, expect, it } from "vitest";
+
+import { accessToken, errorCode, harness, summary } from "./harness";
+
+const session = "/api/operator/sessions/live-01/factions/OPFOR";
+const owner = async () => ({ "cf-access-jwt-assertion": await accessToken() });
+
+const empty: SessionDetail = {
+  summary,
+  mission: null,
+  resources: null,
+  groups: [],
+  objectives: [],
+  contacts: [],
+  decisions: [],
+  receipts: [],
+};
+
+const pending: ReceiptEntry = {
+  command_id: "c3-1",
+  status: "pending",
+  reason: null,
+  type: "attack_group",
+  decision_id: "d-1",
+  sent_tick_id: 40,
+  updated_at_ms: 1_788_645_160_000,
+  order: {
+    command: {
+      command_id: "c3-1",
+      type: "attack_group",
+      params: { group_id: "g-1", destination: [2179, 47.831, 2047] },
+    },
+    intent: "Take the lighthouse before reinforcements arrive.",
+    group_id: "g-1",
+    objective_id: "obj-lighthouse",
+    state: "resent",
+    attempts: 2,
+    queued_at_ms: 1_788_645_100_000,
+    sent_at_ms: 1_788_645_160_000,
+    answer: null,
+  },
+};
+
+const failed: ReceiptEntry = {
+  command_id: "c3-2",
+  status: "failed",
+  reason: "group_not_controllable",
+  type: "move_group",
+  decision_id: null,
+  sent_tick_id: 38,
+  updated_at_ms: 1_788_645_150_000,
+  order: {
+    command: {
+      command_id: "c3-2",
+      type: "move_group",
+      params: { group_id: "g-2", destination: [1200, 30, 900], behavior: "defend" },
+    },
+    intent: "",
+    group_id: "g-2",
+    objective_id: null,
+    state: "failed",
+    attempts: 1,
+    queued_at_ms: 1_788_645_090_000,
+    sent_at_ms: 1_788_645_140_000,
+    answer: { status: "failed", reason: "group_not_controllable" },
+  },
+};
+
+const unmatched: ReadonlyArray<UnmatchedReceipt> = [
+  {
+    command_id: "capture-spawn",
+    status: "completed",
+    reason: "g-capture-spawn",
+    mission_epoch: 3,
+    tick_id: 5,
+    received_at_ms: 1_788_645_022_000,
+  },
+  {
+    command_id: "capture-move",
+    status: "failed",
+    reason: null,
+    mission_epoch: 2,
+    tick_id: 4,
+    received_at_ms: 1_788_645_020_000,
+  },
+];
+
+/** A Commander that answers `getSession` with exactly these bytes. */
+const rawCommander = (body: unknown) => ({
+  fetch: async () =>
+    new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }),
+});
+
+describe("operator API: the war room", () => {
+  it("passes each command's order and the unmatched receipts through unchanged", async () => {
+    const app = harness();
+    const detail: SessionDetail = {
+      ...empty,
+      receipts: [pending, failed],
+      unmatched_receipts: unmatched,
+    };
+    app.commander.detail = detail;
+    const response = await app.fetch(session, { headers: await owner() });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(detail);
+    expect(app.commander.received).toEqual([
+      { call: "getSession", payload: { session_id: "live-01", faction: "OPFOR" } },
+    ]);
+  });
+
+  it("keeps an empty unmatched list apart from a Commander that sent none", async () => {
+    const app = harness();
+    app.commander.detail = { ...empty, unmatched_receipts: [] };
+    const reported = await app.fetch(session, { headers: await owner() });
+    expect(await reported.json()).toEqual({ ...empty, unmatched_receipts: [] });
+  });
+
+  it("still reads a Commander deployed before the new fields", async () => {
+    const { order: _order, ...legacy } = pending;
+    const body = { ...empty, receipts: [legacy] };
+    const response = await harness({ COMMANDER: rawCommander(body) }).fetch(session, {
+      headers: await owner(),
+    });
+    expect(response.status).toBe(200);
+    const read = (await response.json()) as Record<string, unknown>;
+    expect(read).toEqual(body);
+    expect("unmatched_receipts" in read).toBe(false);
+  });
+
+  it("answers 502 when the Commander's new fields break the contract", async () => {
+    const broken = [
+      { ...empty, unmatched_receipts: [{ ...unmatched[0], status: "pending" }] },
+      { ...empty, unmatched_receipts: [{ ...unmatched[0], tick_id: -1 }] },
+      { ...empty, receipts: [{ ...pending, order: { ...pending.order, state: "acknowledged" } }] },
+      {
+        ...empty,
+        receipts: [
+          {
+            ...pending,
+            order: { ...pending.order, command: { command_id: "c3-1", type: "nuke" } },
+          },
+        ],
+      },
+    ];
+    for (const body of broken) {
+      const response = await harness({ COMMANDER: rawCommander(body) }).fetch(session, {
+        headers: await owner(),
+      });
+      expect(response.status).toBe(502);
+      expect(await errorCode(response)).toBe("UPSTREAM_UNAVAILABLE");
+    }
+  });
+
+  it("shows the war room to the owner only", async () => {
+    const app = harness();
+    app.commander.detail = { ...empty, unmatched_receipts: unmatched };
+    const response = await app.fetch(session, {
+      headers: { "cf-access-jwt-assertion": await accessToken({ email: "visitor@example.com" }) },
+    });
+    expect(response.status).toBe(403);
+    expect(await errorCode(response)).toBe("OWNER_REQUIRED");
+    expect(app.commander.received).toEqual([]);
+  });
+});

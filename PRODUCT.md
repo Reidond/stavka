@@ -144,6 +144,7 @@ is not a provider-compatible proxy and has no dashboard of its own.
 |---|---|---|---|
 | Jev, `typesafe/jev` pinned to `jev-1.13.0` | classify | Workers AI binding, `env.AI.run` | Release 0.1 |
 | Claude, `anthropic/<exact model>` | decide | The same binding, routed by AI Gateway, on the operator's Anthropic API key | Release 0.1 |
+| Claude, `anthropic/claude-haiku-5.5` | classify, where Jev is not served | The same path as decide: one turn, no tools | Release 0.1 |
 | Codex CLI in a Container | decide on a ChatGPT subscription | Section 4.7 | After release |
 | Claude Agent SDK in a Container | decide on a Claude subscription | Section 4.7 | After release |
 
@@ -165,6 +166,17 @@ from TypeSafe AI, not an LLM: it takes a `state` and a map of named
   valid answer. Documented weak spots are counting, arithmetic, date
   comparison and large noisy state. Stavka therefore computes every number in
   code and hands Jev a compact list of facts.
+- TypeSafe does not serve every region. Measured 2026-12-10: the deployment
+  got HTTP 451, "Typesafe is not available in your region", for the operator
+  in Ukraine, so Jev cannot be the sergeant model there.
+
+**Claude as the classifier.** Where Jev is not served, the sergeant tier maps
+to a small Claude model instead. The service asks the same typed questions in
+one turn and maps the reply to the same answers, so callers do not change.
+The difference is in the numbers: Jev's probabilities are a classifier's
+output, Claude's are the model's stated estimate and are not calibrated, so
+confidence thresholds are set per backend. Classify has no retry and no
+repair on either backend.
 
 **Claude through the binding.** Cloudflare documents calling third-party
 models with `env.AI.run` and an `<author>/<model>` id, routed by AI Gateway,
@@ -220,8 +232,8 @@ used and latency.
 
 - No tools, no file or network access for any model, one turn per request.
 - Target deadlines are 2 seconds for classify and 60 seconds for decide.
-- A decide call is started from the service's own timer, not from the request
-  that asked for it, so it carries the data centre's location and not the
+- A call to a Claude model, decide or classify, is started from the service's
+  own timer, not from the request that asked for it, so it carries the data centre's location and not the
   caller's. Anthropic's edge refused calls whose chain started in Ukraine
   while the key was valid (measured 2026-12-10).
 - `request_id` is idempotent: a repeat returns the stored result.
@@ -746,7 +758,7 @@ tasks players; a second commander for the opposing faction.
 | S8 | **First measurement 2026-12-10**, `-logStats`, Arland Game Master, no players, no combat, squads spawned by the bridge and sent on a sweep: 72 AI characters (12 squads) run at 1.0 ms per frame, 128 at 1.0–1.1 ms. The server stops at 128–129 AI characters: 25 and 50 requested squads both end at 22–23, and `-aiLimit 400` does not raise it. The ceiling met first is that native limit, not CPU. Still open: where the 128 limit is set, and frame time with players and combat | M4 |
 | S9 | Should the commander act through Conflict's native HQ Commander seat and spend real supplies, as AI Commander does, instead of an abstract reserve | After release |
 | S10 | Play General Staff and AI Commander on the host: what do they already do well, and where do the three release items visibly differ | M1 |
-| S11 | Jev in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether it needs a TypeSafe key or bills through Cloudflare | M2 |
+| S11 | The sergeant model in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether Jev needs a TypeSafe key or bills through Cloudflare. Answered in part: Jev is refused by region (HTTP 451 for the operator in Ukraine, 2026-12-10), so the deployment classifies with `anthropic/claude-haiku-5.5` through the decide path. Still open, now for Haiku first: latency against the 2 second target, accuracy on recorded squad situations, how far its stated probabilities can be trusted as thresholds, and the hourly cost; for Jev, everything above where it is served | M2 |
 | S12 | Anthropic models through `env.AI.run`: structured output behaviour and where the operator's key is stored. Answered in part: the key is a Secrets Store secret named `<gateway>_anthropic_default` plus a provider entry on the gateway; a call whose chain starts from a caller in Ukraine is refused by Anthropic's edge, so decide calls start from a timer. Structured output behaviour is still open | M2 |
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
 | S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless. **Answered 2026-12-10 for the units:** a stock quadlet service removes its container on stop and does not see one started through the API, which is how the host agent works, so the server unit is a oneshot with `--rm=false --restart=on-failure:5 -d`; on Podman 6.2.1 a stop through the API then stays stopped, a start works, and a non-zero exit is restarted by Podman. Published UDP ports and GPU access are untested | M0 |

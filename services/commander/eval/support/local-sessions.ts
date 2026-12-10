@@ -19,6 +19,8 @@ export interface LocalSessionsOptions {
   readonly startMs?: number;
   /** Overrides for every session, as Worker variables would set them. */
   readonly settings?: Partial<CommanderSettings>;
+  /** Run background work as the Durable Objects do: started, not awaited. */
+  readonly detach?: boolean;
 }
 
 /**
@@ -56,6 +58,7 @@ export const makeLocalSessions = async (
       inference,
       clock,
       ...(options.settings === undefined ? {} : { settings: options.settings }),
+      ...(options.detach === undefined ? {} : { detach: options.detach }),
       publish: (summary) => Effect.orDie(registry.upsert(summary)),
     });
     engines.set(key, created);

@@ -1,10 +1,12 @@
 import {
+  Command,
   CommanderMode,
   Doctrine,
   GroupState,
   KnownEnemy,
   MissionState,
   ObjectiveState,
+  ReceiptStatus,
   Resources,
 } from "@stavka/protocol";
 import { Schema } from "effect";
@@ -109,6 +111,52 @@ export const DecisionEntry = Schema.Struct({
 });
 export type DecisionEntry = typeof DecisionEntry.Type;
 
+/**
+ * Where a command stands, as the Commander tracks it. `queued`: checked by the
+ * planner and waiting for a tick reply. `sent`: in a reply, no receipt yet.
+ * `resent`: sent again because no receipt came within the resend interval.
+ * `accepted`, `completed`, `failed`: the addon's own receipt. `expired`: the
+ * Commander closed it without a terminal receipt, either after the last resend
+ * (`receipt_timeout`) or because a new mission epoch began (`epoch_ended`).
+ */
+export const CommandState = Schema.Literals([
+  "queued",
+  "sent",
+  "resent",
+  "accepted",
+  "completed",
+  "failed",
+  "expired",
+]);
+export type CommandState = typeof CommandState.Type;
+
+/** What the addon reported for a command, exactly as its receipt said it. */
+export const ReceiptAnswer = Schema.Struct({
+  status: ReceiptStatus,
+  /** A failure reason, or the new group id on a `spawn_group` receipt. */
+  reason: Schema.NullOr(Text),
+});
+export type ReceiptAnswer = typeof ReceiptAnswer.Type;
+
+/** What was ordered and why, and how far it got. */
+export const ReceiptOrder = Schema.Struct({
+  /** The protocol command as it goes to the addon. */
+  command: Command,
+  /** The one-line stated intent of the order. */
+  intent: Schema.String,
+  group_id: Schema.NullOr(Text),
+  objective_id: Schema.NullOr(Text),
+  state: CommandState,
+  /** How many tick replies have carried it. */
+  attempts: Natural,
+  queued_at_ms: EpochMs,
+  /** When it was last put in a reply; `null` while `queued`. */
+  sent_at_ms: Schema.NullOr(EpochMs),
+  /** `null` until the addon reports, and for `expired`. */
+  answer: Schema.NullOr(ReceiptAnswer),
+});
+export type ReceiptOrder = typeof ReceiptOrder.Type;
+
 export const ReceiptEntry = Schema.Struct({
   command_id: Text,
   /** `pending` until the addon reports; then the addon's own status. */
@@ -118,8 +166,37 @@ export const ReceiptEntry = Schema.Struct({
   decision_id: Schema.NullOr(Text),
   sent_tick_id: Schema.NullOr(Natural),
   updated_at_ms: EpochMs,
+  /**
+   * Always sent by a Commander that knows the field. Optional so that an app
+   * built against this contract still reads a Commander from before it.
+   */
+  order: Schema.optionalKey(ReceiptOrder),
 });
 export type ReceiptEntry = typeof ReceiptEntry.Type;
+
+/**
+ * How many unmatched receipts the Commander keeps per session and faction:
+ * twice the 64 commands one tick reply may carry, so a full reply's worth of
+ * foreign commands keeps both its `accepted` and its terminal receipt.
+ */
+export const UNMATCHED_RECEIPT_LIMIT = 128;
+
+/**
+ * A receipt the addon sent for a command id this session did not send in the
+ * epoch the receipt came in. The Commander acts on none of them; they are kept
+ * so the operator can see that something else is commanding the faction.
+ */
+export const UnmatchedReceipt = Schema.Struct({
+  command_id: Text,
+  /** The addon's status and `reason`, as sent. */
+  status: ReceiptStatus,
+  reason: Schema.NullOr(Text),
+  mission_epoch: Natural,
+  /** The tick that first carried it. */
+  tick_id: Natural,
+  received_at_ms: EpochMs,
+});
+export type UnmatchedReceipt = typeof UnmatchedReceipt.Type;
 
 /** The war room. Lists are newest first and bounded by the Commander. */
 export const SessionDetail = Schema.Struct({
@@ -132,6 +209,13 @@ export const SessionDetail = Schema.Struct({
   contacts: Schema.Array(KnownEnemy),
   decisions: Schema.Array(DecisionEntry),
   receipts: Schema.Array(ReceiptEntry),
+  /**
+   * Newest first, at most `UNMATCHED_RECEIPT_LIMIT`. Optional for the same
+   * reason as `ReceiptEntry.order`.
+   */
+  unmatched_receipts: Schema.optionalKey(
+    Schema.Array(UnmatchedReceipt).check(Schema.isMaxLength(UNMATCHED_RECEIPT_LIMIT)),
+  ),
 });
 export type SessionDetail = typeof SessionDetail.Type;
 

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { SessionDetail } from "@stavka/commander-api";
+import { type SessionDetail, UNMATCHED_RECEIPT_LIMIT } from "@stavka/commander-api";
 import { canonicalJson } from "@stavka/inference-api";
 import {
   Acknowledgement,
@@ -496,6 +496,26 @@ export const replayCapture = async (options: CaptureRunOptions): Promise<Capture
           violations.push(`${id} was sent but is missing from the operator's receipts`);
         }
       }
+      // Every receipt for a command this Commander did not send is on record
+      // for the operator, and nothing else is. The record is bounded, so this
+      // holds for a capture with no more such receipts than the bound.
+      const keyOf = (receipt: { readonly command_id: string; readonly status: string }) =>
+        `${receipt.command_id} ${receipt.status}`;
+      const foreign = new Set(foreignReceipts.map(keyOf));
+      const kept = new Set((detail.unmatched_receipts ?? []).map(keyOf));
+      if (foreign.size <= UNMATCHED_RECEIPT_LIMIT) {
+        for (const key of foreign) {
+          if (!kept.has(key)) violations.push(`receipt ${key} is not in the unmatched receipts`);
+        }
+      }
+      for (const key of kept) {
+        if (!foreign.has(key)) violations.push(`unmatched receipt ${key} was never sent`);
+      }
+      for (const receipt of detail.unmatched_receipts ?? []) {
+        if (sent.has(receipt.command_id)) {
+          violations.push(`${receipt.command_id} was sent, but its receipt is kept as unmatched`);
+        }
+      }
     }
     if (journal.requests.length > 0 || journal.misses.length > 0) {
       violations.push(`rule mode made ${journal.requests.length} inference request(s)`);
@@ -539,6 +559,16 @@ export const replayCapture = async (options: CaptureRunOptions): Promise<Capture
                   .sort((left, right) =>
                     left.command_id.localeCompare(right.command_id, "en", { numeric: true }),
                   ),
+                // Oldest first, without the Commander's clock.
+                unmatched_receipts: (detail.unmatched_receipts ?? [])
+                  .map((receipt) => ({
+                    command_id: receipt.command_id,
+                    status: receipt.status,
+                    reason: receipt.reason,
+                    mission_epoch: receipt.mission_epoch,
+                    tick_id: receipt.tick_id,
+                  }))
+                  .reverse(),
               },
       }),
     ) as unknown;
