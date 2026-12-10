@@ -247,6 +247,10 @@ export const tiers: TierMapping = {
 
 export interface InferenceScript {
   rejectTiers: boolean;
+  /** What `GET /v1/tiers` answers in place of `tiers`. */
+  mapping?: TierMapping;
+  /** Fields laid over every probe result. */
+  probed?: Partial<ProbeResult>;
   readonly received: Array<{ readonly call: string; readonly payload: unknown }>;
 }
 
@@ -259,16 +263,16 @@ export const fakeInference = (script: InferenceScript): FetchBinding => {
       .handle("decide", unused)
       .handle("probe", ({ payload }) => {
         script.received.push({ call: "probe", payload });
-        return Effect.succeed({ ...probe, ...payload });
+        return Effect.succeed({ ...probe, ...payload, ...script.probed });
       })
-      .handle("getTiers", () => Effect.succeed(tiers))
+      .handle("getTiers", () => Effect.succeed(script.mapping ?? tiers))
       .handle("putTiers", ({ payload }) => {
         script.received.push({ call: "putTiers", payload });
         return script.rejectTiers
           ? Effect.fail({
               code: "PROBE_REJECTED" as const,
               message: "probe failed",
-              probes: [{ ...probe, status: "unauthenticated" as const }],
+              probes: [{ ...probe, status: "unauthenticated" as const, ...script.probed }],
             })
           : Effect.succeed(tiers);
       })

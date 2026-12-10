@@ -16,8 +16,20 @@ import { useState } from "react";
 import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-state";
 import { ago, count, duration, usd, utcDay } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
-
-const TIERS: ReadonlyArray<Tier> = ["stavka/sergeant", "stavka/commander", "stavka/heavy"];
+import {
+  type Draft,
+  draftsFrom,
+  notStartedText,
+  parseCap,
+  probeLabel,
+  probeTone,
+  providerStates,
+  saveStep,
+  saveStepText,
+  saveSummary,
+  settingsFrom,
+  TIERS,
+} from "../models-view";
 
 const about: Record<Tier, string> = {
   "stavka/sergeant": "Classifies each group's situation every few seconds.",
@@ -25,61 +37,12 @@ const about: Record<Tier, string> = {
   "stavka/heavy": "Writes the debrief after the mission.",
 };
 
-const probeVariant = {
-  ok: "green",
-  invalid: "red",
-  limited: "orange",
-  unauthenticated: "red",
-  timeout: "orange",
-  failed: "red",
-} as const;
-
-interface Draft {
-  readonly model: string;
-  readonly cap: string;
-}
-
-type Drafts = Record<Tier, Draft>;
-
-const draftsFrom = (mapping: TierMapping): Drafts => {
-  const draft = (tier: Tier): Draft => {
-    const state = mapping.tiers[tier];
-    return state === null
-      ? { model: "", cap: "0" }
-      : { model: state.model, cap: String(state.daily_spend_cap_usd) };
-  };
-  return {
-    "stavka/sergeant": draft("stavka/sergeant"),
-    "stavka/commander": draft("stavka/commander"),
-    "stavka/heavy": draft("stavka/heavy"),
-  };
-};
-
-const parseCap = (text: string): number | undefined => {
-  const value = Number(text);
-  return text.trim() !== "" && Number.isFinite(value) && value >= 0 ? value : undefined;
-};
-
-const settingsFrom = (drafts: Drafts): TierSettings | undefined => {
-  const setting = (tier: Tier) => {
-    const model = drafts[tier].model.trim();
-    const cap = parseCap(drafts[tier].cap);
-    if (model === "") return null;
-    return cap === undefined ? undefined : { model, daily_spend_cap_usd: cap };
-  };
-  const sergeant = setting("stavka/sergeant");
-  const commander = setting("stavka/commander");
-  const heavy = setting("stavka/heavy");
-  if (sergeant === undefined || commander === undefined || heavy === undefined) return undefined;
-  return { "stavka/sergeant": sergeant, "stavka/commander": commander, "stavka/heavy": heavy };
-};
-
 function Probe(props: { readonly probe: ProbeResult | null; readonly now: number }) {
   if (props.probe === null) return <span className="text-xs text-kumo-subtle">Never probed</span>;
   const { probe } = props;
   return (
     <span className="flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
-      <Badge variant={probeVariant[probe.status]}>{probe.status}</Badge>
+      <Badge variant={probeTone[probe.status]}>{probeLabel(probe)}</Badge>
       <span>
         {probe.model}, {duration(probe.latency_ms)}, {ago(probe.probed_at_ms, props.now)}
       </span>
@@ -92,21 +55,25 @@ function TierEditor(props: {
   readonly mapping: TierMapping;
   readonly spentToday: Record<Tier, number>;
   readonly now: number;
-  readonly onSaved: () => void;
+  /** After a save or a probe: both change what the service reports. */
+  readonly onChanged: () => void;
 }) {
   const [drafts, setDrafts] = useState(() => draftsFrom(props.mapping));
   const [probes, setProbes] = useState<Partial<Record<Tier, ProbeResult>>>({});
   const [probing, setProbing] = useState<Tier | null>(null);
   const save = useAction(
     (api, payload: TierSettings) => api.models.putTiers({ payload }),
-    props.onSaved,
+    props.onChanged,
   );
   const probe = useAction(
     (api, tier: Tier) =>
       api.models
         .probe({ payload: { operation: TIER_OPERATION[tier], model: drafts[tier].model.trim() } })
         .pipe(Effect.map((result) => ({ tier, result }))),
-    ({ tier, result }) => setProbes((current) => ({ ...current, [tier]: result })),
+    ({ tier, result }) => {
+      setProbes((current) => ({ ...current, [tier]: result }));
+      props.onChanged();
+    },
   );
   const settings = settingsFrom(drafts);
   const edit = (tier: Tier, change: Partial<Draft>) =>
@@ -123,7 +90,7 @@ function TierEditor(props: {
         <FailureBanner
           title={
             save.error.code === "PROBE_REJECTED"
-              ? "Nothing was saved: a model failed its probe"
+              ? "Nothing was saved: a changed model failed its probe"
               : "The mapping was not saved"
           }
           error={save.error}
@@ -138,6 +105,7 @@ function TierEditor(props: {
           const cap = state?.daily_spend_cap_usd ?? 0;
           const spent = props.spentToday[tier];
           const share = cap > 0 ? Math.min(1, spent / cap) : 0;
+          const step = saveStepText[saveStep(props.mapping, tier, drafts[tier])];
           return (
             <li
               key={tier}
@@ -179,6 +147,7 @@ function TierEditor(props: {
                 </Button>
               </div>
               <Probe probe={probes[tier] ?? state?.last_probe ?? null} now={props.now} />
+              {step === null ? null : <span className="text-xs text-kumo-subtle">{step}</span>}
               <div className="flex items-center gap-3 text-xs text-kumo-subtle">
                 <div
                   className="h-1.5 w-48 overflow-hidden rounded-full bg-kumo-recessed"
@@ -202,9 +171,7 @@ function TierEditor(props: {
         })}
       </ul>
       <div className="flex items-center justify-between gap-4">
-        <span className="text-xs text-kumo-subtle">
-          Saving probes each mapped model first. If any probe fails, nothing is saved.
-        </span>
+        <span className="text-xs text-kumo-subtle">{saveSummary(props.mapping, drafts)}</span>
         <Button
           variant="primary"
           disabled={settings === undefined}
@@ -218,10 +185,36 @@ function TierEditor(props: {
   );
 }
 
+/** What the last call or probe showed of each provider, and calls the timer dropped. */
+function Providers(props: { readonly mapping: TierMapping; readonly now: number }) {
+  const states = providerStates(props.mapping, props.now);
+  const notStarted = notStartedText(props.mapping, props.now);
+  return (
+    <ul className="m-0 flex list-none flex-col gap-2 border-b border-kumo-hairline p-4">
+      {states.map((state) => (
+        <li
+          key={state.provider}
+          className="flex flex-wrap items-center gap-2 text-xs text-kumo-subtle"
+        >
+          <Badge variant={state.tone}>{state.label}</Badge>
+          {state.detail === null ? null : <span>{state.detail}</span>}
+          {state.message === null ? null : <span>{state.message}</span>}
+        </li>
+      ))}
+      {notStarted === null ? null : (
+        <li className="flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
+          <Badge variant="orange">Timer</Badge>
+          <span>{notStarted}</span>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 /**
- * Tier mapping and spend caps, key presence, the last probe of each tier,
- * and seven days of usage. Probing and saving both call the inference
- * service, which makes one minimal live call per probed model.
+ * Tier mapping and spend caps, what each provider was last seen doing, the
+ * last probe of each tier, and seven days of usage. A probe makes one minimal
+ * live call; a save probes only the tiers whose model changed.
  */
 export function ModelsPage() {
   const now = useNow(5000);
@@ -259,23 +252,15 @@ export function ModelsPage() {
         <Panel
           title="Tiers"
           className="shrink-0"
-          aside={
-            <>
-              <Badge variant={tiers.data.credentials.anthropic_key_present ? "green" : "red"}>
-                {tiers.data.credentials.anthropic_key_present
-                  ? "Anthropic key present"
-                  : "Anthropic key missing"}
-              </Badge>
-              <span>Mapping saved {ago(tiers.data.updated_at_ms, now)}</span>
-            </>
-          }
+          aside={<span>Mapping saved {ago(tiers.data.updated_at_ms, now)}</span>}
         >
+          <Providers mapping={tiers.data} now={now} />
           <TierEditor
             key={String(tiers.data.updated_at_ms)}
             mapping={tiers.data}
             spentToday={spentToday}
             now={now}
-            onSaved={refresh}
+            onChanged={refresh}
           />
         </Panel>
       )}

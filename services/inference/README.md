@@ -29,7 +29,8 @@ is never resolved; `tests/http.test.ts` does the same against the handler.
 | `src/anthropic-classify.ts` | Classify on an Anthropic model: the prompt, the token bound, reading the reply  |
 | `src/replay-backend.ts`     | Layer that answers only from `ReplayCase` recordings                            |
 | `src/scripted-backend.ts`   | Fake for unit tests                                                             |
-| `src/*-repository.ts`       | All SQL: tier mapping, idempotency records, daily usage                         |
+| `src/detached-calls.ts`     | Starts Anthropic calls from the alarm, with a bounded wait                      |
+| `src/*-repository.ts`       | All SQL: tier mapping, idempotency records, daily usage, provider observations  |
 | `src/config.ts`             | Effect Config, with the proposed tiers and the price table                      |
 | `src/service.ts`            | Library entry (`@stavka/inference/service`) for in-process use under Node       |
 
@@ -42,7 +43,7 @@ calls are I/O, so requests overlap inside it.
 | Variable                      | Default             | Meaning                                                                                 |
 | ----------------------------- | ------------------- | --------------------------------------------------------------------------------------- |
 | `AI_GATEWAY_ID`               | `default`           | AI Gateway every call is routed through                                                 |
-| `ANTHROPIC_KEY_IN_GATEWAY`    | `false`             | The operator's statement that the key is stored; reported as `anthropic_key_present`    |
+| `ANTHROPIC_KEY_IN_GATEWAY`    | `false`             | The operator's statement that the key is stored; shown only until a call has been made  |
 | `ANTHROPIC_STRUCTURED_OUTPUT` | `prompt`            | `output_config` also sends Anthropic's `output_config.format`                           |
 | `DECIDE_MAX_OUTPUT_TOKENS`    | `4096`              | `max_tokens` of a decision                                                              |
 | `CLASSIFY_THINKING`           | `disabled`          | Classify on an Anthropic model: `disabled` sends `thinking: disabled`, `model` omits it |
@@ -67,6 +68,16 @@ every call whose chain started in Ukraine with 403 `Request not allowed`
 (surfaced as `AiGatewayError: 2054`) while the key was valid. Started from the
 alarm, the call carries the data centre's own location. Jev classify calls are
 made directly, as before.
+
+A call can only wait for that alarm, so the wait is bounded. While calls
+wait, the alarm is set again after 250 ms, then after pauses that double up to
+2 seconds; any alarm starts every waiting call; and a call still waiting after
+half its deadline (at least 0.5 and at most 5 seconds) fails as `failed` with
+`failure: "not_started"` and the message `the call was not started within <n>
+ms: the service's timer was set <k> times and did not run, so nothing was sent
+to the provider`. It is never started from the request instead, because that
+call would carry the caller's location. Each such failure is counted in
+storage and reported as `detached_calls.not_started` by `GET /v1/tiers`.
 
 ## Models
 
@@ -130,6 +141,30 @@ every `classify` and `decide` answers `failed`.
   balance → `limited`; rejected or missing key → `unauthenticated`; deadline →
   `timeout`; unreadable or schema-invalid output → `invalid`; anything else →
   `failed`. An unmapped tier is `failed` without a call.
+- **Refusals by place.** Two failures get a plain message and an optional
+  `failure` field on the result and the probe; the status stays `failed`, so
+  callers do not change. `region_refused`: the provider does not serve the
+  region (HTTP 451; through the gateway it arrived as the generic code 7003
+  with the provider's sentence, so it is recognised by the text "not available
+  in your region" or by 451). `location_refused`: gateway error 2054, the
+  provider's 403 to a call made with the stored key, which Anthropic answers by
+  caller location. Each message starts with what the owner can do and ends
+  with what the provider said.
+- **Saving the mapping.** `PUT /v1/tiers` probes only the tiers whose model
+  differs from the saved one; a tier that keeps its model keeps the probe that
+  allowed it. A changed cap or an unmapped tier is therefore saved without a
+  model call, also while a provider is failing. One failed probe still saves
+  nothing, including the caps sent with it: change caps in their own save. The
+  409 message names each failing model and why.
+- **Observed provider state.** After every call or probe that was sent, the
+  service stores, per provider (the author part of the model id), the outcome
+  (`ok`, `unauthenticated`, `limited`, `region_refused`, `failed`), the time,
+  the model, the message and the last time the provider answered.
+  `GET /v1/tiers` returns them as `credentials.providers`. An unusable reply
+  (`invalid`) counts as `ok`: the provider took the call with the stored key.
+  A deadline that passed counts as `failed`. A call that was not sent (an
+  unmapped tier, the spend cap, an id the backend does not call, a call the
+  alarm did not start) is not an observation.
 - **Deadline.** `deadline_ms` covers the whole request, including a repair.
   When it passes, the fiber is interrupted, which aborts the `AbortSignal`
   given to `env.AI.run`, and the result is `timeout`.
@@ -169,6 +204,38 @@ every `classify` and `decide` answers `failed`.
 - **Empty 400s.** `HttpApi` answers an undecodable payload or query with an
   empty 400; the handler fills in the contract's `BAD_REQUEST` body.
 
+## Storage
+
+One SQLite database in the Durable Object. Every table is created with
+`CREATE TABLE IF NOT EXISTS` when the object starts, and nothing is dropped or
+rewritten: `tier_mapping`, `tier_mapping_meta`, `usage_daily` and the
+idempotency table are as they were; `provider_observation` and
+`service_counter` were added empty next to them. An object that already holds
+a mapping and usage keeps both (`tests/durable-object.test.ts`).
+
+## What is known about a call left waiting
+
+Observed once on 2026-12-10: the first probe after a deploy ended at its 10
+second deadline with no gateway log entry, and the retry answered in 1 second.
+Read and tested (`tests/detached-calls-waiting.test.ts`):
+
+- A call queued while the alarm handler runs, or right after it emptied the
+  queue, sets the alarm itself and is started by the next one. Not a cause.
+- Cloudflare documents that `setAlarm` with a time at or before now overrides
+  the alarm already set, runs "in the immediate future", and does not cancel a
+  handler that is running. Not a cause as documented; not testable here.
+- One defect was real: if a call's start threw instead of returning a
+  rejected promise, the handler threw, that caller and every later call of
+  the same batch waited until their deadlines, and the runtime retried an
+  alarm that had nothing left to start. Now each call fails alone and the
+  handler never throws. Nothing shows that the binding throws that way, so
+  this is not known to be what happened.
+- Cloudflare also documents that an alarm "can be delayed by up to a minute
+  due to maintenance or failures while failover takes place". A deploy is
+  such a moment, and a late alarm matches what was seen. It cannot be
+  reproduced in a test; the bounded wait above is the answer to it, and
+  `detached_calls.not_started` on the Models page counts how often it happens.
+
 ## What only a live probe can settle
 
 The request and response shapes follow Cloudflare's documentation of
@@ -194,12 +261,22 @@ operator's region. These points are still assumptions:
 - Whether the gateway uses the stored Anthropic key or falls back to Unified
   Billing. Turn on the gateway's "Require provider credentials" setting so a
   missing key is `unauthenticated` instead of a silent fallback.
+- How a region refusal reads when thrown by the binding. The one seen was
+  `AiGatewayError: 7003: … Typesafe is not available in your region`; a
+  refusal worded differently and without `451` in its text stays a plain
+  `failed`.
+- That setting the alarm again while one is pending does not delay it. The
+  pauses double so that a slow alarm has room to run between two attempts.
+- Whether the alarm is ever late in practice, and by how much:
+  `detached_calls.not_started` and the `failure` field of the `inference call`
+  log line are there to show it.
 
 ## Operator steps before the first probe
 
 1. Create or pick the AI Gateway named by `AI_GATEWAY_ID`, with authentication
    on, and store the Anthropic key in its key store under the `default` alias.
-2. Set `ANTHROPIC_KEY_IN_GATEWAY` to `true`.
+2. Set `ANTHROPIC_KEY_IN_GATEWAY` to `true`. The Models page shows it as a
+   statement until the first call or probe, and what that showed afterwards.
 3. Deploy, then save the tier mapping from the Models page.
 
 ## Checks

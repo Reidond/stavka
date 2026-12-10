@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { accessToken, errorCode, harness, ORIGIN, OWNER, summary } from "./harness";
+import { accessToken, errorCode, harness, ORIGIN, OWNER, summary, tiers } from "./harness";
 
 const as = async (options: Parameters<typeof accessToken>[0] = {}) => ({
   "cf-access-jwt-assertion": await accessToken(options),
@@ -143,6 +143,56 @@ describe("operator API", () => {
       { call: "usage", payload: { from: "2026-12-01" } },
       { call: "probe", payload: { operation: "classify", model: "typesafe/jev-1.13.0" } },
     ]);
+  });
+
+  it("passes on what inference observed of its providers and why a probe failed", async () => {
+    const app = harness();
+    const headers = await as();
+    const providers = [
+      {
+        provider: "typesafe",
+        outcome: "region_refused",
+        observed_at_ms: 1_788_645_000_000,
+        source: "probe",
+        model: "typesafe/jev-1.13.0",
+        message: "The provider does not serve this region (HTTP 451).",
+        last_ok_at_ms: null,
+      },
+    ] as const;
+    const detached_calls = { not_started: 2, last_not_started_at_ms: 1_788_645_000_000 };
+    app.inference.mapping = {
+      ...tiers,
+      credentials: { anthropic_key_present: true, providers },
+      detached_calls,
+    };
+    app.inference.probed = { status: "failed", failure: "region_refused", message: "refused" };
+
+    const mapping = await app.fetch("/api/operator/models/tiers", { headers });
+    expect(await mapping.json()).toMatchObject({
+      credentials: { anthropic_key_present: true, providers },
+      detached_calls,
+    });
+    const probed = await app.fetch("/api/operator/models/probe", {
+      method: "POST",
+      headers: { ...headers, ...json },
+      body: JSON.stringify({ operation: "classify", model: "typesafe/jev-1.13.0" }),
+    });
+    expect(await probed.json()).toMatchObject({ status: "failed", failure: "region_refused" });
+
+    app.inference.rejectTiers = true;
+    const rejected = await app.fetch("/api/operator/models/tiers", {
+      method: "PUT",
+      headers: { ...headers, ...json },
+      body: JSON.stringify({
+        "stavka/sergeant": { model: "typesafe/jev-1.13.0", daily_spend_cap_usd: 1 },
+        "stavka/commander": null,
+        "stavka/heavy": null,
+      }),
+    });
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toMatchObject({
+      error: { code: "PROBE_REJECTED", probes: [{ failure: "region_refused" }] },
+    });
   });
 
   it("passes a rejected tier mapping through with its failing probes", async () => {

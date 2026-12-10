@@ -37,10 +37,16 @@ const internal = (error: RepositoryError | ReplayMiss): Effect.Effect<never, Fai
     ),
   );
 
+/** The message names each failing model and why, since a caller may show only the message. */
 const probeRejected = (error: ProbeRejectedError): Effect.Effect<never, Failure | Rejection> =>
   Effect.fail({
     code: "PROBE_REJECTED",
-    message: "a tier is saved only after a probe of its exact model succeeds; nothing was saved",
+    message:
+      "a tier is saved only after a probe of its exact model succeeds; nothing was saved. " +
+      error.probes
+        .map((probe) => `${probe.model}: ${probe.status}, ${probe.message}`)
+        .join(" | ")
+        .slice(0, 1200),
     probes: error.probes,
   });
 
