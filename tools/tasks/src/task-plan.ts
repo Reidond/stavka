@@ -33,8 +33,14 @@ export const workspaceReplayTask: ReadonlyArray<TaskCommand> = [
   pnpm("workspace replay", "--recursive", "--if-present", "run", "eval:replay"),
 ];
 
-/** No application with Tailwind classes exists yet; the app session fills this in. */
-export const tailwindLintTask: ReadonlyArray<TaskCommand> = [];
+/**
+ * The `better-tailwindcss` checks against the Stavka app's stylesheet. The
+ * rules and the stylesheet entry point live with the app, in
+ * `apps/stavka/tailwind.oxlintrc.json`.
+ */
+export const tailwindLintTask: ReadonlyArray<TaskCommand> = [
+  pnpm("Stavka app Tailwind diagnostics", "--filter", "@stavka/app", "run", "lint:tailwind"),
+];
 
 export interface EvalOptions {
   readonly replay: boolean;
