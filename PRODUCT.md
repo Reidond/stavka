@@ -356,10 +356,33 @@ carries more than 64 commands. Rejected orders are logged with a reason and
 never sent. While no map briefing is stored, a position must lie no farther
 than 500 m outside the rectangle of everything the snapshots have reported
 (groups, objectives, contacts) and not west or south of the world origin.
+The manpower reserve (12) binds every decider's spawn, not only the rules'.
+
+**Orders are stable.** A new order makes the addon fail the group's running
+one as `superseded`, so an order is sent only when it changes something. The
+rule commander leaves a group on the order it holds while that order is
+queued, sent or accepted and still has a point (an attack on an objective not
+yet held, a defence of one that is held or contested), and orders only groups
+without one: idle, finished, failed, or stale — the group idle two minutes
+after the order, or a move, attack or sweep older than sixteen minutes, one
+more than the addon's own deadline. It gives up a kept order in two cases
+only: a garrison above the doctrine's share returns its newest defenders to
+the attack, and a held objective threatened with nobody on it and nobody free
+calls the nearest attacker home. The planner drops any decider's order that
+repeats the one its group is carrying out (same kind, same place within 25 m)
+and never one that changes the kind or the target. An order sent without a
+receipt is resent only while its group is still in the snapshot. The rules
+reinforce one squad at a time, and not while a squad stands idle or is still
+forming within 150 m of where the new one would appear.
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
-Game-server credentials never authorize model use.
+Game-server credentials never authorize model use. The budget counts model
+calls that reached a provider: a request is charged when it is made and the
+charge is returned when inference refused it before calling one (the tier has
+no saved model or no price, or its daily spend cap is reached). *Decision of
+2026-12-10, taken while the owner was away; the owner may reverse it. Before
+it, every request made was charged.*
 
 ### 5.4 Memory, log and replay
 

@@ -482,9 +482,11 @@ export const replayCapture = async (options: CaptureRunOptions): Promise<Capture
           continue;
         }
         const reported = answered.get(receipt.command_id);
+        // The Commander's own endings of an order the addon never answered.
         const unanswered =
           receipt.status === "pending" ||
-          (receipt.status === "failed" && receipt.reason === "receipt_timeout");
+          (receipt.status === "failed" &&
+            ["receipt_timeout", "group_gone", "group_lost"].includes(receipt.reason ?? ""));
         if (reported === undefined ? !unanswered : receipt.status !== reported) {
           violations.push(
             `${receipt.command_id} is ${receipt.status} (${receipt.reason ?? "no reason"}) but the addon reported ${reported ?? "nothing"}`,
@@ -631,7 +633,7 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
   {
     name: "arma-1.9.0.47-rules-every-5s",
     description:
-      "The same bodies with RULE_INTERVAL_SECONDS=5, so the rule commander acts inside the captured window: it sends the captured group against the captured objective. The capture cannot answer that order, so it is resent once and stays without a receipt.",
+      "The same bodies with RULE_INTERVAL_SECONDS=5, so the rule commander acts inside the captured window: it sends the captured group against the captured objective. The capture cannot answer that order, so it is resent once; when tick 37 reports the group despawned the order is closed (`group_gone`).",
     capture: "arma-1.9.0.47",
     settings: { ruleIntervalMs: 5_000 },
   },
@@ -641,6 +643,13 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
       "The 43 bodies of the same script on the Conflict world, under the release defaults. The first tick already carries the campaign's eight bases, one of them held, so the first rule cycle has a base to reinforce at and bases to attack.",
     capture: "arma-1.9.0.47-conflict",
     settings: {},
+  },
+  {
+    name: "arma-1.9.0.47-conflict-rules-every-5s",
+    description:
+      "The Conflict bodies with RULE_INTERVAL_SECONDS=5. The rule commander orders the captured group against the nearest base and keeps it on that order when a nearer objective appears; the capture cannot answer, and when tick 37 reports the group gone the order is closed (`group_gone`) and never sent again. One reinforcement is on order at a time.",
+    capture: "arma-1.9.0.47-conflict",
+    settings: { ruleIntervalMs: 5_000 },
   },
 ];
 

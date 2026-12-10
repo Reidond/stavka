@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  type CurrentOrder,
+  ORDER_STALE_MS,
+  REISSUE_AFTER_MS,
+  SAME_PLACE_METERS,
+} from "../src/brain/orders";
 import { checkOrder, planOrders, type PlannerContext } from "../src/brain/planner";
 import { type CommandBody, newGroupMemory, type OrderDraft } from "../src/session/model";
 import { indexMap } from "../src/session/world";
 import { contact, group, mapBody, objective } from "../eval/support/bodies";
+
+const NOW = 1_000_000;
 
 const context = (overrides: Partial<PlannerContext> = {}): PlannerContext => ({
   faction: "USSR",
@@ -25,6 +33,9 @@ const context = (overrides: Partial<PlannerContext> = {}): PlannerContext => ({
   map: indexMap(mapBody().briefing),
   groups: { "g-a": newGroupMemory(), "g-new": newGroupMemory() },
   pendingSpawns: 0,
+  reserveManpower: 0,
+  current: {},
+  nowMs: NOW,
   ...overrides,
 });
 
@@ -165,6 +176,27 @@ describe("planner", () => {
     );
   });
 
+  it("holds every decider's spawn to the manpower reserve", () => {
+    const withManpower = (manpower: number, pendingSpawns = 0) => {
+      const base = context({ reserveManpower: 12, pendingSpawns });
+      return {
+        ...base,
+        world: {
+          ...base.world,
+          resources: { ...base.world.resources!, manpower, max_active_units: 12 },
+        },
+      };
+    };
+    // Six for the squad and twelve left over.
+    expect(checkOrder(withManpower(18), spawn())).toBeNull();
+    expect(checkOrder(withManpower(17), spawn())).toBe("manpower_reserve");
+    // A spawn already on its way has not been paid for yet in the snapshot.
+    expect(checkOrder(withManpower(23, 1), spawn())).toBe("manpower_reserve");
+    expect(checkOrder(withManpower(24, 1), spawn())).toBeNull();
+    const batch = planOrders(withManpower(24), [draft(spawn()), draft(spawn()), draft(spawn())]);
+    expect(batch.map((order) => order.rejection)).toEqual([null, null, "manpower_reserve"]);
+  });
+
   it("only despawns groups this Commander spawned", () => {
     const body: CommandBody = { type: "despawn_group", params: { group_id: "g-a" } };
     expect(checkOrder(context(), body)).toBe("not_spawned_by_commander");
@@ -207,5 +239,82 @@ describe("planner", () => {
     );
     expect(many.filter((order) => order.rejection === null)).toHaveLength(64);
     expect(many.slice(64).every((order) => order.rejection === "too_many_orders")).toBe(true);
+  });
+
+  describe("an order the group is already carrying out", () => {
+    const attack = (x: number, z: number): CommandBody => ({
+      type: "attack_group",
+      params: { group_id: "g-a", destination: [x, 20, z] },
+    });
+    const holding = (overrides: Partial<CurrentOrder> = {}): CurrentOrder => ({
+      command_id: "c7-1",
+      type: "attack_group",
+      objective_id: "obj-farm",
+      position: [1500, 20, 800],
+      radius: null,
+      at_ms: NOW - 30_000,
+      state: "executing",
+      ...overrides,
+    });
+    const engaged = (current: CurrentOrder, status: "engaged" | "idle" = "engaged") => {
+      const base = context();
+      return context({
+        current: { "g-a": current },
+        world: { ...base.world, groups: [group("g-a", [900, 20, 600], { status })] },
+      });
+    };
+    const plan = (planner: PlannerContext, body: CommandBody) =>
+      planOrders(planner, [draft(body)])[0]?.rejection ?? null;
+
+    it("is not sent again", () => {
+      expect(plan(engaged(holding()), attack(1500, 800))).toBe("already_ordered");
+      // Queued or sent and not answered yet counts the same.
+      expect(plan(engaged(holding({ state: "pending" }), "idle"), attack(1500, 800))).toBe(
+        "already_ordered",
+      );
+      // The same place within a few metres is the same order.
+      expect(plan(engaged(holding()), attack(1500 + SAME_PLACE_METERS, 800))).toBe(
+        "already_ordered",
+      );
+    });
+
+    it("never stands in the way of a change of target or of kind", () => {
+      expect(plan(engaged(holding()), attack(1500 + SAME_PLACE_METERS + 1, 800))).toBeNull();
+      expect(plan(engaged(holding()), attack(2500, 2500))).toBeNull();
+      expect(plan(engaged(holding()), move("g-a", 1500, 800))).toBeNull();
+      expect(
+        plan(engaged(holding()), {
+          type: "defend_group",
+          params: { group_id: "g-a", position: [1500, 20, 800] },
+        }),
+      ).toBeNull();
+      const patrol = (radius: number): CommandBody => ({
+        type: "patrol_group",
+        params: { group_id: "g-a", position: [1500, 20, 800], radius },
+      });
+      const patrolling = holding({ type: "patrol_group", radius: 120 });
+      expect(plan(engaged(patrolling), patrol(120))).toBe("already_ordered");
+      expect(plan(engaged(patrolling), patrol(300))).toBeNull();
+    });
+
+    it("may be given again once it can no longer be under way", () => {
+      const idleFor = (ageMs: number) => engaged(holding({ at_ms: NOW - ageMs }), "idle");
+      expect(plan(idleFor(REISSUE_AFTER_MS - 1), attack(1500, 800))).toBe("already_ordered");
+      expect(plan(idleFor(REISSUE_AFTER_MS), attack(1500, 800))).toBeNull();
+      const old = engaged(holding({ at_ms: NOW - ORDER_STALE_MS }));
+      expect(plan(old, attack(1500, 800))).toBeNull();
+    });
+
+    it("is another group's business only for that group", () => {
+      const base = context();
+      const other = context({
+        current: { "g-b": holding() },
+        world: {
+          ...base.world,
+          groups: [group("g-a", [900, 20, 600]), group("g-b", [900, 20, 600])],
+        },
+      });
+      expect(plan(other, attack(1500, 800))).toBeNull();
+    });
   });
 });

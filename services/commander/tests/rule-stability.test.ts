@@ -29,7 +29,8 @@ const superseded = (addon: ScriptedAddon) =>
 const sequences = (addon: ScriptedAddon): Record<string, ReadonlyArray<string>> => {
   const byGroup: Record<string, Array<string>> = {};
   for (const command of groupOrders(addon)) {
-    const place = command.type === "attack_group" ? command.params.destination : command.params.position;
+    const place =
+      command.type === "attack_group" ? command.params.destination : command.params.position;
     (byGroup[command.params.group_id] ??= []).push(`${command.type}@${place[0]},${place[2]}`);
   }
   return byGroup;
@@ -87,9 +88,9 @@ describe("two squads and one base that is fought over", () => {
     const addon = await world();
     await addon.run(TEN_MINUTES);
     for (const squad of addon.squads.values()) {
-      expect(Math.hypot(squad.state.position[0] - 947, squad.state.position[2] - 2896)).toBeLessThan(
-        60,
-      );
+      expect(
+        Math.hypot(squad.state.position[0] - 947, squad.state.position[2] - 2896),
+      ).toBeLessThan(60);
     }
   });
 });

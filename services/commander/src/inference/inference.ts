@@ -25,6 +25,27 @@ export class Inference extends Context.Service<
   }
 >()("@stavka/commander/Inference") {}
 
+/**
+ * Whether inference refused the request itself, before calling any provider:
+ * the tier's daily spend cap was reached, the tier has no saved model, or the
+ * saved model has no price to hold a cap against. Such a request used no
+ * model and is not charged to a grant's request budget.
+ *
+ * The spend cap is typed in the contract. The other two are `failed` results
+ * the contract tells apart only by their message, so they are recognised by
+ * the service's own wording (`services/inference/src/inference-service.ts`);
+ * if that wording changes they are charged like any other failure, which errs
+ * towards spending the budget, never towards exceeding it.
+ */
+export const refusedBeforeProvider = (result: ClassifyResult | DecideResult): boolean => {
+  if (result.status === "limited") return result.reason === "spend_cap";
+  if (result.status !== "failed") return false;
+  return (
+    /^tier \S+ has no saved model\b/.test(result.message) ||
+    /^no price is configured for \S+/.test(result.message)
+  );
+};
+
 /** The part of a service binding this layer needs. */
 export interface InferenceBinding {
   readonly fetch: (input: Request | string | URL, init?: RequestInit) => Promise<Response>;

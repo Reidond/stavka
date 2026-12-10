@@ -539,7 +539,7 @@
     },
     {
       "name": "arma-1.9.0.47-rules-every-5s",
-      "description": "The same bodies with RULE_INTERVAL_SECONDS=5, so the rule commander acts inside the captured window: it sends the captured group against the captured objective. The capture cannot answer that order, so it is resent once and stays without a receipt.",
+      "description": "The same bodies with RULE_INTERVAL_SECONDS=5, so the rule commander acts inside the captured window: it sends the captured group against the captured objective. The capture cannot answer that order, so it is resent once; when tick 37 reports the group despawned the order is closed (`group_gone`).",
       "capture": "arma-1.9.0.47",
       "settings": {
         "ruleIntervalMs": 5000
@@ -575,8 +575,8 @@
                   "command_id": "c1-1",
                   "group_id": "g-capture-spawn",
                   "intent": "Take capture-obj with g-capture-spawn.",
-                  "outcome": "queued",
-                  "reason": null,
+                  "outcome": "failed",
+                  "reason": "group_gone",
                   "type": "attack_group"
                 }
               ],
@@ -604,9 +604,9 @@
             {
               "command_id": "c1-1",
               "decision_id": "d1-1",
-              "reason": null,
+              "reason": "group_gone",
               "sent_tick_id": 32,
-              "status": "pending",
+              "status": "failed",
               "type": "attack_group"
             }
           ],
@@ -1170,23 +1170,6 @@
               ],
               "status": "applied",
               "trigger": "alarm"
-            },
-            {
-              "actor": "rule",
-              "id": "d1-2",
-              "intent": "Rule commander (balanced): 1 order(s).",
-              "orders": [
-                {
-                  "command_id": "c1-2",
-                  "group_id": null,
-                  "intent": "Reinforce at Main Operating Base USSR.",
-                  "outcome": "queued",
-                  "reason": null,
-                  "type": "spawn_group"
-                }
-              ],
-              "status": "applied",
-              "trigger": "alarm"
             }
           ],
           "groups": [],
@@ -1299,14 +1282,6 @@
               "decision_id": "d1-1",
               "reason": null,
               "sent_tick_id": 29,
-              "status": "pending",
-              "type": "spawn_group"
-            },
-            {
-              "command_id": "c1-2",
-              "decision_id": "d1-2",
-              "reason": null,
-              "sent_tick_id": 40,
               "status": "pending",
               "type": "spawn_group"
             }
@@ -1843,9 +1818,382 @@
           },
           {
             "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 40,
+            "tick_rate_hint": 2000
+          }
+        ]
+      }
+    },
+    {
+      "name": "arma-1.9.0.47-conflict-rules-every-5s",
+      "description": "The Conflict bodies with RULE_INTERVAL_SECONDS=5. The rule commander orders the captured group against the nearest base and keeps it on that order when a nearer objective appears; the capture cannot answer, and when tick 37 reports the group gone the order is closed (`group_gone`) and never sent again. One reinforcement is on order at a time.",
+      "capture": "arma-1.9.0.47-conflict",
+      "settings": {
+        "ruleIntervalMs": 5000
+      },
+      "expect": {
+        "alarms_at_ms": [
+          12196,
+          17196,
+          22196,
+          27196,
+          32196,
+          37196,
+          42196,
+          47196,
+          52196,
+          57196
+        ],
+        "connect": {
+          "accepted": true,
+          "protocol_version": 1,
+          "request_full_snapshot": true,
+          "tick_rate_hint": 2000
+        },
+        "final": {
+          "connected": true,
+          "decisions": [
+            {
+              "actor": "rule",
+              "id": "d1-1",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-1",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-2",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-2",
+                  "group_id": "g-capture-spawn",
+                  "intent": "Take Military Training Area with g-capture-spawn.",
+                  "outcome": "failed",
+                  "reason": "group_gone",
+                  "type": "attack_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            }
+          ],
+          "groups": [],
+          "last_tick_id": 40,
+          "mode": "rule",
+          "objectives": [
+            {
+              "capture_progress": 1,
+              "id": "base-HQWest",
+              "name": "Main Operating Base USSR",
+              "position": [
+                1157.665,
+                1.156,
+                3282.457
+              ],
+              "status": "friendly"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-HQEast",
+              "name": "Main Operating Base US",
+              "position": [
+                1621.769,
+                4.045,
+                902.667
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "capture-obj",
+              "name": "capture-obj",
+              "position": [
+                2179,
+                47.831,
+                2047
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-Farm",
+              "name": "Farm",
+              "position": [
+                2208.907,
+                53.814,
+                2909.468
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-AirportNorth",
+              "name": "Airport Base",
+              "position": [
+                946.642,
+                38.24,
+                2895.52
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-MilitarySouth",
+              "name": "Military Training Area",
+              "position": [
+                1413.433,
+                10.959,
+                1857.548
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-MossHill",
+              "name": "Moss Hill",
+              "position": [
+                2292.761,
+                89.208,
+                1223.622
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-BeauregardBase",
+              "name": "Beauregard",
+              "position": [
+                3297.467,
+                2,
+                2860.182
+              ],
+              "status": "enemy"
+            },
+            {
+              "capture_progress": 0,
+              "id": "base-ArlevilleBase",
+              "name": "Arleville",
+              "position": [
+                2727.073,
+                77.531,
+                1680.716
+              ],
+              "status": "enemy"
+            }
+          ],
+          "receipts": [
+            {
+              "command_id": "c1-1",
+              "decision_id": "d1-1",
+              "reason": null,
+              "sent_tick_id": 29,
+              "status": "pending",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-2",
+              "decision_id": "d1-2",
+              "reason": "group_gone",
+              "sent_tick_id": 23,
+              "status": "failed",
+              "type": "attack_group"
+            }
+          ],
+          "resources": {
+            "manpower": 42,
+            "max_active_units": 12,
+            "reinforcement_cooldown_seconds": 0,
+            "vehicle_pool": 0
+          },
+          "unmatched_receipts": [
+            {
+              "command_id": "capture-spawn",
+              "mission_epoch": 1,
+              "reason": "g-capture-spawn",
+              "status": "accepted",
+              "tick_id": 1
+            },
+            {
+              "command_id": "capture-spawn",
+              "mission_epoch": 1,
+              "reason": "g-capture-spawn",
+              "status": "completed",
+              "tick_id": 6
+            },
+            {
+              "command_id": "capture-move",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 11
+            },
+            {
+              "command_id": "capture-objective",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 17
+            },
+            {
+              "command_id": "capture-move",
+              "mission_epoch": 1,
+              "reason": "superseded",
+              "status": "failed",
+              "tick_id": 21
+            },
+            {
+              "command_id": "capture-defend",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 21
+            },
+            {
+              "command_id": "capture-patrol",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 25
+            },
+            {
+              "command_id": "capture-defend",
+              "mission_epoch": 1,
+              "reason": "superseded",
+              "status": "failed",
+              "tick_id": 25
+            },
+            {
+              "command_id": "capture-bad-template",
+              "mission_epoch": 1,
+              "reason": "template_or_faction_not_allowed",
+              "status": "failed",
+              "tick_id": 29
+            },
+            {
+              "command_id": "capture-unknown-group",
+              "mission_epoch": 1,
+              "reason": "group_not_controllable",
+              "status": "failed",
+              "tick_id": 29
+            },
+            {
+              "command_id": "capture-attack",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 33
+            },
+            {
+              "command_id": "capture-attack",
+              "mission_epoch": 1,
+              "reason": "despawned",
+              "status": "failed",
+              "tick_id": 37
+            },
+            {
+              "command_id": "capture-despawn",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 37
+            }
+          ]
+        },
+        "foreign_receipts": [
+          {
+            "command_id": "capture-spawn",
+            "status": "accepted",
+            "tick_id": 1
+          },
+          {
+            "command_id": "capture-spawn",
+            "status": "completed",
+            "tick_id": 6
+          },
+          {
+            "command_id": "capture-move",
+            "status": "accepted",
+            "tick_id": 11
+          },
+          {
+            "command_id": "capture-objective",
+            "status": "completed",
+            "tick_id": 17
+          },
+          {
+            "command_id": "capture-move",
+            "status": "failed",
+            "tick_id": 21
+          },
+          {
+            "command_id": "capture-defend",
+            "status": "accepted",
+            "tick_id": 21
+          },
+          {
+            "command_id": "capture-patrol",
+            "status": "completed",
+            "tick_id": 25
+          },
+          {
+            "command_id": "capture-defend",
+            "status": "failed",
+            "tick_id": 25
+          },
+          {
+            "command_id": "capture-bad-template",
+            "status": "failed",
+            "tick_id": 29
+          },
+          {
+            "command_id": "capture-unknown-group",
+            "status": "failed",
+            "tick_id": 29
+          },
+          {
+            "command_id": "capture-attack",
+            "status": "accepted",
+            "tick_id": 33
+          },
+          {
+            "command_id": "capture-attack",
+            "status": "failed",
+            "tick_id": 37
+          },
+          {
+            "command_id": "capture-despawn",
+            "status": "completed",
+            "tick_id": 37
+          }
+        ],
+        "ticks": [
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 0,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
             "commands": [
               {
-                "command_id": "c1-2",
+                "command_id": "c1-1",
                 "params": {
                   "position": [
                     1157.665,
@@ -1858,6 +2206,372 @@
                 "type": "spawn_group"
               }
             ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 1,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 2,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 3,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 4,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 5,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 6,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 7,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 8,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    1413.433,
+                    10.959,
+                    1857.548
+                  ],
+                  "group_id": "g-capture-spawn"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 9,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 10,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 11,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 12,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 13,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 14,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 15,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 16,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 17,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 18,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 19,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 20,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 21,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 22,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    1413.433,
+                    10.959,
+                    1857.548
+                  ],
+                  "group_id": "g-capture-spawn"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 23,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 24,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 25,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 26,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 27,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 28,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 29,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 30,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 31,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 32,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 33,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 34,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 35,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 1,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 36,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 37,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 38,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 39,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [],
             "mode": "rule",
             "request_full_snapshot": false,
             "tick_id": 40,

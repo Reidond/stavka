@@ -167,12 +167,13 @@ describe("the same capture with the rule commander deciding every 5 s", () => {
     expect(run.detail?.decisions[0]).toMatchObject({ actor: "rule", status: "applied" });
   });
 
-  it("resends the unanswered order after 15 s and keeps it pending", () => {
+  it("resends the unanswered order after 15 s and closes it when its group is despawned", () => {
     const order = run.sent.get("c1-1")!;
     expect(order.ticks).toHaveLength(2);
     expect(order.at_ms[1]! - order.at_ms[0]!).toBeGreaterThanOrEqual(15_000);
+    // Tick 37 reports the group gone: the order is closed there, not sent a third time.
     expect(run.detail?.receipts).toMatchObject([
-      { command_id: "c1-1", status: "pending", reason: null, sent_tick_id: order.ticks[1] },
+      { command_id: "c1-1", status: "failed", reason: "group_gone", sent_tick_id: order.ticks[1] },
     ]);
   });
 
@@ -184,12 +185,63 @@ describe("the same capture with the rule commander deciding every 5 s", () => {
     expect(kept).toHaveLength(CAPTURED_RECEIPTS);
     expect(kept.map((receipt) => receipt.command_id)).not.toContain("c1-1");
     expect(run.detail?.receipts[0]?.order).toMatchObject({
-      state: "resent",
+      state: "expired",
       attempts: 2,
       answer: null,
       group_id: "g-capture-spawn",
       command: { command_id: "c1-1", type: "attack_group" },
     });
+  });
+});
+
+describe("the Conflict capture with the rule commander deciding every 5 s", () => {
+  const conflict = resolve(capturesRoot, "arma-1.9.0.47-conflict");
+  let run: CaptureRun;
+  beforeAll(async () => {
+    run = await replayCapture({ directory: conflict, settings: { ruleIntervalMs: 5_000 } });
+  });
+
+  it("answers every body with a 200 the addon accepts", () => {
+    // On main this failed with `c1-3 orders unknown group g-capture-spawn`:
+    // an unanswered order was sent again in the reply to tick 37, the tick
+    // that reports the group gone.
+    expect(run.violations).toEqual([]);
+    expect(run.exchanges.every((exchange) => exchange.status === 200)).toBe(true);
+    expect(run.inferenceRequests).toBe(0);
+  });
+
+  it("sends two commands where main sent seven", () => {
+    expect([...run.sent.values()].map((sent) => sent.command.type)).toEqual([
+      "spawn_group",
+      "attack_group",
+    ]);
+  });
+
+  it("keeps the group on its first order when a nearer objective appears", () => {
+    const attacks = [...run.sent.values()].filter((sent) => sent.command.type === "attack_group");
+    expect(attacks).toHaveLength(1);
+    expect(attacks[0]!.command).toMatchObject({
+      params: { group_id: "g-capture-spawn", destination: [1413.433, 10.959, 1857.548] },
+    });
+  });
+
+  it("closes the order when its group is reported gone and never sends it again", () => {
+    const [attack] = [...run.sent.values()].filter((sent) => sent.command.type === "attack_group");
+    // Sent, sent again 15 s later with no receipt, and not a third time at tick 37.
+    expect(attack!.ticks).toHaveLength(2);
+    expect(Math.max(...attack!.ticks)).toBeLessThan(37);
+    expect(
+      run.detail?.receipts.find((receipt) => receipt.command_id === attack!.command.command_id),
+    ).toMatchObject({ status: "failed", reason: "group_gone", order: { state: "expired" } });
+    const after = tickReplies(run).filter((reply) => reply.tick_id >= 37);
+    expect(
+      after.flatMap((reply) => reply.commands).filter((c) => c.type !== "spawn_group"),
+    ).toEqual([]);
+  });
+
+  it("has one reinforcement on order at a time", () => {
+    const spawns = [...run.sent.values()].filter((sent) => sent.command.type === "spawn_group");
+    expect(spawns).toHaveLength(1);
   });
 });
 

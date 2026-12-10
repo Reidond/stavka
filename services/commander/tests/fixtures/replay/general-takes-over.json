@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "general-takes-over",
-  "description": "Rules open the mission, the owner grants AI, the general orders with stated intents, the planner rejects an unknown group and a spawn outside the map, and stavka/heavy writes the debrief.",
+  "description": "Rules open the mission, the owner grants AI, the general orders with stated intents, the planner rejects an unknown group, a spawn outside the map and the repeat of an order a squad is already carrying out, and stavka/heavy writes the debrief.",
   "source": "scripted",
   "start_ms": 1800000000000,
   "steps": [
@@ -811,9 +811,9 @@
               "faction": "USSR",
               "template": "infantry_squad",
               "position": [
-                520,
+                620,
                 20,
-                520
+                620
               ],
               "strength": {
                 "current": 8,
@@ -827,9 +827,9 @@
               "faction": "USSR",
               "template": "infantry_squad",
               "position": [
-                600,
+                700,
                 20,
-                450
+                400
               ],
               "strength": {
                 "current": 8,
@@ -843,9 +843,9 @@
               "faction": "USSR",
               "template": "infantry_squad",
               "position": [
-                480,
+                400,
                 20,
-                600
+                650
               ],
               "strength": {
                 "current": 8,
@@ -1204,10 +1204,6 @@
           },
           {
             "command_id": "c7-6",
-            "status": "accepted"
-          },
-          {
-            "command_id": "c7-7",
             "status": "failed",
             "reason": "reinforcement_limit"
           },
@@ -1532,8 +1528,8 @@
               {
                 "id": "g-a",
                 "position": [
-                  520,
-                  520
+                  620,
+                  620
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1552,8 +1548,8 @@
               {
                 "id": "g-b",
                 "position": [
-                  600,
-                  450
+                  700,
+                  400
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1572,8 +1568,8 @@
               {
                 "id": "g-c",
                 "position": [
-                  480,
-                  600
+                  400,
+                  650
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1785,8 +1781,8 @@
               {
                 "id": "g-a",
                 "position": [
-                  520,
-                  520
+                  620,
+                  620
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1812,7 +1808,7 @@
                 "status": "idle",
                 "controllable": true,
                 "order": "attack_group obj-farm",
-                "pending_order": "attack_group obj-farm",
+                "pending_order": null,
                 "sergeant_may": [
                   "press",
                   "hold",
@@ -1824,8 +1820,8 @@
               {
                 "id": "g-c",
                 "position": [
-                  480,
-                  600
+                  400,
+                  650
                 ],
                 "strength": "8/8",
                 "status": "idle",
@@ -1867,11 +1863,11 @@
                 "intent": "Take the farm with two squads and keep the HQ garrisoned.",
                 "status": "applied",
                 "orders": [
-                  "attack_group obj-farm by g-b: accepted",
                   "sweep_group by g-c: accepted",
                   "spawn_group obj-hq: failed (reinforcement_limit)"
                 ],
                 "rejected": [
+                  "attack_group: already_ordered",
                   "attack_group: unknown_group",
                   "spawn_group: position_outside_map"
                 ]
@@ -2079,14 +2075,6 @@
                 "note": null,
                 "orders": [
                   {
-                    "type": "attack_group",
-                    "group_id": "g-b",
-                    "objective_id": "obj-farm",
-                    "intent": "Lead the assault on the farm.",
-                    "outcome": "accepted",
-                    "reason": null
-                  },
-                  {
                     "type": "sweep_group",
                     "group_id": "g-c",
                     "objective_id": null,
@@ -2104,6 +2092,11 @@
                   }
                 ],
                 "rejected": [
+                  {
+                    "type": "attack_group",
+                    "group_id": "g-b",
+                    "reason": "already_ordered"
+                  },
                   {
                     "type": "attack_group",
                     "group_id": "g-ghost",
@@ -2140,7 +2133,7 @@
               "actions": {}
             },
             "order_outcomes": {
-              "accepted": 4,
+              "accepted": 3,
               "completed": 2,
               "failed": 1,
               "sent": 1
@@ -2164,7 +2157,7 @@
       }
     ],
     "recordings": {
-      "ae9d350e9d5b14a2bc7de278122f12c5fa604ee5523a6feba00dbc8303aa0da7": {
+      "cea3baed00ab112434849b2099a451d642da43fbb00c2f8f84e466eda2657bc0": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -2238,7 +2231,7 @@
           "request_id": "60eabe85074d22c1:7:g1"
         }
       },
-      "6176913057b342661c2ac11cdb8b1440dc199e8de2f3bd9c8b5dd71742c8d6d6": {
+      "137a26111dbd4a81cdd38b935e2fc9605b730e38ab312d0def5d4e0935994c3a": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -2263,7 +2256,7 @@
           "request_id": "60eabe85074d22c1:7:g2"
         }
       },
-      "25bc5bbdcb8c29a02186e13d47927569c0a8b3df3c36687466a247a190357c5e": {
+      "3ffc6428e6fda5aa503a4a81e01888f1c9a346905c2b2ceea275c83b3ee7ce3f": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -2345,15 +2338,15 @@
           "model": "scripted/general",
           "orders": [
             {
-              "command_id": "c7-5",
+              "command_id": "d7-2-r1",
               "group_id": "g-b",
               "intent": "Lead the assault on the farm.",
-              "outcome": "accepted",
-              "reason": null,
+              "outcome": "rejected",
+              "reason": "already_ordered",
               "type": "attack_group"
             },
             {
-              "command_id": "c7-6",
+              "command_id": "c7-5",
               "group_id": "g-c",
               "intent": "Clear the south approach to the farm.",
               "outcome": "accepted",
@@ -2377,7 +2370,7 @@
               "type": "spawn_group"
             },
             {
-              "command_id": "c7-7",
+              "command_id": "c7-6",
               "group_id": null,
               "intent": "Raise a reserve squad at the HQ.",
               "outcome": "failed",
@@ -2397,7 +2390,7 @@
           "model": "scripted/general",
           "orders": [
             {
-              "command_id": "c7-8",
+              "command_id": "c7-7",
               "group_id": "g-b",
               "intent": "Advance on the town from the farm.",
               "outcome": "queued",
@@ -2445,24 +2438,17 @@
           "decision_id": "d7-2",
           "reason": null,
           "status": "accepted",
-          "type": "attack_group"
-        },
-        {
-          "command_id": "c7-6",
-          "decision_id": "d7-2",
-          "reason": null,
-          "status": "accepted",
           "type": "sweep_group"
         },
         {
-          "command_id": "c7-7",
+          "command_id": "c7-6",
           "decision_id": "d7-2",
           "reason": "reinforcement_limit",
           "status": "failed",
           "type": "spawn_group"
         },
         {
-          "command_id": "c7-8",
+          "command_id": "c7-7",
           "decision_id": "d7-3",
           "reason": null,
           "status": "pending",
@@ -2550,18 +2536,6 @@
             "command_id": "c7-5",
             "params": {
               "destination": [
-                1500,
-                20,
-                800
-              ],
-              "group_id": "g-b"
-            },
-            "type": "attack_group"
-          },
-          {
-            "command_id": "c7-6",
-            "params": {
-              "destination": [
                 1400,
                 20,
                 900
@@ -2571,7 +2545,7 @@
             "type": "sweep_group"
           },
           {
-            "command_id": "c7-7",
+            "command_id": "c7-6",
             "params": {
               "position": [
                 500,
@@ -2606,7 +2580,7 @@
       {
         "commands": [
           {
-            "command_id": "c7-8",
+            "command_id": "c7-7",
             "params": {
               "destination": [
                 2500,
