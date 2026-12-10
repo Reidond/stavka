@@ -673,6 +673,20 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
     capture: "arma-1.9.0.47-seize",
     settings: { ruleIntervalMs: 5_000 },
   },
+  {
+    name: "arma-1.9.0.47-capturable-defaults",
+    description:
+      "The 36 bodies of the seize script recorded once the endpoint asked for `capturable`: from tick 1 every base the faction does not hold says whether it can be taken now, and only Airport Base can. Under the release defaults the rule commander decides twice: a reinforcement at the headquarters, then one captured squad to hold the headquarters and one to take Airport Base, the only target it has.",
+    capture: "arma-1.9.0.47-capturable",
+    settings: {},
+  },
+  {
+    name: "arma-1.9.0.47-capturable-rules-every-5s",
+    description:
+      "The same bodies with RULE_INTERVAL_SECONDS=5. The rule commander sends one captured squad against Airport Base and keeps the other at the headquarters; once Airport Base is reported `friendly` the six bases left all say `capturable: false`, so it attacks none of them and holds the two bases it has. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
+    capture: "arma-1.9.0.47-capturable",
+    settings: { ruleIntervalMs: 5_000 },
+  },
 ];
 
 export const runCaptureScenario = (scenario: Omit<CaptureCase, "expect">): Promise<CaptureRun> =>

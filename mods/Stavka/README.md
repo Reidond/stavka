@@ -32,6 +32,30 @@ services), the radio rule (a base must be in range of the attacker's
 headquarters network), the owner change and what follows from it. The log
 names every change of owner: `[Stavka] Base base-MossHill: owner FIA -> USSR.`
 
+An objective says whether the commander's faction can take the base now
+(`capturable`, `packages/protocol/README.md`) once a tick reply has carried
+`config_updates.report_capturable`; the log then says `Objectives now say
+whether they can be taken (capturable).` The value is the engine's own test in
+`SCR_CampaignSeizingComponent.EvaluatePrevailingFaction`:
+`SCR_Faction.CanCaptureBases()` and
+`SCR_CampaignMilitaryBaseComponent.IsHQRadioTrafficPossible(faction)`, on a
+base that has a seizing component.
+
+Manpower returns with held bases: one a minute for each base of the
+commander's faction, headquarters included, up to the profile's `manpower`
+(`StavkaGroups.Income`). Only the bridge turns it on.
+
+When the engine drops the waypoint of a move, attack or sweep while the squad
+is far from its destination, the addon gives the same waypoint again once and
+logs the engine's reason, kept by a `modded class SCR_AIGroupUtilityComponent`
+in `StavkaSeizing.c` (`OnMoveFailed`):
+
+```text
+[Stavka] Order c1796934341-201: waypoint dropped 630 m from its destination, 13 s after the order, move error STUCK; given again once.
+```
+
+A second drop fails the order with `destination_not_reached`.
+
 The smoke runner cannot reach two rules, because a check has no client: a
 player joining a group revokes control of it (`SafeGroup` asks the engine for
 the group's player count), and anything that needs a connected player. It

@@ -28,7 +28,16 @@ Decide what the faction does next and answer with one JSON object that matches t
 - "standing_orders": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional "anchor_objective_id" and a "leash_m" in metres. A sergeant never acts outside it.
 - "memory_note": optional, one or two sentences you want to read again at your next decision.
 
-Use only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.`;
+Reading an objective:
+- "contested" means an enemy of the base's owner stands in it. Your own squads standing in an enemy base make it "contested". It is not a capture.
+- A capture is running only while "capture_progress" is above 0 and rising. With your squads inside the base's 50 m area it takes roughly 30 to 100 s. On a base you hold, progress below 1 means an enemy is taking it.
+- "can_take_now": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with "can_take_now": true; when none is, hold what you have.
+
+Reading the rest:
+- "reinforce" is rejected ("manpower_reserve") when it would leave manpower below "reserve". While "can_reinforce" is false do not order it; manpower returns over time with each base you hold.
+- An order that failed with "destination_not_reached": the squad could not walk there. Send it again or pick another target.
+
+Use only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.`;
 
 const actions = ["attack", "move", "sweep", "defend", "patrol", "reinforce"] as const;
 const sergeantActions = ["press", "hold", "fall_back", "flank", "call_support"] as const;
@@ -124,6 +133,8 @@ export interface SituationInput {
     readonly commands: ReadonlyArray<CommandRecord>;
   }>;
   readonly contactRangeMeters: number;
+  /** Manpower no spawn may take the faction below. */
+  readonly reserveManpower: number;
 }
 
 /**
@@ -151,6 +162,11 @@ export const buildSituation = (input: SituationInput) => {
         : {
             manpower: world.resources.manpower,
             spawn_cost: SPAWN_COST,
+            reserve: input.reserveManpower,
+            can_reinforce:
+              world.resources.manpower - SPAWN_COST >= input.reserveManpower &&
+              world.groups.length < world.resources.max_active_units &&
+              world.resources.reinforcement_cooldown_seconds === 0,
             groups: world.groups.length,
             group_cap: world.resources.max_active_units,
             reinforcement_cooldown_seconds: world.resources.reinforcement_cooldown_seconds,
@@ -159,6 +175,8 @@ export const buildSituation = (input: SituationInput) => {
       id: objective.id,
       name: objective.name,
       status: objective.status,
+      capture_progress: round(objective.capture_progress, 2),
+      ...(objective.capturable === undefined ? {} : { can_take_now: objective.capturable }),
       position: flat(objective.position),
       own_groups_within_300m: world.groups.filter(
         (group) => distance(group.position, objective.position) <= 300,

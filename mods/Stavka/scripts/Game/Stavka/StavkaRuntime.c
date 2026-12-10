@@ -67,6 +67,7 @@ class StavkaRuntime
     Print("[Stavka] Authority bridge enabled; protocol 1.", LogLevel.NORMAL);
     Print("[Stavka] Mission epoch " + config.epoch.ToString() + ".", LogLevel.NORMAL);
     registry.allowAISeizing = true;
+    registry.income = true;
     return true;
   }
 
@@ -166,6 +167,11 @@ class StavkaRuntime
       if (reply.movementThreshold >= 0) config.movementThreshold = Math.Clamp(reply.movementThreshold, 0, 100);
       if (reply.contactExpiry > 0) config.contactExpiry = Math.Clamp(reply.contactExpiry, 1, 1800);
       if (reply.detectionRange > 0) config.detectionRange = Math.Clamp(reply.detectionRange, 1, 10000);
+      if (reply.reportCapturable && !StavkaObjectiveState.s_bReportCapturable)
+      {
+        StavkaObjectiveState.s_bReportCapturable = true;
+        Print("[Stavka] Objectives now say whether they can be taken (capturable).", LogLevel.NORMAL);
+      }
       forceFull = reply.full;
       if (tick == 0) Print("[Stavka] First snapshot acknowledged.", LogLevel.NORMAL);
       else if (tick % 60 == 0) Print("[Stavka] Snapshot acknowledged: tick=" + tick.ToString(), LogLevel.NORMAL);

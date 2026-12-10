@@ -3,6 +3,7 @@ import type { Doctrine, GroupState, ObjectiveState, Vector3 } from "@stavka/prot
 import type { GroupMemory, OrderDraft, World } from "../session/model";
 import { distance, wirePosition } from "../session/world";
 import {
+  canBeTaken,
   type CurrentOrder,
   isFresh,
   REISSUE_AFTER_MS,
@@ -102,8 +103,8 @@ const needsOrder = (memory: GroupMemory | undefined, task: Task, nowMs: number):
 
 /**
  * The deterministic baseline: garrison what is held, defend what is
- * threatened, attack the nearest objective that is not held, and reinforce
- * inside the caps. The same input always yields the same orders.
+ * threatened, attack the nearest objective that is not held and can be taken
+ * now, and reinforce inside the caps. The same input always yields the same orders.
  *
  * Assignments are stable. A group keeps the order it holds while that order is
  * pending or being carried out and still has a point; only a group without
@@ -126,10 +127,16 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   );
   const objectives = sorted(world.objectives, byId);
   const held = objectives.filter((objective) => objective.status === "friendly");
-  const targets = objectives.filter((objective) => objective.status !== "friendly");
+  // What is not held, and of that what can be taken now: an objective out of
+  // radio range of the faction's network is nobody's target until it is in it.
+  const notHeld = objectives.filter((objective) => objective.status !== "friendly");
+  const targets = notHeld.filter(canBeTaken);
+  // `contested` with `capturable` said is a base of another owner with squads
+  // in it: a target when it can be taken, nothing when it cannot, and never a
+  // post to defend. Without the field it is treated as before.
   const threatened = objectives.filter(
     (objective) =>
-      objective.status === "contested" ||
+      (objective.status === "contested" && objective.capturable === undefined) ||
       (objective.status === "friendly" &&
         world.contacts.some(
           (contact) =>
@@ -285,7 +292,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
       resources.reinforcement_cooldown_seconds === 0;
     if (affordable) {
       const dangers: ReadonlyArray<Vector3> = [
-        ...targets.map((objective) => objective.position),
+        ...notHeld.map((objective) => objective.position),
         ...world.contacts.map((contact) => contact.last_known_position),
       ];
       const safety = (objective: ObjectiveState): number =>

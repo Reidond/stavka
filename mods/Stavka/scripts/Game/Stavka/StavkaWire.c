@@ -134,6 +134,10 @@ class StavkaWire
     {
       if (!context.ReadValue("detection_range_meters", reply.detectionRange) || !IsFinite(reply.detectionRange) || reply.detectionRange <= 0) return null;
     }
+    if (context.DoesKeyExist("report_capturable"))
+    {
+      if (!context.ReadValue("report_capturable", reply.reportCapturable)) return null;
+    }
     if (!context.EndObject() || !context.StartObject("commander_status")) return null;
     if (!ReadText(context, "mode", reply.mode)) return null;
     if (reply.mode != "rule" && reply.mode != "llm" && reply.mode != "degraded") return null;
@@ -172,6 +176,9 @@ class StavkaTickReply
   float movementThreshold = -1;
   float contactExpiry = -1;
   float detectionRange = -1;
+  // The Commander reads `capturable` on an objective. One that never says so
+  // refuses a body with a key it does not know, so the key is sent only then.
+  bool reportCapturable;
   string mode;
   ref array<ref StavkaCommand> commands = {};
 }
@@ -264,11 +271,19 @@ class StavkaObjectiveState
   string status = "neutral";
   float progress;
   bool nativeBase;
+  // Whether the commander's faction can take this base now: 1 yes, 0 no,
+  // -1 not said (a base it holds, or an objective that is not a base).
+  int capturable = -1;
+  // Off until the Commander asks for the key (`config_updates.report_capturable`).
+  static bool s_bReportCapturable;
 
   string ToJson()
   {
-    return "{\"id\":" + StavkaWire.Quote(id) + ",\"name\":" + StavkaWire.Quote(name) + ",\"position\":" + StavkaWire.Position(position)
-      + ",\"status\":" + StavkaWire.Quote(status) + ",\"capture_progress\":" + StavkaWire.Number(progress) + "}";
+    string json = "{\"id\":" + StavkaWire.Quote(id) + ",\"name\":" + StavkaWire.Quote(name) + ",\"position\":" + StavkaWire.Position(position)
+      + ",\"status\":" + StavkaWire.Quote(status) + ",\"capture_progress\":" + StavkaWire.Number(progress);
+    if (s_bReportCapturable && capturable == 1) json += ",\"capturable\":true";
+    else if (s_bReportCapturable && capturable == 0) json += ",\"capturable\":false";
+    return json + "}";
   }
 }
 

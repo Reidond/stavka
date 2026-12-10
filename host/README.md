@@ -23,6 +23,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
 | `captures/arma-<version>-seize/` | The `seize` scenario: two squads attack an enemy base and it becomes `friendly`, with the capture progress in between |
+| `captures/arma-<version>-capturable/` | The `seize` scenario with an endpoint that asks for `capturable` in every reply: each base the faction does not hold says whether it can be taken now |
 
 One image, one tag, one volume: `localhost/stavka/reforger-server:latest` and
 `stavka-reforger-server`. Checks, the server unit and the host agent

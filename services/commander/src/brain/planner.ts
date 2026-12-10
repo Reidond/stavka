@@ -8,8 +8,15 @@ import {
   type OrderDraft,
   type World,
 } from "../session/model";
-import { checkPosition, type MapIndex } from "../session/world";
-import { type CurrentOrder, isFresh, positionOf, sameEffect } from "./orders";
+import { checkPosition, distance, type MapIndex } from "../session/world";
+import {
+  canBeTaken,
+  CAPTURE_RADIUS_METERS,
+  type CurrentOrder,
+  isFresh,
+  positionOf,
+  sameEffect,
+} from "./orders";
 
 /** Each spawned squad costs six manpower (`StavkaGroups.Spawn`). */
 export const SPAWN_COST = 6;
@@ -27,6 +34,7 @@ export type Rejection =
   | "template_not_allowed"
   | "faction_not_allowed"
   | "unknown_target_objective"
+  | "objective_not_capturable"
   | "manpower_reserve"
   | "group_cap"
   | "reinforcement_cooldown"
@@ -125,6 +133,28 @@ export const checkOrder = (
   }
 };
 
+/**
+ * An attack on an objective the faction cannot take now is refused: the squad
+ * would stand in the base for nothing. The objective is the one the order
+ * names, or the one whose capture area holds the destination.
+ */
+export const checkAttack = (
+  context: PlannerContext,
+  body: CommandBody,
+  objectiveId: string | null,
+): Rejection | null => {
+  if (body.type !== "attack_group") return null;
+  const { destination } = body.params;
+  const objective = context.world.objectives.find((candidate) =>
+    objectiveId === null
+      ? distance(candidate.position, destination) <= CAPTURE_RADIUS_METERS
+      : candidate.id === objectiveId,
+  );
+  return objective !== undefined && objective.status !== "friendly" && !canBeTaken(objective)
+    ? "objective_not_capturable"
+    : null;
+};
+
 export interface PlannedOrder {
   readonly draft: OrderDraft;
   readonly rejection: Rejection | null;
@@ -163,7 +193,9 @@ export const planOrders = (
     if (accepted >= MAX_COMMANDS_PER_REPLY) return reject("too_many_orders");
     const groupId = groupIdOf(draft.body);
     if (groupId !== null && seenGroups.has(groupId)) return reject("duplicate_group_order");
-    const rejection = checkOrder(context, draft.body, spawns);
+    const rejection =
+      checkOrder(context, draft.body, spawns) ??
+      checkAttack(context, draft.body, draft.objective_id);
     if (rejection !== null) return reject(rejection);
     if (groupId !== null && alreadyOrdered(context, groupId, draft.body)) {
       return reject("already_ordered");

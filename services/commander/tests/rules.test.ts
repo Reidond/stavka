@@ -452,3 +452,78 @@ describe("reinforcement", () => {
     expect(drafts.filter((draft) => draft.body.type === "spawn_group")).toHaveLength(1);
   });
 });
+
+describe("objectives that can be taken now", () => {
+  const FAR: Vector3 = [3500, 20, 3500];
+  const world = (farm: boolean | undefined, town: boolean | undefined) => ({
+    objectives: [
+      objective("obj-hq", "HQ", HQ, "friendly"),
+      { ...objective("obj-farm", "Farm", FARM, "neutral"), ...capturable(farm) },
+      { ...objective("obj-town", "Town", TOWN, "enemy"), ...capturable(town) },
+    ],
+  });
+  const capturable = (value: boolean | undefined) =>
+    value === undefined ? {} : { capturable: value };
+  const groups = [group("g-a", [520, 20, 520]), group("g-b", [600, 20, 450]), group("g-c", FAR)];
+
+  it("attacks only what can be taken now, the nearest first", () => {
+    // The farm is nearer to everyone but out of radio range: all go for the town.
+    expect(summary(ruleOrders(withWorld(groups, {}, world(false, true))))).toEqual([
+      "defend_group g-a obj-hq",
+      "attack_group g-b obj-town",
+      "attack_group g-c obj-town",
+    ]);
+    expect(summary(ruleOrders(withWorld(groups, {}, world(true, true))))).toEqual([
+      "defend_group g-a obj-hq",
+      "attack_group g-b obj-farm",
+      "attack_group g-c obj-town",
+    ]);
+  });
+
+  it("holds what it has when nothing can be taken yet", () => {
+    expect(summary(ruleOrders(withWorld(groups, {}, world(false, false))))).toEqual([
+      "defend_group g-a obj-hq",
+      "defend_group g-b obj-hq",
+      "defend_group g-c obj-hq",
+    ]);
+  });
+
+  it("behaves as before when the addon does not say", () => {
+    expect(summary(ruleOrders(withWorld(groups, {}, world(undefined, undefined))))).toEqual(
+      summary(ruleOrders(withWorld(groups))),
+    );
+  });
+
+  it("takes a group off an attack on an objective that cannot be taken", () => {
+    const current = { "g-b": order("attack_group", "obj-farm", FARM) };
+    expect(summary(ruleOrders(withWorld(groups, { current }, world(true, true))))).not.toContain(
+      "attack_group g-b obj-town",
+    );
+    expect(summary(ruleOrders(withWorld(groups, { current }, world(false, true))))).toContain(
+      "attack_group g-b obj-town",
+    );
+  });
+
+  it("does not post a defender on another owner's base its own squads contest", () => {
+    const contested = (value: boolean | undefined) => ({
+      objectives: [
+        objective("obj-hq", "HQ", HQ, "friendly"),
+        { ...objective("obj-farm", "Farm", FARM, "contested"), ...capturable(value) },
+      ],
+    });
+    const one = [group("g-a", [520, 20, 520]), group("g-b", [1490, 20, 800])];
+    // Said to be takeable: a target. Said not to be: nothing to do there.
+    expect(summary(ruleOrders(withWorld(one, {}, contested(true))))).toEqual([
+      "defend_group g-a obj-hq",
+      "attack_group g-b obj-farm",
+    ]);
+    expect(summary(ruleOrders(withWorld(one, {}, contested(false))))).toEqual([
+      "defend_group g-a obj-hq",
+      "defend_group g-b obj-hq",
+    ]);
+    // Not said (an older addon, or a base the faction holds): defended, as before.
+    expect(summary(ruleOrders(withWorld(one, {}, contested(undefined))))).toContain(
+      "defend_group g-b obj-farm",
+    );
+  });
+});

@@ -318,3 +318,57 @@ describe("planner", () => {
     });
   });
 });
+
+describe("an attack on an objective that cannot be taken now", () => {
+  const attack = (x: number, z: number): CommandBody => ({
+    type: "attack_group",
+    params: { group_id: "g-a", destination: [x, 20, z] },
+  });
+  const withTown = (capturable: boolean | undefined, status: "enemy" | "friendly" = "enemy") => {
+    const base = context();
+    return context({
+      world: {
+        ...base.world,
+        objectives: [
+          ...base.world.objectives,
+          {
+            ...objective("obj-town", "Town", [1500, 20, 1500], status),
+            ...(capturable === undefined ? {} : { capturable }),
+          },
+        ],
+      },
+    });
+  };
+  const named = (body: CommandBody): OrderDraft => ({
+    body,
+    intent: "test",
+    objective_id: "obj-town",
+  });
+  const rejections = (planner: PlannerContext, drafts: ReadonlyArray<OrderDraft>) =>
+    planOrders(planner, drafts).map((planned) => planned.rejection);
+
+  it("is rejected as objective_not_capturable, by name or by place", () => {
+    expect(rejections(withTown(false), [named(attack(1500, 1500))])).toEqual([
+      "objective_not_capturable",
+    ]);
+    // No objective named: the destination lies in the base's 50 m capture area.
+    expect(rejections(withTown(false), [draft(attack(1530, 1500))])).toEqual([
+      "objective_not_capturable",
+    ]);
+    expect(rejections(withTown(false), [draft(attack(1600, 1500))])).toEqual([null]);
+  });
+
+  it("passes when the objective can be taken, or does not say", () => {
+    expect(rejections(withTown(true), [named(attack(1500, 1500))])).toEqual([null]);
+    expect(rejections(withTown(undefined), [named(attack(1500, 1500))])).toEqual([null]);
+  });
+
+  it("leaves every other kind of order alone", () => {
+    const sweep: CommandBody = {
+      type: "sweep_group",
+      params: { group_id: "g-a", destination: [1500, 20, 1500] },
+    };
+    expect(rejections(withTown(false), [named(sweep)])).toEqual([null]);
+    expect(rejections(withTown(false), [named(move("g-a", 1500, 1500))])).toEqual([null]);
+  });
+});

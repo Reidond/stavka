@@ -949,7 +949,7 @@
         "request": {
           "request_id": "60eabe85074d22c1:7:g1",
           "tier": "stavka/commander",
-          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\" means an enemy of the base's owner stands in it. Your own squads standing in an enemy base make it \"contested\". It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0 and rising. With your squads inside the base's 50 m area it takes roughly 30 to 100 s. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
           "input": {
             "trigger": "alarm",
             "mission": {
@@ -964,6 +964,8 @@
             "resources": {
               "manpower": 48,
               "spawn_cost": 6,
+              "reserve": 12,
+              "can_reinforce": true,
               "groups": 3,
               "group_cap": 12,
               "reinforcement_cooldown_seconds": 0
@@ -973,6 +975,7 @@
                 "id": "obj-hq",
                 "name": "HQ",
                 "status": "friendly",
+                "capture_progress": 1,
                 "position": [
                   500,
                   500
@@ -984,6 +987,7 @@
                 "id": "obj-farm",
                 "name": "Farm",
                 "status": "neutral",
+                "capture_progress": 0,
                 "position": [
                   1500,
                   800
@@ -995,6 +999,7 @@
                 "id": "obj-town",
                 "name": "Town",
                 "status": "enemy",
+                "capture_progress": 0,
                 "position": [
                   2500,
                   2500
@@ -1182,7 +1187,7 @@
         "request": {
           "request_id": "60eabe85074d22c1:7:g2",
           "tier": "stavka/commander",
-          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\" means an enemy of the base's owner stands in it. Your own squads standing in an enemy base make it \"contested\". It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0 and rising. With your squads inside the base's 50 m area it takes roughly 30 to 100 s. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
           "input": {
             "trigger": "alarm",
             "mission": {
@@ -1197,6 +1202,8 @@
             "resources": {
               "manpower": 48,
               "spawn_cost": 6,
+              "reserve": 12,
+              "can_reinforce": true,
               "groups": 3,
               "group_cap": 12,
               "reinforcement_cooldown_seconds": 0
@@ -1206,6 +1213,7 @@
                 "id": "obj-hq",
                 "name": "HQ",
                 "status": "friendly",
+                "capture_progress": 1,
                 "position": [
                   500,
                   500
@@ -1217,6 +1225,7 @@
                 "id": "obj-farm",
                 "name": "Farm",
                 "status": "neutral",
+                "capture_progress": 0,
                 "position": [
                   1500,
                   800
@@ -1228,6 +1237,7 @@
                 "id": "obj-town",
                 "name": "Town",
                 "status": "enemy",
+                "capture_progress": 0,
                 "position": [
                   2500,
                   2500
@@ -1422,7 +1432,7 @@
         "request": {
           "request_id": "60eabe85074d22c1:7:g3",
           "tier": "stavka/commander",
-          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\" means an enemy of the base's owner stands in it. Your own squads standing in an enemy base make it \"contested\". It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0 and rising. With your squads inside the base's 50 m area it takes roughly 30 to 100 s. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
           "input": {
             "trigger": "alarm",
             "mission": {
@@ -1437,6 +1447,8 @@
             "resources": {
               "manpower": 48,
               "spawn_cost": 6,
+              "reserve": 12,
+              "can_reinforce": true,
               "groups": 3,
               "group_cap": 12,
               "reinforcement_cooldown_seconds": 0
@@ -1446,6 +1458,7 @@
                 "id": "obj-hq",
                 "name": "HQ",
                 "status": "friendly",
+                "capture_progress": 1,
                 "position": [
                   500,
                   500
@@ -1457,6 +1470,7 @@
                 "id": "obj-farm",
                 "name": "Farm",
                 "status": "neutral",
+                "capture_progress": 0,
                 "position": [
                   1500,
                   800
@@ -1468,6 +1482,7 @@
                 "id": "obj-town",
                 "name": "Town",
                 "status": "enemy",
+                "capture_progress": 0,
                 "position": [
                   2500,
                   2500
@@ -1667,7 +1682,7 @@
       }
     ],
     "recordings": {
-      "f5005314046f4a4894ffe702954fe0d19c9eae2deb11d3a824cad641343ad659": {
+      "317850a28aa987703c5683679732bcdc3552470aa59eff446d1020a5c208a4db": {
         "operation": "decide",
         "result": {
           "status": "limited",
@@ -1677,7 +1692,7 @@
           "request_id": "60eabe85074d22c1:7:g1"
         }
       },
-      "b8f8863949164478a3984784f0c757c150066cb22dae548f972a973e8263b0ef": {
+      "8b6062c7ecb1ac08342fc29deef84f33753e3f61646f5f2f9ddabf94d07438c0": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -1702,7 +1717,7 @@
           "request_id": "60eabe85074d22c1:7:g2"
         }
       },
-      "6dc98e5eb2bc7fb8fcd3a1bded6d23d51b7c15d6c00f98ce81f8b59583c92947": {
+      "32a1b8610786ec2eedb5e22850e2abedc3bf201b971c542a1548f251e7ee4d4c": {
         "operation": "decide",
         "result": {
           "status": "unauthenticated",

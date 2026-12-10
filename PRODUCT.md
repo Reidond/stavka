@@ -360,12 +360,24 @@ checked in spike S11.
 
 **The planner checks every order** before it is queued: the group exists and
 is controllable, the position is finite, inside the map and traversable, the
-manpower reserve and group cap allow a spawn, ids are unique, and no reply
-carries more than 64 commands. Rejected orders are logged with a reason and
+manpower reserve and group cap allow a spawn, an attack does not aim at an
+objective that says it cannot be taken now (`objective_not_capturable`), ids
+are unique, and no reply carries more than 64 commands. Rejected orders are logged with a reason and
 never sent. While no map briefing is stored, a position must lie no farther
 than 500 m outside the rectangle of everything the snapshots have reported
 (groups, objectives, contacts) and not west or south of the world origin.
 The manpower reserve (12) binds every decider's spawn, not only the rules'.
+The general's situation states the reserve and whether a reinforcement would be
+accepted now, so it does not keep ordering one that is refused.
+
+**Objectives that can be taken now.** The Commander asks the addon for
+`capturable` on every reply (section 7). The rule commander attacks only
+objectives that are not held and do not say `capturable: false`, nearest first,
+and holds what it has when none is left; a base of another owner that its own
+squads contest is a target when it can be taken and nothing when it cannot.
+The general is told per objective whether it can be taken now, the capture
+timer, and what `contested` means. An objective that does not say is treated
+as before the field existed.
 
 **Orders are stable.** A new order makes the addon fail the group's running
 one as `superseded`, so an order is sent only when it changes something. The
@@ -479,6 +491,10 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
 
 - A full `snapshot` holds `mission`, `objectives`, `friendly_groups`,
   `known_enemies` and `resources`.
+- An objective holds `id`, `name`, `position`, `status`, `capture_progress`
+  and, from an addon that was asked for it, `capturable` on a base the faction
+  does not hold: whether the faction can take it now
+  (`packages/protocol/README.md`).
 - Delta `changes` holds `mission`, `groups_upserted`, `groups_moved`,
   `groups_destroyed`, `objectives_upserted`, `objectives_removed`,
   `known_enemies_upserted`, `known_enemies_expired` and `resources`.
@@ -486,7 +502,9 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
   `decision_pending`, `active_groups` and `doctrine`.
 - `config_updates` may set `full_snapshot_interval`,
   `delta_movement_threshold_meters`, `contact_expiry_seconds` and
-  `detection_range_meters`.
+  `detection_range_meters`, and may ask for `capturable` with
+  `report_capturable: true`. Bodies are decoded closed, so the addon sends a
+  key added after release only to a Commander that asked for it.
 
 **Commands.** Each has a unique `command_id`, a `type` and `params`.
 
@@ -501,8 +519,8 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
 
 **Receipts.** `command_results` entries carry `command_id`, a `status` of
 `accepted`, `completed` or `failed`, and a `reason` on failure such as
-`invalid_position`, `reinforcement_limit`, `group_not_controllable` or
-`native_capture_is_engine_owned`.
+`invalid_position`, `reinforcement_limit`, `group_not_controllable`,
+`destination_not_reached` or `native_capture_is_engine_owned`.
 
 **Events.** `group_spawned`, `group_despawned`, `group_destroyed`,
 `group_control_lost`, `casualty` and `enemy_detected`, each with a group, a
@@ -538,6 +556,17 @@ Behaviour that the backend can rely on:
   of six leave eight for the mission's own). A spawn that ends in a failed
   receipt, by timeout or because its first order was refused, deletes its
   squad and returns the six.
+- The reserve refills with ground held: every campaign base the faction holds,
+  its headquarters included, returns one manpower a minute, never above the
+  manpower the mission started with (48 by default). With the Commander's
+  reserve of 12 that is six squads at the start, then one more about every six
+  minutes from the headquarters alone and every two minutes with three bases,
+  under the same cap on live groups. A world without bases has no income.
+  *Decision of 2026-12-10, taken while the owner was away; the owner may
+  reverse it (`INCOME_PER_BASE_PER_MINUTE` in `StavkaGroups.c`; 0 restores the
+  old rule). Before it, manpower never came back: a match had its six squads
+  after five minutes and every later spawn was refused. It stays an abstract
+  reserve; real supplies through the HQ Commander seat are spike S9.*
 - Every game process plays its own `mission_epoch`: the host image stamps the
   clock in seconds on the command line (`-stavkaEpoch`) and the addon uses it
   in place of the profile's value, so a restart is a new epoch and never a
@@ -566,7 +595,12 @@ Behaviour that the backend can rely on:
 - An attack or sweep order aimed into a base's capture area completes when
   that base is held with no enemy in it. A move, attack or sweep order whose
   waypoint the engine drops while the squad is still far from the destination
-  fails with `destination_not_reached` instead of completing.
+  is given again once by the addon, and fails with `destination_not_reached`
+  instead of completing if that ends the same way. The log names the engine's
+  move error each time.
+- An objective says whether the faction can take it now (`capturable`) once
+  the Commander has asked for it, from the engine's own radio and faction
+  tests.
 - Contacts come from friendly agents' perception only.
 
 Known gaps, in the order they hurt:
@@ -575,10 +609,8 @@ Known gaps, in the order they hurt:
 2. Terrain classifier v1 reports only field or water, with no cover, roads,
    buildings or key features.
 3. Contacts are always `type: "unknown"`, `estimated_count: 1`.
-4. An objective does not say whether the base is in radio range, so the
-   backend cannot tell a base that can be taken now from one that cannot.
-5. Planning objectives create no player task UI.
-6. `sergeant_reports` is always empty; group summaries are derived in the
+4. Planning objectives create no player task UI.
+5. `sergeant_reports` is always empty; group summaries are derived in the
    Commander from events.
 
 Not yet accepted on a real server: simultaneous clients, BattlEye, Workshop
@@ -594,7 +626,7 @@ knob.
 
 **Native commander seat.** Conflict has had an official HQ Commander role with
 logistics and supplies since 1.6. The addon ignores it and uses an abstract
-manpower reserve. Whether the commander should act through that seat and spend
+manpower reserve that refills with held bases. Whether the commander should act through that seat and spend
 real supplies is open (spike S9).
 
 ## 9. Game host
@@ -842,5 +874,5 @@ tasks players; a second commander for the opposing faction.
 | S11 | The sergeant model in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether Jev needs a TypeSafe key or bills through Cloudflare. Answered in part: Jev is refused by region (HTTP 451 for the operator in Ukraine, 2026-12-10), so the deployment classifies with `anthropic/claude-haiku-5.5` through the decide path. Still open, now for Haiku first: latency against the 2 second target, accuracy on recorded squad situations, how far its stated probabilities can be trusted as thresholds, and the hourly cost; for Jev, everything above where it is served | M2 |
 | S12 | Anthropic models through `env.AI.run`: structured output behaviour and where the operator's key is stored. Answered in part: the key is a Secrets Store secret named `<gateway>_anthropic_default` plus a provider entry on the gateway; a call whose chain starts from a caller in Ukraine is refused by Anthropic's edge, so decide calls start from a timer. Structured output behaviour is still open | M2 |
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
-| S15 | **Answered 2026-12-10.** Can the commander's AI squads take a Conflict base with no player present? Not as shipped: `ConflictMilitaryBase.et`, the prefab of every base on Conflict Arland except the two headquarters, sets `m_bCapturingRequiresPlayer` on `SCR_CampaignSeizingComponent`, so a faction with no player in the 50 m capture area is never the prevailing one and the timer never starts. With that requirement lifted by the addon on the bridge's authority, two squads took Moss Hill about 30 s after it was lifted and one squad in 103 s, the owner changed by the engine; on the live server with no player the rule commander's squads took Airport North 4 min 57 s into the match. Still open: the objective does not carry radio range, and whether a base the commander holds should cost supplies as it does for players | M1 |
+| S15 | **Answered 2026-12-10.** Can the commander's AI squads take a Conflict base with no player present? Not as shipped: `ConflictMilitaryBase.et`, the prefab of every base on Conflict Arland except the two headquarters, sets `m_bCapturingRequiresPlayer` on `SCR_CampaignSeizingComponent`, so a faction with no player in the 50 m capture area is never the prevailing one and the timer never starts. With that requirement lifted by the addon on the bridge's authority, two squads took Moss Hill about 30 s after it was lifted and one squad in 103 s, the owner changed by the engine; on the live server with no player the rule commander's squads took Airport North 4 min 57 s into the match. Since then the objective says whether it can be taken now (`capturable`). Still open: whether a base the commander holds should cost supplies as it does for players | M1 |
 | S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless. **Answered 2026-12-10 for the units:** a stock quadlet service removes its container on stop and does not see one started through the API, which is how the host agent works, so the server unit is a oneshot with `--rm=false --restart=on-failure:5 -d`; on Podman 6.2.1 a stop through the API then stays stopped, a start works, and a non-zero exit is restarted by Podman. Published UDP ports and GPU access are untested | M0 |

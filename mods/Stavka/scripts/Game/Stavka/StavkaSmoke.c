@@ -415,6 +415,65 @@ class StavkaSmoke
   // stand in the capture area; once the bridge's switch is on, the engine's
   // seizing timer runs and the engine changes the owner. Two squads, because
   // the engine's timer is shortest with twelve attackers and a check is short.
+  // `capturable` follows the engine's own tests and goes on the wire only
+  // once the Commander has asked for it.
+  void CheckCapturable()
+  {
+    int can, cannot, unsaid;
+    bool agrees = true;
+    bool heldSilent = true;
+    bool hqNever = true;
+    string sample;
+    foreach (string id, SCR_CampaignMilitaryBaseComponent base : registry.bases)
+    {
+      StavkaObjectiveState objective = registry.objectives.Get(id);
+      Print("[StavkaSmoke] capturable " + id + "=" + objective.capturable.ToString() + " " + registry.DescribeBase(id), LogLevel.NORMAL);
+      bool ours = base.GetFaction() && base.GetFaction().GetFactionKey() == config.engineFaction;
+      if (ours) { unsaid++; if (objective.capturable != -1) heldSilent = false; continue; }
+      if (base.IsHQ() && objective.capturable != 0) hqNever = false;
+      bool expected = !base.IsHQ() && registry.InRadioRange(base);
+      if (expected != (objective.capturable == 1)) agrees = false;
+      if (objective.capturable == 1) { can++; sample = id; }
+      else cannot++;
+    }
+    Check(can >= 1 && cannot >= 1, "some bases can be taken now and some cannot: " + can.ToString() + " can, " + cannot.ToString() + " cannot, " + unsaid.ToString() + " held");
+    Check(agrees, "capturable is the engine's radio test for every base that is not a headquarters");
+    Check(heldSilent && hqNever, "a held base does not say capturable and an enemy headquarters is never capturable");
+    if (sample.IsEmpty()) return;
+    StavkaObjectiveState.s_bReportCapturable = false;
+    Check(!registry.objectives.Get(sample).ToJson().Contains("capturable"), "capturable stays off the wire until the Commander asks for it");
+    StavkaTickReply asked = StavkaWire.DecodeTick("{\"protocol_version\":1,\"tick_id\":0,\"tick_rate_hint\":5,\"request_full_snapshot\":false,\"config_updates\":{\"report_capturable\":true},\"commander_status\":{\"mode\":\"rule\",\"connected\":true,\"decision_pending\":false,\"active_groups\":0,\"doctrine\":\"balanced\"},\"commands\":[]}", 0);
+    Check(asked && asked.reportCapturable, "config_updates.report_capturable decodes");
+    StavkaObjectiveState.s_bReportCapturable = true;
+    Check(registry.objectives.Get(sample).ToJson().Contains("\"capturable\":true"), "capturable is on the wire once asked for");
+    StavkaObjectiveState.s_bReportCapturable = false;
+  }
+
+  // Manpower returns with held bases, one per base per minute, up to the
+  // mission's starting manpower. The smoke registry has income off, so the
+  // manpower assertions around it stay exact; this drives it by hand.
+  void CheckIncome()
+  {
+    int held;
+    foreach (string id, string owner : registry.baseOwners)
+    {
+      if (owner == config.engineFaction) held++;
+    }
+    int before = config.manpower;
+    int cap = registry.manpowerCap;
+    config.manpower = cap;
+    registry.Income(600);
+    Check(config.manpower == cap, "manpower at its starting value gains nothing");
+    config.manpower = cap - 30;
+    registry.incomeCarry = 0;
+    registry.Income(120);
+    Check(held >= 1 && config.manpower == cap - 30 + 2 * held, "two minutes return two manpower per held base (" + held.ToString() + " held)");
+    registry.Income(6000);
+    Check(config.manpower == cap, "income stops at the starting manpower");
+    config.manpower = before;
+    registry.incomeCarry = 0;
+  }
+
   void UpdateSeizing(float now)
   {
     if (seizePhase >= 6) return;
@@ -441,6 +500,8 @@ class StavkaSmoke
       }
       Check(!seizeBase.IsEmpty(), "an enemy base in radio range of the headquarters exists");
       if (seizeBase.IsEmpty()) { seizePhase = 6; return; }
+      CheckCapturable();
+      CheckIncome();
       SCR_CampaignSeizingComponent rule = StavkaGroups.Seizing(registry.bases.Get(seizeBase));
       Check(rule && !SCR_CampaignSeizingComponent.s_bStavkaAISeizing, "the seizing switch is off until the bridge turns it on");
       vector target = registry.objectives.Get(seizeBase).position;
@@ -465,6 +526,12 @@ class StavkaSmoke
       second.entity.RemoveWaypoint(second.waypoint);
       registry.Refresh();
       StavkaCommandReceipt lost = registry.receipts.Get("smoke-lost-attack");
+      array<AIWaypoint> given = {};
+      second.entity.GetWaypoints(given);
+      Check(lost.status == "accepted" && second.retried && second.waypoint && given.Find(second.waypoint) >= 0, "an order whose waypoint is dropped far from its destination is given again once");
+      second.entity.RemoveWaypoint(second.waypoint);
+      registry.Refresh();
+      lost = registry.receipts.Get("smoke-lost-attack");
       Check(lost.status == "failed" && lost.reason == "destination_not_reached", "an order whose waypoint ends far from its destination fails as destination_not_reached");
       Check(second.state.status == "idle", "a squad whose order failed is idle");
       registry.Execute(AttackOrder("smoke-seize-attack", group.state.id, objective.position));
