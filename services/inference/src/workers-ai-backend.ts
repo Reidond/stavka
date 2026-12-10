@@ -1,6 +1,7 @@
 import type { Answer, ClassifyRequest, Question, Usage } from "@stavka/inference-api";
 import { Context, Effect, Layer, Schema } from "effect";
 
+import { classifyAnswers, classifyInputs } from "./anthropic-classify";
 import { InferenceConfig } from "./config";
 import {
   type BackendError,
@@ -31,6 +32,7 @@ export interface AiBindingShape {
   /**
    * The same call, started outside the request that asked for it, so it does
    * not carry that request's location to the provider (see `DetachedCalls`).
+   * Every Anthropic call goes through it.
    */
   readonly runDetached: AiRun;
 }
@@ -250,17 +252,70 @@ export const WorkersAiBackendLive = Layer.effect(
         try: (signal) => start(id, inputs, { gateway: { id: config.gatewayId }, signal }),
         catch: backendErrorFromThrown,
       });
-    // Jev is bound by latency and is not refused by caller location, so it is
-    // called directly. Anthropic refuses some caller locations, so decide is
-    // started detached.
+    // Jev is called directly, as it always was. Anthropic refuses some caller
+    // locations, so every Anthropic call, classify or decide, is started
+    // detached.
     const run = through(ai.run);
     const runDetached = through(ai.runDetached);
+
+    /** One Messages turn: the reply's text and what it cost. */
+    const anthropicTurn = Effect.fnUntraced(function* (
+      model: string,
+      inputs: Record<string, unknown>,
+    ) {
+      const raw = yield* runDetached(model, inputs);
+      const decoded = Schema.decodeUnknownOption(AnthropicResponse)(raw);
+      if (decoded._tag === "None") {
+        return yield* new BackendInvalid({
+          message: `${model} answered in an unexpected shape`,
+          usage: NO_USAGE,
+        });
+      }
+      const response = decoded.value;
+      // Cache tokens are billed too; this service sends no cache markers, so
+      // they are normally zero and are counted as input when they are not.
+      const usage: Usage = {
+        input_tokens:
+          response.usage.input_tokens +
+          (response.usage.cache_creation_input_tokens ?? 0) +
+          (response.usage.cache_read_input_tokens ?? 0),
+        output_tokens: response.usage.output_tokens,
+      };
+      const text = response.content
+        .map((block) => (block.type === "text" ? (block.text ?? "") : ""))
+        .join("");
+      if (response.stop_reason === "max_tokens" || response.stop_reason === "refusal") {
+        return yield* new BackendInvalid({
+          message: `${model} stopped with ${response.stop_reason}`,
+          usage,
+        });
+      }
+      return { text, usage };
+    });
+
+    const classifyAnthropic = Effect.fnUntraced(function* (call: ClassifyCall) {
+      const { text, usage } = yield* anthropicTurn(
+        call.model,
+        classifyInputs(call.request, {
+          structuredOutput: config.structuredOutput,
+          thinking: config.classifyThinking,
+        }),
+      );
+      const reply = classifyAnswers(text, call.request.questions);
+      if (!reply.valid) {
+        return yield* new BackendInvalid({ message: `${call.model}: ${reply.problem}`, usage });
+      }
+      return { answers: reply.answers, usage };
+    });
 
     const classify = Effect.fn("WorkersAi.classify")(function* (call: ClassifyCall) {
       const target = jevTarget(call.model);
       if (target === undefined) {
+        if (ANTHROPIC_ID.test(call.model)) return yield* classifyAnthropic(call);
         return yield* new BackendFailed({
-          message: `${call.model} is not a pinned classify model (expected typesafe/jev-<version>)`,
+          message:
+            `${call.model} is not a classify model ` +
+            "(expected typesafe/jev-<version> or anthropic/claude-<model>)",
         });
       }
       const raw = yield* run(target.id, {
@@ -301,40 +356,13 @@ export const WorkersAiBackendLive = Layer.effect(
           message: `${call.model} is not a decide model (expected anthropic/claude-<model>)`,
         });
       }
-      const raw = yield* runDetached(
+      return yield* anthropicTurn(
         call.model,
         anthropicInputs(call, {
           maxOutputTokens: config.decideMaxOutputTokens,
           structuredOutput: config.structuredOutput,
         }),
       );
-      const decoded = Schema.decodeUnknownOption(AnthropicResponse)(raw);
-      if (decoded._tag === "None") {
-        return yield* new BackendInvalid({
-          message: `${call.model} answered in an unexpected shape`,
-          usage: NO_USAGE,
-        });
-      }
-      const response = decoded.value;
-      // Cache tokens are billed too; this service sends no cache markers, so
-      // they are normally zero and are counted as input when they are not.
-      const usage: Usage = {
-        input_tokens:
-          response.usage.input_tokens +
-          (response.usage.cache_creation_input_tokens ?? 0) +
-          (response.usage.cache_read_input_tokens ?? 0),
-        output_tokens: response.usage.output_tokens,
-      };
-      const text = response.content
-        .map((block) => (block.type === "text" ? (block.text ?? "") : ""))
-        .join("");
-      if (response.stop_reason === "max_tokens" || response.stop_reason === "refusal") {
-        return yield* new BackendInvalid({
-          message: `${call.model} stopped with ${response.stop_reason}`,
-          usage,
-        });
-      }
-      return { text, usage };
     });
 
     return { classify, decide };

@@ -43,7 +43,100 @@
             "max_active_units": 12,
             "reinforcement_cooldown_seconds": 0,
             "vehicle_pool": 0
-          }
+          },
+          "unmatched_receipts": [
+            {
+              "command_id": "capture-spawn",
+              "mission_epoch": 1,
+              "reason": "g-capture-spawn",
+              "status": "accepted",
+              "tick_id": 1
+            },
+            {
+              "command_id": "capture-spawn",
+              "mission_epoch": 1,
+              "reason": "g-capture-spawn",
+              "status": "completed",
+              "tick_id": 6
+            },
+            {
+              "command_id": "capture-move",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 11
+            },
+            {
+              "command_id": "capture-objective",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 17
+            },
+            {
+              "command_id": "capture-move",
+              "mission_epoch": 1,
+              "reason": "superseded",
+              "status": "failed",
+              "tick_id": 21
+            },
+            {
+              "command_id": "capture-defend",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 21
+            },
+            {
+              "command_id": "capture-patrol",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 25
+            },
+            {
+              "command_id": "capture-defend",
+              "mission_epoch": 1,
+              "reason": "superseded",
+              "status": "failed",
+              "tick_id": 25
+            },
+            {
+              "command_id": "capture-bad-template",
+              "mission_epoch": 1,
+              "reason": "template_or_faction_not_allowed",
+              "status": "failed",
+              "tick_id": 29
+            },
+            {
+              "command_id": "capture-unknown-group",
+              "mission_epoch": 1,
+              "reason": "group_not_controllable",
+              "status": "failed",
+              "tick_id": 29
+            },
+            {
+              "command_id": "capture-attack",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 33
+            },
+            {
+              "command_id": "capture-attack",
+              "mission_epoch": 1,
+              "reason": "despawned",
+              "status": "failed",
+              "tick_id": 37
+            },
+            {
+              "command_id": "capture-despawn",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 37
+            }
+          ]
         },
         "foreign_receipts": [
           {
@@ -522,7 +615,100 @@
             "max_active_units": 12,
             "reinforcement_cooldown_seconds": 0,
             "vehicle_pool": 0
-          }
+          },
+          "unmatched_receipts": [
+            {
+              "command_id": "capture-spawn",
+              "mission_epoch": 1,
+              "reason": "g-capture-spawn",
+              "status": "accepted",
+              "tick_id": 1
+            },
+            {
+              "command_id": "capture-spawn",
+              "mission_epoch": 1,
+              "reason": "g-capture-spawn",
+              "status": "completed",
+              "tick_id": 6
+            },
+            {
+              "command_id": "capture-move",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 11
+            },
+            {
+              "command_id": "capture-objective",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 17
+            },
+            {
+              "command_id": "capture-move",
+              "mission_epoch": 1,
+              "reason": "superseded",
+              "status": "failed",
+              "tick_id": 21
+            },
+            {
+              "command_id": "capture-defend",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 21
+            },
+            {
+              "command_id": "capture-patrol",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 25
+            },
+            {
+              "command_id": "capture-defend",
+              "mission_epoch": 1,
+              "reason": "superseded",
+              "status": "failed",
+              "tick_id": 25
+            },
+            {
+              "command_id": "capture-bad-template",
+              "mission_epoch": 1,
+              "reason": "template_or_faction_not_allowed",
+              "status": "failed",
+              "tick_id": 29
+            },
+            {
+              "command_id": "capture-unknown-group",
+              "mission_epoch": 1,
+              "reason": "group_not_controllable",
+              "status": "failed",
+              "tick_id": 29
+            },
+            {
+              "command_id": "capture-attack",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 33
+            },
+            {
+              "command_id": "capture-attack",
+              "mission_epoch": 1,
+              "reason": "despawned",
+              "status": "failed",
+              "tick_id": 37
+            },
+            {
+              "command_id": "capture-despawn",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "completed",
+              "tick_id": 37
+            }
+          ]
         },
         "foreign_receipts": [
           {

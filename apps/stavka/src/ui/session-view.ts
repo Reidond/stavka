@@ -1,0 +1,132 @@
+import type { CommandState, ReceiptEntry, UnmatchedReceipt } from "@stavka/commander-api";
+import type { Command, Vector3 } from "@stavka/protocol";
+
+type Tone = "green" | "red" | "orange" | "blue" | "neutral";
+
+/** The Commander's own states for a command, in the colours the page uses. */
+export const stateTone: Record<CommandState, Tone> = {
+  queued: "neutral",
+  sent: "neutral",
+  resent: "orange",
+  accepted: "blue",
+  completed: "green",
+  failed: "red",
+  expired: "orange",
+};
+
+/** A Commander from before `order` reports only the older four statuses. */
+export const statusTone: Record<ReceiptEntry["status"], Tone> = {
+  pending: "neutral",
+  accepted: "blue",
+  completed: "green",
+  failed: "red",
+};
+
+export const answerTone: Record<UnmatchedReceipt["status"], Tone> = {
+  accepted: "blue",
+  completed: "green",
+  failed: "red",
+};
+
+/** Map coordinates as the tactical map reads them: east (x) and north (z), whole metres. */
+const place = (position: Vector3): string =>
+  `${Math.round(position[0])}, ${Math.round(position[2])}`;
+
+/** One line that says what a command tells the game to do. */
+export const orderText = (command: Command): string => {
+  switch (command.type) {
+    case "spawn_group": {
+      const { template, position, target_objective: target } = command.params;
+      return `Spawn ${template} at ${place(position)}${target === undefined ? "" : `, bound for ${target}`}`;
+    }
+    case "despawn_group":
+      return `Despawn ${command.params.group_id}`;
+    case "move_group":
+      return `Move ${command.params.group_id} to ${place(command.params.destination)}`;
+    case "attack_group":
+      return `${command.params.group_id} attacks ${place(command.params.destination)}`;
+    case "sweep_group":
+      return `${command.params.group_id} sweeps toward ${place(command.params.destination)}`;
+    case "defend_group": {
+      const { group_id: group, position, radius } = command.params;
+      return `${group} defends ${place(position)}${radius === undefined ? "" : `, ${radius} m radius`}`;
+    }
+    case "patrol_group": {
+      const { group_id: group, position, radius } = command.params;
+      return `${group} patrols ${place(position)}, ${radius} m radius`;
+    }
+    case "set_objective": {
+      const params = command.params;
+      switch (params.action) {
+        case "create":
+          return `Create objective ${params.objective_id} at ${place(params.position)}${params.status === undefined ? "" : `, ${params.status}`}`;
+        case "update": {
+          const changes = [
+            params.position === undefined ? null : `at ${place(params.position)}`,
+            params.status === undefined ? null : params.status,
+          ].filter((change) => change !== null);
+          return `Update objective ${params.objective_id}: ${changes.join(", ")}`;
+        }
+        case "remove":
+          return `Remove objective ${params.objective_id}`;
+        case "assign":
+          return `Assign ${params.assignee_group_id} to objective ${params.objective_id}`;
+      }
+    }
+  }
+};
+
+const times = (count: number): string => (count === 1 ? "once" : `${count} times`);
+
+/**
+ * What the game answered for a command, in words. A `spawn_group` receipt
+ * carries the new group's id in `reason`; on any other command a reason is
+ * why the order failed or ended.
+ */
+export const answerText = (receipt: ReceiptEntry): string => {
+  const order = receipt.order;
+  if (order === undefined) {
+    // An older Commander: only the merged status is known.
+    if (receipt.status === "pending") return "No answer from the addon yet";
+    return `${receipt.status}${receipt.reason === null ? "" : `: ${receipt.reason}`}`;
+  }
+  if (order.answer !== null) {
+    const { status, reason } = order.answer;
+    if (reason === null) return `Addon answered ${status}`;
+    return order.command.type === "spawn_group" && status !== "failed"
+      ? `Addon answered ${status}, group ${reason}`
+      : `Addon answered ${status}: ${reason}`;
+  }
+  switch (order.state) {
+    case "queued":
+      return "Not sent yet: it goes out with the next tick reply";
+    case "sent":
+      return "Sent once, no answer from the addon yet";
+    case "resent":
+      return `Sent ${times(order.attempts)}, no answer from the addon yet`;
+    case "expired":
+      return receipt.reason === "epoch_ended"
+        ? "No final answer before the mission restarted; the Commander closed it"
+        : `No answer after being sent ${times(order.attempts)}; the Commander stopped waiting`;
+    default:
+      return "No answer from the addon yet";
+  }
+};
+
+/** What an unmatched receipt said, in the addon's own words. */
+export const unmatchedText = (receipt: UnmatchedReceipt): string =>
+  receipt.reason === null ? "no reason given" : receipt.reason;
+
+/** "Commands 5", and "Commands 5 · 13 unmatched" when the addon reported on foreign ids. */
+export const commandsTabLabel = (
+  commands: number,
+  unmatched: ReadonlyArray<UnmatchedReceipt> | undefined,
+): string =>
+  unmatched === undefined || unmatched.length === 0
+    ? `Commands ${commands}`
+    : `Commands ${commands} · ${unmatched.length} unmatched`;
+
+export const UNMATCHED_TITLE = "Receipts for commands this Commander did not send";
+
+export const UNMATCHED_EXPLANATION =
+  "The addon reported on these command ids, but this Commander has no record of sending them. That usually means a previous Commander instance, a restart, or another controller is commanding this faction. The Commander does not act on them.";

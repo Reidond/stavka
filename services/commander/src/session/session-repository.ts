@@ -1,4 +1,4 @@
-import type { Command, GameEvent, TickResponse } from "@stavka/protocol";
+import type { Command, GameEvent, ReceiptStatus, TickResponse } from "@stavka/protocol";
 import { Context, Data, Effect, Layer, Schema } from "effect";
 
 import type { SqlExecutor, SqlRow, SqlValue } from "../storage/sql";
@@ -10,6 +10,7 @@ import {
   Meta,
   StoredMap,
   Tactical,
+  type UnmatchedReceiptRecord,
   World,
 } from "./model";
 
@@ -80,6 +81,19 @@ export interface SessionRepositoryShape {
   /** Stores an event once; false when its id was already seen. */
   readonly recordEvent: (epoch: number, event: GameEvent, atMs: number) => Read<boolean>;
   readonly listRecentEvents: (limit: number) => Read<ReadonlyArray<GameEvent>>;
+
+  /**
+   * Keeps receipts that name no command of this session, in the order given,
+   * then drops all but the `keep` newest. A receipt already kept for the same
+   * epoch, command id and status is not stored again: the addon repeats a
+   * receipt until its tick is acknowledged.
+   */
+  readonly recordUnmatchedReceipts: (
+    receipts: ReadonlyArray<UnmatchedReceiptRecord>,
+    keep: number,
+  ) => Read<void>;
+  /** Newest first. */
+  readonly listUnmatchedReceipts: (limit: number) => Read<ReadonlyArray<UnmatchedReceiptRecord>>;
 }
 
 /** The only module that knows a session's SQL schema. */
@@ -132,6 +146,18 @@ const SCHEMA = [
     event TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS events_by_time ON events (received_at_ms)`,
+  // `seq` is the rowid: SQLite gives each new row one above the largest in the
+  // table, and pruning removes only the smallest, so a larger `seq` is newer.
+  `CREATE TABLE IF NOT EXISTS unmatched_receipts (
+    seq INTEGER PRIMARY KEY,
+    mission_epoch INTEGER NOT NULL,
+    command_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    reason TEXT,
+    tick_id INTEGER NOT NULL,
+    received_at_ms INTEGER NOT NULL,
+    UNIQUE (mission_epoch, command_id, status)
+  )`,
 ] as const;
 
 const text = (row: SqlRow, key: string): string => String(row[key]);
@@ -379,6 +405,51 @@ export const makeSessionRepository = (
           limit,
         ).pipe(
           Effect.map((rows) => rows.map((row) => JSON.parse(text(row, "event")) as GameEvent)),
+        ),
+
+      recordUnmatchedReceipts: (receipts, keep) =>
+        Effect.gen(function* () {
+          if (receipts.length === 0) return;
+          for (const receipt of receipts) {
+            yield* run(
+              "insert unmatched receipt",
+              `INSERT OR IGNORE INTO unmatched_receipts
+                (mission_epoch, command_id, status, reason, tick_id, received_at_ms)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+              receipt.mission_epoch,
+              receipt.command_id,
+              receipt.status,
+              receipt.reason,
+              receipt.tick_id,
+              receipt.received_at_ms,
+            );
+          }
+          yield* run(
+            "prune unmatched receipts",
+            `DELETE FROM unmatched_receipts WHERE seq NOT IN
+              (SELECT seq FROM unmatched_receipts ORDER BY seq DESC LIMIT ?)`,
+            Math.max(0, Math.trunc(keep)),
+          );
+        }),
+      listUnmatchedReceipts: (limit) =>
+        run(
+          "list unmatched receipts",
+          `SELECT mission_epoch, command_id, status, reason, tick_id, received_at_ms
+           FROM unmatched_receipts ORDER BY seq DESC LIMIT ?`,
+          limit,
+        ).pipe(
+          Effect.map((rows) =>
+            rows.map(
+              (row): UnmatchedReceiptRecord => ({
+                mission_epoch: Number(row["mission_epoch"]),
+                command_id: text(row, "command_id"),
+                status: text(row, "status") as ReceiptStatus,
+                reason: textOrNull(row, "reason"),
+                tick_id: Number(row["tick_id"]),
+                received_at_ms: Number(row["received_at_ms"]),
+              }),
+            ),
+          ),
         ),
     };
   });

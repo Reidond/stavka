@@ -56,6 +56,31 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   `queued`, `accepted`, `completed` or `failed`. The full log record of
   `PRODUCT.md` section 5.4 (raw input and output) is not in this contract yet;
   add a `getDecision` endpoint when the Session page needs it.
+- **A receipt entry is one command the Commander queued**, and its `order`
+  says what was ordered and why: the protocol `command`, the `intent`, the
+  `state` and the addon's `answer`. `state` is the Commander's own tracking:
+  `queued`, `sent`, `resent` (sent again after the resend interval with no
+  receipt), then the addon's `accepted`, `completed` or `failed`, or `expired`
+  when the Commander closed the command without a terminal receipt
+  (`receipt_timeout` after the last resend, `epoch_ended` on a new mission
+  epoch). `answer` is the addon's status and reason and is `null` until it
+  reports. The older `status` and `reason` fields are unchanged.
+- **`unmatched_receipts` are receipts for command ids this session did not
+  send** in the epoch they arrived in: an id it never issued, one of an earlier
+  epoch, or an order the planner rejected before it reached the addon. The
+  Commander acts on none of them. It keeps the newest
+  `UNMATCHED_RECEIPT_LIMIT` (128: twice the 64 commands of one reply, so a
+  full reply's worth of foreign commands keeps both receipts each) per session
+  and faction, newest first, each with the addon's `status` and `reason`, the
+  `mission_epoch`, the `tick_id` that first carried it and `received_at_ms`. A
+  receipt the addon repeats is kept once. They are in `SessionDetail` rather
+  than behind their own endpoint: at the bound they add about 20 kB to a read
+  the war room already makes.
+- **`ReceiptEntry.order` and `SessionDetail.unmatched_receipts` are optional
+  keys.** The Commander always sends them; they are optional only so that an
+  app built on this contract still decodes a Commander deployed before it (the
+  services deploy one after another and roll back one by one). A reader
+  treats a missing key as "not known", not as empty.
 - **`Debrief.status`** is `unavailable` until the mission ends, then
   `writing`, then `ready` with `markdown`, or `failed`.
 - **Times are epoch milliseconds** in fields ending `_at_ms`. Unknown values

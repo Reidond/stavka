@@ -11,6 +11,7 @@
     "mod:deploy": "node --import tsx src/cli.ts mod-deploy",
     "mod:doctor": "node --import tsx src/cli.ts mod-doctor",
     "mod:logs": "node --import tsx src/cli.ts mod-logs",
+    "session:replay": "node --import tsx src/cli.ts session-replay",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify": "node --import tsx src/cli.ts verify"
   },

@@ -34,7 +34,7 @@ export interface InferenceEnv {
  * The one instance that serves the contract. It owns the SQLite storage for
  * the tier mapping, idempotency records and usage, so every request sees the
  * same spend and the same stored results. Model calls are I/O, so requests
- * still overlap inside it. Decide calls are started from the alarm (see
+ * still overlap inside it. Anthropic calls are started from the alarm (see
  * `DetachedCalls`); nothing else uses the alarm.
  */
 export class InferenceStore {
