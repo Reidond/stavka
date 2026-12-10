@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "stavka-commander-v2",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-02",
+  "compatibility_flags": ["nodejs_compat"],
+  // Private service: no route, no workers.dev and no preview origin. The Stavka
+  // app reaches it over its COMMANDER service binding.
+  "workers_dev": false,
+  "preview_urls": false,
+  "services": [{ "binding": "INFERENCE", "service": "stavka-inference-v2" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SESSION", "class_name": "CommanderSession" },
+      { "name": "REGISTRY", "class_name": "CommanderRegistry" },
+    ],
+  },
+  // A new Worker name, so migrations start at v1. The old stavka-commander
+  // Worker keeps its own objects; nothing here deletes a class.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CommanderSession", "CommanderRegistry"] }],
+  "observability": { "enabled": true },
+}

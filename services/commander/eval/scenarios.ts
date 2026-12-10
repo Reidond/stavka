@@ -1,0 +1,511 @@
+import type { ClassifyResult, DecideResult } from "@stavka/inference-api";
+import type { Vector3 } from "@stavka/protocol";
+
+import type { Script, Scripted } from "../src/inference/inference";
+import type { Step } from "./session-case";
+import {
+  connectBody,
+  contact,
+  deltaTick,
+  disconnectBody,
+  event,
+  fullTick,
+  grantRequest,
+  group,
+  mapBody,
+  objective,
+} from "./support/bodies";
+
+/**
+ * Scripted sessions. The game side is written as the addon would send it and
+ * the model side is a script, so the cases exercise the Commander end to end
+ * without a provider. They are replaced by captures from real sessions when
+ * those exist (`PRODUCT.md` section 5.4).
+ */
+export interface Scenario {
+  readonly name: string;
+  readonly description: string;
+  readonly startMs: number;
+  readonly steps: ReadonlyArray<Step>;
+  readonly script: () => Script;
+}
+
+const START = 1_800_000_000_000;
+const HQ: Vector3 = [500, 20, 500];
+const FARM: Vector3 = [1500, 20, 800];
+const TOWN: Vector3 = [2500, 20, 2500];
+
+const objectives = (farm: "neutral" | "friendly" | "contested" = "neutral") => [
+  objective("obj-hq", "HQ", HQ, "friendly"),
+  objective("obj-farm", "Farm", FARM, farm),
+  objective("obj-town", "Town", TOWN, "enemy"),
+];
+
+const usage = { input_tokens: 900, output_tokens: 140 };
+
+const decided = (output: unknown, model = "scripted/general"): Scripted<DecideResult> => ({
+  status: "ok",
+  model,
+  latency_ms: 1800,
+  usage,
+  output: output as never,
+});
+
+const classified = (
+  answers: Record<string, unknown>,
+  model = "scripted/sergeant",
+): Scripted<ClassifyResult> => ({
+  status: "ok",
+  model,
+  latency_ms: 140,
+  usage: { input_tokens: 320, output_tokens: 0 },
+  answers: answers as never,
+});
+
+const choice = (label: string, confidence: number) => ({
+  type: "choice",
+  label,
+  confidence,
+  probabilities: { [label]: confidence },
+});
+const noul = (probability: number) => ({ type: "noul", probability });
+const score = (level: number, confidence: number) => ({
+  type: "score",
+  score: level,
+  confidence,
+  probabilities: [0, 1, 2].map((index) => (index === level ? confidence : (1 - confidence) / 2)),
+});
+
+const quiet = decided({
+  intent: "Hold course; nothing has changed.",
+  orders: [],
+  standing_orders: [],
+});
+
+/** Answers in order, per tier; a call past the end of its list gets the fallback. */
+const sequence = (parts: {
+  readonly general: ReadonlyArray<Scripted<DecideResult>>;
+  readonly sergeant?: ReadonlyArray<Scripted<ClassifyResult>>;
+  readonly debrief?: Scripted<DecideResult>;
+}): (() => Script) => {
+  return () => {
+    let general = 0;
+    let sergeant = 0;
+    return {
+      decide: (request) => {
+        if (request.tier === "stavka/heavy") {
+          return parts.debrief ?? { status: "failed", message: "no debrief was scripted" };
+        }
+        const answer = parts.general[general] ?? quiet;
+        general += 1;
+        return answer;
+      },
+      classify: () => {
+        const answer = parts.sergeant?.[sergeant] ?? {
+          status: "timeout" as const,
+          message: "no answer was scripted",
+        };
+        sergeant += 1;
+        return answer;
+      },
+    };
+  };
+};
+
+const squads = () => [
+  group("g-a", [520, 20, 520]),
+  group("g-b", [600, 20, 450]),
+  group("g-c", [480, 20, 600]),
+];
+
+const accepted = (...ids: ReadonlyArray<string>) =>
+  ids.map((command_id) => ({ command_id, status: "accepted" as const }));
+const completed = (...ids: ReadonlyArray<string>) =>
+  ids.map((command_id) => ({ command_id, status: "completed" as const }));
+
+const generalTakesOver: Scenario = {
+  name: "general-takes-over",
+  description:
+    "Rules open the mission, the owner grants AI, the general orders with stated intents, the planner rejects an unknown group and a spawn outside the map, and stavka/heavy writes the debrief.",
+  startMs: START,
+  script: sequence({
+    general: [
+      decided({
+        intent: "Take the farm with two squads and keep the HQ garrisoned.",
+        orders: [
+          {
+            action: "attack",
+            group_id: "g-b",
+            objective_id: "obj-farm",
+            intent: "Lead the assault on the farm.",
+          },
+          {
+            action: "sweep",
+            group_id: "g-c",
+            position: [1400, 900],
+            intent: "Clear the south approach to the farm.",
+          },
+          {
+            action: "attack",
+            group_id: "g-ghost",
+            objective_id: "obj-town",
+            intent: "Probe the town.",
+          },
+          { action: "reinforce", position: [9000, 9000], intent: "Open a second front." },
+          {
+            action: "reinforce",
+            objective_id: "obj-hq",
+            intent: "Raise a reserve squad at the HQ.",
+          },
+        ],
+        standing_orders: [
+          {
+            group_id: "g-b",
+            allowed: ["press", "hold", "fall_back"],
+            anchor_objective_id: "obj-farm",
+            leash_m: 500,
+          },
+          { group_id: "g-c", allowed: ["hold", "fall_back", "flank"], leash_m: 400 },
+        ],
+        memory_note: "The farm is the stepping stone to the town; do not split before it falls.",
+      }),
+      decided({
+        intent: "The farm is ours; mass on the town next.",
+        orders: [
+          {
+            action: "attack",
+            group_id: "g-b",
+            objective_id: "obj-town",
+            intent: "Advance on the town from the farm.",
+          },
+        ],
+        standing_orders: [],
+      }),
+    ],
+    debrief: decided(
+      {
+        markdown:
+          "# Debrief\n\n## What the commander believed\nThe farm was the stepping stone to the town.\n\n## What it ordered and why\nTwo squads on the farm, one on the HQ.\n\n## Where it was wrong\nIt named a group that did not exist.\n\n## How the fight turned\nThe farm fell and the advance on the town began.\n",
+      },
+      "scripted/heavy",
+    ),
+  }),
+  steps: [
+    { do: "connect", body: connectBody() },
+    { do: "map", body: mapBody() },
+    { do: "tick", body: fullTick({ tickId: 1, groups: squads(), objectives: objectives() }) },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    { do: "tick", body: deltaTick({ tickId: 2, sinceTick: 1, objectives: objectives() }) },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 3,
+        sinceTick: 2,
+        objectives: objectives(),
+        receipts: [
+          ...accepted("c7-1", "c7-2", "c7-3"),
+          { command_id: "c7-4", status: "accepted", reason: "g-c7-4" },
+        ],
+        groups: [group("g-c7-4", HQ, { status: "initializing", strength: { current: 0, max: 0 } })],
+        manpower: 42,
+      }),
+    },
+    { do: "grant", request: grantRequest(START) },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 4,
+        sinceTick: 3,
+        objectives: objectives(),
+        receipts: [{ command_id: "c7-4", status: "completed", reason: "g-c7-4" }],
+        groups: [group("g-c7-4", HQ)],
+        manpower: 42,
+      }),
+    },
+    { do: "advance", ms: 30_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 5,
+        sinceTick: 4,
+        objectives: objectives("friendly"),
+        moved: [{ id: "g-b", position: FARM }],
+        receipts: [
+          ...accepted("c7-5", "c7-6"),
+          { command_id: "c7-7", status: "failed", reason: "reinforcement_limit" },
+          ...completed("c7-2"),
+        ],
+        manpower: 42,
+      }),
+    },
+    { do: "advance", ms: 20_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 6,
+        sinceTick: 5,
+        objectives: objectives("friendly"),
+        manpower: 42,
+      }),
+    },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 7,
+        sinceTick: 6,
+        objectives: objectives("friendly"),
+        manpower: 42,
+      }),
+    },
+    { do: "disconnect", body: disconnectBody() },
+  ],
+};
+
+const near = (position: Vector3, dx: number, dz: number): Vector3 => [
+  position[0] + dx,
+  position[1],
+  position[2] + dz,
+];
+
+const forward = () => [
+  group("g-a", [520, 20, 520]),
+  group("g-b", [1450, 20, 780], { status: "engaged" }),
+  group("g-c", [1300, 20, 700], { status: "moving" }),
+];
+const contacts = () => [
+  contact("k-1", "g-b", near(FARM, 100, 0)),
+  contact("k-2", "g-a", [700, 20, 600], { confidence: "stale", age_seconds: 40 }),
+];
+
+const sergeantsReact: Scenario = {
+  name: "sergeants-react",
+  description:
+    "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general early; on the heartbeat a fall back is stopped by the leash.",
+  startMs: START,
+  script: sequence({
+    general: [
+      decided({
+        intent: "Push two squads onto the farm; the HQ squad stays.",
+        orders: [
+          {
+            action: "attack",
+            group_id: "g-b",
+            objective_id: "obj-farm",
+            intent: "Assault the farm.",
+          },
+          {
+            action: "attack",
+            group_id: "g-c",
+            objective_id: "obj-farm",
+            intent: "Support the assault.",
+          },
+          { action: "defend", group_id: "g-a", objective_id: "obj-hq", intent: "Garrison the HQ." },
+        ],
+        standing_orders: [
+          {
+            group_id: "g-b",
+            allowed: ["press", "hold", "fall_back"],
+            anchor_objective_id: "obj-farm",
+            leash_m: 600,
+          },
+          { group_id: "g-c", allowed: ["hold", "fall_back"], anchor_objective_id: "obj-farm" },
+        ],
+      }),
+      decided({
+        intent: "The farm fight is critical: reinforce from the HQ.",
+        orders: [
+          { action: "reinforce", objective_id: "obj-hq", intent: "Raise a squad to relieve g-b." },
+        ],
+        standing_orders: [
+          {
+            group_id: "g-c",
+            allowed: ["press", "hold", "fall_back"],
+            anchor_objective_id: "obj-farm",
+          },
+        ],
+      }),
+    ],
+    sergeant: [
+      classified({
+        "g0.action": choice("hold", 0.45),
+        "g0.threat": noul(0.2),
+        "g0.urgency": score(0, 0.8),
+        "g1.action": choice("press", 0.88),
+        "g1.threat": noul(0.9),
+        "g1.urgency": score(2, 0.8),
+        "g2.action": choice("flank", 0.9),
+        "g2.threat": noul(0.6),
+        "g2.urgency": score(1, 0.7),
+        "triage.early": noul(0.3),
+      }),
+      classified({
+        "g0.action": choice("hold", 0.9),
+        "g0.threat": noul(0.3),
+        "g0.urgency": score(0, 0.9),
+        "g1.action": choice("fall_back", 0.8),
+        "g1.threat": noul(0.7),
+        "g1.urgency": score(1, 0.7),
+        "g2.action": choice("hold", 0.7),
+        "g2.threat": noul(0.5),
+        "g2.urgency": score(1, 0.7),
+      }),
+    ],
+  }),
+  steps: [
+    { do: "connect", body: connectBody() },
+    { do: "map", body: mapBody() },
+    { do: "tick", body: fullTick({ tickId: 1, groups: forward(), objectives: objectives() }) },
+    { do: "grant", request: grantRequest(START) },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    { do: "tick", body: deltaTick({ tickId: 2, sinceTick: 1, objectives: objectives() }) },
+    { do: "advance", ms: 5_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 3,
+        sinceTick: 2,
+        objectives: objectives("contested"),
+        contacts: contacts(),
+        receipts: accepted("c7-1", "c7-2", "c7-3"),
+        events: [
+          event(1, "enemy_detected", "g-b", near(FARM, 100, 0), "urgent"),
+          event(2, "casualty", "g-c", [1300, 20, 700]),
+          event(3, "enemy_detected", "g-a", [700, 20, 600]),
+        ],
+        groups: [
+          group("g-c", [1300, 20, 700], { status: "engaged", strength: { current: 6, max: 8 } }),
+        ],
+      }),
+    },
+    { do: "alarm" },
+    { do: "advance", ms: 6_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 4,
+        sinceTick: 3,
+        objectives: objectives("contested"),
+        contacts: contacts(),
+      }),
+    },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 5,
+        sinceTick: 4,
+        objectives: objectives("contested"),
+        contacts: contacts(),
+        receipts: accepted("c7-4"),
+      }),
+    },
+    { do: "advance", ms: 30_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 6,
+        sinceTick: 5,
+        objectives: objectives("contested"),
+        contacts: contacts(),
+      }),
+    },
+    { do: "advance", ms: 31_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 7,
+        sinceTick: 6,
+        objectives: objectives("contested"),
+        contacts: contacts(),
+      }),
+    },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 8,
+        sinceTick: 7,
+        objectives: objectives("contested"),
+        contacts: contacts(),
+      }),
+    },
+    { do: "disconnect", body: disconnectBody("server_shutdown") },
+  ],
+};
+
+const idle = (tickId: number): Step => ({
+  do: "tick",
+  body: deltaTick({ tickId, sinceTick: tickId - 1, objectives: objectives() }),
+});
+
+const degradedAndBack: Scenario = {
+  name: "degraded-and-back",
+  description:
+    "Inference answers limited: the session goes degraded and the rule commander takes the cycle; after the reported reset the model path is retried and recovers; an unauthenticated answer degrades it again and the owner revokes the grant.",
+  startMs: START,
+  script: sequence({
+    general: [
+      {
+        status: "limited",
+        reason: "rate_limit",
+        reset_at_ms: START + 90_000,
+        message: "rate limited by the provider",
+      },
+      decided({
+        intent: "Back in command: take the farm.",
+        orders: [
+          { action: "attack", group_id: "g-c", objective_id: "obj-farm", intent: "Take the farm." },
+        ],
+        standing_orders: [],
+      }),
+      { status: "unauthenticated", message: "the provider rejected the key" },
+    ],
+  }),
+  steps: [
+    { do: "connect", body: connectBody({ doctrine: "defensive" }) },
+    { do: "tick", body: fullTick({ tickId: 1, groups: squads(), objectives: objectives() }) },
+    { do: "grant", request: grantRequest(START) },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    idle(2),
+    { do: "advance", ms: 30_000 },
+    idle(3),
+    { do: "alarm" },
+    { do: "advance", ms: 30_000 },
+    idle(4),
+    { do: "advance", ms: 30_000 },
+    idle(5),
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    idle(6),
+    { do: "advance", ms: 46_000 },
+    idle(7),
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    idle(8),
+    { do: "mode", mode: "llm" },
+    { do: "revoke" },
+    { do: "mode", mode: "llm" },
+    { do: "advance", ms: 2_000 },
+    idle(9),
+    {
+      do: "tick",
+      body: fullTick({ tickId: 10, epoch: 6, groups: squads(), objectives: objectives() }),
+    },
+  ],
+};
+
+export const scenarios: ReadonlyArray<Scenario> = [
+  generalTakesOver,
+  sergeantsReact,
+  degradedAndBack,
+];

@@ -8,6 +8,7 @@ packages:
 allowBuilds:
   esbuild: true
   msgpackr-extract: true
+  workerd: true
 
 overrides:
   "@effect/platform-node-shared": 4.0.0-beta.102
