@@ -1,10 +1,13 @@
-import type {
-  Debrief,
-  DecisionEntry,
-  GrantRequest,
-  ReceiptEntry,
-  SessionDetail,
-  SessionSummary,
+import {
+  type Debrief,
+  type DecisionEntry,
+  type GrantRequest,
+  type ReceiptEntry,
+  type ReceiptOrder,
+  type SessionDetail,
+  type SessionSummary,
+  UNMATCHED_RECEIPT_LIMIT,
+  type UnmatchedReceipt,
 } from "@stavka/commander-api";
 import {
   canonicalJson,
@@ -72,6 +75,7 @@ import {
   newGroupMemory,
   type OrderDraft,
   type Tactical,
+  type UnmatchedReceiptRecord,
   type World,
 } from "./model";
 import { SessionRepository, type StorageError } from "./session-repository";
@@ -117,6 +121,10 @@ export class SessionEngine extends Context.Service<SessionEngine, SessionEngineS
 const ACK: Acknowledgement = { protocol_version: 1, accepted: true };
 const OPEN: ReadonlyArray<CommandRecord["status"]> = ["queued", "sent", "accepted"];
 const MISSION_ENDED = "mission_ended";
+/** Reasons the Commander itself writes on a command it closes without a receipt. */
+const RECEIPT_TIMEOUT = "receipt_timeout";
+const EPOCH_ENDED = "epoch_ended";
+const COMMANDER_CLOSED: ReadonlySet<string> = new Set([RECEIPT_TIMEOUT, EPOCH_ENDED]);
 const DETAIL_DECISIONS = 100;
 const DETAIL_RECEIPTS = 200;
 const DEBRIEF_DECISIONS = 400;
@@ -323,7 +331,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       for (const command of open) {
         yield* repo.updateCommand(command.command_id, {
           status: command.status === "queued" ? "rejected" : "failed",
-          reason: "epoch_ended",
+          reason: EPOCH_ENDED,
           updated_at_ms: state.now,
         });
       }
@@ -1218,14 +1226,31 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   // --- ticks ------------------------------------------------------------------
 
-  const applyReceipts = (state: State, receipts: ReadonlyArray<CommandReceipt>) =>
+  const applyReceipts = (state: State, tickId: number, receipts: ReadonlyArray<CommandReceipt>) =>
     Effect.gen(function* () {
+      const unmatched: Array<UnmatchedReceiptRecord> = [];
       for (const receipt of receipts) {
         const command = yield* repo.findCommand(receipt.command_id);
-        if (command === null || command.mission_epoch !== state.meta.mission_epoch) continue;
+        // Not a command this session sent in this epoch: unknown, of an earlier
+        // epoch, or rejected by the planner before it reached the addon. It
+        // changes nothing here and is kept for the operator to see.
+        if (
+          command === null ||
+          command.mission_epoch !== state.meta.mission_epoch ||
+          command.status === "rejected"
+        ) {
+          unmatched.push({
+            mission_epoch: state.meta.mission_epoch,
+            command_id: receipt.command_id,
+            status: receipt.status,
+            reason: receipt.reason ?? null,
+            tick_id: tickId,
+            received_at_ms: state.now,
+          });
+          continue;
+        }
         // A terminal receipt is final; `accepted` never overwrites anything later.
         if (command.status === "completed" || command.status === "failed") continue;
-        if (command.status === "rejected") continue;
         if (receipt.status === "accepted" && command.status === "accepted") continue;
         yield* repo.updateCommand(command.command_id, {
           status: receipt.status,
@@ -1251,6 +1276,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             : {}),
         });
       }
+      yield* repo.recordUnmatchedReceipts(unmatched, UNMATCHED_RECEIPT_LIMIT);
     });
 
   const applyEvents = (state: State, events: ReadonlyArray<GameEvent>) =>
@@ -1307,7 +1333,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           if (command.attempts >= settings.commandMaxAttempts) {
             yield* repo.updateCommand(command.command_id, {
               status: "failed",
-              reason: "receipt_timeout",
+              reason: RECEIPT_TIMEOUT,
               updated_at_ms: state.now,
             });
             continue;
@@ -1413,7 +1439,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         last_tick_at_ms: now,
       };
 
-      yield* applyReceipts(state, body.command_results);
+      yield* applyReceipts(state, body.tick_id, body.command_results);
       const urgent = yield* applyEvents(state, body.events);
       reviewMode(state);
       const commands = requestFull ? [] : yield* dispatch(state, body.tick_id);
@@ -1539,12 +1565,45 @@ export const makeSessionEngine = Effect.gen(function* () {
   ): DecisionEntry["orders"][number]["outcome"] =>
     status === "queued" || status === "sent" ? "queued" : status;
 
+  /** The order behind a receipt row, in the contract's terms. `rejected` never gets here. */
+  const orderOf = (command: CommandRecord): ReceiptOrder => {
+    // The Commander's own `failed`: no terminal receipt ever came.
+    const gaveUp = command.status === "failed" && COMMANDER_CLOSED.has(command.reason ?? "");
+    const state: ReceiptOrder["state"] =
+      command.status === "sent"
+        ? command.attempts > 1
+          ? "resent"
+          : "sent"
+        : command.status === "failed"
+          ? gaveUp
+            ? "expired"
+            : "failed"
+          : command.status === "rejected"
+            ? "queued"
+            : command.status;
+    return {
+      command: command.command,
+      intent: command.intent,
+      group_id: asText(command.group_id),
+      objective_id: asText(command.objective_id),
+      state,
+      attempts: command.attempts,
+      queued_at_ms: command.created_at_ms,
+      sent_at_ms: command.sent_at_ms,
+      answer:
+        state === "accepted" || state === "completed" || state === "failed"
+          ? { status: state, reason: asText(command.reason) }
+          : null,
+    };
+  };
+
   const getSession = Effect.gen(function* () {
     const state = yield* requireState;
     const decisions = yield* repo.listDecisions(DETAIL_DECISIONS);
     const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
     const byId = new Map(commands.map((command) => [command.command_id, command]));
     const recent = yield* repo.listRecentCommands(DETAIL_RECEIPTS);
+    const unmatched = yield* repo.listUnmatchedReceipts(UNMATCHED_RECEIPT_LIMIT);
     const detail: SessionDetail = {
       summary: summaryOf(state),
       mission: state.world.mission,
@@ -1593,8 +1652,19 @@ export const makeSessionEngine = Effect.gen(function* () {
             decision_id: command.decision_id,
             sent_tick_id: command.sent_tick_id,
             updated_at_ms: command.updated_at_ms,
+            order: orderOf(command),
           }),
         ),
+      unmatched_receipts: unmatched.map(
+        (receipt): UnmatchedReceipt => ({
+          command_id: receipt.command_id,
+          status: receipt.status,
+          reason: asText(receipt.reason),
+          mission_epoch: receipt.mission_epoch,
+          tick_id: receipt.tick_id,
+          received_at_ms: receipt.received_at_ms,
+        }),
+      ),
     };
     return detail;
   });
