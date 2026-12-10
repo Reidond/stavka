@@ -1,0 +1,272 @@
+import { AiGrant } from "@stavka/commander-api";
+import {
+  type Command,
+  CommanderMode,
+  type CommandType,
+  Doctrine,
+  GameEvent,
+  GroupState,
+  KnownEnemy,
+  MapBriefing,
+  MissionState,
+  ObjectiveState,
+  Resources,
+} from "@stavka/protocol";
+import { Schema } from "effect";
+
+const Nat = Schema.Number;
+const NullableNumber = Schema.NullOr(Schema.Number);
+
+/** What bounds a group's sergeant, set by the general. */
+export const SergeantAction = Schema.Literals([
+  "press",
+  "hold",
+  "fall_back",
+  "flank",
+  "call_support",
+]);
+export type SergeantAction = typeof SergeantAction.Type;
+
+export const StandingOrder = Schema.Struct({
+  allowed: Schema.Array(SergeantAction),
+  /** The objective the group is tied to, if any. */
+  anchor_objective_id: Schema.NullOr(Schema.String),
+  /** How far from the anchor (or its own position) the sergeant may send it. */
+  leash_m: Schema.Number,
+  /** `general` once the general has spoken; `default` before that. */
+  source: Schema.Literals(["default", "general"]),
+});
+export type StandingOrder = typeof StandingOrder.Type;
+
+/** Without a word from the general a sergeant may not flank or leave 400 m. */
+export const DEFAULT_STANDING_ORDER: StandingOrder = {
+  allowed: ["press", "hold", "fall_back", "call_support"],
+  anchor_objective_id: null,
+  leash_m: 400,
+  source: "default",
+};
+
+export const Assignment = Schema.Struct({
+  command_type: Schema.String,
+  objective_id: Schema.NullOr(Schema.String),
+  position: Schema.Tuple([Schema.Number, Schema.Number, Schema.Number]),
+  at_ms: Nat,
+  /** Cleared when the addon reports the order failed, so it can be reissued. */
+  active: Schema.Boolean,
+});
+export type Assignment = typeof Assignment.Type;
+
+/** What the Commander remembers about one group beyond its snapshot row. */
+export const GroupMemory = Schema.Struct({
+  /** Lost to a player or reported `group_not_controllable`. */
+  uncontrollable: Schema.Boolean,
+  /** Spawned by this Commander, so it may be despawned. */
+  spawned: Schema.Boolean,
+  standing: StandingOrder,
+  assignment: Schema.NullOr(Assignment),
+  sergeant_last_at_ms: NullableNumber,
+  /** Why the sergeant is due before its heartbeat; an event id. */
+  sergeant_due: Schema.NullOr(Schema.String),
+  sergeant_last_action: Schema.NullOr(SergeantAction),
+  sergeant_last_action_at_ms: NullableNumber,
+  /** Times of recent casualties, newest last, at most 16. */
+  casualties_at_ms: Schema.Array(Nat),
+});
+export type GroupMemory = typeof GroupMemory.Type;
+
+export const newGroupMemory = (): GroupMemory => ({
+  uncontrollable: false,
+  spawned: false,
+  standing: DEFAULT_STANDING_ORDER,
+  assignment: null,
+  sergeant_last_at_ms: null,
+  sergeant_due: null,
+  sergeant_last_action: null,
+  sergeant_last_action_at_ms: null,
+  casualties_at_ms: [],
+});
+
+/** Working memory that is not in a snapshot. */
+export const Tactical = Schema.Struct({
+  groups: Schema.Record(Schema.String, GroupMemory),
+  /** Events waiting for triage, oldest first, at most 32. */
+  untriaged: Schema.Array(GameEvent),
+  /** The general's own notes to itself, newest last, at most 5. */
+  notes: Schema.Array(Schema.String),
+});
+export type Tactical = typeof Tactical.Type;
+
+export const emptyTactical: Tactical = { groups: {}, untriaged: [], notes: [] };
+
+export const Degraded = Schema.Struct({
+  /** The inference status or failure run that caused it. */
+  reason: Schema.String,
+  since_ms: Nat,
+  /** When the model path is tried again. */
+  until_ms: Nat,
+  /** The backoff that produced `until_ms`; doubled when the retry fails too. */
+  backoff_ms: Nat,
+  /** True for `unauthenticated`: the operator has to act. */
+  flagged: Schema.Boolean,
+});
+export type Degraded = typeof Degraded.Type;
+
+export const Note = Schema.Struct({ at_ms: Nat, text: Schema.String });
+
+/** The session row: identity, fencing, mode, grant and scheduling. */
+export const Meta = Schema.Struct({
+  session_id: Schema.String,
+  faction: Schema.String,
+  mission_id: Schema.String,
+  mission_epoch: Nat,
+  map_name: Schema.String,
+  doctrine: Doctrine,
+  mode: CommanderMode,
+  connected: Schema.Boolean,
+  /** When the last connect arrived; stands in for a tick until one does. */
+  connected_at_ms: Nat,
+  mission_ended: Schema.Boolean,
+  last_tick_id: NullableNumber,
+  last_tick_at_ms: NullableNumber,
+  /** False until a full snapshot arrived in this epoch; deltas need it. */
+  baseline: Schema.Boolean,
+  grant: Schema.NullOr(AiGrant),
+  next_command: Nat,
+  next_decision: Nat,
+  next_request: Nat,
+  general_last_at_ms: NullableNumber,
+  general_inflight_since_ms: NullableNumber,
+  /** The pending decision log entry of the call in flight. */
+  general_inflight_id: Schema.NullOr(Schema.String),
+  /** Set by triage or a sergeant: decide before the interval is up. */
+  general_early: Schema.NullOr(Schema.String),
+  general_failures: Nat,
+  sergeant_failures: Nat,
+  rule_last_at_ms: NullableNumber,
+  degraded: Schema.NullOr(Degraded),
+  alarm_at_ms: NullableNumber,
+  published_at_ms: NullableNumber,
+  /** Mode changes and other things the debrief should know, at most 50. */
+  notes: Schema.Array(Note),
+});
+export type Meta = typeof Meta.Type;
+
+export const World = Schema.Struct({
+  mission: Schema.NullOr(MissionState),
+  resources: Schema.NullOr(Resources),
+  groups: Schema.Array(GroupState),
+  objectives: Schema.Array(ObjectiveState),
+  contacts: Schema.Array(KnownEnemy),
+});
+export type World = typeof World.Type;
+
+export const emptyWorld: World = {
+  mission: null,
+  resources: null,
+  groups: [],
+  objectives: [],
+  contacts: [],
+};
+
+export const StoredMap = MapBriefing;
+export type StoredMap = typeof StoredMap.Type;
+
+export const DebriefDoc = Schema.Struct({
+  mission_epoch: Nat,
+  status: Schema.Literals(["writing", "ready", "failed"]),
+  markdown: Schema.NullOr(Schema.String),
+  model: Schema.NullOr(Schema.String),
+  started_at_ms: Nat,
+  written_at_ms: NullableNumber,
+});
+export type DebriefDoc = typeof DebriefDoc.Type;
+
+// --- commands ---------------------------------------------------------------
+
+/** A command without its id: what a decider proposes and the planner checks. */
+export type CommandBody = {
+  [Type in CommandType]: Omit<Extract<Command, { type: Type }>, "command_id">;
+}[CommandType];
+
+export interface OrderDraft {
+  readonly body: CommandBody;
+  /** The one-line stated intent of this order. */
+  readonly intent: string;
+  /** The objective the order is about, for the group's assignment. */
+  readonly objective_id: string | null;
+}
+
+/**
+ * `queued` has never been sent. `sent` is in a reply and has no receipt yet.
+ * `rejected` was dropped by the planner when it was about to be sent and never
+ * reached the addon. The rest are the addon's own statuses.
+ */
+export type CommandStatus = "queued" | "sent" | "accepted" | "completed" | "failed" | "rejected";
+
+export interface CommandRecord {
+  readonly command_id: string;
+  readonly mission_epoch: number;
+  readonly seq: number;
+  readonly command: Command;
+  readonly group_id: string | null;
+  readonly objective_id: string | null;
+  readonly intent: string;
+  readonly decision_id: string | null;
+  readonly status: CommandStatus;
+  readonly reason: string | null;
+  readonly sent_tick_id: number | null;
+  readonly sent_at_ms: number | null;
+  readonly attempts: number;
+  readonly created_at_ms: number;
+  readonly updated_at_ms: number;
+}
+
+// --- decision log -----------------------------------------------------------
+
+export interface LoggedOrder {
+  /** `null` when the planner rejected the order: it never got an id on the wire. */
+  readonly command_id: string | null;
+  readonly type: string;
+  readonly group_id: string | null;
+  readonly intent: string;
+  /** Planner rejection reason; `null` when the order was queued. */
+  readonly rejection: string | null;
+  readonly params: unknown;
+}
+
+/** The full record of `PRODUCT.md` section 5.4. */
+export interface DecisionRecord {
+  readonly id: string;
+  readonly seq: number;
+  readonly mission_epoch: number;
+  readonly actor: "general" | "sergeant" | "rule";
+  readonly group_id: string | null;
+  readonly trigger: string;
+  readonly status: "pending" | "applied" | "discarded" | "failed";
+  readonly intent: string;
+  /** What the decider was given. */
+  readonly input: unknown;
+  /** What the model returned, before any validation. */
+  readonly raw_output: unknown;
+  readonly orders: ReadonlyArray<LoggedOrder>;
+  readonly model: string | null;
+  readonly inference_status: string | null;
+  readonly request_id: string | null;
+  readonly started_at_ms: number;
+  readonly latency_ms: number | null;
+  readonly input_tokens: number | null;
+  readonly output_tokens: number | null;
+  /** Why a decision was discarded or failed, in words. */
+  readonly note: string | null;
+}
+
+export const groupIdOf = (body: CommandBody): string | null => {
+  switch (body.type) {
+    case "spawn_group":
+      return null;
+    case "set_objective":
+      return body.params.action === "assign" ? body.params.assignee_group_id : null;
+    default:
+      return body.params.group_id;
+  }
+};

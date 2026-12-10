@@ -1,0 +1,2236 @@
+{
+  "version": 1,
+  "name": "degraded-and-back",
+  "description": "Inference answers limited: the session goes degraded and the rule commander takes the cycle; after the reported reset the model path is retried and recovers; an unauthenticated answer degrades it again and the owner revokes the grant.",
+  "source": "scripted",
+  "start_ms": 1800000000000,
+  "steps": [
+    {
+      "do": "connect",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "mission_id": "conflict-arland",
+        "map_name": "Arland",
+        "doctrine": "defensive"
+      }
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 1,
+        "timestamp": 1800000002,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "full",
+        "snapshot": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 2,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "objectives": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "friendly_groups": [
+            {
+              "id": "g-a",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                520,
+                20,
+                520
+              ],
+              "strength": {
+                "current": 8,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "idle"
+            },
+            {
+              "id": "g-b",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                600,
+                20,
+                450
+              ],
+              "strength": {
+                "current": 8,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "idle"
+            },
+            {
+              "id": "g-c",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                480,
+                20,
+                600
+              ],
+              "strength": {
+                "current": 8,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "idle"
+            }
+          ],
+          "known_enemies": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "grant",
+      "request": {
+        "mission_epoch": 7,
+        "request_budget": 100,
+        "expires_at_ms": 1800003600000,
+        "granted_by": "owner@example.com"
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 2,
+        "timestamp": 1800000004,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 1,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 4,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 30000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 3,
+        "timestamp": 1800000006,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 2,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 6,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 30000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 4,
+        "timestamp": 1800000008,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 3,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 8,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 30000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 5,
+        "timestamp": 1800000010,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 4,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 10,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 6,
+        "timestamp": 1800000012,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 5,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 12,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 46000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 7,
+        "timestamp": 1800000014,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 6,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 14,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 8,
+        "timestamp": 1800000016,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 7,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 16,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "mode",
+      "mode": "llm"
+    },
+    {
+      "do": "revoke"
+    },
+    {
+      "do": "mode",
+      "mode": "llm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 9,
+        "timestamp": 1800000018,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 8,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 18,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 6,
+        "tick_id": 10,
+        "timestamp": 1800000020,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "full",
+        "snapshot": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 6,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 20,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "objectives": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "friendly_groups": [
+            {
+              "id": "g-a",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                520,
+                20,
+                520
+              ],
+              "strength": {
+                "current": 8,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "idle"
+            },
+            {
+              "id": "g-b",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                600,
+                20,
+                450
+              ],
+              "strength": {
+                "current": 8,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "idle"
+            },
+            {
+              "id": "g-c",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                480,
+                20,
+                600
+              ],
+              "strength": {
+                "current": 8,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "idle"
+            }
+          ],
+          "known_enemies": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    }
+  ],
+  "inference": {
+    "version": 1,
+    "name": "degraded-and-back",
+    "requests": [
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:g1",
+          "tier": "stavka/commander",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.",
+          "input": {
+            "trigger": "alarm",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 2,
+              "doctrine": "defensive",
+              "players": {
+                "friendly": 0,
+                "enemy": 2
+              }
+            },
+            "resources": {
+              "manpower": 48,
+              "spawn_cost": 6,
+              "groups": 3,
+              "group_cap": 12,
+              "reinforcement_cooldown_seconds": 0
+            },
+            "objectives": [
+              {
+                "id": "obj-hq",
+                "name": "HQ",
+                "status": "friendly",
+                "position": [
+                  500,
+                  500
+                ],
+                "own_groups_within_300m": 3,
+                "contacts_within_range": 0
+              },
+              {
+                "id": "obj-farm",
+                "name": "Farm",
+                "status": "neutral",
+                "position": [
+                  1500,
+                  800
+                ],
+                "own_groups_within_300m": 0,
+                "contacts_within_range": 0
+              },
+              {
+                "id": "obj-town",
+                "name": "Town",
+                "status": "enemy",
+                "position": [
+                  2500,
+                  2500
+                ],
+                "own_groups_within_300m": 0,
+                "contacts_within_range": 0
+              }
+            ],
+            "groups": [
+              {
+                "id": "g-a",
+                "position": [
+                  520,
+                  520
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": null,
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-b",
+                "position": [
+                  600,
+                  450
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": null,
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-c",
+                "position": [
+                  480,
+                  600
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": null,
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              }
+            ],
+            "contacts": [],
+            "recent_decisions": [],
+            "notes": []
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent",
+              "orders",
+              "standing_orders"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "intent"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "attack",
+                        "move",
+                        "sweep",
+                        "defend",
+                        "patrol",
+                        "reinforce"
+                      ]
+                    },
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "objective_id": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "radius": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 2000
+                    },
+                    "intent": {
+                      "type": "string",
+                      "maxLength": 240
+                    }
+                  }
+                }
+              },
+              "standing_orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "group_id",
+                    "allowed"
+                  ],
+                  "properties": {
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "allowed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "press",
+                          "hold",
+                          "fall_back",
+                          "flank",
+                          "call_support"
+                        ]
+                      }
+                    },
+                    "anchor_objective_id": {
+                      "type": "string"
+                    },
+                    "leash_m": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 5000
+                    }
+                  }
+                }
+              },
+              "memory_note": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      },
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:g2",
+          "tier": "stavka/commander",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.",
+          "input": {
+            "trigger": "alarm",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 10,
+              "doctrine": "defensive",
+              "players": {
+                "friendly": 0,
+                "enemy": 2
+              }
+            },
+            "resources": {
+              "manpower": 48,
+              "spawn_cost": 6,
+              "groups": 3,
+              "group_cap": 12,
+              "reinforcement_cooldown_seconds": 0
+            },
+            "objectives": [
+              {
+                "id": "obj-hq",
+                "name": "HQ",
+                "status": "friendly",
+                "position": [
+                  500,
+                  500
+                ],
+                "own_groups_within_300m": 3,
+                "contacts_within_range": 0
+              },
+              {
+                "id": "obj-farm",
+                "name": "Farm",
+                "status": "neutral",
+                "position": [
+                  1500,
+                  800
+                ],
+                "own_groups_within_300m": 0,
+                "contacts_within_range": 0
+              },
+              {
+                "id": "obj-town",
+                "name": "Town",
+                "status": "enemy",
+                "position": [
+                  2500,
+                  2500
+                ],
+                "own_groups_within_300m": 0,
+                "contacts_within_range": 0
+              }
+            ],
+            "groups": [
+              {
+                "id": "g-a",
+                "position": [
+                  520,
+                  520
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": "defend_group obj-hq",
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-b",
+                "position": [
+                  600,
+                  450
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": "attack_group obj-farm",
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-c",
+                "position": [
+                  480,
+                  600
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": "defend_group obj-hq",
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              }
+            ],
+            "contacts": [],
+            "recent_decisions": [
+              {
+                "intent": "",
+                "status": "failed",
+                "orders": [],
+                "rejected": []
+              }
+            ],
+            "notes": []
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent",
+              "orders",
+              "standing_orders"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "intent"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "attack",
+                        "move",
+                        "sweep",
+                        "defend",
+                        "patrol",
+                        "reinforce"
+                      ]
+                    },
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "objective_id": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "radius": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 2000
+                    },
+                    "intent": {
+                      "type": "string",
+                      "maxLength": 240
+                    }
+                  }
+                }
+              },
+              "standing_orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "group_id",
+                    "allowed"
+                  ],
+                  "properties": {
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "allowed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "press",
+                          "hold",
+                          "fall_back",
+                          "flank",
+                          "call_support"
+                        ]
+                      }
+                    },
+                    "anchor_objective_id": {
+                      "type": "string"
+                    },
+                    "leash_m": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 5000
+                    }
+                  }
+                }
+              },
+              "memory_note": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      },
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:g3",
+          "tier": "stavka/commander",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.",
+          "input": {
+            "trigger": "alarm",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 14,
+              "doctrine": "defensive",
+              "players": {
+                "friendly": 0,
+                "enemy": 2
+              }
+            },
+            "resources": {
+              "manpower": 48,
+              "spawn_cost": 6,
+              "groups": 3,
+              "group_cap": 12,
+              "reinforcement_cooldown_seconds": 0
+            },
+            "objectives": [
+              {
+                "id": "obj-hq",
+                "name": "HQ",
+                "status": "friendly",
+                "position": [
+                  500,
+                  500
+                ],
+                "own_groups_within_300m": 3,
+                "contacts_within_range": 0
+              },
+              {
+                "id": "obj-farm",
+                "name": "Farm",
+                "status": "neutral",
+                "position": [
+                  1500,
+                  800
+                ],
+                "own_groups_within_300m": 0,
+                "contacts_within_range": 0
+              },
+              {
+                "id": "obj-town",
+                "name": "Town",
+                "status": "enemy",
+                "position": [
+                  2500,
+                  2500
+                ],
+                "own_groups_within_300m": 0,
+                "contacts_within_range": 0
+              }
+            ],
+            "groups": [
+              {
+                "id": "g-a",
+                "position": [
+                  520,
+                  520
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": "defend_group obj-hq",
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-b",
+                "position": [
+                  600,
+                  450
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": "attack_group obj-farm",
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-c",
+                "position": [
+                  480,
+                  600
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": "attack_group obj-farm",
+                "pending_order": "attack_group obj-farm",
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              }
+            ],
+            "contacts": [],
+            "recent_decisions": [
+              {
+                "intent": "Back in command: take the farm.",
+                "status": "applied",
+                "orders": [
+                  "attack_group obj-farm by g-c: sent"
+                ],
+                "rejected": []
+              },
+              {
+                "intent": "",
+                "status": "failed",
+                "orders": [],
+                "rejected": []
+              }
+            ],
+            "notes": []
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent",
+              "orders",
+              "standing_orders"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "intent"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "attack",
+                        "move",
+                        "sweep",
+                        "defend",
+                        "patrol",
+                        "reinforce"
+                      ]
+                    },
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "objective_id": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "radius": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 2000
+                    },
+                    "intent": {
+                      "type": "string",
+                      "maxLength": 240
+                    }
+                  }
+                }
+              },
+              "standing_orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "group_id",
+                    "allowed"
+                  ],
+                  "properties": {
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "allowed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "press",
+                          "hold",
+                          "fall_back",
+                          "flank",
+                          "call_support"
+                        ]
+                      }
+                    },
+                    "anchor_objective_id": {
+                      "type": "string"
+                    },
+                    "leash_m": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 5000
+                    }
+                  }
+                }
+              },
+              "memory_note": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      }
+    ],
+    "recordings": {
+      "1a5a85819e0c1c53bd881103ea65f6c8ce54a2612ed21d427044fbe79f02c4a8": {
+        "operation": "decide",
+        "result": {
+          "status": "limited",
+          "reason": "rate_limit",
+          "reset_at_ms": 1800000090000,
+          "message": "rate limited by the provider",
+          "request_id": "60eabe85074d22c1:7:g1"
+        }
+      },
+      "1d3caab7f5eca75fe3361592dfd5435e68d215ef013a098478ae37c4447b030c": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/general",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "intent": "Back in command: take the farm.",
+            "orders": [
+              {
+                "action": "attack",
+                "group_id": "g-c",
+                "objective_id": "obj-farm",
+                "intent": "Take the farm."
+              }
+            ],
+            "standing_orders": []
+          },
+          "request_id": "60eabe85074d22c1:7:g2"
+        }
+      },
+      "5f27a51cf6bf618865c09fb0f382e053d190d7de0ac89ad67a2c18a2459cc346": {
+        "operation": "decide",
+        "result": {
+          "status": "unauthenticated",
+          "message": "the provider rejected the key",
+          "request_id": "60eabe85074d22c1:7:g3"
+        }
+      }
+    }
+  },
+  "expect": {
+    "debrief": {
+      "markdown": null,
+      "model": null,
+      "status": "unavailable",
+      "written_at_ms": null
+    },
+    "errors": [
+      {
+        "code": "GRANT_REQUIRED",
+        "do": "mode",
+        "step": 23
+      },
+      {
+        "code": "STALE_EPOCH",
+        "do": "tick",
+        "step": 26
+      }
+    ],
+    "final": {
+      "decisions": [
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-1",
+          "inference_status": "limited",
+          "intent": "",
+          "model": null,
+          "orders": [],
+          "status": "failed",
+          "trigger": "alarm"
+        },
+        {
+          "actor": "rule",
+          "group_id": null,
+          "id": "d7-2",
+          "inference_status": null,
+          "intent": "Rule commander (defensive): 4 order(s).",
+          "model": null,
+          "orders": [
+            {
+              "command_id": "c7-1",
+              "group_id": "g-a",
+              "intent": "Hold HQ with g-a.",
+              "outcome": "failed",
+              "reason": "receipt_timeout",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c7-2",
+              "group_id": "g-b",
+              "intent": "Take Farm with g-b.",
+              "outcome": "failed",
+              "reason": "receipt_timeout",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c7-3",
+              "group_id": "g-c",
+              "intent": "Hold HQ with g-c.",
+              "outcome": "failed",
+              "reason": "receipt_timeout",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c7-4",
+              "group_id": null,
+              "intent": "Reinforce at HQ.",
+              "outcome": "failed",
+              "reason": "receipt_timeout",
+              "type": "spawn_group"
+            }
+          ],
+          "status": "applied",
+          "trigger": "fallback:d7-1"
+        },
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-3",
+          "inference_status": "ok",
+          "intent": "Back in command: take the farm.",
+          "model": "scripted/general",
+          "orders": [
+            {
+              "command_id": "c7-5",
+              "group_id": "g-c",
+              "intent": "Take the farm.",
+              "outcome": "queued",
+              "reason": null,
+              "type": "attack_group"
+            }
+          ],
+          "status": "applied",
+          "trigger": "alarm"
+        },
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-4",
+          "inference_status": "unauthenticated",
+          "intent": "",
+          "model": null,
+          "orders": [],
+          "status": "failed",
+          "trigger": "alarm"
+        },
+        {
+          "actor": "rule",
+          "group_id": null,
+          "id": "d7-5",
+          "inference_status": null,
+          "intent": "Rule commander (defensive): 4 order(s).",
+          "model": null,
+          "orders": [
+            {
+              "command_id": "c7-6",
+              "group_id": "g-a",
+              "intent": "Hold HQ with g-a.",
+              "outcome": "queued",
+              "reason": null,
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c7-7",
+              "group_id": "g-b",
+              "intent": "Take Farm with g-b.",
+              "outcome": "queued",
+              "reason": null,
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c7-8",
+              "group_id": "g-c",
+              "intent": "Hold HQ with g-c.",
+              "outcome": "queued",
+              "reason": null,
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c7-9",
+              "group_id": null,
+              "intent": "Reinforce at HQ.",
+              "outcome": "queued",
+              "reason": null,
+              "type": "spawn_group"
+            }
+          ],
+          "status": "applied",
+          "trigger": "fallback:d7-4"
+        }
+      ],
+      "mission_ended": false,
+      "mode": "rule",
+      "receipts": [
+        {
+          "command_id": "c7-1",
+          "decision_id": "d7-2",
+          "reason": "receipt_timeout",
+          "status": "failed",
+          "type": "defend_group"
+        },
+        {
+          "command_id": "c7-2",
+          "decision_id": "d7-2",
+          "reason": "receipt_timeout",
+          "status": "failed",
+          "type": "attack_group"
+        },
+        {
+          "command_id": "c7-3",
+          "decision_id": "d7-2",
+          "reason": "receipt_timeout",
+          "status": "failed",
+          "type": "defend_group"
+        },
+        {
+          "command_id": "c7-4",
+          "decision_id": "d7-2",
+          "reason": "receipt_timeout",
+          "status": "failed",
+          "type": "spawn_group"
+        },
+        {
+          "command_id": "c7-5",
+          "decision_id": "d7-3",
+          "reason": null,
+          "status": "pending",
+          "type": "attack_group"
+        },
+        {
+          "command_id": "c7-6",
+          "decision_id": "d7-5",
+          "reason": null,
+          "status": "pending",
+          "type": "defend_group"
+        },
+        {
+          "command_id": "c7-7",
+          "decision_id": "d7-5",
+          "reason": null,
+          "status": "pending",
+          "type": "attack_group"
+        },
+        {
+          "command_id": "c7-8",
+          "decision_id": "d7-5",
+          "reason": null,
+          "status": "pending",
+          "type": "defend_group"
+        },
+        {
+          "command_id": "c7-9",
+          "decision_id": "d7-5",
+          "reason": null,
+          "status": "pending",
+          "type": "spawn_group"
+        }
+      ],
+      "requests_used": null
+    },
+    "ticks": [
+      {
+        "commands": [],
+        "mode": "rule",
+        "request_full_snapshot": false,
+        "tick_id": 1,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-1",
+            "params": {
+              "group_id": "g-a",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "radius": 50
+            },
+            "type": "defend_group"
+          },
+          {
+            "command_id": "c7-2",
+            "params": {
+              "destination": [
+                1500,
+                20,
+                800
+              ],
+              "group_id": "g-b"
+            },
+            "type": "attack_group"
+          },
+          {
+            "command_id": "c7-3",
+            "params": {
+              "group_id": "g-c",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "radius": 50
+            },
+            "type": "defend_group"
+          },
+          {
+            "command_id": "c7-4",
+            "params": {
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "target_objective": "obj-hq",
+              "template": "infantry_squad"
+            },
+            "type": "spawn_group"
+          }
+        ],
+        "mode": "degraded",
+        "request_full_snapshot": false,
+        "tick_id": 2,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-1",
+            "params": {
+              "group_id": "g-a",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "radius": 50
+            },
+            "type": "defend_group"
+          },
+          {
+            "command_id": "c7-2",
+            "params": {
+              "destination": [
+                1500,
+                20,
+                800
+              ],
+              "group_id": "g-b"
+            },
+            "type": "attack_group"
+          },
+          {
+            "command_id": "c7-3",
+            "params": {
+              "group_id": "g-c",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "radius": 50
+            },
+            "type": "defend_group"
+          },
+          {
+            "command_id": "c7-4",
+            "params": {
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "target_objective": "obj-hq",
+              "template": "infantry_squad"
+            },
+            "type": "spawn_group"
+          }
+        ],
+        "mode": "degraded",
+        "request_full_snapshot": false,
+        "tick_id": 3,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-1",
+            "params": {
+              "group_id": "g-a",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "radius": 50
+            },
+            "type": "defend_group"
+          },
+          {
+            "command_id": "c7-2",
+            "params": {
+              "destination": [
+                1500,
+                20,
+                800
+              ],
+              "group_id": "g-b"
+            },
+            "type": "attack_group"
+          },
+          {
+            "command_id": "c7-3",
+            "params": {
+              "group_id": "g-c",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "radius": 50
+            },
+            "type": "defend_group"
+          },
+          {
+            "command_id": "c7-4",
+            "params": {
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "target_objective": "obj-hq",
+              "template": "infantry_squad"
+            },
+            "type": "spawn_group"
+          }
+        ],
+        "mode": "degraded",
+        "request_full_snapshot": false,
+        "tick_id": 4,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 5,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-5",
+            "params": {
+              "destination": [
+                1500,
+                20,
+                800
+              ],
+              "group_id": "g-c"
+            },
+            "type": "attack_group"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 6,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-5",
+            "params": {
+              "destination": [
+                1500,
+                20,
+                800
+              ],
+              "group_id": "g-c"
+            },
+            "type": "attack_group"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 7,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-6",
+            "params": {
+              "group_id": "g-a",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "radius": 50
+            },
+            "type": "defend_group"
+          },
+          {
+            "command_id": "c7-7",
+            "params": {
+              "destination": [
+                1500,
+                20,
+                800
+              ],
+              "group_id": "g-b"
+            },
+            "type": "attack_group"
+          },
+          {
+            "command_id": "c7-8",
+            "params": {
+              "group_id": "g-c",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "radius": 50
+            },
+            "type": "defend_group"
+          },
+          {
+            "command_id": "c7-9",
+            "params": {
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "target_objective": "obj-hq",
+              "template": "infantry_squad"
+            },
+            "type": "spawn_group"
+          }
+        ],
+        "mode": "degraded",
+        "request_full_snapshot": false,
+        "tick_id": 8,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [],
+        "mode": "rule",
+        "request_full_snapshot": false,
+        "tick_id": 9,
+        "tick_rate_hint": 2000
+      }
+    ]
+  }
+}

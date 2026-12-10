@@ -1,0 +1,1828 @@
+import type {
+  Debrief,
+  DecisionEntry,
+  GrantRequest,
+  ReceiptEntry,
+  SessionDetail,
+  SessionSummary,
+} from "@stavka/commander-api";
+import {
+  canonicalJson,
+  type ClassifyRequest,
+  type ClassifyResult,
+  type DecideRequest,
+  type DecideResult,
+} from "@stavka/inference-api";
+import {
+  type Acknowledgement,
+  type Command,
+  type CommandReceipt,
+  type ConnectRequest,
+  type ConnectResponse,
+  type DisconnectRequest,
+  type Doctrine,
+  type GameEvent,
+  MAX_COMMANDS_PER_REPLY,
+  type MapRequest,
+  type TickRequest,
+  type TickResponse,
+} from "@stavka/protocol";
+import { Context, Data, Effect, Exit, Layer, Schema, Semaphore } from "effect";
+
+import {
+  buildDebriefInput,
+  DEBRIEF_INSTRUCTIONS,
+  DEBRIEF_OUTPUT_SCHEMA,
+  DebriefOutput,
+  ruleDebrief,
+} from "../brain/debrief";
+import {
+  buildSituation,
+  GENERAL_INSTRUCTIONS,
+  GENERAL_OUTPUT_SCHEMA,
+  GeneralOutput,
+  toPlan,
+} from "../brain/general";
+import { checkOrder, type PlannerContext, planOrders } from "../brain/planner";
+import { ruleOrders } from "../brain/rules";
+import {
+  actionDraft,
+  buildClassify,
+  insideLeash,
+  judge,
+  type SergeantCase,
+  sergeantCase,
+  TRIAGE_QUESTION,
+  triageFacts,
+} from "../brain/sergeant";
+import { CommanderConfig } from "../config";
+import { Inference } from "../inference/inference";
+import { Alarm, Background, RegistrySink, Time } from "../services";
+import {
+  type CommandBody,
+  type CommandRecord,
+  type DebriefDoc,
+  type DecisionRecord,
+  emptyTactical,
+  emptyWorld,
+  groupIdOf,
+  type GroupMemory,
+  type LoggedOrder,
+  type Meta,
+  newGroupMemory,
+  type OrderDraft,
+  type Tactical,
+  type World,
+} from "./model";
+import { SessionRepository, type StorageError } from "./session-repository";
+import { applyChanges, fromSnapshot, indexMap, type MapIndex } from "./world";
+
+export class StaleEpoch extends Data.TaggedError("StaleEpoch")<{ readonly message: string }> {}
+export class TickReplayed extends Data.TaggedError("TickReplayed")<{ readonly message: string }> {}
+export class GrantRequired extends Data.TaggedError("GrantRequired")<{
+  readonly message: string;
+}> {}
+export class SessionNotFound extends Data.TaggedError("SessionNotFound")<{
+  readonly message: string;
+}> {}
+export class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
+
+export type EngineError =
+  | StaleEpoch
+  | TickReplayed
+  | GrantRequired
+  | SessionNotFound
+  | BadRequest
+  | StorageError;
+
+export interface SessionEngineShape {
+  readonly connect: (body: ConnectRequest) => Effect.Effect<ConnectResponse, EngineError>;
+  readonly map: (body: MapRequest) => Effect.Effect<Acknowledgement, EngineError>;
+  readonly tick: (body: TickRequest) => Effect.Effect<TickResponse, EngineError>;
+  readonly disconnect: (body: DisconnectRequest) => Effect.Effect<Acknowledgement, EngineError>;
+  readonly getSession: Effect.Effect<SessionDetail, EngineError>;
+  readonly grantAi: (request: GrantRequest) => Effect.Effect<SessionSummary, EngineError>;
+  readonly revokeAi: Effect.Effect<SessionSummary, EngineError>;
+  readonly setMode: (mode: "rule" | "llm") => Effect.Effect<SessionSummary, EngineError>;
+  readonly getDebrief: Effect.Effect<Debrief, EngineError>;
+  /** The Durable Object alarm: housekeeping, rules, sergeants, the general. */
+  readonly alarm: Effect.Effect<void, StorageError>;
+}
+
+/** One session and faction: everything the Commander does for it. */
+export class SessionEngine extends Context.Service<SessionEngine, SessionEngineShape>()(
+  "@stavka/commander/SessionEngine",
+) {}
+
+const ACK: Acknowledgement = { protocol_version: 1, accepted: true };
+const OPEN: ReadonlyArray<CommandRecord["status"]> = ["queued", "sent", "accepted"];
+const MISSION_ENDED = "mission_ended";
+const DETAIL_DECISIONS = 100;
+const DETAIL_RECEIPTS = 200;
+const DEBRIEF_DECISIONS = 400;
+const MEMORY_DECISIONS = 6;
+
+/** A protocol `Text`: 1–128 characters, trimmed, or `null` when nothing is left. */
+const asText = (value: string | null | undefined): string | null => {
+  if (value === null || value === undefined) return null;
+  const text = value
+    .replaceAll(/\p{Cc}/gu, " ")
+    .trim()
+    .slice(0, 128)
+    .trim();
+  return text.length === 0 ? null : text;
+};
+
+const fnv = (value: string, seed: number): string => {
+  let hash = seed;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = Math.imul(hash ^ value.charCodeAt(index), 0x0100_0193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+};
+
+/** Short and stable, so request ids stay unique across sessions and under 256 characters. */
+const sessionKey = (meta: Pick<Meta, "session_id" | "faction">): string => {
+  const name = `${meta.session_id}\n${meta.faction}`;
+  return `${fnv(name, 0x811c_9dc5)}${fnv(name, 0x9e37_79b9)}`;
+};
+
+const sha256 = (text: string): Effect.Effect<string> =>
+  Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).pipe(
+    Effect.map((digest) =>
+      Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+    ),
+  );
+
+const bodyOf = (command: Command): CommandBody => {
+  const { command_id: _id, ...body } = command;
+  return body as CommandBody;
+};
+
+const chunk = <A>(items: ReadonlyArray<A>, size: number): ReadonlyArray<ReadonlyArray<A>> => {
+  const chunks: Array<ReadonlyArray<A>> = [];
+  for (let index = 0; index < items.length; index += size) {
+    chunks.push(items.slice(index, index + size));
+  }
+  return chunks;
+};
+
+interface State {
+  meta: Meta;
+  world: World;
+  tactical: Tactical;
+  readonly now: number;
+}
+
+interface GeneralJob {
+  readonly decisionId: string;
+  readonly epoch: number;
+  readonly request: DecideRequest;
+}
+
+interface SergeantJob {
+  readonly epoch: number;
+  readonly batches: ReadonlyArray<{
+    readonly decisionSeq: number;
+    readonly request: ClassifyRequest;
+    readonly cases: ReadonlyArray<SergeantCase>;
+    readonly events: ReadonlyArray<GameEvent>;
+  }>;
+}
+
+export const makeSessionEngine = Effect.gen(function* () {
+  const repo = yield* SessionRepository;
+  const inference = yield* Inference;
+  const time = yield* Time;
+  const alarm = yield* Alarm;
+  const background = yield* Background;
+  const registry = yield* RegistrySink;
+  const settings = yield* CommanderConfig;
+  const lock = yield* Semaphore.make(1);
+
+  /** State changes are serialized; model calls happen outside the lock. */
+  const locked = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Semaphore.withPermit(lock)(effect);
+
+  let mapCache: MapIndex | null | undefined;
+  const loadMapIndex = Effect.gen(function* () {
+    if (mapCache !== undefined) return mapCache;
+    const stored = yield* repo.loadMap;
+    mapCache = stored === null ? null : indexMap(stored);
+    return mapCache;
+  });
+
+  // --- state ----------------------------------------------------------------
+
+  const load = Effect.gen(function* () {
+    const meta = yield* repo.loadMeta;
+    if (meta === null) return null;
+    const state: State = {
+      meta,
+      world: (yield* repo.loadWorld) ?? emptyWorld,
+      tactical: (yield* repo.loadTactical) ?? emptyTactical,
+      now: yield* time.now,
+    };
+    return state;
+  });
+
+  const requireState = Effect.gen(function* () {
+    const state = yield* load;
+    if (state === null) {
+      return yield* new SessionNotFound({ message: "no such session and faction" });
+    }
+    return state;
+  });
+
+  const newMeta = (
+    identity: {
+      readonly session_id: string;
+      readonly faction: string;
+      readonly mission_epoch: number;
+    },
+    mission: {
+      readonly mission_id: string;
+      readonly map_name: string;
+      readonly doctrine: Doctrine;
+    },
+    now: number,
+  ): Meta => ({
+    session_id: identity.session_id,
+    faction: identity.faction,
+    mission_id: mission.mission_id,
+    mission_epoch: identity.mission_epoch,
+    map_name: mission.map_name,
+    doctrine: mission.doctrine,
+    mode: "rule",
+    connected: true,
+    connected_at_ms: now,
+    mission_ended: false,
+    last_tick_id: null,
+    last_tick_at_ms: null,
+    baseline: false,
+    grant: null,
+    next_command: 1,
+    next_decision: 1,
+    next_request: 1,
+    general_last_at_ms: null,
+    general_inflight_since_ms: null,
+    general_inflight_id: null,
+    general_early: null,
+    general_failures: 0,
+    sergeant_failures: 0,
+    rule_last_at_ms: null,
+    degraded: null,
+    alarm_at_ms: null,
+    published_at_ms: null,
+    notes: [],
+  });
+
+  const note = (state: State, text: string): void => {
+    state.meta = {
+      ...state.meta,
+      notes: [...state.meta.notes, { at_ms: state.now, text }].slice(-50),
+    };
+  };
+
+  const isConnected = (meta: Meta, now: number): boolean =>
+    meta.connected &&
+    now - (meta.last_tick_at_ms ?? meta.connected_at_ms) <= settings.connectionTimeoutMs;
+
+  const grantLive = (meta: Meta, now: number): boolean =>
+    meta.grant !== null &&
+    meta.grant.mission_epoch === meta.mission_epoch &&
+    meta.grant.expires_at_ms > now &&
+    meta.grant.requests_used < meta.grant.request_budget;
+
+  const summaryOf = (state: State): SessionSummary => ({
+    session_id: state.meta.session_id,
+    faction: state.meta.faction,
+    mission_id: state.meta.mission_id,
+    mission_epoch: state.meta.mission_epoch,
+    map_name: state.meta.map_name,
+    doctrine: state.meta.doctrine,
+    mode: state.meta.mode,
+    connected: isConnected(state.meta, state.now),
+    mission_ended: state.meta.mission_ended,
+    last_tick_id: state.meta.last_tick_id,
+    last_tick_at_ms: state.meta.last_tick_at_ms,
+    group_count: state.world.groups.length,
+    grant: state.meta.grant,
+  });
+
+  const publish = (state: State) =>
+    Effect.gen(function* () {
+      state.meta = { ...state.meta, published_at_ms: state.now };
+      yield* background.run(registry.publish(summaryOf(state)));
+    });
+
+  /** A new game process: nothing of the old epoch may leak into it. */
+  const startEpoch = (state: State, epoch: number) =>
+    Effect.gen(function* () {
+      const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
+      for (const command of open) {
+        yield* repo.updateCommand(command.command_id, {
+          status: command.status === "queued" ? "rejected" : "failed",
+          reason: "epoch_ended",
+          updated_at_ms: state.now,
+        });
+      }
+      const hadGrant = state.meta.grant !== null;
+      state.meta = {
+        ...state.meta,
+        mission_epoch: epoch,
+        mode: "rule",
+        grant: null,
+        degraded: null,
+        connected: true,
+        connected_at_ms: state.now,
+        mission_ended: false,
+        last_tick_id: null,
+        last_tick_at_ms: null,
+        baseline: false,
+        general_last_at_ms: null,
+        general_inflight_since_ms: null,
+        general_inflight_id: null,
+        general_early: null,
+        general_failures: 0,
+        sergeant_failures: 0,
+        rule_last_at_ms: null,
+      };
+      state.world = emptyWorld;
+      state.tactical = emptyTactical;
+      note(
+        state,
+        `mission epoch ${epoch} started${hadGrant ? "; the previous grant ended with its epoch" : ""}`,
+      );
+      yield* repo.pruneTickReplies(epoch, 0);
+    });
+
+  const nextAlarmAt = (state: State, debriefWriting: boolean): number | null => {
+    const { meta, now } = state;
+    const candidates: Array<number> = [];
+    if (debriefWriting) candidates.push(now + 30_000);
+    if (isConnected(meta, now) && !meta.mission_ended) {
+      if (meta.mode === "llm") {
+        if (meta.general_inflight_since_ms !== null) {
+          candidates.push(meta.general_inflight_since_ms + settings.generalDeadlineMs + 30_000);
+        } else if (meta.general_last_at_ms === null) {
+          candidates.push(now);
+        } else if (meta.general_early !== null) {
+          candidates.push(meta.general_last_at_ms + settings.generalMinSpacingMs);
+        } else {
+          candidates.push(meta.general_last_at_ms + settings.generalIntervalMs);
+        }
+        const due =
+          state.tactical.untriaged.length > 0 ||
+          Object.values(state.tactical.groups).some((memory) => memory.sergeant_due !== null);
+        if (due) candidates.push(now + 1_000);
+        else if (state.world.contacts.length > 0) candidates.push(now + settings.sergeantPollMs);
+        if (meta.grant !== null) candidates.push(meta.grant.expires_at_ms);
+      } else {
+        candidates.push(
+          meta.rule_last_at_ms === null ? now : meta.rule_last_at_ms + settings.ruleIntervalMs,
+        );
+        if (meta.degraded !== null) candidates.push(meta.degraded.until_ms);
+      }
+      candidates.push(
+        (meta.last_tick_at_ms ?? meta.connected_at_ms) + settings.connectionTimeoutMs + 1_000,
+      );
+    }
+    if (candidates.length === 0) return null;
+    return Math.max(now + 250, Math.min(...candidates));
+  };
+
+  const schedule = (state: State) =>
+    Effect.gen(function* () {
+      const debrief = yield* repo.loadDebrief;
+      const at = nextAlarmAt(
+        state,
+        debrief?.status === "writing" && debrief.mission_epoch === state.meta.mission_epoch,
+      );
+      if (at === null) return;
+      const current = state.meta.alarm_at_ms;
+      if (current !== null && current <= at && current >= state.now - 5_000) return;
+      yield* alarm.set(at);
+      state.meta = { ...state.meta, alarm_at_ms: at };
+    });
+
+  const commit = (state: State) =>
+    Effect.gen(function* () {
+      yield* schedule(state);
+      yield* repo.saveWorld(state.world);
+      yield* repo.saveTactical(state.tactical);
+      yield* repo.saveMeta(state.meta);
+    });
+
+  const memoryOf = (state: State, groupId: string): GroupMemory =>
+    state.tactical.groups[groupId] ?? newGroupMemory();
+
+  const remember = (state: State, groupId: string, patch: Partial<GroupMemory>): void => {
+    state.tactical = {
+      ...state.tactical,
+      groups: { ...state.tactical.groups, [groupId]: { ...memoryOf(state, groupId), ...patch } },
+    };
+  };
+
+  /** Memory follows the snapshot: new groups get a row, vanished groups lose theirs. */
+  const reconcileGroups = (state: State): void => {
+    const groups: Record<string, GroupMemory> = {};
+    for (const group of state.world.groups) groups[group.id] = memoryOf(state, group.id);
+    state.tactical = { ...state.tactical, groups };
+  };
+
+  // --- commands ---------------------------------------------------------------
+
+  const pendingSpawns = (state: State, open: ReadonlyArray<CommandRecord>): number =>
+    open.filter(
+      (command) =>
+        command.command.type === "spawn_group" &&
+        !state.world.groups.some((group) => group.id === `g-${command.command_id}`),
+    ).length;
+
+  const plannerContext = (state: State, spawns: number) =>
+    Effect.map(
+      loadMapIndex,
+      (map): PlannerContext => ({
+        faction: state.meta.faction,
+        world: state.world,
+        map,
+        groups: state.tactical.groups,
+        pendingSpawns: spawns,
+      }),
+    );
+
+  /**
+   * Plans drafts and queues the ones the planner accepts. Returns the log lines
+   * for all of them: a rejected order is logged with its reason and never sent.
+   */
+  const enqueue = (state: State, drafts: ReadonlyArray<OrderDraft>, decisionId: string) =>
+    Effect.gen(function* () {
+      const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
+      const context = yield* plannerContext(state, pendingSpawns(state, open));
+      const logged: Array<LoggedOrder> = [];
+      for (const planned of planOrders(context, drafts)) {
+        const { draft } = planned;
+        const groupId = groupIdOf(draft.body);
+        if (planned.rejection !== null) {
+          logged.push({
+            command_id: null,
+            type: draft.body.type,
+            group_id: groupId,
+            intent: draft.intent,
+            rejection: planned.rejection,
+            params: draft.body.params,
+          });
+          continue;
+        }
+        const seq = state.meta.next_command;
+        const commandId = `c${state.meta.mission_epoch}-${seq}`;
+        state.meta = { ...state.meta, next_command: seq + 1 };
+        if (groupId !== null) {
+          // A newer order replaces one that has not left yet.
+          for (const older of open) {
+            if (older.status === "queued" && older.group_id === groupId) {
+              yield* repo.updateCommand(older.command_id, {
+                status: "rejected",
+                reason: "superseded",
+                updated_at_ms: state.now,
+              });
+            }
+          }
+          remember(state, groupId, {
+            assignment: {
+              command_type: draft.body.type,
+              objective_id: draft.objective_id,
+              position:
+                "destination" in draft.body.params
+                  ? draft.body.params.destination
+                  : "position" in draft.body.params && draft.body.params.position !== undefined
+                    ? draft.body.params.position
+                    : [0, 0, 0],
+              at_ms: state.now,
+              active: true,
+            },
+          });
+        }
+        yield* repo.insertCommand({
+          command_id: commandId,
+          mission_epoch: state.meta.mission_epoch,
+          seq,
+          command: { ...draft.body, command_id: commandId } as Command,
+          group_id: groupId,
+          objective_id: draft.objective_id,
+          intent: draft.intent,
+          decision_id: decisionId,
+          status: "queued",
+          reason: null,
+          sent_tick_id: null,
+          sent_at_ms: null,
+          attempts: 0,
+          created_at_ms: state.now,
+          updated_at_ms: state.now,
+        });
+        logged.push({
+          command_id: commandId,
+          type: draft.body.type,
+          group_id: groupId,
+          intent: draft.intent,
+          rejection: null,
+          params: draft.body.params,
+        });
+      }
+      return logged;
+    });
+
+  const nextDecision = (state: State): { readonly id: string; readonly seq: number } => {
+    const seq = state.meta.next_decision;
+    state.meta = { ...state.meta, next_decision: seq + 1 };
+    return { id: `d${state.meta.mission_epoch}-${seq}`, seq };
+  };
+
+  const nextRequestId = (state: State, kind: string): string => {
+    const seq = state.meta.next_request;
+    state.meta = { ...state.meta, next_request: seq + 1 };
+    return `${sessionKey(state.meta)}:${state.meta.mission_epoch}:${kind}${seq}`;
+  };
+
+  /** One model request against the grant's budget. */
+  const spend = (state: State): void => {
+    if (state.meta.grant === null) return;
+    state.meta = {
+      ...state.meta,
+      grant: { ...state.meta.grant, requests_used: state.meta.grant.requests_used + 1 },
+    };
+  };
+
+  // --- rules ------------------------------------------------------------------
+
+  const runRules = (state: State, trigger: string) =>
+    Effect.gen(function* () {
+      state.meta = { ...state.meta, rule_last_at_ms: state.now };
+      if (!state.meta.baseline) return;
+      const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
+      const drafts = ruleOrders({
+        world: state.world,
+        groups: state.tactical.groups,
+        doctrine: state.meta.doctrine,
+        nowMs: state.now,
+        pendingSpawns: pendingSpawns(state, open),
+        reserveManpower: settings.ruleReserveManpower,
+        threatRangeMeters: settings.contactRangeMeters,
+      });
+      if (drafts.length === 0) return;
+      const decision = nextDecision(state);
+      const orders = yield* enqueue(state, drafts, decision.id);
+      const queued = orders.filter((order) => order.rejection === null).length;
+      yield* repo.saveDecision({
+        ...decision,
+        mission_epoch: state.meta.mission_epoch,
+        actor: "rule",
+        group_id: null,
+        trigger,
+        status: "applied",
+        intent: `Rule commander (${state.meta.doctrine}): ${queued} order(s).`,
+        input: {
+          groups: state.world.groups.length,
+          objectives: state.world.objectives.map((objective) => ({
+            id: objective.id,
+            status: objective.status,
+          })),
+          contacts: state.world.contacts.length,
+          manpower: state.world.resources?.manpower ?? null,
+        },
+        raw_output: null,
+        orders,
+        model: null,
+        inference_status: null,
+        request_id: null,
+        started_at_ms: state.now,
+        latency_ms: 0,
+        input_tokens: null,
+        output_tokens: null,
+        note: null,
+      });
+    });
+
+  // --- modes ------------------------------------------------------------------
+
+  const enterDegraded = (
+    state: State,
+    reason: string,
+    options: { readonly untilMs?: number | null; readonly flagged?: boolean } = {},
+  ): void => {
+    const previous = state.meta.degraded;
+    const backoff =
+      previous === null
+        ? settings.degradedBackoffMs
+        : Math.min(settings.degradedBackoffMaxMs, previous.backoff_ms * 2);
+    const until =
+      options.untilMs != null && options.untilMs > state.now
+        ? options.untilMs
+        : state.now + backoff;
+    state.meta = {
+      ...state.meta,
+      mode: "degraded",
+      degraded: {
+        reason,
+        since_ms: state.now,
+        until_ms: until,
+        backoff_ms: backoff,
+        flagged: options.flagged === true,
+      },
+      general_failures: 0,
+      sergeant_failures: 0,
+      general_early: null,
+    };
+    note(
+      state,
+      `degraded: ${reason}; the rule commander has the session until the model path is retried`,
+    );
+  };
+
+  /** What an inference result that is not `ok` does to the mode. */
+  const onModelFailure = (
+    state: State,
+    path: "general" | "sergeant",
+    result: Exclude<ClassifyResult | DecideResult, { readonly status: "ok" }>,
+  ): void => {
+    if (state.meta.mode !== "llm") return;
+    if (result.status === "limited") {
+      enterDegraded(state, `limited (${result.reason})`, { untilMs: result.reset_at_ms });
+      return;
+    }
+    if (result.status === "unauthenticated") {
+      enterDegraded(state, "unauthenticated", { flagged: true });
+      return;
+    }
+    // On probation after `degraded`, one more failure is enough.
+    if (state.meta.degraded !== null) {
+      enterDegraded(state, `still failing (${result.status})`);
+      return;
+    }
+    if (path === "general") {
+      const failures = state.meta.general_failures + 1;
+      state.meta = { ...state.meta, general_failures: failures };
+      if (failures >= settings.generalFailureLimit) {
+        enterDegraded(state, `${failures} general failures in a row (${result.status})`);
+      }
+    } else {
+      const failures = state.meta.sergeant_failures + 1;
+      state.meta = { ...state.meta, sergeant_failures: failures };
+      if (failures >= settings.sergeantFailureLimit) {
+        enterDegraded(state, `${failures} sergeant failures in a row (${result.status})`);
+      }
+    }
+  };
+
+  const onModelSuccess = (state: State, path: "general" | "sergeant"): void => {
+    if (state.meta.degraded !== null && state.meta.mode === "llm") {
+      note(state, "model path recovered; back in llm mode");
+    }
+    state.meta = {
+      ...state.meta,
+      degraded: state.meta.mode === "llm" ? null : state.meta.degraded,
+      ...(path === "general" ? { general_failures: 0 } : { sergeant_failures: 0 }),
+    };
+  };
+
+  /** Runs at every alarm and tick: a mode is only as good as its preconditions. */
+  const reviewMode = (state: State): boolean => {
+    const { meta, now } = state;
+    if ((meta.mode === "llm" || meta.mode === "degraded") && !grantLive(meta, now)) {
+      const why =
+        meta.grant === null
+          ? "no grant"
+          : meta.grant.expires_at_ms <= now
+            ? "the grant expired"
+            : "the grant's request budget is spent";
+      state.meta = { ...meta, mode: "rule", degraded: null, general_early: null };
+      note(state, `rule mode: ${why}`);
+      return true;
+    }
+    if (meta.mode === "degraded" && meta.degraded !== null && now >= meta.degraded.until_ms) {
+      // Probation: `degraded` stays set until a model call succeeds.
+      state.meta = { ...meta, mode: "llm" };
+      note(state, "retrying the model path");
+      return true;
+    }
+    return false;
+  };
+
+  // --- the general ------------------------------------------------------------
+
+  const startGeneral = (state: State) =>
+    Effect.gen(function* () {
+      const { meta, now } = state;
+      if (
+        meta.mode !== "llm" ||
+        !isConnected(meta, now) ||
+        meta.mission_ended ||
+        !meta.baseline ||
+        meta.general_inflight_since_ms !== null ||
+        !grantLive(meta, now)
+      ) {
+        return null;
+      }
+      const since = meta.general_last_at_ms === null ? null : now - meta.general_last_at_ms;
+      const due =
+        since === null ||
+        (meta.general_early !== null
+          ? since >= settings.generalMinSpacingMs
+          : since >= settings.generalIntervalMs);
+      if (!due) return null;
+      const trigger = meta.general_early ?? "alarm";
+      const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
+      const decisions = yield* repo.listDecisions(MEMORY_DECISIONS, "general");
+      const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
+      const input = buildSituation({
+        world: state.world,
+        tactical: state.tactical,
+        doctrine: meta.doctrine,
+        trigger,
+        pending: open,
+        recent: decisions.map((decision) => ({
+          decision,
+          commands: commands.filter((command) => command.decision_id === decision.id),
+        })),
+        contactRangeMeters: settings.contactRangeMeters,
+      });
+      const decision = nextDecision(state);
+      const request: DecideRequest = {
+        request_id: nextRequestId(state, "g"),
+        tier: "stavka/commander",
+        instructions: GENERAL_INSTRUCTIONS,
+        input: input as unknown as DecideRequest["input"],
+        output_schema: GENERAL_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
+        deadline_ms: settings.generalDeadlineMs,
+      };
+      spend(state);
+      state.meta = {
+        ...state.meta,
+        general_inflight_since_ms: now,
+        general_inflight_id: decision.id,
+        general_early: null,
+      };
+      yield* repo.saveDecision({
+        ...decision,
+        mission_epoch: meta.mission_epoch,
+        actor: "general",
+        group_id: null,
+        trigger,
+        status: "pending",
+        intent: "",
+        input,
+        raw_output: null,
+        orders: [],
+        model: null,
+        inference_status: null,
+        request_id: request.request_id,
+        started_at_ms: now,
+        latency_ms: null,
+        input_tokens: null,
+        output_tokens: null,
+        note: null,
+      });
+      const job: GeneralJob = { decisionId: decision.id, epoch: meta.mission_epoch, request };
+      return job;
+    });
+
+  const decodeGeneral = Schema.decodeUnknownExit(GeneralOutput);
+
+  const finishGeneral = (job: GeneralJob, result: DecideResult) =>
+    Effect.gen(function* () {
+      const state = yield* load;
+      const record = yield* repo.findDecision(job.decisionId);
+      if (state === null || record === null) return;
+      const latency = result.status === "ok" ? result.latency_ms : state.now - record.started_at_ms;
+      const base: DecisionRecord = {
+        ...record,
+        inference_status: result.status,
+        latency_ms: Math.max(0, latency),
+        raw_output: result.status === "ok" ? result.output : null,
+        model: result.status === "ok" ? result.model : null,
+        input_tokens: result.status === "ok" ? result.usage.input_tokens : null,
+        output_tokens: result.status === "ok" ? result.usage.output_tokens : null,
+      };
+      if (state.meta.mission_epoch !== job.epoch) {
+        yield* repo.saveDecision({
+          ...base,
+          status: "discarded",
+          note: "the mission epoch changed while the general was deciding",
+        });
+        return;
+      }
+      state.meta = {
+        ...state.meta,
+        general_inflight_since_ms: null,
+        general_inflight_id: null,
+        general_last_at_ms: state.now,
+      };
+      const decoded = result.status === "ok" ? decodeGeneral(result.output) : null;
+      if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
+        const output = decoded.value;
+        if (state.meta.mode !== "llm") {
+          yield* repo.saveDecision({
+            ...base,
+            status: "discarded",
+            intent: output.intent,
+            note: `the session left llm mode (${state.meta.mode}) while the general was deciding`,
+          });
+        } else {
+          onModelSuccess(state, "general");
+          const plan = toPlan(output, state.world);
+          const orders = yield* enqueue(state, plan.drafts, job.decisionId);
+          for (const standing of plan.standing) {
+            remember(state, standing.group_id, { standing: standing.order });
+          }
+          const memoryNote = asText(output.memory_note);
+          if (memoryNote !== null) {
+            state.tactical = {
+              ...state.tactical,
+              notes: [...state.tactical.notes, output.memory_note!.slice(0, 400)].slice(-5),
+            };
+          }
+          yield* repo.saveDecision({
+            ...base,
+            status: "applied",
+            intent: output.intent,
+            orders: [
+              ...orders,
+              ...plan.unresolved.map((order) => ({
+                command_id: null,
+                type: order.type,
+                group_id: order.group_id,
+                intent: order.intent,
+                rejection: order.reason,
+                params: order.params,
+              })),
+            ],
+          });
+        }
+      } else {
+        const failure =
+          result.status === "ok"
+            ? {
+                status: "invalid" as const,
+                request_id: result.request_id,
+                message: "the output did not match the order schema",
+              }
+            : result;
+        yield* repo.saveDecision({
+          ...base,
+          inference_status: failure.status,
+          status: "failed",
+          note: failure.message.slice(0, 400),
+        });
+        onModelFailure(state, "general", failure);
+        // Rules as the safety net: this cycle is theirs.
+        yield* runRules(state, `fallback:${job.decisionId}`);
+      }
+      yield* publishIfModeChanged(state, "llm");
+      yield* commit(state);
+    });
+
+  const publishIfModeChanged = (state: State, before: Meta["mode"]) =>
+    state.meta.mode === before ? Effect.void : publish(state);
+
+  // --- sergeants and triage ---------------------------------------------------
+
+  const startSergeants = (state: State) =>
+    Effect.sync(() => {
+      const { meta, now } = state;
+      if (
+        meta.mode !== "llm" ||
+        !isConnected(meta, now) ||
+        meta.mission_ended ||
+        !meta.baseline ||
+        !grantLive(meta, now)
+      ) {
+        return null;
+      }
+      const cases: Array<SergeantCase> = [];
+      for (const group of state.world.groups) {
+        const memory = memoryOf(state, group.id);
+        if (memory.uncontrollable || group.status === "initializing") continue;
+        const since = memory.sergeant_last_at_ms === null ? null : now - memory.sergeant_last_at_ms;
+        const eventDue =
+          memory.sergeant_due !== null &&
+          (since === null || since >= settings.sergeantMinSpacingMs);
+        const heartbeatDue = since === null || since >= settings.sergeantHeartbeatMs;
+        if (!eventDue && !heartbeatDue) continue;
+        const entry = sergeantCase(
+          group,
+          memory,
+          state.world,
+          now,
+          settings,
+          eventDue ? (memory.sergeant_due ?? "heartbeat") : "heartbeat",
+        );
+        if (entry === null) {
+          // Nothing in range to react to: the group keeps its order, unasked.
+          if (memory.sergeant_due !== null) remember(state, group.id, { sergeant_due: null });
+          continue;
+        }
+        cases.push(entry);
+      }
+      const events = state.tactical.untriaged;
+      if (cases.length === 0 && events.length === 0) return null;
+      const groups = chunk(cases, settings.sergeantBatchSize);
+      const planned = groups.length === 0 ? [[] as ReadonlyArray<SergeantCase>] : groups;
+      const budget = meta.grant === null ? 0 : meta.grant.request_budget - meta.grant.requests_used;
+      const batches: Array<SergeantJob["batches"][number]> = [];
+      for (const [index, batch] of planned.slice(0, budget).entries()) {
+        const triage =
+          index === 0 && events.length > 0
+            ? triageFacts(
+                events,
+                state.world,
+                meta.general_last_at_ms === null
+                  ? null
+                  : Math.round((now - meta.general_last_at_ms) / 1000),
+              )
+            : null;
+        const { state: facts, questions } = buildClassify(batch, triage);
+        const request: ClassifyRequest = {
+          request_id: nextRequestId(state, "s"),
+          tier: "stavka/sergeant",
+          state: facts,
+          questions,
+          deadline_ms: settings.sergeantDeadlineMs,
+        };
+        spend(state);
+        for (const entry of batch) {
+          remember(state, entry.group.id, { sergeant_last_at_ms: now, sergeant_due: null });
+        }
+        // One log entry per group, plus one for triage when it rides along.
+        const decisionSeq = state.meta.next_decision;
+        state.meta = {
+          ...state.meta,
+          next_decision: decisionSeq + batch.length + (triage === null ? 0 : 1),
+        };
+        batches.push({ decisionSeq, request, cases: batch, events: triage === null ? [] : events });
+      }
+      if (batches.length === 0) return null;
+      state.tactical = { ...state.tactical, untriaged: [] };
+      const job: SergeantJob = { epoch: meta.mission_epoch, batches };
+      return job;
+    });
+
+  const finishSergeants = (
+    job: SergeantJob,
+    results: ReadonlyArray<{ readonly result: ClassifyResult; readonly startedAt: number }>,
+  ) =>
+    Effect.gen(function* () {
+      const state = yield* load;
+      if (state === null || state.meta.mission_epoch !== job.epoch) return;
+      const before = state.meta.mode;
+      for (const [index, batch] of job.batches.entries()) {
+        const outcome = results[index];
+        if (outcome === undefined) continue;
+        const { result } = outcome;
+        const shared = {
+          mission_epoch: job.epoch,
+          actor: "sergeant" as const,
+          request_id: batch.request.request_id,
+          inference_status: result.status,
+          started_at_ms: outcome.startedAt,
+          latency_ms: Math.max(
+            0,
+            result.status === "ok" ? result.latency_ms : state.now - outcome.startedAt,
+          ),
+          model: result.status === "ok" ? result.model : null,
+        };
+        const record = (
+          offset: number,
+          fields: Pick<
+            DecisionRecord,
+            | "group_id"
+            | "trigger"
+            | "status"
+            | "intent"
+            | "input"
+            | "raw_output"
+            | "orders"
+            | "note"
+          >,
+        ) =>
+          repo.saveDecision({
+            ...shared,
+            ...fields,
+            id: `d${job.epoch}-${batch.decisionSeq + offset}`,
+            seq: batch.decisionSeq + offset,
+            // Usage belongs to the batch; it is recorded once, on its first entry.
+            input_tokens: offset === 0 && result.status === "ok" ? result.usage.input_tokens : null,
+            output_tokens:
+              offset === 0 && result.status === "ok" ? result.usage.output_tokens : null,
+          });
+        if (result.status !== "ok") {
+          onModelFailure(state, "sergeant", result);
+          for (const [offset, entry] of batch.cases.entries()) {
+            yield* record(offset, {
+              group_id: entry.group.id,
+              trigger: entry.trigger,
+              status: "failed",
+              intent: "",
+              input: entry.facts,
+              raw_output: null,
+              orders: [],
+              note: result.message.slice(0, 400),
+            });
+          }
+          if (batch.events.length > 0) {
+            yield* record(batch.cases.length, {
+              group_id: null,
+              trigger: batch.events[0]?.id ?? "triage",
+              status: "failed",
+              intent: "",
+              input: batch.request.state["triage"] ?? null,
+              raw_output: null,
+              orders: [],
+              note: result.message.slice(0, 400),
+            });
+          }
+          continue;
+        }
+        onModelSuccess(state, "sergeant");
+        const acting = state.meta.mode === "llm";
+        for (const [offset, entry] of batch.cases.entries()) {
+          const key = `g${offset}`;
+          const groupId = entry.group.id;
+          const verdict = judge(key, result.answers, memoryOf(state, groupId), state.now, settings);
+          const answers = {
+            action: result.answers[`${key}.action`] ?? null,
+            threat: result.answers[`${key}.threat`] ?? null,
+            urgency: result.answers[`${key}.urgency`] ?? null,
+          };
+          let orders: ReadonlyArray<LoggedOrder> = [];
+          let reason = verdict.reason;
+          let applied = false;
+          if (!acting) reason = `mode_${state.meta.mode}`;
+          else if (verdict.action !== null) {
+            const draft = actionDraft(verdict.action, entry, state.world);
+            const standing = memoryOf(state, groupId).standing;
+            if (draft === null) {
+              applied = verdict.action === "call_support";
+              if (!applied) reason = "no_target";
+            } else if (!insideLeash(draft, entry, standing.leash_m)) {
+              reason = "outside_leash";
+            } else {
+              orders = yield* enqueue(
+                state,
+                [draft],
+                `d${job.epoch}-${batch.decisionSeq + offset}`,
+              );
+              applied = orders.some((order) => order.rejection === null);
+              if (!applied) reason = "rejected_by_planner";
+            }
+            if (applied) {
+              remember(state, groupId, {
+                sergeant_last_action: verdict.action,
+                sergeant_last_action_at_ms: state.now,
+              });
+            }
+          }
+          if (acting && verdict.escalate && state.meta.general_early === null) {
+            state.meta = { ...state.meta, general_early: `sergeant:${groupId}` };
+          }
+          yield* record(offset, {
+            group_id: groupId,
+            trigger: entry.trigger,
+            status: applied ? "applied" : "discarded",
+            intent: applied
+              ? `${verdict.action}`
+              : `keep order (${reason}${verdict.chosen === null ? "" : `: ${verdict.chosen}`})`,
+            input: entry.facts,
+            raw_output: answers,
+            orders,
+            note: applied ? null : reason,
+          });
+        }
+        if (batch.events.length > 0) {
+          const answer = result.answers[TRIAGE_QUESTION];
+          const probability = answer?.type === "noul" ? answer.probability : null;
+          const wake = acting && probability !== null && probability >= settings.triageThreshold;
+          const first = batch.events[0]?.id ?? "triage";
+          if (wake && state.meta.general_early === null) {
+            state.meta = { ...state.meta, general_early: `event:${first}` };
+          }
+          yield* record(batch.cases.length, {
+            group_id: null,
+            trigger: first,
+            status: wake ? "applied" : "discarded",
+            intent: wake
+              ? `triage: wake the general (${batch.events.length} event(s))`
+              : `triage: routine (${batch.events.length} event(s))`,
+            input: batch.request.state["triage"] ?? null,
+            raw_output: answer ?? null,
+            orders: [],
+            note: null,
+          });
+        }
+      }
+      yield* publishIfModeChanged(state, before);
+      yield* commit(state);
+    });
+
+  // --- debrief ----------------------------------------------------------------
+
+  const debriefInput = (state: State) =>
+    Effect.gen(function* () {
+      const decisions = (yield* repo.listDecisions(DEBRIEF_DECISIONS)).filter(
+        (decision) => decision.mission_epoch === state.meta.mission_epoch,
+      );
+      const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
+      return {
+        meta: state.meta,
+        world: state.world,
+        decisions: [...decisions].reverse(),
+        commands,
+      };
+    });
+
+  const decodeDebrief = Schema.decodeUnknownExit(DebriefOutput);
+
+  const finishDebrief = (epoch: number, result: DecideResult) =>
+    Effect.gen(function* () {
+      const state = yield* load;
+      const doc = yield* repo.loadDebrief;
+      if (
+        state === null ||
+        doc === null ||
+        doc.mission_epoch !== epoch ||
+        doc.status !== "writing"
+      ) {
+        return;
+      }
+      const decoded = result.status === "ok" ? decodeDebrief(result.output) : null;
+      if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
+        yield* repo.saveDebrief({
+          ...doc,
+          status: "ready",
+          markdown: decoded.value.markdown,
+          model: result.model,
+          written_at_ms: state.now,
+        });
+        return;
+      }
+      // The model could not write it; the log itself is kept as the text.
+      yield* repo.saveDebrief({
+        ...doc,
+        status: "failed",
+        markdown: ruleDebrief(yield* debriefInput(state)),
+        model: null,
+        written_at_ms: state.now,
+      });
+    });
+
+  const startDebrief = (state: State) =>
+    Effect.gen(function* () {
+      const existing = yield* repo.loadDebrief;
+      if (existing !== null && existing.mission_epoch === state.meta.mission_epoch) return null;
+      const input = yield* debriefInput(state);
+      const doc: DebriefDoc = {
+        mission_epoch: state.meta.mission_epoch,
+        status: "writing",
+        markdown: null,
+        model: null,
+        started_at_ms: state.now,
+        written_at_ms: null,
+      };
+      // Game-server credentials never authorize model use: no grant, no model.
+      if (!grantLive(state.meta, state.now)) {
+        yield* repo.saveDebrief({
+          ...doc,
+          status: "ready",
+          markdown: ruleDebrief(input),
+          written_at_ms: state.now,
+        });
+        return null;
+      }
+      const request: DecideRequest = {
+        request_id: nextRequestId(state, "h"),
+        tier: "stavka/heavy",
+        instructions: DEBRIEF_INSTRUCTIONS,
+        input: buildDebriefInput(input) as unknown as DecideRequest["input"],
+        output_schema: DEBRIEF_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
+        deadline_ms: settings.debriefDeadlineMs,
+      };
+      spend(state);
+      yield* repo.saveDebrief(doc);
+      return { epoch: state.meta.mission_epoch, request };
+    });
+
+  // --- ticks ------------------------------------------------------------------
+
+  const applyReceipts = (state: State, receipts: ReadonlyArray<CommandReceipt>) =>
+    Effect.gen(function* () {
+      for (const receipt of receipts) {
+        const command = yield* repo.findCommand(receipt.command_id);
+        if (command === null || command.mission_epoch !== state.meta.mission_epoch) continue;
+        // A terminal receipt is final; `accepted` never overwrites anything later.
+        if (command.status === "completed" || command.status === "failed") continue;
+        if (command.status === "rejected") continue;
+        if (receipt.status === "accepted" && command.status === "accepted") continue;
+        yield* repo.updateCommand(command.command_id, {
+          status: receipt.status,
+          reason: receipt.reason ?? null,
+          updated_at_ms: state.now,
+        });
+        if (command.command.type === "spawn_group") {
+          // A spawn receipt carries the new group's id in `reason`.
+          if (receipt.status !== "failed" && receipt.reason !== undefined) {
+            remember(state, receipt.reason, { spawned: true });
+          }
+          continue;
+        }
+        if (receipt.status !== "failed" || command.group_id === null) continue;
+        const memory = state.tactical.groups[command.group_id];
+        if (memory === undefined) continue;
+        const lost =
+          receipt.reason === "group_not_controllable" || receipt.reason === "control_lost";
+        remember(state, command.group_id, {
+          ...(lost ? { uncontrollable: true } : {}),
+          ...(receipt.reason !== "superseded" && memory.assignment !== null
+            ? { assignment: { ...memory.assignment, active: false } }
+            : {}),
+        });
+      }
+    });
+
+  const applyEvents = (state: State, events: ReadonlyArray<GameEvent>) =>
+    Effect.gen(function* () {
+      let urgent = false;
+      for (const event of events) {
+        const fresh = yield* repo.recordEvent(state.meta.mission_epoch, event, state.now);
+        if (!fresh) continue;
+        const known = state.tactical.groups[event.group_id] !== undefined;
+        switch (event.type) {
+          case "group_control_lost":
+            if (known) remember(state, event.group_id, { uncontrollable: true });
+            break;
+          case "casualty":
+            if (known) {
+              remember(state, event.group_id, {
+                casualties_at_ms: [
+                  ...memoryOf(state, event.group_id).casualties_at_ms,
+                  state.now,
+                ].slice(-16),
+                sergeant_due: event.id,
+              });
+            }
+            break;
+          case "enemy_detected":
+            if (known) remember(state, event.group_id, { sergeant_due: event.id });
+            break;
+          default:
+            break;
+        }
+        if (state.meta.mode === "llm") {
+          state.tactical = {
+            ...state.tactical,
+            untriaged: [...state.tactical.untriaged, event].slice(-32),
+          };
+          if (event.significance === "urgent") urgent = true;
+        }
+      }
+      return urgent;
+    });
+
+  /** Queued commands leave here, checked once more against what is true now. */
+  const dispatch = (state: State, tickId: number) =>
+    Effect.gen(function* () {
+      const open = yield* repo.listCommands(state.meta.mission_epoch, ["queued", "sent"]);
+      const accepted = yield* repo.listCommands(state.meta.mission_epoch, ["accepted"]);
+      const inFlight = [...open.filter((command) => command.status === "sent"), ...accepted];
+      const context = yield* plannerContext(state, pendingSpawns(state, inFlight));
+      const commands: Array<Command> = [];
+      let spawns = 0;
+      for (const command of open) {
+        if (command.status === "sent") {
+          if (state.now - (command.sent_at_ms ?? state.now) < settings.commandResendMs) continue;
+          if (command.attempts >= settings.commandMaxAttempts) {
+            yield* repo.updateCommand(command.command_id, {
+              status: "failed",
+              reason: "receipt_timeout",
+              updated_at_ms: state.now,
+            });
+            continue;
+          }
+        } else {
+          const rejection = checkOrder(context, bodyOf(command.command), spawns);
+          if (rejection !== null) {
+            yield* repo.updateCommand(command.command_id, {
+              status: "rejected",
+              reason: rejection,
+              updated_at_ms: state.now,
+            });
+            const memory =
+              command.group_id === null ? undefined : state.tactical.groups[command.group_id];
+            if (command.group_id !== null && memory?.assignment != null) {
+              remember(state, command.group_id, {
+                assignment: { ...memory.assignment, active: false },
+              });
+            }
+            continue;
+          }
+          if (command.command.type === "spawn_group") spawns += 1;
+        }
+        if (commands.length >= MAX_COMMANDS_PER_REPLY) continue;
+        commands.push(command.command);
+        yield* repo.updateCommand(command.command_id, {
+          status: "sent",
+          sent_tick_id: tickId,
+          sent_at_ms: state.now,
+          attempts: command.attempts + 1,
+          updated_at_ms: state.now,
+        });
+      }
+      return commands;
+    });
+
+  const tick = (body: TickRequest) =>
+    Effect.gen(function* () {
+      const bodyHash = yield* sha256(canonicalJson(body));
+      const now = yield* time.now;
+      const stored = yield* repo.loadMeta;
+      const mission = body.type === "full" ? body.snapshot.mission : body.changes.mission;
+      // A tick for a session this object has never seen: adopt it rather than
+      // answer a 4xx the operator could do nothing about.
+      const state: State =
+        stored === null
+          ? {
+              meta: newMeta(
+                body,
+                { mission_id: mission.id, map_name: mission.map, doctrine: "balanced" },
+                now,
+              ),
+              world: emptyWorld,
+              tactical: emptyTactical,
+              now,
+            }
+          : {
+              meta: stored,
+              world: (yield* repo.loadWorld) ?? emptyWorld,
+              tactical: (yield* repo.loadTactical) ?? emptyTactical,
+              now,
+            };
+      if (body.mission_epoch < state.meta.mission_epoch) {
+        return yield* new StaleEpoch({
+          message: `tick is from mission epoch ${body.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
+        });
+      }
+      if (body.mission_epoch > state.meta.mission_epoch) {
+        yield* startEpoch(state, body.mission_epoch);
+      }
+      const epoch = state.meta.mission_epoch;
+      const replay = yield* repo.findTickReply(epoch, body.tick_id);
+      if (replay !== null) {
+        if (replay.body_hash === bodyHash) return replay.reply;
+        return yield* new TickReplayed({
+          message: `tick ${body.tick_id} was already answered for a different body in epoch ${epoch}`,
+        });
+      }
+      if (state.meta.last_tick_id !== null && body.tick_id < state.meta.last_tick_id) {
+        return yield* new TickReplayed({
+          message: `tick ${body.tick_id} is older than tick ${state.meta.last_tick_id} and its reply is no longer stored`,
+        });
+      }
+
+      const before = state.meta.mode;
+      const wasConnected = isConnected(state.meta, now);
+      let requestFull = false;
+      if (body.type === "full") {
+        state.world = fromSnapshot(body.snapshot);
+        state.meta = { ...state.meta, baseline: true };
+        reconcileGroups(state);
+      } else if (state.meta.baseline && body.since_tick === state.meta.last_tick_id) {
+        state.world = applyChanges(state.world, body.changes);
+        reconcileGroups(state);
+      } else {
+        requestFull = true;
+        state.meta = { ...state.meta, baseline: false };
+      }
+      state.meta = {
+        ...state.meta,
+        connected: true,
+        last_tick_id: body.tick_id,
+        last_tick_at_ms: now,
+      };
+
+      yield* applyReceipts(state, body.command_results);
+      const urgent = yield* applyEvents(state, body.events);
+      reviewMode(state);
+      const commands = requestFull ? [] : yield* dispatch(state, body.tick_id);
+
+      const active =
+        state.world.contacts.length > 0 ||
+        state.world.groups.some((group) => group.status === "engaged");
+      const reply: TickResponse = {
+        protocol_version: 1,
+        tick_id: body.tick_id,
+        tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
+        request_full_snapshot: requestFull,
+        config_updates: {},
+        commander_status: {
+          mode: state.meta.mode,
+          connected: true,
+          decision_pending: state.meta.general_inflight_since_ms !== null,
+          active_groups: state.world.groups.length,
+          doctrine: state.meta.doctrine,
+        },
+        commands,
+      };
+      yield* repo.saveTickReply(epoch, body.tick_id, bodyHash, reply);
+      yield* repo.pruneTickReplies(epoch, body.tick_id - settings.tickReplyWindow);
+
+      if (urgent && state.meta.mode === "llm") {
+        // Triage runs off the tick path, but soon.
+        state.meta = { ...state.meta, alarm_at_ms: null };
+      }
+      const stale =
+        state.meta.published_at_ms === null ||
+        now - state.meta.published_at_ms >= settings.registryPublishMs;
+      if (stale || !wasConnected || state.meta.mode !== before) yield* publish(state);
+      yield* commit(state);
+      return reply;
+    });
+
+  // --- the other game calls ---------------------------------------------------
+
+  const connect = (body: ConnectRequest) =>
+    Effect.gen(function* () {
+      const now = yield* time.now;
+      const existing = yield* load;
+      const state: State = existing ?? {
+        meta: newMeta(body, body, now),
+        world: emptyWorld,
+        tactical: emptyTactical,
+        now,
+      };
+      if (body.mission_epoch < state.meta.mission_epoch) {
+        return yield* new StaleEpoch({
+          message: `connect is from mission epoch ${body.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
+        });
+      }
+      if (body.mission_epoch > state.meta.mission_epoch)
+        yield* startEpoch(state, body.mission_epoch);
+      state.meta = {
+        ...state.meta,
+        mission_id: body.mission_id,
+        map_name: body.map_name,
+        doctrine: body.doctrine,
+        connected: true,
+        connected_at_ms: now,
+        mission_ended: false,
+        // Whatever the addon had acknowledged, it starts again from a full snapshot.
+        baseline: false,
+      };
+      yield* publish(state);
+      yield* commit(state);
+      const reply: ConnectResponse = {
+        protocol_version: 1,
+        accepted: true,
+        request_full_snapshot: true,
+        tick_rate_hint: settings.tickRateIdleMs,
+      };
+      return reply;
+    });
+
+  const map = (body: MapRequest) =>
+    Effect.gen(function* () {
+      const meta = yield* repo.loadMeta;
+      if (meta !== null && body.mission_epoch < meta.mission_epoch) {
+        return yield* new StaleEpoch({
+          message: `map is from mission epoch ${body.mission_epoch}; the session is at ${meta.mission_epoch}`,
+        });
+      }
+      const stored = yield* repo.loadMap;
+      if (stored?.content_hash !== body.briefing.content_hash) {
+        yield* repo.saveMap(body.briefing);
+        mapCache = indexMap(body.briefing);
+      }
+      return ACK;
+    });
+
+  const disconnect = (body: DisconnectRequest) =>
+    Effect.gen(function* () {
+      const state = yield* load;
+      // Best effort from the addon; an unknown session has nothing to close.
+      if (state === null) return { ack: ACK, job: null };
+      if (body.mission_epoch < state.meta.mission_epoch) {
+        return yield* new StaleEpoch({
+          message: `disconnect is from mission epoch ${body.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
+        });
+      }
+      if (body.mission_epoch > state.meta.mission_epoch) return { ack: ACK, job: null };
+      const ended = body.reason === MISSION_ENDED;
+      state.meta = {
+        ...state.meta,
+        connected: false,
+        mission_ended: state.meta.mission_ended || ended,
+      };
+      note(state, `disconnected: ${body.reason}`);
+      const job = ended ? yield* startDebrief(state) : null;
+      yield* publish(state);
+      yield* commit(state);
+      return { ack: ACK, job };
+    });
+
+  // --- operator ---------------------------------------------------------------
+
+  const outcomeOf = (
+    status: CommandRecord["status"],
+  ): DecisionEntry["orders"][number]["outcome"] =>
+    status === "queued" || status === "sent" ? "queued" : status;
+
+  const getSession = Effect.gen(function* () {
+    const state = yield* requireState;
+    const decisions = yield* repo.listDecisions(DETAIL_DECISIONS);
+    const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
+    const byId = new Map(commands.map((command) => [command.command_id, command]));
+    const recent = yield* repo.listRecentCommands(DETAIL_RECEIPTS);
+    const detail: SessionDetail = {
+      summary: summaryOf(state),
+      mission: state.world.mission,
+      resources: state.world.resources,
+      groups: state.world.groups,
+      objectives: state.world.objectives,
+      contacts: state.world.contacts,
+      decisions: decisions.map(
+        (decision): DecisionEntry => ({
+          id: decision.id,
+          actor: decision.actor,
+          group_id: asText(decision.group_id),
+          trigger: asText(decision.trigger) ?? "unknown",
+          status: decision.status,
+          intent: decision.intent,
+          orders: decision.orders.map((order, index) => {
+            const command = order.command_id === null ? undefined : byId.get(order.command_id);
+            return {
+              command_id: order.command_id ?? `${decision.id}-r${index + 1}`,
+              type: asText(order.type) ?? "unknown",
+              group_id: asText(order.group_id),
+              intent: order.intent,
+              outcome: command === undefined ? "rejected" : outcomeOf(command.status),
+              reason: asText(command === undefined ? order.rejection : command.reason),
+            };
+          }),
+          model: asText(decision.model),
+          inference_status: asText(decision.inference_status),
+          started_at_ms: decision.started_at_ms,
+          latency_ms: decision.latency_ms,
+          input_tokens: decision.input_tokens,
+          output_tokens: decision.output_tokens,
+        }),
+      ),
+      receipts: recent
+        .filter((command) => command.status !== "rejected")
+        .map(
+          (command): ReceiptEntry => ({
+            command_id: command.command_id,
+            status:
+              command.status === "queued" || command.status === "sent"
+                ? "pending"
+                : (command.status as ReceiptEntry["status"]),
+            reason: asText(command.reason),
+            type: command.command.type,
+            decision_id: command.decision_id,
+            sent_tick_id: command.sent_tick_id,
+            updated_at_ms: command.updated_at_ms,
+          }),
+        ),
+    };
+    return detail;
+  });
+
+  const grantAi = (request: GrantRequest) =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      if (request.mission_epoch !== state.meta.mission_epoch) {
+        return yield* new StaleEpoch({
+          message: `the grant names mission epoch ${request.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
+        });
+      }
+      if (request.expires_at_ms <= state.now) {
+        return yield* new BadRequest({ message: "the grant has already expired" });
+      }
+      state.meta = {
+        ...state.meta,
+        grant: { ...request, granted_at_ms: state.now, requests_used: 0 },
+        // The grant is the owner's decision to let the models command.
+        mode: "llm",
+        degraded: null,
+        general_failures: 0,
+        sergeant_failures: 0,
+        alarm_at_ms: null,
+      };
+      note(
+        state,
+        `llm mode: granted by ${request.granted_by} for ${request.request_budget} request(s)`,
+      );
+      yield* publish(state);
+      yield* commit(state);
+      return summaryOf(state);
+    });
+
+  const revokeAi = Effect.gen(function* () {
+    const state = yield* requireState;
+    const had = state.meta.grant !== null;
+    state.meta = {
+      ...state.meta,
+      grant: null,
+      mode: "rule",
+      degraded: null,
+      general_early: null,
+      alarm_at_ms: null,
+    };
+    if (had) note(state, "rule mode: the grant was revoked");
+    yield* publish(state);
+    yield* commit(state);
+    return summaryOf(state);
+  });
+
+  const setMode = (mode: "rule" | "llm") =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      if (mode === "llm" && !grantLive(state.meta, state.now)) {
+        return yield* new GrantRequired({
+          message: "llm mode needs a live grant for this session, epoch and faction",
+        });
+      }
+      if (state.meta.mode !== mode || state.meta.degraded !== null) {
+        state.meta = {
+          ...state.meta,
+          mode,
+          degraded: null,
+          general_failures: 0,
+          sergeant_failures: 0,
+          general_early: null,
+          alarm_at_ms: null,
+        };
+        note(state, `${mode} mode: set by the operator`);
+      }
+      yield* publish(state);
+      yield* commit(state);
+      return summaryOf(state);
+    });
+
+  const getDebrief = Effect.gen(function* () {
+    const state = yield* requireState;
+    const doc = yield* repo.loadDebrief;
+    const debrief: Debrief =
+      doc === null || doc.mission_epoch !== state.meta.mission_epoch
+        ? { status: "unavailable", markdown: null, model: null, written_at_ms: null }
+        : {
+            status: doc.status,
+            markdown: doc.markdown,
+            model: asText(doc.model),
+            written_at_ms: doc.written_at_ms,
+          };
+    return debrief;
+  });
+
+  // --- the alarm --------------------------------------------------------------
+
+  const housekeeping = Effect.gen(function* () {
+    const state = yield* load;
+    if (state === null) return null;
+    const { now } = state;
+    const before = state.meta.mode;
+    state.meta = { ...state.meta, alarm_at_ms: null };
+    let changed = false;
+    if (state.meta.connected && !isConnected(state.meta, now)) {
+      state.meta = { ...state.meta, connected: false };
+      note(state, "ticks stopped arriving");
+      changed = true;
+    }
+    reviewMode(state);
+    const inflight = state.meta.general_inflight_since_ms;
+    if (inflight !== null && now - inflight > settings.generalDeadlineMs + 30_000) {
+      // The object was evicted or the call never came back.
+      const lost =
+        state.meta.general_inflight_id === null
+          ? null
+          : yield* repo.findDecision(state.meta.general_inflight_id);
+      if (lost !== null && lost.status === "pending") {
+        yield* repo.saveDecision({
+          ...lost,
+          status: "failed",
+          inference_status: "timeout",
+          note: "no result came back from inference",
+        });
+      }
+      state.meta = {
+        ...state.meta,
+        general_inflight_since_ms: null,
+        general_inflight_id: null,
+        general_last_at_ms: now,
+      };
+      onModelFailure(state, "general", {
+        status: "timeout",
+        request_id: "lost",
+        message: "no result came back from inference",
+      });
+    }
+    const debrief = yield* repo.loadDebrief;
+    if (
+      debrief !== null &&
+      debrief.status === "writing" &&
+      now - debrief.started_at_ms > settings.debriefDeadlineMs + 60_000
+    ) {
+      yield* repo.saveDebrief({
+        ...debrief,
+        status: "failed",
+        markdown: ruleDebrief(yield* debriefInput(state)),
+        written_at_ms: now,
+      });
+    }
+    const live = isConnected(state.meta, now) && !state.meta.mission_ended;
+    if (
+      live &&
+      state.meta.mode !== "llm" &&
+      (state.meta.rule_last_at_ms === null ||
+        now - state.meta.rule_last_at_ms >= settings.ruleIntervalMs)
+    ) {
+      yield* runRules(state, "alarm");
+    }
+    const sergeants = yield* startSergeants(state);
+    if (changed || state.meta.mode !== before) yield* publish(state);
+    yield* commit(state);
+    return sergeants;
+  });
+
+  const callSergeants = (job: SergeantJob) =>
+    Effect.forEach(
+      job.batches,
+      (batch) =>
+        Effect.gen(function* () {
+          const startedAt = yield* time.now;
+          const result = yield* inference.classify(batch.request);
+          return { result, startedAt };
+        }),
+      { concurrency: 2 },
+    );
+
+  const generalStep = Effect.gen(function* () {
+    const state = yield* load;
+    if (state === null) return null;
+    const job = yield* startGeneral(state);
+    yield* commit(state);
+    return job;
+  });
+
+  /** A storage failure off the request path has nowhere to go but the log. */
+  const quiet = <A>(effect: Effect.Effect<A, StorageError>): Effect.Effect<void> =>
+    effect.pipe(
+      Effect.asVoid,
+      Effect.catch((error) => Effect.logError("commander background work failed", error)),
+    );
+
+  const onAlarm = Effect.gen(function* () {
+    const sergeants = yield* locked(housekeeping);
+    if (sergeants !== null) {
+      const results = yield* callSergeants(sergeants);
+      yield* locked(finishSergeants(sergeants, results));
+    }
+    const job = yield* locked(generalStep);
+    if (job !== null) {
+      // The general can take a minute; nothing waits for it.
+      yield* background.run(
+        quiet(
+          inference
+            .decide(job.request)
+            .pipe(Effect.flatMap((result) => locked(finishGeneral(job, result)))),
+        ),
+      );
+    }
+  });
+
+  const shape: SessionEngineShape = {
+    connect: (body) => locked(connect(body)),
+    map: (body) => locked(map(body)),
+    tick: (body) => locked(tick(body)),
+    disconnect: (body) =>
+      Effect.gen(function* () {
+        const { ack, job } = yield* locked(disconnect(body));
+        if (job !== null) {
+          yield* background.run(
+            quiet(
+              inference
+                .decide(job.request)
+                .pipe(Effect.flatMap((result) => locked(finishDebrief(job.epoch, result)))),
+            ),
+          );
+        }
+        return ack;
+      }),
+    getSession: locked(getSession),
+    grantAi: (request) => locked(grantAi(request)),
+    revokeAi: locked(revokeAi),
+    setMode: (mode) => locked(setMode(mode)),
+    getDebrief: locked(getDebrief),
+    alarm: onAlarm,
+  };
+  return shape;
+});
+
+export const SessionEngineLive = Layer.effect(SessionEngine, makeSessionEngine);

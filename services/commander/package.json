@@ -1,0 +1,23 @@
+{
+  "name": "@stavka/commander",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "eval:fixtures": "node --import tsx eval/build-fixtures.ts",
+    "eval:replay": "node --import tsx eval/replay.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@stavka/commander-api": "workspace:*",
+    "@stavka/inference-api": "workspace:*",
+    "@stavka/protocol": "workspace:*",
+    "effect": "4.0.0-beta.102"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20260801.1",
+    "@effect/platform-node": "4.0.0-beta.102",
+    "wrangler": "4.118.0"
+  }
+}

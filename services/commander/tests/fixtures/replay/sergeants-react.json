@@ -1,0 +1,3508 @@
+{
+  "version": 1,
+  "name": "sergeants-react",
+  "description": "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general early; on the heartbeat a fall back is stopped by the leash.",
+  "source": "scripted",
+  "start_ms": 1800000000000,
+  "steps": [
+    {
+      "do": "connect",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "mission_id": "conflict-arland",
+        "map_name": "Arland",
+        "doctrine": "balanced"
+      }
+    },
+    {
+      "do": "map",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "mission_id": "conflict-arland",
+        "briefing": {
+          "map_name": "Arland",
+          "grid_width": 8,
+          "grid_height": 8,
+          "grid_resolution_meters": 500,
+          "source": "arma_extracted",
+          "classification_version": 1,
+          "terrain_grid": [
+            {
+              "grid": [
+                0,
+                0
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                1,
+                0
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                2,
+                0
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                3,
+                0
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                4,
+                0
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                5,
+                0
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                6,
+                0
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                7,
+                0
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                0,
+                1
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                1,
+                1
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                2,
+                1
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                3,
+                1
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                4,
+                1
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                5,
+                1
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                6,
+                1
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                7,
+                1
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                0,
+                2
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                1,
+                2
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                2,
+                2
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                3,
+                2
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                4,
+                2
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                5,
+                2
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                6,
+                2
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                7,
+                2
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                0,
+                3
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                1,
+                3
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                2,
+                3
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                3,
+                3
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                4,
+                3
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                5,
+                3
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                6,
+                3
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                7,
+                3
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                0,
+                4
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                1,
+                4
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                2,
+                4
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                3,
+                4
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                4,
+                4
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                5,
+                4
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                6,
+                4
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                7,
+                4
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                0,
+                5
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                1,
+                5
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                2,
+                5
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                3,
+                5
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                4,
+                5
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                5,
+                5
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                6,
+                5
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                7,
+                5
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                0,
+                6
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                1,
+                6
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                2,
+                6
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                3,
+                6
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                4,
+                6
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                5,
+                6
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                6,
+                6
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                7,
+                6
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                0,
+                7
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                1,
+                7
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                2,
+                7
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                3,
+                7
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                4,
+                7
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                5,
+                7
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                6,
+                7
+              ],
+              "type": "field",
+              "cover": "none",
+              "elevation": 20,
+              "slope_degrees": 0,
+              "traversable": true
+            },
+            {
+              "grid": [
+                7,
+                7
+              ],
+              "type": "water",
+              "cover": "none",
+              "elevation": 0,
+              "slope_degrees": 0,
+              "traversable": false
+            }
+          ],
+          "key_features": [],
+          "grid_size": 8,
+          "content_hash": "stavka-map-v1-91a5678bc6b2cf7a"
+        }
+      }
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 1,
+        "timestamp": 1800000002,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "full",
+        "snapshot": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 2,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "objectives": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "friendly_groups": [
+            {
+              "id": "g-a",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                520,
+                20,
+                520
+              ],
+              "strength": {
+                "current": 8,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "idle"
+            },
+            {
+              "id": "g-b",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                1450,
+                20,
+                780
+              ],
+              "strength": {
+                "current": 8,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "engaged"
+            },
+            {
+              "id": "g-c",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                1300,
+                20,
+                700
+              ],
+              "strength": {
+                "current": 8,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "moving"
+            }
+          ],
+          "known_enemies": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "grant",
+      "request": {
+        "mission_epoch": 7,
+        "request_budget": 100,
+        "expires_at_ms": 1800003600000,
+        "granted_by": "owner@example.com"
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 2,
+        "timestamp": 1800000004,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 1,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 4,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 5000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 3,
+        "timestamp": 1800000006,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [
+          {
+            "id": "eval-session:7:1",
+            "type": "enemy_detected",
+            "timestamp": 1800000001,
+            "significance": "urgent",
+            "group_id": "g-b",
+            "position": [
+              1600,
+              20,
+              800
+            ]
+          },
+          {
+            "id": "eval-session:7:2",
+            "type": "casualty",
+            "timestamp": 1800000002,
+            "significance": "notable",
+            "group_id": "g-c",
+            "position": [
+              1300,
+              20,
+              700
+            ]
+          },
+          {
+            "id": "eval-session:7:3",
+            "type": "enemy_detected",
+            "timestamp": 1800000003,
+            "significance": "notable",
+            "group_id": "g-a",
+            "position": [
+              700,
+              20,
+              600
+            ]
+          }
+        ],
+        "command_results": [
+          {
+            "command_id": "c7-1",
+            "status": "accepted"
+          },
+          {
+            "command_id": "c7-2",
+            "status": "accepted"
+          },
+          {
+            "command_id": "c7-3",
+            "status": "accepted"
+          }
+        ],
+        "type": "delta",
+        "since_tick": 2,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 6,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [
+            {
+              "id": "g-c",
+              "faction": "USSR",
+              "template": "infantry_squad",
+              "position": [
+                1300,
+                20,
+                700
+              ],
+              "strength": {
+                "current": 6,
+                "max": 8
+              },
+              "behavior": "native",
+              "status": "engaged"
+            }
+          ],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "contested",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [
+            {
+              "id": "k-1",
+              "reported_by": "g-b",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                1600,
+                20,
+                800
+              ],
+              "confidence": "confirmed",
+              "age_seconds": 2
+            },
+            {
+              "id": "k-2",
+              "reported_by": "g-a",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                700,
+                20,
+                600
+              ],
+              "confidence": "stale",
+              "age_seconds": 40
+            }
+          ],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 6000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 4,
+        "timestamp": 1800000008,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 3,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 8,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "contested",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [
+            {
+              "id": "k-1",
+              "reported_by": "g-b",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                1600,
+                20,
+                800
+              ],
+              "confidence": "confirmed",
+              "age_seconds": 2
+            },
+            {
+              "id": "k-2",
+              "reported_by": "g-a",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                700,
+                20,
+                600
+              ],
+              "confidence": "stale",
+              "age_seconds": 40
+            }
+          ],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 5,
+        "timestamp": 1800000010,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [
+          {
+            "command_id": "c7-4",
+            "status": "accepted"
+          }
+        ],
+        "type": "delta",
+        "since_tick": 4,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 10,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "contested",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [
+            {
+              "id": "k-1",
+              "reported_by": "g-b",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                1600,
+                20,
+                800
+              ],
+              "confidence": "confirmed",
+              "age_seconds": 2
+            },
+            {
+              "id": "k-2",
+              "reported_by": "g-a",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                700,
+                20,
+                600
+              ],
+              "confidence": "stale",
+              "age_seconds": 40
+            }
+          ],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 30000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 6,
+        "timestamp": 1800000012,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 5,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 12,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "contested",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [
+            {
+              "id": "k-1",
+              "reported_by": "g-b",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                1600,
+                20,
+                800
+              ],
+              "confidence": "confirmed",
+              "age_seconds": 2
+            },
+            {
+              "id": "k-2",
+              "reported_by": "g-a",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                700,
+                20,
+                600
+              ],
+              "confidence": "stale",
+              "age_seconds": 40
+            }
+          ],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 31000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 7,
+        "timestamp": 1800000014,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 6,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 14,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "contested",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [
+            {
+              "id": "k-1",
+              "reported_by": "g-b",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                1600,
+                20,
+                800
+              ],
+              "confidence": "confirmed",
+              "age_seconds": 2
+            },
+            {
+              "id": "k-2",
+              "reported_by": "g-a",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                700,
+                20,
+                600
+              ],
+              "confidence": "stale",
+              "age_seconds": 40
+            }
+          ],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 8,
+        "timestamp": 1800000016,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 7,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 16,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "contested",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [
+            {
+              "id": "k-1",
+              "reported_by": "g-b",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                1600,
+                20,
+                800
+              ],
+              "confidence": "confirmed",
+              "age_seconds": 2
+            },
+            {
+              "id": "k-2",
+              "reported_by": "g-a",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                700,
+                20,
+                600
+              ],
+              "confidence": "stale",
+              "age_seconds": 40
+            }
+          ],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
+      "do": "disconnect",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "reason": "server_shutdown"
+      }
+    }
+  ],
+  "inference": {
+    "version": 1,
+    "name": "sergeants-react",
+    "requests": [
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:g1",
+          "tier": "stavka/commander",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.",
+          "input": {
+            "trigger": "alarm",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 2,
+              "doctrine": "balanced",
+              "players": {
+                "friendly": 0,
+                "enemy": 2
+              }
+            },
+            "resources": {
+              "manpower": 48,
+              "spawn_cost": 6,
+              "groups": 3,
+              "group_cap": 12,
+              "reinforcement_cooldown_seconds": 0
+            },
+            "objectives": [
+              {
+                "id": "obj-hq",
+                "name": "HQ",
+                "status": "friendly",
+                "position": [
+                  500,
+                  500
+                ],
+                "own_groups_within_300m": 1,
+                "contacts_within_range": 0
+              },
+              {
+                "id": "obj-farm",
+                "name": "Farm",
+                "status": "neutral",
+                "position": [
+                  1500,
+                  800
+                ],
+                "own_groups_within_300m": 2,
+                "contacts_within_range": 0
+              },
+              {
+                "id": "obj-town",
+                "name": "Town",
+                "status": "enemy",
+                "position": [
+                  2500,
+                  2500
+                ],
+                "own_groups_within_300m": 0,
+                "contacts_within_range": 0
+              }
+            ],
+            "groups": [
+              {
+                "id": "g-a",
+                "position": [
+                  520,
+                  520
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": null,
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-b",
+                "position": [
+                  1450,
+                  780
+                ],
+                "strength": "8/8",
+                "status": "engaged",
+                "controllable": true,
+                "order": null,
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-c",
+                "position": [
+                  1300,
+                  700
+                ],
+                "strength": "8/8",
+                "status": "moving",
+                "controllable": true,
+                "order": null,
+                "pending_order": null,
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": null,
+                "casualties_recent": 0
+              }
+            ],
+            "contacts": [],
+            "recent_decisions": [],
+            "notes": []
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent",
+              "orders",
+              "standing_orders"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "intent"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "attack",
+                        "move",
+                        "sweep",
+                        "defend",
+                        "patrol",
+                        "reinforce"
+                      ]
+                    },
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "objective_id": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "radius": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 2000
+                    },
+                    "intent": {
+                      "type": "string",
+                      "maxLength": 240
+                    }
+                  }
+                }
+              },
+              "standing_orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "group_id",
+                    "allowed"
+                  ],
+                  "properties": {
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "allowed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "press",
+                          "hold",
+                          "fall_back",
+                          "flank",
+                          "call_support"
+                        ]
+                      }
+                    },
+                    "anchor_objective_id": {
+                      "type": "string"
+                    },
+                    "leash_m": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 5000
+                    }
+                  }
+                }
+              },
+              "memory_note": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      },
+      {
+        "operation": "classify",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:s2",
+          "tier": "stavka/sergeant",
+          "state": {
+            "groups": {
+              "g0": {
+                "group_id": "g-a",
+                "strength_current": 8,
+                "strength_fraction": 1,
+                "status": "idle",
+                "order": "defend_group",
+                "objective_status": "friendly",
+                "distance_to_objective_m": 28,
+                "contacts_in_range": 1,
+                "strength_ratio": 8,
+                "nearest_contact_m": 197,
+                "nearest_contact_age_s": 40,
+                "nearest_contact_confidence": "stale",
+                "contact_to_objective_m": 224,
+                "casualties_last_2_min": 0,
+                "seconds_since_last_casualty": null,
+                "may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ]
+              },
+              "g1": {
+                "group_id": "g-b",
+                "strength_current": 8,
+                "strength_fraction": 1,
+                "status": "engaged",
+                "order": "attack_group",
+                "objective_status": "contested",
+                "distance_to_objective_m": 54,
+                "contacts_in_range": 1,
+                "strength_ratio": 8,
+                "nearest_contact_m": 151,
+                "nearest_contact_age_s": 2,
+                "nearest_contact_confidence": "confirmed",
+                "contact_to_objective_m": 100,
+                "casualties_last_2_min": 0,
+                "seconds_since_last_casualty": null,
+                "may": [
+                  "press",
+                  "hold",
+                  "fall_back"
+                ]
+              },
+              "g2": {
+                "group_id": "g-c",
+                "strength_current": 6,
+                "strength_fraction": 0.75,
+                "status": "engaged",
+                "order": "attack_group",
+                "objective_status": "contested",
+                "distance_to_objective_m": 224,
+                "contacts_in_range": 1,
+                "strength_ratio": 6,
+                "nearest_contact_m": 316,
+                "nearest_contact_age_s": 2,
+                "nearest_contact_confidence": "confirmed",
+                "contact_to_objective_m": 100,
+                "casualties_last_2_min": 1,
+                "seconds_since_last_casualty": 0,
+                "may": [
+                  "hold",
+                  "fall_back"
+                ]
+              }
+            },
+            "triage": {
+              "events": [
+                {
+                  "type": "enemy_detected",
+                  "significance": "urgent",
+                  "group_id": "g-b",
+                  "group_known": true
+                },
+                {
+                  "type": "casualty",
+                  "significance": "notable",
+                  "group_id": "g-c",
+                  "group_known": true
+                },
+                {
+                  "type": "enemy_detected",
+                  "significance": "notable",
+                  "group_id": "g-a",
+                  "group_known": true
+                }
+              ],
+              "urgent_events": 1,
+              "seconds_since_general_decision": 7,
+              "groups": 3,
+              "contacts": 2
+            }
+          },
+          "questions": {
+            "g0.action": {
+              "type": "choice",
+              "text": "What should group g0 do now?",
+              "criteria": {
+                "press": "Advance on the contact and attack it.",
+                "hold": "Stay in place and defend the current position.",
+                "fall_back": "Break contact and withdraw to the nearest held objective.",
+                "flank": "Move around the contact and sweep it from the side.",
+                "call_support": "Keep the current order and ask the general for help."
+              }
+            },
+            "g0.threat": {
+              "type": "noul",
+              "text": "Is the nearest contact a threat to the objective of group g0?"
+            },
+            "g0.urgency": {
+              "type": "score",
+              "text": "How urgent is the situation of group g0?",
+              "criteria": [
+                "routine",
+                "elevated",
+                "critical"
+              ]
+            },
+            "g1.action": {
+              "type": "choice",
+              "text": "What should group g1 do now?",
+              "criteria": {
+                "press": "Advance on the contact and attack it.",
+                "hold": "Stay in place and defend the current position.",
+                "fall_back": "Break contact and withdraw to the nearest held objective.",
+                "flank": "Move around the contact and sweep it from the side.",
+                "call_support": "Keep the current order and ask the general for help."
+              }
+            },
+            "g1.threat": {
+              "type": "noul",
+              "text": "Is the nearest contact a threat to the objective of group g1?"
+            },
+            "g1.urgency": {
+              "type": "score",
+              "text": "How urgent is the situation of group g1?",
+              "criteria": [
+                "routine",
+                "elevated",
+                "critical"
+              ]
+            },
+            "g2.action": {
+              "type": "choice",
+              "text": "What should group g2 do now?",
+              "criteria": {
+                "press": "Advance on the contact and attack it.",
+                "hold": "Stay in place and defend the current position.",
+                "fall_back": "Break contact and withdraw to the nearest held objective.",
+                "flank": "Move around the contact and sweep it from the side.",
+                "call_support": "Keep the current order and ask the general for help."
+              }
+            },
+            "g2.threat": {
+              "type": "noul",
+              "text": "Is the nearest contact a threat to the objective of group g2?"
+            },
+            "g2.urgency": {
+              "type": "score",
+              "text": "How urgent is the situation of group g2?",
+              "criteria": [
+                "routine",
+                "elevated",
+                "critical"
+              ]
+            },
+            "triage.early": {
+              "type": "noul",
+              "text": "Do these events warrant an immediate new decision from the general?"
+            }
+          },
+          "deadline_ms": 2000
+        }
+      },
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:g3",
+          "tier": "stavka/commander",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.",
+          "input": {
+            "trigger": "sergeant:g-b",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 8,
+              "doctrine": "balanced",
+              "players": {
+                "friendly": 0,
+                "enemy": 2
+              }
+            },
+            "resources": {
+              "manpower": 48,
+              "spawn_cost": 6,
+              "groups": 3,
+              "group_cap": 12,
+              "reinforcement_cooldown_seconds": 0
+            },
+            "objectives": [
+              {
+                "id": "obj-hq",
+                "name": "HQ",
+                "status": "friendly",
+                "position": [
+                  500,
+                  500
+                ],
+                "own_groups_within_300m": 1,
+                "contacts_within_range": 1
+              },
+              {
+                "id": "obj-farm",
+                "name": "Farm",
+                "status": "contested",
+                "position": [
+                  1500,
+                  800
+                ],
+                "own_groups_within_300m": 2,
+                "contacts_within_range": 1
+              },
+              {
+                "id": "obj-town",
+                "name": "Town",
+                "status": "enemy",
+                "position": [
+                  2500,
+                  2500
+                ],
+                "own_groups_within_300m": 0,
+                "contacts_within_range": 0
+              }
+            ],
+            "groups": [
+              {
+                "id": "g-a",
+                "position": [
+                  520,
+                  520
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": "defend_group obj-hq",
+                "pending_order": "defend_group obj-hq",
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": 197,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-b",
+                "position": [
+                  1450,
+                  780
+                ],
+                "strength": "8/8",
+                "status": "engaged",
+                "controllable": true,
+                "order": "attack_group",
+                "pending_order": "attack_group",
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back"
+                ],
+                "nearest_contact_m": 151,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-c",
+                "position": [
+                  1300,
+                  700
+                ],
+                "strength": "6/8",
+                "status": "engaged",
+                "controllable": true,
+                "order": "attack_group obj-farm",
+                "pending_order": "attack_group obj-farm",
+                "sergeant_may": [
+                  "hold",
+                  "fall_back"
+                ],
+                "nearest_contact_m": 316,
+                "casualties_recent": 1
+              }
+            ],
+            "contacts": [
+              {
+                "id": "k-1",
+                "position": [
+                  1600,
+                  800
+                ],
+                "type": "unknown",
+                "estimated_count": 1,
+                "confidence": "confirmed",
+                "age_seconds": 2,
+                "reported_by": "g-b"
+              },
+              {
+                "id": "k-2",
+                "position": [
+                  700,
+                  600
+                ],
+                "type": "unknown",
+                "estimated_count": 1,
+                "confidence": "stale",
+                "age_seconds": 40,
+                "reported_by": "g-a"
+              }
+            ],
+            "recent_decisions": [
+              {
+                "intent": "Push two squads onto the farm; the HQ squad stays.",
+                "status": "applied",
+                "orders": [
+                  "attack_group obj-farm by g-b: accepted",
+                  "attack_group obj-farm by g-c: accepted",
+                  "defend_group obj-hq by g-a: accepted"
+                ],
+                "rejected": []
+              }
+            ],
+            "notes": []
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent",
+              "orders",
+              "standing_orders"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "intent"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "attack",
+                        "move",
+                        "sweep",
+                        "defend",
+                        "patrol",
+                        "reinforce"
+                      ]
+                    },
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "objective_id": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "radius": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 2000
+                    },
+                    "intent": {
+                      "type": "string",
+                      "maxLength": 240
+                    }
+                  }
+                }
+              },
+              "standing_orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "group_id",
+                    "allowed"
+                  ],
+                  "properties": {
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "allowed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "press",
+                          "hold",
+                          "fall_back",
+                          "flank",
+                          "call_support"
+                        ]
+                      }
+                    },
+                    "anchor_objective_id": {
+                      "type": "string"
+                    },
+                    "leash_m": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 5000
+                    }
+                  }
+                }
+              },
+              "memory_note": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      },
+      {
+        "operation": "classify",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:s4",
+          "tier": "stavka/sergeant",
+          "state": {
+            "groups": {
+              "g0": {
+                "group_id": "g-a",
+                "strength_current": 8,
+                "strength_fraction": 1,
+                "status": "idle",
+                "order": "defend_group",
+                "objective_status": "friendly",
+                "distance_to_objective_m": 28,
+                "contacts_in_range": 1,
+                "strength_ratio": 8,
+                "nearest_contact_m": 197,
+                "nearest_contact_age_s": 40,
+                "nearest_contact_confidence": "stale",
+                "contact_to_objective_m": 224,
+                "casualties_last_2_min": 0,
+                "seconds_since_last_casualty": null,
+                "may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ]
+              },
+              "g1": {
+                "group_id": "g-b",
+                "strength_current": 8,
+                "strength_fraction": 1,
+                "status": "engaged",
+                "order": "attack_group",
+                "objective_status": "contested",
+                "distance_to_objective_m": 54,
+                "contacts_in_range": 1,
+                "strength_ratio": 8,
+                "nearest_contact_m": 151,
+                "nearest_contact_age_s": 2,
+                "nearest_contact_confidence": "confirmed",
+                "contact_to_objective_m": 100,
+                "casualties_last_2_min": 0,
+                "seconds_since_last_casualty": null,
+                "may": [
+                  "press",
+                  "hold",
+                  "fall_back"
+                ]
+              },
+              "g2": {
+                "group_id": "g-c",
+                "strength_current": 6,
+                "strength_fraction": 0.75,
+                "status": "engaged",
+                "order": "attack_group",
+                "objective_status": "contested",
+                "distance_to_objective_m": 224,
+                "contacts_in_range": 1,
+                "strength_ratio": 6,
+                "nearest_contact_m": 316,
+                "nearest_contact_age_s": 2,
+                "nearest_contact_confidence": "confirmed",
+                "contact_to_objective_m": 100,
+                "casualties_last_2_min": 1,
+                "seconds_since_last_casualty": 69,
+                "may": [
+                  "press",
+                  "hold",
+                  "fall_back"
+                ]
+              }
+            }
+          },
+          "questions": {
+            "g0.action": {
+              "type": "choice",
+              "text": "What should group g0 do now?",
+              "criteria": {
+                "press": "Advance on the contact and attack it.",
+                "hold": "Stay in place and defend the current position.",
+                "fall_back": "Break contact and withdraw to the nearest held objective.",
+                "flank": "Move around the contact and sweep it from the side.",
+                "call_support": "Keep the current order and ask the general for help."
+              }
+            },
+            "g0.threat": {
+              "type": "noul",
+              "text": "Is the nearest contact a threat to the objective of group g0?"
+            },
+            "g0.urgency": {
+              "type": "score",
+              "text": "How urgent is the situation of group g0?",
+              "criteria": [
+                "routine",
+                "elevated",
+                "critical"
+              ]
+            },
+            "g1.action": {
+              "type": "choice",
+              "text": "What should group g1 do now?",
+              "criteria": {
+                "press": "Advance on the contact and attack it.",
+                "hold": "Stay in place and defend the current position.",
+                "fall_back": "Break contact and withdraw to the nearest held objective.",
+                "flank": "Move around the contact and sweep it from the side.",
+                "call_support": "Keep the current order and ask the general for help."
+              }
+            },
+            "g1.threat": {
+              "type": "noul",
+              "text": "Is the nearest contact a threat to the objective of group g1?"
+            },
+            "g1.urgency": {
+              "type": "score",
+              "text": "How urgent is the situation of group g1?",
+              "criteria": [
+                "routine",
+                "elevated",
+                "critical"
+              ]
+            },
+            "g2.action": {
+              "type": "choice",
+              "text": "What should group g2 do now?",
+              "criteria": {
+                "press": "Advance on the contact and attack it.",
+                "hold": "Stay in place and defend the current position.",
+                "fall_back": "Break contact and withdraw to the nearest held objective.",
+                "flank": "Move around the contact and sweep it from the side.",
+                "call_support": "Keep the current order and ask the general for help."
+              }
+            },
+            "g2.threat": {
+              "type": "noul",
+              "text": "Is the nearest contact a threat to the objective of group g2?"
+            },
+            "g2.urgency": {
+              "type": "score",
+              "text": "How urgent is the situation of group g2?",
+              "criteria": [
+                "routine",
+                "elevated",
+                "critical"
+              ]
+            }
+          },
+          "deadline_ms": 2000
+        }
+      },
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:g5",
+          "tier": "stavka/commander",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups, leave the map or exceed the reserve are rejected and logged.",
+          "input": {
+            "trigger": "alarm",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 14,
+              "doctrine": "balanced",
+              "players": {
+                "friendly": 0,
+                "enemy": 2
+              }
+            },
+            "resources": {
+              "manpower": 48,
+              "spawn_cost": 6,
+              "groups": 3,
+              "group_cap": 12,
+              "reinforcement_cooldown_seconds": 0
+            },
+            "objectives": [
+              {
+                "id": "obj-hq",
+                "name": "HQ",
+                "status": "friendly",
+                "position": [
+                  500,
+                  500
+                ],
+                "own_groups_within_300m": 1,
+                "contacts_within_range": 1
+              },
+              {
+                "id": "obj-farm",
+                "name": "Farm",
+                "status": "contested",
+                "position": [
+                  1500,
+                  800
+                ],
+                "own_groups_within_300m": 2,
+                "contacts_within_range": 1
+              },
+              {
+                "id": "obj-town",
+                "name": "Town",
+                "status": "enemy",
+                "position": [
+                  2500,
+                  2500
+                ],
+                "own_groups_within_300m": 0,
+                "contacts_within_range": 0
+              }
+            ],
+            "groups": [
+              {
+                "id": "g-a",
+                "position": [
+                  520,
+                  520
+                ],
+                "strength": "8/8",
+                "status": "idle",
+                "controllable": true,
+                "order": "defend_group",
+                "pending_order": "defend_group",
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back",
+                  "call_support"
+                ],
+                "nearest_contact_m": 197,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-b",
+                "position": [
+                  1450,
+                  780
+                ],
+                "strength": "8/8",
+                "status": "engaged",
+                "controllable": true,
+                "order": "attack_group",
+                "pending_order": "attack_group",
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back"
+                ],
+                "nearest_contact_m": 151,
+                "casualties_recent": 0
+              },
+              {
+                "id": "g-c",
+                "position": [
+                  1300,
+                  700
+                ],
+                "strength": "6/8",
+                "status": "engaged",
+                "controllable": true,
+                "order": "defend_group",
+                "pending_order": "defend_group",
+                "sergeant_may": [
+                  "press",
+                  "hold",
+                  "fall_back"
+                ],
+                "nearest_contact_m": 316,
+                "casualties_recent": 1
+              }
+            ],
+            "contacts": [
+              {
+                "id": "k-1",
+                "position": [
+                  1600,
+                  800
+                ],
+                "type": "unknown",
+                "estimated_count": 1,
+                "confidence": "confirmed",
+                "age_seconds": 2,
+                "reported_by": "g-b"
+              },
+              {
+                "id": "k-2",
+                "position": [
+                  700,
+                  600
+                ],
+                "type": "unknown",
+                "estimated_count": 1,
+                "confidence": "stale",
+                "age_seconds": 40,
+                "reported_by": "g-a"
+              }
+            ],
+            "recent_decisions": [
+              {
+                "intent": "The farm fight is critical: reinforce from the HQ.",
+                "status": "applied",
+                "orders": [
+                  "spawn_group obj-hq: sent"
+                ],
+                "rejected": []
+              },
+              {
+                "intent": "Push two squads onto the farm; the HQ squad stays.",
+                "status": "applied",
+                "orders": [
+                  "attack_group obj-farm by g-b: accepted",
+                  "attack_group obj-farm by g-c: accepted",
+                  "defend_group obj-hq by g-a: accepted"
+                ],
+                "rejected": []
+              }
+            ],
+            "notes": []
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent",
+              "orders",
+              "standing_orders"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "action",
+                    "intent"
+                  ],
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "attack",
+                        "move",
+                        "sweep",
+                        "defend",
+                        "patrol",
+                        "reinforce"
+                      ]
+                    },
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "objective_id": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "radius": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 2000
+                    },
+                    "intent": {
+                      "type": "string",
+                      "maxLength": 240
+                    }
+                  }
+                }
+              },
+              "standing_orders": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "group_id",
+                    "allowed"
+                  ],
+                  "properties": {
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "allowed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "press",
+                          "hold",
+                          "fall_back",
+                          "flank",
+                          "call_support"
+                        ]
+                      }
+                    },
+                    "anchor_objective_id": {
+                      "type": "string"
+                    },
+                    "leash_m": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 5000
+                    }
+                  }
+                }
+              },
+              "memory_note": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      }
+    ],
+    "recordings": {
+      "586a8bba0e3df878dfb0a749d33e49ee520a87f46cbabcf63cc3d12f125e8402": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/general",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "intent": "Push two squads onto the farm; the HQ squad stays.",
+            "orders": [
+              {
+                "action": "attack",
+                "group_id": "g-b",
+                "objective_id": "obj-farm",
+                "intent": "Assault the farm."
+              },
+              {
+                "action": "attack",
+                "group_id": "g-c",
+                "objective_id": "obj-farm",
+                "intent": "Support the assault."
+              },
+              {
+                "action": "defend",
+                "group_id": "g-a",
+                "objective_id": "obj-hq",
+                "intent": "Garrison the HQ."
+              }
+            ],
+            "standing_orders": [
+              {
+                "group_id": "g-b",
+                "allowed": [
+                  "press",
+                  "hold",
+                  "fall_back"
+                ],
+                "anchor_objective_id": "obj-farm",
+                "leash_m": 600
+              },
+              {
+                "group_id": "g-c",
+                "allowed": [
+                  "hold",
+                  "fall_back"
+                ],
+                "anchor_objective_id": "obj-farm"
+              }
+            ]
+          },
+          "request_id": "60eabe85074d22c1:7:g1"
+        }
+      },
+      "740ebfca0cf421ebd7025427436499db0a2be53f2c1c2ae442229b63dc32ea8f": {
+        "operation": "classify",
+        "result": {
+          "status": "ok",
+          "model": "scripted/sergeant",
+          "latency_ms": 140,
+          "usage": {
+            "input_tokens": 320,
+            "output_tokens": 0
+          },
+          "answers": {
+            "g0.action": {
+              "type": "choice",
+              "label": "hold",
+              "confidence": 0.45,
+              "probabilities": {
+                "hold": 0.45
+              }
+            },
+            "g0.threat": {
+              "type": "noul",
+              "probability": 0.2
+            },
+            "g0.urgency": {
+              "type": "score",
+              "score": 0,
+              "confidence": 0.8,
+              "probabilities": [
+                0.8,
+                0.09999999999999998,
+                0.09999999999999998
+              ]
+            },
+            "g1.action": {
+              "type": "choice",
+              "label": "press",
+              "confidence": 0.88,
+              "probabilities": {
+                "press": 0.88
+              }
+            },
+            "g1.threat": {
+              "type": "noul",
+              "probability": 0.9
+            },
+            "g1.urgency": {
+              "type": "score",
+              "score": 2,
+              "confidence": 0.8,
+              "probabilities": [
+                0.09999999999999998,
+                0.09999999999999998,
+                0.8
+              ]
+            },
+            "g2.action": {
+              "type": "choice",
+              "label": "flank",
+              "confidence": 0.9,
+              "probabilities": {
+                "flank": 0.9
+              }
+            },
+            "g2.threat": {
+              "type": "noul",
+              "probability": 0.6
+            },
+            "g2.urgency": {
+              "type": "score",
+              "score": 1,
+              "confidence": 0.7,
+              "probabilities": [
+                0.15000000000000002,
+                0.7,
+                0.15000000000000002
+              ]
+            },
+            "triage.early": {
+              "type": "noul",
+              "probability": 0.3
+            }
+          },
+          "request_id": "60eabe85074d22c1:7:s2"
+        }
+      },
+      "efbe5aa10ce4c4dce61bac563b7e965a6195984faac7d6d96cfbe38f053f9e54": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/general",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "intent": "The farm fight is critical: reinforce from the HQ.",
+            "orders": [
+              {
+                "action": "reinforce",
+                "objective_id": "obj-hq",
+                "intent": "Raise a squad to relieve g-b."
+              }
+            ],
+            "standing_orders": [
+              {
+                "group_id": "g-c",
+                "allowed": [
+                  "press",
+                  "hold",
+                  "fall_back"
+                ],
+                "anchor_objective_id": "obj-farm"
+              }
+            ]
+          },
+          "request_id": "60eabe85074d22c1:7:g3"
+        }
+      },
+      "4709232c4cccfeb24e197001083211f075611a4eed7c7fcf3ee6dcf283835802": {
+        "operation": "classify",
+        "result": {
+          "status": "ok",
+          "model": "scripted/sergeant",
+          "latency_ms": 140,
+          "usage": {
+            "input_tokens": 320,
+            "output_tokens": 0
+          },
+          "answers": {
+            "g0.action": {
+              "type": "choice",
+              "label": "hold",
+              "confidence": 0.9,
+              "probabilities": {
+                "hold": 0.9
+              }
+            },
+            "g0.threat": {
+              "type": "noul",
+              "probability": 0.3
+            },
+            "g0.urgency": {
+              "type": "score",
+              "score": 0,
+              "confidence": 0.9,
+              "probabilities": [
+                0.9,
+                0.04999999999999999,
+                0.04999999999999999
+              ]
+            },
+            "g1.action": {
+              "type": "choice",
+              "label": "fall_back",
+              "confidence": 0.8,
+              "probabilities": {
+                "fall_back": 0.8
+              }
+            },
+            "g1.threat": {
+              "type": "noul",
+              "probability": 0.7
+            },
+            "g1.urgency": {
+              "type": "score",
+              "score": 1,
+              "confidence": 0.7,
+              "probabilities": [
+                0.15000000000000002,
+                0.7,
+                0.15000000000000002
+              ]
+            },
+            "g2.action": {
+              "type": "choice",
+              "label": "hold",
+              "confidence": 0.7,
+              "probabilities": {
+                "hold": 0.7
+              }
+            },
+            "g2.threat": {
+              "type": "noul",
+              "probability": 0.5
+            },
+            "g2.urgency": {
+              "type": "score",
+              "score": 1,
+              "confidence": 0.7,
+              "probabilities": [
+                0.15000000000000002,
+                0.7,
+                0.15000000000000002
+              ]
+            }
+          },
+          "request_id": "60eabe85074d22c1:7:s4"
+        }
+      },
+      "865a4f37f9917c4dc90ac674551793230a05b0ed68bc9443d20b09bab5d9ffff": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/general",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "intent": "Hold course; nothing has changed.",
+            "orders": [],
+            "standing_orders": []
+          },
+          "request_id": "60eabe85074d22c1:7:g5"
+        }
+      }
+    }
+  },
+  "expect": {
+    "debrief": {
+      "markdown": null,
+      "model": null,
+      "status": "unavailable",
+      "written_at_ms": null
+    },
+    "errors": [],
+    "final": {
+      "decisions": [
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-1",
+          "inference_status": "ok",
+          "intent": "Push two squads onto the farm; the HQ squad stays.",
+          "model": "scripted/general",
+          "orders": [
+            {
+              "command_id": "c7-1",
+              "group_id": "g-b",
+              "intent": "Assault the farm.",
+              "outcome": "accepted",
+              "reason": null,
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c7-2",
+              "group_id": "g-c",
+              "intent": "Support the assault.",
+              "outcome": "accepted",
+              "reason": null,
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c7-3",
+              "group_id": "g-a",
+              "intent": "Garrison the HQ.",
+              "outcome": "accepted",
+              "reason": null,
+              "type": "defend_group"
+            }
+          ],
+          "status": "applied",
+          "trigger": "alarm"
+        },
+        {
+          "actor": "sergeant",
+          "group_id": "g-a",
+          "id": "d7-2",
+          "inference_status": "ok",
+          "intent": "keep order (below_confidence: hold)",
+          "model": "scripted/sergeant",
+          "orders": [],
+          "status": "discarded",
+          "trigger": "eval-session:7:3"
+        },
+        {
+          "actor": "sergeant",
+          "group_id": "g-b",
+          "id": "d7-3",
+          "inference_status": "ok",
+          "intent": "press",
+          "model": "scripted/sergeant",
+          "orders": [
+            {
+              "command_id": "c7-4",
+              "group_id": "g-b",
+              "intent": "Sergeant of g-b: press the contact.",
+              "outcome": "accepted",
+              "reason": null,
+              "type": "attack_group"
+            }
+          ],
+          "status": "applied",
+          "trigger": "eval-session:7:1"
+        },
+        {
+          "actor": "sergeant",
+          "group_id": "g-c",
+          "id": "d7-4",
+          "inference_status": "ok",
+          "intent": "keep order (outside_standing_order: flank)",
+          "model": "scripted/sergeant",
+          "orders": [],
+          "status": "discarded",
+          "trigger": "eval-session:7:2"
+        },
+        {
+          "actor": "sergeant",
+          "group_id": null,
+          "id": "d7-5",
+          "inference_status": "ok",
+          "intent": "triage: routine (3 event(s))",
+          "model": "scripted/sergeant",
+          "orders": [],
+          "status": "discarded",
+          "trigger": "eval-session:7:1"
+        },
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-6",
+          "inference_status": "ok",
+          "intent": "The farm fight is critical: reinforce from the HQ.",
+          "model": "scripted/general",
+          "orders": [
+            {
+              "command_id": "c7-5",
+              "group_id": null,
+              "intent": "Raise a squad to relieve g-b.",
+              "outcome": "queued",
+              "reason": null,
+              "type": "spawn_group"
+            }
+          ],
+          "status": "applied",
+          "trigger": "sergeant:g-b"
+        },
+        {
+          "actor": "sergeant",
+          "group_id": "g-a",
+          "id": "d7-7",
+          "inference_status": "ok",
+          "intent": "hold",
+          "model": "scripted/sergeant",
+          "orders": [
+            {
+              "command_id": "c7-6",
+              "group_id": "g-a",
+              "intent": "Sergeant of g-a: hold in place.",
+              "outcome": "queued",
+              "reason": null,
+              "type": "defend_group"
+            }
+          ],
+          "status": "applied",
+          "trigger": "heartbeat"
+        },
+        {
+          "actor": "sergeant",
+          "group_id": "g-b",
+          "id": "d7-8",
+          "inference_status": "ok",
+          "intent": "keep order (outside_leash: fall_back)",
+          "model": "scripted/sergeant",
+          "orders": [],
+          "status": "discarded",
+          "trigger": "heartbeat"
+        },
+        {
+          "actor": "sergeant",
+          "group_id": "g-c",
+          "id": "d7-9",
+          "inference_status": "ok",
+          "intent": "hold",
+          "model": "scripted/sergeant",
+          "orders": [
+            {
+              "command_id": "c7-7",
+              "group_id": "g-c",
+              "intent": "Sergeant of g-c: hold in place.",
+              "outcome": "queued",
+              "reason": null,
+              "type": "defend_group"
+            }
+          ],
+          "status": "applied",
+          "trigger": "heartbeat"
+        },
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-10",
+          "inference_status": "ok",
+          "intent": "Hold course; nothing has changed.",
+          "model": "scripted/general",
+          "orders": [],
+          "status": "applied",
+          "trigger": "alarm"
+        }
+      ],
+      "mission_ended": false,
+      "mode": "llm",
+      "receipts": [
+        {
+          "command_id": "c7-1",
+          "decision_id": "d7-1",
+          "reason": null,
+          "status": "accepted",
+          "type": "attack_group"
+        },
+        {
+          "command_id": "c7-2",
+          "decision_id": "d7-1",
+          "reason": null,
+          "status": "accepted",
+          "type": "attack_group"
+        },
+        {
+          "command_id": "c7-3",
+          "decision_id": "d7-1",
+          "reason": null,
+          "status": "accepted",
+          "type": "defend_group"
+        },
+        {
+          "command_id": "c7-4",
+          "decision_id": "d7-3",
+          "reason": null,
+          "status": "accepted",
+          "type": "attack_group"
+        },
+        {
+          "command_id": "c7-5",
+          "decision_id": "d7-6",
+          "reason": null,
+          "status": "pending",
+          "type": "spawn_group"
+        },
+        {
+          "command_id": "c7-6",
+          "decision_id": "d7-7",
+          "reason": null,
+          "status": "pending",
+          "type": "defend_group"
+        },
+        {
+          "command_id": "c7-7",
+          "decision_id": "d7-9",
+          "reason": null,
+          "status": "pending",
+          "type": "defend_group"
+        }
+      ],
+      "requests_used": 5
+    },
+    "ticks": [
+      {
+        "commands": [],
+        "mode": "rule",
+        "request_full_snapshot": false,
+        "tick_id": 1,
+        "tick_rate_hint": 1000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-1",
+            "params": {
+              "destination": [
+                1500,
+                20,
+                800
+              ],
+              "group_id": "g-b"
+            },
+            "type": "attack_group"
+          },
+          {
+            "command_id": "c7-2",
+            "params": {
+              "destination": [
+                1500,
+                20,
+                800
+              ],
+              "group_id": "g-c"
+            },
+            "type": "attack_group"
+          },
+          {
+            "command_id": "c7-3",
+            "params": {
+              "group_id": "g-a",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "radius": 50
+            },
+            "type": "defend_group"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 2,
+        "tick_rate_hint": 1000
+      },
+      {
+        "commands": [],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 3,
+        "tick_rate_hint": 1000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-4",
+            "params": {
+              "destination": [
+                1600,
+                20,
+                800
+              ],
+              "group_id": "g-b"
+            },
+            "type": "attack_group"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 4,
+        "tick_rate_hint": 1000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-5",
+            "params": {
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "target_objective": "obj-hq",
+              "template": "infantry_squad"
+            },
+            "type": "spawn_group"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 5,
+        "tick_rate_hint": 1000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-5",
+            "params": {
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "target_objective": "obj-hq",
+              "template": "infantry_squad"
+            },
+            "type": "spawn_group"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 6,
+        "tick_rate_hint": 1000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-5",
+            "params": {
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "target_objective": "obj-hq",
+              "template": "infantry_squad"
+            },
+            "type": "spawn_group"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 7,
+        "tick_rate_hint": 1000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-6",
+            "params": {
+              "group_id": "g-a",
+              "position": [
+                520,
+                20,
+                520
+              ],
+              "radius": 30
+            },
+            "type": "defend_group"
+          },
+          {
+            "command_id": "c7-7",
+            "params": {
+              "group_id": "g-c",
+              "position": [
+                1300,
+                20,
+                700
+              ],
+              "radius": 30
+            },
+            "type": "defend_group"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 8,
+        "tick_rate_hint": 1000
+      }
+    ]
+  }
+}
