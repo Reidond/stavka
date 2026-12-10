@@ -693,6 +693,35 @@ describe("one captured session through the app, the Commander and inference", ()
       }
       // No command was sent twice: each was answered before the resend delay.
       for (const delivery of run.addon.delivered.values()) expect(delivery.ticks).toHaveLength(1);
+      for (const receipt of final.receipts) expect(receipt.order?.attempts).toBe(1);
+      expect(final.receipts.find((receipt) => receipt.command_id === "c1-2")?.order).toMatchObject({
+        intent: "Close to 60 m west of capture-obj and wait.",
+        group_id: GROUP,
+        state: "failed",
+        answer: { status: "failed", reason: "superseded" },
+      });
+    });
+
+    it("keeps the captured receipts for commands it did not send apart from its own", async () => {
+      // The capture was recorded against a scripted endpoint; its receipts
+      // name that script's command ids.
+      const final = await readJson<SessionDetail>(
+        await run.stack.operator("GET", SESSION),
+        "session",
+      );
+      const foreign = new Set((final.unmatched_receipts ?? []).map((entry) => entry.command_id));
+      expect([...foreign].slice().sort()).toEqual([
+        "capture-attack",
+        "capture-bad-template",
+        "capture-defend",
+        "capture-despawn",
+        "capture-move",
+        "capture-objective",
+        "capture-patrol",
+        "capture-spawn",
+        "capture-unknown-group",
+      ]);
+      expect(final.receipts.some((receipt) => foreign.has(receipt.command_id))).toBe(false);
     });
 
     it("reports usage per tier and model for the calls that ran, and nothing for the others", async () => {
