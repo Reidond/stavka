@@ -71,18 +71,22 @@ describe("game ingress: bodies as the 1.9.0.47 engine sends them", () => {
     expect([...paths].sort()).toEqual(["/api/connect", "/api/map", "/api/tick"]);
   });
 
+  it("posts a streamed body the way the engine does: nothing declares its length", () => {
+    const init: RequestInit & { readonly duplex: "half" } = {
+      method: "POST",
+      body: chunked(new Uint8Array(16), 4),
+      duplex: "half",
+    };
+    const request = new Request("https://stavka.sands.red/api/tick", init);
+    expect(request.headers.has("content-length")).toBe(false);
+    expect(request.body).not.toBeNull();
+  });
+
   it("accepts every captured body as a chunked stream with no Content-Length", async () => {
     const app = harness();
     for (const capture of index) {
       const bytes = new Uint8Array(readFileSync(new URL(capture.file, captures)));
       expect(bytes.byteLength).toBe(capture.body_bytes);
-      const request = new Request("https://stavka.sands.red/", {
-        method: "POST",
-        body: chunked(bytes, 1024),
-        duplex: "half",
-      } as RequestInit);
-      // What makes this the engine's shape: nothing declares the length.
-      expect(request.headers.get("content-length")).toBeNull();
       const response = await postAsEngine(app, capture.path, chunked(bytes, 1024), capture);
       expect(response.status, capture.file).toBe(200);
       expect(response.headers.get("content-type")).toContain("application/json");

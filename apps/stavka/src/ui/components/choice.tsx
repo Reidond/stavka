@@ -18,12 +18,6 @@ export function Choice<Value extends string>(props: {
         if (chosen !== undefined) props.onChange(chosen.value);
       }}
       {...(props.className === undefined ? {} : { className: props.className })}
-    >
-      {props.options.map((option) => (
-        <Select.Option key={option.value} value={option.value}>
-          {option.label}
-        </Select.Option>
-      ))}
-    </Select>
+    />
   );
 }
