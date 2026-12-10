@@ -78,11 +78,38 @@ export const InferenceApiLive = HttpApiBuilder.layer(InferenceApi).pipe(
   Layer.provide(HttpServer.layerServices),
 );
 
+const UNDECODABLE = JSON.stringify({
+  code: "BAD_REQUEST",
+  message: "the request does not match the contract",
+});
+
+/**
+ * `HttpApi` rejects a payload or query it cannot decode with an empty 400.
+ * The contract promises a `BAD_REQUEST` body there, so one is filled in.
+ */
+const withBadRequestBody = (response: Response): Response =>
+  response.status === 400 && response.body === null
+    ? new Response(UNDECODABLE, {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      })
+    : response;
+
 /**
  * A web-standard handler for the whole contract. `service` supplies
  * `InferenceService`; it is built once and reused for every request.
  */
-export const makeWebHandler = (service: Layer.Layer<InferenceService>) =>
-  HttpRouter.toWebHandler(InferenceApiLive.pipe(Layer.provide(service)), {
+export const makeWebHandler = (
+  service: Layer.Layer<InferenceService>,
+): {
+  readonly handler: (request: Request) => Promise<Response>;
+  readonly dispose: () => Promise<void>;
+} => {
+  const web = HttpRouter.toWebHandler(InferenceApiLive.pipe(Layer.provide(service)), {
     disableLogger: true,
   });
+  return {
+    handler: (request) => web.handler(request).then(withBadRequestBody),
+    dispose: web.dispose,
+  };
+};

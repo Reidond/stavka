@@ -36,13 +36,18 @@ export const outputChecker = (
     } catch {
       return { valid: false, problems: ["the reply is not one JSON value"] };
     }
-    const outcome = validator.validate(output);
-    if (outcome.valid) return { valid: true, output };
-    return {
-      valid: false,
-      problems: outcome.errors
-        .slice(0, MAX_PROBLEMS)
-        .map((error) => `${error.instanceLocation}: ${error.error}`),
-    };
+    try {
+      const outcome = validator.validate(output);
+      if (outcome.valid) return { valid: true, output };
+      return {
+        valid: false,
+        problems: outcome.errors
+          .slice(0, MAX_PROBLEMS)
+          .map((error) => `${error.instanceLocation}: ${error.error}`),
+      };
+    } catch {
+      // A keyword that only fails when it is reached, such as a bad `pattern`.
+      return { valid: false, problems: ["output_schema could not be evaluated on the reply"] };
+    }
   };
 };
