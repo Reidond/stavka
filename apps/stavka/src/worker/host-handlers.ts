@@ -13,8 +13,9 @@ import {
 
 /**
  * The agent's own errors keep their status and code. "No usable answer" is a
- * 503 when this deployment has no host configured and a 502 otherwise; it is
- * never a crash and never an HTML error page.
+ * 503 when this deployment has no host configured, a 504 when the host did
+ * not answer in time and a 502 otherwise; it is never a crash, never a hang
+ * and never an HTML error page.
  */
 const refuse = (failure: AgentError | HostUnreachable): Effect.Effect<never, HostError> => {
   if (failure instanceof HostUnreachable) {
@@ -23,6 +24,8 @@ const refuse = (failure: AgentError | HostUnreachable): Effect.Effect<never, Hos
         return Effect.fail(errorBody("HOST_NOT_CONFIGURED", failure.message));
       case "HOST_UNREACHABLE":
         return Effect.fail(errorBody("HOST_UNREACHABLE", failure.message));
+      case "HOST_TIMEOUT":
+        return Effect.fail(errorBody("HOST_TIMEOUT", failure.message));
       case "HOST_REFUSED":
         return Effect.fail(errorBody("HOST_REFUSED", failure.message));
       case "HOST_BAD_REPLY":
@@ -98,6 +101,15 @@ export const HostHandlersLive = HttpApiBuilder.group(AppApi, "host", (handlers) 
             ),
           )
           .pipe(Effect.catch(refuse)),
+      )
+      .handle("startInstall", ({ payload }) =>
+        host.call((agent) => agent.server.startInstall({ payload })).pipe(Effect.catch(refuse)),
+      )
+      .handle("installState", () =>
+        host.call((agent) => agent.server.installState()).pipe(Effect.catch(refuse)),
+      )
+      .handle("listBuilds", () =>
+        host.call((agent) => agent.builds.listBuilds()).pipe(Effect.catch(refuse)),
       )
       .handle("startCheck", ({ payload }) =>
         host.call((agent) => agent.checks.startCheck({ payload })).pipe(Effect.catch(refuse)),

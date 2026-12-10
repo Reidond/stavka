@@ -1,6 +1,6 @@
 import { statfs } from "node:fs/promises";
 
-import { CheckRun, type Slug } from "@stavka/host-api";
+import { CheckRun, InstallState, Slug } from "@stavka/host-api";
 import { Clock, Context, Data, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 
 import { AgentConfig } from "./config";
@@ -55,6 +55,35 @@ export const ResultFile = Schema.Struct({
 });
 export type ResultFile = typeof ResultFile.Type;
 
+/**
+ * What an upload may record beside a build, in `builds/.meta/<build>.json`.
+ * Every key is optional; a file of another shape is ignored.
+ */
+export const BuildMeta = Schema.Struct({
+  commit: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  label: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  dirty: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  uploaded_at_ms: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+});
+
+/** A build directory and what its upload recorded. */
+export interface StoredBuild {
+  readonly build: Slug;
+  readonly created_at_ms: number;
+  readonly commit: string | null;
+  readonly label: string | null;
+  readonly dirty: boolean | null;
+}
+
+/** The time in a build id of `pnpm mod:deploy`'s form, `b-YYYYMMDDTHHMMSS-…`, in UTC. */
+export const buildIdTime = (build: string): number | null => {
+  const match = /^b-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(?:-|$)/.exec(build);
+  if (match === null) return null;
+  const part = (index: number) => Number(match[index]);
+  const time = Date.UTC(part(1), part(2) - 1, part(3), part(4), part(5), part(6));
+  return Number.isFinite(time) && time >= 0 ? time : null;
+};
+
 const StoredLog = Schema.Array(
   Schema.Struct({ atMs: Schema.NullOr(Schema.Number), text: Schema.String }),
 );
@@ -65,6 +94,15 @@ export interface StoreShape {
   readonly buildExists: (build: Slug) => Effect.Effect<boolean, StoreError>;
   /** Replace the installed addon directory with a copy of the build. */
   readonly installBuild: (build: Slug) => Effect.Effect<void, StoreError>;
+  /** Every build directory, newest first. */
+  readonly builds: Effect.Effect<ReadonlyArray<StoredBuild>, StoreError>;
+  /** The sum of the sizes of a build's files. */
+  readonly buildSize: (build: Slug) => Effect.Effect<number, StoreError>;
+  /** Remove a build's directory and what its upload recorded. */
+  readonly removeBuild: (build: Slug) => Effect.Effect<void, StoreError>;
+  /** The install in progress or the last one; `null` when none is recorded or readable. */
+  readonly install: Effect.Effect<InstallState | null, StoreError>;
+  readonly setInstall: (state: InstallState) => Effect.Effect<void, StoreError>;
   readonly saveRun: (run: CheckRun) => Effect.Effect<void, StoreError>;
   readonly getRun: (runId: string) => Effect.Effect<Option.Option<CheckRun>, StoreError>;
   /** Newest first. */
@@ -136,6 +174,38 @@ export const StoreLive = Layer.effect(
         }),
       );
     const exists = (file: string) => guard(fs.exists(file));
+    const buildsRoot = path.join(root, "builds");
+    const metaFile = (build: string) => path.join(buildsRoot, ".meta", `${build}.json`);
+    const installFile = path.join(agent, "install.json");
+    const isSlug = Schema.is(Slug);
+    const text = (value: string | null | undefined): string | null => {
+      const trimmed = (value ?? "").trim().slice(0, 128).trim();
+      return trimmed === "" ? null : trimmed;
+    };
+    const describeBuild = (build: Slug) =>
+      Effect.gen(function* () {
+        const info = yield* fs.stat(paths.build(build));
+        if (info.type !== "Directory") return Option.none<StoredBuild>();
+        const meta = yield* readJson(BuildMeta, metaFile(build)).pipe(Effect.option);
+        const recorded = Option.getOrUndefined(meta);
+        const uploaded = recorded?.uploaded_at_ms;
+        const modified = Option.match(info.mtime, {
+          onNone: () => 0,
+          onSome: (date) => date.getTime(),
+        });
+        const created =
+          typeof uploaded === "number" && Number.isFinite(uploaded) && uploaded >= 0
+            ? uploaded
+            : (buildIdTime(build) ?? modified);
+        return Option.some<StoredBuild>({
+          build,
+          created_at_ms: Math.max(0, Math.floor(created)),
+          commit: text(recorded?.commit),
+          label: text(recorded?.label),
+          dirty: recorded?.dirty ?? null,
+        });
+        // A build that vanished or cannot be read is not listed.
+      }).pipe(Effect.orElseSucceed(() => Option.none<StoredBuild>()));
     const lockFile = (name: string) => path.join(locks, `${name}.lock`);
 
     const store: StoreShape = {
@@ -160,6 +230,43 @@ export const StoreLive = Layer.effect(
             yield* fs.remove(previous, { recursive: true, force: true });
           }),
         ),
+      builds: Effect.gen(function* () {
+        if (!(yield* exists(buildsRoot))) return [];
+        const names = (yield* guard(fs.readDirectory(buildsRoot))).filter(isSlug);
+        const all = yield* Effect.forEach(names, describeBuild, { concurrency: 8 });
+        return all
+          .flatMap((entry) => (Option.isSome(entry) ? [entry.value] : []))
+          .sort((a, b) => b.created_at_ms - a.created_at_ms || (a.build < b.build ? 1 : -1));
+      }),
+      buildSize: (build) =>
+        guard(
+          Effect.gen(function* () {
+            const directory = paths.build(build);
+            const entries = yield* fs.readDirectory(directory, { recursive: true });
+            const sizes = yield* Effect.forEach(
+              entries,
+              (entry) =>
+                fs.stat(path.join(directory, entry)).pipe(
+                  Effect.map((info) => (info.type === "File" ? Number(info.size) : 0)),
+                  Effect.orElseSucceed(() => 0),
+                ),
+              { concurrency: 16 },
+            );
+            return sizes.reduce((sum, size) => sum + size, 0);
+          }),
+        ),
+      removeBuild: (build) =>
+        guard(
+          Effect.gen(function* () {
+            yield* fs.remove(paths.build(build), { recursive: true, force: true });
+            yield* fs.remove(metaFile(build), { force: true });
+          }),
+        ),
+      install: Effect.gen(function* () {
+        if (!(yield* exists(installFile))) return null;
+        return yield* readJson(InstallState, installFile).pipe(Effect.orElseSucceed(() => null));
+      }),
+      setInstall: (state) => writeJson(installFile, state),
       saveRun: (run) => writeJson(path.join(runs, `${run.run_id}.json`), run),
       getRun: (runId) =>
         Effect.gen(function* () {

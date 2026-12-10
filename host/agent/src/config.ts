@@ -18,11 +18,14 @@ export interface AgentSettings {
   readonly checkTimeoutSeconds: number;
   readonly stopTimeoutSeconds: number;
   readonly pollIntervalMs: number;
+  /** How many of the newest builds an install keeps besides the installed one. */
+  readonly keepBuilds: number;
 }
 
 export const TEST_CONTAINER_PREFIX = "reforger-test-";
 export const CONNECTED_MARKER = "[Stavka] Commander connected.";
-export const AGENT_VERSION = "0.1.0";
+export const AGENT_VERSION = "0.2.0";
+export const DEFAULT_KEEP_BUILDS = 5;
 
 export class AgentConfig extends Context.Service<AgentConfig, AgentSettings>()(
   "@stavka/host-agent/AgentConfig",
@@ -46,6 +49,7 @@ const settings = Config.all({
   hostDataDir: Config.option(Config.string("STAVKA_HOST_DATA_DIR")),
   checkTimeoutSeconds: Config.int("STAVKA_CHECK_TIMEOUT_SECONDS").pipe(Config.withDefault(180)),
   stopTimeoutSeconds: Config.int("STAVKA_STOP_TIMEOUT_SECONDS").pipe(Config.withDefault(30)),
+  keepBuilds: Config.int("STAVKA_KEEP_BUILDS").pipe(Config.withDefault(DEFAULT_KEEP_BUILDS)),
 });
 
 export const AgentConfigLive = Layer.effect(

@@ -68,7 +68,13 @@ const ServerHandlers = HttpApiBuilder.group(HostApi, "server", (handlers) =>
     .handle("start", () => use((host) => host.start))
     .handle("stop", () => use((host) => host.stop))
     .handle("restart", () => use((host) => host.restart))
-    .handle("installAddon", ({ payload }) => use((host) => host.installAddon(payload))),
+    .handle("installAddon", ({ payload }) => use((host) => host.installAddon(payload)))
+    .handle("startInstall", ({ payload }) => use((host) => host.startInstall(payload)))
+    .handle("installState", () => use((host) => host.installState)),
+);
+
+const BuildsHandlers = HttpApiBuilder.group(HostApi, "builds", (handlers) =>
+  handlers.handle("listBuilds", () => use((host) => host.listBuilds)),
 );
 
 const ChecksHandlers = HttpApiBuilder.group(HostApi, "checks", (handlers) =>
@@ -90,5 +96,5 @@ const ObserveHandlers = HttpApiBuilder.group(HostApi, "observe", (handlers) =>
 
 /** The contract, implemented. Needs `Host` and the `HostAgentAuth` layer. */
 export const HostApiLive = HttpApiBuilder.layer(HostApi).pipe(
-  Layer.provide([ServerHandlers, ChecksHandlers, ObserveHandlers]),
+  Layer.provide([ServerHandlers, BuildsHandlers, ChecksHandlers, ObserveHandlers]),
 );

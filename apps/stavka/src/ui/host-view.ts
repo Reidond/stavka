@@ -1,4 +1,5 @@
 import {
+  type Build,
   type CheckRun,
   type CheckStatus,
   type LogLevel,
@@ -62,6 +63,7 @@ export const runSummary = (run: CheckRun): string => {
 export const unreachableTitle: Record<HostUnreachableReason, string> = {
   HOST_NOT_CONFIGURED: "The host agent is not configured in this deployment",
   HOST_UNREACHABLE: "The game host is unreachable",
+  HOST_TIMEOUT: "The game host did not answer in time",
   HOST_REFUSED: "The host agent refused the app",
   HOST_BAD_REPLY: "The host agent answered outside its contract",
 };
@@ -71,8 +73,18 @@ export const unreachableAdvice: Record<HostUnreachableReason, string> = {
     "The app needs the HOST_AGENT binding in its Wrangler configuration and the HOST_AGENT_BEARER secret.",
   HOST_UNREACHABLE:
     "Check that the stavka-cloudflared and stavka-host-agent units are running on the game host.",
+  HOST_TIMEOUT:
+    "The app stopped waiting. The tunnel or the host may be slow or down; an action that was sent may still have run, so read the status before repeating it.",
   HOST_REFUSED: "Set HOST_AGENT_BEARER on the app to the bearer the host agent was installed with.",
   HOST_BAD_REPLY: "The app and the host agent may be built from different contract versions.",
+};
+
+/** Where a build came from, as its upload recorded it: "06cc0c1b7960, dirty · label". */
+export const buildSource = (build: Build): string | null => {
+  const commit = build.commit === null ? null : build.commit.slice(0, 12);
+  const tree = commit === null ? null : build.dirty === true ? `${commit}, dirty` : commit;
+  const parts = [tree, build.label].filter((part): part is string => part !== null);
+  return parts.length === 0 ? null : parts.join(" · ");
 };
 
 const isSlug = Schema.is(Slug);

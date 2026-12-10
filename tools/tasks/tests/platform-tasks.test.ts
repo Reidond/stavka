@@ -13,7 +13,11 @@ import {
   blockedResult,
   buildId,
   MOD_CHECK_SCRIPT,
-  modDeployTask,
+  buildMeta,
+  deployDocument,
+  modInstallCommand,
+  modUploadTask,
+  parseDeployArguments,
   shellQuote,
 } from "../src/mod";
 import { verificationTask, workspaceReplayTask } from "../src/task-plan";
@@ -131,17 +135,66 @@ describe("mod tasks", () => {
     expect(buildId("52a9d4b0c1d2e3f4", false, 0)).toBe("b-19700101T000000-52a9d4b0c1d2");
   });
 
-  it("deploys by copying the sources and asking the agent to install them", () => {
-    const task = modDeployTask("silverblue", "b-1", 120);
-    expect(task.map((command) => command.executable)).toEqual(["ssh", "rsync", "ssh"]);
-    expect(task[0]?.arguments.at(-1)).toBe("mkdir -p 'stavka/agent/builds/b-1'");
+  const source = {
+    commit: "52a9d4b0c1d2e3f4a5b6c7d8",
+    dirty: false,
+    label: "it's a label",
+    uploadedAtMs: 1_796_918_000_000,
+  };
+
+  it("deploys by copying the sources, recording their origin and asking the agent to install", () => {
+    const task = modUploadTask("silverblue", "b-1", source);
+    expect(task.map((command) => command.executable)).toEqual(["ssh", "rsync"]);
+    expect(buildMeta(source)).toBe(
+      '{"commit":"52a9d4b0c1d2e3f4a5b6c7d8","dirty":false,"label":"it\'s a label","uploaded_at_ms":1796918000000}',
+    );
+    expect(task[0]?.arguments.at(-1)).toBe(
+      "mkdir -p 'stavka/agent/builds/b-1' 'stavka/agent/builds/.meta' && " +
+        `printf %s ${shellQuote(buildMeta(source))} > 'stavka/agent/builds/.meta/b-1.json'`,
+    );
     expect(task[1]?.arguments.slice(-2)).toEqual([
       "mods/Stavka/",
       "silverblue:stavka/agent/builds/b-1/",
     ]);
-    expect(task[2]?.arguments.at(-1)).toBe(
+    expect(modInstallCommand("silverblue", "b-1", 120).arguments.at(-1)).toBe(
       "'podman' 'exec' 'stavka-host-agent' 'host-agent' 'install' 'b-1' '--wait' '120'",
     );
+  });
+
+  it("prints the uploaded build id whether or not the agent installed it", () => {
+    const result = { build: "b-1", status: "installed", waited_ms: 400, server: { state: "stopped" } };
+    expect(deployDocument("b-1", source, JSON.stringify(result))).toEqual({
+      ...result,
+      commit: source.commit,
+      dirty: false,
+      label: "it's a label",
+    });
+    for (const output of [null, "", "not json", "[]", "null"]) {
+      expect(deployDocument("b-1", source, output)).toMatchObject({
+        build: "b-1",
+        commit: source.commit,
+        status: "not_installed",
+      });
+    }
+  });
+
+  it("reads --wait and --label and refuses anything else", () => {
+    expect(parseDeployArguments([])).toEqual({ waitSeconds: 120, label: null });
+    expect(parseDeployArguments(["--label", " night build ", "--wait", "0"])).toEqual({
+      waitSeconds: 0,
+      label: "night build",
+    });
+    for (const bad of [
+      ["--wait"],
+      ["--wait", "301"],
+      ["--wait", "1.5"],
+      ["--wait", ""],
+      ["--label", " "],
+      ["--label", "x".repeat(129)],
+      ["--build", "b-1"],
+    ]) {
+      expect(typeof parseDeployArguments(bad), bad.join(" ")).toBe("string");
+    }
   });
 
   it("reports a missing mod-check script as a blocked result", () => {

@@ -8,6 +8,9 @@ export const USAGE = `host-agent <command>
   serve                                   run the HTTP API (needs the machine bearer secret)
   status | start | stop | restart         the game server
   install <build> [--wait <seconds>]      install an addon build and restart
+  install-state                           the install in progress, or the last one
+  builds                                  addon builds on the host, newest first
+  prune-builds                            remove builds outside the retention rule
   check <compile|smoke> [--build <build>] run a check and print its result
   checks                                  recent check runs
   check-result <run_id>                   one check run
@@ -18,7 +21,19 @@ export const USAGE = `host-agent <command>
 Every command prints one JSON document. These are the only operations.`;
 
 export type Command =
-  | { readonly name: "serve" | "status" | "start" | "stop" | "restart" | "checks" | "doctor" }
+  | {
+      readonly name:
+        | "serve"
+        | "status"
+        | "start"
+        | "stop"
+        | "restart"
+        | "checks"
+        | "doctor"
+        | "builds"
+        | "prune-builds"
+        | "install-state";
+    }
   | { readonly name: "install"; readonly request: InstallAddonRequest }
   | { readonly name: "check"; readonly request: StartCheckRequest }
   | { readonly name: "check-result"; readonly runId: string }
@@ -59,6 +74,9 @@ export const parseCommand = (argv: ReadonlyArray<string>): Command | string => {
     case "restart":
     case "checks":
     case "doctor":
+    case "builds":
+    case "prune-builds":
+    case "install-state":
       return rest.length === 0 ? { name } : `${name} takes no arguments`;
     case "install": {
       const [build, ...options] = rest;

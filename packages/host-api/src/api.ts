@@ -9,6 +9,7 @@ import {
 } from "effect/unstable/httpapi";
 
 import {
+  BuildList,
   CheckList,
   CheckRun,
   CheckRunParams,
@@ -16,6 +17,8 @@ import {
   DoctorReport,
   InstallAddonRequest,
   InstallAddonResult,
+  InstallProgress,
+  InstallState,
   LogPage,
   LogQuery,
   ServerStatus,
@@ -94,6 +97,22 @@ export const ServerGroup = HttpApiGroup.make("server").add(
     success: InstallAddonResult,
     error: [...lifecycleErrors, NotFound],
   }),
+  // The same install, not awaited: it answers as soon as the install is
+  // recorded as `running`, and `installState` is read until it ends.
+  HttpApiEndpoint.post("startInstall", "/v1/server/addon/start", {
+    payload: InstallAddonRequest,
+    success: InstallState.pipe(HttpApiSchema.status(202)),
+    error: [...lifecycleErrors, NotFound],
+  }),
+  HttpApiEndpoint.get("installState", "/v1/server/addon", {
+    success: InstallProgress,
+    error: errors,
+  }),
+);
+
+/** The addon builds on the host. Uploading one is `pnpm mod:deploy`'s, over SSH. */
+export const BuildsGroup = HttpApiGroup.make("builds").add(
+  HttpApiEndpoint.get("listBuilds", "/v1/builds", { success: BuildList, error: errors }),
 );
 
 /** Check runs on a throwaway `reforger-test` container. */
@@ -123,11 +142,12 @@ export const ObserveGroup = HttpApiGroup.make("observe").add(
 
 /**
  * The host agent contract, as the app calls it through the tunnel binding and
- * as the agent's own CLI calls it in process. These ten operations are the
- * whole surface: there is no shell, no arbitrary container and no file access.
+ * as the agent's own CLI calls it in process. These thirteen operations are
+ * the whole surface: there is no shell, no arbitrary container and no file access.
  */
 export const HostApi = HttpApi.make("stavka-host")
   .add(ServerGroup)
+  .add(BuildsGroup)
   .add(ChecksGroup)
   .add(ObserveGroup)
   .middleware(HostAgentAuth);

@@ -65,6 +65,12 @@ const run = (command: Exclude<Command, { readonly name: "serve" }>) =>
         return yield* host.restart;
       case "install":
         return yield* host.installAddon(command.request);
+      case "install-state":
+        return yield* host.installState;
+      case "builds":
+        return yield* host.listBuilds;
+      case "prune-builds":
+        return yield* host.pruneBuilds;
       case "check":
         return yield* host.runCheck(command.request);
       case "checks":

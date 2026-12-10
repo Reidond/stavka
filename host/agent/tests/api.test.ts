@@ -34,6 +34,7 @@ const boot = (patch: Partial<AgentSettings> = {}) => {
     checkTimeoutSeconds: 1,
     stopTimeoutSeconds: 1,
     pollIntervalMs: 5,
+    keepBuilds: 2,
     ...patch,
   };
   const config = Layer.succeed(AgentConfig, settings);
@@ -100,6 +101,9 @@ describe("authentication", () => {
       ["POST", "/v1/server/stop"],
       ["POST", "/v1/server/restart"],
       ["POST", "/v1/server/addon"],
+      ["POST", "/v1/server/addon/start"],
+      ["GET", "/v1/server/addon"],
+      ["GET", "/v1/builds"],
       ["POST", "/v1/checks"],
       ["GET", "/v1/checks"],
       ["GET", "/v1/checks/r-1"],
@@ -122,6 +126,10 @@ describe("authentication", () => {
       ["POST", "/v1/exec"],
       ["POST", "/v1/shell"],
       ["GET", "/v1/containers"],
+      ["DELETE", "/v1/builds"],
+      ["DELETE", "/v1/builds/b-1"],
+      ["POST", "/v1/builds"],
+      ["GET", "/v1/builds/b-1"],
       ["DELETE", "/v1/server"],
       ["POST", "/v1/server/reforger-server/start"],
       ["GET", "/"],
@@ -273,6 +281,279 @@ describe("server", () => {
     expect(refused.body.status).toBe("installed");
     expect(refused.body.server.state).toBe("stopped");
     expect(refused.body.waited_ms).toBeLessThan(2000);
+  });
+});
+
+/** A build directory as `pnpm mod:deploy` leaves it, with or without its upload record. */
+const addBuild = (build: string, meta?: Record<string, unknown>, content = "addon") => {
+  mkdirSync(join(directory, "builds", build, "scripts/Game"), { recursive: true });
+  writeFileSync(join(directory, "builds", build, "addon.gproj"), content);
+  writeFileSync(join(directory, "builds", build, "scripts/Game/Stavka.c"), "class Stavka {}");
+  if (meta !== undefined) {
+    mkdirSync(join(directory, "builds/.meta"), { recursive: true });
+    writeFileSync(join(directory, "builds/.meta", `${build}.json`), JSON.stringify(meta));
+  }
+};
+
+const buildIds = async (): Promise<Array<string>> =>
+  (await call("GET", "/v1/builds")).body.builds.map((entry: { build: string }) => entry.build);
+
+const waitForInstall = async () => {
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    const { body } = await call("GET", "/v1/server/addon");
+    if (body.install !== null && body.install.status !== "running") return body.install;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("install did not finish");
+};
+
+describe("builds", () => {
+  it("answers an empty list when nothing was uploaded", async () => {
+    const { status, body } = await call("GET", "/v1/builds");
+    expect(status).toBe(200);
+    expect(body).toEqual({ builds: [], truncated: false, keep: 2 });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("lists builds newest first with size, source and the installed mark", async () => {
+    addBuild("b-20250101T171953-06cc0c1b7960");
+    addBuild("b-20250101T173044-06cc0c1b7960-dirty", {
+      commit: "06cc0c1b7960aa11bb22cc33dd44ee55ff667788",
+      dirty: true,
+      label: "  night build ",
+      uploaded_at_ms: Date.UTC(2025, 5, 1),
+    });
+    addBuild("manual", { uploaded_at_ms: 5 });
+    addBuild("odd-record", undefined);
+    writeFileSync(join(directory, "builds/.meta/odd-record.json"), "{not json");
+    // Neither a build: a stray file, and a name the contract would refuse.
+    writeFileSync(join(directory, "builds/notes.txt"), "x");
+    mkdirSync(join(directory, "builds/has space"));
+    mkdirSync(join(directory, "agent"), { recursive: true });
+    writeFileSync(
+      join(directory, "agent/state.json"),
+      JSON.stringify({ addon_build: "b-20250101T171953-06cc0c1b7960" }),
+    );
+
+    const { body } = await call("GET", "/v1/builds");
+    expect(body.keep).toBe(2);
+    expect(body.truncated).toBe(false);
+    const [byMtime, newest, byId, oldest] = body.builds;
+    expect(body.builds).toHaveLength(4);
+    // `odd-record` has no usable record and no time in its id: its directory's time, now.
+    expect(byMtime).toMatchObject({ build: "odd-record", commit: null, label: null, dirty: null });
+    expect(newest).toEqual({
+      build: "b-20250101T173044-06cc0c1b7960-dirty",
+      created_at_ms: Date.UTC(2025, 5, 1),
+      size_bytes: "addon".length + "class Stavka {}".length,
+      installed: false,
+      commit: "06cc0c1b7960aa11bb22cc33dd44ee55ff667788",
+      label: "night build",
+      dirty: true,
+    });
+    expect(byId).toMatchObject({
+      build: "b-20250101T171953-06cc0c1b7960",
+      created_at_ms: Date.UTC(2025, 0, 1, 17, 19, 53),
+      installed: true,
+      commit: null,
+      dirty: null,
+    });
+    expect(oldest).toMatchObject({ build: "manual", created_at_ms: 5 });
+  });
+
+  it("returns at most 50 builds and says when there are more", async () => {
+    for (let index = 0; index < 53; index += 1) {
+      addBuild(`n-${String(index).padStart(2, "0")}`, { uploaded_at_ms: 1000 + index });
+    }
+    const { body } = await call("GET", "/v1/builds");
+    expect(body.builds).toHaveLength(50);
+    expect(body.truncated).toBe(true);
+    expect(body.builds[0].build).toBe("n-52");
+    expect(body.builds.at(-1).build).toBe("n-03");
+  });
+
+  it("keeps the installed build and the newest N at an install and removes the rest", async () => {
+    fake.containers.set("reforger-server", container("reforger-server"));
+    for (const [index, build] of ["b-1", "b-2", "b-3", "b-4", "b-5"].entries()) {
+      addBuild(build, { uploaded_at_ms: 1000 + index });
+    }
+    // The oldest is installed: it survives although it is outside the newest two.
+    const first = await call("POST", "/v1/server/addon", {
+      body: { build: "b-1", wait_seconds: 0 },
+    });
+    expect(first.status).toBe(200);
+    expect(await buildIds()).toEqual(["b-5", "b-4", "b-1"]);
+    expect(() => readFileSync(join(directory, "builds/.meta/b-2.json"))).toThrow();
+    expect(readFileSync(join(directory, "builds/.meta/b-1.json"), "utf8")).toContain("1000");
+    // Installing another build releases the old one to the rule.
+    await call("POST", "/v1/server/addon", { body: { build: "b-4", wait_seconds: 0 } });
+    expect(await buildIds()).toEqual(["b-5", "b-4"]);
+    const listed = (await call("GET", "/v1/builds")).body.builds;
+    expect(listed.map((entry: { installed: boolean }) => entry.installed)).toEqual([false, true]);
+    // The installed addon is a copy: pruning builds never touches it.
+    expect(readFileSync(join(directory, "addons/Stavka/addon.gproj"), "utf8")).toBe("addon");
+  });
+
+  it("keeps a build a check is running on, and prunes nothing with a large N", async () => {
+    await dispose();
+    boot({ keepBuilds: 0 });
+    fake.containers.set("reforger-server", container("reforger-server"));
+    fake.images.add(IMAGE);
+    fake.onCheck = () => null;
+    for (const [index, build] of ["b-1", "b-2", "b-3"].entries()) {
+      addBuild(build, { uploaded_at_ms: 1000 + index });
+    }
+    const check = await call("POST", "/v1/checks", { body: { kind: "smoke", build: "b-2" } });
+    expect(check.status).toBe(202);
+    await call("POST", "/v1/server/addon", { body: { build: "b-1", wait_seconds: 0 } });
+    expect(await buildIds()).toEqual(["b-2", "b-1"]);
+    await waitForRun(check.body.run_id);
+
+    await dispose();
+    boot({ keepBuilds: 50 });
+    addBuild("b-9", { uploaded_at_ms: 1 });
+    await call("POST", "/v1/server/addon", { body: { build: "b-1", wait_seconds: 0 } });
+    expect(await buildIds()).toEqual(["b-2", "b-1", "b-9"]);
+  });
+
+  it("neither prunes nor records when the install is refused for a missing server", async () => {
+    for (const [index, build] of ["b-1", "b-2", "b-3", "b-4"].entries()) {
+      addBuild(build, { uploaded_at_ms: 1000 + index });
+    }
+    const refused = await call("POST", "/v1/server/addon", { body: { build: "b-1" } });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe("SERVER_MISSING");
+    // Nothing was installed, so nothing was pruned and nothing recorded.
+    expect(await buildIds()).toEqual(["b-4", "b-3", "b-2", "b-1"]);
+    expect((await call("GET", "/v1/server/addon")).body).toEqual({ install: null });
+  });
+});
+
+describe("install without waiting", () => {
+  beforeEach(() => {
+    fake.containers.set("reforger-server", container("reforger-server"));
+    addBuild("b-1");
+  });
+
+  it("answers at once with a running install and ends connected", async () => {
+    expect((await call("GET", "/v1/server/addon")).body).toEqual({ install: null });
+    fake.onRestart = (name) => {
+      setTimeout(() => {
+        fake.logs.set(name, [{ atMs: Date.now() + 1000, text: CONNECTED_MARKER }]);
+      }, 150);
+    };
+    const began = Date.now();
+    const started = await call("POST", "/v1/server/addon/start", {
+      body: { build: "b-1", wait_seconds: 5 },
+    });
+    expect(Date.now() - began).toBeLessThan(140);
+    expect(started.status).toBe(202);
+    expect(started.body).toMatchObject({
+      build: "b-1",
+      status: "running",
+      wait_seconds: 5,
+      finished_at_ms: null,
+      waited_ms: null,
+      message: null,
+    });
+    // The server lock is the install's until it ends.
+    const second = await call("POST", "/v1/server/addon/start", { body: { build: "b-1" } });
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe("BUSY");
+    expect((await call("POST", "/v1/server/restart")).status).toBe(409);
+    expect((await call("GET", "/v1/server/addon")).body.install.status).toBe("running");
+
+    const ended = await waitForInstall();
+    expect(ended).toMatchObject({ build: "b-1", status: "connected", message: null });
+    expect(ended.finished_at_ms).toBeGreaterThanOrEqual(ended.started_at_ms);
+    expect(ended.waited_ms).toBeGreaterThanOrEqual(100);
+    expect((await call("GET", "/v1/server")).body.addon_build).toBe("b-1");
+    expect(readFileSync(join(directory, "addons/Stavka/addon.gproj"), "utf8")).toBe("addon");
+    // The lock is free again.
+    expect((await call("POST", "/v1/server/restart")).status).toBe(200);
+  });
+
+  it("ends installed when the marker does not appear, and uses the default wait", async () => {
+    const started = await call("POST", "/v1/server/addon/start", {
+      body: { build: "b-1", wait_seconds: 0 },
+    });
+    expect(started.status).toBe(202);
+    expect(await waitForInstall()).toMatchObject({ status: "installed", wait_seconds: 0 });
+    fake.onRestart = (name) => {
+      fake.containers.set(name, container(name, { state: "exited", exitCode: 0 }));
+    };
+    const defaulted = await call("POST", "/v1/server/addon/start", { body: { build: "b-1" } });
+    expect(defaulted.body.wait_seconds).toBe(90);
+    expect(await waitForInstall()).toMatchObject({ status: "installed" });
+  });
+
+  it("refuses what the waiting install refuses, and leaves the lock free", async () => {
+    const unknown = await call("POST", "/v1/server/addon/start", { body: { build: "nope" } });
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.code).toBe("BUILD_NOT_FOUND");
+    for (const body of [{ build: "../etc" }, { build: "b-1", wait_seconds: 301 }, {}]) {
+      expect((await call("POST", "/v1/server/addon/start", { body })).status).toBe(400);
+    }
+    fake.containers.clear();
+    const missing = await call("POST", "/v1/server/addon/start", { body: { build: "b-1" } });
+    expect(missing.status).toBe(409);
+    expect(missing.body.code).toBe("SERVER_MISSING");
+    expect((await call("GET", "/v1/server/addon")).body).toEqual({ install: null });
+    fake.containers.set("reforger-server", container("reforger-server"));
+    expect((await call("POST", "/v1/server/restart")).status).toBe(200);
+  });
+
+  it("records a failed install with a reason that shows no internals", async () => {
+    const started = await call("POST", "/v1/server/addon/start", {
+      body: { build: "b-1", wait_seconds: 0 },
+    });
+    expect(started.status).toBe(202);
+    await waitForInstall();
+    fake.onRestart = () => {
+      fake.down = true;
+    };
+    await call("POST", "/v1/server/addon/start", { body: { build: "b-1", wait_seconds: 5 } });
+    const failed = await waitForInstall();
+    expect(failed).toMatchObject({
+      build: "b-1",
+      status: "failed",
+      message: "the agent cannot reach the Podman API socket",
+    });
+    expect(JSON.stringify(failed)).not.toContain("ENOENT");
+    fake.down = false;
+    fake.onRestart = () => {};
+    expect((await call("POST", "/v1/server/restart")).status).toBe(200);
+  });
+
+  it("records the waiting install too, and reports one cut short as failed", async () => {
+    const waited = await call("POST", "/v1/server/addon", {
+      body: { build: "b-1", wait_seconds: 0 },
+    });
+    expect(waited.body.status).toBe("installed");
+    expect((await call("GET", "/v1/server/addon")).body.install).toMatchObject({
+      build: "b-1",
+      status: "installed",
+      waited_ms: waited.body.waited_ms,
+    });
+    // An agent that stopped in the middle left `running` behind and no lock.
+    writeFileSync(
+      join(directory, "agent/install.json"),
+      JSON.stringify({
+        build: "b-1",
+        status: "running",
+        wait_seconds: 90,
+        started_at_ms: 1,
+        finished_at_ms: null,
+        waited_ms: null,
+        message: null,
+      }),
+    );
+    const cut = (await call("GET", "/v1/server/addon")).body.install;
+    expect(cut.status).toBe("failed");
+    expect(cut.message).toContain("interrupted");
+    // An unreadable record is no record.
+    writeFileSync(join(directory, "agent/install.json"), "{");
+    expect((await call("GET", "/v1/server/addon")).body).toEqual({ install: null });
   });
 });
 

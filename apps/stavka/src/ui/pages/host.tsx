@@ -1,9 +1,11 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
+import { Empty } from "@cloudflare/kumo/components/empty";
 import { Input } from "@cloudflare/kumo/components/input";
-import type { InstallAddonResult, ServerStatus } from "@stavka/host-api";
-import { type ReactNode, useState } from "react";
+import { Table } from "@cloudflare/kumo/components/table";
+import type { InstallState, ServerStatus } from "@stavka/host-api";
+import { type ReactNode, useEffect, useState } from "react";
 
 import type { HostStatus } from "../../api";
 import { ConfirmAction } from "../components/confirm";
@@ -11,12 +13,12 @@ import { ChecksPanel } from "../components/host-checks";
 import { DoctorPanel } from "../components/host-doctor";
 import { LogsPanel } from "../components/host-logs";
 import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-state";
-import { ago, dateTime, duration, span } from "../format";
+import { ago, bytes, dateTime, duration, span } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
 import {
+  buildSource,
   defaultLogFilter,
   type LogFilter,
-  parseSlug,
   parseWaitSeconds,
   serverTone,
   unreachableAdvice,
@@ -26,6 +28,10 @@ import {
 type Lifecycle = "start" | "stop" | "restart";
 
 const STATUS_INTERVAL_MS = 5000;
+const BUILDS_INTERVAL_MS = 30_000;
+/** How often the install is read while it runs, and otherwise. */
+const INSTALL_RUNNING_INTERVAL_MS = 2000;
+const INSTALL_IDLE_INTERVAL_MS = 15_000;
 
 function Fact(props: { readonly label: string; readonly children: ReactNode }) {
   return (
@@ -145,42 +151,109 @@ function ServerPanel(props: {
   );
 }
 
-/** Install a build that `pnpm mod:deploy` already put on the host. */
-function InstallPanel(props: { readonly server: ServerStatus; readonly onChanged: () => void }) {
-  const [build, setBuild] = useState("");
+/** The install in progress, or how the last one ended. */
+function InstallBanner(props: { readonly install: InstallState; readonly now: number }) {
+  const { install } = props;
+  switch (install.status) {
+    case "running":
+      return (
+        <Banner
+          title={`Installing build ${install.build}`}
+          description={`Started ${ago(install.started_at_ms, props.now)}. The host copies the build, restarts the server and waits up to ${install.wait_seconds} s for the Stavka bridge. This page reads the host every ${INSTALL_RUNNING_INTERVAL_MS / 1000} s; it is safe to leave it.`}
+        />
+      );
+    case "connected":
+      return (
+        <Banner
+          title={`Build ${install.build} is installed and the bridge connected`}
+          description={`The server restarted and the bridge connected after ${duration(install.waited_ms ?? 0)}, ${ago(install.finished_at_ms, props.now)}.`}
+        />
+      );
+    case "installed":
+      return (
+        <Banner
+          variant="alert"
+          title={`Build ${install.build} is installed, but the bridge has not connected`}
+          description={`The server restarted on the build ${ago(install.finished_at_ms, props.now)}; the bridge's connected marker did not appear within ${duration(install.waited_ms ?? 0)}. Read the server log below.`}
+        />
+      );
+    case "failed":
+      return (
+        <Banner
+          variant="error"
+          title={`Build ${install.build} was not installed`}
+          description={install.message ?? "The host reported no reason."}
+        />
+      );
+  }
+}
+
+/**
+ * Choose a build that `pnpm mod:deploy` put on the host and install it. The
+ * host answers as soon as it has recorded the install; the page then reads
+ * its state until it ends, so no request stays open for the bridge wait.
+ */
+function InstallPanel(props: {
+  readonly server: ServerStatus;
+  readonly now: number;
+  readonly onChanged: () => void;
+}) {
+  const { onChanged } = props;
   const [wait, setWait] = useState("90");
-  const [result, setResult] = useState<InstallAddonResult | null>(null);
-  const install = useAction(
+  const [watching, setWatching] = useState(false);
+  const [target, setTarget] = useState<string | null>(null);
+  const [started, setStarted] = useState<InstallState | null>(null);
+  const builds = usePolled("host/builds", (api) => api.host.listBuilds(), BUILDS_INTERVAL_MS);
+  const progress = usePolled(
+    "host/install",
+    (api) => api.host.installState(),
+    watching ? INSTALL_RUNNING_INTERVAL_MS : INSTALL_IDLE_INTERVAL_MS,
+  );
+  const refreshProgress = progress.refresh;
+  const refreshBuilds = builds.refresh;
+  const start = useAction(
     (api, payload: { readonly build: string; readonly wait_seconds: number }) =>
-      api.host.installAddon({ payload }),
-    (installed) => {
-      setResult(installed);
-      props.onChanged();
+      api.host.startInstall({ payload }),
+    (state) => {
+      setStarted(state);
+      refreshProgress();
     },
   );
-  const parsedBuild = parseSlug(build);
+  // The host's record wins once it is at least as new as the answer to "start".
+  const recorded = progress.data?.install ?? null;
+  const install =
+    started !== null && (recorded === null || recorded.started_at_ms < started.started_at_ms)
+      ? started
+      : recorded;
+  const running = install?.status === "running";
+  // Derived from the last read: poll faster while an install is in progress.
+  if (running !== watching) setWatching(running);
+  const finishedAt = install?.finished_at_ms ?? null;
+  useEffect(() => {
+    // An install ended: the server status and the installed mark have changed.
+    if (finishedAt === null) return;
+    onChanged();
+    refreshBuilds();
+  }, [finishedAt, onChanged, refreshBuilds]);
+
   const parsedWait = parseWaitSeconds(wait);
-  const ready = parsedBuild !== undefined && parsedWait !== undefined;
+  const list = builds.data;
+  const blocked =
+    parsedWait === undefined || props.server.state === "missing" || running || start.pending;
 
   return (
     <Panel
       title="Install a build"
       className="shrink-0"
-      aside={<span>Installed: {props.server.addon_build ?? "unknown"}</span>}
+      aside={
+        <>
+          <span>Installed: {props.server.addon_build ?? "unknown"}</span>
+          <span>Builds read {ago(builds.updatedAt, props.now)}</span>
+        </>
+      }
     >
       <div className="flex flex-col gap-3 p-4">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-64 flex-1">
-            <Input
-              label="Build id"
-              placeholder="As printed by pnpm mod:deploy"
-              value={build}
-              onChange={(event) => setBuild(event.target.value)}
-              {...(build.trim() !== "" && parsedBuild === undefined
-                ? { error: "Letters, digits, dot, underscore and dash; at most 64" }
-                : {})}
-            />
-          </div>
           <div className="w-56">
             <Input
               label="Wait for the bridge, seconds"
@@ -190,44 +263,92 @@ function InstallPanel(props: { readonly server: ServerStatus; readonly onChanged
               {...(parsedWait === undefined ? { error: "A whole number, 0 to 300" } : {})}
             />
           </div>
-          <ConfirmAction
-            label="Install"
-            title={`Install build ${parsedBuild ?? ""}?`}
-            description={`The build replaces the installed addon (${
-              props.server.addon_build ?? "unknown"
-            }) and the server restarts: anyone connected is dropped and the running mission ends. The page then waits up to ${
-              parsedWait ?? 0
-            } s for the Stavka bridge to connect.`}
-            confirmLabel="Install and restart"
-            disabled={!ready || props.server.state === "missing"}
-            pending={install.pending}
-            onConfirm={() => {
-              if (parsedBuild === undefined || parsedWait === undefined) return;
-              setResult(null);
-              void install.run({ build: parsedBuild, wait_seconds: parsedWait });
-            }}
-          />
+          <Button size="sm" onClick={refreshBuilds}>
+            Refresh builds
+          </Button>
         </div>
-        <p className="m-0 text-xs text-kumo-subtle">
-          Builds reach the host with <code>pnpm mod:deploy</code>. The host agent has no operation
-          that lists or uploads them, so the id is typed here.
-        </p>
-        {install.error === undefined ? null : (
-          <FailureBanner title="The build was not installed" error={install.error} />
+        {start.error === undefined ? null : (
+          <FailureBanner title="The install was not started" error={start.error} />
         )}
-        {result === null ? null : result.status === "connected" ? (
-          <Banner
-            title={`Build ${result.build} is installed and the bridge connected`}
-            description={`The server restarted and the bridge connected after ${duration(result.waited_ms)}.`}
-          />
-        ) : (
-          <Banner
-            variant="alert"
-            title={`Build ${result.build} is installed, but the bridge has not connected`}
-            description={`The server restarted on the build; the bridge's connected marker did not appear within ${duration(result.waited_ms)}. Read the server log below.`}
-          />
+        {builds.error === undefined ? null : (
+          <FailureBanner title="The builds on the host could not be read" error={builds.error} />
         )}
+        {progress.error === undefined ? null : (
+          <FailureBanner title="The state of the install could not be read" error={progress.error} />
+        )}
+        {install === null ? null : <InstallBanner install={install} now={props.now} />}
       </div>
+      {list === undefined ? (
+        builds.error === undefined ? (
+          <p className="m-0 border-t border-kumo-hairline p-4 text-sm text-kumo-subtle">
+            Reading the builds on the host…
+          </p>
+        ) : null
+      ) : list.builds.length === 0 ? (
+        <Empty
+          title="No builds on the host"
+          description="Run pnpm mod:deploy in a checkout to upload the addon as a build. It appears here to install."
+        />
+      ) : (
+        <div className="min-w-0 overflow-x-auto border-t border-kumo-hairline">
+          <Table>
+            <Table.Header>
+              <Table.Row>
+                <Table.Head>Build</Table.Head>
+                <Table.Head>Uploaded</Table.Head>
+                <Table.Head>Size</Table.Head>
+                <Table.Head>Source</Table.Head>
+                <Table.Head className="text-right">Install</Table.Head>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {list.builds.map((build) => (
+                <Table.Row key={build.build}>
+                  <Table.Cell>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs wrap-anywhere">{build.build}</span>
+                      {build.installed ? <Badge variant="green">installed</Badge> : null}
+                    </span>
+                  </Table.Cell>
+                  <Table.Cell title={dateTime(build.created_at_ms)}>
+                    {ago(build.created_at_ms, props.now)}
+                  </Table.Cell>
+                  <Table.Cell>{bytes(build.size_bytes)}</Table.Cell>
+                  <Table.Cell>
+                    {buildSource(build) ?? <span className="text-kumo-subtle">Not recorded</span>}
+                  </Table.Cell>
+                  <Table.Cell className="text-right">
+                    <ConfirmAction
+                      label={build.installed ? "Reinstall" : "Install"}
+                      title={`Install build ${build.build}?`}
+                      description={`The build replaces the installed addon (${
+                        props.server.addon_build ?? "unknown"
+                      }) and the server restarts: anyone connected is dropped and the running mission ends. The host then waits up to ${
+                        parsedWait ?? 0
+                      } s for the Stavka bridge to connect.`}
+                      confirmLabel="Install and restart"
+                      disabled={blocked}
+                      pending={start.pending && target === build.build}
+                      onConfirm={() => {
+                        if (parsedWait === undefined) return;
+                        setTarget(build.build);
+                        void start.run({ build: build.build, wait_seconds: parsedWait });
+                      }}
+                    />
+                  </Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table>
+        </div>
+      )}
+      {list === undefined ? null : (
+        <p className="m-0 border-t border-kumo-hairline px-4 py-3 text-xs text-kumo-subtle">
+          Builds reach the host with <code>pnpm mod:deploy</code>. At each install the host keeps
+          the installed build and the newest {list.keep} and removes the rest.
+          {list.truncated ? ` Only the newest ${list.builds.length} are listed.` : ""}
+        </p>
+      )}
     </Panel>
   );
 }
@@ -304,7 +425,7 @@ export function HostPage() {
             updatedAt={status.updatedAt}
             onChanged={status.refresh}
           />
-          <InstallPanel server={current.server} onChanged={status.refresh} />
+          <InstallPanel server={current.server} now={now} onChanged={status.refresh} />
         </>
       ) : null}
       {current?.reachable === false ? null : (
