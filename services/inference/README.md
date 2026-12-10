@@ -26,6 +26,7 @@ is never resolved; `tests/http.test.ts` does the same against the handler.
 | `src/inference-service.ts`  | The execution rules: idempotency, tier resolution, cap, deadline, repair, usage |
 | `src/model-backend.ts`      | `ModelBackend`: `classify` and `decide`, and the backend outcomes               |
 | `src/workers-ai-backend.ts` | Layer over `env.AI.run` for Jev and Anthropic models                            |
+| `src/anthropic-classify.ts` | Classify on an Anthropic model: the prompt, the token bound, reading the reply  |
 | `src/replay-backend.ts`     | Layer that answers only from `ReplayCase` recordings                            |
 | `src/scripted-backend.ts`   | Fake for unit tests                                                             |
 | `src/*-repository.ts`       | All SQL: tier mapping, idempotency records, daily usage                         |
@@ -38,15 +39,16 @@ calls are I/O, so requests overlap inside it.
 
 ## Configuration
 
-| Variable                      | Default             | Meaning                                                                              |
-| ----------------------------- | ------------------- | ------------------------------------------------------------------------------------ |
-| `AI_GATEWAY_ID`               | `default`           | AI Gateway every call is routed through                                              |
-| `ANTHROPIC_KEY_IN_GATEWAY`    | `false`             | The operator's statement that the key is stored; reported as `anthropic_key_present` |
-| `ANTHROPIC_STRUCTURED_OUTPUT` | `prompt`            | `output_config` also sends Anthropic's `output_config.format`                        |
-| `DECIDE_MAX_OUTPUT_TOKENS`    | `4096`              | `max_tokens` of a decision                                                           |
-| `IDEMPOTENCY_RETENTION_HOURS` | `24`                | How long a stored result answers a repeat                                            |
-| `PROPOSED_TIERS`              | see `src/config.ts` | JSON `TierSettings` shown before the owner saves a mapping                           |
-| `MODEL_PRICES`                | see `src/config.ts` | JSON `{ "<model>": { "input": usd, "output": usd } }` per million tokens             |
+| Variable                      | Default             | Meaning                                                                                 |
+| ----------------------------- | ------------------- | --------------------------------------------------------------------------------------- |
+| `AI_GATEWAY_ID`               | `default`           | AI Gateway every call is routed through                                                 |
+| `ANTHROPIC_KEY_IN_GATEWAY`    | `false`             | The operator's statement that the key is stored; reported as `anthropic_key_present`    |
+| `ANTHROPIC_STRUCTURED_OUTPUT` | `prompt`            | `output_config` also sends Anthropic's `output_config.format`                           |
+| `DECIDE_MAX_OUTPUT_TOKENS`    | `4096`              | `max_tokens` of a decision                                                              |
+| `CLASSIFY_THINKING`           | `disabled`          | Classify on an Anthropic model: `disabled` sends `thinking: disabled`, `model` omits it |
+| `IDEMPOTENCY_RETENTION_HOURS` | `24`                | How long a stored result answers a repeat                                               |
+| `PROPOSED_TIERS`              | see `src/config.ts` | JSON `TierSettings` shown before the owner saves a mapping                              |
+| `MODEL_PRICES`                | see `src/config.ts` | JSON `{ "<model>": { "input": usd, "output": usd } }` per million tokens                |
 
 There is no secret. The Anthropic key lives in AI Gateway's key store
 (Secrets Store, named `<gateway id>_anthropic_default`), is used by the
@@ -58,21 +60,35 @@ made with `wrangler secrets-store` needs
 afterwards, and `cf ai-gateway gateways providers test <entry id> --gateway-id <gateway id>`
 checks it.
 
-Decide calls are started from the Durable Object's alarm, not from the request
-that asked for them (`src/detached-calls.ts`). A call made inside a request
+Anthropic calls, decide and classify, are started from the Durable Object's
+alarm, not from the request that asked for them (`src/detached-calls.ts`). A call made inside a request
 carries the country of whoever started the chain, and Anthropic's edge refused
 every call whose chain started in Ukraine with 403 `Request not allowed`
 (surfaced as `AiGatewayError: 2054`) while the key was valid. Started from the
-alarm, the call carries the data centre's own location. Classify calls are
-made directly.
+alarm, the call carries the data centre's own location. Jev classify calls are
+made directly, as before.
 
 ## Models
 
-| Tier               | Proposed model                | Price per million tokens (in / out) |
-| ------------------ | ----------------------------- | ----------------------------------- |
-| `stavka/sergeant`  | `typesafe/jev-1.13.0`         | $0.042 / $0                         |
-| `stavka/commander` | `anthropic/claude-sonnet-5.5` | $2 / $10                            |
-| `stavka/heavy`     | `anthropic/claude-opus-5.5`   | $4 / $20                            |
+| Tier               | Model                                   | Price per million tokens (in / out) |
+| ------------------ | --------------------------------------- | ----------------------------------- |
+| `stavka/sergeant`  | `anthropic/claude-haiku-5.5` (proposed) | $0.10 / $0.50                       |
+| `stavka/sergeant`  | `typesafe/jev-1.13.0` (supported)       | $0.042 / $0                         |
+| `stavka/commander` | `anthropic/claude-sonnet-5.5`           | $2 / $10                            |
+| `stavka/heavy`     | `anthropic/claude-opus-5.5`             | $4 / $20                            |
+
+The sergeant tier has two choices, and the saved model alone decides which
+backend path a classify call takes:
+
+- `typesafe/jev-1.13.0` is the model the product was designed around: a
+  purpose-built classifier, cheaper, with no output charge. TypeSafe does not
+  serve every region. On 2026-12-10 the deployment got HTTP 451,
+  `AiGatewayError: 7003: … Typesafe is not available in your region`, for the
+  operator in Ukraine, so its probe fails there and it cannot be saved.
+- `anthropic/claude-haiku-5.5` is the proposal, for that reason only: a
+  proposal has to be able to pass its probe. Where Jev is available, enter
+  `typesafe/jev-1.13.0` on the Models page instead; nothing else changes.
+  The Haiku price is Anthropic's list price for prompts up to 100K tokens.
 
 These are proposals. `GET /v1/tiers` shows them with `last_probe: null` and
 `updated_at_ms: null`; until the owner saves a mapping with `PUT /v1/tiers`
@@ -84,6 +100,26 @@ every `classify` and `decide` answers `failed`.
   the suffixed id otherwise, and fails the call unless the response reports
   `jev-<version>`. If Cloudflare moves `typesafe/jev` to another version, calls
   fail instead of following it.
+- **Classify on Claude.** One Messages turn with no tools: a fixed system
+  prompt, then one user message holding the state and the questions as JSON.
+  The reply is one JSON object with an answer per question; `max_tokens` is
+  the size of the widest well-formed reply plus a small margin
+  (`classifyMaxTokens`), about 200 for three questions. The reply is checked
+  with Effect Schema: probabilities are clamped to 0..1 as Jev's are; a
+  missing answer, a label that was not offered, a level outside the criteria
+  or a missing or extra probability is `invalid`, with the tokens charged.
+  Thinking is switched off (`CLASSIFY_THINKING=disabled`), which Haiku
+  accepts; Sonnet 5.5 and Opus 5.5 reject that setting, so a tier on one of
+  them needs `CLASSIFY_THINKING=model`, which leaves 1024 tokens for thinking
+  and is not expected to meet the latency target.
+  `ANTHROPIC_STRUCTURED_OUTPUT=output_config` also sends the reply's JSON
+  Schema as `output_config.format`.
+- **These probabilities are not Jev's.** Jev is a classifier and its
+  probabilities are its output distribution. A Claude model writes numbers:
+  they are its stated estimate, they need not sum to 1, they are not
+  calibrated, and `confidence` is whatever the model wrote, not a quantity
+  derived from `probabilities`. A threshold tuned on one backend does not
+  carry over to the other.
 - **Claude.** Cloudflare's ids (`anthropic/claude-sonnet-5.5`) carry no
   snapshot date and no pinning mechanism is documented. The id is saved and
   called exactly as written; ids ending in `latest` are refused.
@@ -112,7 +148,19 @@ every `classify` and `decide` answers `failed`.
   day's spend has reached the cap; a cap of 0 closes the tier. The check is
   before the call, so the day can end above the cap by the calls in flight.
 - **Prices are required.** A model without a price cannot be saved to a tier.
-- **Probes.** One minimal call with no repair: a `noul` question for classify,
+- **Classify has no retry and no repair.** One call per request, on either
+  backend. The specification's target is 2 seconds and the caller sets
+  `deadline_ms`; on an Anthropic model the wait for the alarm that starts the
+  call is inside that deadline. When it passes, the call is aborted and the
+  Commander gets `status: "timeout"` with the message
+  `no answer within <deadline_ms> ms; the call was cancelled` and no answers,
+  and keeps the group on its rules for that cycle. The call is counted in
+  usage with zero tokens, because a cancelled call reports none; the provider
+  may still bill what it had processed. The result is stored like any other,
+  so a repeat of the same `request_id` returns the same `timeout`; ask again
+  with a new `request_id`.
+- **Probes.** One minimal call with no repair: a `noul` question for classify
+  (about 100 `max_tokens` on an Anthropic model),
   a `{"ok": true}` object for decide. Probes are not counted in usage, because
   a usage row needs a tier and `POST /v1/probe` has none.
 - **No fall-through.** One backend layer is provided; a failure is returned.
@@ -123,8 +171,15 @@ every `classify` and `decide` answers `failed`.
 
 ## What only a live probe can settle
 
-Nothing here has called a model. The request and response shapes follow
-Cloudflare's documentation of 2026-12-10; these points are assumptions:
+The request and response shapes follow Cloudflare's documentation of
+2026-12-10. Measured on the deployment that day: Anthropic decide probes
+answer when started detached, and `typesafe/jev` answers HTTP 451 for the
+operator's region. These points are still assumptions:
+
+- Classify on `anthropic/claude-haiku-5.5` has not been called. Open: that
+  the binding passes `thinking: {"type": "disabled"}` through, that Haiku
+  returns the bare JSON object the prompt asks for, that `classifyMaxTokens`
+  is enough for its reply, and the latency against the 2 second target.
 
 - `env.AI.run` returns the documented response object directly for
   third-party models, and reports `model: "jev-1.13.0"` for `typesafe/jev`.

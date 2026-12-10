@@ -18,6 +18,12 @@ export interface InferenceConfigShape {
   readonly anthropicKeyInGateway: boolean;
   readonly structuredOutput: "prompt" | "output_config";
   readonly decideMaxOutputTokens: number;
+  /**
+   * Classify on an Anthropic model: `disabled` sends `thinking: disabled` so
+   * the reply is the answer alone; `model` sends nothing and leaves room in
+   * `max_tokens` for the model's own thinking.
+   */
+  readonly classifyThinking: "disabled" | "model";
   readonly idempotencyRetentionMs: number;
   /** Shown as unprobed proposals until the owner saves a mapping. */
   readonly proposedTiers: TierSettings;
@@ -37,9 +43,14 @@ export class InferenceConfig extends Context.Service<InferenceConfig, InferenceC
  * this service's name for the catalog's `typesafe/jev`, checked against the
  * version each response reports. Cloudflare's Anthropic ids carry no snapshot
  * date; the id is as exact as that catalog allows.
+ *
+ * The sergeant tier has two supported models: `typesafe/jev-1.13.0` and
+ * `anthropic/claude-haiku-5.5`. Haiku is proposed because TypeSafe refuses
+ * Jev by region (HTTP 451 for the operator in Ukraine, measured 2026-12-10)
+ * and a proposal that cannot pass its probe cannot be saved.
  */
 export const PROPOSED_TIERS: TierSettings = {
-  "stavka/sergeant": { model: "typesafe/jev-1.13.0", daily_spend_cap_usd: 1 },
+  "stavka/sergeant": { model: "anthropic/claude-haiku-5.5", daily_spend_cap_usd: 1 },
   "stavka/commander": { model: "anthropic/claude-sonnet-5.5", daily_spend_cap_usd: 5 },
   "stavka/heavy": { model: "anthropic/claude-opus-5.5", daily_spend_cap_usd: 5 },
 };
@@ -48,10 +59,14 @@ export const PROPOSED_TIERS: TierSettings = {
  * USD per million tokens from Cloudflare's catalog pages on 2026-12-10. A
  * model without a price cannot be saved to a tier, because its spend cap could
  * not be enforced. Override with the `MODEL_PRICES` variable.
+ *
+ * `anthropic/claude-haiku-5.5` is Anthropic's list price for prompts up to
+ * 100K tokens; a classify prompt is far below that.
  */
 export const MODEL_PRICES: Readonly<Record<string, Price>> = {
   "typesafe/jev-1.13.0": { input: 0.042, output: 0 },
   "typesafe/jev-1.14.0": { input: 0.042, output: 0 },
+  "anthropic/claude-haiku-5.5": { input: 0.1, output: 0.5 },
   "anthropic/claude-sonnet-5": { input: 2, output: 10 },
   "anthropic/claude-sonnet-5.5": { input: 2, output: 10 },
   "anthropic/claude-opus-5": { input: 5, output: 25 },
@@ -67,6 +82,9 @@ const config = Config.all({
     "ANTHROPIC_STRUCTURED_OUTPUT",
   ).pipe(Config.withDefault("prompt")),
   decideMaxOutputTokens: Config.int("DECIDE_MAX_OUTPUT_TOKENS").pipe(Config.withDefault(4096)),
+  classifyThinking: Config.literals(["disabled", "model"], "CLASSIFY_THINKING").pipe(
+    Config.withDefault("disabled"),
+  ),
   idempotencyRetentionHours: Config.int("IDEMPOTENCY_RETENTION_HOURS").pipe(Config.withDefault(24)),
   proposedTiers: Config.schema(Schema.fromJsonString(TierSettings), "PROPOSED_TIERS").pipe(
     Config.withDefault(PROPOSED_TIERS),
