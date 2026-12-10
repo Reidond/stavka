@@ -1,8 +1,3 @@
-import { Badge } from "@cloudflare/kumo/components/badge";
-import { Button } from "@cloudflare/kumo/components/button";
-import { Empty } from "@cloudflare/kumo/components/empty";
-import { Input } from "@cloudflare/kumo/components/input";
-import { Table } from "@cloudflare/kumo/components/table";
 import {
   type ProbeResult,
   type Tier,
@@ -13,9 +8,13 @@ import {
 import { Effect } from "effect";
 import { useState } from "react";
 
-import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-state";
 import { ago, count, duration, usd, utcDay } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
+import { Button } from "../kit/button";
+import { label } from "../kit/cn";
+import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
+import { TextField } from "../kit/form";
+import { PageHeader, Panel, Table } from "../kit/layout";
 import {
   type Draft,
   draftsFrom,
@@ -38,13 +37,14 @@ const about: Record<Tier, string> = {
 };
 
 function Probe(props: { readonly probe: ProbeResult | null; readonly now: number }) {
-  if (props.probe === null) return <span className="text-xs text-kumo-subtle">Never probed</span>;
+  if (props.probe === null) return <span className="text-xs text-fg-subtle">Never probed</span>;
   const { probe } = props;
   return (
-    <span className="flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
-      <Badge variant={probeTone[probe.status]}>{probeLabel(probe)}</Badge>
+    <span className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+      <Badge tone={probeTone[probe.status]}>{probeLabel(probe)}</Badge>
       <span>
-        {probe.model}, {duration(probe.latency_ms)}, {ago(probe.probed_at_ms, props.now)}
+        <span className="font-mono">{probe.model}</span>, {duration(probe.latency_ms)},{" "}
+        {ago(probe.probed_at_ms, props.now)}
       </span>
       {probe.status === "ok" || probe.message === "" ? null : <span>{probe.message}</span>}
     </span>
@@ -85,21 +85,25 @@ function TierEditor(props: {
   };
 
   return (
-    <div className="flex flex-col gap-4 p-4">
-      {save.error === undefined ? null : (
-        <FailureBanner
-          title={
-            save.error.code === "PROBE_REJECTED"
-              ? "Nothing was saved: a changed model failed its probe"
-              : "The mapping was not saved"
-          }
-          error={save.error}
-        />
+    <div className="flex flex-col">
+      {save.error === undefined && probe.error === undefined ? null : (
+        <div className="flex flex-col gap-2 border-b border-line p-3">
+          {save.error === undefined ? null : (
+            <FailureBanner
+              title={
+                save.error.code === "PROBE_REJECTED"
+                  ? "Nothing was saved: a changed model failed its probe"
+                  : "The mapping was not saved"
+              }
+              error={save.error}
+            />
+          )}
+          {probe.error === undefined ? null : (
+            <FailureBanner title="The probe was not run" error={probe.error} />
+          )}
+        </div>
       )}
-      {probe.error === undefined ? null : (
-        <FailureBanner title="The probe was not run" error={probe.error} />
-      )}
-      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+      <ul className="m-0 flex list-none flex-col p-0">
         {TIERS.map((tier) => {
           const state = props.mapping.tiers[tier];
           const cap = state?.daily_spend_cap_usd ?? 0;
@@ -107,38 +111,34 @@ function TierEditor(props: {
           const share = cap > 0 ? Math.min(1, spent / cap) : 0;
           const step = saveStepText[saveStep(props.mapping, tier, drafts[tier])];
           return (
-            <li
-              key={tier}
-              className="flex flex-col gap-3 rounded-md border border-kumo-hairline p-3"
-            >
+            <li key={tier} className="flex flex-col gap-2.5 border-b border-line p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-sm font-medium">
+                <span className="font-mono text-sm font-semibold text-fg">
                   {tier}{" "}
-                  <span className="font-normal text-kumo-subtle">· {TIER_OPERATION[tier]}</span>
+                  <span className="font-normal text-fg-subtle">· {TIER_OPERATION[tier]}</span>
                 </span>
-                <span className="text-xs text-kumo-subtle">{about[tier]}</span>
+                <span className="text-xs text-fg-muted">{about[tier]}</span>
               </div>
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="min-w-64 flex-1">
-                  <Input
-                    label="Exact model"
-                    placeholder="Unmapped"
-                    value={drafts[tier].model}
-                    onChange={(event) => edit(tier, { model: event.target.value })}
-                  />
-                </div>
-                <div className="w-40">
-                  <Input
-                    label="Daily cap, USD"
-                    inputMode="decimal"
-                    value={drafts[tier].cap}
-                    onChange={(event) => edit(tier, { cap: event.target.value })}
-                    {...(parseCap(drafts[tier].cap) === undefined
-                      ? { error: "A number, 0 or more" }
-                      : {})}
-                  />
-                </div>
+              <div className="flex flex-wrap items-start gap-2.5">
+                <TextField
+                  className="min-w-64 flex-1"
+                  label="Exact model"
+                  placeholder="Unmapped"
+                  value={drafts[tier].model}
+                  onChange={(model) => edit(tier, { model })}
+                />
+                <TextField
+                  className="w-36"
+                  label="Daily cap, USD"
+                  inputMode="decimal"
+                  value={drafts[tier].cap}
+                  onChange={(next) => edit(tier, { cap: next })}
+                  error={
+                    parseCap(drafts[tier].cap) === undefined ? "A number, 0 or more" : undefined
+                  }
+                />
                 <Button
+                  className="mt-4.5"
                   disabled={drafts[tier].model.trim() === "" || probe.pending}
                   loading={probing === tier}
                   onClick={() => void runProbe(tier)}
@@ -147,22 +147,20 @@ function TierEditor(props: {
                 </Button>
               </div>
               <Probe probe={probes[tier] ?? state?.last_probe ?? null} now={props.now} />
-              {step === null ? null : <span className="text-xs text-kumo-subtle">{step}</span>}
-              <div className="flex items-center gap-3 text-xs text-kumo-subtle">
-                <div
-                  className="h-1.5 w-48 overflow-hidden rounded-full bg-kumo-recessed"
-                  role="meter"
-                  aria-label={`${tier} spend today`}
-                  aria-valuemin={0}
-                  aria-valuemax={cap}
-                  aria-valuenow={spent}
-                >
-                  <div
-                    className={share >= 1 ? "h-full bg-kumo-danger" : "h-full bg-kumo-brand"}
-                    style={{ width: `${share * 100}%` }}
-                  />
-                </div>
-                <span>
+              {step === null ? null : <span className="text-xs text-fg-muted">{step}</span>}
+              <div
+                className="flex items-center gap-3 text-xs text-fg-muted"
+                role="meter"
+                aria-label={`${tier} spend today`}
+                aria-valuemin={0}
+                aria-valuemax={cap}
+                aria-valuenow={spent}
+                aria-valuetext={`${usd(spent)} of ${usd(cap)}`}
+              >
+                <span className="w-48">
+                  <Bar share={share} tone={share >= 1 ? "red" : "accent"} />
+                </span>
+                <span className={share >= 1 ? "text-bad" : undefined}>
                   {usd(spent)} of {usd(cap)} today (UTC)
                 </span>
               </div>
@@ -170,8 +168,8 @@ function TierEditor(props: {
           );
         })}
       </ul>
-      <div className="flex items-center justify-between gap-4">
-        <span className="text-xs text-kumo-subtle">{saveSummary(props.mapping, drafts)}</span>
+      <div className="flex items-center justify-between gap-4 p-3">
+        <span className="text-xs text-fg-muted">{saveSummary(props.mapping, drafts)}</span>
         <Button
           variant="primary"
           disabled={settings === undefined}
@@ -190,24 +188,53 @@ function Providers(props: { readonly mapping: TierMapping; readonly now: number 
   const states = providerStates(props.mapping, props.now);
   const notStarted = notStartedText(props.mapping, props.now);
   return (
-    <ul className="m-0 flex list-none flex-col gap-2 border-b border-kumo-hairline p-4">
+    <ul className="m-0 flex list-none flex-col gap-2 border-b border-line bg-sunken p-3">
       {states.map((state) => (
         <li
           key={state.provider}
-          className="flex flex-wrap items-center gap-2 text-xs text-kumo-subtle"
+          className="flex flex-wrap items-center gap-2 text-xs text-fg-muted"
         >
-          <Badge variant={state.tone}>{state.label}</Badge>
+          <Badge tone={state.tone}>{state.label}</Badge>
           {state.detail === null ? null : <span>{state.detail}</span>}
           {state.message === null ? null : <span>{state.message}</span>}
         </li>
       ))}
       {notStarted === null ? null : (
-        <li className="flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
-          <Badge variant="orange">Timer</Badge>
+        <li className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+          <Badge tone="orange">Timer</Badge>
           <span>{notStarted}</span>
         </li>
       )}
     </ul>
+  );
+}
+
+/** Spend per UTC day over the last seven, oldest first: the shape of the week at a glance. */
+function SpendByDay(props: {
+  readonly days: ReadonlyArray<{ readonly day: string; readonly spend: number }>;
+}) {
+  const peak = Math.max(...props.days.map((entry) => entry.spend), 0);
+  return (
+    <ol
+      aria-label="Spend by day"
+      className="m-0 grid shrink-0 list-none grid-cols-7 gap-2 border-b border-line p-3"
+    >
+      {props.days.map((entry) => (
+        <li key={entry.day} className="flex min-w-0 flex-col gap-1">
+          <span className="flex h-12 items-end rounded-xs bg-sunken">
+            <span
+              aria-hidden
+              className="block w-full rounded-xs bg-info"
+              style={{
+                height: `${entry.spend > 0 && peak > 0 ? Math.max(2, (entry.spend / peak) * 100) : 0}%`,
+              }}
+            />
+          </span>
+          <span className="truncate font-mono text-xs text-fg">{usd(entry.spend)}</span>
+          <span className={label}>{entry.day.slice(5)}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -226,7 +253,14 @@ export function ModelsPage() {
     (api) => api.models.usage({ query: { from, to: today } }),
     30_000,
   );
-  if (tiers.loading) return <LoadingPane />;
+  if (tiers.loading) {
+    return (
+      <>
+        <PageHeader title="Models" />
+        <LoadingPane />
+      </>
+    );
+  }
   const rows = usage.data?.rows ?? [];
   const spentToday: Record<Tier, number> = {
     "stavka/sergeant": 0,
@@ -238,73 +272,99 @@ export function ModelsPage() {
     left.day === right.day ? left.tier.localeCompare(right.tier) : left.day < right.day ? 1 : -1,
   );
   const total = rows.reduce((sum, row) => sum + row.spend_usd, 0);
+  const days = [6, 5, 4, 3, 2, 1, 0].map((back) => {
+    const day = utcDay(now, back);
+    return {
+      day,
+      spend: rows.reduce((sum, row) => (row.day === day ? sum + row.spend_usd : sum), 0),
+    };
+  });
   const refresh = () => {
     tiers.refresh();
     usage.refresh();
   };
 
   return (
-    <Pane className="flex flex-col gap-4">
-      {tiers.error === undefined ? null : (
-        <FailureBanner title="The tier mapping could not be read" error={tiers.error} />
-      )}
-      {tiers.data === undefined ? null : (
-        <Panel
-          title="Tiers"
-          className="shrink-0"
-          aside={<span>Mapping saved {ago(tiers.data.updated_at_ms, now)}</span>}
-        >
-          <Providers mapping={tiers.data} now={now} />
-          <TierEditor
-            key={String(tiers.data.updated_at_ms)}
-            mapping={tiers.data}
-            spentToday={spentToday}
-            now={now}
-            onChanged={refresh}
-          />
-        </Panel>
-      )}
-      {usage.error === undefined ? null : (
-        <FailureBanner title="Usage could not be read" error={usage.error} />
-      )}
-      <Panel
-        title="Usage, last 7 days (UTC)"
-        className="shrink-0"
-        aside={<span>Total {usd(total)}</span>}
-      >
-        {sorted.length === 0 ? (
-          <Empty title="No usage" description="Model calls appear here by day, tier and model." />
-        ) : (
-          <div className="min-w-0 overflow-x-auto">
-            <Table>
-              <Table.Header>
-                <Table.Row>
-                  <Table.Head>Day</Table.Head>
-                  <Table.Head>Tier</Table.Head>
-                  <Table.Head>Model</Table.Head>
-                  <Table.Head>Calls</Table.Head>
-                  <Table.Head>Input tokens</Table.Head>
-                  <Table.Head>Output tokens</Table.Head>
-                  <Table.Head>Spend</Table.Head>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {sorted.map((row) => (
-                  <Table.Row key={`${row.day}/${row.tier}/${row.model}`}>
-                    <Table.Cell>{row.day}</Table.Cell>
-                    <Table.Cell>{row.tier}</Table.Cell>
-                    <Table.Cell>{row.model}</Table.Cell>
-                    <Table.Cell>{count(row.calls)}</Table.Cell>
-                    <Table.Cell>{count(row.input_tokens)}</Table.Cell>
-                    <Table.Cell>{count(row.output_tokens)}</Table.Cell>
-                    <Table.Cell>{usd(row.spend_usd)}</Table.Cell>
-                  </Table.Row>
-                ))}
-              </Table.Body>
-            </Table>
-          </div>
-        )}
-      </Panel>
-    </Pane>
+    <>
+      <PageHeader
+        title="Models"
+        aside={
+          tiers.data === undefined ? undefined : (
+            <span>Mapping saved {ago(tiers.data.updated_at_ms, now)}</span>
+          )
+        }
+      />
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-2.5 overflow-auto overscroll-contain p-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(0,40rem)] xl:overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2.5 xl:overflow-auto xl:overscroll-contain">
+          {tiers.error === undefined ? null : (
+            <FailureBanner title="The tier mapping could not be read" error={tiers.error} />
+          )}
+          {tiers.data === undefined ? null : (
+            <Panel title="Tiers" className="shrink-0">
+              <Providers mapping={tiers.data} now={now} />
+              <TierEditor
+                key={String(tiers.data.updated_at_ms)}
+                mapping={tiers.data}
+                spentToday={spentToday}
+                now={now}
+                onChanged={refresh}
+              />
+            </Panel>
+          )}
+        </div>
+        <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
+          {usage.error === undefined ? null : (
+            <FailureBanner title="Usage could not be read" error={usage.error} />
+          )}
+          <Panel
+            title="Usage, last 7 days (UTC)"
+            className="shrink-0 xl:shrink"
+            aside={<span>Total {usd(total)}</span>}
+          >
+            {sorted.length === 0 ? (
+              <Empty
+                title="No usage"
+                description="Model calls appear here by day, tier and model."
+              />
+            ) : (
+              <>
+                <SpendByDay days={days} />
+                <div className="min-h-0 min-w-0 overflow-auto overscroll-contain">
+                  <Table>
+                    <thead>
+                      <tr>
+                        <th>Day</th>
+                        <th>Tier and model</th>
+                        <th className="cell-end">Calls</th>
+                        <th className="cell-end">Tokens in</th>
+                        <th className="cell-end">Tokens out</th>
+                        <th className="cell-end">Spend</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sorted.map((row) => (
+                        <tr key={`${row.day}/${row.tier}/${row.model}`}>
+                          <td className="font-mono whitespace-nowrap">{row.day}</td>
+                          <td className="font-mono">
+                            <span className="text-fg">{row.tier}</span>
+                            <span className="block text-xs wrap-anywhere text-fg-subtle">
+                              {row.model}
+                            </span>
+                          </td>
+                          <td className="cell-end font-mono">{count(row.calls)}</td>
+                          <td className="cell-end font-mono">{count(row.input_tokens)}</td>
+                          <td className="cell-end font-mono">{count(row.output_tokens)}</td>
+                          <td className="cell-end font-mono">{usd(row.spend_usd)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                </div>
+              </>
+            )}
+          </Panel>
+        </div>
+      </div>
+    </>
   );
 }

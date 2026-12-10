@@ -1,7 +1,77 @@
-@source "../../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
-@import "@cloudflare/kumo/styles/tailwind";
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @source "./**/*.{ts,tsx}";
+
+/*
+ * Stavka's design tokens. They replace Tailwind's default palette, type scale,
+ * radii and shadows, so a class outside the system does not exist.
+ */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Grounds, darkest first. */
+  --color-canvas: #0b0d0f;
+  --color-sunken: #0d0f12;
+  --color-panel: #111417;
+  --color-raised: #171b1f;
+  --color-hover: #1c2126;
+  --color-scrim: rgb(0 0 0 / 0.6);
+
+  /* Hairlines. */
+  --color-line: #232930;
+  --color-line-strong: #343c45;
+
+  /* Text. */
+  --color-fg: #e8eaed;
+  --color-fg-muted: #a9b0b8;
+  --color-fg-subtle: #808993;
+
+  /* The one accent: AI holds control, and the primary action. */
+  --color-accent: #d6f24f;
+  --color-accent-ink: #141a00;
+
+  /* Status. */
+  --color-ok: #4fd08a;
+  --color-warn: #f2a93b;
+  --color-bad: #ff6f61;
+  --color-bad-ink: #1c0503;
+  --color-info: #6cb8ff;
+
+  /* The map: friendly groups are `info`; contacts have their own colour. */
+  --color-contact: #ff8f6b;
+
+  --font-sans: "Geist Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
+
+  --text-*: initial;
+  --text-2xs: 0.65625rem;
+  --text-2xs--line-height: 0.875rem;
+  --text-xs: 0.71875rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.78125rem;
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.8125rem;
+  --text-base--line-height: 1.125rem;
+  --text-lg: 0.9375rem;
+  --text-lg--line-height: 1.25rem;
+  --text-xl: 1.1875rem;
+  --text-xl--line-height: 1.375rem;
+
+  --radius-*: initial;
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-full: 9999px;
+
+  --shadow-*: initial;
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 0.5);
+
+  --tracking-label: 0.08em;
+  --tracking-brand: 0.16em;
+}
 
 @layer base {
   /* A desktop shell: the document never scrolls; explicit panes do. */
@@ -12,25 +82,75 @@
     height: 100%;
     overflow: hidden;
   }
+  html {
+    color-scheme: dark;
+  }
   body {
-    background: var(--color-kumo-canvas);
-    color: var(--text-color-kumo-default);
-    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-    font-size: 14px;
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
   }
   * {
     box-sizing: border-box;
-    border-color: var(--color-kumo-hairline);
+    border-color: var(--color-line);
+    scrollbar-color: var(--color-line-strong) transparent;
+    scrollbar-width: thin;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
   }
 }
 
 @layer components {
   .stavka-shell {
     display: flex;
+    flex-direction: column;
     height: 100vh;
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
+  }
+
+  /* A dense data table: mono uppercase column heads, hairline rows. */
+  .data-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+  .data-table thead th {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--color-line);
+    background: var(--color-panel);
+    color: var(--color-fg-subtle);
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    line-height: var(--text-2xs--line-height);
+    font-weight: 500;
+    letter-spacing: var(--tracking-label);
+    text-align: left;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .data-table tbody td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--color-line);
+    vertical-align: middle;
+    text-align: left;
+  }
+  .data-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .data-table tbody tr[aria-selected="true"] td {
+    background: var(--color-raised);
+  }
+  .data-table .cell-end {
+    text-align: right;
   }
 }

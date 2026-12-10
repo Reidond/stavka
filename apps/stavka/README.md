@@ -7,7 +7,9 @@ It serves the game ingress, the operator API and the operator UI.
 
 - `src/api`: the contract (`HttpApi`) for the game ingress and the operator API.
 - `src/worker`: the Worker. Access verification, machine bearer, handlers, static assets.
-- `src/ui`: the operator SPA (React, Kumo), built into `dist/client` and served as Worker assets.
+- `src/ui`: the operator SPA (React, `@ui-sdk/react` behaviours, Stavka's own tokens), built into `dist/client` and served as Worker assets.
+  - `src/ui/styles.css`: the design tokens (`@theme`) and the few component classes.
+  - `src/ui/kit`: the styled components every page is built from: buttons, badges, banners, panels, tables, fields, selects, dialogs.
 - `tests`: in-process tests of the whole Worker handler with fake Commander, inference and host
   agent services, and the engine's captured bodies from `host/captures`.
 

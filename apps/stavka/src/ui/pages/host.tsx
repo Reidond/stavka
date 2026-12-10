@@ -1,18 +1,10 @@
-import { Badge } from "@cloudflare/kumo/components/badge";
-import { Banner } from "@cloudflare/kumo/components/banner";
-import { Button } from "@cloudflare/kumo/components/button";
-import { Empty } from "@cloudflare/kumo/components/empty";
-import { Input } from "@cloudflare/kumo/components/input";
-import { Table } from "@cloudflare/kumo/components/table";
 import type { InstallState, ServerStatus } from "@stavka/host-api";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { HostStatus } from "../../api";
-import { ConfirmAction } from "../components/confirm";
 import { ChecksPanel } from "../components/host-checks";
 import { DoctorPanel } from "../components/host-doctor";
 import { LogsPanel } from "../components/host-logs";
-import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-state";
 import { ago, bytes, dateTime, duration, span } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
 import {
@@ -26,6 +18,11 @@ import {
   unreachableAdvice,
   unreachableTitle,
 } from "../host-view";
+import { Button } from "../kit/button";
+import { Badge, Banner, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
+import { TextField } from "../kit/form";
+import { Fact, PageHeader, Panel, Table } from "../kit/layout";
+import { ConfirmAction } from "../kit/overlay";
 
 type Lifecycle = "start" | "stop" | "restart";
 
@@ -35,22 +32,13 @@ const BUILDS_INTERVAL_MS = 30_000;
 const INSTALL_RUNNING_INTERVAL_MS = 2000;
 const INSTALL_IDLE_INTERVAL_MS = 15_000;
 
-function Fact(props: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-kumo-subtle">{props.label}</dt>
-      <dd className="m-0 text-sm wrap-anywhere">{props.children}</dd>
-    </div>
-  );
-}
-
-const unknown = <span className="text-kumo-subtle">Unknown</span>;
+const unknown = <span className="text-fg-subtle">Unknown</span>;
 
 const bridgeText: Record<BridgeView["tone"], string> = {
   green: "",
-  neutral: "text-kumo-subtle",
-  orange: "text-kumo-warning",
-  red: "text-kumo-danger",
+  neutral: "text-fg-muted",
+  orange: "text-warn",
+  red: "text-bad",
 };
 
 /** The public game server: what it is running, and start, stop and restart. */
@@ -78,36 +66,36 @@ function ServerPanel(props: {
       className="shrink-0"
       aside={
         <>
-          <Badge variant={serverTone[server.state]}>{server.state}</Badge>
+          <Badge tone={serverTone[server.state]}>{server.state}</Badge>
           <span>Updated {ago(props.updatedAt, props.now)}</span>
         </>
       }
     >
-      <div className="flex flex-col gap-4 p-4">
+      <div className="flex flex-col gap-3 p-3">
         {lifecycle.error === undefined ? null : (
           <FailureBanner title="The server action did not complete" error={lifecycle.error} />
         )}
         {missing ? (
           <Banner
-            variant="alert"
+            tone="warn"
             title="There is no game server container on the host"
             description="The host agent starts and stops the container but never creates it; the host's own unit does. Start, stop, restart and install need it."
           />
         ) : null}
         {bridge.stopped === null ? null : (
           <Banner
-            variant="error"
+            tone="error"
             title={bridge.stopped.title}
             description={bridge.stopped.explanation}
           />
         )}
-        <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
+        <dl className="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
           <Fact label="State">{server.state}</Fact>
           <Fact label="Game version">{server.game_version ?? unknown}</Fact>
           <Fact label="Addon build">{server.addon_build ?? unknown}</Fact>
           <Fact label="Uptime">
             {server.uptime_seconds === null ? (
-              <span className="text-kumo-subtle">{up ? "Unknown" : "Not running"}</span>
+              <span className="text-fg-subtle">{up ? "Unknown" : "Not running"}</span>
             ) : (
               <span title={`Started ${dateTime(server.started_at_ms)}`}>
                 {span(server.uptime_seconds)}
@@ -163,7 +151,7 @@ function ServerPanel(props: {
             pending={running === "stop"}
             onConfirm={() => run("stop")}
           />
-          <span className="text-xs text-kumo-subtle">
+          <span className="text-xs text-fg-subtle">
             Checked by the host {ago(server.checked_at_ms, props.now)}.
           </span>
         </div>
@@ -186,6 +174,7 @@ function InstallBanner(props: { readonly install: InstallState; readonly now: nu
     case "connected":
       return (
         <Banner
+          tone="ok"
           title={`Build ${install.build} is installed and the bridge connected`}
           description={`The server restarted and the bridge connected after ${duration(install.waited_ms ?? 0)}, ${ago(install.finished_at_ms, props.now)}.`}
         />
@@ -194,7 +183,7 @@ function InstallBanner(props: { readonly install: InstallState; readonly now: nu
       if (install.message !== null && install.message !== "") {
         return (
           <Banner
-            variant="error"
+            tone="error"
             title={`Build ${install.build} is installed, but the bridge stopped`}
             description={`${install.message} The server restarted on the build ${ago(install.finished_at_ms, props.now)}.`}
           />
@@ -202,7 +191,7 @@ function InstallBanner(props: { readonly install: InstallState; readonly now: nu
       }
       return (
         <Banner
-          variant="alert"
+          tone="warn"
           title={`Build ${install.build} is installed, but the bridge has not connected`}
           description={`The server restarted on the build ${ago(install.finished_at_ms, props.now)}; the bridge's connected marker did not appear within ${duration(install.waited_ms ?? 0)}. Read the server log below.`}
         />
@@ -210,7 +199,7 @@ function InstallBanner(props: { readonly install: InstallState; readonly now: nu
     case "failed":
       return (
         <Banner
-          variant="error"
+          tone="error"
           title={`Build ${install.build} was not installed`}
           description={install.message ?? "The host reported no reason."}
         />
@@ -282,18 +271,17 @@ function InstallPanel(props: {
         </>
       }
     >
-      <div className="flex flex-col gap-3 p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-56">
-            <Input
-              label="Wait for the bridge, seconds"
-              inputMode="numeric"
-              value={wait}
-              onChange={(event) => setWait(event.target.value)}
-              {...(parsedWait === undefined ? { error: "A whole number, 0 to 300" } : {})}
-            />
-          </div>
-          <Button size="sm" onClick={refreshBuilds}>
+      <div className="flex flex-col gap-3 p-3">
+        <div className="flex flex-wrap items-start gap-2.5">
+          <TextField
+            className="w-56"
+            label="Wait for the bridge, seconds"
+            inputMode="numeric"
+            value={wait}
+            onChange={setWait}
+            error={parsedWait === undefined ? "A whole number, 0 to 300" : undefined}
+          />
+          <Button className="mt-4.5" onClick={refreshBuilds}>
             Refresh builds
           </Button>
         </div>
@@ -313,7 +301,7 @@ function InstallPanel(props: {
       </div>
       {list === undefined ? (
         builds.error === undefined ? (
-          <p className="m-0 border-t border-kumo-hairline p-4 text-sm text-kumo-subtle">
+          <p className="m-0 border-t border-line p-3 text-sm text-fg-muted">
             Reading the builds on the host…
           </p>
         ) : null
@@ -323,34 +311,34 @@ function InstallPanel(props: {
           description="Run pnpm mod:deploy in a checkout to upload the addon as a build. It appears here to install."
         />
       ) : (
-        <div className="min-w-0 overflow-x-auto border-t border-kumo-hairline">
+        <div className="min-w-0 overflow-x-auto border-t border-line">
           <Table>
-            <Table.Header>
-              <Table.Row>
-                <Table.Head>Build</Table.Head>
-                <Table.Head>Uploaded</Table.Head>
-                <Table.Head>Size</Table.Head>
-                <Table.Head>Source</Table.Head>
-                <Table.Head className="text-right">Install</Table.Head>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
+            <thead>
+              <tr>
+                <th>Build</th>
+                <th>Uploaded</th>
+                <th>Size</th>
+                <th>Source</th>
+                <th className="cell-end">Install</th>
+              </tr>
+            </thead>
+            <tbody>
               {list.builds.map((build) => (
-                <Table.Row key={build.build}>
-                  <Table.Cell>
+                <tr key={build.build}>
+                  <td>
                     <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs wrap-anywhere">{build.build}</span>
-                      {build.installed ? <Badge variant="green">installed</Badge> : null}
+                      <span className="font-mono text-xs wrap-anywhere text-fg">{build.build}</span>
+                      {build.installed ? <Badge tone="green">installed</Badge> : null}
                     </span>
-                  </Table.Cell>
-                  <Table.Cell title={dateTime(build.created_at_ms)}>
+                  </td>
+                  <td className="whitespace-nowrap" title={dateTime(build.created_at_ms)}>
                     {ago(build.created_at_ms, props.now)}
-                  </Table.Cell>
-                  <Table.Cell>{bytes(build.size_bytes)}</Table.Cell>
-                  <Table.Cell>
-                    {buildSource(build) ?? <span className="text-kumo-subtle">Not recorded</span>}
-                  </Table.Cell>
-                  <Table.Cell className="text-right">
+                  </td>
+                  <td className="font-mono whitespace-nowrap">{bytes(build.size_bytes)}</td>
+                  <td>
+                    {buildSource(build) ?? <span className="text-fg-subtle">Not recorded</span>}
+                  </td>
+                  <td className="cell-end">
                     <ConfirmAction
                       label={build.installed ? "Reinstall" : "Install"}
                       title={`Install build ${build.build}?`}
@@ -368,17 +356,18 @@ function InstallPanel(props: {
                         void start.run({ build: build.build, wait_seconds: parsedWait });
                       }}
                     />
-                  </Table.Cell>
-                </Table.Row>
+                  </td>
+                </tr>
               ))}
-            </Table.Body>
+            </tbody>
           </Table>
         </div>
       )}
       {list === undefined ? null : (
-        <p className="m-0 border-t border-kumo-hairline px-4 py-3 text-xs text-kumo-subtle">
-          Builds reach the host with <code>pnpm mod:deploy</code>. At each install the host keeps
-          the installed build and the newest {list.keep} and removes the rest.
+        <p className="m-0 border-t border-line px-3 py-2.5 text-xs text-fg-subtle">
+          Builds reach the host with{" "}
+          <code className="font-mono text-fg-muted">pnpm mod:deploy</code>. At each install the host
+          keeps the installed build and the newest {list.keep} and removes the rest.
           {list.truncated ? ` Only the newest ${list.builds.length} are listed.` : ""}
         </p>
       )}
@@ -399,23 +388,23 @@ function Unreachable(props: {
       className="shrink-0"
       aside={
         <>
-          <Badge variant="red">host unreachable</Badge>
+          <Badge tone="red">host unreachable</Badge>
           <span>Checked {ago(props.updatedAt, props.now)}</span>
         </>
       }
     >
-      <div className="flex flex-col gap-3 p-4">
+      <div className="flex flex-col gap-3 p-3">
         <Banner
-          variant="alert"
+          tone="warn"
           title={unreachableTitle[status.reason]}
           description={`${status.message} (${status.reason})`}
         />
-        <p className="m-0 text-sm text-kumo-subtle">{unreachableAdvice[status.reason]}</p>
+        <p className="m-0 text-sm text-fg-muted">{unreachableAdvice[status.reason]}</p>
         <div className="flex items-center gap-3">
           <Button size="sm" onClick={props.onRetry}>
             Try again
           </Button>
-          <span className="text-xs text-kumo-subtle">
+          <span className="text-xs text-fg-subtle">
             Server control, checks, logs and the doctor report return when the host answers. This
             page retries every {STATUS_INTERVAL_MS / 1000} s.
           </span>
@@ -435,44 +424,72 @@ export function HostPage() {
   const now = useNow();
   const status = usePolled("host/status", (api) => api.host.status(), STATUS_INTERVAL_MS);
   const [logFilter, setLogFilter] = useState<LogFilter>(defaultLogFilter);
-  if (status.loading) return <LoadingPane />;
+  if (status.loading) {
+    return (
+      <>
+        <PageHeader title="Host" />
+        <LoadingPane />
+      </>
+    );
+  }
   const current = status.data;
+  const column = "flex min-w-0 flex-col gap-2.5 xl:min-h-0 xl:overflow-auto xl:overscroll-contain";
+  const unreachableColumn = "flex max-w-3xl min-w-0 flex-col gap-2.5 xl:col-span-3";
   return (
-    <Pane className="flex flex-col gap-4">
-      {status.error === undefined ? null : (
-        <FailureBanner title="The server status could not be read" error={status.error} />
-      )}
-      {current === undefined || current.reachable ? null : (
-        <Unreachable
-          status={current}
-          now={now}
-          updatedAt={status.updatedAt}
-          onRetry={status.refresh}
-        />
-      )}
-      {current?.reachable === true ? (
-        <>
-          <ServerPanel
-            server={current.server}
-            now={now}
-            updatedAt={status.updatedAt}
-            onChanged={status.refresh}
-          />
-          <InstallPanel server={current.server} now={now} onChanged={status.refresh} />
-        </>
-      ) : null}
-      {current?.reachable === false ? null : (
-        <>
-          <ChecksPanel
-            now={now}
-            onShowLog={(runId) =>
-              setLogFilter({ ...defaultLogFilter, source: "check", level: "all", runId })
-            }
-          />
-          <LogsPanel now={now} filter={logFilter} onFilter={setLogFilter} />
-          <DoctorPanel now={now} />
-        </>
-      )}
-    </Pane>
+    <>
+      <PageHeader title="Host" aside={<span>Status read {ago(status.updatedAt, now)}</span>}>
+        {current === undefined ? null : current.reachable ? (
+          <Badge tone={serverTone[current.server.state]} dot>
+            server {current.server.state}
+          </Badge>
+        ) : (
+          <Badge tone="red" dot>
+            host unreachable
+          </Badge>
+        )}
+      </PageHeader>
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-2.5 overflow-auto overscroll-contain p-2.5 xl:grid-cols-[minmax(20rem,23rem)_minmax(0,1.15fr)_minmax(0,1fr)] xl:content-stretch xl:overflow-hidden">
+        <div className={current?.reachable === false ? unreachableColumn : column}>
+          {status.error === undefined ? null : (
+            <FailureBanner title="The server status could not be read" error={status.error} />
+          )}
+          {current === undefined || current.reachable ? null : (
+            <Unreachable
+              status={current}
+              now={now}
+              updatedAt={status.updatedAt}
+              onRetry={status.refresh}
+            />
+          )}
+          {current?.reachable === true ? (
+            <ServerPanel
+              server={current.server}
+              now={now}
+              updatedAt={status.updatedAt}
+              onChanged={status.refresh}
+            />
+          ) : null}
+          {current?.reachable === false ? null : <DoctorPanel now={now} />}
+        </div>
+        {current?.reachable === false ? null : (
+          <>
+            <div className={column}>
+              {current?.reachable === true ? (
+                <InstallPanel server={current.server} now={now} onChanged={status.refresh} />
+              ) : null}
+              <ChecksPanel
+                now={now}
+                onShowLog={(runId) =>
+                  setLogFilter({ ...defaultLogFilter, source: "check", level: "all", runId })
+                }
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-2.5 xl:min-h-0">
+              <LogsPanel now={now} filter={logFilter} onFilter={setLogFilter} />
+            </div>
+          </>
+        )}
+      </div>
+    </>
   );
 }

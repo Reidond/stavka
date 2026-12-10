@@ -20,8 +20,10 @@
 
 ## Frontend architecture
 
-- Use direct granular `@cloudflare/kumo` imports for styled components and primitives, compose feature-specific UI in each app, and use Kumo semantic tokens in Tailwind classes.
-- Import TanStack Table/Form/Virtual headless libraries directly only in the applications that need them; do not add a replacement shared UI package or generic compatibility facade.
+- Build interactive behaviour (buttons, dialogs, selects, tabs, popovers, fields) on `@ui-sdk/react` with direct granular subpath imports such as `@ui-sdk/react/dialog`. The package is headless and in beta: pin `@ui-sdk/react` and `@ui-sdk/core` to the same exact version.
+- Style with Stavka's own design tokens, defined once in the app's `src/ui/styles.css` `@theme` block, which replaces Tailwind's default palette, type scale, radii and shadows. Use only those tokens in Tailwind classes; do not add `@cloudflare/kumo` or another styled component library.
+- Keep the app's styled components in its `src/ui/kit`, each a thin wrapper that gives one ui-sdk behaviour Stavka's look, and compose feature-specific UI from them in the app.
+- Import TanStack Table/Form/Virtual headless libraries directly only in the applications that need them; do not add a shared UI package across applications or a generic compatibility facade.
 - Run `pnpm lint:tailwind` for the same `better-tailwindcss` checks used by CI. The tracked VS Code settings and extension recommendations are also consumed by Cursor.
 - Make every web application feel like a desktop shell: use `100vh` as a fallback immediately followed by `100dvh`, keep the document viewport bounded, and put overflow scrolling on explicit content panes with `min-height: 0`.
 - Human surfaces must retain Cloudflare Access verification for HTTP and WebSocket upgrades.

@@ -1,20 +1,18 @@
 import type { SessionSummary } from "@stavka/commander-api";
-import { Badge } from "@cloudflare/kumo/components/badge";
-import { Banner } from "@cloudflare/kumo/components/banner";
-import { Button } from "@cloudflare/kumo/components/button";
-import { Dialog } from "@cloudflare/kumo/components/dialog";
-import { Input } from "@cloudflare/kumo/components/input";
 import { useState } from "react";
 
 import { ago, dateTime } from "../format";
 import { useAction } from "../hooks";
+import { Button } from "../kit/button";
+import { Badge, Banner, Bar, FailureBanner } from "../kit/feedback";
+import { TextField } from "../kit/form";
+import { Modal } from "../kit/overlay";
 import { debriefPlan, pauseNotices } from "../session-view";
-import { FailureBanner } from "./page-state";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
-  if (props.mode === "llm") return <Badge variant="green">LLM</Badge>;
-  if (props.mode === "degraded") return <Badge variant="orange">Degraded</Badge>;
-  return <Badge variant="neutral">Rules</Badge>;
+  if (props.mode === "llm") return <Badge tone="accent">LLM</Badge>;
+  if (props.mode === "degraded") return <Badge tone="orange">Degraded</Badge>;
+  return <Badge tone="neutral">Rules</Badge>;
 }
 
 /**
@@ -36,8 +34,8 @@ export function PauseNotices(props: {
             key={notice.kind}
             className={
               notice.tone === "error"
-                ? "block max-w-64 text-xs text-kumo-danger"
-                : "block max-w-64 text-xs text-kumo-warning"
+                ? "mt-1 block max-w-64 text-xs text-bad"
+                : "mt-1 block max-w-64 text-xs text-warn"
             }
             title={`${notice.text} Retry at ${dateTime(notice.until_ms)}.`}
           >
@@ -52,7 +50,7 @@ export function PauseNotices(props: {
       {notices.map((notice) => (
         <Banner
           key={notice.kind}
-          variant={notice.tone}
+          tone={notice.tone === "error" ? "error" : "warn"}
           title={notice.title}
           description={`${notice.text} Retry at ${dateTime(notice.until_ms)}.`}
         />
@@ -62,29 +60,44 @@ export function PauseNotices(props: {
 }
 
 export function ConnectionBadge(props: { readonly summary: SessionSummary }) {
-  if (props.summary.mission_ended) return <Badge variant="neutral">Mission ended</Badge>;
+  if (props.summary.mission_ended) return <Badge tone="neutral">Mission ended</Badge>;
   return props.summary.connected ? (
-    <Badge variant="green" appearance="dot">
+    <Badge tone="green" dot>
       Connected
     </Badge>
   ) : (
-    <Badge variant="red" appearance="dot">
+    <Badge tone="red" dot>
       Disconnected
     </Badge>
   );
 }
 
+/** The AI grant: requests used of the budget, as numbers and a bar, and its expiry. */
 export function GrantSummary(props: { readonly summary: SessionSummary; readonly now: number }) {
   const grant = props.summary.grant;
-  if (grant === null) return <span className="text-kumo-subtle">Not granted</span>;
+  if (grant === null) return <span className="text-fg-subtle">Not granted</span>;
   const expired = grant.expires_at_ms <= props.now;
+  const spent = grant.requests_used >= grant.request_budget;
   return (
     <span
-      className={expired ? "text-kumo-warning" : "text-kumo-default"}
+      className={
+        expired ? "flex min-w-36 flex-col gap-1 text-warn" : "flex min-w-36 flex-col gap-1"
+      }
       title={`Granted by ${grant.granted_by} at ${dateTime(grant.granted_at_ms)}`}
     >
-      {grant.requests_used} / {grant.request_budget} requests
-      {expired ? ", expired" : `, until ${dateTime(grant.expires_at_ms)}`}
+      <span className="whitespace-nowrap">
+        {grant.requests_used} / {grant.request_budget} requests
+        {expired ? ", expired" : ""}
+      </span>
+      <Bar
+        share={grant.request_budget > 0 ? grant.requests_used / grant.request_budget : 0}
+        tone={expired ? "neutral" : spent ? "red" : "accent"}
+      />
+      {expired ? null : (
+        <span className="text-xs whitespace-nowrap text-fg-muted">
+          Until {dateTime(grant.expires_at_ms)}
+        </span>
+      )}
     </span>
   );
 }
@@ -133,8 +146,8 @@ export function SessionControls(props: {
   const busy = grant.pending || revoke.pending || setMode.pending;
 
   return (
-    <div className="flex flex-col items-end gap-2">
-      <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className="flex flex-col items-end gap-1.5">
+      <div className="flex items-center justify-end gap-1.5">
         {summary.grant === null ? (
           <Button size="sm" variant="primary" disabled={busy} onClick={() => setOpen(true)}>
             Grant AI
@@ -146,7 +159,7 @@ export function SessionControls(props: {
             </Button>
             <Button
               size="sm"
-              variant="secondary-destructive"
+              variant="danger"
               disabled={busy}
               loading={revoke.pending}
               onClick={() => void revoke.run(null)}
@@ -177,36 +190,23 @@ export function SessionControls(props: {
         )}
       </div>
       {failure === undefined ? null : (
-        <span className="text-xs text-kumo-danger" role="alert">
+        <span className="text-xs text-bad" role="alert">
           {failure.message} ({failure.code})
         </span>
       )}
-      <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog className="flex flex-col gap-4 p-6">
-          <Dialog.Title className="m-0 text-lg font-semibold">Grant AI</Dialog.Title>
-          <Dialog.Description className="m-0 text-sm text-kumo-subtle">
+      <Modal
+        open={open}
+        onOpenChange={setOpen}
+        title="Grant AI"
+        description={
+          <>
             Authorizes model use for {summary.session_id}, faction {summary.faction}, mission epoch{" "}
             {summary.mission_epoch} only. The grant ends when the budget is spent, at the expiry, or
             when the mission restarts.
-          </Dialog.Description>
-          <Input
-            label="Request budget"
-            inputMode="numeric"
-            value={budget}
-            onChange={(event) => setBudget(event.target.value)}
-            {...(parsedBudget === undefined ? { error: "A whole number above 0" } : {})}
-          />
-          <Input
-            label="Expires after (minutes)"
-            inputMode="numeric"
-            value={minutes}
-            onChange={(event) => setMinutes(event.target.value)}
-            {...(parsedMinutes === undefined ? { error: "A whole number above 0" } : {})}
-          />
-          {grant.error === undefined ? null : (
-            <FailureBanner title="The grant was not saved" error={grant.error} />
-          )}
-          <div className="flex justify-end gap-2">
+          </>
+        }
+        actions={
+          <>
             <Button onClick={() => setOpen(false)}>Cancel</Button>
             <Button
               variant="primary"
@@ -220,9 +220,27 @@ export function SessionControls(props: {
             >
               Grant
             </Button>
-          </div>
-        </Dialog>
-      </Dialog.Root>
+          </>
+        }
+      >
+        <TextField
+          label="Request budget"
+          inputMode="numeric"
+          value={budget}
+          onChange={setBudget}
+          error={parsedBudget === undefined ? "A whole number above 0" : undefined}
+        />
+        <TextField
+          label="Expires after (minutes)"
+          inputMode="numeric"
+          value={minutes}
+          onChange={setMinutes}
+          error={parsedMinutes === undefined ? "A whole number above 0" : undefined}
+        />
+        {grant.error === undefined ? null : (
+          <FailureBanner title="The grant was not saved" error={grant.error} />
+        )}
+      </Modal>
     </div>
   );
 }
@@ -254,7 +272,7 @@ export function EndMission(props: {
     <>
       <Button
         size="sm"
-        variant="secondary-destructive"
+        variant="danger"
         disabled={summary.mission_ended || end.pending}
         title={summary.mission_ended ? "The mission has ended" : undefined}
         onClick={() => {
@@ -264,37 +282,42 @@ export function EndMission(props: {
       >
         End mission
       </Button>
-      <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog className="flex flex-col gap-4 p-6">
-          <Dialog.Title className="m-0 text-lg font-semibold">End mission</Dialog.Title>
-          <Dialog.Description className="m-0 text-sm text-kumo-subtle">
+      <Modal
+        open={open}
+        onOpenChange={setOpen}
+        title="End mission"
+        description={
+          <>
             Ends mission epoch {summary.mission_epoch} of {summary.session_id}, faction{" "}
             {summary.faction}, for the Commander. It issues no more orders in this epoch, orders
             that have not been sent are dropped, and the debrief is written. The game server is not
             stopped: groups keep their last orders. This cannot be undone for this epoch; the
             Commander decides again when the mission restarts or the server reconnects.
-          </Dialog.Description>
-          <Banner
-            variant={plan.model ? "default" : "alert"}
-            title={plan.model ? "Debrief by the model" : "Debrief without a model"}
-            description={plan.text}
-          />
-          {end.error === undefined ? null : (
-            <FailureBanner title="The mission was not ended" error={end.error} />
-          )}
-          <div className="flex justify-end gap-2">
+          </>
+        }
+        actions={
+          <>
             <Button onClick={() => setOpen(false)}>Cancel</Button>
             <Button
-              variant="destructive"
+              variant="danger-solid"
               loading={end.pending}
               disabled={end.pending}
               onClick={() => void end.run(null)}
             >
               End mission and write the debrief
             </Button>
-          </div>
-        </Dialog>
-      </Dialog.Root>
+          </>
+        }
+      >
+        <Banner
+          tone={plan.model ? "neutral" : "warn"}
+          title={plan.model ? "Debrief by the model" : "Debrief without a model"}
+          description={plan.text}
+        />
+        {end.error === undefined ? null : (
+          <FailureBanner title="The mission was not ended" error={end.error} />
+        )}
+      </Modal>
     </>
   );
 }
@@ -303,7 +326,7 @@ export function TickAge(props: { readonly summary: SessionSummary; readonly now:
   const { last_tick_at_ms: at, last_tick_id: id } = props.summary;
   const stale = at !== null && props.now - at > 60_000;
   return (
-    <span className={stale ? "text-kumo-warning" : "text-kumo-default"}>
+    <span className={stale ? "text-warn" : "text-fg"}>
       {ago(at, props.now)}
       {id === null ? "" : ` (tick ${id})`}
     </span>
