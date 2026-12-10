@@ -1,6 +1,0 @@
-dist
-node_modules
-tests
-.dev.vars
-.wrangler
-worker-configuration.d.ts
