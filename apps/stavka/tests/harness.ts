@@ -1,4 +1,9 @@
-import { CommanderApi, type Debrief, type SessionSummary } from "@stavka/commander-api";
+import {
+  CommanderApi,
+  type Debrief,
+  type SessionDetail,
+  type SessionSummary,
+} from "@stavka/commander-api";
 import {
   type BuildList,
   type CheckRun,
@@ -109,6 +114,8 @@ export interface CommanderScript {
   /** Replace the tick reply, for example with one that breaks the protocol. */
   tick: ((tick: number) => TickResponse) | null;
   debrief: Debrief;
+  /** The war room the Commander returns; `null` is an empty one, as an older Commander sends it. */
+  detail: SessionDetail | null;
   readonly received: Array<{ readonly call: string; readonly payload: unknown }>;
 }
 
@@ -116,6 +123,7 @@ export const commanderScript = (): CommanderScript => ({
   fail: null,
   tick: null,
   debrief: { status: "unavailable", markdown: null, model: null, written_at_ms: null },
+  detail: null,
   received: [],
 });
 
@@ -165,16 +173,20 @@ export const fakeCommander = (script: CommanderScript): FetchBinding => {
     handlers
       .handle("listSessions", () => run("listSessions", null, { sessions: [summary] }))
       .handle("getSession", ({ params }) =>
-        run("getSession", params, {
-          summary,
-          mission: null,
-          resources: null,
-          groups: [],
-          objectives: [],
-          contacts: [],
-          decisions: [],
-          receipts: [],
-        }),
+        run(
+          "getSession",
+          params,
+          script.detail ?? {
+            summary,
+            mission: null,
+            resources: null,
+            groups: [],
+            objectives: [],
+            contacts: [],
+            decisions: [],
+            receipts: [],
+          },
+        ),
       )
       .handle("grantAi", ({ params, payload }) =>
         run(

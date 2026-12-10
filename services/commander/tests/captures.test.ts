@@ -106,6 +106,36 @@ describe("the 1.9.0.47 engine capture under the release defaults", () => {
     expect(run.detail?.receipts).toEqual([]);
     expect(run.detail?.decisions).toEqual([]);
   });
+
+  it("keeps all 13 captured receipts for the operator, newest first", () => {
+    const kept = run.detail?.unmatched_receipts ?? [];
+    expect(kept).toHaveLength(CAPTURED_RECEIPTS);
+    expect(
+      kept.map(({ tick_id, command_id, status }) => ({ tick_id, command_id, status })),
+    ).toEqual([...run.foreignReceipts].reverse());
+    expect(kept.every((receipt) => receipt.mission_epoch === 1)).toBe(true);
+    // The Commander's clock in a replay is the game's own timestamps.
+    const times = kept.map((receipt) => receipt.received_at_ms);
+    expect(times).toEqual([...times].sort((left, right) => right - left));
+    // Reasons are the addon's own: the spawned group's id, or why an order ended.
+    expect(kept.at(-1)).toMatchObject({
+      command_id: "capture-spawn",
+      status: "accepted",
+      reason: "g-capture-spawn",
+    });
+    expect(
+      kept
+        .filter((receipt) => receipt.status === "failed")
+        .map((receipt) => receipt.reason)
+        .sort(),
+    ).toEqual([
+      "despawned",
+      "group_not_controllable",
+      "superseded",
+      "superseded",
+      "template_or_faction_not_allowed",
+    ]);
+  });
 });
 
 describe("the same capture with the rule commander deciding every 5 s", () => {
@@ -148,6 +178,17 @@ describe("the same capture with the rule commander deciding every 5 s", () => {
   it("gives no captured receipt to its own command", () => {
     expect(run.foreignReceipts).toHaveLength(CAPTURED_RECEIPTS);
     expect(run.foreignReceipts.map((receipt) => receipt.command_id)).not.toContain("c1-1");
+    // Its own unanswered order is a command, not an unmatched receipt.
+    const kept = run.detail?.unmatched_receipts ?? [];
+    expect(kept).toHaveLength(CAPTURED_RECEIPTS);
+    expect(kept.map((receipt) => receipt.command_id)).not.toContain("c1-1");
+    expect(run.detail?.receipts[0]?.order).toMatchObject({
+      state: "resent",
+      attempts: 2,
+      answer: null,
+      group_id: "g-capture-spawn",
+      command: { command_id: "c1-1", type: "attack_group" },
+    });
   });
 });
 
