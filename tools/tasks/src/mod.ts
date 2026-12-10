@@ -14,6 +14,11 @@ export class ModUsageError extends Data.TaggedError("ModUsageError")<{
   readonly message: string;
 }> {}
 
+/** The build is installed and the server restarted, but its bridge gave up. */
+export class ModBridgeStopped extends Data.TaggedError("ModBridgeStopped")<{
+  readonly message: string;
+}> {}
+
 /** The SSH alias of the game host. Tailscale SSH is the developer path to it. */
 const hostAlias = Config.string("STAVKA_HOST").pipe(Config.withDefault("silverblue"));
 
@@ -131,6 +136,27 @@ export const deployDocument = (
       };
 };
 
+const property = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)[key]
+    : undefined;
+
+/**
+ * Why the bridge of an installed build stopped, from the agent's install
+ * result, or `null` when it did not stop. The agent ends its wait as soon as
+ * the server log says the bridge stopped and gives the reason in `message`.
+ */
+export const bridgeStopped = (document: unknown): string | null => {
+  const bridge = property(property(document, "server"), "bridge");
+  if (property(bridge, "state") !== "stopped") return null;
+  const message = property(document, "message");
+  if (typeof message === "string" && message !== "") return message;
+  const status = property(bridge, "stopped_http_status");
+  return typeof status === "number"
+    ? `The bridge stopped after HTTP ${status}.`
+    : "The bridge stopped; read the server log (pnpm mod:logs).";
+};
+
 /** The result `pnpm mod:check` prints when it cannot run at all. */
 export const blockedResult = (message: string) => ({
   status: "blocked" as const,
@@ -195,7 +221,9 @@ export const parseDeployArguments = (
 /**
  * `pnpm mod:deploy [-- --wait <seconds>] [--label <text>]`. Prints one JSON
  * document carrying the id of the build it uploaded. The agent's install
- * applies the host's retention rule to older builds.
+ * applies the host's retention rule to older builds. When the bridge of the
+ * installed build stopped, the document is printed as usual and the task then
+ * fails with the reason, without waiting out `--wait`.
  */
 export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -225,8 +253,15 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
     yield* Console.error(`\n> ${install.label}`);
     const installed = yield* Effect.result(captureOutput(repositoryRoot, install));
     const output = installed._tag === "Success" ? installed.success : null;
-    yield* Console.log(JSON.stringify(deployDocument(build, source, output)));
+    const document = deployDocument(build, source, output);
+    yield* Console.log(JSON.stringify(document));
     if (installed._tag === "Failure") return yield* Effect.fail(installed.failure);
+    const stopped = bridgeStopped(document);
+    if (stopped !== null) {
+      return yield* new ModBridgeStopped({
+        message: `${build} is installed and the server restarted on it, but ${stopped}`,
+      });
+    }
   });
 
 /** `pnpm mod:logs [-- --level all --limit 200 …]`: bounded, filtered, errors only by default. */

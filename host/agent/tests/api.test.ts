@@ -151,6 +151,7 @@ describe("server", () => {
       addon_build: null,
       player_count: null,
       bridge_connected: null,
+      bridge: null,
     });
   });
 
@@ -170,11 +171,81 @@ describe("server", () => {
       game_version: "1.9.0.52",
       player_count: 4,
       bridge_connected: false,
+      // The marker of the previous start is not this process's.
+      bridge: { state: "unknown", mission_epoch: null, last_line_at_ms: null },
       started_at_ms: startedAtMs,
     });
     expect(first.uptime_seconds).toBeGreaterThanOrEqual(65);
-    fake.logs.get("reforger-server")?.push({ atMs: startedAtMs + 2000, text: CONNECTED_MARKER });
-    expect((await call("GET", "/v1/server")).body.bridge_connected).toBe(true);
+    const log = fake.logs.get("reforger-server") ?? [];
+    log.push(
+      { atMs: startedAtMs + 2000, text: "SCRIPT       : [Stavka] Mission epoch 41." },
+      { atMs: startedAtMs + 2001, text: `SCRIPT       : ${CONNECTED_MARKER}` },
+    );
+    expect((await call("GET", "/v1/server")).body).toMatchObject({
+      bridge_connected: true,
+      bridge: { state: "connected", mission_epoch: 41, last_line_at_ms: startedAtMs + 2001 },
+    });
+  });
+
+  it("stops reporting a bridge as connected once it stopped, and keeps that across reads", async () => {
+    const startedAtMs = Date.now() - 3_600_000;
+    fake.containers.set("reforger-server", container("reforger-server", { startedAtMs }));
+    const log: Array<{ atMs: number; text: string }> = [
+      { atMs: startedAtMs + 1000, text: "SCRIPT       : [Stavka] Mission epoch 41." },
+      { atMs: startedAtMs + 1001, text: `SCRIPT       : ${CONNECTED_MARKER}` },
+    ];
+    fake.logs.set("reforger-server", log);
+    expect((await call("GET", "/v1/server")).body.bridge.state).toBe("connected");
+    log.push({
+      atMs: startedAtMs + 5000,
+      text: "SCRIPT    (E): [Stavka] Bridge stopped after HTTP 409; inspect server configuration.",
+    });
+    const stopped = (await call("GET", "/v1/server")).body;
+    expect(stopped).toMatchObject({
+      state: "running",
+      bridge_connected: false,
+      bridge: {
+        state: "stopped",
+        mission_epoch: 41,
+        stopped_http_status: 409,
+        stopped_reason: "Bridge stopped after HTTP 409; inspect server configuration.",
+        last_line_at_ms: startedAtMs + 5000,
+      },
+    });
+    // The bridge lines leave the part of the log a read returns; the state does not.
+    const statistics = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        atMs: startedAtMs + 6000 + index,
+        text: "DEFAULT      : FPS: 60.0, frame time (avg: 16.7 ms), Mem: 1 kB, Player: 2, AI: 0",
+      }));
+    for (const written of [3000, 7000, 11_000]) {
+      fake.logs.set("reforger-server", statistics(written));
+      expect((await call("GET", "/v1/server")).body, String(written)).toMatchObject({
+        player_count: 2,
+        bridge: { state: "stopped", mission_epoch: 41, stopped_http_status: 409 },
+      });
+    }
+    // More than one read's worth was written since the last read: lines were
+    // missed, so what the bridge did meanwhile is not known. Its epoch is.
+    fake.logs.set("reforger-server", statistics(20_000));
+    expect((await call("GET", "/v1/server")).body.bridge).toMatchObject({
+      state: "unknown",
+      mission_epoch: 41,
+    });
+    // A restart is another process: nothing is known about its bridge yet.
+    fake.logs.set("reforger-server", []);
+    expect((await call("POST", "/v1/server/restart")).body).toMatchObject({
+      bridge_connected: false,
+      bridge: { state: "unknown", mission_epoch: null, stopped_http_status: null },
+    });
+  });
+
+  it("reports no player count when the log has no statistics line", async () => {
+    fake.containers.set("reforger-server", container("reforger-server"));
+    fake.logs.set("reforger-server", [
+      { atMs: Date.now(), text: "SCRIPT       : Player: 3 joined" },
+    ]);
+    expect((await call("GET", "/v1/server")).body.player_count).toBeNull();
   });
 
   it("starts, stops and restarts only the configured container", async () => {
@@ -281,6 +352,55 @@ describe("server", () => {
     expect(refused.body.status).toBe("installed");
     expect(refused.body.server.state).toBe("stopped");
     expect(refused.body.waited_ms).toBeLessThan(2000);
+  });
+
+  it("ends the wait at once, with the reason, when the bridge stops", async () => {
+    fake.containers.set("reforger-server", container("reforger-server"));
+    mkdirSync(join(directory, "builds/b-1"), { recursive: true });
+    writeFileSync(join(directory, "builds/b-1/addon.gproj"), "one");
+    fake.onRestart = (name) => {
+      setTimeout(() => {
+        const now = Date.now();
+        fake.logs.set(name, [
+          { atMs: now + 1000, text: "SCRIPT       : [Stavka] Mission epoch 7." },
+          {
+            atMs: now + 1001,
+            text: "SCRIPT    (E): [Stavka] Bridge stopped after HTTP 401; inspect server configuration.",
+          },
+        ]);
+      }, 20);
+    };
+    const { status, body } = await call("POST", "/v1/server/addon", {
+      body: { build: "b-1", wait_seconds: 300 },
+    });
+    expect(status).toBe(200);
+    expect(body.status).toBe("installed");
+    expect(body.waited_ms).toBeLessThan(2000);
+    expect(body.message).toContain("HTTP 401");
+    expect(body.message).toContain("credentials");
+    expect(body.server.bridge).toMatchObject({
+      state: "stopped",
+      mission_epoch: 7,
+      stopped_http_status: 401,
+    });
+    // The record the app polls says the same.
+    const recorded = (await call("GET", "/v1/server/addon")).body.install;
+    expect(recorded).toMatchObject({ build: "b-1", status: "installed" });
+    expect(recorded.message).toContain("HTTP 401");
+
+    // The polled install ends the same way, long before its wait is over.
+    const started = await call("POST", "/v1/server/addon/start", {
+      body: { build: "b-1", wait_seconds: 300 },
+    });
+    expect(started.status).toBe(202);
+    let polled = (await call("GET", "/v1/server/addon")).body.install;
+    for (let attempt = 0; attempt < 200 && polled.status === "running"; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      polled = (await call("GET", "/v1/server/addon")).body.install;
+    }
+    expect(polled).toMatchObject({ status: "installed" });
+    expect(polled.message).toContain("HTTP 401");
+    expect(polled.waited_ms).toBeLessThan(2000);
   });
 });
 

@@ -2,6 +2,8 @@ import { Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
+  bridgeStopCause,
+  bridgeStopMessage,
   Build,
   BuildList,
   CheckRun,
@@ -86,6 +88,64 @@ describe("host agent contract", () => {
     const { player_count: _omitted, ...withoutPlayers } = server;
     expect(accepts(ServerStatusSchema, withoutPlayers)).toBe(false);
     expect(accepts(ServerStatusSchema, { ...server, state: "paused" })).toBe(false);
+  });
+
+  it("adds the bridge's state to a status without breaking older callers", () => {
+    const bridge = {
+      state: "stopped",
+      mission_epoch: 1796926371,
+      stopped_http_status: 401,
+      stopped_reason: "Bridge stopped after HTTP 401; inspect server configuration.",
+      last_line_at_ms: 1_788_645_100_000,
+    };
+    // An agent older than the field omits it; a server that is not running has none.
+    expect(accepts(ServerStatusSchema, server)).toBe(true);
+    expect(accepts(ServerStatusSchema, { ...server, bridge: null })).toBe(true);
+    expect(accepts(ServerStatusSchema, { ...server, bridge_connected: false, bridge })).toBe(true);
+    for (const state of ["connecting", "connected", "unknown"]) {
+      expect(
+        accepts(ServerStatusSchema, {
+          ...server,
+          bridge: { ...bridge, state, stopped_http_status: null, stopped_reason: null },
+        }),
+        state,
+      ).toBe(true);
+    }
+    expect(accepts(ServerStatusSchema, { ...server, bridge: { ...bridge, state: "up" } })).toBe(
+      false,
+    );
+    const { mission_epoch: _omitted, ...withoutEpoch } = bridge;
+    expect(accepts(ServerStatusSchema, { ...server, bridge: withoutEpoch })).toBe(false);
+    // A caller built before the field ignores it, as every decoder of this contract does.
+    const decoded = Schema.decodeUnknownSync(ServerStatusSchema)({
+      ...server,
+      bridge,
+      a_later_field: 1,
+    });
+    expect(decoded.bridge_connected).toBe(true);
+  });
+
+  it("names the usual cause of each bridge stop", () => {
+    expect(bridgeStopCause(401)).toContain("credentials");
+    expect(bridgeStopCause(403)).toContain("Access policy");
+    expect(bridgeStopCause(409)).toContain("replayed mission epoch");
+    expect(bridgeStopCause(400)).toContain("body the Commander refused");
+    expect(bridgeStopCause(404)).toContain("client error");
+    const stopped = {
+      state: "stopped" as const,
+      mission_epoch: 3,
+      stopped_http_status: 409,
+      stopped_reason: "Bridge stopped after HTTP 409; inspect server configuration.",
+      last_line_at_ms: null,
+    };
+    expect(bridgeStopMessage(stopped)).toMatch(/^The bridge stopped after HTTP 409\. Usual cause/);
+    expect(
+      bridgeStopMessage({
+        ...stopped,
+        stopped_http_status: null,
+        stopped_reason: "REST headers rejected.",
+      }),
+    ).toBe("The bridge stopped: REST headers rejected.");
   });
 
   it("keeps identifiers safe to use as file and container names", () => {

@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 
 import {
+  bridgeStopMessage,
+  type BridgeStatus,
   type BuildList,
   type CheckRun,
   type CheckStarted,
@@ -21,9 +23,10 @@ import {
 } from "@stavka/host-api";
 import { Clock, Context, Data, Duration, Effect, Layer, Option } from "effect";
 
-import { AGENT_VERSION, AgentConfig, CONNECTED_MARKER, TEST_CONTAINER_PREFIX } from "./config";
+import { type BridgeScan, continueScan } from "./bridge";
+import { AGENT_VERSION, AgentConfig, TEST_CONTAINER_PREFIX } from "./config";
 import { lastPlayerCount, selectLines } from "./log-lines";
-import { type ContainerInfo, Podman, type PodmanError } from "./podman";
+import { type ContainerInfo, Podman, type PodmanError, type RawLogLine } from "./podman";
 import { layout, type ResultFile, Store, type StoreError } from "./store";
 
 export class Busy extends Data.TaggedError("Busy")<{ readonly message: string }> {}
@@ -93,6 +96,12 @@ const CHECK_LOCK = "check";
 const SERVER_LOCK_TTL_MS = 10 * 60 * 1000;
 /** How many of the newest log lines are searched for a filter or a marker. */
 const LOG_SCAN_LINES = 5000;
+/**
+ * How many lines the first read of a server process's log asks for, to find
+ * the bridge lines of a server that was started long before. Later reads
+ * continue from where the last one ended.
+ */
+const FIRST_SCAN_LINES = 40_000;
 const RECENT_RUNS = 20;
 const LOW_DISK_BYTES = 10 * 1024 ** 3;
 
@@ -188,18 +197,36 @@ export const HostLive = Layer.effect(
           uptime_seconds: null,
           player_count: null,
           bridge_connected: null,
+          bridge: null,
           checked_at_ms: now,
         };
       }
       const info = found.value;
       const state = serverState(info);
       const running = state === "running";
-      const lines = running
-        ? yield* podman.logs(server, {
-            sinceMs: info.startedAtMs ?? undefined,
-            tail: LOG_SCAN_LINES,
-          })
-        : [];
+      const read = (tail: number) =>
+        podman
+          .logs(server, { sinceMs: info.startedAtMs ?? undefined, tail })
+          .pipe(Effect.map((lines) => ({ lines, tail })));
+      let lines: ReadonlyArray<RawLogLine> = [];
+      let bridge: BridgeStatus | null = null;
+      if (running) {
+        const startedAtMs = info.startedAtMs ?? 0;
+        const stored = yield* store.bridgeScan.pipe(Effect.orElseSucceed(() => null));
+        const previous = stored !== null && stored.started_at_ms === startedAtMs ? stored : null;
+        // The deep first read can be larger than the agent accepts; the usual one never is.
+        const window =
+          previous === null
+            ? yield* read(FIRST_SCAN_LINES).pipe(Effect.catch(() => read(LOG_SCAN_LINES)))
+            : yield* read(LOG_SCAN_LINES);
+        lines = window.lines;
+        const scan: BridgeScan = continueScan(previous, startedAtMs, lines, window.tail);
+        bridge = scan.bridge;
+        if (JSON.stringify(scan) !== JSON.stringify(previous)) {
+          // Not being able to record the scan only makes the next read start over.
+          yield* store.setBridgeScan(scan).pipe(Effect.ignore);
+        }
+      }
       return {
         state,
         container: server,
@@ -212,9 +239,8 @@ export const HostLive = Layer.effect(
             ? Math.max(0, Math.floor((now - info.startedAtMs) / 1000))
             : null,
         player_count: running ? lastPlayerCount(lines) : null,
-        bridge_connected: running
-          ? lines.some((line) => line.text.includes(CONNECTED_MARKER))
-          : null,
+        bridge_connected: bridge === null ? null : bridge.state === "connected",
+        bridge,
         checked_at_ms: now,
       };
     });
@@ -303,8 +329,10 @@ export const HostLive = Layer.effect(
         // A server that is no longer up cannot connect: one that refuses to
         // start without its profile, or one that exited, ends the wait at once.
         const up = (state: ServerState) => state === "running" || state === "starting";
+        // A bridge that stopped will not connect until the next restart either.
         while (
-          current.bridge_connected !== true &&
+          current.bridge?.state !== "connected" &&
+          current.bridge?.state !== "stopped" &&
           up(current.state) &&
           (yield* Clock.currentTimeMillis) < deadline
         ) {
@@ -313,9 +341,11 @@ export const HostLive = Layer.effect(
         }
         const result: InstallAddonResult = {
           build: running.build,
-          status: current.bridge_connected === true ? "connected" : "installed",
+          status: current.bridge?.state === "connected" ? "connected" : "installed",
           waited_ms: (yield* Clock.currentTimeMillis) - began,
           server: current,
+          message:
+            current.bridge?.state === "stopped" ? cut(bridgeStopMessage(current.bridge), 2000) : null,
         };
         return result;
       }).pipe(
@@ -326,6 +356,7 @@ export const HostLive = Layer.effect(
               status: result.status,
               finished_at_ms: yield* Clock.currentTimeMillis,
               waited_ms: result.waited_ms,
+              message: result.message ?? null,
             });
           }).pipe(Effect.ignore),
         ),
