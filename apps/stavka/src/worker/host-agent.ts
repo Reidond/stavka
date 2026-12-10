@@ -53,9 +53,7 @@ const makeHostClient = (binding: HostAgentBinding, bearer: Redacted.Redacted<str
         HttpClient.mapRequest(client, HttpClientRequest.bearerToken(bearer)),
         (effect) =>
           Effect.provideService(effect, FetchHttpClient.Fetch, (input, init) =>
-            input instanceof Request
-              ? binding.fetch(input)
-              : binding.fetch(input.toString(), init),
+            input instanceof Request ? binding.fetch(input) : binding.fetch(input.toString(), init),
           ),
       ),
   });

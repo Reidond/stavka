@@ -389,7 +389,10 @@ export const fakeHostAgent = (script: HostScript, bearer = HOST_BEARER): HostAge
     bearer: (httpEffect, { credential }) =>
       Redacted.value(credential) === bearer
         ? httpEffect
-        : Effect.fail({ code: "UNAUTHORIZED" as const, message: "missing or wrong machine bearer" }),
+        : Effect.fail({
+            code: "UNAUTHORIZED" as const,
+            message: "missing or wrong machine bearer",
+          }),
   });
   const agent = toBinding(
     HttpApiBuilder.layer(HostApi).pipe(
