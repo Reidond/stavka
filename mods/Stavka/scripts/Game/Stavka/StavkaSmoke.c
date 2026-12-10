@@ -40,8 +40,14 @@ class StavkaSmoke
     config.accessClientId = "smoke-client";
     config.accessClientSecret = "smoke-secret";
     // Configure only: no HTTP request is issued by this smoke check.
-    RestContext rest = GetGame().GetRestApi().GetContext(config.origin);
-    Check(rest && rest.SetHeaders(config.HeaderDefinition()), "native REST accepts all authentication headers");
+    // A dedicated server started with -noBackend has no REST API at all; the
+    // host check loop uses that to stay offline. Report the skip, never a pass.
+    if (System.IsCLIParam("noBackend")) Print("[StavkaSmoke] SKIP native REST accepts all authentication headers (-noBackend)", LogLevel.NORMAL);
+    else
+    {
+      RestContext rest = GetGame().GetRestApi().GetContext(config.origin);
+      Check(rest && rest.SetHeaders(config.HeaderDefinition()), "native REST accepts all authentication headers");
+    }
     config.ConfigureTemplates();
     registry = new StavkaGroups(config);
     snapshot = new StavkaSnapshot(registry);

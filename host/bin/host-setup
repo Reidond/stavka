@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# host-setup — explicit operator action that prepares the game host.
+#
+#   host/bin/host-setup                 build the image, create the volume
+#   host/bin/host-setup --install-game  also install or update the dedicated
+#                                       server (anonymous SteamCMD) and print
+#                                       the Steam build id to pin in
+#                                       host/reforger/game.lock
+#
+# Everything lives under ~/stavka and in rootless Podman storage on the host.
+# Nothing is installed on the host itself. Checks never run this.
+set -eu
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+host="${STAVKA_HOST:-silverblue}"
+image="localhost/stavka/reforger-server:dev"
+volume="stavka-reforger-server"
+install=0
+[ "${1:-}" = "--install-game" ] && install=1
+
+ssh -o BatchMode=yes "$host" 'mkdir -p ~/stavka/build ~/stavka/logs ~/stavka/runs'
+rsync -a --delete "$repo/host/reforger/" "$host:stavka/build/reforger/"
+ssh -o BatchMode=yes "$host" "cd ~/stavka/build/reforger && podman build -t $image . && (podman volume exists $volume || podman volume create $volume)"
+if [ "$install" = 1 ]; then
+  # Refuse while a check holds the host lock: the volume must not change mid-run.
+  ssh -o BatchMode=yes "$host" "flock -n ~/stavka/lock podman run --rm --name reforger-install -v $volume:/reforger $image install"
+fi
+ssh -o BatchMode=yes "$host" "podman run --rm --network none -v $volume:/reforger:ro $image version"
