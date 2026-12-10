@@ -353,7 +353,9 @@ checked in spike S11.
 is controllable, the position is finite, inside the map and traversable, the
 manpower reserve and group cap allow a spawn, ids are unique, and no reply
 carries more than 64 commands. Rejected orders are logged with a reason and
-never sent.
+never sent. While no map briefing is stored, a position must lie no farther
+than 500 m outside the rectangle of everything the snapshots have reported
+(groups, objectives, contacts) and not west or south of the world origin.
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
