@@ -1,0 +1,58 @@
+import { ConfigProvider, Layer } from "effect";
+
+import { configProviderFromEnv, InferenceConfigLive } from "./config";
+import { makeWebHandler } from "./http";
+import { inferenceLayer } from "./layers";
+import { SqlClient, type SqlRow, type SqlValue } from "./sql";
+import { AiBinding, type AiBindingShape, WorkersAiBackendLive } from "./workers-ai-backend";
+
+/** The parts of the Durable Object runtime this class touches. */
+interface SqlStorageLike {
+  readonly exec: (
+    query: string,
+    ...bindings: ReadonlyArray<SqlValue>
+  ) => { readonly toArray: () => Array<Record<string, unknown>> };
+}
+interface DurableObjectStateLike {
+  readonly storage: { readonly sql: SqlStorageLike };
+}
+
+export interface InferenceEnv {
+  readonly AI: AiBindingShape;
+  readonly INFERENCE_STORE: {
+    readonly idFromName: (name: string) => unknown;
+    readonly get: (id: unknown) => { readonly fetch: (request: Request) => Promise<Response> };
+  };
+}
+
+/**
+ * The one instance that serves the contract. It owns the SQLite storage for
+ * the tier mapping, idempotency records and usage, so every request sees the
+ * same spend and the same stored results. Model calls are I/O, so requests
+ * still overlap inside it.
+ */
+export class InferenceStore {
+  readonly #handler: (request: Request) => Promise<Response>;
+
+  constructor(state: DurableObjectStateLike, env: InferenceEnv) {
+    const sql = Layer.succeed(SqlClient, {
+      exec: <Row extends SqlRow>(query: string, ...bindings: ReadonlyArray<SqlValue>) =>
+        state.storage.sql.exec(query, ...bindings).toArray() as Array<Row>,
+    });
+    const backend = WorkersAiBackendLive.pipe(
+      Layer.provide(Layer.succeed(AiBinding, { run: env.AI.run.bind(env.AI) })),
+      Layer.provide(InferenceConfigLive),
+    );
+    const service = inferenceLayer(backend, sql).pipe(
+      Layer.provide(ConfigProvider.layer(configProviderFromEnv(env))),
+      // A bad variable or a failed table creation is a deployment defect.
+      Layer.orDie,
+    );
+    const { handler } = makeWebHandler(service);
+    this.#handler = (request) => handler(request);
+  }
+
+  fetch(request: Request): Promise<Response> {
+    return this.#handler(request);
+  }
+}
