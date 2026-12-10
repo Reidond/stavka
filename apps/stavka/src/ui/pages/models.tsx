@@ -225,7 +225,9 @@ function SpendByDay(props: {
             <span
               aria-hidden
               className="block w-full rounded-xs bg-info"
-              style={{ height: `${peak > 0 ? Math.max(2, (entry.spend / peak) * 100) : 0}%` }}
+              style={{
+                height: `${entry.spend > 0 && peak > 0 ? Math.max(2, (entry.spend / peak) * 100) : 0}%`,
+              }}
             />
           </span>
           <span className="truncate font-mono text-xs text-fg">{usd(entry.spend)}</span>
@@ -332,11 +334,10 @@ export function ModelsPage() {
                     <thead>
                       <tr>
                         <th>Day</th>
-                        <th>Tier</th>
-                        <th>Model</th>
+                        <th>Tier and model</th>
                         <th className="cell-end">Calls</th>
-                        <th className="cell-end">Input tokens</th>
-                        <th className="cell-end">Output tokens</th>
+                        <th className="cell-end">Tokens in</th>
+                        <th className="cell-end">Tokens out</th>
                         <th className="cell-end">Spend</th>
                       </tr>
                     </thead>
@@ -344,8 +345,12 @@ export function ModelsPage() {
                       {sorted.map((row) => (
                         <tr key={`${row.day}/${row.tier}/${row.model}`}>
                           <td className="font-mono whitespace-nowrap">{row.day}</td>
-                          <td className="font-mono whitespace-nowrap">{row.tier}</td>
-                          <td className="font-mono">{row.model}</td>
+                          <td className="font-mono">
+                            <span className="text-fg">{row.tier}</span>
+                            <span className="block text-xs wrap-anywhere text-fg-subtle">
+                              {row.model}
+                            </span>
+                          </td>
                           <td className="cell-end font-mono">{count(row.calls)}</td>
                           <td className="cell-end font-mono">{count(row.input_tokens)}</td>
                           <td className="cell-end font-mono">{count(row.output_tokens)}</td>

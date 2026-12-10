@@ -434,6 +434,7 @@ export function HostPage() {
   }
   const current = status.data;
   const column = "flex min-w-0 flex-col gap-2.5 xl:min-h-0 xl:overflow-auto xl:overscroll-contain";
+  const unreachableColumn = "flex max-w-3xl min-w-0 flex-col gap-2.5 xl:col-span-3";
   return (
     <>
       <PageHeader title="Host" aside={<span>Status read {ago(status.updatedAt, now)}</span>}>
@@ -447,8 +448,8 @@ export function HostPage() {
           </Badge>
         )}
       </PageHeader>
-      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-2.5 overflow-auto overscroll-contain p-2.5 xl:grid-cols-[minmax(20rem,24rem)_minmax(0,1.4fr)_minmax(0,1fr)] xl:content-stretch xl:overflow-hidden">
-        <div className={column}>
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-2.5 overflow-auto overscroll-contain p-2.5 xl:grid-cols-[minmax(20rem,23rem)_minmax(0,1.15fr)_minmax(0,1fr)] xl:content-stretch xl:overflow-hidden">
+        <div className={current?.reachable === false ? unreachableColumn : column}>
           {status.error === undefined ? null : (
             <FailureBanner title="The server status could not be read" error={status.error} />
           )}

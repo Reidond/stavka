@@ -85,14 +85,19 @@ export function GrantSummary(props: { readonly summary: SessionSummary; readonly
       }
       title={`Granted by ${grant.granted_by} at ${dateTime(grant.granted_at_ms)}`}
     >
-      <span>
+      <span className="whitespace-nowrap">
         {grant.requests_used} / {grant.request_budget} requests
-        {expired ? ", expired" : `, until ${dateTime(grant.expires_at_ms)}`}
+        {expired ? ", expired" : ""}
       </span>
       <Bar
         share={grant.request_budget > 0 ? grant.requests_used / grant.request_budget : 0}
         tone={expired ? "neutral" : spent ? "red" : "accent"}
       />
+      {expired ? null : (
+        <span className="text-xs whitespace-nowrap text-fg-muted">
+          Until {dateTime(grant.expires_at_ms)}
+        </span>
+      )}
     </span>
   );
 }

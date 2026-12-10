@@ -175,11 +175,9 @@ export function ChecksPanel(props: {
             <thead>
               <tr>
                 <th>Run</th>
-                <th>Check</th>
                 <th>Result</th>
                 <th>Build</th>
                 <th>Created</th>
-                <th>Took</th>
                 <th>Summary</th>
                 <th className="cell-end">Details</th>
               </tr>
@@ -189,17 +187,23 @@ export function ChecksPanel(props: {
                 const elapsed = runElapsedMs(run, props.now);
                 return (
                   <tr key={run.run_id} aria-selected={selected === run.run_id}>
-                    <td className="font-mono text-xs whitespace-nowrap text-fg">{run.run_id}</td>
-                    <td>{run.kind}</td>
+                    <td className="whitespace-nowrap">
+                      <span className="font-mono text-xs text-fg">{run.run_id}</span>
+                      <span className="block text-xs text-fg-subtle">{run.kind}</span>
+                    </td>
                     <td>
                       <Badge tone={checkTone[run.status]}>{run.status}</Badge>
                     </td>
                     <td>{run.build ?? "Synced sources"}</td>
-                    <td className="whitespace-nowrap">{ago(run.created_at_ms, props.now)}</td>
-                    <td className="font-mono whitespace-nowrap">
-                      {elapsed === null ? "—" : duration(elapsed)}
+                    <td className="whitespace-nowrap">
+                      {ago(run.created_at_ms, props.now)}
+                      <span className="block text-xs text-fg-subtle">
+                        {elapsed === null
+                          ? "not started"
+                          : `${run.finished_at_ms === null ? "running" : "took"} ${duration(elapsed)}`}
+                      </span>
                     </td>
-                    <td className="max-w-72 truncate" title={runSummary(run)}>
+                    <td className="max-w-56 truncate" title={runSummary(run)}>
                       {runSummary(run)}
                     </td>
                     <td className="cell-end">

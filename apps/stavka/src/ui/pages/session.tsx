@@ -326,25 +326,25 @@ function ControlStrip(props: {
         <Cell label="Mission">
           {summary.mission_id}
           <span className="block text-xs text-fg-muted">
-            {summary.map_name}, epoch {summary.mission_epoch}
+            {summary.map_name}, epoch {summary.mission_epoch}, {summary.doctrine}
           </span>
         </Cell>
-        <Cell label="Doctrine">{summary.doctrine}</Cell>
         <Cell label="Last tick">
           <TickAge summary={summary} now={props.now} />
         </Cell>
         <Cell label="Elapsed">
           {mission === null ? "—" : duration(mission.time_elapsed_seconds * 1000)}
-        </Cell>
-        <Cell label="Players">
-          {mission === null
-            ? "—"
-            : `${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`}
+          <span className="block text-xs text-fg-muted">
+            {mission === null
+              ? "Players unknown"
+              : `Players: ${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`}
+          </span>
         </Cell>
         <Cell label="Manpower">
-          {resources === null
-            ? "—"
-            : `${resources.manpower}, cap ${resources.max_active_units} groups`}
+          {resources === null ? "—" : resources.manpower}
+          <span className="block text-xs text-fg-muted">
+            {resources === null ? "Cap unknown" : `Cap ${resources.max_active_units} groups`}
+          </span>
         </Cell>
         <Cell label="AI grant" className="border-r-0">
           <GrantSummary summary={summary} now={props.now} />
