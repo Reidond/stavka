@@ -49,6 +49,10 @@ class StavkaGroups
     receipt.reason = reason;
     receipts.Set(id, receipt);
     dirtyReceipts.Set(id, receipt.ToJson());
+    // The server log is the operator's record of what the commander ordered
+    // and how it ended. Ids, statuses and reasons only.
+    if (reason.IsEmpty()) Print("[Stavka] Receipt " + id + ": " + status + ".", LogLevel.NORMAL);
+    else Print("[Stavka] Receipt " + id + ": " + status + " (" + reason + ").", LogLevel.NORMAL);
   }
 
   void Event(string kind, string groupId, vector position, string significance = "notable")
@@ -115,6 +119,7 @@ class StavkaGroups
     }
     // Never evict an id and risk executing it twice in the same mission epoch.
     if (receipts.Count() >= 8192) return;
+    Print("[Stavka] Order " + command.id + ": " + command.kind + ".", LogLevel.NORMAL);
     if (!command.valid) { Result(command.id, "failed", "invalid_or_unsupported_command"); return; }
     if (!command.behavior.IsEmpty() && command.behavior != "native" && command.behavior != "defend")
     {
