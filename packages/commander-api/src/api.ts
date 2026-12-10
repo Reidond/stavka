@@ -1,0 +1,120 @@
+import {
+  Acknowledgement,
+  ConnectRequest,
+  ConnectResponse,
+  DisconnectRequest,
+  MapRequest,
+  TickRequest,
+  TickResponse,
+} from "@stavka/protocol";
+import { Schema } from "effect";
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
+
+import {
+  Debrief,
+  GrantRequest,
+  ModeRequest,
+  SessionDetail,
+  SessionList,
+  SessionParams,
+  SessionSummary,
+} from "./schemas";
+
+/** HTTP 400: the body is not the contract's message. */
+export const BadRequest = Schema.Struct({
+  code: Schema.Literal("BAD_REQUEST"),
+  message: Schema.String,
+}).pipe(HttpApiSchema.status(400));
+
+/** HTTP 404: no such session and faction. */
+export const SessionNotFound = Schema.Struct({
+  code: Schema.Literal("SESSION_NOT_FOUND"),
+  message: Schema.String,
+}).pipe(HttpApiSchema.status(404));
+
+/**
+ * HTTP 409. `STALE_EPOCH`: a game call or a grant names a `mission_epoch` older
+ * than the session's. `TICK_REPLAYED`: a `tick_id` was reused with a different
+ * body in the same epoch. `GRANT_REQUIRED`: `llm` mode was requested without a
+ * live grant.
+ */
+export const Conflict = Schema.Struct({
+  code: Schema.Literals(["STALE_EPOCH", "TICK_REPLAYED", "GRANT_REQUIRED"]),
+  message: Schema.String,
+}).pipe(HttpApiSchema.status(409));
+
+/** HTTP 500: a defect. The addon retries the identical body with backoff. */
+export const InternalError = Schema.Struct({
+  code: Schema.Literal("INTERNAL"),
+  message: Schema.String,
+}).pipe(HttpApiSchema.status(500));
+
+const gameErrors = [BadRequest, Conflict, InternalError] as const;
+const operatorErrors = [BadRequest, SessionNotFound, Conflict, InternalError] as const;
+
+/**
+ * The app's game ingress forwards the decoded protocol body unchanged. The
+ * Commander routes by the body's `session_id` and `faction`.
+ */
+export const GameGroup = HttpApiGroup.make("game").add(
+  HttpApiEndpoint.post("connect", "/v1/game/connect", {
+    payload: ConnectRequest,
+    success: ConnectResponse,
+    error: gameErrors,
+  }),
+  HttpApiEndpoint.post("map", "/v1/game/map", {
+    payload: MapRequest,
+    success: Acknowledgement,
+    error: gameErrors,
+  }),
+  HttpApiEndpoint.post("tick", "/v1/game/tick", {
+    payload: TickRequest,
+    success: TickResponse,
+    error: gameErrors,
+  }),
+  HttpApiEndpoint.post("disconnect", "/v1/game/disconnect", {
+    payload: DisconnectRequest,
+    success: Acknowledgement,
+    error: gameErrors,
+  }),
+);
+
+const session = "/v1/sessions/:session_id/factions/:faction" as const;
+
+/** What the operator UI reads and changes. */
+export const OperatorGroup = HttpApiGroup.make("operator").add(
+  HttpApiEndpoint.get("listSessions", "/v1/sessions", {
+    success: SessionList,
+    error: [InternalError],
+  }),
+  HttpApiEndpoint.get("getSession", session, {
+    params: SessionParams,
+    success: SessionDetail,
+    error: operatorErrors,
+  }),
+  HttpApiEndpoint.put("grantAi", `${session}/grant`, {
+    params: SessionParams,
+    payload: GrantRequest,
+    success: SessionSummary,
+    error: operatorErrors,
+  }),
+  HttpApiEndpoint.delete("revokeAi", `${session}/grant`, {
+    params: SessionParams,
+    success: SessionSummary,
+    error: operatorErrors,
+  }),
+  HttpApiEndpoint.put("setMode", `${session}/mode`, {
+    params: SessionParams,
+    payload: ModeRequest,
+    success: SessionSummary,
+    error: operatorErrors,
+  }),
+  HttpApiEndpoint.get("getDebrief", `${session}/debrief`, {
+    params: SessionParams,
+    success: Debrief,
+    error: operatorErrors,
+  }),
+);
+
+/** The Commander service contract, as the app calls it over the service binding. */
+export const CommanderApi = HttpApi.make("stavka-commander").add(GameGroup).add(OperatorGroup);

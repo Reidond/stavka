@@ -1,0 +1,13 @@
+{
+  "files.associations": {
+    "*.css": "tailwindcss"
+  },
+  "tailwindCSS.classFunctions": [],
+  "editor.quickSuggestions": {
+    "strings": "on"
+  },
+  "oxc.fmt.configPath": "./vite.config.ts",
+  "editor.codeActionsOnSave": {
+    "source.fixAll.oxc": "explicit"
+  }
+}

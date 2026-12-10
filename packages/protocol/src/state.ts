@@ -1,0 +1,105 @@
+import { Schema } from "effect";
+
+import { ObjectiveStatus } from "./commands";
+import { Natural, NonNegativeFinite, Text, uniqueBy, Vector3 } from "./primitives";
+
+const byId = (label: string) => uniqueBy<{ readonly id: string }>((item) => item.id, label);
+const byValue = (label: string) => uniqueBy<string>((id) => id, label);
+
+export const MissionState = Schema.Struct({
+  id: Text,
+  epoch: Natural,
+  name: Text,
+  map: Text,
+  time_elapsed_seconds: NonNegativeFinite,
+  player_count: Schema.Struct({ friendly: Natural, enemy: Natural }),
+});
+export type MissionState = typeof MissionState.Type;
+
+export const ObjectiveState = Schema.Struct({
+  id: Text,
+  name: Text,
+  position: Vector3,
+  status: ObjectiveStatus,
+  capture_progress: NonNegativeFinite.check(Schema.isLessThanOrEqualTo(1)),
+});
+export type ObjectiveState = typeof ObjectiveState.Type;
+
+/** Every status `StavkaGroups.c` assigns. */
+export const GroupStatus = Schema.Literals([
+  "initializing",
+  "idle",
+  "moving",
+  "engaged",
+  "defending",
+  "patrolling",
+]);
+export type GroupStatus = typeof GroupStatus.Type;
+
+/** `current` may be 0 with `max` 0 while a spawned group is `initializing`. */
+export const Strength = Schema.Struct({ current: Natural, max: Natural });
+
+export const GroupState = Schema.Struct({
+  id: Text,
+  faction: Text,
+  template: Text,
+  position: Vector3,
+  strength: Strength,
+  behavior: Text,
+  status: GroupStatus,
+});
+export type GroupState = typeof GroupState.Type;
+
+/**
+ * A contact as one friendly group perceives it. The addon currently always
+ * sends `type: "unknown"` and `estimated_count: 1`, and only `confirmed` or
+ * `stale` (older than 15 seconds).
+ */
+export const KnownEnemy = Schema.Struct({
+  id: Text,
+  reported_by: Text,
+  type: Schema.Literals(["unknown", "infantry", "vehicle"]),
+  estimated_count: Natural,
+  last_known_position: Vector3,
+  confidence: Schema.Literals(["confirmed", "stale"]),
+  age_seconds: NonNegativeFinite,
+});
+export type KnownEnemy = typeof KnownEnemy.Type;
+
+export const Resources = Schema.Struct({
+  manpower: Natural,
+  vehicle_pool: Natural,
+  reinforcement_cooldown_seconds: NonNegativeFinite,
+  max_active_units: Natural,
+});
+export type Resources = typeof Resources.Type;
+
+export const Snapshot = Schema.Struct({
+  mission: MissionState,
+  objectives: Schema.Array(ObjectiveState).check(byId("objectives")),
+  friendly_groups: Schema.Array(GroupState).check(byId("friendly_groups")),
+  known_enemies: Schema.Array(KnownEnemy).check(byId("known_enemies")),
+  resources: Resources,
+});
+export type Snapshot = typeof Snapshot.Type;
+
+export const GroupMovement = Schema.Struct({ id: Text, position: Vector3 });
+
+/**
+ * `StavkaSnapshot.Build` delta. All nine keys are always present. Note that
+ * `objectives_upserted` and `known_enemies_upserted` carry every current
+ * objective and contact on every delta, not only the changed ones; only groups
+ * are filtered against the acknowledged baseline.
+ */
+export const Changes = Schema.Struct({
+  mission: MissionState,
+  groups_upserted: Schema.Array(GroupState).check(byId("groups_upserted")),
+  groups_moved: Schema.Array(GroupMovement).check(byId("groups_moved")),
+  groups_destroyed: Schema.Array(Text).check(byValue("groups_destroyed")),
+  objectives_upserted: Schema.Array(ObjectiveState).check(byId("objectives_upserted")),
+  objectives_removed: Schema.Array(Text).check(byValue("objectives_removed")),
+  known_enemies_upserted: Schema.Array(KnownEnemy).check(byId("known_enemies_upserted")),
+  known_enemies_expired: Schema.Array(Text).check(byValue("known_enemies_expired")),
+  resources: Resources,
+});
+export type Changes = typeof Changes.Type;

@@ -1,0 +1,131 @@
+import { Exit, Schema } from "effect";
+import { describe, expect, it } from "vitest";
+
+import {
+  CommanderApi,
+  Debrief,
+  GrantRequest,
+  ModeRequest,
+  SessionDetail,
+  type SessionSummary,
+} from "../src";
+
+const strict = { onExcessProperty: "error" } as const;
+const accepts = (schema: Schema.Top, value: unknown): boolean =>
+  Exit.isSuccess(Schema.decodeUnknownExit(schema as never, strict)(value));
+
+const grant = {
+  mission_epoch: 3,
+  request_budget: 500,
+  expires_at_ms: 1_788_650_000_000,
+  granted_by: "owner@example.com",
+};
+
+const summary: SessionSummary = {
+  session_id: "live-01",
+  faction: "OPFOR",
+  mission_id: "conflict-arland",
+  mission_epoch: 3,
+  map_name: "Arland",
+  doctrine: "balanced",
+  mode: "llm",
+  connected: true,
+  mission_ended: false,
+  last_tick_id: 41,
+  last_tick_at_ms: 1_788_645_160_000,
+  group_count: 1,
+  grant: { ...grant, granted_at_ms: 1_788_645_000_000, requests_used: 12 },
+};
+
+describe("commander contract", () => {
+  it("exposes game forwarding and the operator surface", () => {
+    const endpoints = Object.values(CommanderApi.groups).flatMap((group) =>
+      Object.entries(group.endpoints).map(
+        ([name, endpoint]) => `${group.identifier}.${name} ${endpoint.method} ${endpoint.path}`,
+      ),
+    );
+    expect(endpoints.sort()).toEqual([
+      "game.connect POST /v1/game/connect",
+      "game.disconnect POST /v1/game/disconnect",
+      "game.map POST /v1/game/map",
+      "game.tick POST /v1/game/tick",
+      "operator.getDebrief GET /v1/sessions/:session_id/factions/:faction/debrief",
+      "operator.getSession GET /v1/sessions/:session_id/factions/:faction",
+      "operator.grantAi PUT /v1/sessions/:session_id/factions/:faction/grant",
+      "operator.listSessions GET /v1/sessions",
+      "operator.revokeAi DELETE /v1/sessions/:session_id/factions/:faction/grant",
+      "operator.setMode PUT /v1/sessions/:session_id/factions/:faction/mode",
+    ]);
+  });
+
+  it("bounds a grant by epoch, budget and expiry", () => {
+    expect(accepts(GrantRequest, grant)).toBe(true);
+    expect(accepts(GrantRequest, { ...grant, request_budget: 0 })).toBe(false);
+    const { expires_at_ms: _omitted, ...unbounded } = grant;
+    expect(accepts(GrantRequest, unbounded)).toBe(false);
+  });
+
+  it("lets an operator choose rule or llm but not degraded", () => {
+    expect(accepts(ModeRequest, { mode: "rule" })).toBe(true);
+    expect(accepts(ModeRequest, { mode: "llm" })).toBe(true);
+    expect(accepts(ModeRequest, { mode: "degraded" })).toBe(false);
+  });
+
+  it("describes the war room with decisions, intents, outcomes and receipts", () => {
+    const detail = {
+      summary,
+      mission: null,
+      resources: null,
+      groups: [],
+      objectives: [],
+      contacts: [],
+      decisions: [
+        {
+          id: "d-1",
+          actor: "general",
+          group_id: null,
+          trigger: "alarm",
+          status: "applied",
+          intent: "Take the lighthouse before reinforcements arrive.",
+          orders: [
+            {
+              command_id: "cmd-1",
+              type: "attack_group",
+              group_id: "g-cmd-1",
+              intent: "Assault the lighthouse from the east.",
+              outcome: "accepted",
+              reason: null,
+            },
+          ],
+          model: "anthropic/example-model",
+          inference_status: "ok",
+          started_at_ms: 1_788_645_100_000,
+          latency_ms: 8200,
+          input_tokens: 3100,
+          output_tokens: 420,
+        },
+      ],
+      receipts: [
+        {
+          command_id: "cmd-1",
+          status: "accepted",
+          reason: null,
+          type: "attack_group",
+          decision_id: "d-1",
+          sent_tick_id: 40,
+          updated_at_ms: 1_788_645_160_000,
+        },
+      ],
+    };
+    expect(accepts(SessionDetail, detail)).toBe(true);
+    expect(accepts(SessionDetail, { ...detail, summary: { ...summary, mode: "auto" } })).toBe(
+      false,
+    );
+  });
+
+  it("reports a debrief that is not written yet", () => {
+    expect(
+      accepts(Debrief, { status: "unavailable", markdown: null, model: null, written_at_ms: null }),
+    ).toBe(true);
+  });
+});
