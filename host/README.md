@@ -19,7 +19,8 @@ lives under `~/stavka` and in rootless Podman storage.
 | `cloudflared/` | The Cloudflare Tunnel connector (`cloudflared/README.md`) |
 | `bin/host-setup` | Explicit operator action: build the image, create the volume, install or update the game, install the server unit |
 | `bin/mod-check` | The check loop, run from a developer machine |
-| `captures/arma-<version>/` | Request bodies posted by the real addon, byte for byte, with `index.json` |
+| `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json` |
+| `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
 
 One image, one tag, one volume: `localhost/stavka/reforger-server:latest` and
 `stavka-reforger-server`. Checks, the server unit and the host agent
@@ -67,7 +68,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 
 | Option | Meaning |
 |---|---|
-| `--scenario smoke` | Default. Compile, load the world, run `StavkaSmoke` on the server. No network |
+| `--scenario smoke` | Default. Compile, load the Conflict world, run `StavkaSmoke` on the server. No network |
 | `--scenario compile` | Stop as soon as the scripts compile. No network |
 | `--scenario capture` | Run the unmodified bridge against the loopback capture endpoint and keep every request body |
 | `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures |
@@ -123,6 +124,43 @@ the agent is not a failure and stays stopped until the next start or boot.
 | `systemctl --user stop reforger-server` | Removes the container; the agent reports `missing` |
 | `systemctl --user restart reforger-server` | Defines it again from the unit, as a boot does. Needed after rebuilding the image or editing the unit |
 
+### The world
+
+The server plays Conflict on Arland: `-server
+{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent`, the addon's child of the
+base game's `worlds/MP/CTI_Campaign_Arland.ent`. The game mode is
+`SCR_GameModeCampaign`, so the campaign's eight bases exist with owners from
+the first second and the bridge reports them as objectives (`base-HQWest`,
+`base-MossHill`, …; the headquarters of the commander's side is `friendly`).
+Checks run on the same world. A build from before that world existed is
+checked on `Worlds/StavkaGM_Arland.ent`, where there are no bases.
+
+### The mission epoch
+
+Every game process gets its own `mission_epoch`. The image's `server` command
+takes the clock in seconds, keeps it above the last value it gave out
+(`~/stavka/server/profile/stavka-epoch`, a number and nothing else), and
+passes it to the game as `-stavkaEpoch <n>`; the addon uses it in place of the
+profile's `mission_epoch`. A restart, by the agent, by Podman after a crash or
+at boot, is therefore a new epoch for the Commander, which starts from tick 0
+again. Without it the second process repeats tick 0 in the old epoch, the
+Commander answers 409 `TICK_REPLAYED` and the addon stops its bridge. The
+profile file is never read or rewritten for this. A check's capture scenario
+is not stamped, so its bodies keep `mission_epoch` 1.
+
+The server's log names the epoch and every order and receipt:
+
+```text
+reforger: mission epoch 1796926494 for this game process
+[Stavka] Mission epoch 1796926494.
+[Stavka] Commander connected.
+[Stavka] Order c1796926494-6: spawn_group.
+[Stavka] Receipt c1796926494-6: accepted (g-c1796926494-6).
+[Stavka] Receipt c1796926494-6: completed (g-c1796926494-6).
+```
+
+### Credentials
+
 The server does not start without credentials. Until
 `~/stavka/server/profile/profile/stavka.json` exists with a non-empty
 `api_key`, `access_client_id` and `access_client_secret`, the `server` command
@@ -137,7 +175,9 @@ check-only capture mode.
    the game's machine bearer and the Access service token for
    `stavka.sands.red`. Then `pnpm mod:deploy`, or
    `ssh silverblue podman exec stavka-host-agent host-agent start`. The
-   credentials stay on the host; nothing here reads them back.
+   credentials stay on the host; nothing here reads them back. The profile's
+   `mission_epoch` is only what a server started without the image would use;
+   leave it at 1.
 2. **Game ports.** The unit publishes none. To let players in, add
    `PublishPort=2001:2001/udp` (game) and, if wanted, `PublishPort=17777:17777/udp`
    (Steam query) to the unit, open the same ports in the host firewall and on
@@ -158,6 +198,20 @@ check-only capture mode.
 - A loose addon loads with `-addonsDir <parent> -addons <guid>`; its script
   directory must be `scripts/` in lower case.
 - `-config` cannot be combined with `-addons`. Use `-server <world.ent>`.
+- `-server` takes a Conflict world with a loose addon loaded, no mission
+  header and no `-config`: both the base game's
+  `{DC924A8DDECC73AD}worlds/MP/CTI_Campaign_Arland.ent` and a loose sub-scene
+  of it load in about 7 s and run `SCR_GameModeCampaign` with no player
+  connected. Headquarters are assigned at once (`HQWest` to USSR, `HQEast` to
+  US in every run so far); the other six bases have an owner that is not the
+  commander's side, so the bridge reports them as `enemy`.
+- `WidgetManager.Translate` works on the headless server, so a base's
+  `#AR-…` name key becomes "Moss Hill". `GetCallsignDisplayName()` is empty
+  there.
+- `string.ToInt()` raises a VM exception ("Wrong parameter value") on text it
+  cannot convert, and the script goes on. The addon parses digits itself.
+- A squad the bridge spawns far from every player stays alive and active:
+  with no player connected the server shows `AIChar` rising by six per spawn.
 - With `-profile /profile`, logs are in `/profile/logs/logs_<time>/` and
   `$profile:` is `/profile/profile/`.
 - Offline without `-noBackend` the server waits 60 s for the backend and then
