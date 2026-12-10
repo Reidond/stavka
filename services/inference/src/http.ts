@@ -1,4 +1,4 @@
-import { InferenceApi } from "@stavka/inference-api";
+import { InferenceApi, readRevision, type Revision, revisionRoutes } from "@stavka/inference-api";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/unstable/http";
 import { HttpApiBuilder } from "effect/unstable/httpapi";
@@ -103,16 +103,20 @@ const withErrorBody = (response: Response): Response => {
 /**
  * A web-standard handler for the whole contract. `service` supplies
  * `InferenceService`; it is built once and reused for every request.
+ * `revision` is what `GET /v1/revision` answers: by default the deploy task's
+ * variables as the ambient `ConfigProvider` holds them.
  */
 export const makeWebHandler = (
   service: Layer.Layer<InferenceService>,
+  revision: Effect.Effect<Revision> = readRevision,
 ): {
   readonly handler: (request: Request) => Promise<Response>;
   readonly dispose: () => Promise<void>;
 } => {
-  const web = HttpRouter.toWebHandler(InferenceApiLive.pipe(Layer.provide(service)), {
-    disableLogger: true,
-  });
+  const web = HttpRouter.toWebHandler(
+    Layer.mergeAll(InferenceApiLive.pipe(Layer.provide(service)), revisionRoutes(revision)),
+    { disableLogger: true },
+  );
   return {
     handler: (request) => web.handler(request).then(withErrorBody),
     dispose: web.dispose,

@@ -1,4 +1,5 @@
 import { CommanderApi } from "@stavka/commander-api";
+import { readRevision, revisionRoutes } from "@stavka/inference-api";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/unstable/http";
 import { HttpApiBuilder } from "effect/unstable/httpapi";
@@ -73,6 +74,17 @@ export const CommanderRoutes = HttpApiBuilder.layer(CommanderApi).pipe(
   Layer.provide(HttpServer.layerServices),
 );
 
-/** One web handler for the whole API; `Sessions` is supplied with each request. */
+/**
+ * `GET /v1/revision`: which commit this Worker was deployed from. It reads the
+ * deploy task's variables from the `ConfigProvider` supplied with the request.
+ */
+export const RevisionRoutes = revisionRoutes(readRevision);
+
+/**
+ * One web handler for the whole API; `Sessions` is supplied with each request,
+ * and so is the `ConfigProvider` over the Worker's variables.
+ */
 export const makeWebHandler = () =>
-  HttpRouter.toWebHandler(CommanderRoutes, { disableLogger: true });
+  HttpRouter.toWebHandler(Layer.mergeAll(CommanderRoutes, RevisionRoutes), {
+    disableLogger: true,
+  });

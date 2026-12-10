@@ -4,6 +4,7 @@ import { BroadcastIcon, CpuIcon, HardDrivesIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 
 import { FailureBanner, LoadingPane, Pane } from "./components/page-state";
+import { RevisionBadge } from "./components/revision-badge";
 import { usePolled } from "./hooks";
 import { HostPage } from "./pages/host";
 import { ModelsPage } from "./pages/models";
@@ -83,6 +84,9 @@ export function Shell() {
             </RouteLink>
           );
         })}
+        <div className="mt-auto">
+          <RevisionBadge />
+        </div>
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-kumo-hairline bg-kumo-base px-4">

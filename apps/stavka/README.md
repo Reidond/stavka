@@ -60,3 +60,14 @@ has recorded the install, and then reads `GET /host/server/addon` every 2 s unti
 length is bounded by the agent, not by a Worker subrequest or a browser request.
 `POST /host/server/addon`, which waits inside the request, stays for callers that still use it.
 `GET /host/builds` is the list the page installs from.
+
+## Revision
+
+`GET /api/operator/revision` (owner-only) answers `{ app, commander, inference, state }`: the commit
+each service was deployed from. The app reads its own from the variables the production task sets
+(`STAVKA_COMMIT`, `STAVKA_COMMIT_SHORT`, `STAVKA_COMMIT_DIRTY`, `STAVKA_DEPLOYED_AT`; see
+`@stavka/inference-api`) and the other two from `GET /v1/revision` over `COMMANDER` and `INFERENCE`,
+5 s each. A service that does not answer is `null`. `state` is `match`, `mismatch` (two services
+name different commits) or `unknown` (a service did not answer or has no stamp). The shell shows
+the app's short commit at the foot of the navigation rail; hovering or clicking lists all three,
+and a mismatch or a dirty build is drawn as a warning.

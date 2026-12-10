@@ -2,17 +2,40 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { parseEvalArguments, verificationTask, workspaceReplayTask } from "../src/task-plan";
+import {
+  parseEvalArguments,
+  tailwindLintTask,
+  verificationTask,
+  workspaceReplayTask,
+} from "../src/task-plan";
 
 describe("task plans", () => {
   it("verifies in the contract's order", () => {
     expect(verificationTask.map((command) => command.label)).toEqual([
       "lint",
       "format check",
+      "Stavka app Tailwind diagnostics",
       "typecheck",
       "build",
       "unit tests",
     ]);
+  });
+
+  it("runs the same Tailwind diagnostics as `pnpm lint:tailwind`", () => {
+    expect(tailwindLintTask).toHaveLength(1);
+    for (const command of tailwindLintTask) expect(verificationTask).toContain(command);
+    expect(tailwindLintTask[0]?.arguments).toEqual([
+      "--filter",
+      "@stavka/app",
+      "run",
+      "lint:tailwind",
+    ]);
+    const app = JSON.parse(
+      readFileSync(new URL("../../../apps/stavka/package.json", import.meta.url), "utf8"),
+    ) as { name: string; scripts: Record<string, string> };
+    expect(app.name).toBe("@stavka/app");
+    expect(app.scripts["lint:tailwind"]).toContain("--config tailwind.oxlintrc.json");
+    expect(app.scripts["lint:tailwind"]).toContain("--deny-warnings");
   });
 
   it("never deploys or records", () => {

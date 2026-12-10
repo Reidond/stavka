@@ -1,8 +1,8 @@
-import { Context } from "effect";
+import type { Context } from "effect";
 
 import { makeWebHandler } from "./api/handlers";
-import { makeSessions } from "./api/sessions-live";
-import { Sessions } from "./api/sessions";
+import { requestContext } from "./api/request-context";
+import type { Sessions } from "./api/sessions";
 import type { Env } from "./env";
 
 export { CommanderRegistry } from "./durable/registry-object";
@@ -25,7 +25,7 @@ const cache = new WeakMap<Env, Context.Context<Sessions>>();
 const sessionsContext = (env: Env): Context.Context<Sessions> => {
   const cached = cache.get(env);
   if (cached !== undefined) return cached;
-  const context = Context.make(Sessions, makeSessions(env));
+  const context = requestContext(env);
   cache.set(env, context);
   return context;
 };
