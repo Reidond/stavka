@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# mod-check — check mods/Stavka on a throwaway Arma Reforger dedicated server.
+#
+# Runs on a developer machine, drives the game host over SSH and prints exactly
+# one JSON document on stdout. Exit code: 0 passed, 1 failed, 2 blocked,
+# 3 timeout. Needs bash, ssh, rsync and shasum or sha256sum locally; the host
+# needs rootless Podman and the image and game volume from host/bin/host-setup.
+#
+#   host/bin/mod-check [--scenario smoke|compile|capture|stats] [--timeout SECONDS]
+#                      [--host SSH_ALIAS] [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
+set -u
+export LC_ALL=C
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+host="${STAVKA_HOST:-silverblue}"
+scenario="smoke"; timeout_s=240; passthrough=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --host) host="$2"; shift 2 ;;
+    --scenario) scenario="$2"; shift 2 ;;
+    --timeout) timeout_s="$2"; shift 2 ;;
+    --groups|--duration|--ai-limit) passthrough+=("$1" "$2"); shift 2 ;;
+    --fail) passthrough+=("$1"); shift ;;
+    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "mod-check: unknown argument $1" >&2; exit 64 ;;
+  esac
+done
+
+now_ms() { # milliseconds; BSD date has no %N
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    local t="${EPOCHREALTIME/[.,]/}"; echo "${t:0:13}"
+  else
+    echo "$(( $(date +%s) * 1000 ))"
+  fi
+}
+
+run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+t0="$(now_ms)"
+blocked() { # reason, message
+  local message hash_json=null
+  [ -n "${source_hash:-}" ] && hash_json="\"$source_hash\""
+  message="$(printf '%s' "$2" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+  printf '{"schema_version":1,"tool":"mod-check","run_id":"%s","scenario":"%s","status":"blocked","reason":"%s","message":"%s","source_hash":%s,"game":null,"timings_ms":{"sync":null,"total":%s},"container_removed":true}\n' \
+    "$run_id" "$scenario" "$1" "$message" "$hash_json" "$(( $(now_ms) - t0 ))"
+  exit 2
+}
+
+[ -f "$repo/mods/Stavka/addon.gproj" ] || blocked sources_missing "mods/Stavka/addon.gproj not found under $repo"
+# Same definition as run-check: sha256 over the sorted "<sha256>  <path>" list.
+hasher=(sha256sum); command -v sha256sum >/dev/null 2>&1 || hasher=(shasum -a 256)
+source_hash="sha256:$(cd "$repo/mods/Stavka" && find . -type f \
+  \( -name '*.c' -o -name '*.gproj' -o -name '*.conf' -o -name '*.meta' -o -name '*.ent' -o -name '*.layer' \) \
+  | sort | tr '\n' '\0' | xargs -0 "${hasher[@]}" | "${hasher[@]}" | cut -d' ' -f1)"
+
+# One multiplexed connection for the whole run; BatchMode so an interactive
+# Tailscale check fails fast as `blocked` instead of hanging.
+control="${TMPDIR:-/tmp}/stavka-mod-check-$$.sock"
+ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o "ControlPath=$control" -o ControlPersist=30)
+trap 'ssh "${ssh_opts[@]}" -O exit "$host" >/dev/null 2>&1' EXIT
+
+err="$(ssh "${ssh_opts[@]}" "$host" 'mkdir -p ~/stavka/src ~/stavka/bin' 2>&1)" \
+  || blocked host_unreachable "ssh $host: $(printf '%s' "$err" | tail -n 1)"
+err="$(rsync -a --delete -e "ssh ${ssh_opts[*]}" \
+        --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/src/Stavka/" 2>&1 \
+      && rsync -a -e "ssh ${ssh_opts[*]}" "$repo/host/reforger/run-check.sh" "$host:stavka/bin/run-check" 2>&1 \
+      && rsync -a -e "ssh ${ssh_opts[*]}" "$repo/host/reforger/game.lock" "$host:stavka/src/game.lock" 2>&1)" \
+  || blocked sync_failed "$(printf '%s' "$err" | tail -n 1)"
+sync_ms=$(( $(now_ms) - t0 ))
+
+# The host enforces its own deadline; this outer limit only covers a lost link.
+remote="bash ~/stavka/bin/run-check --run-id $run_id --scenario $scenario --timeout $timeout_s --sync-ms $sync_ms --expect-hash $source_hash ${passthrough[*]:-}"
+out="$(ssh "${ssh_opts[@]}" -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$host" "timeout -k 10 $(( timeout_s + 60 )) $remote" 2>/dev/null)"
+code=$?
+if [ -z "$out" ]; then
+  # The link may have dropped while the host finished on its own: the host
+  # writes the same document to the run directory, so fetch it once.
+  sleep 2
+  out="$(ssh "${ssh_opts[@]}" "$host" "cat ~/stavka/runs/$run_id/result.json" 2>/dev/null)"
+fi
+if [ -z "$out" ]; then
+  # Never leave a container behind when the remote side died without reporting.
+  ssh "${ssh_opts[@]}" "$host" 'podman rm -f -t 0 reforger-test' >/dev/null 2>&1
+  blocked remote_failed "run-check produced no result (exit $code)"
+fi
+printf '%s\n' "$out"
+case "$out" in
+  *'"status": "passed"'*) exit 0 ;;
+  *'"status": "failed"'*) exit 1 ;;
+  *'"status": "timeout"'*) exit 3 ;;
+  *) exit 2 ;;
+esac

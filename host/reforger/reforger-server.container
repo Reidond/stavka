@@ -1,0 +1,24 @@
+# Quadlet unit for the long-running public game server.
+# TEMPLATE: not installed on the host and not tested. It needs the operator's
+# server config and the profile holding stavka.json, which are created out of
+# band. Install to ~/.config/containers/systemd/ once those exist.
+[Unit]
+Description=Stavka Arma Reforger dedicated server
+
+[Container]
+ContainerName=reforger-server
+Image=localhost/stavka/reforger-server:dev
+Pull=never
+Volume=stavka-reforger-server:/reforger:ro
+Volume=%h/stavka/server/profile:/profile:Z
+Volume=%h/stavka/server/config.json:/run/stavka/config.json:ro,Z
+PublishPort=2001:2001/udp
+PublishPort=17777:17777/udp
+Exec=server -config /run/stavka/config.json -profile /profile -maxFPS 60
+
+[Service]
+Restart=on-failure
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

@@ -215,19 +215,22 @@ class StavkaRuntime
 modded class SCR_BaseGameMode
 {
   protected ref StavkaRuntime m_StavkaRuntime;
-#ifdef WORKBENCH
   protected ref StavkaSmoke m_StavkaSmoke;
   protected bool m_StavkaSmokeChecked;
-#endif
+
+  // Smoke mode replaces the bridge for the whole process: the runtime is never
+  // created, so a check cannot issue a request to the backend.
+  static bool StavkaSmokeRequested()
+  {
+    string mode;
+    return System.GetCLIParam("stavkaSmoke", mode) && mode == "1";
+  }
 
   override protected void OnGameModeStart()
   {
     super.OnGameModeStart();
     if (!Replication.IsServer()) return;
-#ifdef WORKBENCH
-    string smokeMode;
-    if (System.GetCLIParam("stavkaSmoke", smokeMode) && smokeMode == "1") return;
-#endif
+    if (StavkaSmokeRequested()) return;
     m_StavkaRuntime = new StavkaRuntime();
     if (!m_StavkaRuntime.Start()) m_StavkaRuntime = null;
   }
@@ -235,15 +238,12 @@ modded class SCR_BaseGameMode
   override protected void EOnFrame(IEntity owner, float timeSlice)
   {
     super.EOnFrame(owner, timeSlice);
-#ifdef WORKBENCH
     if (!m_StavkaSmokeChecked && Replication.IsServer())
     {
       m_StavkaSmokeChecked = true;
-      string smoke;
-      if (System.GetCLIParam("stavkaSmoke", smoke) && smoke == "1") m_StavkaSmoke = new StavkaSmoke();
+      if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
     }
     if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
-#endif
     if (m_StavkaRuntime) m_StavkaRuntime.Update(timeSlice);
   }
 

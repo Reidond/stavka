@@ -1,0 +1,237 @@
+"""Build the single mod-check result document from one run directory.
+
+Runs inside the reforger image (standard library only):
+    uv run --script /opt/stavka/report.py /run/stavka
+Reads out/meta.env written by run-check, the server logs under profile/logs
+and the smoke artifacts under profile/. Prints one JSON document.
+"""
+import glob
+import json
+import os
+import re
+import sys
+
+# SCRIPT    (E): @"Scripts/Game/Stavka/StavkaRuntime.c,212": Unknown type 'Foo'
+DIAGNOSTIC = re.compile(
+    r'SCRIPT\s+\((?P<sev>[EW])\):\s*@"(?P<file>[^"]+?),(?P<line>\d+)":\s*(?P<msg>.*\S)'
+)
+VERSION = re.compile(r"Creating game instance\([^)]*\), version (\d+\.\d+\.\d+\.\d+)")
+STATS = re.compile(
+    r"FPS: (?P<fps>[\d.]+), frame time \(avg: (?P<avg>[\d.]+) ms, min: (?P<min>[\d.]+) ms, max: (?P<max>[\d.]+) ms"
+    r".*?Mem: (?P<mem>\d+) kB, Player: (?P<players>\d+), AI: (?P<ai>\d+), AIChar: (?P<aichar>\d+)"
+)
+SKIP = re.compile(r"\[StavkaSmoke\] SKIP (.*\S)")
+CHECK = re.compile(r"\[StavkaSmoke\] (PASS|FAIL) (.*\S)")
+STAMP = re.compile(r"^\s*(\d\d):(\d\d):(\d\d)\.(\d\d\d)\s")
+ERROR_LINE = re.compile(r"\((E)\):\s*(.*\S)")
+
+
+def read_meta(path):
+    meta = {}
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            key, _, value = line.rstrip("\n").partition("=")
+            meta[key] = value
+    return meta
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def span(later, earlier):
+    later, earlier = int(later or 0), int(earlier or 0)
+    if later <= 0 or earlier <= 0:
+        return None
+    return max(0, later - earlier)
+
+
+def main(run_dir):
+    meta = read_meta(os.path.join(run_dir, "out", "meta.env"))
+    # -profile /profile: logs land in /profile/logs, $profile: is /profile/profile.
+    log_dirs = sorted(glob.glob(os.path.join(run_dir, "profile", "logs", "*")))
+    profile = os.path.join(run_dir, "profile", "profile")
+    console = "".join(read_text(os.path.join(d, "console.log")) for d in log_dirs)
+    if not console:
+        console = read_text(os.path.join(run_dir, "out", "container.log"))
+    lines = console.splitlines()
+
+    diagnostics, seen = [], set()
+    for line in lines:
+        match = DIAGNOSTIC.search(line)
+        if not match:
+            continue
+        record = {
+            "severity": "error" if match["sev"] == "E" else "warning",
+            "file": match["file"],
+            "line": int(match["line"]),
+            "message": match["msg"],
+        }
+        key = (record["severity"], record["file"], record["line"], record["message"])
+        if key not in seen:
+            seen.add(key)
+            diagnostics.append(record)
+    # Mark the addon's own files: an error there usually cascades into base files.
+    addon_dir = os.path.join(run_dir, "addons", "Stavka")
+    for record in diagnostics:
+        record["addon"] = os.path.isfile(os.path.join(addon_dir, record["file"]))
+    own = [d for d in diagnostics if d["addon"]]
+    errors = sorted((d for d in diagnostics if d["severity"] == "error"), key=lambda d: not d["addon"])
+
+    version = None
+    for line in lines:
+        match = VERSION.search(line)
+        if match:
+            version = match.group(1)
+            break
+
+    assertions = [
+        {"label": m.group(2), "passed": m.group(1) == "PASS"}
+        for m in (CHECK.search(line) for line in lines)
+        if m
+    ]
+    scenario = meta.get("scenario", "smoke")
+    outcome = meta.get("outcome", "timeout")
+    smoke_result = read_json(os.path.join(profile, "stavka-smoke-result.json"))
+    load_result = None
+    samples = [m.groupdict() for m in (STATS.search(line) for line in lines) if m]
+    if scenario == "stats" and samples:
+        peak = max(int(s["aichar"]) for s in samples)
+        # Steady state: samples taken with every spawned character alive.
+        steady = [s for s in samples if int(s["aichar"]) == peak] or samples
+        fps = [float(s["fps"]) for s in steady]
+        load_result = {
+            "source": "server -logStats 5000, -maxFPS 1000",
+            "samples": len(samples),
+            "steady_samples": len(steady),
+            "ai_characters": peak,
+            "ai_agents": max(int(s["ai"]) for s in samples),
+            "fps_min": min(fps),
+            "fps_mean": round(sum(fps) / len(fps), 1),
+            "fps_max": max(fps),
+            "frame_ms_max": max(float(s["max"]) for s in steady),
+            "memory_kb_max": max(int(s["mem"]) for s in samples),
+        }
+    capture_done = read_json(os.path.join(run_dir, "out", "capture-done.json"))
+    if smoke_result and smoke_result.get("engine_version"):
+        version = smoke_result["engine_version"]
+
+    status, reason = "failed", outcome
+    if outcome == "compile_error" or errors:
+        status, reason = "failed", "compile_error"
+    elif outcome == "timeout":
+        status = "timeout"
+        if not int(meta.get("t_compiled") or 0):
+            reason = "timeout_start_compile"
+        elif not int(meta.get("t_world") or 0):
+            reason = "timeout_world_load"
+        else:
+            reason = "timeout_scenario"
+    elif outcome == "server_exited":
+        status, reason = "failed", "server_exited"
+    elif scenario == "compile":
+        status, reason = "passed", "compiled"
+    elif scenario == "smoke":
+        ok = bool(smoke_result) and smoke_result.get("passed") is True
+        ok = ok and smoke_result.get("run_id") == meta.get("run_id")
+        ok = ok and smoke_result.get("source_hash") == meta.get("source_hash")
+        ok = ok and all(a["passed"] for a in assertions) and bool(assertions)
+        status, reason = ("passed", "smoke_passed") if ok else ("failed", "smoke_failed")
+    elif scenario == "capture":
+        ok = bool(capture_done) and capture_done.get("complete") is True
+        status, reason = ("passed", "captured") if ok else ("failed", "capture_incomplete")
+    elif scenario == "stats":
+        ok = bool(load_result) and bool(capture_done) and capture_done.get("complete") is True
+        status, reason = ("passed", "measured") if ok else ("failed", "no_load_result")
+
+    tail = []
+    if status != "passed":
+        for line in lines:
+            match = ERROR_LINE.search(line)
+            if match and not DIAGNOSTIC.search(line):
+                tail.append(match.group(2)[:300])
+        tail = tail[-15:]
+
+    t_scenario_from = meta.get("t_world") if int(meta.get("t_world") or 0) else meta.get("t_compiled")
+    result = {
+        "schema_version": 1,
+        "tool": "mod-check",
+        "run_id": meta.get("run_id"),
+        "scenario": scenario,
+        "status": status,
+        "reason": reason,
+        "source_hash": meta.get("source_hash"),
+        "game": {
+            "version": version or meta.get("pinned_version") or None,
+            "version_source": "server_log" if version else "game.lock",
+            "steam_app_id": 1874900,
+            "steam_build_id": meta.get("build_id"),
+            "pinned_build_id": meta.get("pinned_build") or None,
+        },
+        "addon": {"guid": "6A4B4D6187F605E0", "loaded_from": "loose_files"},
+        "timings_ms": {
+            "sync": int(meta.get("sync_ms") or 0),
+            "prepare": span(meta.get("t_start"), meta.get("t0")),
+            "start_compile": span(meta.get("t_compiled"), meta.get("t_start")),
+            "world_load": span(meta.get("t_world"), meta.get("t_compiled")),
+            "scenario": span(meta.get("t_done"), t_scenario_from),
+            "collect_teardown": "__COLLECT_MS__",
+            "total": "__TOTAL_MS__",
+        },
+        "compile": {
+            "ok": not errors and bool(int(meta.get("t_compiled") or 0)) and outcome != "compile_error",
+            # An error in the addon cascades into unrelated base-game files;
+            # when the addon has errors of its own, only those are listed.
+            "diagnostics": ([d for d in errors if d["addon"]] or errors)
+            + [d for d in own if d["severity"] != "error"],
+            "cascade_errors_omitted": sum(1 for d in errors if not d["addon"])
+            if any(d["addon"] for d in errors)
+            else 0,
+        },
+        "smoke": None,
+        "server": {
+            "exit_code": int(meta.get("exit_code") or -1),
+            "errors": tail,
+        },
+        "container_removed": meta.get("container_removed") == "true",
+        "artifacts": {
+            "run_dir": meta.get("run_dir"),
+            "files": sorted(
+                os.path.relpath(p, run_dir)
+                for p in glob.glob(os.path.join(profile, "stavka-*.json"))
+                + glob.glob(os.path.join(run_dir, "out", "captures", "*"))
+            ),
+        },
+    }
+    if scenario == "smoke":
+        result["smoke"] = {
+            "passed": bool(smoke_result and smoke_result.get("passed")),
+            "phase": (smoke_result or {}).get("phase"),
+            "deliberate_failure": meta.get("deliberate_fail") == "1",
+            "assertions_passed": sum(1 for a in assertions if a["passed"]),
+            "assertions_failed": [a["label"] for a in assertions if not a["passed"]],
+            "assertions_skipped": [m.group(1) for m in (SKIP.search(line) for line in lines) if m],
+        }
+    if load_result:
+        result["load"] = load_result
+    if capture_done:
+        result["capture"] = capture_done
+    text = json.dumps(result, indent=2)
+    text = text.replace('"__COLLECT_MS__"', "__COLLECT_MS__").replace('"__TOTAL_MS__"', "__TOTAL_MS__")
+    print(text)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "/run/stavka")

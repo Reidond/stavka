@@ -1,0 +1,10 @@
+# Pinned Arma Reforger dedicated server build. mod-check reports `blocked`
+# (game_version_mismatch) when the volume holds any other Steam build.
+# Update only together with an explicit `host/bin/host-setup --install-game`.
+APP_ID=1874900
+BUILD_ID=26937022
+GAME_VERSION=1.9.0.47
+ENGINE_VERSION=193814
+DEPOT_1874901_MANIFEST=2717250436140259120
+DEPOT_1874902_MANIFEST=2055048128810116400
+INSTALLED=2026-12-10
