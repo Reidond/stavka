@@ -220,6 +220,66 @@ export const ReceiptEntry = Schema.Struct({
 });
 export type ReceiptEntry = typeof ReceiptEntry.Type;
 
+/** One decision is named by session, faction and its id in the log. */
+export const DecisionParams = { ...SessionParams, decision_id: Text };
+
+/** The most characters of JSON text one logged value is sent with. */
+export const DECISION_JSON_LIMIT = 200_000;
+
+/**
+ * A logged value as indented JSON text. Text, not a JSON value, so that the
+ * Commander bounds its size: `truncated` says the log holds more than `json`.
+ */
+export const LoggedJson = Schema.Struct({
+  json: Schema.String.check(Schema.isMaxLength(DECISION_JSON_LIMIT)),
+  truncated: Schema.Boolean,
+});
+export type LoggedJson = typeof LoggedJson.Type;
+
+/**
+ * What the planner did with one order. `accepted`: it was queued. `rejected`:
+ * refused when the decision was made, never queued. `dropped`: queued, then
+ * refused or replaced before it could be sent (the group died, a newer order
+ * superseded it, the mission ended).
+ */
+export const PlannerVerdict = Schema.Literals(["accepted", "rejected", "dropped"]);
+export type PlannerVerdict = typeof PlannerVerdict.Type;
+
+export const DecisionOrderDetail = Schema.Struct({
+  ...DecisionOrder.fields,
+  verdict: PlannerVerdict,
+  /** Why the planner rejected or dropped it; `null` when `accepted`. */
+  verdict_reason: Schema.NullOr(Text),
+  /** The parameters the decider proposed, as the planner saw them. */
+  params: LoggedJson,
+  /**
+   * The command the order became and the receipt it got. `null` when the
+   * planner rejected or dropped it: no command reached the addon.
+   */
+  command: Schema.NullOr(ReceiptEntry),
+});
+export type DecisionOrderDetail = typeof DecisionOrderDetail.Type;
+
+/**
+ * One decision end to end, from the log of `PRODUCT.md` section 5.4: the facts
+ * the decider was given, what the model answered before any validation, and
+ * each order with the planner's verdict, the command it became and its receipt.
+ */
+export const DecisionDetail = Schema.Struct({
+  /** The same entry `SessionDetail.decisions` lists. */
+  entry: DecisionEntry,
+  mission_epoch: Natural,
+  /** The inference request, to find the call in the inference log. */
+  request_id: Schema.NullOr(Schema.String),
+  /** Why the decision was discarded or failed, in words. */
+  note: Schema.NullOr(Schema.String),
+  input: LoggedJson,
+  /** `null` when no model answered: the rule commander, a pending or a failed call. */
+  raw_output: Schema.NullOr(LoggedJson),
+  orders: Schema.Array(DecisionOrderDetail),
+});
+export type DecisionDetail = typeof DecisionDetail.Type;
+
 /**
  * How many unmatched receipts the Commander keeps per session and faction:
  * twice the 64 commands one tick reply may carry, so a full reply's worth of

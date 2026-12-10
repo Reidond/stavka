@@ -94,6 +94,8 @@ const fromCommander = (error: unknown): Effect.Effect<never, SessionError> => {
       return Effect.fail(errorBody("BAD_REQUEST", known.message));
     case "SESSION_NOT_FOUND":
       return Effect.fail(errorBody("SESSION_NOT_FOUND", known.message));
+    case "DECISION_NOT_FOUND":
+      return Effect.fail(errorBody("DECISION_NOT_FOUND", known.message));
     case "STALE_EPOCH":
       return Effect.fail(errorBody("STALE_EPOCH", known.message));
     case "TICK_REPLAYED":
@@ -163,6 +165,9 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
       )
       .handle("setMode", ({ params, payload }) =>
         commander.operator.setMode({ params, payload }).pipe(Effect.catch(failed)),
+      )
+      .handle("decision", ({ params }) =>
+        commander.operator.getDecision({ params }).pipe(Effect.catch(failed)),
       )
       .handle("endMission", ({ params, payload }) =>
         Effect.gen(function* () {

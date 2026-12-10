@@ -12,6 +12,8 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/un
 
 import {
   Debrief,
+  DecisionDetail,
+  DecisionParams,
   EndMissionRequest,
   GrantRequest,
   ModeRequest,
@@ -30,6 +32,12 @@ export const BadRequest = Schema.Struct({
 /** HTTP 404: no such session and faction. */
 export const SessionNotFound = Schema.Struct({
   code: Schema.Literal("SESSION_NOT_FOUND"),
+  message: Schema.String,
+}).pipe(HttpApiSchema.status(404));
+
+/** HTTP 404 of `getDecision`: no such session and faction, or no such decision in its log. */
+export const DecisionNotFound = Schema.Struct({
+  code: Schema.Literals(["SESSION_NOT_FOUND", "DECISION_NOT_FOUND"]),
   message: Schema.String,
 }).pipe(HttpApiSchema.status(404));
 
@@ -114,6 +122,11 @@ export const OperatorGroup = HttpApiGroup.make("operator").add(
     params: SessionParams,
     success: Debrief,
     error: operatorErrors,
+  }),
+  HttpApiEndpoint.get("getDecision", `${session}/decisions/:decision_id`, {
+    params: DecisionParams,
+    success: DecisionDetail,
+    error: [BadRequest, DecisionNotFound, Conflict, InternalError],
   }),
   HttpApiEndpoint.post("endMission", `${session}/end`, {
     params: SessionParams,

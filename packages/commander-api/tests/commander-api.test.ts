@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   CommanderApi,
   Debrief,
+  DECISION_JSON_LIMIT,
   DECISION_LIST_LIMITS,
+  DecisionDetail,
   EndMissionRequest,
   GrantRequest,
   ModelPause,
@@ -57,6 +59,7 @@ describe("commander contract", () => {
       "game.tick POST /v1/game/tick",
       "operator.endMission POST /v1/sessions/:session_id/factions/:faction/end",
       "operator.getDebrief GET /v1/sessions/:session_id/factions/:faction/debrief",
+      "operator.getDecision GET /v1/sessions/:session_id/factions/:faction/decisions/:decision_id",
       "operator.getSession GET /v1/sessions/:session_id/factions/:faction",
       "operator.grantAi PUT /v1/sessions/:session_id/factions/:faction/grant",
       "operator.listSessions GET /v1/sessions",
@@ -292,5 +295,53 @@ describe("commander contract", () => {
       expect(accepts(Debrief, { ...debrief, cause })).toBe(true);
     }
     expect(accepts(Debrief, { ...debrief, cause: "crashed" })).toBe(false);
+  });
+
+  it("carries one decision end to end, with bounded logged values", () => {
+    const logged = { json: "{}", truncated: false };
+    const order = {
+      command_id: "d-1-r1",
+      type: "attack_group",
+      group_id: "g-9",
+      intent: "Support.",
+      outcome: "rejected",
+      reason: "unknown_group",
+      verdict: "rejected",
+      verdict_reason: "unknown_group",
+      params: logged,
+      command: null,
+    };
+    const detail = {
+      entry: {
+        id: "d-1",
+        actor: "general",
+        group_id: null,
+        trigger: "alarm",
+        status: "applied",
+        intent: "Take the farm.",
+        orders: [],
+        model: null,
+        inference_status: null,
+        started_at_ms: 1_788_645_090_000,
+        latency_ms: null,
+        input_tokens: null,
+        output_tokens: null,
+      },
+      mission_epoch: 3,
+      request_id: null,
+      note: null,
+      input: logged,
+      raw_output: null,
+      orders: [order],
+    };
+    expect(accepts(DecisionDetail, detail)).toBe(true);
+    expect(accepts(DecisionDetail, { ...detail, raw_output: logged })).toBe(true);
+    expect(accepts(DecisionDetail, { ...detail, orders: [{ ...order, verdict: "ignored" }] })).toBe(
+      false,
+    );
+    const { input: _input, ...partial } = detail;
+    expect(accepts(DecisionDetail, partial)).toBe(false);
+    const long = { json: "x".repeat(DECISION_JSON_LIMIT + 1), truncated: true };
+    expect(accepts(DecisionDetail, { ...detail, input: long })).toBe(false);
   });
 });

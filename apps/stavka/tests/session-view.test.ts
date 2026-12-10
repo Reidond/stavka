@@ -6,7 +6,10 @@ import {
   answerText,
   commandsTabLabel,
   debriefCauseText,
+  noAnswerText,
   orderText,
+  verdictText,
+  verdictTone,
   pauseNotices,
   stateTone,
   UNMATCHED_EXPLANATION,
@@ -297,5 +300,35 @@ describe("war room: why a debrief was written", () => {
     }
     // A Commander from before the key says nothing.
     expect(debriefCauseText(undefined)).toBeNull();
+  });
+});
+
+describe("war room: one decision end to end", () => {
+  it("says what the planner did with an order and why", () => {
+    expect(verdictText({ verdict: "accepted", verdict_reason: null })).toBe(
+      "The planner accepted it and queued a command.",
+    );
+    expect(verdictText({ verdict: "rejected", verdict_reason: "unknown_group" })).toBe(
+      "The planner rejected it, so no command was queued: unknown_group.",
+    );
+    expect(verdictText({ verdict: "dropped", verdict_reason: "superseded" })).toBe(
+      "The planner accepted it, then dropped the command before it was sent: superseded.",
+    );
+    expect(verdictText({ verdict: "rejected", verdict_reason: null })).toContain(
+      "no reason logged",
+    );
+    expect(verdictTone).toEqual({ accepted: "green", rejected: "red", dropped: "orange" });
+  });
+
+  it("says why a decision has no raw answer", () => {
+    expect(noAnswerText({ actor: "rule", status: "applied", inference_status: null })).toContain(
+      "without a model",
+    );
+    expect(noAnswerText({ actor: "general", status: "pending", inference_status: null })).toContain(
+      "has not answered",
+    );
+    expect(
+      noAnswerText({ actor: "sergeant", status: "failed", inference_status: "timeout" }),
+    ).toContain("inference status timeout");
   });
 });

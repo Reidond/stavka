@@ -369,7 +369,9 @@ Game-server credentials never authorize model use.
 - **Log** — every decision in full, for the general and the sergeants:
   trigger, input, raw output, intent, validated orders, rejections, exact
   model, tokens, latency. Stored in the Durable Object; export to R2 is added
-  when a session outgrows it.
+  when a session outgrows it. The war room opens one decision end to end from
+  it: the facts given, the raw answer, each order with the planner's verdict
+  and reason, the command it became and its receipt.
 
 **The debrief** is written at mission end by `stavka/heavy` from the log: what
 the commander believed, what it ordered and why, where it was wrong, and how

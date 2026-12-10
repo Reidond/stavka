@@ -76,8 +76,17 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
 - **A decision log entry** has an overall `intent`, and `orders` each with
   their own one-line `intent` and an `outcome` of `rejected` (by the planner),
   `queued`, `accepted`, `completed` or `failed`. The full log record of
-  `PRODUCT.md` section 5.4 (raw input and output) is not in this contract yet;
-  add a `getDecision` endpoint when the Session page needs it.
+  `PRODUCT.md` section 5.4 is read one decision at a time with `getDecision`.
+- **`getDecision` is one decision end to end**: `GET …/decisions/:decision_id`
+  returns a `DecisionDetail`: the same `entry`, the `input` the decider was
+  given, the model's `raw_output` before validation (`null` when no model
+  answered), and each order with the planner's `verdict` (`accepted`,
+  `rejected` when refused at decision time, `dropped` when its queued command
+  was taken back before sending), the `verdict_reason`, the proposed `params`
+  and the `command` it became, a `ReceiptEntry` with the addon's answer.
+  Logged values are indented JSON text of at most `DECISION_JSON_LIMIT`
+  characters; `truncated` says the log holds more. An unknown decision is a
+  404 `DECISION_NOT_FOUND`.
 - **A receipt entry is one command the Commander queued**, and its `order`
   says what was ordered and why: the protocol `command`, the `intent`, the
   `state` and the addon's `answer`. `state` is the Commander's own tracking:

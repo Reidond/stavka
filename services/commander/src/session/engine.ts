@@ -1,10 +1,14 @@
 import {
   type Debrief,
   type DebriefCause,
+  DECISION_JSON_LIMIT,
   DECISION_LIST_LIMITS,
+  type DecisionDetail,
   type DecisionEntry,
+  type DecisionOrderDetail,
   type EndMissionRequest,
   type GrantRequest,
+  type LoggedJson,
   type ModelPause,
   type ReceiptEntry,
   type ReceiptOrder,
@@ -95,6 +99,9 @@ export class GrantRequired extends Data.TaggedError("GrantRequired")<{
 export class SessionNotFound extends Data.TaggedError("SessionNotFound")<{
   readonly message: string;
 }> {}
+export class DecisionNotFound extends Data.TaggedError("DecisionNotFound")<{
+  readonly message: string;
+}> {}
 export class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
 
 export type EngineError =
@@ -102,6 +109,7 @@ export type EngineError =
   | TickReplayed
   | GrantRequired
   | SessionNotFound
+  | DecisionNotFound
   | BadRequest
   | StorageError;
 
@@ -115,6 +123,8 @@ export interface SessionEngineShape {
   readonly revokeAi: Effect.Effect<SessionSummary, EngineError>;
   readonly setMode: (mode: "rule" | "llm") => Effect.Effect<SessionSummary, EngineError>;
   readonly getDebrief: Effect.Effect<Debrief, EngineError>;
+  /** One decision in full: what it was given, what the model said, what became of each order. */
+  readonly getDecision: (decisionId: string) => Effect.Effect<DecisionDetail, EngineError>;
   /** The owner ends the mission: nothing more is decided in this epoch and the debrief is written. */
   readonly endMission: (request: EndMissionRequest) => Effect.Effect<SessionSummary, EngineError>;
   /** The Durable Object alarm: housekeeping, rules, sergeants, the general. */
@@ -169,6 +179,14 @@ const asText = (value: string | null | undefined): string | null => {
     .slice(0, 128)
     .trim();
   return text.length === 0 ? null : text;
+};
+
+/** A logged value as bounded, indented JSON text. */
+const loggedJson = (value: unknown): LoggedJson => {
+  const json = JSON.stringify(value ?? null, null, 2) ?? "null";
+  return json.length <= DECISION_JSON_LIMIT
+    ? { json, truncated: false }
+    : { json: json.slice(0, DECISION_JSON_LIMIT), truncated: true };
 };
 
 const fnv = (value: string, seed: number): string => {
@@ -1796,6 +1814,49 @@ export const makeSessionEngine = Effect.gen(function* () {
     };
   };
 
+  const receiptOf = (command: CommandRecord): ReceiptEntry => ({
+    command_id: command.command_id,
+    status:
+      command.status === "queued" || command.status === "sent"
+        ? "pending"
+        : (command.status as ReceiptEntry["status"]),
+    reason: asText(command.reason),
+    type: command.command.type,
+    decision_id: command.decision_id,
+    sent_tick_id: command.sent_tick_id,
+    updated_at_ms: command.updated_at_ms,
+    order: orderOf(command),
+  });
+
+  const entryOf = (
+    decision: DecisionRecord,
+    byId: ReadonlyMap<string, CommandRecord>,
+  ): DecisionEntry => ({
+    id: decision.id,
+    actor: decision.actor,
+    group_id: asText(decision.group_id),
+    trigger: asText(decision.trigger) ?? "unknown",
+    status: decision.status,
+    intent: decision.intent,
+    orders: decision.orders.map((order, index) => {
+      const command = order.command_id === null ? undefined : byId.get(order.command_id);
+      return {
+        command_id: order.command_id ?? `${decision.id}-r${index + 1}`,
+        type: asText(order.type) ?? "unknown",
+        group_id: asText(order.group_id),
+        intent: order.intent,
+        outcome: command === undefined ? "rejected" : outcomeOf(command.status),
+        reason: asText(command === undefined ? order.rejection : command.reason),
+      };
+    }),
+    model: asText(decision.model),
+    inference_status: asText(decision.inference_status),
+    started_at_ms: decision.started_at_ms,
+    latency_ms: decision.latency_ms,
+    input_tokens: decision.input_tokens,
+    output_tokens: decision.output_tokens,
+  });
+
   const getSession = Effect.gen(function* () {
     const state = yield* requireState;
     const decisions = yield* listDecisionsByActor(DETAIL_DECISIONS);
@@ -1810,50 +1871,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       groups: state.world.groups,
       objectives: state.world.objectives,
       contacts: state.world.contacts,
-      decisions: decisions.map(
-        (decision): DecisionEntry => ({
-          id: decision.id,
-          actor: decision.actor,
-          group_id: asText(decision.group_id),
-          trigger: asText(decision.trigger) ?? "unknown",
-          status: decision.status,
-          intent: decision.intent,
-          orders: decision.orders.map((order, index) => {
-            const command = order.command_id === null ? undefined : byId.get(order.command_id);
-            return {
-              command_id: order.command_id ?? `${decision.id}-r${index + 1}`,
-              type: asText(order.type) ?? "unknown",
-              group_id: asText(order.group_id),
-              intent: order.intent,
-              outcome: command === undefined ? "rejected" : outcomeOf(command.status),
-              reason: asText(command === undefined ? order.rejection : command.reason),
-            };
-          }),
-          model: asText(decision.model),
-          inference_status: asText(decision.inference_status),
-          started_at_ms: decision.started_at_ms,
-          latency_ms: decision.latency_ms,
-          input_tokens: decision.input_tokens,
-          output_tokens: decision.output_tokens,
-        }),
-      ),
-      receipts: recent
-        .filter((command) => command.status !== "rejected")
-        .map(
-          (command): ReceiptEntry => ({
-            command_id: command.command_id,
-            status:
-              command.status === "queued" || command.status === "sent"
-                ? "pending"
-                : (command.status as ReceiptEntry["status"]),
-            reason: asText(command.reason),
-            type: command.command.type,
-            decision_id: command.decision_id,
-            sent_tick_id: command.sent_tick_id,
-            updated_at_ms: command.updated_at_ms,
-            order: orderOf(command),
-          }),
-        ),
+      decisions: decisions.map((decision) => entryOf(decision, byId)),
+      receipts: recent.filter((command) => command.status !== "rejected").map(receiptOf),
       unmatched_receipts: unmatched.map(
         (receipt): UnmatchedReceipt => ({
           command_id: receipt.command_id,
@@ -1870,6 +1889,46 @@ export const makeSessionEngine = Effect.gen(function* () {
     };
     return detail;
   });
+
+  const getDecision = (decisionId: string) =>
+    Effect.gen(function* () {
+      yield* requireState;
+      const record = yield* repo.findDecision(decisionId);
+      if (record === null) {
+        return yield* new DecisionNotFound({
+          message: `no decision ${decisionId} in this session's log`,
+        });
+      }
+      const commands = yield* repo.listCommandsOfDecisions([record.id]);
+      const byId = new Map(commands.map((command) => [command.command_id, command]));
+      const entry = entryOf(record, byId);
+      const detail: DecisionDetail = {
+        entry,
+        mission_epoch: record.mission_epoch,
+        request_id: record.request_id,
+        note: record.note,
+        input: loggedJson(record.input),
+        raw_output: record.raw_output == null ? null : loggedJson(record.raw_output),
+        orders: record.orders.map((order, index): DecisionOrderDetail => {
+          const command = order.command_id === null ? undefined : byId.get(order.command_id);
+          const refused = command === undefined || order.rejection !== null;
+          const dropped = !refused && command.status === "rejected";
+          return {
+            // Same order, same index: `entryOf` maps `record.orders` one to one.
+            ...entry.orders[index]!,
+            verdict: refused ? "rejected" : dropped ? "dropped" : "accepted",
+            verdict_reason: refused
+              ? asText(order.rejection)
+              : dropped
+                ? asText(command.reason)
+                : null,
+            params: loggedJson(order.params),
+            command: refused || dropped ? null : receiptOf(command),
+          };
+        }),
+      };
+      return detail;
+    });
 
   const grantAi = (request: GrantRequest) =>
     Effect.gen(function* () {
@@ -2149,6 +2208,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     revokeAi: locked(revokeAi),
     setMode: (mode) => locked(setMode(mode)),
     getDebrief: locked(getDebrief),
+    getDecision: (decisionId) => locked(getDecision(decisionId)),
     endMission: (request) =>
       Effect.gen(function* () {
         const { summary, job } = yield* locked(endMission(request));

@@ -1,6 +1,8 @@
 import type {
   CommandState,
   Debrief,
+  DecisionEntry,
+  DecisionOrderDetail,
   ModelPause,
   ReceiptEntry,
   SessionSummary,
@@ -215,4 +217,34 @@ export const debriefCauseText = (cause: Debrief["cause"]): string | null => {
     case undefined:
       return null;
   }
+};
+
+export const verdictTone: Record<DecisionOrderDetail["verdict"], Tone> = {
+  accepted: "green",
+  rejected: "red",
+  dropped: "orange",
+};
+
+/** What the planner did with an order, and why, in a sentence. */
+export const verdictText = (
+  order: Pick<DecisionOrderDetail, "verdict" | "verdict_reason">,
+): string => {
+  const reason = order.verdict_reason ?? "no reason logged";
+  switch (order.verdict) {
+    case "accepted":
+      return "The planner accepted it and queued a command.";
+    case "rejected":
+      return `The planner rejected it, so no command was queued: ${reason}.`;
+    case "dropped":
+      return `The planner accepted it, then dropped the command before it was sent: ${reason}.`;
+  }
+};
+
+/** Why a decision has no raw model answer in the log. */
+export const noAnswerText = (
+  entry: Pick<DecisionEntry, "actor" | "status" | "inference_status">,
+): string => {
+  if (entry.actor === "rule") return "None: the rule commander decides in code, without a model.";
+  if (entry.status === "pending") return "None yet: the model has not answered.";
+  return `None: no answer was kept (inference status ${entry.inference_status ?? "unknown"}).`;
 };

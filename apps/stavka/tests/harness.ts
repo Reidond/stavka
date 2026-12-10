@@ -1,6 +1,7 @@
 import {
   CommanderApi,
   type Debrief,
+  type DecisionDetail,
   type SessionDetail,
   type SessionSummary,
 } from "@stavka/commander-api";
@@ -114,6 +115,8 @@ export interface CommanderScript {
   debrief: Debrief;
   /** The war room the Commander returns; `null` is an empty one, as an older Commander sends it. */
   detail: SessionDetail | null;
+  /** The log record `getDecision` returns; `null` is a decision the Commander does not have. */
+  decision: DecisionDetail | null;
   readonly received: Array<{ readonly call: string; readonly payload: unknown }>;
 }
 
@@ -122,6 +125,7 @@ export const commanderScript = (): CommanderScript => ({
   tick: null,
   debrief: { status: "unavailable", markdown: null, model: null, written_at_ms: null },
   detail: null,
+  decision: null,
   received: [],
 });
 
@@ -201,6 +205,18 @@ export const fakeCommander = (script: CommanderScript): FetchBinding => {
         run("setMode", { params, payload }, { ...summary, mode: payload.mode }),
       )
       .handle("getDebrief", ({ params }) => run("getDebrief", params, script.debrief))
+      .handle("getDecision", ({ params }) =>
+        run("getDecision", params, script.decision).pipe(
+          Effect.flatMap((decision) =>
+            decision === null
+              ? Effect.fail({
+                  code: "DECISION_NOT_FOUND" as const,
+                  message: "no such decision",
+                })
+              : Effect.succeed(decision),
+          ),
+        ),
+      )
       .handle("endMission", ({ params, payload }) =>
         run("endMission", { params, payload }, { ...summary, mission_ended: true }),
       ),

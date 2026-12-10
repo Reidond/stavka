@@ -1,5 +1,7 @@
 import {
   Debrief,
+  DecisionDetail,
+  DecisionParams,
   EndMissionRequest,
   GrantRequest,
   ModeRequest,
@@ -29,7 +31,7 @@ import { AccessRequired, AppUnavailable, errorEnvelope } from "./errors";
 export const OperatorBadRequest = errorEnvelope(400, ["BAD_REQUEST"]);
 /** A verified Access identity that is not on the owner allow-list, or a cross-site write. */
 export const OperatorForbidden = errorEnvelope(403, ["OWNER_REQUIRED", "CROSS_ORIGIN"]);
-export const OperatorNotFound = errorEnvelope(404, ["SESSION_NOT_FOUND"]);
+export const OperatorNotFound = errorEnvelope(404, ["SESSION_NOT_FOUND", "DECISION_NOT_FOUND"]);
 export const OperatorConflict = errorEnvelope(409, [
   "STALE_EPOCH",
   "TICK_REPLAYED",
@@ -125,6 +127,11 @@ export const SessionsGroup = HttpApiGroup.make("sessions")
       params: SessionParams,
       payload: ModeRequest,
       success: SessionSummary,
+      error: sessionErrors,
+    }),
+    HttpApiEndpoint.get("decision", `${session}/decisions/:decision_id`, {
+      params: DecisionParams,
+      success: DecisionDetail,
       error: sessionErrors,
     }),
     HttpApiEndpoint.post("endMission", `${session}/end`, {

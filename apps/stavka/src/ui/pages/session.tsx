@@ -6,6 +6,7 @@ import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { cn } from "@cloudflare/kumo/utils";
 import { useState } from "react";
 
+import { DecisionEndToEnd } from "../components/decision-detail";
 import { FailureBanner, LoadingPane, Pane, Panel } from "../components/page-state";
 import { SessionCommands } from "../components/session-commands";
 import {
@@ -42,6 +43,8 @@ const decisionVariant = {
 const actorLabel = { general: "General", sergeant: "Sergeant", rule: "Rules" } as const;
 
 function Decision(props: {
+  readonly sessionId: string;
+  readonly faction: string;
   readonly decision: DecisionEntry;
   readonly receipts: ReadonlyArray<ReceiptEntry>;
   readonly open: boolean;
@@ -93,41 +96,48 @@ function Decision(props: {
                 : `, ${count(decision.input_tokens)} in / ${count(decision.output_tokens)} out tokens`}
             </dd>
           </dl>
-          {decision.orders.length === 0 ? (
-            <p className="m-0 text-kumo-subtle">This decision issued no orders.</p>
-          ) : (
-            <ol className="m-0 flex list-none flex-col gap-2 p-0">
-              {decision.orders.map((order) => {
-                const receipt = receipts.find((entry) => entry.command_id === order.command_id);
-                return (
-                  <li
-                    key={order.command_id}
-                    className="rounded-md border border-kumo-hairline bg-kumo-base px-3 py-2"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{order.type}</span>
-                      {order.group_id === null ? null : (
-                        <span className="text-kumo-subtle">{order.group_id}</span>
-                      )}
-                      <Badge variant={outcomeVariant[order.outcome]}>{order.outcome}</Badge>
-                      {order.reason === null ? null : (
-                        <span className="text-kumo-subtle">{order.reason}</span>
-                      )}
-                    </div>
-                    <p className="mx-0 mt-1 mb-0 text-sm">
-                      {order.intent === "" ? "No stated intent" : order.intent}
-                    </p>
-                    <p className="mx-0 mt-1 mb-0 font-mono text-kumo-subtle">
-                      {order.command_id}
-                      {receipt === undefined
-                        ? ""
-                        : ` · ${receipt.order?.state ?? receipt.status}${receipt.sent_tick_id === null ? "" : `, sent on tick ${receipt.sent_tick_id}`}, updated ${clock(receipt.updated_at_ms)}`}
-                    </p>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+          <DecisionEndToEnd
+            sessionId={props.sessionId}
+            faction={props.faction}
+            decision={decision}
+            fallback={
+              decision.orders.length === 0 ? (
+                <p className="m-0 text-kumo-subtle">This decision issued no orders.</p>
+              ) : (
+                <ol className="m-0 flex list-none flex-col gap-2 p-0">
+                  {decision.orders.map((order) => {
+                    const receipt = receipts.find((entry) => entry.command_id === order.command_id);
+                    return (
+                      <li
+                        key={order.command_id}
+                        className="rounded-md border border-kumo-hairline bg-kumo-base px-3 py-2"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium">{order.type}</span>
+                          {order.group_id === null ? null : (
+                            <span className="text-kumo-subtle">{order.group_id}</span>
+                          )}
+                          <Badge variant={outcomeVariant[order.outcome]}>{order.outcome}</Badge>
+                          {order.reason === null ? null : (
+                            <span className="text-kumo-subtle">{order.reason}</span>
+                          )}
+                        </div>
+                        <p className="mx-0 mt-1 mb-0 text-sm">
+                          {order.intent === "" ? "No stated intent" : order.intent}
+                        </p>
+                        <p className="mx-0 mt-1 mb-0 font-mono text-kumo-subtle">
+                          {order.command_id}
+                          {receipt === undefined
+                            ? ""
+                            : ` · ${receipt.order?.state ?? receipt.status}${receipt.sent_tick_id === null ? "" : `, sent on tick ${receipt.sent_tick_id}`}, updated ${clock(receipt.updated_at_ms)}`}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )
+            }
+          />
         </div>
       ) : null}
     </li>
@@ -278,7 +288,8 @@ function Facts(props: { readonly detail: SessionDetail; readonly now: number }) 
 
 /**
  * The war room for one session and faction. It reads the whole `SessionDetail`
- * every 3 seconds: the map, the decisions with their intent and outcome, the
+ * every 3 seconds: the map, the decisions with their intent and outcome (an
+ * opened decision reads its full log record on its own), the
  * commands with their order, state and the addon's answer, the receipts for
  * commands this Commander did not send, and the debrief once the mission has
  * ended.
@@ -360,6 +371,8 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
                 {decisions.map((decision) => (
                   <Decision
                     key={decision.id}
+                    sessionId={props.sessionId}
+                    faction={props.faction}
                     decision={decision}
                     receipts={receipts}
                     open={openDecision === decision.id}

@@ -1,4 +1,9 @@
-import type { ReceiptEntry, SessionDetail, UnmatchedReceipt } from "@stavka/commander-api";
+import type {
+  DecisionDetail,
+  ReceiptEntry,
+  SessionDetail,
+  UnmatchedReceipt,
+} from "@stavka/commander-api";
 import { describe, expect, it } from "vitest";
 
 import { accessToken, errorCode, harness, summary } from "./harness";
@@ -224,6 +229,86 @@ describe("operator API: end mission", () => {
     });
     expect(foreign.status).toBe(403);
     expect(await errorCode(foreign)).toBe("CROSS_ORIGIN");
+    expect(app.commander.received).toEqual([]);
+  });
+});
+
+describe("operator API: one decision", () => {
+  const record: DecisionDetail = {
+    entry: {
+      id: "d-1",
+      actor: "general",
+      group_id: null,
+      trigger: "alarm",
+      status: "applied",
+      intent: "Take the lighthouse.",
+      orders: [
+        {
+          command_id: "c3-1",
+          type: "attack_group",
+          group_id: "g-1",
+          intent: "Assault.",
+          outcome: "queued",
+          reason: null,
+        },
+      ],
+      model: "scripted/commander",
+      inference_status: "ok",
+      started_at_ms: 1_788_645_090_000,
+      latency_ms: 900,
+      input_tokens: 1200,
+      output_tokens: 80,
+    },
+    mission_epoch: 3,
+    request_id: "live-01:3:g4",
+    note: null,
+    input: { json: '{\n  "groups": []\n}', truncated: false },
+    raw_output: { json: '{\n  "intent": "Take the lighthouse."\n}', truncated: false },
+    orders: [
+      {
+        command_id: "c3-1",
+        type: "attack_group",
+        group_id: "g-1",
+        intent: "Assault.",
+        outcome: "queued",
+        reason: null,
+        verdict: "accepted",
+        verdict_reason: null,
+        params: { json: '{\n  "group_id": "g-1"\n}', truncated: false },
+        command: pending,
+      },
+    ],
+  };
+
+  it("passes the log record through unchanged, for the owner", async () => {
+    const app = harness();
+    app.commander.decision = record;
+    const response = await app.fetch(`${session}/decisions/d-1`, { headers: await owner() });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(record);
+    expect(app.commander.received).toEqual([
+      {
+        call: "getDecision",
+        payload: { session_id: "live-01", faction: "OPFOR", decision_id: "d-1" },
+      },
+    ]);
+  });
+
+  it("keeps the Commander's 404 for a decision it does not have", async () => {
+    const response = await harness().fetch(`${session}/decisions/d-none`, {
+      headers: await owner(),
+    });
+    expect(response.status).toBe(404);
+    expect(await errorCode(response)).toBe("DECISION_NOT_FOUND");
+  });
+
+  it("shows nobody but the owner a decision's facts", async () => {
+    const app = harness();
+    app.commander.decision = record;
+    const visitor = await app.fetch(`${session}/decisions/d-1`, {
+      headers: { "cf-access-jwt-assertion": await accessToken({ email: "visitor@example.com" }) },
+    });
+    expect(visitor.status).toBe(403);
     expect(app.commander.received).toEqual([]);
   });
 });
