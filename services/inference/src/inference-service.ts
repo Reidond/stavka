@@ -1,0 +1,590 @@
+import {
+  type Answer,
+  ClassifyRequest,
+  ClassifyResult,
+  DecideRequest,
+  DecideResult,
+  type Operation,
+  type ProbeRequest,
+  type ProbeResult,
+  requestHash,
+  type Tier,
+  TIER_OPERATION,
+  type TierMapping,
+  type TierSettings,
+  type Usage,
+  type UsageReport,
+} from "@stavka/inference-api";
+import { Clock, Context, Data, Deferred, Duration, Effect, Layer, Option, Schema } from "effect";
+
+import { InferenceConfig } from "./config";
+import { IdempotencyRepository } from "./idempotency-repository";
+import { type BackendError, ModelBackend, type ReplayMiss } from "./model-backend";
+import { outputChecker } from "./output-schema";
+import { RepositoryError } from "./sql";
+import { type SavedTier, TierMappingRepository } from "./tier-mapping-repository";
+import { NANO_USD, UsageRepository } from "./usage-repository";
+
+/** The request broke the contract: HTTP 400. */
+export class BadRequestError extends Data.TaggedError("BadRequestError")<{
+  readonly message: string;
+}> {}
+
+/** `PUT /v1/tiers` was refused because these probes did not succeed: HTTP 409. */
+export class ProbeRejectedError extends Data.TaggedError("ProbeRejectedError")<{
+  readonly probes: ReadonlyArray<ProbeResult>;
+}> {}
+
+export type ServiceError = BadRequestError | RepositoryError | ReplayMiss;
+
+export interface InferenceServiceShape {
+  readonly classify: (request: ClassifyRequest) => Effect.Effect<ClassifyResult, ServiceError>;
+  readonly decide: (request: DecideRequest) => Effect.Effect<DecideResult, ServiceError>;
+  readonly probe: (request: ProbeRequest) => Effect.Effect<ProbeResult, ServiceError>;
+  readonly getTiers: Effect.Effect<TierMapping, RepositoryError>;
+  readonly putTiers: (
+    settings: TierSettings,
+  ) => Effect.Effect<TierMapping, ServiceError | ProbeRejectedError>;
+  readonly usage: (range: {
+    readonly from: string | undefined;
+    readonly to: string | undefined;
+  }) => Effect.Effect<UsageReport, ServiceError>;
+}
+
+export class InferenceService extends Context.Service<InferenceService, InferenceServiceShape>()(
+  "stavka/inference/InferenceService",
+) {}
+
+/** Probes are one minimal call; they get more room than a live classify. */
+export const PROBE_DEADLINE_MS = { classify: 10_000, decide: 60_000 } as const;
+
+const TIERS = ["stavka/sergeant", "stavka/commander", "stavka/heavy"] as const;
+const MESSAGE_LIMIT = 500;
+const DAY_MS = 86_400_000;
+
+const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const nextUtcMidnight = (ms: number): number => (Math.floor(ms / DAY_MS) + 1) * DAY_MS;
+
+/** A tier maps to one exact model; an id that follows a release is refused. */
+const isMovingAlias = (model: string): boolean => /(^|[-/:@.])latest$/i.test(model);
+
+/** What one call ended as, before it is shaped into a contract result. */
+type Outcome<A> =
+  | { readonly status: "ok"; readonly value: A }
+  | {
+      readonly status: "limited";
+      readonly reason: "rate_limit" | "usage" | "spend_cap";
+      readonly reset_at_ms: number | null;
+      readonly message: string;
+    }
+  | {
+      readonly status: "invalid" | "unauthenticated" | "timeout" | "failed";
+      readonly message: string;
+    };
+
+interface Meter {
+  input_tokens: number;
+  output_tokens: number;
+}
+
+const meter = (): Meter => ({ input_tokens: 0, output_tokens: 0 });
+const charge = (target: Meter, usage: Usage): void => {
+  target.input_tokens += usage.input_tokens;
+  target.output_tokens += usage.output_tokens;
+};
+
+/** The five backend outcomes that are statuses. A replay miss is not one. */
+const outcomeOfError = (error: Exclude<BackendError, ReplayMiss>): Outcome<never> => {
+  switch (error._tag) {
+    case "BackendLimited":
+      return {
+        status: "limited",
+        reason: error.reason,
+        reset_at_ms: error.reset_at_ms,
+        message: error.message,
+      };
+    case "BackendUnauthenticated":
+      return { status: "unauthenticated", message: error.message };
+    case "BackendTimeout":
+      return { status: "timeout", message: error.message };
+    case "BackendInvalid":
+      return { status: "invalid", message: error.message };
+    case "BackendFailed":
+      return { status: "failed", message: error.message };
+  }
+};
+
+const settle = <A>(
+  effect: Effect.Effect<Outcome<A>, BackendError>,
+  usage: Meter,
+): Effect.Effect<Outcome<A>, ReplayMiss> =>
+  effect.pipe(
+    Effect.catch((error) => {
+      if (error._tag === "ReplayMiss") return Effect.fail(error);
+      if (error._tag === "BackendInvalid") charge(usage, error.usage);
+      return Effect.succeed<Outcome<A>>(outcomeOfError(error));
+    }),
+  );
+
+/** Every question answered, with the type it asked for and labels it offered. */
+const answersProblem = (
+  questions: ClassifyRequest["questions"],
+  answers: Readonly<Record<string, Answer>>,
+): string | undefined => {
+  for (const [name, question] of Object.entries(questions)) {
+    const answer = answers[name];
+    if (answer === undefined) return `no answer for question ${name}`;
+    if (answer.type !== question.type) {
+      return `question ${name} asked for ${question.type} and got ${answer.type}`;
+    }
+    if (answer.type === "choice" && question.type === "choice") {
+      if (!Object.hasOwn(question.criteria, answer.label)) {
+        return `question ${name} was answered with an unknown label`;
+      }
+    }
+    if (answer.type === "score" && question.type === "score") {
+      if (
+        answer.score >= question.criteria.length ||
+        answer.probabilities.length !== question.criteria.length
+      ) {
+        return `question ${name} was answered outside its levels`;
+      }
+    }
+  }
+  return undefined;
+};
+
+const PROBE_CLASSIFY: ClassifyRequest = {
+  request_id: "probe",
+  tier: "stavka/sergeant",
+  state: { purpose: "connectivity probe", facts: ["the sky is clear"] },
+  questions: { clear: { type: "noul", text: "Is the sky clear?" } },
+  deadline_ms: PROBE_DEADLINE_MS.classify,
+};
+
+const PROBE_DECIDE: DecideRequest = {
+  request_id: "probe",
+  tier: "stavka/commander",
+  instructions: 'This is a connectivity probe. Reply with the JSON object {"ok": true}.',
+  input: { probe: true },
+  output_schema: {
+    type: "object",
+    properties: { ok: { type: "boolean" } },
+    required: ["ok"],
+    additionalProperties: false,
+  },
+  deadline_ms: PROBE_DEADLINE_MS.decide,
+};
+
+export const InferenceServiceLive = Layer.effect(
+  InferenceService,
+  Effect.gen(function* () {
+    const backend = yield* ModelBackend;
+    const config = yield* InferenceConfig;
+    const tiersRepository = yield* TierMappingRepository;
+    const idempotency = yield* IdempotencyRepository;
+    const usageRepository = yield* UsageRepository;
+
+    /** Requests being served now, so a concurrent repeat waits for the first. */
+    const inFlight = new Map<
+      string,
+      { readonly hash: string; readonly done: Deferred.Deferred<unknown, ServiceError> }
+    >();
+
+    /**
+     * Runs one model interaction under the deadline. Passing the deadline
+     * interrupts the backend call, which aborts the request to the provider.
+     */
+    const timed = <A>(
+      deadlineMs: number,
+      run: (usage: Meter) => Effect.Effect<Outcome<A>, ReplayMiss>,
+    ) =>
+      Effect.gen(function* () {
+        const usage = meter();
+        const started = yield* Clock.currentTimeMillis;
+        const outcome = yield* run(usage).pipe(
+          Effect.timeoutOption(Duration.millis(deadlineMs)),
+          Effect.map(
+            Option.getOrElse(
+              (): Outcome<A> => ({
+                status: "timeout",
+                message: `no answer within ${deadlineMs} ms; the call was cancelled`,
+              }),
+            ),
+          ),
+        );
+        const finished = yield* Clock.currentTimeMillis;
+        return { outcome, usage, latency_ms: Math.max(0, finished - started) };
+      });
+
+    const classifyWith = (model: string, request: ClassifyRequest) => (usage: Meter) =>
+      settle(
+        backend.classify({ model, request }).pipe(
+          Effect.map((output): Outcome<Readonly<Record<string, Answer>>> => {
+            charge(usage, output.usage);
+            const problem = answersProblem(request.questions, output.answers);
+            return problem === undefined
+              ? { status: "ok", value: output.answers }
+              : { status: "invalid", message: problem };
+          }),
+        ),
+        usage,
+      );
+
+    /**
+     * One attempt, then at most `repairs` more with the rejected reply and the
+     * validation problems. A reply the backend could not read counts as a
+     * failed attempt, not as a separate path.
+     */
+    const decideWith =
+      (
+        model: string,
+        request: DecideRequest,
+        check: NonNullable<ReturnType<typeof outputChecker>>,
+        repairs: 0 | 1,
+      ) =>
+      (usage: Meter) => {
+        const attempt = (repair: { previous: string; problems: ReadonlyArray<string> } | null) =>
+          backend
+            .decide(repair === null ? { model, request } : { model, request, repair })
+            .pipe(
+              Effect.map((output) => {
+                charge(usage, output.usage);
+                return { text: output.text, checked: check(output.text) };
+              }),
+              Effect.catchTag("BackendInvalid", (error) => {
+                charge(usage, error.usage);
+                const checked: ReturnType<typeof check> = {
+                  valid: false,
+                  problems: [error.message],
+                };
+                return Effect.succeed({ text: "", checked });
+              }),
+            );
+        const outcomeOf = (last: {
+          readonly checked: ReturnType<typeof check>;
+        }): Outcome<unknown> =>
+          last.checked.valid
+            ? { status: "ok", value: last.checked.output }
+            : {
+                status: "invalid",
+                message:
+                  `the output failed its schema${repairs === 1 ? " after one repair attempt" : ""}: ` +
+                  last.checked.problems.join("; "),
+              };
+        return settle(
+          attempt(null).pipe(
+            Effect.flatMap((first) =>
+              first.checked.valid || repairs === 0
+                ? Effect.succeed(first)
+                : attempt({ previous: first.text, problems: first.checked.problems }),
+            ),
+            Effect.map(outcomeOf),
+          ),
+          usage,
+        );
+      };
+
+    const spendOf = (model: string, usage: Meter): number | undefined => {
+      const price = config.prices[model];
+      if (price === undefined) return undefined;
+      // USD per million tokens is 1000 nano-dollars per token.
+      return Math.round((usage.input_tokens * price.input + usage.output_tokens * price.output) * 1000);
+    };
+
+    /**
+     * The path shared by classify and decide: idempotency, tier resolution,
+     * the daily cap, the call, the usage record and the stored result.
+     */
+    const execute = <
+      Request extends { readonly request_id: string; readonly tier: Tier; readonly deadline_ms: number },
+      Value,
+      Result extends { readonly request_id: string },
+    >(options: {
+      readonly operation: Operation;
+      readonly request: Request;
+      readonly hash: string;
+      readonly decode: (stored: unknown) => Effect.Effect<Result, Schema.SchemaError>;
+      readonly call: (model: string) => (usage: Meter) => Effect.Effect<Outcome<Value>, ReplayMiss>;
+      readonly shape: (
+        outcome: Outcome<Value>,
+        detail: { readonly model: string; readonly latency_ms: number; readonly usage: Usage },
+      ) => Result;
+    }): Effect.Effect<Result, ServiceError> => {
+      const { operation, request, hash } = options;
+      const reused = new BadRequestError({
+        message: `request_id ${request.request_id} was already used for a different ${operation} request`,
+      });
+
+      const fresh = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis;
+        const day = dayOf(now);
+        const refused = (outcome: Outcome<Value>) =>
+          options.shape(outcome, { model: "", latency_ms: 0, usage: meter() });
+
+        const mapping = yield* tiersRepository.read;
+        const saved: SavedTier | null = Option.match(mapping, {
+          onNone: () => null,
+          onSome: (value) => value.tiers[request.tier],
+        });
+        if (saved === null) {
+          return refused({
+            status: "failed",
+            message: `tier ${request.tier} has no saved model; save a probed mapping with PUT /v1/tiers`,
+          });
+        }
+        if (spendOf(saved.model, meter()) === undefined) {
+          return refused({
+            status: "failed",
+            message: `no price is configured for ${saved.model}, so its spend cap cannot be enforced`,
+          });
+        }
+        const spent = yield* usageRepository.spendNanoUsd(request.tier, day);
+        if (spent >= saved.daily_spend_cap_usd * NANO_USD) {
+          return refused({
+            status: "limited",
+            reason: "spend_cap",
+            reset_at_ms: nextUtcMidnight(now),
+            message: `tier ${request.tier} reached its daily spend cap of ${saved.daily_spend_cap_usd} USD`,
+          });
+        }
+
+        const { outcome, usage, latency_ms } = yield* timed(
+          request.deadline_ms,
+          options.call(saved.model),
+        );
+        yield* usageRepository.add({
+          day,
+          tier: request.tier,
+          model: saved.model,
+          calls: 1,
+          input_tokens: usage.input_tokens,
+          output_tokens: usage.output_tokens,
+          spend_nano_usd: spendOf(saved.model, usage) ?? 0,
+        });
+        return options.shape(outcome, { model: saved.model, latency_ms, usage });
+      });
+
+      const owned = Effect.gen(function* () {
+        const stored = yield* idempotency.find(operation, request.request_id);
+        if (Option.isSome(stored)) {
+          if (stored.value.request_hash !== hash) return yield* reused;
+          return yield* options.decode(stored.value.result).pipe(
+            Effect.mapError(
+              () =>
+                new RepositoryError({
+                  operation: "idempotency.decode",
+                  message: `the stored ${operation} result for ${request.request_id} is unreadable`,
+                }),
+            ),
+          );
+        }
+        const result = yield* fresh;
+        const now = yield* Clock.currentTimeMillis;
+        yield* idempotency.store({
+          operation,
+          request_id: request.request_id,
+          request_hash: hash,
+          result,
+          stored_at_ms: now,
+        });
+        yield* idempotency.prune(now - config.idempotencyRetentionMs);
+        return result;
+      });
+
+      return Effect.gen(function* () {
+        const key = `${operation}:${request.request_id}`;
+        const done = yield* Deferred.make<unknown, ServiceError>();
+        const running = yield* Effect.sync(() => {
+          const existing = inFlight.get(key);
+          if (existing === undefined) inFlight.set(key, { hash, done });
+          return existing;
+        });
+        if (running !== undefined) {
+          if (running.hash !== hash) return yield* reused;
+          return (yield* Deferred.await(running.done)) as Result;
+        }
+        return yield* owned.pipe(
+          Effect.onExit((exit) =>
+            Effect.sync(() => inFlight.delete(key)).pipe(
+              Effect.andThen(Deferred.done(done, exit)),
+            ),
+          ),
+        );
+      });
+    };
+
+    const shapeFailure = (requestId: string, outcome: Exclude<Outcome<unknown>, { status: "ok" }>) =>
+      outcome.status === "limited"
+        ? {
+            status: outcome.status,
+            request_id: requestId,
+            reason: outcome.reason,
+            reset_at_ms: outcome.reset_at_ms,
+            message: outcome.message.slice(0, MESSAGE_LIMIT),
+          }
+        : {
+            status: outcome.status,
+            request_id: requestId,
+            message: outcome.message.slice(0, MESSAGE_LIMIT),
+          };
+
+    const classify = Effect.fn("InferenceService.classify")(function* (request: ClassifyRequest) {
+      const hash = yield* requestHash({ operation: "classify", request });
+      return yield* execute({
+        operation: "classify",
+        request,
+        hash,
+        decode: Schema.decodeUnknownEffect(ClassifyResult),
+        call: (model) => classifyWith(model, request),
+        shape: (outcome, detail): ClassifyResult =>
+          outcome.status === "ok"
+            ? {
+                status: "ok",
+                request_id: request.request_id,
+                model: detail.model,
+                latency_ms: detail.latency_ms,
+                usage: { ...detail.usage },
+                answers: outcome.value,
+              }
+            : shapeFailure(request.request_id, outcome),
+      });
+    });
+
+    const decide = Effect.fn("InferenceService.decide")(function* (request: DecideRequest) {
+      const check = outputChecker(request.output_schema);
+      if (check === undefined) {
+        return yield* new BadRequestError({ message: "output_schema is not a usable JSON Schema" });
+      }
+      const hash = yield* requestHash({ operation: "decide", request });
+      return yield* execute({
+        operation: "decide",
+        request,
+        hash,
+        decode: Schema.decodeUnknownEffect(DecideResult),
+        call: (model) => decideWith(model, request, check, 1),
+        shape: (outcome, detail): DecideResult =>
+          outcome.status === "ok"
+            ? {
+                status: "ok",
+                request_id: request.request_id,
+                model: detail.model,
+                latency_ms: detail.latency_ms,
+                usage: { ...detail.usage },
+                output: outcome.value as Schema.Json,
+              }
+            : shapeFailure(request.request_id, outcome),
+      });
+    });
+
+    const probe = Effect.fn("InferenceService.probe")(function* (request: ProbeRequest) {
+      if (isMovingAlias(request.model)) {
+        return yield* new BadRequestError({
+          message: `${request.model} is a moving alias; name an exact model`,
+        });
+      }
+      const check = outputChecker(PROBE_DECIDE.output_schema);
+      if (check === undefined) return yield* Effect.die("the probe schema is not usable");
+      const run: (usage: Meter) => Effect.Effect<Outcome<unknown>, ReplayMiss> =
+        request.operation === "classify"
+          ? classifyWith(request.model, PROBE_CLASSIFY)
+          : decideWith(request.model, PROBE_DECIDE, check, 0);
+      const { outcome, latency_ms } = yield* timed(PROBE_DEADLINE_MS[request.operation], run);
+      const probed_at_ms = yield* Clock.currentTimeMillis;
+      return {
+        status: outcome.status,
+        operation: request.operation,
+        model: request.model,
+        latency_ms,
+        probed_at_ms,
+        message: outcome.status === "ok" ? "ok" : outcome.message.slice(0, MESSAGE_LIMIT),
+      } satisfies ProbeResult;
+    });
+
+    const getTiers = Effect.gen(function* () {
+      const mapping = yield* tiersRepository.read;
+      const credentials = { anthropic_key_present: config.anthropicKeyInGateway };
+      if (Option.isSome(mapping)) {
+        return {
+          tiers: mapping.value.tiers,
+          credentials,
+          updated_at_ms: mapping.value.updated_at_ms,
+        } satisfies TierMapping;
+      }
+      // Nothing saved yet: show the shipped proposals. `last_probe: null` and
+      // `updated_at_ms: null` mark them as unprobed, and no call resolves them.
+      const proposed = (tier: Tier) => {
+        const setting = config.proposedTiers[tier];
+        return setting === null ? null : { ...setting, last_probe: null };
+      };
+      return {
+        tiers: {
+          "stavka/sergeant": proposed("stavka/sergeant"),
+          "stavka/commander": proposed("stavka/commander"),
+          "stavka/heavy": proposed("stavka/heavy"),
+        },
+        credentials,
+        updated_at_ms: null,
+      } satisfies TierMapping;
+    });
+
+    const putTiers = Effect.fn("InferenceService.putTiers")(function* (settings: TierSettings) {
+      const wanted = TIERS.flatMap((tier) => {
+        const setting = settings[tier];
+        return setting === null ? [] : [{ tier, setting }];
+      });
+      for (const { tier, setting } of wanted) {
+        if (isMovingAlias(setting.model)) {
+          return yield* new BadRequestError({
+            message: `${tier}: ${setting.model} is a moving alias; name an exact model`,
+          });
+        }
+        if (config.prices[setting.model] === undefined) {
+          return yield* new BadRequestError({
+            message: `${tier}: no price is configured for ${setting.model}, so its spend cap cannot be enforced`,
+          });
+        }
+      }
+      const probes = yield* Effect.forEach(
+        wanted,
+        ({ tier, setting }) =>
+          probe({ operation: TIER_OPERATION[tier], model: setting.model }).pipe(
+            Effect.map((result) => ({ tier, setting, result })),
+          ),
+        { concurrency: 3 },
+      );
+      const rejected = probes.filter((entry) => entry.result.status !== "ok");
+      if (rejected.length > 0) {
+        return yield* new ProbeRejectedError({ probes: rejected.map((entry) => entry.result) });
+      }
+      const tiers: Record<Tier, SavedTier | null> = {
+        "stavka/sergeant": null,
+        "stavka/commander": null,
+        "stavka/heavy": null,
+      };
+      for (const { tier, setting, result } of probes) {
+        tiers[tier] = { ...setting, last_probe: result };
+      }
+      yield* tiersRepository.replace({ tiers, updated_at_ms: yield* Clock.currentTimeMillis });
+      return yield* getTiers;
+    });
+
+    const usage = Effect.fn("InferenceService.usage")(function* (range: {
+      readonly from: string | undefined;
+      readonly to: string | undefined;
+    }) {
+      if (range.from !== undefined && range.to !== undefined && range.from > range.to) {
+        return yield* new BadRequestError({ message: "`from` is after `to`" });
+      }
+      const rows = yield* usageRepository.report(range);
+      return {
+        rows: rows.map(({ spend_nano_usd, ...row }) => ({
+          ...row,
+          spend_usd: spend_nano_usd / NANO_USD,
+        })),
+      } satisfies UsageReport;
+    });
+
+    return { classify, decide, probe, getTiers, putTiers, usage };
+  }),
+);

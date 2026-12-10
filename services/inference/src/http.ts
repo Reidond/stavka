@@ -1,0 +1,88 @@
+import { InferenceApi } from "@stavka/inference-api";
+import { Effect, Layer } from "effect";
+import { HttpRouter, HttpServer } from "effect/unstable/http";
+import { HttpApiBuilder } from "effect/unstable/httpapi";
+
+import {
+  type BadRequestError,
+  InferenceService,
+  type ProbeRejectedError,
+} from "./inference-service";
+import type { ReplayMiss } from "./model-backend";
+import type { RepositoryError } from "./sql";
+
+type Failure =
+  | { readonly code: "BAD_REQUEST"; readonly message: string }
+  | { readonly code: "INTERNAL"; readonly message: string };
+type Rejection = {
+  readonly code: "PROBE_REJECTED";
+  readonly message: string;
+  readonly probes: ProbeRejectedError["probes"];
+};
+
+const badRequest = (error: BadRequestError): Effect.Effect<never, Failure> =>
+  Effect.fail({ code: "BAD_REQUEST", message: error.message });
+
+/** Storage defects and replay misses are the service's failure, not a model's. */
+const internal = (error: RepositoryError | ReplayMiss): Effect.Effect<never, Failure> =>
+  Effect.logError("inference request failed", error).pipe(
+    Effect.andThen(
+      Effect.fail<Failure>({
+        code: "INTERNAL",
+        message:
+          error._tag === "ReplayMiss"
+            ? `replay miss: no recording for ${error.operation} request ${error.hash}`
+            : `storage failed during ${error.operation}`,
+      }),
+    ),
+  );
+
+const probeRejected = (error: ProbeRejectedError): Effect.Effect<never, Failure | Rejection> =>
+  Effect.fail({
+    code: "PROBE_REJECTED",
+    message: "a tier is saved only after a probe of its exact model succeeds; nothing was saved",
+    probes: error.probes,
+  });
+
+const failure = (
+  error: BadRequestError | RepositoryError | ReplayMiss,
+): Effect.Effect<never, Failure> =>
+  error._tag === "BadRequestError" ? badRequest(error) : internal(error);
+
+export const InferenceGroupLive = HttpApiBuilder.group(InferenceApi, "inference", (handlers) =>
+  Effect.gen(function* () {
+    const service = yield* InferenceService;
+    return handlers
+      .handle("classify", ({ payload }) => service.classify(payload).pipe(Effect.catch(failure)))
+      .handle("decide", ({ payload }) => service.decide(payload).pipe(Effect.catch(failure)))
+      .handle("probe", ({ payload }) => service.probe(payload).pipe(Effect.catch(failure)))
+      .handle("getTiers", () => service.getTiers.pipe(Effect.catch(failure)))
+      .handle("putTiers", ({ payload }) =>
+        service
+          .putTiers(payload)
+          .pipe(
+            Effect.catch((error) =>
+              error._tag === "ProbeRejectedError" ? probeRejected(error) : failure(error),
+            ),
+          ),
+      )
+      .handle("usage", ({ query }) =>
+        service.usage({ from: query.from, to: query.to }).pipe(Effect.catch(failure)),
+      );
+  }),
+);
+
+/** The `InferenceApi` routes, still needing an `InferenceService`. */
+export const InferenceApiLive = HttpApiBuilder.layer(InferenceApi).pipe(
+  Layer.provide(InferenceGroupLive),
+  Layer.provide(HttpServer.layerServices),
+);
+
+/**
+ * A web-standard handler for the whole contract. `service` supplies
+ * `InferenceService`; it is built once and reused for every request.
+ */
+export const makeWebHandler = (service: Layer.Layer<InferenceService>) =>
+  HttpRouter.toWebHandler(InferenceApiLive.pipe(Layer.provide(service)), {
+    disableLogger: true,
+  });
