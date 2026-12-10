@@ -493,8 +493,11 @@ real supplies is open (spike S9).
 ## 9. Game host
 
 `silverblue` is the game host: Fedora Silverblue, 24 cores, 62 GB RAM, Radeon
-RX 9070, 1.8 TB free. As of 2026-12-10 it has Podman and nothing else — no
-Steam, game, Tools or containers.
+RX 9070, 1.8 TB free, rootless Podman 6.2.1. Since 2026-12-10 it holds the
+`reforger-server` image built from `host/reforger/Dockerfile` and the dedicated
+server (Steam app 1874900, build 26937022, game 1.9.0.47) in the named volume
+`stavka-reforger-server`, installed by anonymous SteamCMD. Run data lives under
+`~/stavka`. The Tools are not installed (spike S1).
 
 ### 9.1 Containers only
 
@@ -515,8 +518,10 @@ on the host itself.
   (spike S14). Long-running containers are systemd units, so they restart on
   failure and on boot.
 - One image serves `reforger-server` and `reforger-test`. The game version is
-  pinned; server files live in a named volume and change only on an explicit
-  update command, never during a run.
+  pinned in `host/reforger/game.lock`; server files live in a named volume
+  that check containers mount read-only and that changes only on the explicit
+  `host/bin/host-setup --install-game`, never during a run. A check reports
+  `blocked` when the volume's Steam build differs from the pin.
 - The server profile holding `stavka.json` is mounted as a secret. No
   credential is ever baked into an image.
 - The only published ports are the game's own.
@@ -567,14 +572,21 @@ minutes.
 | `pnpm mod:resources <query>` | Look up prefab paths and GUIDs |
 | `pnpm mod:doctor` | Check the host is ready |
 
-Time budget for `mod:check`, as targets to be measured in M0:
+`mod:check` exists as the self-contained `host/bin/mod-check`; the other
+commands are not built yet. Time budget, measured on 2026-12-10 on game
+1.9.0.47 (three consecutive passing runs from a laptop over Tailscale SSH):
 
-| Step | Target |
-|---|---|
-| Sync sources to the host | 5 s |
-| Start the server and compile scripts | 30 s |
-| Run the smoke scenario | 60 s |
-| Collect the result and tear down | 5 s |
+| Step | Target | Measured |
+|---|---|---|
+| Sync sources to the host | 5 s | 2.1–2.4 s |
+| Start the server and compile scripts | 30 s | 1.7 s |
+| Load the world | — | 5.1 s |
+| Run the smoke scenario | 60 s | 16.3 s |
+| Collect the result and tear down | 5 s | 0.8 s |
+| Whole run | about 120 s | 26–27 s |
+
+A compile error is reported with file, line and message in about 5 s, before
+any world loads.
 
 What makes it fast:
 
@@ -582,12 +594,16 @@ What makes it fast:
   without Workbench. Workbench is needed only for resource registration and
   packing, outside the inner loop — provided the Linux server loads the addon
   from loose files (spike S4).
-- A tiny dedicated test world instead of Everon or Arland, so world load is
-  seconds.
+- The addon's Arland Game Master child world, started directly with
+  `-server <world>`. It loads in about 5 s, so no dedicated tiny world was
+  needed; a custom world would also need Workbench to build its navmesh.
+- `-noBackend` with a container that has no network: the server skips
+  Bohemia's backend (otherwise a 60 s wait, then exit when offline) and has no
+  REST API, so a smoke or compile check cannot reach any backend.
 - A warm image and a pinned game version: no Steam update, download or image
   build inside a run.
-- The smoke runner lives in the addon and runs on the server, enabled by a
-  start parameter. Today it compiles only inside Workbench.
+- The smoke runner lives in the addon and runs on the server, enabled by the
+  start parameter `-stavkaSmoke 1`, and writes `$profile:stavka-smoke-result.json`.
 
 What makes it reliable:
 
@@ -598,7 +614,12 @@ What makes it reliable:
   removes the container whatever happened.
 - One lock per host so two runs cannot collide.
 - The bridge's networking is suppressed in checks, or pointed at a capture
-  endpoint, so a check never touches a live session.
+  endpoint, so a check never touches a live session. The `capture` scenario
+  runs the unmodified bridge against a scripted commander on loopback: inside
+  that one container `stavka.sands.red` resolves to 127.0.0.1 and a throwaway
+  certificate is trusted, so the addon's origin pin stays intact. It needs
+  outbound network for Bohemia's backend, without which the engine has no
+  REST API. Its request bodies are kept in `host/captures/`.
 
 What the agent needs to know rather than guess: the API index and resource
 lookup above, the engine quirks in `ENGINE_RESEARCH.md`, and the Arma skills in
@@ -666,17 +687,17 @@ tasks players; a second commander for the opposing faction.
 
 | | Question | Blocks |
 |---|---|---|
-| S1 | Do Workbench's command-line validate and pack run under Proton inside a container on silverblue, as community projects report for bare Linux? What display and GPU access do they need? If they fail, packing needs a Windows machine | M0 |
+| S1 | Do Workbench's command-line validate and pack run under Proton inside a container on silverblue, as community projects report for bare Linux? What display and GPU access do they need? If they fail, packing needs a Windows machine. Not started: the Tools (Steam app 1874910) cannot be downloaded anonymously, so this needs one operator Steam sign-in inside a container, with Steam Guard. The inner loop no longer depends on it | M4 |
 | S2 | Can the Claude runtime's login be driven headless in a container with the URL relayed out and the code relayed in? Which files hold its credentials, and how does refresh behave | After release |
 | S3 | `codex app-server` in a Cloudflare Container: memory, cold start, several homes side by side | After release |
-| S4 | Port the addon from 1.8.0.13 to the current game (1.9 on the Workshop as of 2026-12-10): what breaks? Does the Linux server load it from loose files, and does it load the packed addon as the Windows one did | M0 |
+| S4 | **Answered 2026-12-10 for loose files.** On game 1.9.0.47 (Steam build 26937022) the Linux dedicated server compiles and loads `mods/Stavka` from loose files with `-addonsDir <parent> -addons 6A4B4D6187F605E0`, no Workbench pack and no `resourceDatabase.rdb`; GUID resources resolve from the `.meta` files. No script needed porting from 1.8.0.13. The one change required: the script directory must be spelled `scripts/` (lower case, as in the base game), because the Linux filesystem is case-sensitive and `Scripts/` is silently ignored. `-config` cannot be combined with `-addons`; a loose addon is started with `-server <world>`. The engine posts with `Transfer-Encoding: chunked` and `Expect: 100-continue` and no `Content-Length`, which the ingress must accept. Still open: the packed addon on Linux, and `-config` with a Workshop-installed addon | M4 |
 | S5 | Latency of one structured decision from Claude through the binding, called from a Durable Object | M2 |
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner. No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
-| S8 | Native AI character ceiling and server frame rate on the host, measured with the server's own statistics logging | M4 |
+| S8 | **First measurement 2026-12-10**, `-logStats`, Arland Game Master, no players, no combat, squads spawned by the bridge and sent on a sweep: 72 AI characters (12 squads) run at 1.0 ms per frame, 128 at 1.0–1.1 ms. The server stops at 128–129 AI characters: 25 and 50 requested squads both end at 22–23, and `-aiLimit 400` does not raise it. The ceiling met first is that native limit, not CPU. Still open: where the 128 limit is set, and frame time with players and combat | M4 |
 | S9 | Should the commander act through Conflict's native HQ Commander seat and spend real supplies, as AI Commander does, instead of an abstract reserve | After release |
 | S10 | Play General Staff and AI Commander on the host: what do they already do well, and where do the three release items visibly differ | M1 |
 | S11 | Jev in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether it needs a TypeSafe key or bills through Cloudflare | M2 |
 | S12 | Anthropic models through `env.AI.run`: structured output behaviour and where the operator's key is stored | M2 |
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
-| S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files | M0 |
+| S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless; published UDP ports and GPU access are untested | M0 |

@@ -7,7 +7,7 @@
 # needs rootless Podman and the image and game volume from host/bin/host-setup.
 #
 #   host/bin/mod-check [--scenario smoke|compile|capture|stats] [--timeout SECONDS]
-#                      [--host SSH_ALIAS] [--fail] [--groups N] [--duration SECONDS]
+#                      [--host SSH_ALIAS] [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
 set -u
 export LC_ALL=C
 
@@ -20,7 +20,7 @@ while [ "$#" -gt 0 ]; do
     --host) host="$2"; shift 2 ;;
     --scenario) scenario="$2"; shift 2 ;;
     --timeout) timeout_s="$2"; shift 2 ;;
-    --groups|--duration) passthrough+=("$1" "$2"); shift 2 ;;
+    --groups|--duration|--ai-limit) passthrough+=("$1" "$2"); shift 2 ;;
     --fail) passthrough+=("$1"); shift ;;
     -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "mod-check: unknown argument $1" >&2; exit 64 ;;

@@ -5,7 +5,7 @@
 #
 # Usage: run-check --run-id ID [--scenario smoke|compile|capture|stats]
 #                  [--timeout SECONDS] [--sync-ms N] [--expect-hash sha256:HEX]
-#                  [--fail] [--groups N] [--duration SECONDS]
+#                  [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
 set -u
 export LC_ALL=C
 
@@ -20,7 +20,7 @@ WORLD='{EC9A501F17BF46E8}Worlds/StavkaGM_Arland.ent'
 KEEP_RUNS=20
 
 run_id=""; scenario="smoke"; timeout_s=240; sync_ms=0; expect_hash=""
-deliberate_fail=0; groups=4; duration_s=60
+deliberate_fail=0; groups=4; duration_s=60; ai_limit=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --run-id) run_id="$2"; shift 2 ;;
@@ -30,6 +30,7 @@ while [ "$#" -gt 0 ]; do
     --expect-hash) expect_hash="$2"; shift 2 ;;
     --groups) groups="$2"; shift 2 ;;
     --duration) duration_s="$2"; shift 2 ;;
+    --ai-limit) ai_limit="$2"; shift 2 ;;
     --fail) deliberate_fail=1; shift ;;
     *) echo "run-check: unknown argument $1" >&2; exit 64 ;;
   esac
@@ -39,7 +40,7 @@ now_ms() { date +%s%3N; }
 t0="$(now_ms)"
 case "$run_id" in ''|*[!A-Za-z0-9._-]*) run_id="invalid" ; bad_args="run id must match [A-Za-z0-9._-]+" ;; esac
 case "$scenario" in smoke|compile|capture|stats) ;; *) bad_args="unknown scenario" ;; esac
-case "$timeout_s$sync_ms$groups$duration_s" in *[!0-9]*) bad_args="numeric argument expected" ;; esac
+case "$timeout_s$sync_ms$groups$duration_s$ai_limit" in *[!0-9]*) bad_args="numeric argument expected" ;; esac
 
 json_string() { # minimal JSON string escaper for short ASCII diagnostics
   printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
@@ -105,8 +106,10 @@ fi
 # `-noBackend` keeps the engine off Bohemia's backend so the container can run
 # with no network at all; it also disables the engine REST API, which is what
 # makes a smoke or compile check unable to reach any backend.
+# The load scenario lifts the frame cap so the reported FPS shows the real cost.
+max_fps=60; [ "$scenario" = stats ] && max_fps=1000
 server_args=(server -server "$WORLD" -profile /profile
-  -addonsDir /addons -addons "$ADDON_GUID" -maxFPS 60
+  -addonsDir /addons -addons "$ADDON_GUID" -maxFPS "$max_fps"
   -stavkaRunId "$run_id" -stavkaSourceHash "$source_hash")
 podman_args=(--name "$CONTAINER" --pull never
   --label "stavka.run=$run_id" --stop-timeout 2
@@ -139,6 +142,7 @@ case "$scenario" in
       --env "STAVKA_CAPTURE_GROUPS=$groups" --env "STAVKA_CAPTURE_TICKS=$(( groups + 15 + duration_s ))"
       --env "STAVKA_CAPTURE_MAX_GROUPS=$groups" --env "STAVKA_CAPTURE_MANPOWER=$(( groups * 6 ))")
     server_args+=(-logStats 5000)
+    [ -n "$ai_limit" ] && server_args+=(-aiLimit "$ai_limit")
     done_file="$run_dir/out/capture-done.json" ;;
 esac
 

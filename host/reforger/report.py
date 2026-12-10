@@ -16,6 +16,10 @@ DIAGNOSTIC = re.compile(
     r'SCRIPT\s+\((?P<sev>[EW])\):\s*@"(?P<file>[^"]+?),(?P<line>\d+)":\s*(?P<msg>.*\S)'
 )
 VERSION = re.compile(r"Creating game instance\([^)]*\), version (\d+\.\d+\.\d+\.\d+)")
+STATS = re.compile(
+    r"FPS: (?P<fps>[\d.]+), frame time \(avg: (?P<avg>[\d.]+) ms, min: (?P<min>[\d.]+) ms, max: (?P<max>[\d.]+) ms"
+    r".*?Mem: (?P<mem>\d+) kB, Player: (?P<players>\d+), AI: (?P<ai>\d+), AIChar: (?P<aichar>\d+)"
+)
 SKIP = re.compile(r"\[StavkaSmoke\] SKIP (.*\S)")
 CHECK = re.compile(r"\[StavkaSmoke\] (PASS|FAIL) (.*\S)")
 STAMP = re.compile(r"^\s*(\d\d):(\d\d):(\d\d)\.(\d\d\d)\s")
@@ -101,7 +105,25 @@ def main(run_dir):
     scenario = meta.get("scenario", "smoke")
     outcome = meta.get("outcome", "timeout")
     smoke_result = read_json(os.path.join(profile, "stavka-smoke-result.json"))
-    load_result = read_json(os.path.join(profile, "stavka-load-result.json"))
+    load_result = None
+    samples = [m.groupdict() for m in (STATS.search(line) for line in lines) if m]
+    if scenario == "stats" and samples:
+        peak = max(int(s["aichar"]) for s in samples)
+        # Steady state: samples taken with every spawned character alive.
+        steady = [s for s in samples if int(s["aichar"]) == peak] or samples
+        fps = [float(s["fps"]) for s in steady]
+        load_result = {
+            "source": "server -logStats 5000, -maxFPS 1000",
+            "samples": len(samples),
+            "steady_samples": len(steady),
+            "ai_characters": peak,
+            "ai_agents": max(int(s["ai"]) for s in samples),
+            "fps_min": min(fps),
+            "fps_mean": round(sum(fps) / len(fps), 1),
+            "fps_max": max(fps),
+            "frame_ms_max": max(float(s["max"]) for s in steady),
+            "memory_kb_max": max(int(s["mem"]) for s in samples),
+        }
     capture_done = read_json(os.path.join(run_dir, "out", "capture-done.json"))
     if smoke_result and smoke_result.get("engine_version"):
         version = smoke_result["engine_version"]
@@ -131,7 +153,7 @@ def main(run_dir):
         ok = bool(capture_done) and capture_done.get("complete") is True
         status, reason = ("passed", "captured") if ok else ("failed", "capture_incomplete")
     elif scenario == "stats":
-        ok = bool(load_result)
+        ok = bool(load_result) and bool(capture_done) and capture_done.get("complete") is True
         status, reason = ("passed", "measured") if ok else ("failed", "no_load_result")
 
     tail = []
@@ -170,7 +192,13 @@ def main(run_dir):
         },
         "compile": {
             "ok": not errors and bool(int(meta.get("t_compiled") or 0)) and outcome != "compile_error",
-            "diagnostics": errors + [d for d in own if d["severity"] != "error"],
+            # An error in the addon cascades into unrelated base-game files;
+            # when the addon has errors of its own, only those are listed.
+            "diagnostics": ([d for d in errors if d["addon"]] or errors)
+            + [d for d in own if d["severity"] != "error"],
+            "cascade_errors_omitted": sum(1 for d in errors if not d["addon"])
+            if any(d["addon"] for d in errors)
+            else 0,
         },
         "smoke": None,
         "server": {
@@ -187,7 +215,7 @@ def main(run_dir):
             ),
         },
     }
-    if scenario in ("smoke", "stats"):
+    if scenario == "smoke":
         result["smoke"] = {
             "passed": bool(smoke_result and smoke_result.get("passed")),
             "phase": (smoke_result or {}).get("phase"),
