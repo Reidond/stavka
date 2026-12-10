@@ -119,7 +119,11 @@ class StavkaGroups
     }
     // Never evict an id and risk executing it twice in the same mission epoch.
     if (receipts.Count() >= 8192) return;
-    Print("[Stavka] Order " + command.id + ": " + command.kind + ".", LogLevel.NORMAL);
+    string order = "[Stavka] Order " + command.id + ": " + command.kind;
+    if (!command.groupId.IsEmpty()) order += " group=" + command.groupId;
+    if (!command.objectiveId.IsEmpty()) order += " objective=" + command.objectiveId;
+    if (command.hasPosition) order += " at=" + Math.Round(command.position[0]).ToString() + "," + Math.Round(command.position[2]).ToString();
+    Print(order + ".", LogLevel.NORMAL);
     if (!command.valid) { Result(command.id, "failed", "invalid_or_unsupported_command"); return; }
     if (!command.behavior.IsEmpty() && command.behavior != "native" && command.behavior != "defend")
     {
