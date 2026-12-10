@@ -169,6 +169,68 @@ describe("operator API: the war room", () => {
   });
 });
 
+describe("operator API: rewrite the debrief with the model", () => {
+  const json = { "content-type": "application/json" };
+
+  it("asks in the verified owner's name, for the epoch the page showed", async () => {
+    const app = harness();
+    app.commander.debrief = {
+      status: "ready",
+      markdown: "# Debrief\n\nFrom the decision log.",
+      model: null,
+      written_at_ms: 1_788_645_300_000,
+      cause: "operator",
+      without_model: "no_grant",
+      rewritable: true,
+    };
+    const response = await app.fetch(`${session}/debrief/rewrite`, {
+      method: "POST",
+      headers: { ...(await owner()), ...json },
+      body: JSON.stringify({ mission_epoch: 3, requested_by: "someone-else@example.com" }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "writing", rewritable: false });
+    expect(app.commander.received).toEqual([
+      {
+        call: "rewriteDebrief",
+        payload: {
+          params: { session_id: "live-01", faction: "OPFOR" },
+          payload: { mission_epoch: 3, requested_by: "owner@example.com" },
+        },
+      },
+    ]);
+  });
+
+  it("keeps the Commander's refusal and refuses a body without an epoch", async () => {
+    const app = harness();
+    app.commander.fail = { code: "BAD_REQUEST", message: "nothing to rewrite" };
+    const refused = await app.fetch(`${session}/debrief/rewrite`, {
+      method: "POST",
+      headers: { ...(await owner()), ...json },
+      body: JSON.stringify({ mission_epoch: 3 }),
+    });
+    expect(refused.status).toBe(400);
+    const empty = await harness().fetch(`${session}/debrief/rewrite`, {
+      method: "POST",
+      headers: { ...(await owner()), ...json },
+      body: JSON.stringify({}),
+    });
+    expect(empty.status).toBe(400);
+  });
+
+  it("lets nobody but the owner ask", async () => {
+    const app = harness();
+    const visitor = await app.fetch(`${session}/debrief/rewrite`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ mission_epoch: 3 }),
+    });
+    expect(visitor.status).toBeGreaterThanOrEqual(401);
+    expect(visitor.status).toBeLessThan(404);
+    expect(app.commander.received).toEqual([]);
+  });
+});
+
 describe("operator API: end mission", () => {
   const json = { "content-type": "application/json" };
 

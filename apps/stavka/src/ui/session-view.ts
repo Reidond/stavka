@@ -219,6 +219,59 @@ export const debriefCauseText = (cause: Debrief["cause"]): string | null => {
   }
 };
 
+/**
+ * Whether `stavka/heavy` will write the debrief if the mission ends now, in
+ * the words the "End mission" dialog shows. It mirrors the Commander's rule
+ * (`PRODUCT.md` section 5.3): a final debrief needs a grant for this mission
+ * epoch with budget left; the grant may have expired by time.
+ */
+export const debriefPlan = (
+  summary: Pick<SessionSummary, "grant" | "mission_epoch">,
+  now: number,
+): { readonly model: boolean; readonly text: string } => {
+  const grant = summary.grant;
+  const later = "You can have the model rewrite it afterwards from the Debrief tab.";
+  if (grant === null || grant.mission_epoch !== summary.mission_epoch) {
+    return {
+      model: false,
+      text: `No model will be used: this mission has no AI grant. The debrief is laid out from the decision log. ${later}`,
+    };
+  }
+  if (grant.requests_used >= grant.request_budget) {
+    return {
+      model: false,
+      text: `No model will be used: the AI grant's request budget is spent (${grant.requests_used} of ${grant.request_budget}). The debrief is laid out from the decision log. ${later}`,
+    };
+  }
+  return {
+    model: true,
+    text:
+      grant.expires_at_ms <= now
+        ? "The model (stavka/heavy) will write the debrief from the decision log, as one request on the AI grant. The grant has expired, but it covered this mission."
+        : "The model (stavka/heavy) will write the debrief from the decision log, as one request on the AI grant.",
+  };
+};
+
+/** Whether a model wrote the debrief, and when none did, why not. */
+export const debriefWriterText = (
+  debrief: Pick<Debrief, "model" | "without_model" | "status">,
+): string => {
+  if (debrief.status === "writing") return "The model (stavka/heavy) is writing it.";
+  if (debrief.model !== null) return `Written by the model ${debrief.model}.`;
+  switch (debrief.without_model) {
+    case "no_grant":
+      return "No model was used: the mission had no AI grant when the debrief was written (none was given, or it was revoked). This is the decision log.";
+    case "budget_spent":
+      return "No model was used: the AI grant's request budget was spent. This is the decision log.";
+    case "grant_expired":
+      return "No model was used: the AI grant had expired when the session went away. This is the decision log.";
+    case "model_failed":
+      return "The model (stavka/heavy) was asked and did not return a debrief. This is the decision log.";
+    default:
+      return "No model was used. This is the decision log.";
+  }
+};
+
 export const verdictTone: Record<DecisionOrderDetail["verdict"], Tone> = {
   accepted: "green",
   rejected: "red",

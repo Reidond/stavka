@@ -2279,6 +2279,7 @@
       "cause": "mission_ended",
       "markdown": "# Debrief\n\n## What the commander believed\nThe farm was the stepping stone to the town.\n\n## What it ordered and why\nTwo squads on the farm, one on the HQ.\n\n## Where it was wrong\nIt named a group that did not exist.\n\n## How the fight turned\nThe farm fell and the advance on the town began.\n",
       "model": "scripted/heavy",
+      "rewritable": false,
       "status": "ready",
       "written_at_ms": 1800000058000
     },

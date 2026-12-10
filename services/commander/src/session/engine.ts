@@ -1,6 +1,7 @@
 import {
   type Debrief,
   type DebriefCause,
+  type DebriefWithoutModel,
   DECISION_JSON_LIMIT,
   DECISION_LIST_LIMITS,
   type DecisionDetail,
@@ -12,6 +13,7 @@ import {
   type ModelPause,
   type ReceiptEntry,
   type ReceiptOrder,
+  type RewriteDebriefRequest,
   type SessionDetail,
   type SessionSummary,
   UNMATCHED_RECEIPT_LIMIT,
@@ -128,6 +130,8 @@ export interface SessionEngineShape {
   readonly getDecision: (decisionId: string) => Effect.Effect<DecisionDetail, EngineError>;
   /** The owner ends the mission: nothing more is decided in this epoch and the debrief is written. */
   readonly endMission: (request: EndMissionRequest) => Effect.Effect<SessionSummary, EngineError>;
+  /** The owner authorizes one `stavka/heavy` call to replace a debrief written without a model. */
+  readonly rewriteDebrief: (request: RewriteDebriefRequest) => Effect.Effect<Debrief, EngineError>;
   /** The Durable Object alarm: housekeeping, rules, sergeants, the general. */
   readonly alarm: Effect.Effect<void, StorageError>;
 }
@@ -253,6 +257,8 @@ interface DebriefJob {
   readonly epoch: number;
   readonly request: DecideRequest;
   readonly charge: Charge;
+  /** The owner asked for this call directly; no grant pays for it. */
+  readonly rewrite?: boolean;
 }
 
 interface SergeantJob {
@@ -1435,8 +1441,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       const decoded = result.status === "ok" ? decodeDebrief(result.output) : null;
       if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
+        const { without_model: _, ...written } = doc;
         yield* repo.saveDebrief({
-          ...doc,
+          ...written,
           status: "ready",
           markdown: decoded.value.markdown,
           model: result.model,
@@ -1444,15 +1451,44 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
         return;
       }
-      // The model could not write it; the log itself is kept as the text.
+      // The model could not write it; the log itself is kept as the text. A
+      // rewrite that inference refused before any provider call was not the
+      // owner's one call: it may be asked for again.
+      const { rewrite: _rewrite, ...kept } = doc;
       yield* repo.saveDebrief({
-        ...doc,
+        ...(job.rewrite === true && refusedBeforeProvider(result) ? kept : doc),
         status: "failed",
         markdown: ruleDebrief(yield* debriefInput(state)),
         model: null,
         written_at_ms: state.now,
+        without_model: "model_failed",
       });
     });
+
+  /**
+   * Whether `stavka/heavy` may write this debrief, and if not, why. Game-server
+   * credentials never authorize model use: without a grant for the epoch there
+   * is no model. A final debrief (`mission_ended`, `operator`) may make its one
+   * call after the grant's expiry: the grant covered the mission the debrief
+   * describes (`PRODUCT.md` section 5.3). A grant the owner revoked is gone,
+   * and a spent budget stays spent. An interim debrief needs a live grant.
+   */
+  const debriefWithoutModel = (state: State, cause: DebriefCause): DebriefWithoutModel | null => {
+    const grant = state.meta.grant;
+    if (grant === null || grant.mission_epoch !== state.meta.mission_epoch) return "no_grant";
+    if (grant.requests_used >= grant.request_budget) return "budget_spent";
+    if (INTERIM_DEBRIEF.has(cause) && grant.expires_at_ms <= state.now) return "grant_expired";
+    return null;
+  };
+
+  const debriefRequest = (state: State, input: DebriefInput): DecideRequest => ({
+    request_id: nextRequestId(state, "h"),
+    tier: "stavka/heavy",
+    instructions: DEBRIEF_INSTRUCTIONS,
+    input: buildDebriefInput(input) as unknown as DecideRequest["input"],
+    output_schema: DEBRIEF_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
+    deadline_ms: settings.debriefDeadlineMs,
+  });
 
   /**
    * One debrief per epoch. `mission_ended` and `operator` always write it. A
@@ -1485,24 +1521,18 @@ export const makeSessionEngine = Effect.gen(function* () {
         cause,
         request_id: null,
       };
-      // Game-server credentials never authorize model use: no grant, no model.
-      if (!grantLive(state.meta, state.now)) {
+      const withoutModel = debriefWithoutModel(state, cause);
+      if (withoutModel !== null) {
         yield* repo.saveDebrief({
           ...doc,
           status: "ready",
           markdown: ruleDebrief(input),
           written_at_ms: state.now,
+          without_model: withoutModel,
         });
         return null;
       }
-      const request: DecideRequest = {
-        request_id: nextRequestId(state, "h"),
-        tier: "stavka/heavy",
-        instructions: DEBRIEF_INSTRUCTIONS,
-        input: buildDebriefInput(input) as unknown as DecideRequest["input"],
-        output_schema: DEBRIEF_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
-        deadline_ms: settings.debriefDeadlineMs,
-      };
+      const request = debriefRequest(state, input);
       const charge = spend(state);
       yield* repo.saveDebrief({ ...doc, request_id: request.request_id });
       const job: DebriefJob = { epoch, request, charge };
@@ -2117,21 +2147,87 @@ export const makeSessionEngine = Effect.gen(function* () {
       return summaryOf(state);
     });
 
+  /**
+   * A final debrief of this epoch that has text and no model's words, and that
+   * the owner has not had rewritten yet.
+   */
+  const rewritable = (doc: DebriefDoc, epoch: number): boolean =>
+    doc.mission_epoch === epoch &&
+    (doc.status === "ready" || doc.status === "failed") &&
+    doc.model === null &&
+    !INTERIM_DEBRIEF.has(doc.cause) &&
+    doc.rewrite === undefined;
+
+  const debriefOf = (doc: DebriefDoc | null, epoch: number): Debrief =>
+    doc === null || doc.mission_epoch !== epoch
+      ? { status: "unavailable", markdown: null, model: null, written_at_ms: null }
+      : {
+          status: doc.status,
+          markdown: doc.markdown,
+          model: asText(doc.model),
+          written_at_ms: doc.written_at_ms,
+          ...(doc.cause === undefined ? {} : { cause: doc.cause }),
+          ...(doc.without_model === undefined || doc.status === "writing"
+            ? {}
+            : { without_model: doc.without_model }),
+          rewritable: rewritable(doc, epoch),
+        };
+
   const getDebrief = Effect.gen(function* () {
     const state = yield* requireState;
-    const doc = yield* repo.loadDebrief;
-    const debrief: Debrief =
-      doc === null || doc.mission_epoch !== state.meta.mission_epoch
-        ? { status: "unavailable", markdown: null, model: null, written_at_ms: null }
-        : {
-            status: doc.status,
-            markdown: doc.markdown,
-            model: asText(doc.model),
-            written_at_ms: doc.written_at_ms,
-            ...(doc.cause === undefined ? {} : { cause: doc.cause }),
-          };
-    return debrief;
+    return debriefOf(yield* repo.loadDebrief, state.meta.mission_epoch);
   });
+
+  /**
+   * The owner's explicit authorization of one `stavka/heavy` call, outside any
+   * grant and charged to none. The model-less text stays readable while the
+   * model writes, and comes back if the model fails.
+   */
+  const rewriteDebrief = (request: RewriteDebriefRequest) =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      const epoch = state.meta.mission_epoch;
+      if (request.mission_epoch !== epoch) {
+        return yield* new StaleEpoch({
+          message: `the request names mission epoch ${request.mission_epoch}; the session is at ${epoch}`,
+        });
+      }
+      const doc = yield* repo.loadDebrief;
+      if (doc === null || !rewritable(doc, epoch)) {
+        const why =
+          doc === null || doc.mission_epoch !== epoch
+            ? "this mission epoch has no debrief yet"
+            : doc.status === "writing"
+              ? "the debrief is being written"
+              : doc.model !== null
+                ? "the debrief was written by a model"
+                : INTERIM_DEBRIEF.has(doc.cause)
+                  ? "the debrief is interim; ending the mission writes the final one"
+                  : "the debrief was already rewritten once";
+        return yield* new BadRequest({ message: `nothing to rewrite: ${why}` });
+      }
+      const job: DebriefJob = {
+        epoch,
+        request: debriefRequest(state, yield* debriefInput(state)),
+        charge: null,
+        rewrite: true,
+      };
+      const writing: DebriefDoc = {
+        ...doc,
+        status: "writing",
+        started_at_ms: state.now,
+        request_id: job.request.request_id,
+        rewrite: { requested_by: request.requested_by, at_ms: state.now },
+      };
+      yield* repo.saveDebrief(writing);
+      note(
+        state,
+        `debrief: ${request.requested_by} authorized one stavka/heavy call to rewrite it`,
+      );
+      yield* publish(state);
+      yield* commit(state);
+      return { debrief: debriefOf(writing, epoch), job };
+    });
 
   const endMission = (request: EndMissionRequest) =>
     Effect.gen(function* () {
@@ -2223,7 +2319,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         ...debrief,
         status: "failed",
         markdown: ruleDebrief(yield* debriefInput(state)),
+        model: null,
         written_at_ms: now,
+        without_model: "model_failed",
       });
     }
     const live = isConnected(state.meta, now) && !state.meta.mission_ended;
@@ -2322,6 +2420,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         const { summary, job } = yield* locked(endMission(request));
         yield* writeDebrief(job);
         return summary;
+      }),
+    rewriteDebrief: (request) =>
+      Effect.gen(function* () {
+        const { debrief, job } = yield* locked(rewriteDebrief(request));
+        yield* writeDebrief(job);
+        return debrief;
       }),
     alarm: onAlarm,
   };

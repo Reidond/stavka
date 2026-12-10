@@ -221,6 +221,13 @@ export const fakeCommander = (script: CommanderScript): FetchBinding => {
       )
       .handle("endMission", ({ params, payload }) =>
         run("endMission", { params, payload }, { ...summary, mission_ended: true }),
+      )
+      .handle("rewriteDebrief", ({ params, payload }) =>
+        run(
+          "rewriteDebrief",
+          { params, payload },
+          { ...script.debrief, status: "writing" as const, rewritable: false },
+        ),
       ),
   );
   return toBinding(HttpApiBuilder.layer(CommanderApi).pipe(Layer.provide([game, operator])));

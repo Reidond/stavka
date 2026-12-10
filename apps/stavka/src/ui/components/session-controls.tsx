@@ -8,7 +8,7 @@ import { useState } from "react";
 
 import { ago, dateTime } from "../format";
 import { useAction } from "../hooks";
-import { pauseNotices } from "../session-view";
+import { debriefPlan, pauseNotices } from "../session-view";
 import { FailureBanner } from "./page-state";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
@@ -238,6 +238,7 @@ export function EndMission(props: {
 }) {
   const { summary, onChanged } = props;
   const [open, setOpen] = useState(false);
+  const plan = debriefPlan(summary, Date.now());
   const end = useAction(
     (api, _: null) =>
       api.sessions.endMission({
@@ -269,11 +270,15 @@ export function EndMission(props: {
           <Dialog.Description className="m-0 text-sm text-kumo-subtle">
             Ends mission epoch {summary.mission_epoch} of {summary.session_id}, faction{" "}
             {summary.faction}, for the Commander. It issues no more orders in this epoch, orders
-            that have not been sent are dropped, and the debrief is written from the decision log.
-            The game server is not stopped: groups keep their last orders. This cannot be undone for
-            this epoch; the Commander decides again when the mission restarts or the server
-            reconnects.
+            that have not been sent are dropped, and the debrief is written. The game server is not
+            stopped: groups keep their last orders. This cannot be undone for this epoch; the
+            Commander decides again when the mission restarts or the server reconnects.
           </Dialog.Description>
+          <Banner
+            variant={plan.model ? "default" : "alert"}
+            title={plan.model ? "Debrief by the model" : "Debrief without a model"}
+            description={plan.text}
+          />
           {end.error === undefined ? null : (
             <FailureBanner title="The mission was not ended" error={end.error} />
           )}

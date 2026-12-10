@@ -66,6 +66,18 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   the mission. The last two are interim: one per epoch, replaced by the
   debrief of a later `mission_ended` or `operator` end of the same epoch. A
   session without a grant in the epoch, or without a decision, gets none.
+- **`Debrief.without_model` says why no model wrote it**: `no_grant` (none in
+  the epoch, or revoked), `budget_spent`, `grant_expired` (interim debriefs
+  only: a final one may make its one `stavka/heavy` call after the grant's
+  expiry) or `model_failed`. `Debrief.rewritable` is true for a final,
+  model-less debrief that has not been rewritten. Both keys are optional on
+  the wire.
+- **`rewriteDebrief` is the owner's one heavy call for such a debrief**:
+  `POST …/debrief/rewrite` with the `mission_epoch` (another epoch is a 409
+  `STALE_EPOCH`) and `requested_by`, the Access identity the app verified. It
+  needs no grant and is charged to none; it answers the `Debrief` as it now
+  stands (`writing`, with the old text) and a 400 when there is nothing to
+  rewrite. A call inference refused before any provider may be asked again.
 - **`SessionDetail.decisions` is bounded per decider** (`DECISION_LIST_LIMITS`:
   200 for the general, 100 each for the rule commander and the sergeants),
   merged newest first, so sergeant entries cannot push the general's out.

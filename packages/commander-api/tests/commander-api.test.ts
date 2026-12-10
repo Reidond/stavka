@@ -8,6 +8,7 @@ import {
   DECISION_LIST_LIMITS,
   DecisionDetail,
   EndMissionRequest,
+  RewriteDebriefRequest,
   GrantRequest,
   ModelPause,
   ModeRequest,
@@ -64,6 +65,7 @@ describe("commander contract", () => {
       "operator.grantAi PUT /v1/sessions/:session_id/factions/:faction/grant",
       "operator.listSessions GET /v1/sessions",
       "operator.revokeAi DELETE /v1/sessions/:session_id/factions/:faction/grant",
+      "operator.rewriteDebrief POST /v1/sessions/:session_id/factions/:faction/debrief/rewrite",
       "operator.setMode PUT /v1/sessions/:session_id/factions/:faction/mode",
     ]);
   });
@@ -295,6 +297,27 @@ describe("commander contract", () => {
       expect(accepts(Debrief, { ...debrief, cause })).toBe(true);
     }
     expect(accepts(Debrief, { ...debrief, cause: "crashed" })).toBe(false);
+  });
+
+  it("says why a debrief has no model's text and takes the owner's request to rewrite it", () => {
+    const debrief = {
+      status: "ready",
+      markdown: "# Debrief",
+      model: null,
+      written_at_ms: 1_788_645_300_000,
+      cause: "operator",
+    };
+    // A Commander from before the keys sends neither.
+    expect(accepts(Debrief, debrief)).toBe(true);
+    for (const without_model of ["no_grant", "budget_spent", "grant_expired", "model_failed"]) {
+      expect(accepts(Debrief, { ...debrief, without_model, rewritable: true })).toBe(true);
+    }
+    expect(accepts(Debrief, { ...debrief, without_model: "asleep" })).toBe(false);
+    expect(accepts(Debrief, { ...debrief, rewritable: "yes" })).toBe(false);
+    const rewrite = { mission_epoch: 3, requested_by: "owner@example.com" };
+    expect(accepts(RewriteDebriefRequest, rewrite)).toBe(true);
+    expect(accepts(RewriteDebriefRequest, { mission_epoch: 3 })).toBe(false);
+    expect(accepts(RewriteDebriefRequest, { requested_by: "owner@example.com" })).toBe(false);
   });
 
   it("carries one decision end to end, with bounded logged values", () => {

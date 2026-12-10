@@ -17,6 +17,7 @@ import {
   EndMissionRequest,
   GrantRequest,
   ModeRequest,
+  RewriteDebriefRequest,
   SessionDetail,
   SessionList,
   SessionParams,
@@ -132,6 +133,12 @@ export const OperatorGroup = HttpApiGroup.make("operator").add(
     params: SessionParams,
     payload: EndMissionRequest,
     success: SessionSummary,
+    error: operatorErrors,
+  }),
+  HttpApiEndpoint.post("rewriteDebrief", `${session}/debrief/rewrite`, {
+    params: SessionParams,
+    payload: RewriteDebriefRequest,
+    success: Debrief,
     error: operatorErrors,
   }),
 );

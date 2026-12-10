@@ -180,6 +180,14 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
       .handle("debrief", ({ params }) =>
         commander.operator.getDebrief({ params }).pipe(Effect.catch(failed)),
       )
+      .handle("rewriteDebrief", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const owner = yield* Owner;
+          return yield* commander.operator
+            .rewriteDebrief({ params, payload: { ...payload, requested_by: owner.email } })
+            .pipe(Effect.catch(failed));
+        }),
+      )
       .handle("exportDebrief", ({ params }) =>
         Effect.gen(function* () {
           const debrief = yield* commander.operator

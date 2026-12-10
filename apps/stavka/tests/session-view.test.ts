@@ -6,6 +6,8 @@ import {
   answerText,
   commandsTabLabel,
   debriefCauseText,
+  debriefPlan,
+  debriefWriterText,
   noAnswerText,
   orderText,
   verdictText,
@@ -330,5 +332,60 @@ describe("war room: one decision end to end", () => {
     expect(
       noAnswerText({ actor: "sergeant", status: "failed", inference_status: "timeout" }),
     ).toContain("inference status timeout");
+  });
+});
+
+describe("war room: whether a model writes the debrief", () => {
+  const NOW = 1_788_645_300_000;
+  const grant = {
+    mission_epoch: 3,
+    request_budget: 40,
+    expires_at_ms: NOW + 60_000,
+    granted_by: "owner@example.com",
+    granted_at_ms: NOW - 600_000,
+    requests_used: 12,
+  };
+
+  it("says before the mission ends whether a model will be used, and why not", () => {
+    const live = debriefPlan({ mission_epoch: 3, grant }, NOW);
+    expect(live.model).toBe(true);
+    expect(live.text).toContain("stavka/heavy");
+    // The live session of 2026-12-10: the grant ran out five minutes before the end.
+    const expired = debriefPlan({ mission_epoch: 3, grant }, NOW + 360_000);
+    expect(expired.model).toBe(true);
+    expect(expired.text).toContain("The grant has expired, but it covered this mission");
+    const none = debriefPlan({ mission_epoch: 3, grant: null }, NOW);
+    expect(none.model).toBe(false);
+    expect(none.text).toContain("No model will be used: this mission has no AI grant");
+    expect(none.text).toContain("rewrite it afterwards from the Debrief tab");
+    // A grant of an earlier mission epoch is no grant for this one.
+    expect(debriefPlan({ mission_epoch: 4, grant }, NOW).model).toBe(false);
+    const spent = debriefPlan({ mission_epoch: 3, grant: { ...grant, requests_used: 40 } }, NOW);
+    expect(spent.model).toBe(false);
+    expect(spent.text).toContain("request budget is spent (40 of 40)");
+  });
+
+  it("says afterwards who wrote it, and why no model did", () => {
+    const text = (debrief: Parameters<typeof debriefWriterText>[0]) => debriefWriterText(debrief);
+    expect(text({ status: "ready", model: "anthropic/claude-opus-5" })).toBe(
+      "Written by the model anthropic/claude-opus-5.",
+    );
+    expect(text({ status: "ready", model: null, without_model: "no_grant" })).toContain(
+      "No model was used: the mission had no AI grant",
+    );
+    expect(text({ status: "ready", model: null, without_model: "budget_spent" })).toContain(
+      "request budget was spent",
+    );
+    expect(text({ status: "ready", model: null, without_model: "grant_expired" })).toContain(
+      "had expired when the session went away",
+    );
+    expect(text({ status: "failed", model: null, without_model: "model_failed" })).toContain(
+      "was asked and did not return a debrief",
+    );
+    // A Commander from before the key gives no reason.
+    expect(text({ status: "ready", model: null })).toBe(
+      "No model was used. This is the decision log.",
+    );
+    expect(text({ status: "writing", model: null })).toContain("is writing it");
   });
 });

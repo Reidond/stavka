@@ -3233,7 +3233,9 @@
       "cause": "disconnected",
       "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 16 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): contested\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## Decisions\n\n- **general** (alarm, applied): Push two squads onto the farm; the HQ squad stays.\n  - attack_group g-b — Assault the farm. → accepted\n  - attack_group g-c — Support the assault. → accepted\n  - defend_group g-a — Garrison the HQ. → accepted\n- **general** (sergeant:g-b, applied): The farm fight is critical: reinforce from the HQ.\n  - spawn_group — Raise a squad to relieve g-b. → sent\n- **general** (alarm, applied): Hold course; nothing has changed.\n\n## Sergeants\n\n7 sergeant decisions.\n- kept order: 4\n- press: 1\n- hold: 2\n\n## Order outcomes\n\n- accepted: 4\n- sent: 3\n\n## Mode changes\n\n- llm mode: granted by owner@example.com for 100 request(s)\n- disconnected: server_shutdown\n",
       "model": null,
+      "rewritable": false,
       "status": "failed",
+      "without_model": "model_failed",
       "written_at_ms": 1800000078000
     },
     "errors": [],

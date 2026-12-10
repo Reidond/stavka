@@ -1,4 +1,4 @@
-import { AiGrant, DebriefCause } from "@stavka/commander-api";
+import { AiGrant, DebriefCause, DebriefWithoutModel } from "@stavka/commander-api";
 import {
   type Command,
   CommanderMode,
@@ -190,6 +190,10 @@ export const DebriefDoc = Schema.Struct({
   cause: Schema.optionalKey(DebriefCause),
   /** The heavy request that is writing it, so a superseded call cannot fill it in. */
   request_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** Why the text has no model's words; absent when a model wrote it or is writing it. */
+  without_model: Schema.optionalKey(DebriefWithoutModel),
+  /** The owner's one authorization to have the model write a model-less debrief again. */
+  rewrite: Schema.optionalKey(Schema.Struct({ requested_by: Schema.String, at_ms: Nat })),
 });
 export type DebriefDoc = typeof DebriefDoc.Type;
 

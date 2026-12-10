@@ -384,6 +384,17 @@ no saved model or no price, or its daily spend cap is reached). *Decision of
 2026-12-10, taken while the owner was away; the owner may reverse it. Before
 it, every request made was charged.*
 
+**The debrief and the grant.** The final debrief (the owner's "End mission" or
+the game's `mission_ended`) may make its one `stavka/heavy` call after the
+grant's expiry: the grant covered the mission the debrief describes. A grant
+the owner revoked, or one whose budget is spent, gives no model; an interim
+debrief still needs a live grant. A debrief written without a model says why,
+and the owner may have the model rewrite it once ("Rewrite the debrief with
+the model"): that click authorizes one heavy call outside any grant. *Decision
+of 2026-12-10, taken while the owner was away; the owner may reverse it.
+Before it, a debrief due after the expiry was written without a model and
+could not be replaced for the epoch.*
+
 ### 5.4 Memory, log and replay
 
 - **Working** — a compact rendering of current state: objectives, groups,
