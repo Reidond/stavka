@@ -200,7 +200,10 @@ export const fakeCommander = (script: CommanderScript): FetchBinding => {
       .handle("setMode", ({ params, payload }) =>
         run("setMode", { params, payload }, { ...summary, mode: payload.mode }),
       )
-      .handle("getDebrief", ({ params }) => run("getDebrief", params, script.debrief)),
+      .handle("getDebrief", ({ params }) => run("getDebrief", params, script.debrief))
+      .handle("endMission", ({ params, payload }) =>
+        run("endMission", { params, payload }, { ...summary, mission_ended: true }),
+      ),
   );
   return toBinding(HttpApiBuilder.layer(CommanderApi).pipe(Layer.provide([game, operator])));
 };

@@ -227,6 +227,73 @@ export function SessionControls(props: {
   );
 }
 
+/**
+ * The owner ends the mission for this session and faction, after confirming:
+ * the Commander stops deciding for the rest of this mission epoch and writes
+ * the debrief. It cannot be taken back for the epoch.
+ */
+export function EndMission(props: {
+  readonly summary: SessionSummary;
+  readonly onChanged: () => void;
+}) {
+  const { summary, onChanged } = props;
+  const [open, setOpen] = useState(false);
+  const end = useAction(
+    (api, _: null) =>
+      api.sessions.endMission({
+        params: { session_id: summary.session_id, faction: summary.faction },
+        payload: { mission_epoch: summary.mission_epoch },
+      }),
+    () => {
+      setOpen(false);
+      onChanged();
+    },
+  );
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary-destructive"
+        disabled={summary.mission_ended || end.pending}
+        title={summary.mission_ended ? "The mission has ended" : undefined}
+        onClick={() => {
+          end.clear();
+          setOpen(true);
+        }}
+      >
+        End mission
+      </Button>
+      <Dialog.Root open={open} onOpenChange={setOpen}>
+        <Dialog className="flex flex-col gap-4 p-6">
+          <Dialog.Title className="m-0 text-lg font-semibold">End mission</Dialog.Title>
+          <Dialog.Description className="m-0 text-sm text-kumo-subtle">
+            Ends mission epoch {summary.mission_epoch} of {summary.session_id}, faction{" "}
+            {summary.faction}, for the Commander. It issues no more orders in this epoch, orders
+            that have not been sent are dropped, and the debrief is written from the decision log.
+            The game server is not stopped: groups keep their last orders. This cannot be undone for
+            this epoch; the Commander decides again when the mission restarts or the server
+            reconnects.
+          </Dialog.Description>
+          {end.error === undefined ? null : (
+            <FailureBanner title="The mission was not ended" error={end.error} />
+          )}
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setOpen(false)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              loading={end.pending}
+              disabled={end.pending}
+              onClick={() => void end.run(null)}
+            >
+              End mission and write the debrief
+            </Button>
+          </div>
+        </Dialog>
+      </Dialog.Root>
+    </>
+  );
+}
+
 export function TickAge(props: { readonly summary: SessionSummary; readonly now: number }) {
   const { last_tick_at_ms: at, last_tick_id: id } = props.summary;
   const stale = at !== null && props.now - at > 60_000;

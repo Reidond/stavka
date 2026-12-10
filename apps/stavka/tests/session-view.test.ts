@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   answerText,
   commandsTabLabel,
+  debriefCauseText,
   orderText,
   pauseNotices,
   stateTone,
@@ -283,5 +284,18 @@ describe("war room: why the models are not all deciding", () => {
     expect(notices[0]?.text).toBe(
       "The general keeps deciding and urgent events go to it directly. The sergeant tier is tried again in 45 s.",
     );
+  });
+});
+
+describe("war room: why a debrief was written", () => {
+  it("marks a debrief of a session that only went away as interim", () => {
+    expect(debriefCauseText("operator")).toBe("Written when the owner ended the mission.");
+    expect(debriefCauseText("mission_ended")).toContain("the game reported the end");
+    for (const cause of ["disconnected", "timed_out"] as const) {
+      expect(debriefCauseText(cause)).toContain("Interim");
+      expect(debriefCauseText(cause)).toContain("Ending the mission writes the final debrief");
+    }
+    // A Commander from before the key says nothing.
+    expect(debriefCauseText(undefined)).toBeNull();
   });
 });

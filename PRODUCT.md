@@ -372,6 +372,11 @@ Game-server credentials never authorize model use.
 **The debrief** is written at mission end by `stavka/heavy` from the log: what
 the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
+The mission ends when the addon says so on disconnect or when the owner ends
+it from the war room; the owner's end also stops the Commander deciding for
+the rest of that epoch. A granted session that made decisions and then timed
+out or disconnected for another reason gets one interim debrief per epoch,
+which a real end replaces; a session with no grant or no decisions gets none.
 
 Replay lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
@@ -400,8 +405,8 @@ those bytes as strict JSON. An empty body returns HTTP 400 with error code
 
 | Page | Shows | Actions |
 |---|---|---|
-| Sessions | Connected sessions, faction, mode, tick age, group count | Grant or revoke AI, switch mode |
-| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the debrief once the mission ends | Inspect a decision end to end, export the debrief |
+| Sessions | Connected sessions, faction, mode and why it is degraded, tick age, group count | Grant or revoke AI, switch mode |
+| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; why the session is degraded or its sergeants suspended; the debrief once the mission ends | Inspect a decision end to end, end the mission, export the debrief |
 | Models | Tier mapping, key presence, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, recent check runs | Start, stop, restart, install a build, view logs |
 

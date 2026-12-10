@@ -12,6 +12,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/un
 
 import {
   Debrief,
+  EndMissionRequest,
   GrantRequest,
   ModeRequest,
   SessionDetail,
@@ -112,6 +113,12 @@ export const OperatorGroup = HttpApiGroup.make("operator").add(
   HttpApiEndpoint.get("getDebrief", `${session}/debrief`, {
     params: SessionParams,
     success: Debrief,
+    error: operatorErrors,
+  }),
+  HttpApiEndpoint.post("endMission", `${session}/end`, {
+    params: SessionParams,
+    payload: EndMissionRequest,
+    success: SessionSummary,
     error: operatorErrors,
   }),
 );

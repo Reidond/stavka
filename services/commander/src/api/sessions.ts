@@ -1,5 +1,6 @@
 import type {
   Debrief,
+  EndMissionRequest,
   GrantRequest,
   SessionDetail,
   SessionList,
@@ -28,7 +29,8 @@ export type SessionCall =
   | { readonly op: "grantAi"; readonly body: GrantRequest }
   | { readonly op: "revokeAi" }
   | { readonly op: "setMode"; readonly mode: "rule" | "llm" }
-  | { readonly op: "getDebrief" };
+  | { readonly op: "getDebrief" }
+  | { readonly op: "endMission"; readonly body: EndMissionRequest };
 
 export interface SessionReplies {
   readonly connect: ConnectResponse;
@@ -40,6 +42,7 @@ export interface SessionReplies {
   readonly revokeAi: SessionSummary;
   readonly setMode: SessionSummary;
   readonly getDebrief: Debrief;
+  readonly endMission: SessionSummary;
 }
 
 /** The contract's errors, as plain values that cross the object boundary. */
@@ -96,6 +99,8 @@ export const runCall = (
         return engine.setMode(call.mode);
       case "getDebrief":
         return engine.getDebrief;
+      case "endMission":
+        return engine.endMission(call.body);
     }
   };
   return run().pipe(

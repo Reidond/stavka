@@ -63,7 +63,10 @@ const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =
     .handle("setMode", ({ params, payload }) =>
       operator(params, { op: "setMode", mode: payload.mode }),
     )
-    .handle("getDebrief", ({ params }) => operator(params, { op: "getDebrief" })),
+    .handle("getDebrief", ({ params }) => operator(params, { op: "getDebrief" }))
+    .handle("endMission", ({ params, payload }) =>
+      operator(params, { op: "endMission", body: payload }),
+    ),
 );
 
 /** `CommanderApi`, implemented. Needs only a `Sessions` service per request. */

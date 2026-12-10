@@ -5,6 +5,7 @@ import {
   CommanderApi,
   Debrief,
   DECISION_LIST_LIMITS,
+  EndMissionRequest,
   GrantRequest,
   ModelPause,
   ModeRequest,
@@ -54,6 +55,7 @@ describe("commander contract", () => {
       "game.disconnect POST /v1/game/disconnect",
       "game.map POST /v1/game/map",
       "game.tick POST /v1/game/tick",
+      "operator.endMission POST /v1/sessions/:session_id/factions/:faction/end",
       "operator.getDebrief GET /v1/sessions/:session_id/factions/:faction/debrief",
       "operator.getSession GET /v1/sessions/:session_id/factions/:faction",
       "operator.grantAi PUT /v1/sessions/:session_id/factions/:faction/grant",
@@ -271,5 +273,24 @@ describe("commander contract", () => {
       }),
     ).toBe(false);
     expect(DECISION_LIST_LIMITS).toEqual({ general: 200, rule: 100, sergeant: 100 });
+  });
+
+  it("ends a mission by epoch and says why a debrief was written", () => {
+    const end = { mission_epoch: 3, ended_by: "owner@example.com" };
+    expect(accepts(EndMissionRequest, end)).toBe(true);
+    expect(accepts(EndMissionRequest, { ended_by: "owner@example.com" })).toBe(false);
+    expect(accepts(EndMissionRequest, { mission_epoch: 3 })).toBe(false);
+    const debrief = {
+      status: "ready",
+      markdown: "# Debrief",
+      model: null,
+      written_at_ms: 1_788_645_300_000,
+    };
+    // A Commander from before `cause` sends none.
+    expect(accepts(Debrief, debrief)).toBe(true);
+    for (const cause of ["mission_ended", "operator", "disconnected", "timed_out"]) {
+      expect(accepts(Debrief, { ...debrief, cause })).toBe(true);
+    }
+    expect(accepts(Debrief, { ...debrief, cause: "crashed" })).toBe(false);
   });
 });

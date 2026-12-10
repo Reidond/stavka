@@ -41,6 +41,15 @@ export const AiGrant = Schema.Struct({
 });
 export type AiGrant = typeof AiGrant.Type;
 
+/**
+ * The owner ends the mission for this session and faction: the Commander
+ * decides nothing more in this `mission_epoch` and writes the debrief. Like a
+ * grant it names the epoch, so a click on a stale page cannot end a mission
+ * that has since restarted. `ended_by` is the Access identity the app verified.
+ */
+export const EndMissionRequest = Schema.Struct({ mission_epoch: Natural, ended_by: Text });
+export type EndMissionRequest = typeof EndMissionRequest.Type;
+
 /** An operator chooses `rule` or `llm`; only the Commander enters `degraded`. */
 export const ModeRequest = Schema.Struct({ mode: Schema.Literals(["rule", "llm"]) });
 export type ModeRequest = typeof ModeRequest.Type;
@@ -271,11 +280,28 @@ export const SessionDetail = Schema.Struct({
 });
 export type SessionDetail = typeof SessionDetail.Type;
 
+/**
+ * What made the Commander write a debrief. `mission_ended`: the addon said so
+ * on disconnect. `operator`: the owner ended the mission. `disconnected` and
+ * `timed_out`: a granted session that had made decisions went away without
+ * saying the mission was over; that debrief is interim, and a later
+ * `mission_ended` or `operator` end of the same epoch writes the final one.
+ */
+export const DebriefCause = Schema.Literals([
+  "mission_ended",
+  "operator",
+  "disconnected",
+  "timed_out",
+]);
+export type DebriefCause = typeof DebriefCause.Type;
+
 export const Debrief = Schema.Struct({
-  /** `unavailable` until the mission ends; `failed` when `stavka/heavy` could not write it. */
+  /** `unavailable` until a debrief is started; `failed` when `stavka/heavy` could not write it. */
   status: Schema.Literals(["unavailable", "writing", "ready", "failed"]),
   markdown: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Text),
   written_at_ms: Schema.NullOr(EpochMs),
+  /** Absent while `unavailable` and from a Commander that predates the key. */
+  cause: Schema.optionalKey(DebriefCause),
 });
 export type Debrief = typeof Debrief.Type;

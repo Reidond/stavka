@@ -164,6 +164,14 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
       .handle("setMode", ({ params, payload }) =>
         commander.operator.setMode({ params, payload }).pipe(Effect.catch(failed)),
       )
+      .handle("endMission", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const owner = yield* Owner;
+          return yield* commander.operator
+            .endMission({ params, payload: { ...payload, ended_by: owner.email } })
+            .pipe(Effect.catch(failed));
+        }),
+      )
       .handle("debrief", ({ params }) =>
         commander.operator.getDebrief({ params }).pipe(Effect.catch(failed)),
       )

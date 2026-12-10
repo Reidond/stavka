@@ -1,5 +1,6 @@
 import {
   Debrief,
+  EndMissionRequest,
   GrantRequest,
   ModeRequest,
   SessionDetail,
@@ -84,6 +85,15 @@ export const OperatorGrant = Schema.Struct({
 });
 export type OperatorGrant = typeof OperatorGrant.Type;
 
+/**
+ * "End mission" as the UI sends it: the epoch the owner was looking at. The app
+ * adds `ended_by` from the verified Access identity.
+ */
+export const OperatorEndMission = Schema.Struct({
+  mission_epoch: EndMissionRequest.fields.mission_epoch,
+});
+export type OperatorEndMission = typeof OperatorEndMission.Type;
+
 const session = "/sessions/:session_id/factions/:faction" as const;
 
 export const MeGroup = HttpApiGroup.make("me")
@@ -114,6 +124,12 @@ export const SessionsGroup = HttpApiGroup.make("sessions")
     HttpApiEndpoint.put("setMode", `${session}/mode`, {
       params: SessionParams,
       payload: ModeRequest,
+      success: SessionSummary,
+      error: sessionErrors,
+    }),
+    HttpApiEndpoint.post("endMission", `${session}/end`, {
+      params: SessionParams,
+      payload: OperatorEndMission,
       success: SessionSummary,
       error: sessionErrors,
     }),

@@ -1,4 +1,4 @@
-import { AiGrant } from "@stavka/commander-api";
+import { AiGrant, DebriefCause } from "@stavka/commander-api";
 import {
   type Command,
   CommanderMode,
@@ -186,6 +186,10 @@ export const DebriefDoc = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   started_at_ms: Nat,
   written_at_ms: NullableNumber,
+  /** Why it was written. Optional: a debrief stored before the key has none and is final. */
+  cause: Schema.optionalKey(DebriefCause),
+  /** The heavy request that is writing it, so a superseded call cannot fill it in. */
+  request_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type DebriefDoc = typeof DebriefDoc.Type;
 

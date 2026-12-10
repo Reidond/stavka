@@ -1,5 +1,6 @@
 import type {
   CommandState,
+  Debrief,
   ModelPause,
   ReceiptEntry,
   SessionSummary,
@@ -198,4 +199,20 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
     });
   }
   return notices;
+};
+
+/** Why a debrief was written, and whether a later one will replace it. */
+export const debriefCauseText = (cause: Debrief["cause"]): string | null => {
+  switch (cause) {
+    case "mission_ended":
+      return "Written when the game reported the end of the mission.";
+    case "operator":
+      return "Written when the owner ended the mission.";
+    case "disconnected":
+      return "Interim: written when the server disconnected without ending the mission. Ending the mission writes the final debrief.";
+    case "timed_out":
+      return "Interim: written when ticks stopped arriving. Ending the mission writes the final debrief.";
+    case undefined:
+      return null;
+  }
 };

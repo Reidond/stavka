@@ -163,3 +163,67 @@ describe("operator API: the war room", () => {
     expect(app.commander.received).toEqual([]);
   });
 });
+
+describe("operator API: end mission", () => {
+  const json = { "content-type": "application/json" };
+
+  it("ends the mission in the verified owner's name, for the epoch the page showed", async () => {
+    const app = harness();
+    const response = await app.fetch(`${session}/end`, {
+      method: "POST",
+      headers: { ...(await owner()), ...json },
+      body: JSON.stringify({ mission_epoch: 3, ended_by: "someone-else@example.com" }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ mission_ended: true });
+    expect(app.commander.received).toEqual([
+      {
+        call: "endMission",
+        payload: {
+          params: { session_id: "live-01", faction: "OPFOR" },
+          payload: { mission_epoch: 3, ended_by: "owner@example.com" },
+        },
+      },
+    ]);
+  });
+
+  it("keeps the Commander's 409 for another epoch and refuses a body without one", async () => {
+    const app = harness();
+    app.commander.fail = { code: "STALE_EPOCH", message: "the session is at epoch 4" };
+    const stale = await app.fetch(`${session}/end`, {
+      method: "POST",
+      headers: { ...(await owner()), ...json },
+      body: JSON.stringify({ mission_epoch: 3 }),
+    });
+    expect(stale.status).toBe(409);
+    expect(await errorCode(stale)).toBe("STALE_EPOCH");
+    const empty = await harness().fetch(`${session}/end`, {
+      method: "POST",
+      headers: { ...(await owner()), ...json },
+      body: JSON.stringify({}),
+    });
+    expect(empty.status).toBe(400);
+  });
+
+  it("lets nobody but the owner end a mission, and not from another origin", async () => {
+    const app = harness();
+    const visitor = await app.fetch(`${session}/end`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": await accessToken({ email: "visitor@example.com" }),
+        ...json,
+      },
+      body: JSON.stringify({ mission_epoch: 3 }),
+    });
+    expect(visitor.status).toBe(403);
+    expect(await errorCode(visitor)).toBe("OWNER_REQUIRED");
+    const foreign = await app.fetch(`${session}/end`, {
+      method: "POST",
+      headers: { ...(await owner()), ...json, origin: "https://evil.example" },
+      body: JSON.stringify({ mission_epoch: 3 }),
+    });
+    expect(foreign.status).toBe(403);
+    expect(await errorCode(foreign)).toBe("CROSS_ORIGIN");
+    expect(app.commander.received).toEqual([]);
+  });
+});

@@ -55,6 +55,17 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   `flagged` (a key was rejected; the operator has to act). `SessionDetail.notes`
   is the session's own log of mode changes, newest first, at most 50. All three
   keys are optional on the wire: a Commander from before them sends none.
+- **`endMission` is the owner's end of a mission**: `POST …/end` with the
+  `mission_epoch` (another epoch is a 409 `STALE_EPOCH`) and `ended_by`, the
+  Access identity the app verified. The Commander marks the mission ended,
+  drops orders it has not sent, decides nothing more in that epoch and starts
+  the debrief. It is idempotent and returns the `SessionSummary`.
+- **`Debrief.cause` says what started it**: `mission_ended` (the addon's
+  disconnect), `operator` (`endMission`), or `disconnected` / `timed_out` for
+  a granted session that had logged a decision and went away without ending
+  the mission. The last two are interim: one per epoch, replaced by the
+  debrief of a later `mission_ended` or `operator` end of the same epoch. A
+  session without a grant in the epoch, or without a decision, gets none.
 - **`SessionDetail.decisions` is bounded per decider** (`DECISION_LIST_LIMITS`:
   200 for the general, 100 each for the rule commander and the sergeants),
   merged newest first, so sergeant entries cannot push the general's out.

@@ -1,7 +1,9 @@
 import {
   type Debrief,
+  type DebriefCause,
   DECISION_LIST_LIMITS,
   type DecisionEntry,
+  type EndMissionRequest,
   type GrantRequest,
   type ModelPause,
   type ReceiptEntry,
@@ -113,6 +115,8 @@ export interface SessionEngineShape {
   readonly revokeAi: Effect.Effect<SessionSummary, EngineError>;
   readonly setMode: (mode: "rule" | "llm") => Effect.Effect<SessionSummary, EngineError>;
   readonly getDebrief: Effect.Effect<Debrief, EngineError>;
+  /** The owner ends the mission: nothing more is decided in this epoch and the debrief is written. */
+  readonly endMission: (request: EndMissionRequest) => Effect.Effect<SessionSummary, EngineError>;
   /** The Durable Object alarm: housekeeping, rules, sergeants, the general. */
   readonly alarm: Effect.Effect<void, StorageError>;
 }
@@ -125,6 +129,11 @@ export class SessionEngine extends Context.Service<SessionEngine, SessionEngineS
 const ACK: Acknowledgement = { protocol_version: 1, accepted: true };
 const OPEN: ReadonlyArray<CommandRecord["status"]> = ["queued", "sent", "accepted"];
 const MISSION_ENDED = "mission_ended";
+/** A debrief written because the session went away, not because the mission ended. */
+const INTERIM_DEBRIEF: ReadonlySet<DebriefCause | undefined> = new Set<DebriefCause | undefined>([
+  "disconnected",
+  "timed_out",
+]);
 /** Reasons the Commander itself writes on a command it closes without a receipt. */
 const RECEIPT_TIMEOUT = "receipt_timeout";
 const EPOCH_ENDED = "epoch_ended";
@@ -205,6 +214,11 @@ interface State {
 
 interface GeneralJob {
   readonly decisionId: string;
+  readonly epoch: number;
+  readonly request: DecideRequest;
+}
+
+interface DebriefJob {
   readonly epoch: number;
   readonly request: DecideRequest;
 }
@@ -938,12 +952,14 @@ export const makeSessionEngine = Effect.gen(function* () {
       const decoded = result.status === "ok" ? decodeGeneral(result.output) : null;
       if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
         const output = decoded.value;
-        if (state.meta.mode !== "llm") {
+        if (state.meta.mode !== "llm" || state.meta.mission_ended) {
           yield* repo.saveDecision({
             ...base,
             status: "discarded",
             intent: output.intent,
-            note: `the session left llm mode (${state.meta.mode}) while the general was deciding`,
+            note: state.meta.mission_ended
+              ? "the mission ended while the general was deciding"
+              : `the session left llm mode (${state.meta.mode}) while the general was deciding`,
           });
         } else {
           onModelSuccess(state, "general");
@@ -1196,7 +1212,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           continue;
         }
         onModelSuccess(state, "sergeant");
-        const acting = state.meta.mode === "llm";
+        const acting = state.meta.mode === "llm" && !state.meta.mission_ended;
         for (const [offset, entry] of batch.cases.entries()) {
           const key = `g${offset}`;
           const groupId = entry.group.id;
@@ -1209,7 +1225,8 @@ export const makeSessionEngine = Effect.gen(function* () {
           let orders: ReadonlyArray<LoggedOrder> = [];
           let reason = verdict.reason;
           let applied = false;
-          if (!acting) reason = `mode_${state.meta.mode}`;
+          if (!acting)
+            reason = state.meta.mission_ended ? "mission_ended" : `mode_${state.meta.mode}`;
           else if (verdict.action !== null) {
             const draft = actionDraft(verdict.action, entry, state.world);
             const standing = memoryOf(state, groupId).standing;
@@ -1311,15 +1328,17 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   const decodeDebrief = Schema.decodeUnknownExit(DebriefOutput);
 
-  const finishDebrief = (epoch: number, result: DecideResult) =>
+  const finishDebrief = (job: DebriefJob, result: DecideResult) =>
     Effect.gen(function* () {
       const state = yield* load;
       const doc = yield* repo.loadDebrief;
       if (
         state === null ||
         doc === null ||
-        doc.mission_epoch !== epoch ||
-        doc.status !== "writing"
+        doc.mission_epoch !== job.epoch ||
+        doc.status !== "writing" ||
+        // A final debrief was started while this interim one was being written.
+        (doc.request_id != null && doc.request_id !== job.request.request_id)
       ) {
         return;
       }
@@ -1344,18 +1363,36 @@ export const makeSessionEngine = Effect.gen(function* () {
       });
     });
 
-  const startDebrief = (state: State) =>
+  /**
+   * One debrief per epoch. `mission_ended` and `operator` always write it. A
+   * session that only went away (`disconnected`, `timed_out`) gets one if it
+   * was granted AI in this epoch and logged a decision, never otherwise; that
+   * one is interim, and a later real end of the same epoch replaces it.
+   */
+  const startDebrief = (state: State, cause: DebriefCause) =>
     Effect.gen(function* () {
+      const epoch = state.meta.mission_epoch;
+      const interim = INTERIM_DEBRIEF.has(cause);
       const existing = yield* repo.loadDebrief;
-      if (existing !== null && existing.mission_epoch === state.meta.mission_epoch) return null;
+      if (existing !== null && existing.mission_epoch === epoch) {
+        if (interim || !INTERIM_DEBRIEF.has(existing.cause)) return null;
+      }
+      if (interim) {
+        const granted = state.meta.grant !== null && state.meta.grant.mission_epoch === epoch;
+        if (!granted) return null;
+        const newest = yield* repo.listDecisions(1);
+        if (newest[0]?.mission_epoch !== epoch) return null;
+      }
       const input = yield* debriefInput(state);
       const doc: DebriefDoc = {
-        mission_epoch: state.meta.mission_epoch,
+        mission_epoch: epoch,
         status: "writing",
         markdown: null,
         model: null,
         started_at_ms: state.now,
         written_at_ms: null,
+        cause,
+        request_id: null,
       };
       // Game-server credentials never authorize model use: no grant, no model.
       if (!grantLive(state.meta, state.now)) {
@@ -1376,8 +1413,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         deadline_ms: settings.debriefDeadlineMs,
       };
       spend(state);
-      yield* repo.saveDebrief(doc);
-      return { epoch: state.meta.mission_epoch, request };
+      yield* repo.saveDebrief({ ...doc, request_id: request.request_id });
+      const job: DebriefJob = { epoch, request };
+      return job;
     });
 
   // --- ticks ------------------------------------------------------------------
@@ -1713,7 +1751,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         mission_ended: state.meta.mission_ended || ended,
       };
       note(state, `disconnected: ${body.reason}`);
-      const job = ended ? yield* startDebrief(state) : null;
+      const job = yield* startDebrief(state, ended ? "mission_ended" : "disconnected");
       yield* publish(state);
       yield* commit(state);
       return { ack: ACK, job };
@@ -1923,9 +1961,46 @@ export const makeSessionEngine = Effect.gen(function* () {
             markdown: doc.markdown,
             model: asText(doc.model),
             written_at_ms: doc.written_at_ms,
+            ...(doc.cause === undefined ? {} : { cause: doc.cause }),
           };
     return debrief;
   });
+
+  const endMission = (request: EndMissionRequest) =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      const epoch = state.meta.mission_epoch;
+      if (request.mission_epoch !== epoch) {
+        return yield* new StaleEpoch({
+          message: `the request names mission epoch ${request.mission_epoch}; the session is at ${epoch}`,
+        });
+      }
+      if (!state.meta.mission_ended) {
+        // Orders that have not left yet never will; sent ones keep their receipts.
+        for (const command of yield* repo.listCommands(epoch, ["queued"])) {
+          yield* repo.updateCommand(command.command_id, {
+            status: "rejected",
+            reason: MISSION_ENDED,
+            updated_at_ms: state.now,
+          });
+        }
+        state.meta = {
+          ...state.meta,
+          mission_ended: true,
+          general_early: null,
+          alarm_at_ms: null,
+        };
+        state.tactical = { ...state.tactical, untriaged: [] };
+        note(
+          state,
+          `mission ended by ${request.ended_by}: nothing more is decided in epoch ${epoch}`,
+        );
+      }
+      const job = yield* startDebrief(state, "operator");
+      yield* publish(state);
+      yield* commit(state);
+      return { summary: summaryOf(state), job };
+    });
 
   // --- the alarm --------------------------------------------------------------
 
@@ -1936,10 +2011,12 @@ export const makeSessionEngine = Effect.gen(function* () {
     const before = state.meta.mode;
     state.meta = { ...state.meta, alarm_at_ms: null };
     let changed = false;
+    let debriefJob: DebriefJob | null = null;
     if (state.meta.connected && !isConnected(state.meta, now)) {
       state.meta = { ...state.meta, connected: false };
       note(state, "ticks stopped arriving");
       changed = true;
+      if (!state.meta.mission_ended) debriefJob = yield* startDebrief(state, "timed_out");
     }
     reviewMode(state);
     const inflight = state.meta.general_inflight_since_ms;
@@ -1994,7 +2071,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     const sergeants = yield* startSergeants(state);
     if (changed || state.meta.mode !== before) yield* publish(state);
     yield* commit(state);
-    return sergeants;
+    return { sergeants, debrief: debriefJob };
   });
 
   const callSergeants = (job: SergeantJob) =>
@@ -2024,8 +2101,22 @@ export const makeSessionEngine = Effect.gen(function* () {
       Effect.catch((error) => Effect.logError("commander background work failed", error)),
     );
 
+  /** The heavy tier can take two minutes; nothing waits for it. */
+  const writeDebrief = (job: DebriefJob | null) =>
+    job === null
+      ? Effect.void
+      : background.run(
+          quiet(
+            inference
+              .decide(job.request)
+              .pipe(Effect.flatMap((result) => locked(finishDebrief(job, result)))),
+          ),
+        );
+
   const onAlarm = Effect.gen(function* () {
-    const sergeants = yield* locked(housekeeping);
+    const kept = yield* locked(housekeeping);
+    const sergeants = kept?.sergeants ?? null;
+    yield* writeDebrief(kept?.debrief ?? null);
     if (sergeants !== null) {
       const results = yield* callSergeants(sergeants);
       yield* locked(finishSergeants(sergeants, results));
@@ -2050,15 +2141,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     disconnect: (body) =>
       Effect.gen(function* () {
         const { ack, job } = yield* locked(disconnect(body));
-        if (job !== null) {
-          yield* background.run(
-            quiet(
-              inference
-                .decide(job.request)
-                .pipe(Effect.flatMap((result) => locked(finishDebrief(job.epoch, result)))),
-            ),
-          );
-        }
+        yield* writeDebrief(job);
         return ack;
       }),
     getSession: locked(getSession),
@@ -2066,6 +2149,12 @@ export const makeSessionEngine = Effect.gen(function* () {
     revokeAi: locked(revokeAi),
     setMode: (mode) => locked(setMode(mode)),
     getDebrief: locked(getDebrief),
+    endMission: (request) =>
+      Effect.gen(function* () {
+        const { summary, job } = yield* locked(endMission(request));
+        yield* writeDebrief(job);
+        return summary;
+      }),
     alarm: onAlarm,
   };
   return shape;
