@@ -89,7 +89,7 @@ describe("a general with nothing new to decide on", () => {
     const asked = decides(session);
     expect(asked).toHaveLength(2);
     expect(asked[1]?.input).toMatchObject({
-      trigger: "alarm",
+      trigger: "scheduled",
       objectives: expect.arrayContaining([
         expect.objectContaining({ id: "base-Farm", can_take_now: true }),
       ]),

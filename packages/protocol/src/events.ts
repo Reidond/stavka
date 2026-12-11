@@ -2,11 +2,18 @@ import { Schema } from "effect";
 
 import { NonNegativeFinite, Text, Vector3 } from "./primitives";
 
+/**
+ * `group_control_lost`: a player took the squad, or the group is gone or
+ * changed faction. `group_control_returned`: the player let it go and it
+ * takes orders again; sent only by an addon that was asked for `controllable`
+ * (`config_updates.report_player_control`).
+ */
 export const EventType = Schema.Literals([
   "group_spawned",
   "group_despawned",
   "group_destroyed",
   "group_control_lost",
+  "group_control_returned",
   "casualty",
   "enemy_detected",
 ]);

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import type { CommandRecord, DecisionRecord, Meta, World } from "../session/model";
+import { shownTrigger } from "../session/model";
 import { round } from "../session/world";
 
 export const DEBRIEF_INSTRUCTIONS = `You are writing the after-action debrief of an AI commander for the operator who ran the mission.
@@ -71,7 +72,7 @@ export const buildDebriefInput = (input: DebriefInput) => {
       .filter((decision) => decision.actor !== "sergeant")
       .map((decision) => ({
         actor: decision.actor,
-        trigger: decision.trigger,
+        trigger: shownTrigger(decision.trigger),
         status: decision.status,
         intent: decision.intent,
         note: decision.note,

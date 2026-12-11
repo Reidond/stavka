@@ -5,8 +5,11 @@
 // soon as the spawn completes (or `-stavkaTrialDelay <seconds>` later), and
 // watches it for WATCH seconds. A trial counts the times the engine dropped
 // the order's waypoint with the squad far from its destination
-// (StavkaGroups.drops). No network, no credentials; the result goes to
-// $profile:stavka-smoke-result.json like the smoke's.
+// (StavkaGroups.drops). `-stavkaSpawnAsAsked 1` puts each squad exactly on
+// the point asked for, as the addon did before it looked for open ground: the
+// "before" count. `-stavkaTrialKeep 1` leaves every squad in the world, so
+// later ones appear beside those already there. No network, no credentials;
+// the result goes to $profile:stavka-smoke-result.json like the smoke's.
 class StavkaTrials
 {
   static const float WATCH = 40;
@@ -25,6 +28,9 @@ class StavkaTrials
   string target;
   vector orderedFrom;
   int dropsBefore;
+  bool sampled;
+  bool keep;
+  string track;
   int heldBefore;
   // Totals over all trials.
   int ordered;
@@ -70,6 +76,8 @@ class StavkaTrials
     wanted = Requested();
     string value;
     if (System.GetCLIParam("stavkaTrialDelay", value)) delay = Number(value);
+    if (System.GetCLIParam("stavkaTrialKeep", value)) keep = Number(value) > 0;
+    if (System.GetCLIParam("stavkaSpawnAsAsked", value)) registry.spawnAsAsked = Number(value) > 0;
     started = registry.Now();
     Print("[StavkaTrial] " + wanted.ToString() + " first-order trials, order " + delay.ToString() + " s after the spawn completes, watched " + WATCH.ToString() + " s each.", LogLevel.NORMAL);
   }
@@ -163,6 +171,9 @@ class StavkaTrials
       dropsBefore = registry.drops;
       heldBefore = registry.heldOrders;
       registry.Execute(attack);
+      sampled = false;
+      track = "";
+      Note("at the order: " + registry.DescribeMovement(managed));
       ordered++;
       stage = 4;
       stageAt = now;
@@ -171,6 +182,13 @@ class StavkaTrials
     if (stage == 4)
     {
       if (!managed) { Note("squad lost while watched"); stage = 1; return; }
+      AIAgent head = managed.entity.GetLeaderAgent();
+      if (head && head.GetControlledEntity() && track.Length() < 900)
+      {
+        vector at = head.GetControlledEntity().GetOrigin();
+        track += " " + (Math.Round(at[0] * 10) / 10).ToString() + "," + (Math.Round(at[2] * 10) / 10).ToString();
+      }
+      if (!sampled && now - stageAt >= 6) { sampled = true; Note("6 s after the order: " + registry.DescribeMovement(managed)); }
       if (now - stageAt < WATCH) return;
       int drops = registry.drops - dropsBefore;
       StavkaCommandReceipt order = registry.receipts.Get(Id("attack"));
@@ -182,13 +200,14 @@ class StavkaTrials
       if (walked > 15) moved++;
       string error = registry.lastDropError;
       if (drops >= 1) errors.Set(error, errors.Get(error) + 1);
+      if (drops >= 1) Note("leader track, 1 s apart:" + track);
       Note("drops=" + drops.ToString() + " receipt=" + order.status + " " + order.reason + " walked=" + Math.Round(walked).ToString() + " m held=" + (registry.heldOrders - heldBefore).ToString());
       StavkaCommand despawn = new StavkaCommand();
       despawn.id = Id("despawn");
       despawn.kind = "despawn_group";
       despawn.groupId = managed.state.id;
       despawn.valid = true;
-      registry.Execute(despawn);
+      if (!keep) registry.Execute(despawn);
       stage = 5;
       stageAt = now;
       return;
@@ -209,6 +228,7 @@ class StavkaTrials
     string summary = "\"trials\":" + ordered.ToString() + ",\"dropped\":" + dropped.ToString() + ",\"dropped_twice\":" + droppedTwice.ToString();
     summary += ",\"orders_failed\":" + failedOrders.ToString() + ",\"orders_held\":" + held.ToString() + ",\"squads_walked\":" + moved.ToString();
     summary += ",\"spawn_failures\":" + spawnFailures.ToString() + ",\"delay_seconds\":" + delay.ToString() + ",\"move_errors\":{" + byError + "}";
+    summary += ",\"spawn_as_asked\":" + registry.spawnAsAsked.ToString() + ",\"squads_kept\":" + keep.ToString() + ",\"spawns_placed_on_open_ground\":" + registry.spawnsMoved.ToString();
     Print("[StavkaTrial] RESULT {" + summary + "}", LogLevel.NORMAL);
     string runId;
     string fingerprint;

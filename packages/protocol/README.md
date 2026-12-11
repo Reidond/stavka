@@ -40,6 +40,37 @@ Every pairing of old and new works: an old Commander never asks, so a new addon
 sends the bodies it always sent; an old addon ignores the request, so a new
 Commander sees no `capturable` and treats every objective as it did before.
 
+## A squad a player has
+
+Added 2026-12-11, protocol version unchanged.
+
+| Where                                                              | Key                                      | Meaning                                                                                                                                                                 |
+| ------------------------------------------------------------------ | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tick reply, `config_updates`                                       | `report_player_control: true` (optional) | The Commander reads `controllable` and `group_control_returned`. The addon then sends them, for the rest of the game process. An addon that does not know it ignores it |
+| Group, in `snapshot.friendly_groups` and `changes.groups_upserted` | `controllable` (optional boolean)        | `false` while a player has the squad; absent otherwise                                                                                                                  |
+| Event `type`                                                       | `group_control_returned`                 | The player let the squad go; it takes orders again                                                                                                                      |
+
+"Has" is decided by the addon (`StavkaGroups.PlayerHold`, `mods/Stavka/README.md`):
+a player in the group, a player controlling one of its characters, or a
+soldier of it recruited into a player's group. While it lasts the squad's
+order has failed with `control_lost`, every order to it fails with
+`group_not_controllable`, and `strength.current` counts its living soldiers
+wherever the player took them.
+
+- An addon that was asked sends the row with `controllable: false` in the tick
+  the takeover is seen, with a `group_control_lost` event, and resends the row
+  without the key, with `group_control_returned`, when it ends.
+- An addon that was not asked sends neither the key nor the new event: the
+  squad's id goes to `groups_destroyed` while a player has it and the row
+  comes back in `groups_upserted` afterwards. That is what an older Commander
+  already saw, except that the squad now returns.
+- `group_control_lost` without `controllable: false` on the row still means
+  what it did: the group is gone or changed faction, and does not return.
+
+Every pairing of old and new works, as for `capturable`. The app's game
+ingress decodes the same schemas, so it must carry this version before a
+Commander that asks is deployed behind it.
+
 ## Reading an objective
 
 - `status` `contested`: an enemy of the base's owner stands in it. The

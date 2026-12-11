@@ -172,6 +172,11 @@ class StavkaRuntime
         StavkaObjectiveState.s_bReportCapturable = true;
         Print("[Stavka] Objectives now say whether they can be taken (capturable).", LogLevel.NORMAL);
       }
+      if (reply.reportPlayerControl && !StavkaGroupState.s_bReportPlayerControl)
+      {
+        StavkaGroupState.s_bReportPlayerControl = true;
+        Print("[Stavka] Squads a player takes stay in the snapshot and say so (controllable).", LogLevel.NORMAL);
+      }
       forceFull = reply.full;
       if (tick == 0) Print("[Stavka] First snapshot acknowledged.", LogLevel.NORMAL);
       else if (tick % 60 == 0) Print("[Stavka] Snapshot acknowledged: tick=" + tick.ToString(), LogLevel.NORMAL);

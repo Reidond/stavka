@@ -118,6 +118,14 @@ export const ConfigUpdates = Schema.Struct({
    * an addon that does not know this update ignores it.
    */
   report_capturable: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `true` asks the addon to keep a squad a player has in the snapshot with
+   * `controllable: false`, and to send `group_control_returned` when the
+   * player lets it go, for the rest of the game process. An addon that was
+   * not asked drops such a squad from the snapshot; one that does not know
+   * this update ignores it.
+   */
+  report_player_control: Schema.optionalKey(Schema.Boolean),
 });
 export type ConfigUpdates = typeof ConfigUpdates.Type;
 
