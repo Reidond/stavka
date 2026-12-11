@@ -130,7 +130,8 @@ export default test<Act, Record<string, never>, { app: typeof app }>({
           identity: g.frequency<Identity>([3, g.element(PEOPLE)], [2, g.element(REFUSALS)]),
           bearer: g.element<Bearer>(["game", "wrong", "none"]),
           origin: g.element<Origin>(["none", "same", "foreign"]),
-          transport: route.method === "GET" ? g.element<Transport>(["http", "ws"]) : ("http" as const),
+          transport:
+            route.method === "GET" ? g.element<Transport>(["http", "ws"]) : ("http" as const),
         }) as never,
       ),
     );
@@ -162,7 +163,12 @@ export default test<Act, Record<string, never>, { app: typeof app }>({
       );
     }
 
-    for (const secret of [info.gameBearer, info.hostBearer, info.audience, String(info.privateJwk.d)]) {
+    for (const secret of [
+      info.gameBearer,
+      info.hostBearer,
+      info.audience,
+      String(info.privateJwk.d),
+    ]) {
       assert(!answer.text.includes(secret), "no-secret-in-body", `the answer carries a secret`);
     }
     const jwt = w.apps.app.jwt;

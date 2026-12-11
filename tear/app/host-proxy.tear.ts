@@ -40,7 +40,12 @@ type Act =
   | { readonly op: "exit"; readonly run: string }
   | { readonly op: "tunnel"; readonly mode: TunnelMode };
 
-type Request = { readonly who: Who; readonly method: string; readonly path: string; readonly body?: unknown };
+type Request = {
+  readonly who: Who;
+  readonly method: string;
+  readonly path: string;
+  readonly body?: unknown;
+};
 
 interface Trial {
   readonly stack: Stack;
@@ -100,7 +105,14 @@ const proxy = host<Trial, Act, Answer, Snap>({
     const agent = await Agent.start(ctx.seed, { bearer: stack.info.hostBearer });
     const tunnel = await Tunnel.start(agent.url);
     await stack.hostAgentAt(tunnel.url);
-    return { stack, signer: await signer(stack.info), agent, tunnel, aliases: new Map(), before: 0 };
+    return {
+      stack,
+      signer: await signer(stack.info),
+      agent,
+      tunnel,
+      aliases: new Map(),
+      before: 0,
+    };
   },
   async act(trial, action) {
     trial.before = trial.tunnel.exchanges.length;
@@ -160,7 +172,8 @@ export default test<Act, Record<string, never>, { proxy: typeof proxy }>({
       out.push(choice<Act>({ op: "check", who: "owner", scenario }, 2));
     }
     out.push(choice<Act>({ op: "get-check", run: "unknown" }));
-    for (const run of w.snapshots.proxy.runs) out.push(choice<Act>({ op: "get-check", run: run.run }));
+    for (const run of w.snapshots.proxy.runs)
+      out.push(choice<Act>({ op: "get-check", run: run.run }));
     for (const build of [BUILDS[2], GONE_BUILD]) out.push(choice<Act>({ op: "install", build }));
     for (const run of w.snapshots.proxy.runs.filter((entry) => LIVE.has(String(entry.status)))) {
       out.push(choice<Act>({ op: "exit", run: run.run }, 2));

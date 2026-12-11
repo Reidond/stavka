@@ -14,7 +14,11 @@ import { LOCK_RACE, LOCK_RACE_ISSUE } from "../support/known-bugs.ts";
 type Build = (typeof BUILDS)[number];
 
 type Act =
-  | { readonly op: "lifecycle"; readonly via: "api" | "cli"; readonly action: "start" | "stop" | "restart" }
+  | {
+      readonly op: "lifecycle";
+      readonly via: "api" | "cli";
+      readonly action: "start" | "stop" | "restart";
+    }
   | { readonly op: "install"; readonly via: "api" | "cli"; readonly build: Build | "missing" }
   /** A check on the oldest upload, the build retention removes first. */
   | { readonly op: "check" }
@@ -126,10 +130,10 @@ export default test<Act, State, { agent: typeof agent }>({
       );
       if (call.path !== "/v1/server/addon/start" && reply.status === 200) {
         const state = (reply.body as { state?: unknown }).state;
-        expect(
-          { op: call.path, state },
-          "lifecycle-result",
-        ).toEqual({ op: call.path, state: call.path.endsWith("/stop") ? "stopped" : "running" });
+        expect({ op: call.path, state }, "lifecycle-result").toEqual({
+          op: call.path,
+          state: call.path.endsWith("/stop") ? "stopped" : "running",
+        });
       }
     } else {
       // The CLI prints one JSON document and exits 0, or names its error on stderr.

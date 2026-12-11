@@ -78,7 +78,12 @@ export class Agent {
   /** Everything the agent wrote on stdout and stderr, API and CLI alike. */
   output = "";
 
-  private constructor(dir: string, bearer: string, env: Readonly<Record<string, string>>, server: boolean) {
+  private constructor(
+    dir: string,
+    bearer: string,
+    env: Readonly<Record<string, string>>,
+    server: boolean,
+  ) {
     this.dir = dir;
     this.data = join(dir, "data");
     this.bearer = bearer;
@@ -152,7 +157,9 @@ export class Agent {
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
       if (child.exitCode !== null) {
-        throw new Error(`the host agent exited with ${child.exitCode}: ${this.output.slice(-2000)}`);
+        throw new Error(
+          `the host agent exited with ${child.exitCode}: ${this.output.slice(-2000)}`,
+        );
       }
       try {
         const reply = await this.request("GET", "/v1/server");

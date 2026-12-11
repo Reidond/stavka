@@ -5,7 +5,14 @@
 // server operation can overlap the way they do on the host.
 import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
 
-import { BUILDS, codeOf, type Reply, SCENARIOS, SCENARIO_NAMES, type Scenario } from "./support/agent.ts";
+import {
+  BUILDS,
+  codeOf,
+  type Reply,
+  SCENARIOS,
+  SCENARIO_NAMES,
+  type Scenario,
+} from "./support/agent.ts";
 import { CHECK_PREFIX, type Outcome, SERVER } from "./support/fake-podman.ts";
 import { agentHost, type Call, type Snap } from "./support/host.ts";
 import { LOCK_RACE, LOCK_RACE_ISSUE } from "../support/known-bugs.ts";
@@ -204,7 +211,11 @@ export default test<Act, State, { agent: typeof agent }>({
     }
     for (const run of snap.runs) {
       const spec = SCENARIOS[run.scenario as Scenario];
-      assert(spec !== undefined, "run-scenario-listed", `${run.run} has scenario ${String(run.scenario)}`);
+      assert(
+        spec !== undefined,
+        "run-scenario-listed",
+        `${run.run} has scenario ${String(run.scenario)}`,
+      );
       expect(
         { run: run.run, kind: run.kind, timeout_seconds: run.timeout_seconds },
         "run-agrees-with-list",
@@ -217,7 +228,8 @@ export default test<Act, State, { agent: typeof agent }>({
       const create = check.create ?? {};
       const mount = (destination: string) =>
         create.mounts?.find((entry) => entry.destination === destination);
-      const addons = run.build === null ? "<trial>/data/sources" : `<trial>/data/builds/${String(run.build)}`;
+      const addons =
+        run.build === null ? "<trial>/data/sources" : `<trial>/data/builds/${String(run.build)}`;
       expect(
         {
           image: create.image,
@@ -226,8 +238,14 @@ export default test<Act, State, { agent: typeof agent }>({
           ports: create.portmappings ?? [],
           network: create.netns?.nsmode,
           result: [mount("/result")?.source, mount("/result")?.options?.includes("ro")],
-          addons: [mount("/addons/Stavka")?.source, mount("/addons/Stavka")?.options?.includes("ro")],
-          game: (create.volumes ?? []).map((volume) => [volume.dest, volume.options?.includes("ro")]),
+          addons: [
+            mount("/addons/Stavka")?.source,
+            mount("/addons/Stavka")?.options?.includes("ro"),
+          ],
+          game: (create.volumes ?? []).map((volume) => [
+            volume.dest,
+            volume.options?.includes("ro"),
+          ]),
         },
         "container-spec",
       ).toEqual({

@@ -193,9 +193,11 @@ export const observe = async (trial: Trial): Promise<Snap> => {
     locks: locks.map((lock) => lock.name).sort(),
     install: stable(trial, (install.body as { install?: unknown } | null)?.install ?? null),
     server: { state: status?.state ?? null, addon_build: status?.addon_build ?? null },
-    builds: (((builds.body as { builds?: unknown } | null)?.builds ?? []) as ReadonlyArray<{
-      build: string;
-    }>).map((entry) => entry.build),
+    builds: (
+      ((builds.body as { builds?: unknown } | null)?.builds ?? []) as ReadonlyArray<{
+        build: string;
+      }>
+    ).map((entry) => entry.build),
     podman: stable(trial, {
       ...view,
       // The agent's own reads (info, list, ping, inspect, logs, image) are not actions.

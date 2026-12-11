@@ -40,7 +40,10 @@ export class Tunnel {
           request.headers,
           Buffer.concat(chunks),
         ).then(({ status, type, text }) => {
-          response.writeHead(status, { "content-type": type, "content-length": Buffer.byteLength(text) });
+          response.writeHead(status, {
+            "content-type": type,
+            "content-length": Buffer.byteLength(text),
+          });
           response.end(text);
         });
       });
@@ -65,7 +68,8 @@ export class Tunnel {
     headers: Readonly<Record<string, string | string[] | undefined>>,
     body: Buffer,
   ): Promise<{ status: number; type: string; text: string }> {
-    const authorization = typeof headers["authorization"] === "string" ? headers["authorization"] : null;
+    const authorization =
+      typeof headers["authorization"] === "string" ? headers["authorization"] : null;
     if (this.mode === "down") {
       this.exchanges.push({ method, path, authorization, status: 502, body: null });
       return { status: 502, type: "text/plain", text: "Bad Gateway" };
@@ -90,7 +94,11 @@ export class Tunnel {
       // Not JSON: the text is the body.
     }
     this.exchanges.push({ method, path, authorization, status: upstream.status, body: parsed });
-    return { status: upstream.status, type: upstream.headers.get("content-type") ?? "text/plain", text };
+    return {
+      status: upstream.status,
+      type: upstream.headers.get("content-type") ?? "text/plain",
+      text,
+    };
   }
 
   close(): Promise<void> {

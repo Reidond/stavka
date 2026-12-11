@@ -79,7 +79,11 @@ export const signer = async (info: StackInfo): Promise<Signer> => {
   const rs256 = async (claims: object, key: CryptoKey): Promise<string> => {
     const head = b64(JSON.stringify({ alg: "RS256", typ: "JWT", kid: KID }));
     const body = b64(JSON.stringify(claims));
-    const signature = await crypto.subtle.sign(RS256, key, new TextEncoder().encode(`${head}.${body}`));
+    const signature = await crypto.subtle.sign(
+      RS256,
+      key,
+      new TextEncoder().encode(`${head}.${body}`),
+    );
     return `${head}.${body}.${b64(new Uint8Array(signature))}`;
   };
 
