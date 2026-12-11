@@ -88,10 +88,13 @@ const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" } as const;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-/** Keys ending in these names hold wall-clock values; they are left out of what a test compares. */
-const CLOCK_KEYS = /(_at_ms|^latency_ms|^since_ms|^until_ms|^timestamp)$/;
+/**
+ * Keys that hold wall-clock values, and the session id, which is new for every
+ * trial of a process: they are left out of what a test compares.
+ */
+const CLOCK_KEYS = /(_at_ms|^at_ms|^latency_ms|^since_ms|^until_ms|^timestamp|^session_id)$/;
 
-/** A JSON value without its wall-clock fields, so two runs of the same steps agree. */
+/** A JSON value without those fields, so two runs of the same steps agree. */
 export const withoutClock = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(withoutClock);
   if (typeof value !== "object" || value === null) return value;
