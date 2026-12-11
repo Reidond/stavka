@@ -68,21 +68,33 @@ export default test<Act, State, { page: typeof page }>({
     const snap = w.snapshots.page as Snap | undefined;
     const behind =
       snap !== undefined && (snap.shown.view !== "LIVE" || snap.shown.tick !== snap.serverTick);
-    // Mostly let time pass while the link is down or the tab is catching up,
-    // so that what is due falls due; cut a link that is up and steady, and
-    // mostly heal one only once the tab has noticed.
-    const waiting = link !== "up" || behind;
-    const network =
-      link === "up"
-        ? [
-            choice<Act>({ op: "cut", link: "hold" }, behind ? 1 : 2),
-            choice<Act>({ op: "cut", link: "refuse" }),
-          ]
-        : [choice<Act>({ op: "heal" }, snap?.shown.view === "LIVE" ? 1 : 3)];
+    const tab = hidden ? [choice<Act>({ op: "show" }, 3)] : [];
+    // A cut link: let time pass until the tab notices, then mostly heal it.
+    if (link !== "up") {
+      const noticed = snap !== undefined && snap.shown.view !== "LIVE";
+      return [
+        choice<Act>({ op: "watch" }, noticed ? 1 : 6),
+        choice<Act>({ op: "heal" }, noticed ? 4 : 1),
+        choice<Act>({ op: "tick" }),
+        ...tab,
+      ];
+    }
+    // Catching up: mostly let time pass, so that what is due falls due.
+    if (behind) {
+      return [
+        choice<Act>({ op: "watch" }, 6),
+        choice<Act>({ op: "tick" }),
+        choice<Act>({ op: "cut", link: "hold" }),
+        choice<Act>({ op: "cut", link: "refuse" }),
+        ...tab,
+      ];
+    }
+    // Steady: cut the link, send a tick, or switch tabs.
     return [
-      choice<Act>({ op: "watch" }, waiting ? 6 : 1),
+      choice<Act>({ op: "watch" }),
       choice<Act>({ op: "tick" }, 2),
-      ...network,
+      choice<Act>({ op: "cut", link: "hold" }, 2),
+      choice<Act>({ op: "cut", link: "refuse" }),
       hidden ? choice<Act>({ op: "show" }, 2) : choice<Act>({ op: "hide" }),
     ];
   },

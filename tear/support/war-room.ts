@@ -98,8 +98,8 @@ export interface Timings {
 
 /** Longest `watch`; Tear gives an action ten seconds. */
 const WATCH_MS = 8_500;
-/** A `watch` with nothing pending lets this much time pass. */
-const IDLE_WATCH_MS = 2_000;
+/** A `watch` with nothing still to fall due lets this much time pass: one read interval. */
+const IDLE_WATCH_MS = 3_000;
 const POLL_MS = 200;
 /** A requirement is looked at this long after it falls due: the strip renders once a second. */
 const LOOK_AFTER_MS = 300;
@@ -356,17 +356,25 @@ const shows = (trial: Trial, timings: Timings, shown: Shown): boolean => {
   return false;
 };
 
+/**
+ * Lets time pass: until the next requirement falls due, or less once the tab
+ * already shows what it requires; one read interval when every requirement
+ * already fell due.
+ */
 const watch = async (trial: Trial, timings: Timings): Promise<Shown> => {
   const started = Date.now();
+  const { live, notLive } = dueTimes(trial, timings);
+  const pending = [live, notLive].filter((at): at is number => at !== null && at > started);
+  const next = pending.length === 0 ? null : Math.min(...pending);
   for (;;) {
     const shown = await trial.tab.read();
     const now = Date.now();
-    const { live, notLive } = dueTimes(trial, timings);
-    const next = Math.min(live ?? Infinity, notLive ?? Infinity);
     if (now - started >= WATCH_MS) return shown;
-    if (next !== Infinity && now >= next + LOOK_AFTER_MS) return shown;
-    if (next !== Infinity && shows(trial, timings, shown)) return shown;
-    if (next === Infinity && now - started >= IDLE_WATCH_MS) return shown;
+    if (next === null) {
+      if (now - started >= IDLE_WATCH_MS) return shown;
+    } else if (now >= next + LOOK_AFTER_MS || shows(trial, timings, shown)) {
+      return shown;
+    }
     await sleep(POLL_MS);
   }
 };
