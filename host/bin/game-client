@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# game-client — explicit operator action: a real Arma Reforger game client on
+# the game host, in a container, for tests that need a player on the live
+# server. Runs on a developer machine and drives the host over SSH. Never part
+# of CI or `pnpm verify`. See host/README.md, "The game client".
+#
+#   host/bin/game-client build          build the image on the host from host/client
+#   host/bin/game-client start          start the client (display only) in the game
+#                                       server's network namespace, and the viewer
+#   host/bin/game-client stop           remove both containers; Steam's state stays
+#   host/bin/game-client restart        stop, then start
+#   host/bin/game-client status         both containers, and whether the client still
+#                                       shares the running server's network
+#   host/bin/game-client gpu-check      Vulkan device, OpenGL renderer, vkcube
+#   host/bin/game-client steam [args]   start Steam on the display (sign-in is the
+#                                       owner's, through the viewer)
+#   host/bin/game-client play [args]    start the game through Steam as a client of
+#                                       the server at 127.0.0.1 with the server's addon
+#   host/bin/game-client shot [name] [file]
+#                                       screenshot into ~/stavka/client/evidence on the
+#                                       host; with a file, also copy the PNG there
+#   host/bin/game-client xdo <args>     xdotool on the display (clicks, keys)
+#   host/bin/game-client exec <cmd>     a command inside the client container
+#   host/bin/game-client logs           the display's and Steam's recent output
+#
+# Two containers from one image, localhost/stavka/game-client:latest:
+#   stavka-game-client       Xvnc on the GPU, Steam, Proton, the game. It joins the
+#                            network namespace of reforger-server, so the game server
+#                            is 127.0.0.1:2001 for it and neither container publishes
+#                            a game port. It opens no port; its VNC is a Unix socket.
+#   stavka-game-client-view  noVNC, published on the host's 127.0.0.1:6080 only.
+# State is under ~/stavka/client on the host, owner-only.
+set -eu
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+host="${STAVKA_HOST:-silverblue}"
+image="localhost/stavka/game-client:latest"
+client="stavka-game-client"
+view="stavka-game-client-view"
+server="reforger-server"
+state="stavka/client"
+view_port=6080
+# The game: Steam app, the addon's project id, and the launch parameters that
+# make it a client of the server on this network namespace's loopback.
+app_id=1874880
+addon_id=6A4B4D6187F605E0
+
+# STAVKA_SSH_OPTIONS: extra ssh options, for example a ControlPath over a slow link.
+ssh_cmd="ssh -o BatchMode=yes -o ConnectTimeout=15 ${STAVKA_SSH_OPTIONS:-}"
+on_host() { $ssh_cmd "$host" "$@"; }
+in_client() { # command line, run by bash inside the client container
+  on_host "podman exec $client bash -c $(printf '%q' "$1")"
+}
+quote() { local out="" arg; for arg in "$@"; do out+=" $(printf '%q' "$arg")"; done; printf '%s' "${out# }"; }
+
+cmd="${1:-}"
+[ "$#" -gt 0 ] && shift
+
+start_script="set -eu
+mkdir -p ~/$state/home ~/$state/run ~/$state/evidence
+chmod 700 ~/$state ~/$state/home ~/$state/run ~/$state/evidence
+podman image exists $image || { echo 'game-client: no image; run host/bin/game-client build' >&2; exit 66; }
+[ \"\$(podman inspect $server --format '{{.State.Running}}' 2>/dev/null)\" = true ] \
+  || { echo 'game-client: $server is not running; the client shares its network' >&2; exit 69; }
+started=\$(podman inspect $server --format '{{.State.StartedAt}}')
+if podman container exists $client; then
+  echo 'game-client: $client exists; use restart' >&2; exit 65
+fi
+uid=\$(id -u); gid=\$(id -g)
+# label=disable: the addon directory carries the server container's private
+# SELinux label and must not be relabelled. seccomp and unmask: Steam's runtime
+# (pressure-vessel) makes its own user namespaces inside the container.
+# --rm: while this container exists, even stopped, Podman refuses to remove
+# $server, so its unit's stop, restart and boot-time run --replace fail and the
+# game server stays down. With --rm a stopped client is gone, and Podman
+# removes it at its first command after a reboot.
+podman run -d --rm --name $client \
+  --network container:$server \
+  --userns=keep-id --user \$uid:\$gid \
+  --passwd-entry \"player:*:\$uid:\$gid:Stavka game client:/home/player:/bin/bash\" \
+  --device /dev/dri \
+  --security-opt label=disable --security-opt seccomp=unconfined --security-opt unmask=ALL \
+  --shm-size 2g --stop-timeout 20 \
+  --label stavka.server-started=\"\$started\" \
+  -v ~/$state/home:/home/player \
+  -v ~/$state/run:/run/stavka-client \
+  -v ~/$state/evidence:/evidence \
+  -v ~/stavka/agent/addons:/addons:ro \
+  $image >/dev/null
+if ! podman container exists $view; then
+  podman run -d --name $view \
+    -p 127.0.0.1:$view_port:$view_port \
+    --userns=keep-id --user \$uid:\$gid \
+    --security-opt label=disable \
+    -v ~/$state/run:/run/stavka-client \
+    $image /usr/local/bin/client-view >/dev/null
+fi
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+  [ -S ~/$state/run/vnc.sock ] && break
+  sleep 0.5
+done
+[ -S ~/$state/run/vnc.sock ] || { podman logs --tail 20 $client >&2; echo 'game-client: the display did not start' >&2; exit 70; }
+echo 'game-client: started. Viewer: ssh -N -L $view_port:127.0.0.1:$view_port $host, then http://127.0.0.1:$view_port/vnc.html?autoconnect=1&resize=scale'"
+
+stop_script="podman rm -f -t 20 $client >/dev/null 2>&1 || true
+podman rm -f -t 5 $view >/dev/null 2>&1 || true
+echo 'game-client: stopped'"
+
+case "$cmd" in
+  build)
+    on_host 'mkdir -p ~/stavka/build'
+    rsync -a --delete -e "$ssh_cmd" "$repo/host/client/" "$host:stavka/build/client/"
+    on_host "cd ~/stavka/build/client && podman build -t $image . >&2"
+    echo "game-client: built $image on $host" >&2
+    ;;
+  start) on_host "$start_script" ;;
+  stop) on_host "$stop_script" ;;
+  restart) on_host "$stop_script"; on_host "$start_script" ;;
+  status)
+    on_host "podman ps -a --filter name=^$client --format '{{.Names}} {{.Status}} {{.Ports}}'
+if podman container exists $client; then
+  now=\$(podman inspect $server --format '{{.State.StartedAt}}' 2>/dev/null || true)
+  then=\$(podman inspect $client --format '{{index .Config.Labels \"stavka.server-started\"}}')
+  if [ \"\$now\" = \"\$then\" ]; then echo 'network: shared with the running $server'
+  else echo 'network: stale, $server restarted since; run host/bin/game-client restart'; fi
+  echo 'server unit: systemctl --user stop/restart $server fails while this container exists; host/bin/game-client stop first, start after'
+fi"
+    ;;
+  gpu-check) in_client "client-gpu-check" ;;
+  steam)
+    in_client ". /run/stavka-client/session.env; nohup steam $(quote "$@") >/run/stavka-client/steam.log 2>&1 &"
+    echo "game-client: Steam is starting; watch it with shot or the viewer" >&2
+    ;;
+  play)
+    # -client: connect to the server on this machine (the shared loopback).
+    # -addonsDir/-addons: the same loose addon directory the server loads.
+    in_client ". /run/stavka-client/session.env; nohup steam -applaunch $app_id -client -addonsDir 'Z:\\addons' -addons $addon_id -window -noSplash $(quote "$@") >>/run/stavka-client/steam.log 2>&1 &"
+    ;;
+  shot)
+    name="${1:-}"; file="${2:-}"
+    path="$(in_client "client-shot $(quote $name)")"
+    echo "$host:~/$state/evidence/${path#/evidence/}"
+    if [ -n "$file" ]; then on_host "cat ~/$state/evidence/$(printf '%q' "${path#/evidence/}")" > "$file"; fi
+    ;;
+  xdo) in_client "xdotool $(quote "$@")" ;;
+  exec) in_client "$(quote "$@")" ;;
+  logs)
+    on_host "podman logs --tail 20 $client; tail -n 40 ~/$state/run/xvnc.log ~/$state/run/steam.log 2>/dev/null"
+    ;;
+  -h|--help|help|'') sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "game-client: unknown command $cmd" >&2; exit 64 ;;
+esac

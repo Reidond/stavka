@@ -37,9 +37,12 @@ Volume=%h/stavka/server/profile:/profile:Z
 # `-server <world>` because the engine refuses `-config` together with a loose
 # `-addons`; `-logStats` feeds the agent's player count. The world is the
 # addon's Conflict on Arland, a child of the base game's Conflict world, so the
-# campaign's bases exist and the bridge reports them as objectives. The image
-# adds `-stavkaEpoch <n>`, a new mission epoch for every game process.
-Exec=server -server {F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -logStats 10000
+# campaign's bases exist and the bridge reports them as objectives. It is named
+# by path, without its `{GUID}`: the server hands its `-server` string to a
+# joining client as typed, and the client opens it as a plain path, so with the
+# GUID no client gets in (host/README.md, "The world"). The image adds
+# `-stavkaEpoch <n>`, a new mission epoch for every game process.
+Exec=server -server Worlds/StavkaConflict_Arland.ent -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -logStats 10000
 PodmanArgs=--rm=false --restart=on-failure:5 --stop-timeout 30 -d
 
 [Service]

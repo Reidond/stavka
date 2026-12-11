@@ -834,11 +834,27 @@ real supplies is open (spike S9).
 `silverblue` is the game host: Fedora Silverblue, 24 cores, 62 GB RAM, Radeon
 RX 9070, 1.8 TB free, rootless Podman 6.2.1. Since 2026-12-10 it holds the
 `reforger-server` image built from `host/reforger/Dockerfile` and the dedicated
-server (Steam app 1874900, build 26937022, game 1.9.0.47) in the named volume
-`stavka-reforger-server`, installed by anonymous SteamCMD. Run data lives under
-`~/stavka`. The host agent and the tunnel connector run as user units, and the
-`reforger-server` container is defined and stopped: it has no profile with
-credentials yet and publishes no port. The Tools are not installed (spike S1).
+server in the named volume `stavka-reforger-server`, installed by anonymous
+SteamCMD: since 2026-12-11 Steam app 1874900 build 26634883, game 1.9.0.42,
+the build Steam's public branch serves; before it build 26937022, game
+1.9.0.47. Run data lives under `~/stavka`. The host agent and the tunnel
+connector run as user units, and the `reforger-server` container plays the
+addon's Conflict world with the profile's credentials and publishes no port.
+The Tools are not installed (spike S1).
+
+The server runs the game version players have. *Decision of 2026-12-11, taken
+while the owner was away; the owner may reverse it: the 1.9.0.47 volume is
+kept as an archive on the host and `host/README.md` says how to restore it.
+Before it, the server ran 1.9.0.47, which Steam's public branch had served
+only until 2026-12-10 15:25 UTC, when Bohemia set the public branch back to
+1.9.0.42 (server build 26634883, game build 26639613) while our first install
+was downloading. A client on the public branch was then refused by our server
+with `RplConnection::ValidationError remote script source code checksum does
+not match!` (local 0x5B01A3DC75790A8D, remote 0x6F3D04892725EFEA), so no
+player could join. The addon needed no change for 1.9.0.42: every check
+scenario passes on it.* The pin in `host/reforger/game.lock` follows the
+public branch; `host/README.md` says how to tell when the branch has moved
+and what to do then.
 
 ### 9.1 Containers only
 
@@ -1064,7 +1080,7 @@ tasks players; a second commander for the opposing faction.
 | S1 | Do Workbench's command-line validate and pack run under Proton inside a container on silverblue, as community projects report for bare Linux? What display and GPU access do they need? If they fail, packing needs a Windows machine. Not started: the Tools (Steam app 1874910) cannot be downloaded anonymously, so this needs one operator Steam sign-in inside a container, with Steam Guard. The inner loop no longer depends on it | M4 |
 | S2 | Can the Claude runtime's login be driven headless in a container with the URL relayed out and the code relayed in? Which files hold its credentials, and how does refresh behave | After release |
 | S3 | `codex app-server` in a Cloudflare Container: memory, cold start, several homes side by side | After release |
-| S4 | **Answered 2026-12-10 for loose files.** On game 1.9.0.47 (Steam build 26937022) the Linux dedicated server compiles and loads `mods/Stavka` from loose files with `-addonsDir <parent> -addons 6A4B4D6187F605E0`, no Workbench pack and no `resourceDatabase.rdb`; GUID resources resolve from the `.meta` files. No script needed porting from 1.8.0.13. The one change required: the script directory must be spelled `scripts/` (lower case, as in the base game), because the Linux filesystem is case-sensitive and `Scripts/` is silently ignored. `-config` cannot be combined with `-addons`; a loose addon is started with `-server <world>`. The engine posts with `Transfer-Encoding: chunked` and `Expect: 100-continue` and no `Content-Length`, which the ingress must accept. With `-noBackend` and no network the server also stays up (watched for half a minute) on the loose addon installed by the host agent, which is how the agent's start, stop and restart were shown. `-server` also takes a Conflict world with the loose addon: the base game's `worlds/MP/CTI_Campaign_Arland.ent` and the addon's child of it both run `SCR_GameModeCampaign` with no mission header, and the long-running server has played that child since 2026-12-10, with the rule commander's spawn and attack orders answered by receipts. Still open: the packed addon on Linux, `-config` with a Workshop-installed addon, and whether a server started with `-server <world>` and no config can be listed and joined by players | M4 |
+| S4 | **Answered 2026-12-10 for loose files.** On game 1.9.0.47 (Steam build 26937022), and on 1.9.0.42 (build 26634883, the public build, see section 9) since 2026-12-11, the Linux dedicated server compiles and loads `mods/Stavka` from loose files with `-addonsDir <parent> -addons 6A4B4D6187F605E0`, no Workbench pack and no `resourceDatabase.rdb`; GUID resources resolve from the `.meta` files. No script needed porting from 1.8.0.13. The one change required: the script directory must be spelled `scripts/` (lower case, as in the base game), because the Linux filesystem is case-sensitive and `Scripts/` is silently ignored. `-config` cannot be combined with `-addons`; a loose addon is started with `-server <world>`. The engine posts with `Transfer-Encoding: chunked` and `Expect: 100-continue` and no `Content-Length`, which the ingress must accept. With `-noBackend` and no network the server also stays up (watched for half a minute) on the loose addon installed by the host agent, which is how the agent's start, stop and restart were shown. `-server` also takes a Conflict world with the loose addon: the base game's `worlds/MP/CTI_Campaign_Arland.ent` and the addon's child of it both run `SCR_GameModeCampaign` with no mission header, and the long-running server has played that child since 2026-12-10, with the rule commander's spawn and attack orders answered by receipts. A retail client on the same game version joins a server started with `-server <world>` through `-client` and the address, when the world is named by path without its `{GUID}`: the client opens the server's `-server` string as a plain path and with the GUID fails with `File not found!` (2026-12-11, `host/README.md`, "The world"); the game's server browser does not find such a server (Direct Join: "No server found"), because it is not a room in Bohemia's backend. Still open: the packed addon on Linux, `-config` with a Workshop-installed addon, and how a server started with `-server <world>` and no config can be listed for players | M4 |
 | S5 | **Measured 2026-12-10** on the deployment, from AI Gateway's log, calls started by the inference Durable Object's timer through the binding: a general's decision on `anthropic/claude-sonnet-5.5` took 2.7 to 9.1 s, median 5.4 s, over 49 calls (median 3,529 tokens in, 704 out); the one debrief in that sample on `anthropic/claude-opus-5.5` took 26 s (2,710 in, 2,903 out). A general that decides every 45 to 60 s fits; nothing here supports a decision faster than about 10 s. Still open: latency under several simultaneous sessions | M2 |
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner. No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
