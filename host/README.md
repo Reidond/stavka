@@ -20,6 +20,8 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/host-setup` | Explicit operator action: build the image, create the volume, install or update the game, install the server unit |
 | `bin/agent-update` | Explicit operator action: build the host agent on the host from a commit and restart it, or roll it back (`agent/README.md`) |
 | `bin/mod-check` | The check loop, run from a developer machine |
+| `client/` | The `game-client` image: Steam for Linux, a display on the GPU, noVNC and the tools to drive it. No game files, no account. For tests that need a player ("The game client", below) |
+| `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
 | `captures/arma-<version>-seize/` | The `seize` scenario: two squads attack an enemy base and it becomes `friendly`, with the capture progress in between |

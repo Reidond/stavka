@@ -21,8 +21,16 @@ RUN dnf -y install \
       openbox xdotool xwd xprop xrandr xset xterm ImageMagick \
       pipewire pipewire-pulseaudio wireplumber dbus-daemon dbus-x11 \
       bubblewrap procps-ng iproute psmisc tini which file xz tar bc \
+      util-linux zenity xdg-utils xdg-user-dirs pciutils hostname findutils diffutils \
       glibc-langpack-en dejavu-sans-fonts dejavu-sans-mono-fonts liberation-fonts \
  && dnf clean all
+
+# Xvnc has no monitor: with no viewer connected its frame clock ticks about
+# once a second, and a client that waits for vertical sync (Vulkan FIFO, GL
+# swap interval 1) renders one frame a second. vkcube: 60 frames in 57 s with
+# FIFO, 600 in 0.2 s without. So presentation never waits for the display.
+ENV MESA_VK_WSI_PRESENT_MODE=immediate \
+    vblank_mode=0
 
 ENV LANG=en_US.UTF-8 \
     HOME=/home/player \
