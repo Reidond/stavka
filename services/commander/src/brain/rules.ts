@@ -12,6 +12,7 @@ import {
   UNANCHORED_ORDER_KEEP_MS,
 } from "./orders";
 import { SPAWN_COST, SPAWN_TEMPLATES } from "./planner";
+import { coolingDown } from "./setbacks";
 import {
   DEFENDED_RADIUS_METERS,
   type Defended,
@@ -69,8 +70,15 @@ type Task =
       readonly kind: "defend";
       readonly objective: ObjectiveState;
       readonly why?: "withdraw" | "gather";
+      /** The target the group would have attacked had it been able to get there. */
+      readonly instead?: ObjectiveState;
     }
-  | { readonly kind: "attack"; readonly objective: ObjectiveState };
+  | {
+      readonly kind: "attack";
+      readonly objective: ObjectiveState;
+      /** The nearer target the group cannot get to now. */
+      readonly instead?: ObjectiveState;
+    };
 
 const sorted = <A>(items: ReadonlyArray<A>, compare: (left: A, right: A) => number) =>
   [...items].sort(compare);
@@ -148,6 +156,11 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * not called home, nor one farther than `RECALL_RANGE_METERS`. No
  * reinforcement appears where a known enemy is within the threat range.
  *
+ * A group is not sent to an objective it could not get to lately
+ * (`brain/setbacks.ts`): after its order there ended `destination_not_reached`,
+ * or `order_timeout` twice in a row, it takes the next-best target, or holds
+ * the nearest held objective it can reach, for `UNREACHABLE_COOLDOWN_MS`.
+ *
  * Assignments are stable. A group keeps the order it holds while that order is
  * pending or being carried out and still has a point; only a group without
  * such an order is given one. Three things take a group off a kept order: a
@@ -175,6 +188,9 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const notHeld = objectives.filter((objective) => objective.status !== "friendly");
   const targets = notHeld.filter(canBeTaken);
   const defenders = (objective: ObjectiveState) => defendersOf(objective, world, input.defended);
+  /** Not an objective the group could not get to lately. */
+  const reachable = (group: GroupState, objective: ObjectiveState) =>
+    !coolingDown(input.groups[group.id], objective.id, nowMs);
   const enemyWithin = (position: Vector3) =>
     enemiesNear(world.contacts, position, input.threatRangeMeters) > 0;
   // `contested` with `capturable` said is a base of another owner with squads
@@ -251,10 +267,14 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
       : 0;
 
   // 0. A garrison above the doctrine's share gives its newest defenders back,
-  //    as long as there is something to attack and their post is quiet.
+  //    as long as there is something they can attack and their post is quiet.
   if (targets.length > 0) {
     const spare = sorted(
-      keptDefenders().filter((group) => !threatenedIds.has(kept.get(group.id)?.objective_id ?? "")),
+      keptDefenders().filter(
+        (group) =>
+          !threatenedIds.has(kept.get(group.id)?.objective_id ?? "") &&
+          targets.some((target) => reachable(group, target)),
+      ),
       (left, right) =>
         (kept.get(right.id)?.at_ms ?? 0) - (kept.get(left.id)?.at_ms ?? 0) || byId(left, right),
     );
@@ -294,7 +314,10 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   //    within reach and not fighting elsewhere.
   for (const objective of threatened) {
     if ((load.get(objective.id) ?? 0) > 0) continue;
-    let group = closest(objective.position, isFree);
+    let group = closest(
+      objective.position,
+      (candidate) => isFree(candidate) && reachable(candidate, objective),
+    );
     if (group === undefined && objective.status === "friendly") {
       group = closest(objective.position, (candidate) => {
         const order = kept.get(candidate.id);
@@ -302,7 +325,8 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
           order !== undefined &&
           order.type === "attack_group" &&
           distance(candidate.position, objective.position) <= RECALL_RANGE_METERS &&
-          !fightingElsewhere(candidate, objective)
+          !fightingElsewhere(candidate, objective) &&
+          reachable(candidate, objective)
         );
       });
       if (group !== undefined) release(group.id);
@@ -321,9 +345,10 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
         (left, right) => (load.get(left.id) ?? 0) - (load.get(right.id) ?? 0) || byId(left, right),
       )[0];
       if (objective === undefined) break;
+      const free = (candidate: GroupState) => isFree(candidate) && reachable(candidate, objective);
       const group =
-        closest(objective.position, (candidate) => isFree(candidate) && isWeak(candidate)) ??
-        closest(objective.position, isFree);
+        closest(objective.position, (candidate) => free(candidate) && isWeak(candidate)) ??
+        closest(objective.position, free);
       if (group === undefined) break;
       assign(group, { kind: "defend", objective });
       posted += 1;
@@ -331,23 +356,30 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   }
 
   // 3. Everyone else without an order attacks, or holds when nothing is left
-  //    to take. A weak squad holds the nearest held objective instead.
+  //    to take. A weak squad holds the nearest held objective instead. A
+  //    target the group could not get to lately is skipped for the next-best
+  //    one, and with none it holds the nearest held objective.
   const proposed = new Map<string, Array<GroupState>>();
   for (const group of controllable) {
     if (!isFree(group)) continue;
-    const post = pickNearest(group.position, held, load);
+    const canReach = (objective: ObjectiveState) => reachable(group, objective);
+    const post = pickNearest(group.position, held.filter(canReach), load);
     const withdraw = withdrawing.has(group.id) ? { why: "withdraw" as const } : {};
     if (isWeak(group)) {
       if (post !== undefined) assign(group, { kind: "defend", objective: post, why: "withdraw" });
       continue;
     }
-    const target = pickNearest(group.position, targets, load, defenders);
+    const nearest = pickNearest(group.position, targets, load, defenders);
+    const instead = nearest !== undefined && !canReach(nearest) ? { instead: nearest } : {};
+    const target = pickNearest(group.position, targets.filter(canReach), load, defenders);
     if (target !== undefined) {
-      assign(group, { kind: "attack", objective: target });
+      assign(group, { kind: "attack", objective: target, ...instead });
       proposed.set(target.id, [...(proposed.get(target.id) ?? []), group]);
       continue;
     }
-    if (post !== undefined) assign(group, { kind: "defend", objective: post, ...withdraw });
+    if (post !== undefined) {
+      assign(group, { kind: "defend", objective: post, ...withdraw, ...instead });
+    }
   }
   //    A defended target is attacked only by enough squads at once: twice its
   //    known defenders to start, as many to join an assault under way. Short
@@ -377,10 +409,14 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     const task = tasks.get(group.id);
     if (task === undefined || !needsOrder(input.groups[group.id], task, nowMs)) continue;
     const position = wirePosition(task.objective.position);
+    const detour =
+      task.instead === undefined
+        ? ""
+        : ` ${group.id} could not get to ${task.instead.name} lately.`;
     if (task.kind === "attack") {
       drafts.push({
         body: { type: "attack_group", params: { group_id: group.id, destination: position } },
-        intent: `Take ${task.objective.name} with ${group.id}.`,
+        intent: `Take ${task.objective.name} with ${group.id}.${detour}`,
         objective_id: task.objective.id,
       });
       continue;
@@ -391,11 +427,11 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
         params: { group_id: group.id, position, radius: DEFEND_RADIUS_METERS },
       },
       intent:
-        task.why === "withdraw"
+        (task.why === "withdraw"
           ? `Withdraw ${group.id} to ${task.objective.name}.`
           : task.why === "gather"
             ? `Gather ${group.id} at ${task.objective.name} for a stronger assault.`
-            : `Hold ${task.objective.name} with ${group.id}.`,
+            : `Hold ${task.objective.name} with ${group.id}.`) + detour,
       objective_id: task.objective.id,
     });
   }

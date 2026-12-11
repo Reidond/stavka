@@ -57,6 +57,19 @@ export const Assignment = Schema.Struct({
 });
 export type Assignment = typeof Assignment.Type;
 
+/**
+ * What the rule commander remembers of a group's orders to one objective that
+ * did not get it there (`brain/setbacks.ts`).
+ */
+export const Setback = Schema.Struct({
+  objective_id: Schema.String,
+  /** Orders to it in a row that the addon ended `order_timeout`. */
+  timeouts: Nat,
+  /** The rule commander sends the group there again from this time on; `null`: it may now. */
+  until_ms: NullableNumber,
+});
+export type Setback = typeof Setback.Type;
+
 /** What the Commander remembers about one group beyond its snapshot row. */
 export const GroupMemory = Schema.Struct({
   /** Lost to a player or reported `group_not_controllable`. */
@@ -71,6 +84,13 @@ export const GroupMemory = Schema.Struct({
   spawned: Schema.Boolean,
   standing: StandingOrder,
   assignment: Schema.NullOr(Assignment),
+  /**
+   * Objectives the group's orders did not reach lately, at most
+   * `SETBACK_LIMIT`, the newest last (`brain/setbacks.ts`). Optional: a
+   * session stored before the key existed has none, and the key is written
+   * only once an order of the group has failed so.
+   */
+  setbacks: Schema.optionalKey(Schema.Array(Setback)),
   sergeant_last_at_ms: NullableNumber,
   /** Why the sergeant is due before its heartbeat; an event id. */
   sergeant_due: Schema.NullOr(Schema.String),

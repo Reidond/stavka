@@ -501,6 +501,20 @@ engine's own deadline, the addon's fifteen minutes, would otherwise leave an
 assault running, and losing, with nothing to act on. *Decision of 2026-12-11,
 taken while the owner was away; the owner may reverse it.*
 
+**A squad that cannot get there goes elsewhere.** When the addon ends a
+squad's move, attack or sweep `destination_not_reached` (the engine found no
+way there, and the addon's second try ended the same way), or ends two of its
+orders to the same objective in a row `order_timeout`, the rule commander does
+not send that squad to that objective for fifteen minutes, as long as the addon
+gives one attack. Meanwhile the squad attacks the next-best objective or, with
+none, holds the nearest held objective; the order's intent names the objective
+it could not get to, and the session's notes say when the wait began. An order
+to the objective that completes forgets it. What the rules remember of it is
+the squad's own memory, so the same input still gives the same orders. *Issue
+71: before, in a live session, the rule commander sent one squad the same
+unreachable attack on every decision, 45 s apart, for an hour and forty
+minutes.*
+
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
 Game-server credentials never authorize model use. The budget counts model
