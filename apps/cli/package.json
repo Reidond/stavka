@@ -2,6 +2,9 @@
   "name": "@stavka/cli",
   "version": "0.1.0",
   "private": true,
+  "bin": {
+    "stavka": "./bin/stavka.mjs"
+  },
   "type": "module",
   "exports": {
     ".": {
@@ -10,7 +13,6 @@
     }
   },
   "scripts": {
-    "stavka": "node --import tsx src/main.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -21,6 +23,7 @@
     "@stavka/inference-api": "workspace:*",
     "@stavka/operator-api": "workspace:*",
     "@stavka/protocol": "workspace:*",
-    "effect": "4.0.0-beta.102"
+    "effect": "4.0.0-beta.102",
+    "tsx": "4.20.5"
   }
 }

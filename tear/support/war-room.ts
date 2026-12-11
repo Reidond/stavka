@@ -1,0 +1,488 @@
+// A Tear host over the war room as an owner's browser tab shows it: the app's
+// built client in happy-dom (`war-room-page.mjs`), reading the built app
+// Worker of the shared stack through an edge the test controls. The edge
+// stands where the network and Cloudflare Access stand in front of the
+// deployment: it serves the client's files, adds the owner's Access
+// assertion to every `/api` request (the app Worker verifies it, as it does
+// behind Access), and can hold or refuse those requests, as a dead or a
+// dropped connection does. One trial is one game session and one tab.
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
+import { extname, join } from "node:path";
+import { createInterface, type Interface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+import { host } from "@anomaly/tear/mbt";
+
+import { FACTION, type Stack, stavka } from "./stack.ts";
+import { connect, deltaTick, fullTick, group } from "./wire.ts";
+
+/** What the network between the tab and the deployment does to an `/api` request. */
+export type Link =
+  /** Passes it on. */
+  | "up"
+  /** Never answers it, even once the link is up again: a connection that died. */
+  | "hold"
+  /** Drops the connection at once, as a reset does. */
+  | "refuse";
+
+export type Call =
+  /** The game sends the session's next tick. */
+  | { readonly as: "tick" }
+  | { readonly as: "link"; readonly link: Link }
+  /** The owner switches to another tab (`hidden`) or back. */
+  | { readonly as: "visibility"; readonly hidden: boolean }
+  /**
+   * Time passes with the tab as it is, until what is due is shown, a
+   * requirement falls due, or `WATCH_MS`.
+   */
+  | { readonly as: "watch" };
+
+/** The control strip as the tab shows it. */
+export interface Shown {
+  /** The word of the View cell's badge, or `null` while the strip is not shown. */
+  readonly view: string | null;
+  /** The View cell's whole text. */
+  readonly text: string | null;
+  /** The tick of the Last tick cell. */
+  readonly tick: number | null;
+  /** The squads whose roster row says player-held. */
+  readonly held: ReadonlyArray<string>;
+}
+
+/** When the war room must show what (`Timings`), worked out by the host's clock. */
+export interface Due {
+  /** The tab must say LIVE and show the session's last tick. */
+  readonly live: boolean;
+  /** The tab must not say LIVE. */
+  readonly notLive: boolean;
+}
+
+export interface Snap {
+  readonly shown: Shown;
+  /**
+   * Whether the tab has read who is signed in (`GET /api/operator/me`): the
+   * shell shows a page only after that read.
+   */
+  readonly signedIn: boolean;
+  /** The last tick the game sent. */
+  readonly serverTick: number;
+  readonly due: Due;
+}
+
+/**
+ * How long the war room may take, from its documented behaviour; the test
+ * states them, the host applies them to what happened.
+ */
+export interface Timings {
+  /** A visible tab says LIVE no later than this after its last good read. */
+  readonly honestMs: number;
+  /** A tab shown again after `hiddenAtLeastMs` in the background, with the API reachable, is LIVE by then. */
+  readonly afterShowMs: number;
+  readonly hiddenAtLeastMs: number;
+  /** A read that has no answer is cancelled this long after it was sent. */
+  readonly readTimeoutMs: number;
+  /**
+   * A visible tab is LIVE again this long after the API became reachable, or
+   * after its last unanswered read was cancelled, whichever is later.
+   */
+  readonly recoverMs: number;
+  /** A LIVE tab shows a tick this long after the game sent it. */
+  readonly tickShownMs: number;
+  /** A tab that was just shown is looked at only after this. */
+  readonly settleMs: number;
+}
+
+/** Longest `watch`; Tear gives an action ten seconds. */
+const WATCH_MS = 8_500;
+/** A `watch` with nothing still to fall due lets this much time pass: one read interval. */
+const IDLE_WATCH_MS = 3_000;
+const POLL_MS = 200;
+/** A requirement is looked at this long after it falls due: the strip renders once a second. */
+const LOOK_AFTER_MS = 300;
+
+const DIST = fileURLToPath(new URL("../../apps/stavka/dist/client/", import.meta.url));
+const PAGE = fileURLToPath(new URL("./war-room-page.mjs", import.meta.url));
+
+const TYPES: Readonly<Record<string, string>> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+};
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+const body = (request: IncomingMessage): Promise<Buffer> =>
+  new Promise((done, fail) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => done(Buffer.concat(chunks)));
+    request.on("error", fail);
+  });
+
+/** The edge in front of the stack's app Worker, for one tab. */
+class Edge {
+  link: Link = "up";
+  /** When the edge last delivered a session detail to the tab. */
+  lastDetailAt: number | null = null;
+  /** Whether the edge has delivered the signed-in identity to the tab. */
+  signedIn = false;
+  readonly #held = new Set<Socket>();
+  /** When each held session read that the tab has not given up on arrived. */
+  readonly #heldReads = new Map<Socket, number>();
+  readonly #server: Server;
+  readonly #detailPath: string;
+
+  private constructor(server: Server, detailPath: string) {
+    this.#server = server;
+    this.#detailPath = detailPath;
+  }
+
+  get origin(): string {
+    return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`;
+  }
+
+  static async open(stack: Stack, session: string): Promise<Edge> {
+    const server = createServer();
+    const edge = new Edge(server, `/api/operator/sessions/${session}/factions/${FACTION}`);
+    server.on("request", (request, response) => {
+      void edge.#serve(stack, request, response).catch(() => response.destroy());
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    return edge;
+  }
+
+  async #serve(
+    stack: Stack,
+    request: IncomingMessage,
+    response: import("node:http").ServerResponse,
+  ): Promise<void> {
+    const url = new URL(request.url ?? "/", this.origin);
+    if (url.pathname.startsWith("/api/")) {
+      if (this.link === "hold") {
+        const socket = request.socket;
+        this.#held.add(socket);
+        if (url.pathname === this.#detailPath) {
+          this.#heldReads.set(socket, Date.now());
+          socket.once("close", () => this.#heldReads.delete(socket));
+        }
+        return;
+      }
+      if (this.link === "refuse") {
+        request.socket.destroy();
+        return;
+      }
+      const sent = await body(request);
+      const headers: Record<string, string> = {};
+      const type = request.headers["content-type"];
+      if (typeof type === "string") headers["content-type"] = type;
+      const jwt = await stack.accessJwt("owner");
+      if (jwt !== null) headers["cf-access-jwt-assertion"] = jwt;
+      const upstream = await fetch(`${stack.info.appUrl}${url.pathname}${url.search}`, {
+        method: request.method ?? "GET",
+        headers,
+        ...(sent.length > 0 ? { body: new Uint8Array(sent) } : {}),
+      });
+      const bytes = Buffer.from(await upstream.arrayBuffer());
+      const read = request.method === "GET" && upstream.status === 200;
+      const detail = read && url.pathname === this.#detailPath;
+      const identity = read && url.pathname === "/api/operator/me";
+      response.writeHead(upstream.status, {
+        "content-type": upstream.headers.get("content-type") ?? "application/json",
+        "content-length": bytes.length,
+      });
+      response.end(bytes, () => {
+        if (detail) this.lastDetailAt = Date.now();
+        if (identity) this.signedIn = true;
+      });
+      return;
+    }
+    // The client's files; any other path is the single page.
+    let file = join(DIST, url.pathname);
+    if (url.pathname === "/" || extname(file) === "" || !existsSync(file)) {
+      file = join(DIST, "index.html");
+    }
+    let bytes: Buffer | string = await readFile(file);
+    if (extname(file) === ".js") {
+      // happy-dom's module loader has no `import.meta`; Vite's preload helper
+      // reads it to resolve a lazy chunk, which it can as well from the file's URL.
+      bytes = bytes
+        .toString("utf8")
+        .replaceAll("import.meta.resolve", "undefined")
+        .replaceAll("import.meta.url", JSON.stringify(`${this.origin}${url.pathname}`));
+    }
+    response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+    response.end(bytes);
+  }
+
+  /** When the last session read the edge holds, and the tab still waits for, arrived. */
+  lastHeldRead(): number | null {
+    let last: number | null = null;
+    for (const at of this.#heldReads.values()) last = Math.max(last ?? at, at);
+    return last;
+  }
+
+  async close(): Promise<void> {
+    for (const socket of this.#held) socket.destroy();
+    this.#held.clear();
+    this.#server.closeAllConnections();
+    await new Promise<void>((done) => this.#server.close(() => done()));
+  }
+}
+
+/** The tab: `war-room-page.mjs` under Node, one JSON line per command. */
+class Tab {
+  readonly #child: ChildProcess;
+  readonly #lines: Interface;
+  readonly #answers: Array<(line: string) => void> = [];
+  #stderr = "";
+  #queue: Promise<unknown> = Promise.resolve();
+
+  private constructor(child: ChildProcess) {
+    this.#child = child;
+    this.#lines = createInterface({ input: child.stdout! });
+    this.#lines.on("line", (line) => this.#answers.shift()?.(line));
+    child.stderr!.on("data", (chunk: Buffer) => {
+      this.#stderr = (this.#stderr + chunk.toString("utf8")).slice(-4000);
+    });
+  }
+
+  static async open(url: string): Promise<Tab> {
+    if (!existsSync(join(DIST, "index.html"))) {
+      throw new Error(`no built client in ${DIST}: run pnpm build first`);
+    }
+    const child = spawn("node", [PAGE, url, join(DIST, "index.html")], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const tab = new Tab(child);
+    await tab.#next("start");
+    return tab;
+  }
+
+  #next(what: string): Promise<string> {
+    return new Promise((done, fail) => {
+      const exited = (code: number | null) =>
+        fail(new Error(`the tab exited (${code}) during ${what}: ${this.#stderr}`));
+      this.#child.once("exit", exited);
+      this.#answers.push((line) => {
+        this.#child.off("exit", exited);
+        done(line);
+      });
+    });
+  }
+
+  #send<A>(command: Record<string, unknown>): Promise<A> {
+    const run = this.#queue.then(async () => {
+      const answer = this.#next(String(command["op"]));
+      this.#child.stdin!.write(`${JSON.stringify(command)}\n`);
+      return JSON.parse(await answer) as A;
+    });
+    this.#queue = run.catch(() => undefined);
+    return run;
+  }
+
+  read(): Promise<Shown> {
+    return this.#send<Shown>({ op: "read" });
+  }
+
+  async visibility(hidden: boolean): Promise<void> {
+    await this.#send({ op: "visibility", hidden });
+  }
+
+  async close(): Promise<void> {
+    if (this.#child.exitCode === null) {
+      await Promise.race([this.#send({ op: "close" }), sleep(2_000)]);
+      this.#child.kill();
+    }
+    this.#lines.close();
+  }
+}
+
+export interface Trial {
+  readonly stack: Stack;
+  readonly session: string;
+  readonly edge: Edge;
+  readonly tab: Tab;
+  serverTick: number;
+  lastTickAt: number;
+  hidden: boolean;
+  /** When the tab was last shown, or hidden. */
+  visibleSince: number;
+  hiddenSince: number;
+  /**
+   * Since when the API has been reachable and the tab visible, and by when
+   * the tab must be LIVE again; `null` while not.
+   */
+  steady: { readonly since: number; readonly liveBy: number } | null;
+}
+
+const EPOCH = 1;
+
+/** When a requirement falls due, `null` while it does not apply. */
+const dueTimes = (
+  trial: Trial,
+  timings: Timings,
+): { readonly live: number | null; readonly notLive: number | null } => {
+  const live =
+    trial.steady === null
+      ? null
+      : Math.max(trial.steady.liveBy, trial.lastTickAt + timings.tickShownMs);
+  const lastOk = trial.edge.lastDetailAt;
+  const notLive =
+    trial.hidden || trial.edge.link === "up"
+      ? null
+      : Math.max(trial.visibleSince + timings.settleMs, (lastOk ?? 0) + timings.honestMs);
+  return { live, notLive };
+};
+
+const dueNow = (trial: Trial, timings: Timings, now = Date.now()): Due => {
+  const { live, notLive } = dueTimes(trial, timings);
+  return {
+    live: live !== null && now >= live,
+    notLive: notLive !== null && now >= notLive,
+  };
+};
+
+/** Whether the tab already shows what will be required of it. */
+const shows = (trial: Trial, timings: Timings, shown: Shown): boolean => {
+  const { live, notLive } = dueTimes(trial, timings);
+  if (live !== null) return shown.view === "LIVE" && shown.tick === trial.serverTick;
+  if (notLive !== null) return shown.view !== null && shown.view !== "LIVE";
+  return false;
+};
+
+/**
+ * Lets time pass: until the next requirement falls due, or less once the tab
+ * already shows what it requires; one read interval when every requirement
+ * already fell due.
+ */
+const watch = async (trial: Trial, timings: Timings): Promise<Shown> => {
+  const started = Date.now();
+  const { live, notLive } = dueTimes(trial, timings);
+  const pending = [live, notLive].filter((at): at is number => at !== null && at > started);
+  const next = pending.length === 0 ? null : Math.min(...pending);
+  for (;;) {
+    const shown = await trial.tab.read();
+    const now = Date.now();
+    if (now - started >= WATCH_MS) return shown;
+    if (next === null) {
+      if (now - started >= IDLE_WATCH_MS) return shown;
+    } else if (now >= next + LOOK_AFTER_MS || shows(trial, timings, shown)) {
+      return shown;
+    }
+    await sleep(POLL_MS);
+  }
+};
+
+/** The API became reachable or the tab visible: whether both are now, and by which bound. */
+const restate = (trial: Trial, timings: Timings, cause: "show" | "heal" | "open"): void => {
+  const steady = !trial.hidden && trial.edge.link === "up";
+  if (!steady) {
+    trial.steady = null;
+    return;
+  }
+  if (trial.steady !== null) return;
+  const now = Date.now();
+  const longAway = cause === "show" && now - trial.hiddenSince >= timings.hiddenAtLeastMs;
+  if (cause === "open" || longAway) {
+    trial.steady = { since: now, liveBy: now + timings.afterShowMs };
+    return;
+  }
+  // A read the edge still holds is never answered: the tab has to give up on it first.
+  const held = trial.edge.lastHeldRead();
+  const cancelled = held === null ? now : Math.max(now, held + timings.readTimeoutMs);
+  trial.steady = { since: now, liveBy: cancelled + timings.recoverMs };
+};
+
+const tick = async (trial: Trial): Promise<void> => {
+  const next = trial.serverTick + 1;
+  const reply = await trial.stack.game("tick", {
+    ...deltaTick({ epoch: EPOCH, tickId: next, sinceTick: trial.serverTick }),
+    session_id: trial.session,
+  });
+  if (reply.status !== 200) throw new Error(`tick ${next} answered ${reply.status}`);
+  trial.serverTick = next;
+  trial.lastTickAt = Date.now();
+};
+
+/**
+ * The war room of a new session in a tab of its own. Its first tick has a
+ * squad the Commander commands and one a player has taken.
+ */
+export const warRoomHost = (timings: Timings) =>
+  host<Trial, Call, Shown, Snap>({
+    async open() {
+      const stack = await stavka();
+      const session = stack.nextSession();
+      const connected = await stack.game("connect", { ...connect(EPOCH), session_id: session });
+      if (connected.status !== 200) throw new Error(`connect answered ${connected.status}`);
+      // `controllable: false`: a player has the squad (`packages/protocol/README.md`).
+      const taken = { ...group("g-bravo", 1), controllable: false };
+      const first = await stack.game("tick", {
+        ...fullTick({ epoch: EPOCH, tickId: 0, groups: [group("g-alpha", 0), taken] }),
+        session_id: session,
+      });
+      if (first.status !== 200) throw new Error(`the first tick answered ${first.status}`);
+      const edge = await Edge.open(stack, session);
+      const tab = await Tab.open(`${edge.origin}/sessions/${session}/${FACTION}`);
+      const now = Date.now();
+      const trial: Trial = {
+        stack,
+        session,
+        edge,
+        tab,
+        serverTick: 0,
+        lastTickAt: now,
+        hidden: false,
+        visibleSince: now,
+        hiddenSince: now,
+        steady: null,
+      };
+      restate(trial, timings, "open");
+      return trial;
+    },
+    async act(trial, call) {
+      if (call.as === "tick") {
+        await tick(trial);
+      } else if (call.as === "link") {
+        trial.edge.link = call.link;
+        restate(trial, timings, "heal");
+      } else if (call.as === "visibility") {
+        if (call.hidden !== trial.hidden) {
+          trial.hidden = call.hidden;
+          if (call.hidden) trial.hiddenSince = Date.now();
+          else trial.visibleSince = Date.now();
+          await trial.tab.visibility(call.hidden);
+          restate(trial, timings, "show");
+        }
+      } else {
+        return watch(trial, timings);
+      }
+      return trial.tab.read();
+    },
+    async observe(trial) {
+      const shown = await trial.tab.read();
+      return {
+        shown,
+        signedIn: trial.edge.signedIn,
+        serverTick: trial.serverTick,
+        due: dueNow(trial, timings),
+      };
+    },
+    async close(trial) {
+      await trial.tab.close();
+      await trial.edge.close();
+      await trial.stack.game("disconnect", {
+        protocol_version: 1,
+        session_id: trial.session,
+        faction: FACTION,
+        mission_epoch: EPOCH,
+        reason: "trial_over",
+      });
+    },
+  });

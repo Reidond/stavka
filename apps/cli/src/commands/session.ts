@@ -7,6 +7,10 @@ import {
   debriefWriterText,
   noAnswerText,
   orderText,
+  PLAYER_HELD,
+  playerHeldCount,
+  playerHold,
+  triggerText,
   UNMATCHED_EXPLANATION,
   UNMATCHED_TITLE,
   unmatchedText,
@@ -114,23 +118,39 @@ const showText = (detail: SessionDetail): string => {
   const now = Date.now();
   const { summary, groups, objectives, contacts } = detail;
   const notices = noticeLines(summary, now);
+  const held = playerHeldCount(groups);
   return blocks(
     section(`${summary.session_id} / ${summary.faction}`, stripText(detail, now)),
     notices.length === 0 ? null : notices.join("\n"),
     section(
-      `Groups (${groups.length})`,
+      `Groups (${groups.length}${held === null ? "" : `, ${held}`})`,
       groups.length === 0
         ? "No groups yet. They appear with the first full snapshot."
-        : table(
-            ["Group", "Template", "Status", "Behavior", "Strength", "Position (east, north)"],
-            groups.map((group) => [
-              group.id,
-              group.template,
-              group.status,
-              group.behavior,
-              `${group.strength.current} / ${group.strength.max}`,
-              place(group.position),
-            ]),
+        : blocks(
+            table(
+              [
+                "Group",
+                "Template",
+                "Status",
+                "Behavior",
+                "Strength",
+                "Control",
+                "Position (east, north)",
+              ],
+              groups.map((group) => {
+                const hold = playerHold(group);
+                return [
+                  group.id,
+                  group.template,
+                  group.status,
+                  group.behavior,
+                  `${group.strength.current} / ${group.strength.max}`,
+                  hold === null ? "Commander" : `${hold.word}: ${hold.short.toLowerCase()}`,
+                  place(group.position),
+                ];
+              }),
+            ),
+            held === null ? null : `${PLAYER_HELD.word}: ${PLAYER_HELD.reason}`,
           ),
     ),
     section(
@@ -188,6 +208,7 @@ export const sessionShow = define({
   summary: "The war room: control, mission, grant, groups, objectives and contacts",
   details: [
     "The map is printed as three tables with positions in metres east and north.",
+    "A squad a player has taken reads player-held in the Control column, as on the map and the roster; the Commander gives it no orders.",
     "With --json, the whole SessionDetail, including decisions, commands and the log.",
   ],
   config: session,
@@ -217,7 +238,7 @@ const decisionBlock = (decision: DecisionEntry, withOrders = true): string => {
     decision.id,
     who,
     decision.status,
-    `trigger ${decision.trigger}`,
+    `trigger ${triggerText(decision.trigger)}`,
     `${decision.orders.length} ${decision.orders.length === 1 ? "order" : "orders"}`,
   ].join("  ");
   return [
@@ -240,7 +261,10 @@ export const sessionDecisions = define({
   page: "Session",
   control: "the Decisions tab",
   summary: "Live decisions with their intent, orders and outcomes, newest first",
-  details: ["The first column after the time is the decision id `stavka session decision` takes."],
+  details: [
+    "The first column after the time is the decision id `stavka session decision` takes.",
+    "A decision the session's timer started reads `trigger scheduled`, as in the war room; --json keeps the stored value, `alarm`.",
+  ],
   config: {
     ...session,
     actor: Flag.choice("actor", ["general", "sergeant", "rule"]).pipe(
@@ -513,7 +537,7 @@ export const sessionExport = define({
       }
       const files = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      // pnpm runs the CLI in its package directory; a relative path is the caller's.
+      // A relative path is the caller's: where pnpm was started, else the working directory.
       const target = path.resolve(process.env["INIT_CWD"] ?? process.cwd(), out);
       yield* files
         .writeFileString(target, markdown)

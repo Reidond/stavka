@@ -18,10 +18,10 @@
     "mod:deploy": "pnpm --filter @stavka/tasks mod:deploy",
     "mod:logs": "pnpm --filter @stavka/tasks mod:logs",
     "mod:doctor": "pnpm --filter @stavka/tasks mod:doctor",
-    "session:replay": "pnpm --silent --filter @stavka/tasks session:replay",
-    "stavka": "pnpm --silent --filter @stavka/cli stavka"
+    "session:replay": "pnpm --silent --filter @stavka/tasks session:replay"
   },
   "devDependencies": {
+    "@stavka/cli": "workspace:*",
     "@types/node": "24.3.0",
     "@voidzero-dev/vite-plus-core": "0.2.7",
     "oxlint": "1.75.0",

@@ -3,6 +3,7 @@ import { type ReactNode, useMemo } from "react";
 
 import { cn, label } from "../kit/cn";
 import { fitMap, type WorldPosition } from "../map-projection";
+import { PLAYER_HELD, playerHold } from "../session-view";
 
 const WIDTH = 960;
 const HEIGHT = 640;
@@ -49,7 +50,9 @@ function Inspector(props: {
  * The battlefield as this faction knows it: its own groups, the objectives,
  * and the contacts its groups perceive. Nothing here is ground truth about
  * the enemy. Friendly groups are blue rectangles, objectives amber diamonds,
- * contacts orange triangles: shape and colour both tell them apart.
+ * contacts orange triangles: shape and colour both tell them apart. A squad
+ * a player has taken is a hollow, dashed rectangle in the warning colour with
+ * a P, labelled `player-held`; the Commander gives it no orders.
  */
 export function TacticalMap(props: {
   readonly detail: SessionDetail;
@@ -81,6 +84,8 @@ export function TacticalMap(props: {
   });
   const chosenGroup =
     selection?.kind === "group" ? groups.find((g) => g.id === selection.id) : undefined;
+  const chosenHold = chosenGroup === undefined ? null : playerHold(chosenGroup);
+  const heldCount = groups.filter((group) => playerHold(group) !== null).length;
   const chosenObjective =
     selection?.kind === "objective" ? objectives.find((o) => o.id === selection.id) : undefined;
   const chosenContact =
@@ -163,6 +168,7 @@ export function TacticalMap(props: {
         {groups.map((group) => {
           const at = view.project(group.position);
           const active = chosenGroup?.id === group.id;
+          const held = playerHold(group);
           return (
             <g
               key={group.id}
@@ -170,17 +176,48 @@ export function TacticalMap(props: {
               className="cursor-pointer outline-none"
               {...select({ kind: "group", id: group.id })}
             >
-              <rect
-                x={-11}
-                y={-8}
-                width={22}
-                height={16}
-                rx={2}
-                className={active ? "fill-info stroke-fg" : "fill-info stroke-sunken"}
-                strokeWidth={2}
-              />
-              <text y={22} textAnchor="middle" fontSize={11} className="fill-fg font-mono">
-                {group.id}
+              {held === null ? (
+                <rect
+                  x={-11}
+                  y={-8}
+                  width={22}
+                  height={16}
+                  rx={2}
+                  className={active ? "fill-info stroke-fg" : "fill-info stroke-sunken"}
+                  strokeWidth={2}
+                />
+              ) : (
+                // A player's squad: the same rectangle, hollow and dashed in the
+                // warning colour, with a P, so neither colour nor shape alone tells it.
+                <>
+                  <title>{`${group.id}: ${held.word}. ${held.reason}`}</title>
+                  <rect
+                    x={-11}
+                    y={-8}
+                    width={22}
+                    height={16}
+                    rx={2}
+                    className={active ? "fill-raised stroke-fg" : "fill-sunken stroke-warn"}
+                    strokeWidth={2}
+                    strokeDasharray="4 2"
+                  />
+                  <text
+                    y={4}
+                    textAnchor="middle"
+                    fontSize={11}
+                    className="fill-warn font-mono font-semibold"
+                  >
+                    P
+                  </text>
+                </>
+              )}
+              <text
+                y={22}
+                textAnchor="middle"
+                fontSize={11}
+                className={held === null ? "fill-fg font-mono" : "fill-warn font-mono"}
+              >
+                {held === null ? group.id : `${group.id} · ${held.word}`}
               </text>
             </g>
           );
@@ -196,6 +233,15 @@ export function TacticalMap(props: {
           <span aria-hidden className="inline-block h-2 w-3 rounded-xs bg-info" />
           Groups {groups.length}
         </span>
+        {heldCount === 0 ? null : (
+          <span className="flex items-center gap-1.5 text-warn" title={PLAYER_HELD.reason}>
+            <span
+              aria-hidden
+              className="inline-block h-2 w-3 rounded-xs border border-dashed border-warn"
+            />
+            Player-held {heldCount}
+          </span>
+        )}
         <span className="flex items-center gap-1.5">
           <span aria-hidden className="inline-block size-2 rotate-45 border border-warn" />
           Objectives {objectives.length}
@@ -221,6 +267,16 @@ export function TacticalMap(props: {
             ["Template", chosenGroup.template],
             ["Strength", `${chosenGroup.strength.current} / ${chosenGroup.strength.max}`],
             ["Status", `${chosenGroup.status}, ${chosenGroup.behavior}`],
+            [
+              "Control",
+              chosenHold === null ? (
+                "The Commander"
+              ) : (
+                <span className="text-warn">
+                  {chosenHold.word}. {chosenHold.reason}
+                </span>
+              ),
+            ],
             ["Position", coordinates(chosenGroup.position)],
           ]}
         />
