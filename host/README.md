@@ -392,8 +392,9 @@ named by UTC time; never committed).
   ("The game server", above). Before any of those, `host/bin/game-client
   stop`; after, `host/bin/game-client start`. The client container runs with
   `--rm`, so it is gone once it stops and does not survive a reboot: Podman
-  removes such a container at its first command after the boot, before the
-  server unit runs. Tested on 2026-12-11 on throwaway containers in a separate
+  removes such a container in the state refresh of its first command after a
+  boot, at the latest the server unit's own `podman run`, before that command
+  replaces anything. Tested on 2026-12-11 on throwaway containers in a separate
   Podman storage on the host, a reboot simulated by killing conmon and the
   container process and removing the storage's `alive` file: without `--rm`
   the stopped dependent survived both a stop and the simulated reboot and
