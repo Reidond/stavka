@@ -28,17 +28,17 @@ type AiRun = (
   options: {
     readonly gateway: { readonly id: string };
     readonly signal: AbortSignal;
-    /** `runDetached` only: how long the call may wait to be started. */
+    /** How long the call may wait to be started. */
     readonly startWithinMs?: number;
   },
 ) => Promise<unknown>;
 
 export interface AiBindingShape {
-  readonly run: AiRun;
   /**
-   * The same call, started outside the request that asked for it, so it does
-   * not carry that request's location to the provider (see `DetachedCalls`).
-   * Every Anthropic call goes through it.
+   * `env.AI.run`, started outside the request that asked for it, so the call
+   * does not carry that request's location to the provider (see
+   * `DetachedCalls`). It is the only way this service calls a model: every
+   * call, Jev or Anthropic, classify, decide or probe, goes through it.
    */
   readonly runDetached: AiRun;
 }
@@ -73,8 +73,10 @@ const UNAUTHENTICATED_CODES = new Set([
 ]);
 // A provider that does not serve the region answers HTTP 451. Through the
 // gateway that arrived as the generic code 7003 with the provider's sentence
-// ("Typesafe is not available in your region", measured 2026-12-10), so the
-// refusal is recognised by its text and not by the code.
+// ("Typesafe is not available in your region", measured 2026-12-10 on a call
+// started from the request), so the refusal is recognised by its text and not
+// by the code. It is checked before the codes, so it is never read as a
+// missing key, an exhausted balance (2021, 2052) or a timeout.
 const REGION_REFUSED =
   /(?:HTTP|status)[^0-9]{0,12}451\b|(?:un|not )available in (?:your|this) (?:region|country)/i;
 
@@ -300,14 +302,11 @@ export const WorkersAiBackendLive = Layer.effect(
     const config = yield* InferenceConfig;
 
     // Interrupting the fiber (a deadline) aborts the signal given to the binding.
-    const run = (id: string, inputs: Record<string, unknown>) =>
-      Effect.tryPromise({
-        try: (signal) => ai.run(id, inputs, { gateway: { id: config.gatewayId }, signal }),
-        catch: backendErrorFromThrown,
-      });
-    // Jev is called directly, as it always was. Anthropic refuses some caller
-    // locations, so every Anthropic call, classify or decide, is started
-    // detached, and waits for that start for a bounded part of its deadline.
+    // Providers refuse by caller location: Anthropic answered 403 to calls
+    // whose chain started in Ukraine, and TypeSafe answered 451 to a Jev call
+    // started from such a request. So every call, Jev or Anthropic, classify,
+    // decide or probe, is started detached, and waits for that start for a
+    // bounded part of its deadline. Nothing here can call from the request.
     const runDetached = (id: string, inputs: Record<string, unknown>, deadlineMs: number) =>
       Effect.tryPromise({
         try: (signal) =>
@@ -382,10 +381,11 @@ export const WorkersAiBackendLive = Layer.effect(
             "(expected typesafe/jev-<version> or anthropic/claude-<model>)",
         });
       }
-      const raw = yield* run(target.id, {
-        state: call.request.state,
-        questions: jevQuestions(call.request.questions),
-      });
+      const raw = yield* runDetached(
+        target.id,
+        { state: call.request.state, questions: jevQuestions(call.request.questions) },
+        call.request.deadline_ms,
+      );
       const decoded = Schema.decodeUnknownOption(JevResponse)(raw);
       if (decoded._tag === "None") {
         return yield* new BackendInvalid({

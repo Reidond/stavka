@@ -2,11 +2,13 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { InferenceConfigLive } from "../src/config";
+import { DetachedStartTimeout } from "../src/detached-calls";
 import { ModelBackend } from "../src/model-backend";
 import {
   AiBinding,
   type AiBindingShape,
   backendErrorFromThrown,
+  startWithinMs,
   WorkersAiBackendLive,
 } from "../src/workers-ai-backend";
 import { classifyRequest, decideRequest, ENV, JEV, SONNET } from "./harness";
@@ -14,7 +16,7 @@ import { classifyRequest, decideRequest, ENV, JEV, SONNET } from "./harness";
 interface Recorded {
   readonly model: string;
   readonly inputs: Record<string, unknown>;
-  readonly options: Parameters<AiBindingShape["run"]>[2];
+  readonly options: Parameters<AiBindingShape["runDetached"]>[2];
   readonly detached: boolean;
 }
 
@@ -26,11 +28,7 @@ const backend = (
   const layer = WorkersAiBackendLive.pipe(
     Layer.provide(
       Layer.succeed(AiBinding, {
-        run: (model, inputs, options) => {
-          const call = { model, inputs, options, detached: false };
-          calls.push(call);
-          return respond(call);
-        },
+        // The only way to call: the binding has no call started from the request.
         runDetached: (model, inputs, options) => {
           const call = { model, inputs, options, detached: true };
           calls.push(call);
@@ -99,8 +97,12 @@ describe("Workers AI classify (Jev)", () => {
     const output = await b.run(classify());
     expect(b.calls).toHaveLength(1);
     expect(b.calls[0]?.model).toBe("typesafe/jev");
-    expect(b.calls[0]?.detached).toBe(false);
+    expect(b.calls[0]?.detached).toBe(true);
     expect(b.calls[0]?.options.gateway).toEqual({ id: "test-gateway" });
+    // The same bound as an Anthropic call: half the request's deadline.
+    expect(b.calls[0]?.options.startWithinMs).toBe(
+      startWithinMs(classifyRequest().deadline_ms),
+    );
     expect(b.calls[0]?.options.signal).toBeInstanceOf(AbortSignal);
     expect(b.calls[0]?.inputs).toEqual({
       state: { facts: ["contact 120 m north", "strength ratio 0.6"] },
@@ -132,6 +134,41 @@ describe("Workers AI classify (Jev)", () => {
       },
       usage: { input_tokens: 426, output_tokens: 73 },
     });
+  });
+
+  it("fails as not_started, with nothing sent, when the timer does not start the call", async () => {
+    const b = backend(async () => {
+      throw new DetachedStartTimeout(1000, 4);
+    });
+    const error = await b.run(Effect.flip(classify()));
+    expect(error).toMatchObject({ _tag: "BackendFailed", failure: "not_started", sent: false });
+    expect((error as { message: string }).message).toContain(
+      "the call was not started within 1000 ms",
+    );
+  });
+
+  it("reads TypeSafe's 451 through the gateway (7003) as a refusal by region", async () => {
+    const b = backend(async () => {
+      throw new Error("AiGatewayError: 7003: Typesafe is not available in your region");
+    });
+    const error = await b.run(Effect.flip(classify()));
+    expect(error).toMatchObject({ _tag: "BackendFailed", failure: "region_refused" });
+    expect(error).not.toHaveProperty("sent", false);
+    expect((error as { message: string }).message).toMatch(
+      /^The provider does not serve this region \(HTTP 451\)\./,
+    );
+    expect(b.calls[0]?.detached).toBe(true);
+  });
+
+  it("aborts a Jev call when the calling fiber is interrupted", async () => {
+    let signal: AbortSignal | undefined;
+    const b = backend((call) => {
+      signal = call.options.signal;
+      return new Promise(() => {});
+    });
+    const result = await b.run(classify().pipe(Effect.timeoutOption("20 millis")));
+    expect(result._tag).toBe("None");
+    expect(signal?.aborted).toBe(true);
   });
 
   it("names a later version by its suffixed id", async () => {
@@ -277,6 +314,7 @@ describe("errors thrown by the binding", () => {
     ["AiGatewayError: 3040: Capacity temporarily exceeded", "BackendLimited", "rate_limit"],
     ["AiGatewayError: 3036: Daily allocation used", "BackendLimited", "usage"],
     ["AiGatewayError: 2052: Insufficient balance", "BackendLimited", "usage"],
+    ["AiGatewayError: 2021: Payment error: insufficient credits", "BackendLimited", "usage"],
     ["AiGatewayError: 2009: Unauthorized", "BackendUnauthenticated", undefined],
     ["AiGatewayError: 2044: Provider credentials required", "BackendUnauthenticated", undefined],
     ["AiGatewayError: 2049: Unified Billing not available", "BackendUnauthenticated", undefined],
@@ -290,6 +328,24 @@ describe("errors thrown by the binding", () => {
     const error = backendErrorFromThrown(new Error(message));
     expect(error._tag).toBe(tag);
     if (reason !== undefined) expect(error).toMatchObject({ reason });
+  });
+
+  it.each([
+    ["a missing key", "AiGatewayError: 2044: Provider credentials required"],
+    ["a rejected key", "AiGatewayError: 2009: Unauthorized"],
+    ["insufficient credits", "AiGatewayError: 2021: Payment error: insufficient credits"],
+    ["a timeout", "The operation timed out"],
+    ["another 7003", "AiGatewayError: 7003: User Input Error"],
+  ])("does not read %s as a refusal by region", (_name, message) => {
+    expect(backendErrorFromThrown(new Error(message))).not.toHaveProperty("failure");
+  });
+
+  it.each([
+    "AiGatewayError: 7003: Typesafe is not available in your region",
+    "AiGatewayError: 7003: User Input Error: provider answered HTTP 451",
+  ])("reads %s as a refusal by region", (message) => {
+    const error = backendErrorFromThrown(new Error(message));
+    expect(error).toMatchObject({ _tag: "BackendFailed", failure: "region_refused" });
   });
 
   it("maps a thrown call to a backend outcome and keeps the message short", async () => {

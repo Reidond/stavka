@@ -34,8 +34,8 @@ export interface InferenceEnv {
  * The one instance that serves the contract. It owns the SQLite storage for
  * the tier mapping, idempotency records and usage, so every request sees the
  * same spend and the same stored results. Model calls are I/O, so requests
- * still overlap inside it. Anthropic calls are started from the alarm (see
- * `DetachedCalls`); nothing else uses the alarm.
+ * still overlap inside it. Every model call, Jev or Anthropic, is started from
+ * the alarm (see `DetachedCalls`); nothing else uses the alarm.
  */
 export class InferenceStore {
   readonly #handler: (request: Request) => Promise<Response>;
@@ -52,7 +52,6 @@ export class InferenceStore {
     const backend = WorkersAiBackendLive.pipe(
       Layer.provide(
         Layer.succeed(AiBinding, {
-          run,
           // The binding gets its own options only: the wait bound is ours.
           runDetached: (model, inputs, { gateway, signal, startWithinMs }) =>
             detached.run(() => run(model, inputs, { gateway, signal }), signal, startWithinMs),
