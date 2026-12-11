@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "sergeants-react",
-  "description": "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general early; on the heartbeat a fall back is stopped by the leash.",
+  "description": "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general, which under fire is called 90 s after its last call; on the heartbeat a fall back is stopped by the leash.",
   "source": "scripted",
   "start_ms": 1800000000000,
   "steps": [
@@ -1581,7 +1581,7 @@
     },
     {
       "do": "advance",
-      "ms": 2000
+      "ms": 14000
     },
     {
       "do": "tick",
@@ -1688,6 +1688,117 @@
       }
     },
     {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 9,
+        "timestamp": 1800000018,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 8,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 18,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "contested",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [
+            {
+              "id": "k-1",
+              "reported_by": "g-b",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                1600,
+                20,
+                800
+              ],
+              "confidence": "confirmed",
+              "age_seconds": 2
+            },
+            {
+              "id": "k-2",
+              "reported_by": "g-a",
+              "type": "unknown",
+              "estimated_count": 1,
+              "last_known_position": [
+                700,
+                20,
+                600
+              ],
+              "confidence": "stale",
+              "age_seconds": 40
+            }
+          ],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          }
+        }
+      }
+    },
+    {
       "do": "disconnect",
       "body": {
         "protocol_version": 1,
@@ -1707,7 +1818,7 @@
         "request": {
           "request_id": "60eabe85074d22c1:7:g1",
           "tier": "stavka/commander",
-          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\" means an enemy of the base's owner stands in it. Your own squads standing in an enemy base make it \"contested\". It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0 and rising. With your squads inside the base's 50 m area it takes roughly 30 to 100 s. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- A group with \"player_controlled\": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it \"contested\" long before they can take it. It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n- \"known_defenders\": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack it (\"group_too_weak\").\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- A group with \"player_controlled\": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n- An attack that failed with \"attack_stalled\": the squad fought near the base for five minutes and no capture ran. Gather more squads, pick another base, or pull it back.\n- While a squad of yours is in contact you are called at most every 90 s, sooner only when a squad is destroyed or a base lost. Give orders that hold that long.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
           "input": {
             "trigger": "scheduled",
             "mission": {
@@ -1751,7 +1862,8 @@
                   800
                 ],
                 "own_groups_within_300m": 2,
-                "contacts_within_range": 0
+                "contacts_within_range": 0,
+                "known_defenders": 0
               },
               {
                 "id": "obj-town",
@@ -1763,7 +1875,8 @@
                   2500
                 ],
                 "own_groups_within_300m": 0,
-                "contacts_within_range": 0
+                "contacts_within_range": 0,
+                "known_defenders": 0
               }
             ],
             "groups": [
@@ -2044,7 +2157,7 @@
           "questions": {
             "g0.action": {
               "type": "choice",
-              "text": "What should group g0 do now?",
+              "text": "What should group g0 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
                 "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
@@ -2068,7 +2181,7 @@
             },
             "g1.action": {
               "type": "choice",
-              "text": "What should group g1 do now?",
+              "text": "What should group g1 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
                 "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
@@ -2092,7 +2205,7 @@
             },
             "g2.action": {
               "type": "choice",
-              "text": "What should group g2 do now?",
+              "text": "What should group g2 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
                 "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
@@ -2123,280 +2236,9 @@
         }
       },
       {
-        "operation": "decide",
-        "request": {
-          "request_id": "60eabe85074d22c1:7:g3",
-          "tier": "stavka/commander",
-          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\" means an enemy of the base's owner stands in it. Your own squads standing in an enemy base make it \"contested\". It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0 and rising. With your squads inside the base's 50 m area it takes roughly 30 to 100 s. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- A group with \"player_controlled\": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
-          "input": {
-            "trigger": "sergeant:g-b",
-            "mission": {
-              "map": "Arland",
-              "elapsed_seconds": 8,
-              "doctrine": "balanced",
-              "players": {
-                "friendly": 0,
-                "enemy": 2
-              }
-            },
-            "resources": {
-              "manpower": 48,
-              "spawn_cost": 6,
-              "reserve": 12,
-              "can_reinforce": true,
-              "groups": 3,
-              "group_cap": 12,
-              "reinforcement_cooldown_seconds": 0
-            },
-            "objectives": [
-              {
-                "id": "obj-hq",
-                "name": "HQ",
-                "status": "friendly",
-                "capture_progress": 1,
-                "position": [
-                  500,
-                  500
-                ],
-                "own_groups_within_300m": 1,
-                "contacts_within_range": 1
-              },
-              {
-                "id": "obj-farm",
-                "name": "Farm",
-                "status": "contested",
-                "capture_progress": 0,
-                "position": [
-                  1500,
-                  800
-                ],
-                "own_groups_within_300m": 2,
-                "contacts_within_range": 1
-              },
-              {
-                "id": "obj-town",
-                "name": "Town",
-                "status": "enemy",
-                "capture_progress": 0,
-                "position": [
-                  2500,
-                  2500
-                ],
-                "own_groups_within_300m": 0,
-                "contacts_within_range": 0
-              }
-            ],
-            "groups": [
-              {
-                "id": "g-a",
-                "position": [
-                  520,
-                  520
-                ],
-                "strength": "8/8",
-                "status": "idle",
-                "controllable": true,
-                "order": "defend_group obj-hq",
-                "pending_order": "defend_group obj-hq",
-                "sergeant_may": [
-                  "press",
-                  "hold",
-                  "fall_back",
-                  "call_support"
-                ],
-                "nearest_contact_m": 197,
-                "casualties_recent": 0
-              },
-              {
-                "id": "g-b",
-                "position": [
-                  1450,
-                  780
-                ],
-                "strength": "8/8",
-                "status": "engaged",
-                "controllable": true,
-                "order": "attack_group",
-                "pending_order": "attack_group",
-                "sergeant_may": [
-                  "press",
-                  "hold",
-                  "fall_back"
-                ],
-                "nearest_contact_m": 151,
-                "casualties_recent": 0
-              },
-              {
-                "id": "g-c",
-                "position": [
-                  1300,
-                  700
-                ],
-                "strength": "6/8",
-                "status": "engaged",
-                "controllable": true,
-                "order": "attack_group obj-farm",
-                "pending_order": "attack_group obj-farm",
-                "sergeant_may": [
-                  "hold",
-                  "fall_back"
-                ],
-                "nearest_contact_m": 316,
-                "casualties_recent": 1
-              }
-            ],
-            "contacts": [
-              {
-                "id": "k-1",
-                "position": [
-                  1600,
-                  800
-                ],
-                "type": "unknown",
-                "estimated_count": 1,
-                "confidence": "confirmed",
-                "age_seconds": 2,
-                "reported_by": "g-b"
-              },
-              {
-                "id": "k-2",
-                "position": [
-                  700,
-                  600
-                ],
-                "type": "unknown",
-                "estimated_count": 1,
-                "confidence": "stale",
-                "age_seconds": 40,
-                "reported_by": "g-a"
-              }
-            ],
-            "recent_decisions": [
-              {
-                "intent": "Push two squads onto the farm; the HQ squad stays.",
-                "status": "applied",
-                "orders": [
-                  "attack_group obj-farm by g-b: accepted",
-                  "attack_group obj-farm by g-c: accepted",
-                  "defend_group obj-hq by g-a: accepted"
-                ],
-                "rejected": []
-              }
-            ],
-            "notes": []
-          },
-          "output_schema": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "intent",
-              "orders",
-              "standing_orders"
-            ],
-            "properties": {
-              "intent": {
-                "type": "string",
-                "maxLength": 240
-              },
-              "orders": {
-                "type": "array",
-                "maxItems": 64,
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "action",
-                    "intent"
-                  ],
-                  "properties": {
-                    "action": {
-                      "type": "string",
-                      "enum": [
-                        "attack",
-                        "move",
-                        "sweep",
-                        "defend",
-                        "patrol",
-                        "reinforce"
-                      ]
-                    },
-                    "group_id": {
-                      "type": "string"
-                    },
-                    "objective_id": {
-                      "type": "string"
-                    },
-                    "position": {
-                      "type": "array",
-                      "items": {
-                        "type": "number"
-                      },
-                      "minItems": 2,
-                      "maxItems": 2
-                    },
-                    "radius": {
-                      "type": "number",
-                      "exclusiveMinimum": 0,
-                      "maximum": 2000
-                    },
-                    "intent": {
-                      "type": "string",
-                      "maxLength": 240
-                    }
-                  }
-                }
-              },
-              "standing_orders": {
-                "type": "array",
-                "maxItems": 64,
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "group_id",
-                    "allowed"
-                  ],
-                  "properties": {
-                    "group_id": {
-                      "type": "string"
-                    },
-                    "allowed": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "press",
-                          "hold",
-                          "fall_back",
-                          "flank",
-                          "call_support"
-                        ]
-                      }
-                    },
-                    "anchor_objective_id": {
-                      "type": "string"
-                    },
-                    "leash_m": {
-                      "type": "number",
-                      "minimum": 0,
-                      "maximum": 5000
-                    }
-                  }
-                }
-              },
-              "memory_note": {
-                "type": "string",
-                "maxLength": 400
-              }
-            }
-          },
-          "deadline_ms": 60000
-        }
-      },
-      {
         "operation": "classify",
         "request": {
-          "request_id": "60eabe85074d22c1:7:s4",
+          "request_id": "60eabe85074d22c1:7:s3",
           "tier": "stavka/sergeant",
           "state": {
             "groups": {
@@ -2462,7 +2304,6 @@
                 "casualties_last_2_min": 1,
                 "seconds_since_last_casualty": 69,
                 "may": [
-                  "press",
                   "hold",
                   "fall_back"
                 ]
@@ -2472,7 +2313,7 @@
           "questions": {
             "g0.action": {
               "type": "choice",
-              "text": "What should group g0 do now?",
+              "text": "What should group g0 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
                 "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
@@ -2496,7 +2337,7 @@
             },
             "g1.action": {
               "type": "choice",
-              "text": "What should group g1 do now?",
+              "text": "What should group g1 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
                 "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
@@ -2520,7 +2361,7 @@
             },
             "g2.action": {
               "type": "choice",
-              "text": "What should group g2 do now?",
+              "text": "What should group g2 do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.",
               "criteria": {
                 "press": "Advance on the contact and attack it.",
                 "hold": "Stay in place and defend the current position.",
@@ -2549,14 +2390,14 @@
       {
         "operation": "decide",
         "request": {
-          "request_id": "60eabe85074d22c1:7:g5",
+          "request_id": "60eabe85074d22c1:7:g4",
           "tier": "stavka/commander",
-          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\" means an enemy of the base's owner stands in it. Your own squads standing in an enemy base make it \"contested\". It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0 and rising. With your squads inside the base's 50 m area it takes roughly 30 to 100 s. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- A group with \"player_controlled\": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it \"contested\" long before they can take it. It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n- \"known_defenders\": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack it (\"group_too_weak\").\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- A group with \"player_controlled\": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n- An attack that failed with \"attack_stalled\": the squad fought near the base for five minutes and no capture ran. Gather more squads, pick another base, or pull it back.\n- While a squad of yours is in contact you are called at most every 90 s, sooner only when a squad is destroyed or a base lost. Give orders that hold that long.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
           "input": {
-            "trigger": "scheduled",
+            "trigger": "sergeant:g-b",
             "mission": {
               "map": "Arland",
-              "elapsed_seconds": 14,
+              "elapsed_seconds": 16,
               "doctrine": "balanced",
               "players": {
                 "friendly": 0,
@@ -2595,7 +2436,8 @@
                   800
                 ],
                 "own_groups_within_300m": 2,
-                "contacts_within_range": 1
+                "contacts_within_range": 1,
+                "known_defenders": 1
               },
               {
                 "id": "obj-town",
@@ -2607,7 +2449,8 @@
                   2500
                 ],
                 "own_groups_within_300m": 0,
-                "contacts_within_range": 0
+                "contacts_within_range": 0,
+                "known_defenders": 0
               }
             ],
             "groups": [
@@ -2662,7 +2505,6 @@
                 "order": "defend_group",
                 "pending_order": "defend_group",
                 "sergeant_may": [
-                  "press",
                   "hold",
                   "fall_back"
                 ],
@@ -2697,14 +2539,6 @@
               }
             ],
             "recent_decisions": [
-              {
-                "intent": "The farm fight is critical: reinforce from the HQ.",
-                "status": "applied",
-                "orders": [
-                  "spawn_group obj-hq: sent"
-                ],
-                "rejected": []
-              },
               {
                 "intent": "Push two squads onto the farm; the HQ squad stays.",
                 "status": "applied",
@@ -2829,7 +2663,7 @@
       {
         "operation": "decide",
         "request": {
-          "request_id": "60eabe85074d22c1:7:h6",
+          "request_id": "60eabe85074d22c1:7:h5",
           "tier": "stavka/heavy",
           "instructions": "You are writing the after-action debrief of an AI commander for the operator who ran the mission.\nYou receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, and how its mode changed.\n\nWrite Markdown with these sections: \"What the commander believed\", \"What it ordered and why\", \"Where it was wrong\", \"How the fight turned\".\nBe specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {\"markdown\": \"...\"}.",
           "input": {
@@ -2838,7 +2672,7 @@
               "map": "Arland",
               "faction": "USSR",
               "doctrine": "balanced",
-              "elapsed_seconds": 16
+              "elapsed_seconds": 18
             },
             "final_state": {
               "objectives": [
@@ -2917,15 +2751,6 @@
                   }
                 ],
                 "rejected": []
-              },
-              {
-                "actor": "general",
-                "trigger": "scheduled",
-                "status": "applied",
-                "intent": "Hold course; nothing has changed.",
-                "note": null,
-                "orders": [],
-                "rejected": []
               }
             ],
             "sergeants": {
@@ -2959,7 +2784,7 @@
       }
     ],
     "recordings": {
-      "4c6fe01f94b924dfb5cb2c1be24d739d2cb5233e5ff84dc65233f8fca793d3ab": {
+      "e15609e79adb10b81b98a955ae057268a7aa56dd9293f3b665a4634e276fa69c": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -3015,7 +2840,7 @@
           "request_id": "60eabe85074d22c1:7:g1"
         }
       },
-      "740ebfca0cf421ebd7025427436499db0a2be53f2c1c2ae442229b63dc32ea8f": {
+      "3e8f5ca369885ef49dd8e708db43758d384eca4663e9a632b95825e06a38e76c": {
         "operation": "classify",
         "result": {
           "status": "ok",
@@ -3100,41 +2925,7 @@
           "request_id": "60eabe85074d22c1:7:s2"
         }
       },
-      "2b0027d4729532eccd84f1b3d4ce6a92d457815ed205ad8f39f8d067711c8f19": {
-        "operation": "decide",
-        "result": {
-          "status": "ok",
-          "model": "scripted/general",
-          "latency_ms": 1800,
-          "usage": {
-            "input_tokens": 900,
-            "output_tokens": 140
-          },
-          "output": {
-            "intent": "The farm fight is critical: reinforce from the HQ.",
-            "orders": [
-              {
-                "action": "reinforce",
-                "objective_id": "obj-hq",
-                "intent": "Raise a squad to relieve g-b."
-              }
-            ],
-            "standing_orders": [
-              {
-                "group_id": "g-c",
-                "allowed": [
-                  "press",
-                  "hold",
-                  "fall_back"
-                ],
-                "anchor_objective_id": "obj-farm"
-              }
-            ]
-          },
-          "request_id": "60eabe85074d22c1:7:g3"
-        }
-      },
-      "4709232c4cccfeb24e197001083211f075611a4eed7c7fcf3ee6dcf283835802": {
+      "3eed077611a85af3297a6550ba4a306f515554d743878fce2519a03133e4bdfc": {
         "operation": "classify",
         "result": {
           "status": "ok",
@@ -3212,10 +3003,10 @@
               ]
             }
           },
-          "request_id": "60eabe85074d22c1:7:s4"
+          "request_id": "60eabe85074d22c1:7:s3"
         }
       },
-      "c5b0fc641834307f180ad18d9a4a7de0804d975841676e7a3b5990ff6f409b21": {
+      "1350fcd455d100ed1258fb50e7fee6652919287efab7084834335655e508a2a1": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -3226,19 +3017,35 @@
             "output_tokens": 140
           },
           "output": {
-            "intent": "Hold course; nothing has changed.",
-            "orders": [],
-            "standing_orders": []
+            "intent": "The farm fight is critical: reinforce from the HQ.",
+            "orders": [
+              {
+                "action": "reinforce",
+                "objective_id": "obj-hq",
+                "intent": "Raise a squad to relieve g-b."
+              }
+            ],
+            "standing_orders": [
+              {
+                "group_id": "g-c",
+                "allowed": [
+                  "press",
+                  "hold",
+                  "fall_back"
+                ],
+                "anchor_objective_id": "obj-farm"
+              }
+            ]
           },
-          "request_id": "60eabe85074d22c1:7:g5"
+          "request_id": "60eabe85074d22c1:7:g4"
         }
       },
-      "65c242b38da075fc0b49bf73f5d9aa8c8d069f7782fc18dc67ee0db9e60c1af2": {
+      "c78220ef407ce12eb8dce05761d7f86024158199fcf77ec4e68cf6be4c0dd90f": {
         "operation": "decide",
         "result": {
           "status": "failed",
           "message": "no debrief was scripted",
-          "request_id": "60eabe85074d22c1:7:h6"
+          "request_id": "60eabe85074d22c1:7:h5"
         }
       }
     }
@@ -3246,12 +3053,12 @@
   "expect": {
     "debrief": {
       "cause": "disconnected",
-      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 16 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): contested\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## Decisions\n\n- **general** (scheduled, applied): Push two squads onto the farm; the HQ squad stays.\n  - attack_group g-b — Assault the farm. → accepted\n  - attack_group g-c — Support the assault. → accepted\n  - defend_group g-a — Garrison the HQ. → accepted\n- **general** (sergeant:g-b, applied): The farm fight is critical: reinforce from the HQ.\n  - spawn_group — Raise a squad to relieve g-b. → sent\n- **general** (scheduled, applied): Hold course; nothing has changed.\n\n## Sergeants\n\n7 sergeant decisions.\n- kept order: 4\n- press: 1\n- hold: 2\n\n## Order outcomes\n\n- accepted: 4\n- sent: 3\n\n## Mode changes\n\n- llm mode: granted by owner@example.com for 100 request(s)\n- disconnected: server_shutdown\n",
+      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 18 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): contested\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## Decisions\n\n- **general** (scheduled, applied): Push two squads onto the farm; the HQ squad stays.\n  - attack_group g-b — Assault the farm. → accepted\n  - attack_group g-c — Support the assault. → accepted\n  - defend_group g-a — Garrison the HQ. → accepted\n- **general** (sergeant:g-b, applied): The farm fight is critical: reinforce from the HQ.\n  - spawn_group — Raise a squad to relieve g-b. → sent\n\n## Sergeants\n\n7 sergeant decisions.\n- kept order: 4\n- press: 1\n- hold: 2\n\n## Order outcomes\n\n- accepted: 4\n- sent: 3\n\n## Mode changes\n\n- llm mode: granted by owner@example.com for 100 request(s)\n- disconnected: server_shutdown\n",
       "model": null,
       "rewritable": false,
       "status": "failed",
       "without_model": "model_failed",
-      "written_at_ms": 1800000078000
+      "written_at_ms": 1800000092000
     },
     "errors": [],
     "final": {
@@ -3346,35 +3153,15 @@
           "trigger": "eval-session:7:1"
         },
         {
-          "actor": "general",
-          "group_id": null,
-          "id": "d7-6",
-          "inference_status": "ok",
-          "intent": "The farm fight is critical: reinforce from the HQ.",
-          "model": "scripted/general",
-          "orders": [
-            {
-              "command_id": "c7-5",
-              "group_id": null,
-              "intent": "Raise a squad to relieve g-b.",
-              "outcome": "queued",
-              "reason": null,
-              "type": "spawn_group"
-            }
-          ],
-          "status": "applied",
-          "trigger": "sergeant:g-b"
-        },
-        {
           "actor": "sergeant",
           "group_id": "g-a",
-          "id": "d7-7",
+          "id": "d7-6",
           "inference_status": "ok",
           "intent": "hold",
           "model": "scripted/sergeant",
           "orders": [
             {
-              "command_id": "c7-6",
+              "command_id": "c7-5",
               "group_id": "g-a",
               "intent": "Sergeant of g-a: hold in place.",
               "outcome": "queued",
@@ -3388,7 +3175,7 @@
         {
           "actor": "sergeant",
           "group_id": "g-b",
-          "id": "d7-8",
+          "id": "d7-7",
           "inference_status": "ok",
           "intent": "keep order (outside_leash: fall_back)",
           "model": "scripted/sergeant",
@@ -3399,13 +3186,13 @@
         {
           "actor": "sergeant",
           "group_id": "g-c",
-          "id": "d7-9",
+          "id": "d7-8",
           "inference_status": "ok",
           "intent": "hold",
           "model": "scripted/sergeant",
           "orders": [
             {
-              "command_id": "c7-7",
+              "command_id": "c7-6",
               "group_id": "g-c",
               "intent": "Sergeant of g-c: hold in place.",
               "outcome": "queued",
@@ -3419,13 +3206,22 @@
         {
           "actor": "general",
           "group_id": null,
-          "id": "d7-10",
+          "id": "d7-9",
           "inference_status": "ok",
-          "intent": "Hold course; nothing has changed.",
+          "intent": "The farm fight is critical: reinforce from the HQ.",
           "model": "scripted/general",
-          "orders": [],
+          "orders": [
+            {
+              "command_id": "c7-7",
+              "group_id": null,
+              "intent": "Raise a squad to relieve g-b.",
+              "outcome": "queued",
+              "reason": null,
+              "type": "spawn_group"
+            }
+          ],
           "status": "applied",
-          "trigger": "alarm"
+          "trigger": "sergeant:g-b"
         }
       ],
       "mission_ended": false,
@@ -3464,11 +3260,11 @@
           "decision_id": "d7-6",
           "reason": null,
           "status": "pending",
-          "type": "spawn_group"
+          "type": "defend_group"
         },
         {
           "command_id": "c7-6",
-          "decision_id": "d7-7",
+          "decision_id": "d7-8",
           "reason": null,
           "status": "pending",
           "type": "defend_group"
@@ -3478,10 +3274,10 @@
           "decision_id": "d7-9",
           "reason": null,
           "status": "pending",
-          "type": "defend_group"
+          "type": "spawn_group"
         }
       ],
-      "requests_used": 6
+      "requests_used": 5
     },
     "ticks": [
       {
@@ -3564,63 +3360,21 @@
         "tick_rate_hint": 1000
       },
       {
-        "commands": [
-          {
-            "command_id": "c7-5",
-            "params": {
-              "position": [
-                500,
-                20,
-                500
-              ],
-              "target_objective": "obj-hq",
-              "template": "infantry_squad"
-            },
-            "type": "spawn_group"
-          }
-        ],
+        "commands": [],
         "mode": "llm",
         "request_full_snapshot": false,
         "tick_id": 5,
         "tick_rate_hint": 1000
       },
       {
-        "commands": [
-          {
-            "command_id": "c7-5",
-            "params": {
-              "position": [
-                500,
-                20,
-                500
-              ],
-              "target_objective": "obj-hq",
-              "template": "infantry_squad"
-            },
-            "type": "spawn_group"
-          }
-        ],
+        "commands": [],
         "mode": "llm",
         "request_full_snapshot": false,
         "tick_id": 6,
         "tick_rate_hint": 1000
       },
       {
-        "commands": [
-          {
-            "command_id": "c7-5",
-            "params": {
-              "position": [
-                500,
-                20,
-                500
-              ],
-              "target_objective": "obj-hq",
-              "template": "infantry_squad"
-            },
-            "type": "spawn_group"
-          }
-        ],
+        "commands": [],
         "mode": "llm",
         "request_full_snapshot": false,
         "tick_id": 7,
@@ -3629,7 +3383,7 @@
       {
         "commands": [
           {
-            "command_id": "c7-6",
+            "command_id": "c7-5",
             "params": {
               "group_id": "g-a",
               "position": [
@@ -3642,7 +3396,7 @@
             "type": "defend_group"
           },
           {
-            "command_id": "c7-7",
+            "command_id": "c7-6",
             "params": {
               "group_id": "g-c",
               "position": [
@@ -3658,6 +3412,27 @@
         "mode": "llm",
         "request_full_snapshot": false,
         "tick_id": 8,
+        "tick_rate_hint": 1000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-7",
+            "params": {
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "target_objective": "obj-hq",
+              "template": "infantry_squad"
+            },
+            "type": "spawn_group"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 9,
         "tick_rate_hint": 1000
       }
     ]

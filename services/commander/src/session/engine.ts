@@ -695,8 +695,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
     }
     // One the snapshot no longer lists is not held, and was not lost in a fight.
-    for (const id of [...held]) {
-      if (!state.world.objectives.some((objective) => objective.id === id)) held.delete(id);
+    const listed = new Set(state.world.objectives.map((objective) => objective.id));
+    for (const id of held) {
+      if (!listed.has(id)) held.delete(id);
     }
     state.tactical = {
       ...state.tactical,
