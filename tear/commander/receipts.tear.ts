@@ -2,15 +2,13 @@
 // for commands the session did not send": such a receipt "changes nothing in
 // the engine" and is kept in `unmatched_receipts`). The game answers commands
 // it was sent, commands nobody sent and commands of an earlier epoch.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, type Receipt, tickReply } from "../support/wire.ts";
 import { acknowledged, type Game, newGame, receiptsOf, restart, SQUADS, tick } from "./game.ts";
 
 type Status = Receipt["status"];
-
-const UNSENT_RECEIPT_ISSUE = "https://github.com/Reidond/stavka/issues/56";
 
 type Act =
   | { readonly op: "full" }
@@ -105,10 +103,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     for (const row of detail.receipts) {
       if (row.status !== "accepted" && row.status !== "completed") continue;
       const reported = (w.state.reported[row.command_id] ?? []).includes(row.status);
-      // Known: a receipt that names a command still waiting to be sent is applied to it.
-      if (!reported && w.state.strays.some((stray) => stray.id === row.command_id)) {
-        knownBug("receipt-applies-to-unsent-command", { issue: UNSENT_RECEIPT_ISSUE });
-      }
+      // A receipt that names a command still waiting to be sent changes nothing (issue 56).
       assert(
         reported,
         "outcome-was-reported",
@@ -122,9 +117,6 @@ export default test<Act, State, { stavka: typeof stack }>({
           row.status === stray.status &&
           row.mission_epoch === stray.epoch,
       );
-      if (!kept && detail.receipts.some((row) => row.command_id === stray.id)) {
-        knownBug("receipt-applies-to-unsent-command", { issue: UNSENT_RECEIPT_ISSUE });
-      }
       assert(
         kept,
         "stray-receipt-kept-unmatched",

@@ -179,12 +179,15 @@ case "$scenario" in
     export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=seize STAVKA_CAPTURE_TICKS=110
     done_file="$RUN/out/capture-done.json" ;;
   combat)
-    # The seize script against a defended base: the profile turns the
-    # opposition on, so the squads wake the engine's FIA patrols at the base
-    # and have to fight for it. Ends when the base is reported friendly or at
-    # the tick limit (two seconds a tick); either way the document says what
-    # the tick bodies and the server log recorded of the fight.
-    export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=combat STAVKA_CAPTURE_TICKS=180
+    # A defended base, fought the way the Commander's rules fight it: the
+    # profile turns the opposition on, so the squads wake the engine's FIA
+    # patrols at the base and have to fight for it. They gather at the held
+    # base nearest it, about 440 m from Airport Base, so the walk is part of
+    # the run. Ends when the base is reported friendly or at the tick limit
+    # (about 2.2 s a tick, inside the scenario's 900 s); either way the
+    # document says what the tick bodies and the server log recorded of the
+    # fight.
+    export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=combat STAVKA_CAPTURE_TICKS=330
     export STAVKA_CAPTURE_OPPOSITION=true
     done_file="$RUN/out/capture-done.json" ;;
   stats)

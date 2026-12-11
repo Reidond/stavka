@@ -17,8 +17,15 @@ export const MissionState = Schema.Struct({
 export type MissionState = typeof MissionState.Type;
 
 /**
+ * `status` `contested` is the engine's own enemy presence: an enemy of the
+ * base's owner within the base's radius, which is wider than the 50 m area a
+ * capture needs (the addon logs it per base). It is not a capture.
+ *
  * `capture_progress` is the engine's capture timer: 0 while no capture runs,
- * above 0 and below 1 while one does, 1 on a base the faction holds.
+ * above 0 and below 1 while one does, 1 on a base the faction holds. A capture
+ * runs only while the attackers in the capture area outnumber its defenders
+ * there; while they do not it is interrupted and reads 0, and the engine
+ * credits the time already run when it resumes.
  *
  * `capturable` says whether the faction can take the base now. It is on a
  * campaign base the faction does not hold, and only from an addon that was
@@ -82,9 +89,13 @@ export const GroupState = Schema.Struct({
 export type GroupState = typeof GroupState.Type;
 
 /**
- * A contact as one friendly group perceives it. The addon currently always
- * sends `type: "unknown"` and `estimated_count: 1`, and only `confirmed` or
- * `stale` (older than 15 seconds).
+ * A contact as one friendly group perceives it. The addon sends one contact
+ * per enemy soldier or vehicle a commanded squad perceives, so
+ * `estimated_count` is always 1 and a squad of the enemy is as many contacts
+ * as members were seen; enemies nobody perceives are in no contact. `type` is
+ * `infantry` or `vehicle` by the engine's class of the perceived target and
+ * `unknown` for anything else. `confidence` is only `confirmed` or `stale`
+ * (last seen more than 15 seconds ago).
  */
 export const KnownEnemy = Schema.Struct({
   id: Text,

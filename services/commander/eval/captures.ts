@@ -495,7 +495,12 @@ export const replayCapture = async (options: CaptureRunOptions): Promise<Capture
           receipt.status === "pending" ||
           (receipt.status === "failed" &&
             ["receipt_timeout", "group_gone", "group_lost"].includes(receipt.reason ?? ""));
-        if (reported === undefined ? !unanswered : receipt.status !== reported) {
+        // The Commander's own ending of an attack the addon accepted.
+        const stalled =
+          reported === "accepted" &&
+          receipt.status === "failed" &&
+          receipt.reason === "attack_stalled";
+        if (reported === undefined ? !unanswered : receipt.status !== reported && !stalled) {
           violations.push(
             `${receipt.command_id} is ${receipt.status} (${receipt.reason ?? "no reason"}) but the addon reported ${reported ?? "nothing"}`,
           );
@@ -690,14 +695,14 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
   {
     name: "arma-1.9.0.47-combat-defaults",
     description:
-      "The 183 bodies of the combat script on the Conflict world with the opposition on: three squads the scripted endpoint spawned attack Airport Base, which the engine's FIA patrols defend, for six and a half minutes. The bodies carry up to 15 contacts at once, 18 casualties, one squad destroyed at tick 34 and its replacement; the base stays `contested`. Under the release defaults the rule commander decides every 45 s and plans as it does against an empty base: it sends captured squads against Airport Base whatever their strength, calls one of them back to hold the headquarters while it is in contact, and reinforces at the headquarters. Its order for the squad that is destroyed is closed (`group_gone`); the capture cannot answer the others, so each is resent and then closed (`receipt_timeout`).",
+      "The 183 bodies of the combat script on the Conflict world with the opposition on: three squads the scripted endpoint spawned attack Airport Base, which the engine's FIA patrols defend, for six and a half minutes. The bodies carry up to 15 contacts at once, 18 casualties, one squad destroyed at tick 34 and its replacement; the base stays `contested`. Under the release defaults the rule commander decides every 45 s. Before any contact it sends two squads against Airport Base and keeps one at the headquarters; once the bodies carry the defenders it sends no squad against the base again: it withdraws squads at half strength or less to the headquarters, gathers the others there for an assault at twice the defenders' number, and reinforces at the headquarters. Its order for the squad that is destroyed is closed (`group_gone`); the capture cannot answer the others, so each is resent and then closed (`receipt_timeout`).",
     capture: "arma-1.9.0.47-combat",
     settings: {},
   },
   {
     name: "arma-1.9.0.47-combat-rules-every-5s",
     description:
-      "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, sixteen decisions in all, and none of them differs for the fight: squads reported at one soldier of six are sent to take Airport Base again, and one squad in contact is ordered back to the headquarters each time. Nothing in its orders follows from the contacts or the casualties the bodies carry.",
+      "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, seventeen decisions in all. Only the first, before any contact, sends squads against Airport Base; after it every order follows from the contacts and casualties the bodies carry: weak squads withdraw to the headquarters, the others gather there for a stronger assault, and a squad is raised there while manpower allows. No squad reported at one soldier of six is sent in.",
     capture: "arma-1.9.0.47-combat",
     settings: { ruleIntervalMs: 5_000 },
   },

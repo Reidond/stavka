@@ -36,6 +36,18 @@ export const ORDER_STALE_MS = 960_000;
 export const UNANCHORED_ORDER_KEEP_MS = 300_000;
 /** Two orders of one kind this close together send the group to the same place. */
 export const SAME_PLACE_METERS = 25;
+/**
+ * An accepted attack or sweep whose squad has stood within
+ * `STALL_RADIUS_METERS` of the objective it names this long, with no capture
+ * running there all that time, has stalled: the squad is fighting for the
+ * base and not taking it. The addon keeps such an order to its own 900 s deadline
+ * (`StavkaGroups.Assign`); the Commander ends it here as `attack_stalled`, so
+ * the rules and the general decide again (`PRODUCT.md` section 5.3).
+ */
+export const ATTACK_STALL_MS = 300_000;
+export const STALL_RADIUS_METERS = 300;
+/** The reason the Commander gives an attack it ended as stalled. */
+export const ATTACK_STALLED = "attack_stalled";
 
 export const positionOf = (body: CommandBody): Vector3 | null => {
   switch (body.type) {
@@ -115,6 +127,40 @@ export const canBeTaken = (objective: Pick<ObjectiveState, "capturable">): boole
 
 /** The campaign's capture area around a base (`m_iRadius` of its seizing component). */
 export const CAPTURE_RADIUS_METERS = 50;
+
+/**
+ * The engine reports 0 or 1 while no seizing timer runs (an enemy base at 0,
+ * a held one at 1, also when `contested`); anything in between is a capture
+ * under way, by either side.
+ */
+export const captureRunning = (objective: Pick<ObjectiveState, "capture_progress">): boolean =>
+  objective.capture_progress > 0 && objective.capture_progress < 1;
+
+/**
+ * Whether an accepted attack or sweep is held up at its objective now: its
+ * squad stands within `STALL_RADIUS_METERS` of the objective it names, which
+ * is not held and where no capture runs. An order that names no objective, or
+ * whose squad or objective is gone, is not; neither is one whose squad is
+ * still on its way. Held up for `ATTACK_STALL_MS` without a break, it has
+ * stalled.
+ */
+export const isHeldUp = (
+  command: Pick<CommandRecord, "status" | "objective_id" | "group_id"> & {
+    readonly command: { readonly type: CommandType };
+  },
+  world: World,
+): boolean => {
+  if (command.status !== "accepted") return false;
+  if (command.command.type !== "attack_group" && command.command.type !== "sweep_group") {
+    return false;
+  }
+  if (command.objective_id === null || command.group_id === null) return false;
+  const objective = world.objectives.find((candidate) => candidate.id === command.objective_id);
+  const group = world.groups.find((candidate) => candidate.id === command.group_id);
+  if (objective === undefined || group === undefined) return false;
+  if (objective.status === "friendly" || captureRunning(objective)) return false;
+  return distance(group.position, objective.position) <= STALL_RADIUS_METERS;
+};
 
 /**
  * Whether the order still has a point in the world as it is now: an attack on

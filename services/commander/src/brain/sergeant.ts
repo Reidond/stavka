@@ -23,8 +23,14 @@ export interface GroupFacts {
   readonly order: string;
   readonly objective_status: string | null;
   readonly distance_to_objective_m: number | null;
+  /**
+   * Contacts within `contactRangeMeters`. The addon reports one contact per
+   * enemy soldier a squad perceives (`estimated_count` 1, `PRODUCT.md`
+   * section 8), so this is the count of enemy soldiers seen; nobody unseen is
+   * in it, and the action question says so.
+   */
   readonly contacts_in_range: number;
-  /** Own soldiers per estimated enemy among contacts in range. */
+  /** Own soldiers per estimated enemy among contacts in range: a ceiling, as unseen enemies are not counted. */
   readonly strength_ratio: number;
   readonly nearest_contact_m: number;
   readonly nearest_contact_age_s: number;
@@ -155,7 +161,7 @@ export const buildClassify = (cases: ReadonlyArray<SergeantCase>, triage: Triage
     groups[key] = entry.facts;
     questions[`${key}.action`] = {
       type: "choice",
-      text: `What should group ${key} do now?`,
+      text: `What should group ${key} do now? Each contact is one enemy soldier it has seen; enemies nobody has seen are not counted.`,
       criteria: ACTION_CRITERIA,
     };
     questions[`${key}.threat`] = {

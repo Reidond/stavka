@@ -100,6 +100,26 @@ export const Tactical = Schema.Struct({
   untriaged: Schema.Array(GameEvent),
   /** The general's own notes to itself, newest last, at most 5. */
   notes: Schema.Array(Schema.String),
+  /**
+   * Known defenders of each objective the faction does not hold
+   * (`brain/strength.ts`). Optional: a session stored before the key existed
+   * has none.
+   */
+  defended: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Struct({ count: Nat, at_ms: Nat })),
+  ),
+  /**
+   * The objectives the faction holds, by id: `friendly` adds one, `enemy` or
+   * `neutral` takes it out (it was lost), `contested` changes nothing. Optional
+   * for the same reason.
+   */
+  held: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Since when each accepted attack or sweep, by command id, has been held up
+   * at its objective without a break (`brain/orders.ts` `isHeldUp`). Optional
+   * for the same reason.
+   */
+  held_up: Schema.optionalKey(Schema.Record(Schema.String, Nat)),
 });
 export type Tactical = typeof Tactical.Type;
 
@@ -147,6 +167,17 @@ export const Meta = Schema.Struct({
   general_inflight_id: Schema.NullOr(Schema.String),
   /** Set by triage or a sergeant: decide before the interval is up. */
   general_early: Schema.NullOr(Schema.String),
+  /**
+   * The early trigger is a hard event (an own squad destroyed, a held base
+   * lost): it is answered `generalMinSpacingMs` after the last call even
+   * under fire. Optional: a session stored before the key existed has none.
+   */
+  general_early_hard: Schema.optionalKey(Schema.Boolean),
+  /**
+   * When the session's last classify round was sent; the next waits
+   * `sergeantRoundMs`. Optional, as above.
+   */
+  sergeant_round_at_ms: Schema.optionalKey(Schema.NullOr(Nat)),
   /**
    * sha256 of the situation digest (`brain/general-digest.ts`) the general's
    * last applied decision was given. `null` or absent: the next look is a

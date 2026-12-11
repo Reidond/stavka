@@ -58,9 +58,15 @@ import {
   toPlan,
 } from "../brain/general";
 import { situationDigest } from "../brain/general-digest";
-import { currentOrders } from "../brain/orders";
+import {
+  ATTACK_STALL_MS,
+  ATTACK_STALLED,
+  currentOrders,
+  isHeldUp,
+  STALL_RADIUS_METERS,
+} from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
-import { ruleOrders } from "../brain/rules";
+import { ruleOrders, THREAT_RANGE_METERS } from "../brain/rules";
 import {
   actionDraft,
   buildClassify,
@@ -71,6 +77,7 @@ import {
   TRIAGE_QUESTION,
   triageFacts,
 } from "../brain/sergeant";
+import { raiseDefenders, rememberDefenders } from "../brain/strength";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
@@ -162,7 +169,13 @@ const COMMANDER_CLOSED: ReadonlySet<string> = new Set([
   EPOCH_ENDED,
   GROUP_GONE,
   GROUP_LOST,
+  ATTACK_STALLED,
 ]);
+/**
+ * Before the last request of a grant's even pace, this many may be spent at
+ * once: the first decisions of a grant, and a burst of fighting.
+ */
+const PACE_BURST = 6;
 type Actor = DecisionRecord["actor"];
 const ACTORS: ReadonlyArray<Actor> = ["general", "rule", "sergeant"];
 /**
@@ -399,6 +412,65 @@ export const makeSessionEngine = Effect.gen(function* () {
     meta.grant.expires_at_ms > now &&
     meta.grant.requests_used < meta.grant.request_budget;
 
+  /**
+   * The requests a grant has paced out by now: `PACE_BURST`, then its budget
+   * spread evenly from the grant to its expiry, never more than the budget.
+   * Every model request but the general's answer to a hard event is made only
+   * inside it, so no stretch of fighting spends a grant before it expires
+   * (`PRODUCT.md` section 5.3).
+   */
+  const pacedAllowance = (meta: Meta, now: number): number => {
+    const grant = meta.grant;
+    if (grant === null) return 0;
+    const span = grant.expires_at_ms - grant.granted_at_ms;
+    const share = span <= 0 ? 1 : Math.min(1, Math.max(0, (now - grant.granted_at_ms) / span));
+    return Math.min(grant.request_budget, PACE_BURST + grant.request_budget * share);
+  };
+
+  /**
+   * How many requests the pace leaves for the sergeants now. While it binds
+   * they leave one for the general, so a round of classify calls never takes
+   * the general's next decision.
+   */
+  const sergeantRequestsPaced = (meta: Meta, now: number): number => {
+    const grant = meta.grant;
+    if (grant === null) return 0;
+    const allowance = pacedAllowance(meta, now);
+    const limit = allowance >= grant.request_budget ? grant.request_budget : allowance - 1;
+    return Math.max(0, Math.floor(limit - grant.requests_used));
+  };
+
+  /** When the pace will have let out `count` requests in all. */
+  const pacedBy = (meta: Meta, count: number): number => {
+    const grant = meta.grant;
+    if (grant === null || grant.request_budget === 0) return Number.POSITIVE_INFINITY;
+    const span = Math.max(0, grant.expires_at_ms - grant.granted_at_ms);
+    return grant.granted_at_ms + (Math.max(0, count - PACE_BURST) / grant.request_budget) * span;
+  };
+
+  /** The pending early trigger is a hard event. */
+  const earlyIsHard = (meta: Meta): boolean =>
+    meta.general_early !== null && meta.general_early_hard === true;
+
+  /**
+   * Wakes the general before its interval. A hard event (an own squad
+   * destroyed, a held base lost) replaces a softer trigger that is waiting; any
+   * other trigger is kept only when none is waiting.
+   */
+  const wakeGeneral = (state: State, trigger: string, hard: boolean): void => {
+    if (hard ? earlyIsHard(state.meta) : state.meta.general_early !== null) return;
+    state.meta = { ...state.meta, general_early: trigger, general_early_hard: hard };
+  };
+
+  /**
+   * How long after its last call the general may be called early: under fire
+   * `generalUnderFireMs` for anything but a hard event, else the minimum.
+   */
+  const generalSpacingMs = (state: State, hard: boolean): number =>
+    hard || !anyGroupInContact(state)
+      ? settings.generalMinSpacingMs
+      : Math.max(settings.generalMinSpacingMs, settings.generalUnderFireMs);
+
   const pauseOf = (pause: Degraded | null | undefined): ModelPause | null =>
     pause == null
       ? null
@@ -492,12 +564,20 @@ export const makeSessionEngine = Effect.gen(function* () {
           candidates.push(meta.general_inflight_since_ms + settings.generalDeadlineMs + 30_000);
         } else if (meta.general_last_at_ms === null) {
           candidates.push(now);
-        } else if (meta.general_early !== null) {
-          candidates.push(meta.general_last_at_ms + settings.generalMinSpacingMs);
         } else {
-          candidates.push(
-            (generalLookedAt(meta) ?? meta.general_last_at_ms) + settings.generalIntervalMs,
-          );
+          const hard = earlyIsHard(meta);
+          const at =
+            meta.general_early !== null
+              ? meta.general_last_at_ms + generalSpacingMs(state, hard)
+              : Math.max(
+                  (generalLookedAt(meta) ?? meta.general_last_at_ms) + settings.generalIntervalMs,
+                  anyGroupInContact(state)
+                    ? meta.general_last_at_ms + settings.generalUnderFireMs
+                    : 0,
+                );
+          // A call the pace holds back is due when the pace lets one out.
+          const used = meta.grant?.requests_used ?? 0;
+          candidates.push(hard ? at : Math.max(at, pacedBy(meta, used + 1)));
         }
         if (sergeantsHeld(meta, now)) {
           // Nothing is asked until the retry; a waiting group or event does not
@@ -509,8 +589,17 @@ export const makeSessionEngine = Effect.gen(function* () {
           const due =
             state.tactical.untriaged.length > 0 ||
             Object.values(state.tactical.groups).some((memory) => memory.sergeant_due !== null);
-          if (due) candidates.push(now + 1_000);
-          else if (state.world.contacts.length > 0) candidates.push(now + settings.sergeantPollMs);
+          // The next round waits for the session's spacing and for the pace.
+          const round = Math.max(
+            (meta.sergeant_round_at_ms ?? 0) + settings.sergeantRoundMs,
+            sergeantRequestsPaced(meta, now) > 0
+              ? 0
+              : pacedBy(meta, (meta.grant?.requests_used ?? 0) + 2),
+          );
+          if (due) candidates.push(Math.max(now + 1_000, round));
+          else if (state.world.contacts.length > 0) {
+            candidates.push(Math.max(now + settings.sergeantPollMs, round));
+          }
         }
         if (meta.grant !== null) candidates.push(meta.grant.expires_at_ms);
       } else {
@@ -591,6 +680,34 @@ export const makeSessionEngine = Effect.gen(function* () {
     });
 
   /**
+   * Folds the new world into what is remembered of the ground: the known
+   * defenders of each objective not held (`rememberDefenders`) and which
+   * objectives the faction holds. Returns the ids of held objectives the
+   * enemy has taken since the last tick; `contested` is not taken yet.
+   */
+  const rememberGround = (state: State): ReadonlyArray<string> => {
+    const held = new Set(state.tactical.held ?? []);
+    const lost: Array<string> = [];
+    for (const objective of state.world.objectives) {
+      if (objective.status === "friendly") held.add(objective.id);
+      else if (objective.status !== "contested" && held.delete(objective.id)) {
+        lost.push(objective.id);
+      }
+    }
+    // One the snapshot no longer lists is not held, and was not lost in a fight.
+    const listed = new Set(state.world.objectives.map((objective) => objective.id));
+    for (const id of held) {
+      if (!listed.has(id)) held.delete(id);
+    }
+    state.tactical = {
+      ...state.tactical,
+      held: [...held].sort(),
+      defended: rememberDefenders(state.tactical.defended, state.world, state.now),
+    };
+    return lost.sort();
+  };
+
+  /**
    * A squad the addon reports with `controllable: false` is a player's: the
    * Commander stops ordering it (`uncontrollable`), and the general and the
    * war room are told once. When the row stops saying so the player has let
@@ -642,6 +759,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         reserveManpower: settings.reserveManpower,
         current: currentOrders(open),
         nowMs: state.now,
+        ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
       }),
     );
 
@@ -780,7 +898,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         nowMs: state.now,
         pendingSpawns: pendingSpawns(state, open),
         reserveManpower: settings.reserveManpower,
-        threatRangeMeters: settings.contactRangeMeters,
+        threatRangeMeters: THREAT_RANGE_METERS,
+        ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
       });
       if (drafts.length === 0) return;
       const decision = nextDecision(state);
@@ -1018,12 +1137,16 @@ export const makeSessionEngine = Effect.gen(function* () {
         return null;
       }
       const since = meta.general_last_at_ms === null ? null : now - meta.general_last_at_ms;
+      const hard = earlyIsHard(meta);
       const due =
         since === null ||
         (meta.general_early !== null
-          ? since >= settings.generalMinSpacingMs
-          : now - (generalLookedAt(meta) ?? now) >= settings.generalIntervalMs);
+          ? since >= generalSpacingMs(state, hard)
+          : now - (generalLookedAt(meta) ?? now) >= settings.generalIntervalMs &&
+            (!anyGroupInContact(state) || since >= settings.generalUnderFireMs));
       if (!due) return null;
+      // Only the answer to a hard event may run ahead of the grant's pace.
+      if (!hard && (meta.grant?.requests_used ?? 0) + 1 > pacedAllowance(meta, now)) return null;
       const trigger = meta.general_early ?? SCHEDULED_TRIGGER;
       const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
       const seen = yield* sha256(
@@ -1079,6 +1202,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_inflight_since_ms: now,
         general_inflight_id: decision.id,
         general_early: null,
+        general_early_hard: false,
         // Only an applied decision leaves a digest to compare against.
         general_seen: null,
         general_quiet: null,
@@ -1239,9 +1363,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   const routeDirect = (state: State, events: ReadonlyArray<GameEvent>): boolean => {
     const urgent = events.find((event) => event.significance === "urgent");
     if (urgent === undefined) return false;
-    if (state.meta.general_early === null) {
-      state.meta = { ...state.meta, general_early: `event:${urgent.id}` };
-    }
+    wakeGeneral(state, `event:${urgent.id}`, false);
     return true;
   };
 
@@ -1268,6 +1390,10 @@ export const makeSessionEngine = Effect.gen(function* () {
         }
         return null;
       }
+      // One classify round per `sergeantRoundMs`: what happens meanwhile waits
+      // for the next one, events for triage included.
+      const roundAt = meta.sergeant_round_at_ms ?? null;
+      if (roundAt !== null && now - roundAt < settings.sergeantRoundMs) return null;
       const cases: Array<SergeantCase> = [];
       for (const group of state.world.groups) {
         const memory = memoryOf(state, group.id);
@@ -1297,7 +1423,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (cases.length === 0 && events.length === 0) return null;
       const groups = chunk(cases, settings.sergeantBatchSize);
       const planned = groups.length === 0 ? [[] as ReadonlyArray<SergeantCase>] : groups;
-      const budget = meta.grant === null ? 0 : meta.grant.request_budget - meta.grant.requests_used;
+      const budget = sergeantRequestsPaced(meta, now);
       const batches: Array<SergeantJob["batches"][number]> = [];
       for (const [index, batch] of planned.slice(0, budget).entries()) {
         const triage =
@@ -1338,6 +1464,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       if (batches.length === 0) return null;
       state.tactical = { ...state.tactical, untriaged: [] };
+      state.meta = { ...state.meta, sergeant_round_at_ms: now };
       const job: SergeantJob = { epoch: meta.mission_epoch, batches };
       return job;
     });
@@ -1460,9 +1587,7 @@ export const makeSessionEngine = Effect.gen(function* () {
               });
             }
           }
-          if (acting && verdict.escalate && state.meta.general_early === null) {
-            state.meta = { ...state.meta, general_early: `sergeant:${groupId}` };
-          }
+          if (acting && verdict.escalate) wakeGeneral(state, `sergeant:${groupId}`, false);
           yield* record(offset, {
             group_id: groupId,
             trigger: entry.trigger,
@@ -1481,9 +1606,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           const probability = answer?.type === "noul" ? answer.probability : null;
           const wake = acting && probability !== null && probability >= settings.triageThreshold;
           const first = batch.events[0]?.id ?? "triage";
-          if (wake && state.meta.general_early === null) {
-            state.meta = { ...state.meta, general_early: `event:${first}` };
-          }
+          if (wake) wakeGeneral(state, `event:${first}`, false);
           yield* record(batch.cases.length, {
             group_id: null,
             trigger: first,
@@ -1664,12 +1787,14 @@ export const makeSessionEngine = Effect.gen(function* () {
       for (const receipt of receipts) {
         const command = yield* repo.findCommand(receipt.command_id);
         // Not a command this session sent in this epoch: unknown, of an earlier
-        // epoch, or rejected by the planner before it reached the addon. It
-        // changes nothing here and is kept for the operator to see.
+        // epoch, rejected by the planner before it reached the addon, or still
+        // queued, never put in a reply. It changes nothing here, so a queued
+        // command is still sent, and it is kept for the operator to see.
         if (
           command === null ||
           command.mission_epoch !== state.meta.mission_epoch ||
-          command.status === "rejected"
+          command.status === "rejected" ||
+          command.status === "queued"
         ) {
           unmatched.push({
             mission_epoch: state.meta.mission_epoch,
@@ -1770,6 +1895,14 @@ export const makeSessionEngine = Effect.gen(function* () {
             break;
         }
         if (state.meta.mode === "llm") {
+          if (event.type === "group_destroyed") {
+            // A hard event: no triage, the general is woken at its minimum
+            // spacing even under fire. The squad is already gone from the
+            // snapshot this event came with.
+            wakeGeneral(state, `event:${event.id}`, true);
+            urgent = true;
+            continue;
+          }
           if (sergeantsHeld(state.meta, state.now)) {
             // No triage while the sergeants are suspended.
             if (routeDirect(state, [event])) urgent = true;
@@ -1789,7 +1922,55 @@ export const makeSessionEngine = Effect.gen(function* () {
   const dispatch = (state: State, tickId: number) =>
     Effect.gen(function* () {
       const open = yield* repo.listCommands(state.meta.mission_epoch, ["queued", "sent"]);
-      const accepted = yield* repo.listCommands(state.meta.mission_epoch, ["accepted"]);
+      const accepted: Array<CommandRecord> = [];
+      const heldUpBefore = state.tactical.held_up ?? {};
+      const heldUp: Record<string, number> = {};
+      for (const command of yield* repo.listCommands(state.meta.mission_epoch, ["accepted"])) {
+        const since = isHeldUp(command, state.world)
+          ? (heldUpBefore[command.command_id] ?? state.now)
+          : null;
+        if (since === null || state.now - since < ATTACK_STALL_MS) {
+          if (since !== null) heldUp[command.command_id] = since;
+          accepted.push(command);
+          continue;
+        }
+        // An attack under fire that brings no capture: the addon would keep
+        // it to its own deadline, so the Commander ends it and decides again.
+        yield* repo.updateCommand(command.command_id, {
+          status: "failed",
+          reason: ATTACK_STALLED,
+          updated_at_ms: state.now,
+        });
+        recall(state);
+        const memory =
+          command.group_id === null ? undefined : state.tactical.groups[command.group_id];
+        if (
+          command.group_id !== null &&
+          memory?.assignment != null &&
+          memory.assignment.at_ms === command.created_at_ms
+        ) {
+          remember(state, command.group_id, {
+            assignment: { ...memory.assignment, active: false },
+          });
+        }
+        const objective = state.world.objectives.find((o) => o.id === command.objective_id);
+        if (objective !== undefined) {
+          const there = state.world.groups
+            .filter((g) => distance(g.position, objective.position) <= STALL_RADIUS_METERS)
+            .reduce((sum, g) => sum + g.strength.current, 0);
+          state.tactical = {
+            ...state.tactical,
+            defended: raiseDefenders(state.tactical.defended, objective.id, there, state.now),
+          };
+        }
+        note(
+          state,
+          `attack by ${command.group_id ?? "?"} on ${command.objective_id ?? "?"} stalled`,
+        );
+      }
+      if (Object.keys(heldUp).length > 0 || state.tactical.held_up !== undefined) {
+        state.tactical = { ...state.tactical, held_up: heldUp };
+      }
       const inFlight = [...open.filter((command) => command.status === "sent"), ...accepted];
       const context = yield* plannerContext(
         state,
@@ -1918,6 +2099,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         requestFull = true;
         state.meta = { ...state.meta, baseline: false };
       }
+      const lost = requestFull ? [] : rememberGround(state);
       state.meta = {
         ...state.meta,
         connected: true,
@@ -1928,7 +2110,16 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (!wasConnected) recall(state);
 
       yield* applyReceipts(state, body.tick_id, body.command_results);
-      const urgent = yield* applyEvents(state, body.events);
+      let urgent = yield* applyEvents(state, body.events);
+      if (lost.length > 0) {
+        note(state, `held objective lost: ${lost.join(", ")}`);
+        recall(state);
+        if (state.meta.mode === "llm") {
+          // A hard event, like a squad destroyed.
+          wakeGeneral(state, `lost:${lost[0]}`, true);
+          urgent = true;
+        }
+      }
       reviewMode(state);
       const commands = requestFull ? [] : yield* dispatch(state, body.tick_id);
 
@@ -1991,7 +2182,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         doctrine: body.doctrine,
         connected: true,
         connected_at_ms: now,
-        mission_ended: false,
+        // An ended mission stays ended for its epoch: a connect in the same
+        // epoch, as the addon sends after a lost connection, does not revive
+        // it (`PRODUCT.md` section 5.4). A new epoch has started afresh above.
         // Whatever the addon had acknowledged, it starts again from a full snapshot.
         baseline: false,
       };

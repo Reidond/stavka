@@ -74,14 +74,28 @@ Commander that asks is deployed behind it.
 
 ## Reading an objective
 
-- `status` `contested`: an enemy of the base's owner stands in it. The
-  commander's own squads on a base of another owner make it `contested`. It
-  does not say a capture is running.
+- `status` `contested`: an enemy of the base's owner stands within the base's
+  own radius, the engine's enemy presence. That radius is wider than the 50 m
+  capture area (the addon logs it per base: `contested within … m`), so the
+  commander's squads approaching a base of another owner make it `contested`
+  well before they reach the capture area. It does not say a capture is
+  running.
 - `capture_progress`: the engine's capture timer. 0 while no capture runs,
   above 0 and below 1 (at most 0.99) while the faction's capture runs, 1 on a
   base the faction holds; on a held base it falls below 1 while an enemy's
-  capture runs. A base takes about 30 to 100 s with squads inside its 50 m
-  area.
+  capture runs. A capture runs only while the attackers inside the 50 m area
+  outnumber the defenders there; whenever they do not, it is interrupted and
+  reads 0 again, and the engine credits the time already run when it resumes.
+  A base takes about 30 to 100 s of running capture.
+
+## Reading a contact
+
+One contact is one enemy soldier or vehicle that a commanded squad perceives:
+`estimated_count` is always 1 and an enemy squad is as many contacts as its
+members were seen. Enemies nobody perceives are in no contact, so a count of
+contacts is a floor, never the enemy's strength. The addon does not group
+contacts by enemy group: which soldiers form a group is not something a squad
+perceives. The Commander adds them up per base and per squad itself.
 
 ## Failure reasons
 

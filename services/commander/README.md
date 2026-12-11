@@ -56,8 +56,9 @@ are kept as unmatched receipts, which the replay checks.
 ## Receipts for commands the session did not send
 
 A receipt whose `command_id` is not a command this session sent in the current
-epoch (unknown id, a command of an earlier epoch, or an order the planner
-rejected before sending) changes nothing in the engine. It is kept in the
+epoch (unknown id, a command of an earlier epoch, an order the planner
+rejected before sending, or one still queued and not yet in a reply) changes
+nothing in the engine: a queued command is still sent. It is kept in the
 `unmatched_receipts` table of the session's own SQLite database, through
 `session-repository.ts`, and returned newest first on `SessionDetail`.
 
@@ -71,9 +72,10 @@ rejected before sending) changes nothing in the engine. It is kept in the
 
 ## Tuning
 
-Defaults are in `src/config.ts`. Six are Worker variables: `GENERAL_INTERVAL_SECONDS`,
-`GENERAL_MAX_SILENCE_SECONDS`, `RULE_INTERVAL_SECONDS`, `SERGEANT_HEARTBEAT_SECONDS`,
-`SERGEANT_CONFIDENCE`, `TRIAGE_THRESHOLD`.
+Defaults are in `src/config.ts`. Eight are Worker variables: `GENERAL_INTERVAL_SECONDS`,
+`GENERAL_MAX_SILENCE_SECONDS`, `GENERAL_UNDER_FIRE_SECONDS`, `RULE_INTERVAL_SECONDS`,
+`SERGEANT_HEARTBEAT_SECONDS`, `SERGEANT_ROUND_SECONDS`, `SERGEANT_CONFIDENCE`,
+`TRIAGE_THRESHOLD`.
 
 ## A squad a player has
 
@@ -131,3 +133,34 @@ the look finds something new (`PRODUCT.md` section 5.3).
   room's log), stamped with the time of the last look and starting
   `general: nothing new since its last decision`; the line counts the looks
   and says when the first was. Each run of such looks has one line.
+
+## Under fire
+
+While any squad has a known enemy within `contactRangeMeters` (600 m), the
+calls are paced so a grant lasts its time (`PRODUCT.md` section 5.3):
+
+- A soft wake (triage, a sergeant's escalation, an urgent event routed
+  directly) and a scheduled look are answered `GENERAL_UNDER_FIRE_SECONDS`
+  (90) after the general's last call. A hard wake, `group_destroyed` or a held
+  objective lost (`lost:<id>`), waits only `generalMinSpacingMs` (10 s) from
+  the last call and replaces a pending soft one (`Meta.general_early_hard`).
+- One classify round per `SERGEANT_ROUND_SECONDS` (60), stamped in
+  `Meta.sergeant_round_at_ms`; events wait for it in `Tactical.untriaged`.
+- The grant's pace: by a share of its time, the requests used may not exceed
+  six plus that share of the budget (`pacedAllowance`). A soft call needs one
+  request inside it, a sergeant round one besides the general's; a hard call
+  ignores it.
+- `nextAlarmAt` sets the alarm to the first of these times, not to every tick.
+
+The scripted session `under-fire` (`eval/scenarios.ts`) is the measure: ten
+minutes, an urgent event in every 5 s tick, a model that always escalates. It
+records 8 general calls and 10 sergeant rounds; before the pacing the same
+script spent its 60 requests in 3 min 25 s.
+
+An accepted attack or sweep whose squad has stood within 300 m of its
+objective for `ATTACK_STALL_MS` (five minutes, `src/brain/orders.ts`) with no
+capture running is closed at dispatch as failed, `attack_stalled`
+(`Tactical.held_up` holds when each was first held up). Its assignment ends,
+the objective's known defenders (`Tactical.defended`, `src/brain/strength.ts`)
+are raised to the strength of the squads held there, the notes say so, and the
+general's next look is a call.

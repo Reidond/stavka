@@ -2,8 +2,10 @@ import { canonicalJson } from "@stavka/inference-api";
 import type { Doctrine } from "@stavka/protocol";
 
 import type { Tactical, World } from "../session/model";
-import type { CurrentOrder } from "./orders";
+import { distance } from "../session/world";
+import { captureRunning, type CurrentOrder } from "./orders";
 import { SPAWN_COST } from "./planner";
+import { DEFENDED_RADIUS_METERS, defendersOf, isWeak } from "./strength";
 
 /**
  * What the general's timer compares between two looks. The general is called
@@ -25,8 +27,13 @@ export interface DigestInput {
   readonly recalls: number;
 }
 
-/** At or below this share of its full strength a squad is no longer the squad the general ordered. */
-const WEAK_SHARE = 0.5;
+/**
+ * Known enemy soldiers as a band: none, a few, about a squad, more. Under fire
+ * contacts appear and expire every few seconds, one per soldier seen
+ * (`PRODUCT.md` section 8); only a change of band is news for the general.
+ */
+const enemyBand = (count: number): string =>
+  count === 0 ? "none" : count <= 4 ? "1-4" : count <= 11 ? "5-11" : "12+";
 
 const byId = <A extends { readonly id: string }>(left: A, right: A): number =>
   left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
@@ -40,7 +47,10 @@ const byId = <A extends { readonly id: string }>(left: A, right: A): number =>
  *   strength, and its order state: `ordered <kind> <objective>`, `failed`
  *   (its last order ended in a failure or was dropped) or `idle`; a group
  *   that is gone is no longer in the list;
- * - which contacts are known (their ids), not where they are or how old;
+ * - of the contacts, which groups have one within 300 m, which objectives
+ *   have known defenders (remembered, `brain/strength.ts`), and the band of
+ *   known enemy soldiers in all (`enemyBand`); not their ids, where they are
+ *   or how old;
  * - manpower as two thresholds: at or above the reserve, and whether a squad
  *   can be afforded and spawned now;
  * - doctrine, and the count of recalls.
@@ -59,10 +69,8 @@ export const situationFacts = (input: DigestInput) => {
         id: objective.id,
         status: objective.status,
         can_take_now: objective.capturable ?? null,
-        // The engine reports 0 or 1 while no capture timer runs (an enemy
-        // base at 0, a held one at 1, also when `contested`); anything in
-        // between is a capture under way, by either side.
-        capture_running: objective.capture_progress > 0 && objective.capture_progress < 1,
+        capture_running: captureRunning(objective),
+        defended: defendersOf(objective, world, tactical.defended) > 0,
       }))
       .sort(byId),
     groups: world.groups
@@ -72,7 +80,11 @@ export const situationFacts = (input: DigestInput) => {
         return {
           id: group.id,
           controllable: memory?.uncontrollable !== true && group.status !== "initializing",
-          weak: group.strength.max > 0 && group.strength.current <= group.strength.max * WEAK_SHARE,
+          weak: isWeak(group),
+          in_contact: world.contacts.some(
+            (contact) =>
+              distance(contact.last_known_position, group.position) <= DEFENDED_RADIUS_METERS,
+          ),
           order:
             order !== undefined
               ? `ordered ${order.type}${order.objective_id === null ? "" : ` ${order.objective_id}`}`
@@ -82,7 +94,9 @@ export const situationFacts = (input: DigestInput) => {
         };
       })
       .sort(byId),
-    contacts: world.contacts.map((contact) => contact.id).sort(),
+    known_enemies: enemyBand(
+      world.contacts.reduce((sum, contact) => sum + Math.max(1, contact.estimated_count), 0),
+    ),
     manpower:
       resources === null
         ? null

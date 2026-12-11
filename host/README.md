@@ -25,7 +25,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
 | `captures/arma-<version>-seize/` | The `seize` scenario: two squads attack an enemy base and it becomes `friendly`, with the capture progress in between |
-| `captures/arma-<version>-combat/` | The `combat` scenario: three squads attack an enemy base that the engine's FIA patrols defend, with the contacts, the casualties and the destroyed squads in the tick bodies |
+| `captures/arma-<version>-combat/` | The `combat` scenario of 2026-12-11 before the strength rules: three squads attack an enemy base that the engine's FIA patrols defend, with the contacts, the casualties and the destroyed squads in the tick bodies |
 | `captures/arma-<version>-capturable/` | The `seize` scenario with an endpoint that asks for `capturable` in every reply: each base the faction does not hold says whether it can be taken now |
 
 One image, one tag, one volume: `localhost/stavka/reforger-server:latest` and
@@ -190,7 +190,7 @@ it against the `case` of `reforger/check.sh`, so a scenario added to
 | `compile` | about 3 s | 150 s | none |
 | `chain` | about 3 min | 480 s | none |
 | `seize` | about 1 min 30 s, up to the limit when the squads are slow | 400 s | outbound only |
-| `combat` | about 6 min 40 s: the fight runs to its 180 ticks unless the base falls | 800 s | outbound only |
+| `combat` | about 12 min: the fight runs to its 330 ticks unless the base falls | 900 s | outbound only |
 | `capture` | about 1 min | 240 s | outbound only |
 | `stats` | about 1 min 45 s | 240 s | outbound only |
 
@@ -206,7 +206,9 @@ seven other game containers: `compile` 2.5 s, `smoke` 81 s, `chain` 168 s
 and 178 s, `seize` 86 s, `capture` 61 s, `stats` 105 s. Through `mod-check`
 from a laptop on 2026-12-11, game 1.9.0.42, while the host ran the public
 server, totals with the sync: `compile` 4.1 s, `smoke` 95 s, `chain` 174 s,
-`seize` 81 s, `capture` 75 s, `stats` 106 s, `combat` 403 s.
+`seize` 81 s, `capture` 75 s, `stats` 106 s, `combat` 403 s with the
+three-squad script and 726 s with the staged four-squad one
+(`20261211T154242Z-55904`).
 
 ## mod-check
 
@@ -224,7 +226,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--scenario compile` | Stop as soon as the scripts compile. No network |
 | `--scenario capture` | Run the unmodified bridge against the loopback capture endpoint and keep every request body |
 | `--scenario seize` | The same endpoint with another script: two squads are spawned beside the enemy base nearest the headquarters and ordered to attack it. Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |
-| `--scenario combat` | The same endpoint with the opposition on (`"opposition": true` in the check's profile; the other scenarios run with it off): three squads attack the enemy base nearest the headquarters while the engine's FIA patrols defend it, a destroyed squad is replaced, a finished order is given again. Passes when a patrol appeared, a tick body carried a contact and either side lost a member; whether the base fell is reported, not required. `combat` in the document has the contacts seen, the casualties on both sides, whether the base fell and the timings |
+| `--scenario combat` | The same endpoint with the opposition on (`"opposition": true` in the check's profile; the other scenarios run with it off): four squads spawn at the held base nearest the enemy base nearest the headquarters and attack that base together while the engine's FIA patrols defend it; as the Commander's rules do (`PRODUCT.md` section 5.3), a squad at half strength or less withdraws to that base, the assault withdraws when it is outnumbered by the defenders seen or held up for five minutes without a capture, and goes in again only with twice the defenders seen, while one replacement at a time is raised above the manpower reserve. Passes when a patrol appeared, a tick body carried a contact and either side lost a member; whether the base fell is reported, not required. `combat` in the document has the contacts seen, the casualties on both sides, whether the base fell, the timings and `plan`: the staging base, the defenders known, the waves, withdrawals and stalls, the orders that failed and the seconds to take the base |
 | `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures |
 | `--timeout S` | Hard deadline. Through `pnpm mod:check` the default is the limit of the scenario (above); the script run directly defaults to 240 |
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |

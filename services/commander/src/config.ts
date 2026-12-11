@@ -8,8 +8,18 @@ import { Config, Context, Effect, Layer } from "effect";
 export interface CommanderSettings {
   /** The general decides about this often (`PRODUCT.md` section 5.3). */
   readonly generalIntervalMs: number;
-  /** Two general decisions are never closer than this, whatever triage says. */
+  /**
+   * Two general decisions are never closer than this. Under fire it holds
+   * only for a hard event (an own squad destroyed, a held base lost); every
+   * other call waits for `generalUnderFireMs`.
+   */
   readonly generalMinSpacingMs: number;
+  /**
+   * While any squad has a known enemy within `contactRangeMeters`, the general
+   * is called at most this often, whatever triage, a sergeant or its interval
+   * says, unless a hard event wakes it (`PRODUCT.md` section 5.3).
+   */
+  readonly generalUnderFireMs: number;
   /**
    * On its interval the general is called only when the situation changed
    * since its last applied decision; after this long without a decision it is
@@ -25,6 +35,11 @@ export interface CommanderSettings {
   readonly sergeantHeartbeatMs: number;
   /** Minimum time between two questions about the same group. */
   readonly sergeantMinSpacingMs: number;
+  /**
+   * Minimum time between two classify rounds of the session: every group due
+   * by then, and the events waiting for triage, go into the next round.
+   */
+  readonly sergeantRoundMs: number;
   readonly sergeantDeadlineMs: number;
   readonly sergeantBatchSize: number;
   /** Consecutive failed classify calls before the sergeants, not the session, are suspended. */
@@ -61,12 +76,14 @@ export interface CommanderSettings {
 export const defaultSettings: CommanderSettings = {
   generalIntervalMs: 45_000,
   generalMinSpacingMs: 10_000,
+  generalUnderFireMs: 90_000,
   generalMaxSilenceMs: 300_000,
   generalDeadlineMs: 60_000,
   generalFailureLimit: 3,
   ruleIntervalMs: 45_000,
   sergeantHeartbeatMs: 60_000,
   sergeantMinSpacingMs: 10_000,
+  sergeantRoundMs: 60_000,
   sergeantDeadlineMs: 2_000,
   sergeantBatchSize: 6,
   sergeantFailureLimit: 5,
@@ -91,17 +108,20 @@ export class CommanderConfig extends Context.Service<CommanderConfig, CommanderS
   "@stavka/commander/CommanderConfig",
 ) {}
 
-const seconds = (name: string, fallbackMs: number) =>
+const seconds = (name: string, fallbackMs: number, floorSeconds = 0.1) =>
   Config.number(name).pipe(
     Config.withDefault(fallbackMs / 1000),
-    Config.map((value) => Math.max(0.1, value) * 1000),
+    Config.map((value) => Math.max(floorSeconds, value) * 1000),
   );
 
 const settings = Config.all({
   generalIntervalMs: seconds("GENERAL_INTERVAL_SECONDS", defaultSettings.generalIntervalMs),
   generalMaxSilenceMs: seconds("GENERAL_MAX_SILENCE_SECONDS", defaultSettings.generalMaxSilenceMs),
+  // 0 restores the pace before these two existed: triage and the interval alone.
+  generalUnderFireMs: seconds("GENERAL_UNDER_FIRE_SECONDS", defaultSettings.generalUnderFireMs, 0),
   ruleIntervalMs: seconds("RULE_INTERVAL_SECONDS", defaultSettings.ruleIntervalMs),
   sergeantHeartbeatMs: seconds("SERGEANT_HEARTBEAT_SECONDS", defaultSettings.sergeantHeartbeatMs),
+  sergeantRoundMs: seconds("SERGEANT_ROUND_SECONDS", defaultSettings.sergeantRoundMs, 0),
   sergeantConfidence: Config.number("SERGEANT_CONFIDENCE").pipe(
     Config.withDefault(defaultSettings.sergeantConfidence),
   ),

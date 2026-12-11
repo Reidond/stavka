@@ -339,13 +339,39 @@ decision is in flight per faction. Its output is a set of orders, each with a
 one-line intent, plus a standing order per group that bounds what that group's
 sergeant may do.
 
+**Under fire the general is paced to its grant.** A grant of 60 requests for
+30 minutes must last the whole 30 minutes of a fight. While any squad has a
+known enemy within 600 m, the general is called at most every 90 s
+(`GENERAL_UNDER_FIRE_SECONDS`): triage, a sergeant's escalation and an urgent
+event mark it due, and everything that arrives meanwhile waits for that call.
+Only hard events are answered sooner, 10 s after the last call: a squad
+destroyed (`group_destroyed`) and a held objective lost. The sergeants are
+asked in at most one classify round a minute (`SERGEANT_ROUND_SECONDS`, 60),
+one request for up to six squads. Over 30 minutes that is at most 20 calls of
+the general and 30 rounds, 50 requests, which leaves 10 for hard events, the
+first call and the debrief. On top, no call but a hard event's runs ahead of
+the grant's pace: by a share of the grant's time the requests used may not
+exceed six plus the same share of the budget, so a grant spent faster than its
+time stops early calls and keeps its last requests for later. *Decision of
+2026-12-11, taken while the owner was away; the owner may reverse it: set
+`GENERAL_UNDER_FIRE_SECONDS` and `SERGEANT_ROUND_SECONDS` to 0 for the old
+cadence. Before it, in the live granted match of 2026-12-11 (session
+`live-arland-20261210`), triage woke the general on almost every event, it
+decided every 15 to 30 s, and the grant of 60 requests for 30 minutes was
+spent in eight minutes. The scripted session `under-fire` replays ten minutes
+of such a fight: before, 20 general calls and 40 sergeant requests spent the
+grant in 3 min 25 s; after, 8 general calls, one of them for a squad
+destroyed, and 10 sergeant rounds in the ten minutes.*
+
 **The general is called only when there is something new.** On its interval
 the Commander compares a digest of the situation with the one the general's
 last applied decision was given, and makes no model call while they are equal.
 The digest holds each objective's status, whether it can be taken now and
 whether a capture is running; each group's order state (idle, ordered and with
-what, failed), whether it can be ordered and whether it is at or below half
-strength; which contacts are known; whether manpower is at the reserve and
+what, failed), whether it can be ordered, whether it is at or below half
+strength and whether a known enemy is within 300 m of it; whether an objective
+not held has known defenders; how many enemies are known, in bands of none,
+1 to 4, 5 to 11 and 12 or more; whether manpower is at the reserve and
 whether a squad can be spawned; and the doctrine. Positions, the clock, capture
 progress and contact ages are not in it. A grant, a change of mode, a
 reconnect, and any order that failed or was rejected are answered by a call at
@@ -369,6 +395,16 @@ snapshots. An answer is acted on only above a confidence threshold and inside
 the general's standing order; otherwise the group keeps its order. Several
 groups are batched into one call where they fit.
 
+The threshold stays at 0.6 (`SERGEANT_CONFIDENCE`). A sergeant's confidence
+is the probability the model gives the label it chose among five, so 0.6 means
+that label is more likely than the other four together. In the live granted
+match of 2026-12-11, 8 of 19 answers fell below it, all `press` or
+`call_support`; each kept the general's order, which is the safe outcome, and
+lowering the threshold would act on answers the model itself rated a near tie.
+*Decision of 2026-12-11, taken while the owner was away; the owner may reverse
+it. Whether Jev's stated probabilities can be trusted as thresholds is still
+open (spike S11).*
+
 **Triage** uses the same model: does this event warrant an early decision from
 the general. It keeps the LLM off routine noise and on what matters. No
 classify request is sent while no group has a known enemy in range: an urgent
@@ -391,7 +427,9 @@ checked in spike S11.
 **The planner checks every order** before it is queued: the group exists and
 is controllable, the position is finite, inside the map and traversable, the
 manpower reserve and group cap allow a spawn, an attack does not aim at an
-objective that says it cannot be taken now (`objective_not_capturable`), ids
+objective that says it cannot be taken now (`objective_not_capturable`), a
+squad at or below half strength is not sent against an objective with known
+defenders (`group_too_weak`), ids
 are unique, and no reply carries more than 64 commands. Rejected orders are logged with a reason and
 never sent. While no map briefing is stored, a position must lie no farther
 than 500 m outside the rectangle of everything the snapshots have reported
@@ -416,15 +454,52 @@ queued, sent or accepted and still has a point (an attack on an objective not
 yet held, a defence of one that is held or contested), and orders only groups
 without one: idle, finished, failed, or stale — the group idle two minutes
 after the order, or a move, attack or sweep older than sixteen minutes, one
-more than the addon's own deadline. It gives up a kept order in two cases
+more than the addon's own deadline. It gives up a kept order in three cases
 only: a garrison above the doctrine's share returns its newest defenders to
-the attack, and a held objective threatened with nobody on it and nobody free
-calls the nearest attacker home. The planner drops any decider's order that
+the attack, a held objective threatened with nobody on it and nobody free
+calls the nearest attacker home, and an assault that is lost or a squad too
+weak for it withdraws (below). The planner drops any decider's order that
 repeats the one its group is carrying out (same kind, same place within 25 m)
 and never one that changes the kind or the target. An order sent without a
 receipt is resent only while its group is still in the snapshot. The rules
 reinforce one squad at a time, and not while a squad stands idle or is still
 forming within 150 m of where the new one would appear.
+
+**The rules fight by strength.** The only measure of the enemy is the contacts:
+one per enemy soldier a squad has seen (section 8). An objective's known
+defenders are the most contacts seen at once within 300 m of it, remembered for
+ten minutes after the last one is out of sight, because contacts expire when
+nobody sees them and a squad that pulls back would otherwise find every
+defended base empty. The rule commander:
+
+- never sends a squad at or below half strength into an assault, and withdraws
+  one that falls to it to the nearest held objective;
+- attacks an objective with known defenders only with squads ordered in
+  together that count at least twice the defenders (`ASSAULT_RATIO`); until it
+  has them it gathers its squads at the held objective nearest the target
+  ("Gather … for a stronger assault");
+- withdraws the whole assault when the squads in it are outnumbered by the
+  known defenders while no capture is running;
+- calls an attacker home to a threatened held objective (a known enemy within
+  300 m) only when that attacker is not itself in contact and is no farther
+  than 1,000 m;
+- raises no squad where a known enemy is within 300 m of where it would appear.
+
+*Decision of 2026-12-11, taken while the owner was away; the owner may
+reverse it. Before it, in the `combat` check of 2026-12-11 (run
+`20261211T124433Z-32269`), the rule commander sent squads reported at one
+soldier of six against Airport Base, and called a squad in contact back across
+the map to a headquarters "threatened" by an enemy 600 m away.*
+
+**An attack that is held up ends.** An attack or sweep the addon accepted whose
+squad has stood within 300 m of the objective for five minutes while no capture
+ran is closed by the Commander as failed, `attack_stalled`, and the objective's
+known defenders are raised to at least the strength of the squads that were
+held there. The general is told and called at its next look; the rule
+commander withdraws and gathers for a stronger assault. Under fire the
+engine's own deadline, the addon's fifteen minutes, would otherwise leave an
+assault running, and losing, with nothing to act on. *Decision of 2026-12-11,
+taken while the owner was away; the owner may reverse it.*
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
@@ -463,7 +538,9 @@ the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
 The mission ends when the addon says so on disconnect or when the owner ends
 it from the war room; the owner's end also stops the Commander deciding for
-the rest of that epoch. A granted session that made decisions and then timed
+the rest of that epoch. An ended mission stays ended for its epoch: a
+`connect` in the same epoch, as the addon sends after a lost connection, does
+not revive it; only the next epoch starts afresh. A granted session that made decisions and then timed
 out or disconnected for another reason gets one interim debrief per epoch,
 which a real end replaces; a session with no grant or no decisions gets none.
 
@@ -689,9 +766,18 @@ Behaviour that the backend can rely on:
   ambient patrols once half of it is in use: with eleven or more squads of six
   alive no new patrol appears (spike S17).
 - `capture_progress` is the share of the engine's seizing timer that has run
-  while a capture is running (at most 0.99), 1 on a held base, 0 otherwise. `contested` means
-  an enemy of the base's owner stands in it, the commander's own squads on an
-  enemy base included.
+  while a capture is running (at most 0.99), 1 on a held base, 0 otherwise. A
+  capture runs only while the attackers in the base's 50 m seizing area
+  outnumber its defenders there; when they stop outnumbering them the engine
+  interrupts it, `capture_progress` reads 0, and when they outnumber them
+  again it resumes with the time already run (game 1.9.0.47,
+  `SCR_CampaignSeizingComponent`). Under fire it therefore goes up and back to
+  0 several times; a base whose progress last read 0.36 is not lost ground.
+  `contested` means an enemy of the base's owner stands within the base's own
+  radius (`SCR_MilitaryBaseComponent.GetRadius`, which the addon logs as
+  `contested within … m`), wider than the seizing area, the commander's own
+  squads on an enemy base included: a base can be `contested` with no capture
+  running, while the squads fight on its edge.
 - An attack or sweep order aimed into a base's capture area completes when
   that base is held with no enemy in it. A move, attack or sweep order whose
   waypoint the engine drops while the squad is still far from the destination
@@ -714,7 +800,15 @@ Known gaps, in the order they hurt:
 2. Terrain classifier v1 reports only field or water, with no cover, roads,
    buildings or key features.
 3. Contacts are always `estimated_count: 1`, one per perceived enemy; nothing
-   groups them into units.
+   groups them into units. The addon does not group them, by decision: the
+   only thing that ties two perceived soldiers into one unit is the enemy's
+   own group, which is ground truth (section 5.5), and a grouping by distance
+   would only restate positions the Commander already has. The Commander
+   makes the estimate itself: an objective's known defenders, a squad's
+   enemies within 300 m, and the general's band of known enemies (section
+   5.3). An enemy nobody has seen is in none of them, so a base's real
+   garrison is at least its known defenders. *Decision of 2026-12-11, taken
+   while the owner was away; the owner may reverse it.*
 4. Planning objectives create no player task UI.
 5. `sergeant_reports` is always empty; group summaries are derived in the
    Commander from events.
@@ -998,5 +1092,5 @@ tasks players; a second commander for the opposing faction.
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
 | S15 | **Answered 2026-12-10.** Can the commander's AI squads take a Conflict base with no player present? Not as shipped: `ConflictMilitaryBase.et`, the prefab of every base on Conflict Arland except the two headquarters, sets `m_bCapturingRequiresPlayer` on `SCR_CampaignSeizingComponent`, so a faction with no player in the 50 m capture area is never the prevailing one and the timer never starts. With that requirement lifted by the addon on the bridge's authority, two squads took Moss Hill about 30 s after it was lifted and one squad in 103 s, the owner changed by the engine; on the live server with no player the rule commander's squads took Airport North 4 min 57 s into the match. Since then the objective says whether it can be taken now (`capturable`). Still open: whether a base the commander holds should cost supplies as it does for players | M1 |
 | S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless. **Answered 2026-12-10 for the units:** a stock quadlet service removes its container on stop and does not see one started through the API, which is how the host agent works, so the server unit is a oneshot with `--rm=false --restart=on-failure:5 -d`; on Podman 6.2.1 a stop through the API then stays stopped, a start works, and a non-zero exit is restarted by Podman. Published UDP ports and GPU access are untested | M0 |
-| S17 | **Answered 2026-12-11.** Why did six live matches meet no enemy, and what does the game give a commander to fight? Conflict Arland's enemy is the FIA's ambient patrols: 87 `SCR_AmbientPatrolSpawnPointComponent` points, two in every campaign base (`ConflictMilitaryBase.et`) and the rest in the world, with groups from `Configs/EntityCatalog/FIA/Groups_EntityCatalog_FIA.conf`. None appeared because `SCR_AmbientPatrolSystem` disables itself without `EGameFlags.SpawnAI`, which only a mission header sets (`m_eDefaultGameFlags 6` in `Missions/23_Campaign_Arland.conf`; the server starts the world with `-server` and has no header), and because it creates a group only near an observer of `ObserversSystem`, a camera or a connected player. With the flag set and an observer on each commanded squad (section 8), the `combat` check on game 1.9.0.47 (run `20261211T124433Z-32269`, no player): 12 patrols and 45 FIA soldiers appeared within 776 m of three squads spawned 150 m from Airport Base; the first contact was in the tick the squads finished spawning and the first loss 4 s after the attack order; in six and a half minutes the squads and one replacement lost 18 of 24 soldiers, one squad to the last man, and killed 10, one patrol to the last man; the base stayed the enemy's, its seizing timer reaching 0.36 once. The same script without the opposition takes the base in 56 s with two squads (`seize`). An earlier run against Moss Hill woke 26 patrols and 87 soldiers and ended the same way. Not measured: the engine's own comments (`SCR_EAISpawnImportance.c`) say ambient patrols are admitted only while half the active-AI limit is free, so a commander with eleven or more full squads would meet no new patrols, and patrols already awake count against the 128 the commander's own squads need (S8) | M4 |
+| S17 | **Answered 2026-12-11.** Why did six live matches meet no enemy, and what does the game give a commander to fight? Conflict Arland's enemy is the FIA's ambient patrols: 87 `SCR_AmbientPatrolSpawnPointComponent` points, two in every campaign base (`ConflictMilitaryBase.et`) and the rest in the world, with groups from `Configs/EntityCatalog/FIA/Groups_EntityCatalog_FIA.conf`. None appeared because `SCR_AmbientPatrolSystem` disables itself without `EGameFlags.SpawnAI`, which only a mission header sets (`m_eDefaultGameFlags 6` in `Missions/23_Campaign_Arland.conf`; the server starts the world with `-server` and has no header), and because it creates a group only near an observer of `ObserversSystem`, a camera or a connected player. With the flag set and an observer on each commanded squad (section 8), the `combat` check on game 1.9.0.47 (run `20261211T124433Z-32269`, no player): 12 patrols and 45 FIA soldiers appeared within 776 m of three squads spawned 150 m from Airport Base; the first contact was in the tick the squads finished spawning and the first loss 4 s after the attack order; in six and a half minutes the squads and one replacement lost 18 of 24 soldiers, one squad to the last man, and killed 10, one patrol to the last man; the base stayed the enemy's, its seizing timer reaching 0.36 once. The same script without the opposition takes the base in 56 s with two squads (`seize`). An earlier run against Moss Hill woke 26 patrols and 87 soldiers and ended the same way. With the strength rules of section 5.3 (run `20261211T142553Z-68394`, 330 ticks, 713 s): four squads gathered at the held base 440 m from Airport Base and went in together; the first contact came 107 s after the attack order and the first loss 135 s after it; up to 11 defenders were seen at once; each squad that fell to half strength was withdrawn (four) and replaced (three), none was destroyed, and after the assault had stood near the base with no capture running the three full squads left were withdrawn as stalled. 14 of 42 soldiers were lost and 7 FIA killed; the base was `contested` from tick 51 but its seizing timer never ran, because the attackers never outnumbered the defenders in its 50 m area, and it stayed the enemy's. On 1.9.0.42 (section 9) it ended the same way (run `20261211T154242Z-55904`, 713 s): the first contact came 178 s after the attack order; up to 8 defenders were seen at once; four squads were withdrawn at half strength and three replaced, and one withdrawn squad was destroyed before it got back; after the stall at 650 s three squads with 17 soldiers went in again against 7 known defenders; 18 of 42 soldiers were lost and 9 FIA killed, and the seizing timer never ran. The script before the strength rules, on the same build (run `20261211T153208Z-22563`, 390 s), lost 17 of 30 soldiers and two squads and killed 9. Not measured: the engine's own comments (`SCR_EAISpawnImportance.c`) say ambient patrols are admitted only while half the active-AI limit is free, so a commander with eleven or more full squads would meet no new patrols, and patrols already awake count against the 128 the commander's own squads need (S8) | M4 |
 | S16 | **Answered 2026-12-10.** Can a faction of AI squads alone extend its radio network past the first base or two? Not as shipped. A base is in a faction's network when a chain of powered radios with the faction's encryption key reaches it from the headquarters (`SCR_RadioCoverageSystem.UpdateCoverage`, `SCR_CoverageRadioComponent.Ping`), each link no longer than the sending base's range, measured on the map. Every base of Conflict Arland sends 1000 m (`RelayTransceiver` in `ConflictBase_Base.et` and `ConflictMilitaryBase.et`); the only thing that raises it is an antenna service in the base (`SCR_AntennaServicePointComponent`, type `RADIO_ANTENNA`), whose 2000 m the base takes over in `SCR_CampaignMilitaryBaseComponent.RecalculateRadioRange`, and only players build one. A captured base brings nothing else: its own 1000 m, no relay, and no supplies are needed for the link. From Headquarters West the chain is Airport Base (440 m), then Military Training Area and Farm at 1138 and 1262 m, out of reach; from Headquarters East, Moss Hill (744 m), Arleville (630 m), then 1310 to 1333 m to the next three. With the antenna placed by the addon at each base a playable faction holds (section 8), every base of Arland is within 2000 m of one before it: in the `chain` check Military Training Area became takeable 2 s after Airport Base fell and Moss Hill 1 s after Military Training Area, and both were taken. On the live server with no player, from Headquarters East, the rule commander's squads took all six bases in 21 min 24 s: Moss Hill at 7 min 16 s, Arleville at 12 min 05 s, Military Training Area at 15 min 11 s, Beauregard at 19 min 49 s, Airport Base at 21 min 17 s and Farm at 21 min 24 s; before, the same start ended at Arleville. Still open: whether the antenna should cost the base supplies, as it does for players (S9) | M1 |

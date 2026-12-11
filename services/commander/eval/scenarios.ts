@@ -1,5 +1,5 @@
 import type { ClassifyResult, DecideResult } from "@stavka/inference-api";
-import type { Vector3 } from "@stavka/protocol";
+import type { GameEvent, Vector3 } from "@stavka/protocol";
 
 import type { Script, Scripted } from "../src/inference/inference";
 import type { Step } from "./session-case";
@@ -293,7 +293,7 @@ const contacts = () => [
 const sergeantsReact: Scenario = {
   name: "sergeants-react",
   description:
-    "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general early; on the heartbeat a fall back is stopped by the leash.",
+    "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general, which under fire is called 90 s after its last call; on the heartbeat a fall back is stopped by the leash.",
   startMs: START,
   script: sequence({
     general: [
@@ -435,12 +435,24 @@ const sergeantsReact: Scenario = {
       }),
     },
     { do: "alarm" },
-    { do: "advance", ms: 2_000 },
+    // Under fire the general's next call waits 90 s from its last one.
+    { do: "advance", ms: 14_000 },
     {
       do: "tick",
       body: deltaTick({
         tickId: 8,
         sinceTick: 7,
+        objectives: objectives("contested"),
+        contacts: contacts(),
+      }),
+    },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 9,
+        sinceTick: 8,
         objectives: objectives("contested"),
         contacts: contacts(),
       }),
@@ -626,9 +638,163 @@ const playerTakesASquad: Scenario = {
   ],
 };
 
+/**
+ * Ten minutes of the fight the live granted match of 2026-12-11 had (session
+ * `live-arland-20261210`): four squads of six against a defended base, a new
+ * contact and an urgent `enemy_detected` in every tick, a casualty every
+ * 40 s, one squad destroyed after 145 s, no capture running. Ticks come
+ * every 5 s and the alarm fires after each, as often as the Durable Object's
+ * alarm could. The model is the worst case for cost: triage always wants the
+ * general (0.9), the sergeants' actions fall below the confidence threshold,
+ * and the general, once it has sent the squads in, answers with no orders.
+ */
+const UNDER_FIRE_TICKS = 120;
+const UNDER_FIRE_TICK_MS = 5_000;
+const DESTROYED_TICK = 30;
+const attackers = ["g-a", "g-b", "g-c", "g-d"] as const;
+const around = (index: number): Vector3 =>
+  near(FARM, [-180, 160, -60, 120][index] ?? 0, [-120, -140, 190, 150][index] ?? 0);
+
+const underFireSteps = (): ReadonlyArray<Step> => {
+  const strength: Record<string, number> = { "g-a": 6, "g-b": 6, "g-c": 6, "g-d": 6 };
+  const lineUp = () =>
+    attackers
+      .map((id, index) =>
+        group(id, around(index), {
+          status: "engaged",
+          strength: { current: strength[id] ?? 0, max: 6 },
+        }),
+      )
+      .filter((squad) => squad.strength.current > 0);
+  const steps: Array<Step> = [
+    { do: "connect", body: connectBody() },
+    { do: "map", body: mapBody() },
+    { do: "tick", body: fullTick({ tickId: 1, groups: lineUp(), objectives: objectives() }) },
+    {
+      do: "grant",
+      request: grantRequest(START, { request_budget: 60, expires_at_ms: START + 1_800_000 }),
+    },
+    { do: "alarm" },
+  ];
+  let sequenceNo = 0;
+  let casualtyTurn = 0;
+  for (let tickId = 2; tickId <= UNDER_FIRE_TICKS + 1; tickId += 1) {
+    const changed: Array<string> = [];
+    const events: Array<GameEvent> = [];
+    // A contact appears near the base each tick and the oldest of six expires.
+    const fresh = tickId - 2;
+    const seenBy = attackers[fresh % attackers.length] ?? "g-a";
+    const alive = attackers.filter((id) => (strength[id] ?? 0) > 0);
+    const reporter = alive.includes(seenBy) ? seenBy : (alive[0] ?? "g-a");
+    sequenceNo += 1;
+    events.push(
+      event(sequenceNo, "enemy_detected", reporter, near(FARM, (fresh % 7) * 15, 40), "urgent"),
+    );
+    const destroyed: Array<string> = [];
+    if (tickId % 8 === 0) {
+      const target = alive[casualtyTurn % alive.length] ?? "g-a";
+      casualtyTurn += 1;
+      if ((strength[target] ?? 0) > 2) {
+        strength[target] = (strength[target] ?? 0) - 1;
+        changed.push(target);
+        sequenceNo += 1;
+        events.push(event(sequenceNo, "casualty", target, FARM, "urgent"));
+      }
+    }
+    if (tickId === DESTROYED_TICK) {
+      strength["g-d"] = 0;
+      destroyed.push("g-d");
+      sequenceNo += 1;
+      events.push(event(sequenceNo, "group_destroyed", "g-d", around(3), "urgent"));
+    }
+    const contactsNow = Array.from({ length: Math.min(6, fresh + 1) }, (_, back) => {
+      const index = fresh - back;
+      return contact(`k-${index}`, reporter, near(FARM, (index % 7) * 15, 40 - (index % 5) * 20));
+    });
+    steps.push(
+      { do: "advance", ms: UNDER_FIRE_TICK_MS },
+      {
+        do: "tick",
+        body: deltaTick({
+          tickId,
+          sinceTick: tickId - 1,
+          objectives: objectives("contested"),
+          contacts: contactsNow,
+          ...(fresh >= 6 ? { expired: [`k-${fresh - 6}`] } : {}),
+          events,
+          groups: lineUp().filter((squad) => changed.includes(squad.id)),
+          ...(destroyed.length > 0 ? { destroyed } : {}),
+          ...(tickId === 3 ? { receipts: accepted("c7-1", "c7-2", "c7-3", "c7-4") } : {}),
+          ...(tickId === DESTROYED_TICK
+            ? {
+                receipts: [
+                  { command_id: "c7-4", status: "failed" as const, reason: "group_destroyed" },
+                ],
+              }
+            : {}),
+        }),
+      },
+      { do: "alarm" },
+    );
+  }
+  return steps;
+};
+
+const underFire: Scenario = {
+  name: "under-fire",
+  description:
+    "Ten minutes of fighting for a defended base under a grant of 60 requests for 30 minutes, with an urgent event in every 5 s tick and the worst-case model for cost: triage always wakes the general. The general is called at most every 90 s while its squads are in contact, sooner only for the squad destroyed 55 s after its second call; the sergeants are asked at most once a minute; and the attack, fought within 300 m of the base for five minutes with no capture running, ends as `attack_stalled`.",
+  startMs: START,
+  script: () => {
+    let general = 0;
+    return {
+      decide: (request) => {
+        if (request.tier === "stavka/heavy") {
+          return { status: "failed", message: "no debrief was scripted" };
+        }
+        general += 1;
+        return general === 1
+          ? decided({
+              intent: "Take the farm with all four squads at once.",
+              orders: attackers.map((id) => ({
+                action: "attack",
+                group_id: id,
+                objective_id: "obj-farm",
+                intent: "Assault the farm together.",
+              })),
+              standing_orders: attackers.map((id) => ({
+                group_id: id,
+                allowed: ["press", "hold", "fall_back", "call_support"],
+                anchor_objective_id: "obj-farm",
+                leash_m: 400,
+              })),
+            })
+          : quiet;
+      },
+      classify: (request) =>
+        classified(
+          Object.fromEntries(
+            Object.keys(request.questions).map((key) => [
+              key,
+              key === "triage.early"
+                ? noul(0.9)
+                : key.endsWith(".action")
+                  ? choice("hold", 0.55)
+                  : key.endsWith(".threat")
+                    ? noul(0.9)
+                    : score(2, 0.8),
+            ]),
+          ),
+        ),
+    };
+  },
+  steps: underFireSteps(),
+};
+
 export const scenarios: ReadonlyArray<Scenario> = [
   generalTakesOver,
   sergeantsReact,
   degradedAndBack,
   playerTakesASquad,
+  underFire,
 ];
