@@ -21,6 +21,8 @@ export interface FakePodman {
   /** Runs when a created check container starts; return its exit code or `null` to hang. */
   onCheck: (spec: CheckContainerSpec) => number | null;
   onRestart: (name: string) => void;
+  /** The time a start or a restart is stamped with; a test gives it its clock. */
+  now: () => number;
 }
 
 export const container = (name: string, patch: Partial<ContainerInfo> = {}): ContainerInfo => ({
@@ -43,6 +45,7 @@ export const makeFake = (): FakePodman => ({
   down: false,
   onCheck: () => 0,
   onRestart: () => {},
+  now: () => Date.now(),
 });
 
 export const fakeLayer = (fake: FakePodman) => {
@@ -72,14 +75,14 @@ export const fakeLayer = (fake: FakePodman) => {
     list: guard("list", "", () => [...fake.containers.values()]),
     start: (name) =>
       existing("start", name, () => {
-        set(name, { state: "running", startedAtMs: Date.now() });
+        set(name, { state: "running", startedAtMs: fake.now() });
         const spec = fake.created.find((entry) => entry.name === name);
         if (spec !== undefined) exits.set(name, fake.onCheck(spec));
       }),
     stop: (name) => existing("stop", name, () => set(name, { state: "exited", exitCode: 143 })),
     restart: (name) =>
       existing("restart", name, () => {
-        set(name, { state: "running", startedAtMs: Date.now() });
+        set(name, { state: "running", startedAtMs: fake.now() });
         fake.onRestart(name);
       }),
     logs: (name, options) =>

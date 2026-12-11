@@ -52,20 +52,50 @@ of the repository on the host.
 
 ## Two ways to run a check
 
-Both end in the image's `check <compile|smoke|capture|stats>` command, so
-there is one implementation of the run and one result document.
+Both end in the image's `check <scenario>` command, so there is one
+implementation of the run and one result document.
 
-| | `host/bin/mod-check` (`pnpm mod:check`) | The host agent (`host-agent check`, `POST /v1/checks`) |
+| | `host/bin/mod-check` (`pnpm mod:check`) | The host agent (`host-agent check`, `POST /v1/checks`, the Host page) |
 |---|---|---|
 | Runs from | A developer machine, over SSH | The agent's container, or the app through the tunnel |
 | Sources | Synced from `mods/Stavka` to `~/stavka/agent/sources` first | `~/stavka/agent/sources` as synced last, or a named build |
-| Scenarios | `smoke`, `compile`, `capture`, `stats` | `compile`, `smoke` |
+| Scenarios | Every scenario of the list below | Every scenario of the list below |
+| Time limit | The scenario's, unless `--timeout` is given | The scenario's |
 | Container | `reforger-test` | `reforger-test-<run_id>` |
 | Lock | `~/stavka/lock` | The agent's `check` lock |
 | Result | The full document on stdout and in `~/stavka/runs/<run-id>/result.json` | The contract's fields from `check-result`; the full document in `~/stavka/agent/agent/results/<run_id>/result.json` |
 
 The two locks are separate, so one check of each kind can run at the same
-time; they use different containers and directories and neither has network.
+time; they use different containers and directories.
+
+### The scenarios and their limits
+
+There is one list, `packages/host-api/src/scenarios.ts`. `pnpm mod:check`,
+the agent, its CLI and the Host page's select all read it, and a test holds
+it against the `case` of `reforger/check.sh`, so a scenario added to
+`check.sh` becomes available everywhere with one entry there.
+`pnpm mod:check -- --scenarios` and `host-agent scenarios` print it.
+
+| Scenario | A passing run takes | Limit | Network |
+|---|---|---|---|
+| `smoke` | about 1 min 25 s | 240 s | none |
+| `compile` | about 3 s | 150 s | none |
+| `chain` | about 3 min | 480 s | none |
+| `seize` | about 1 min 30 s, up to the limit when the squads are slow | 400 s | outbound only |
+| `combat` | about 6 min 40 s: the fight runs to its 180 ticks unless the base falls | 600 s | outbound only |
+| `capture` | about 1 min | 240 s | outbound only |
+| `stats` | about 1 min 45 s | 240 s | outbound only |
+
+The limit is the run's own deadline (`check.sh --timeout`): a run that has
+not finished by then ends as `timeout`. Whoever started the container waits
+30 s longer and then removes it; a run removed that way is `blocked`
+(`check_hung`) from `mod-check` and `timeout` from the agent. The agent holds
+its `check` lock for the limit plus 150 s.
+
+Measured through the agent (`host-agent check <scenario>`, version 0.4.0) on
+2026-12-11, game 1.9.0.47, while the host also ran the public server and
+seven other game containers: `compile` 2.5 s, `smoke` 81 s, `chain` 168 s
+and 178 s, `seize` 86 s, `capture` 61 s, `stats` 105 s.
 
 ## mod-check
 
@@ -79,13 +109,13 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | Option | Meaning |
 |---|---|
 | `--scenario smoke` | Default. Compile, load the Conflict world, run `StavkaSmoke` on the server. No network |
-| `--scenario chain --timeout 480` | The smoke runner with `-stavkaSmokeChain 1`: after the first base it takes two more that were out of radio range at the start, squads spawned beside each, and logs when each became takeable and when it fell. About 170 s, so it is its own scenario: the host agent's check stops at 180 s. No network |
+| `--scenario chain` | The smoke runner with `-stavkaSmokeChain 1`: after the first base it takes two more that were out of radio range at the start, squads spawned beside each, and logs when each became takeable and when it fell. It takes about three minutes, so it is its own scenario with its own limit. No network |
 | `--scenario compile` | Stop as soon as the scripts compile. No network |
 | `--scenario capture` | Run the unmodified bridge against the loopback capture endpoint and keep every request body |
-| `--scenario seize --timeout 400` | The same endpoint with another script: two squads are spawned beside the enemy base nearest the headquarters and ordered to attack it. Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |
-| `--scenario combat --timeout 600` | The same endpoint with the opposition on (`"opposition": true` in the check's profile; the other scenarios run with it off): three squads attack the enemy base nearest the headquarters while the engine's FIA patrols defend it, a destroyed squad is replaced, a finished order is given again. Passes when a patrol appeared, a tick body carried a contact and either side lost a member; whether the base fell is reported, not required. `combat` in the document has the contacts seen, the casualties on both sides, whether the base fell and the timings |
+| `--scenario seize` | The same endpoint with another script: two squads are spawned beside the enemy base nearest the headquarters and ordered to attack it. Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |
+| `--scenario combat` | The same endpoint with the opposition on (`"opposition": true` in the check's profile; the other scenarios run with it off): three squads attack the enemy base nearest the headquarters while the engine's FIA patrols defend it, a destroyed squad is replaced, a finished order is given again. Passes when a patrol appeared, a tick body carried a contact and either side lost a member; whether the base fell is reported, not required. `combat` in the document has the contacts seen, the casualties on both sides, whether the base fell and the timings |
 | `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures |
-| `--timeout S` | Hard deadline, default 240 |
+| `--timeout S` | Hard deadline. Through `pnpm mod:check` the default is the limit of the scenario (above); the script run directly defaults to 240 |
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |
 | `--host ALIAS` | SSH alias, default `silverblue` (or `STAVKA_HOST`) |
 

@@ -15,7 +15,12 @@ export interface AgentSettings {
   readonly dataDir: string;
   /** The same directory as the host sees it, for bind mounts of check containers. */
   readonly hostDataDir: string | undefined;
-  readonly checkTimeoutSeconds: number;
+  /**
+   * One limit for every scenario, in place of each scenario's own: how long
+   * the agent waits for a check container before removing it. Unset, the
+   * limit is the scenario's entry in `CHECK_SCENARIOS`.
+   */
+  readonly checkTimeoutSeconds: number | undefined;
   readonly stopTimeoutSeconds: number;
   readonly pollIntervalMs: number;
   /** How many of the newest builds an install keeps besides the installed one. */
@@ -24,7 +29,7 @@ export interface AgentSettings {
 
 export const TEST_CONTAINER_PREFIX = "reforger-test-";
 export const CONNECTED_MARKER = "[Stavka] Commander connected.";
-export const AGENT_VERSION = "0.3.0";
+export const AGENT_VERSION = "0.4.0";
 export const DEFAULT_KEEP_BUILDS = 5;
 
 export class AgentConfig extends Context.Service<AgentConfig, AgentSettings>()(
@@ -47,7 +52,7 @@ const settings = Config.all({
   gameVolume: Config.string("STAVKA_GAME_VOLUME").pipe(Config.withDefault("reforger-game")),
   dataDir: Config.string("STAVKA_AGENT_DATA").pipe(Config.withDefault("/data")),
   hostDataDir: Config.option(Config.string("STAVKA_HOST_DATA_DIR")),
-  checkTimeoutSeconds: Config.int("STAVKA_CHECK_TIMEOUT_SECONDS").pipe(Config.withDefault(180)),
+  checkTimeoutSeconds: Config.option(Config.int("STAVKA_CHECK_TIMEOUT_SECONDS")),
   stopTimeoutSeconds: Config.int("STAVKA_STOP_TIMEOUT_SECONDS").pipe(Config.withDefault(30)),
   keepBuilds: Config.int("STAVKA_KEEP_BUILDS").pipe(Config.withDefault(DEFAULT_KEEP_BUILDS)),
 });
@@ -59,6 +64,8 @@ export const AgentConfigLive = Layer.effect(
     return {
       ...value,
       hostDataDir: value.hostDataDir._tag === "Some" ? value.hostDataDir.value : undefined,
+      checkTimeoutSeconds:
+        value.checkTimeoutSeconds._tag === "Some" ? value.checkTimeoutSeconds.value : undefined,
       pollIntervalMs: 2000,
     };
   }),

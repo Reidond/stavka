@@ -35,7 +35,7 @@ export function Pane(props: { readonly children: ReactNode; readonly className?:
   return (
     <div
       className={cn(
-        "min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-2.5",
+        "relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-2.5",
         props.className,
       )}
     >
@@ -54,7 +54,7 @@ export function Panel(props: {
   return (
     <section
       className={cn(
-        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel",
+        "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel",
         props.className,
       )}
     >
