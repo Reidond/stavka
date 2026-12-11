@@ -138,8 +138,8 @@ export const settle = async (trial: Trial): Promise<void> => {
   const { agent } = trial;
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
-    await sleep(25);
-    if (agent.podman.activeRequests() > 0 || Date.now() - agent.podman.lastActivity < 60) continue;
+    await sleep(10);
+    if (agent.podman.activeRequests() > 0 || Date.now() - agent.podman.lastActivity < 30) continue;
     const listed = await agent.request("GET", "/v1/checks");
     const runs = ((listed.body as { runs?: unknown } | null)?.runs ?? []) as ReadonlyArray<{
       run_id: string;

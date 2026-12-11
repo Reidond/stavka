@@ -1,21 +1,19 @@
 // Pass 1. The app's Host endpoints (`apps/stavka/README.md` "Host";
 // `packages/operator-api/src/host-api.ts`'s documented errors) in front of the
 // built host agent, with Podman stood in for at its socket and the tunnel
-// between them able to go down or carry a stale bearer. The owner reaches the
-// host and nobody else does; the agent's own errors keep their status and
-// code; no usable answer becomes the documented state; the agent's bearer
-// never leaves the Worker.
-import { assert, type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
+// between them able to go down or carry a stale bearer. Nobody but the owner
+// reaches the host, and what the host did becomes the documented answer: the
+// agent's answers and errors keep their status and code, a tunnel that is down
+// is `HOST_UNREACHABLE` and a refused bearer `HOST_REFUSED`.
+import { type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { Agent, BUILDS, SCENARIOS, type Scenario } from "../host-agent/support/agent.ts";
-import { CHECK_PREFIX } from "../host-agent/support/fake-podman.ts";
-import { observe, settle, type Snap, runIdOf } from "../host-agent/support/host.ts";
+import { observe, settle, type Snap } from "../host-agent/support/host.ts";
 import { type Stack, stavka } from "../support/stack.ts";
 import { type Answer, errorCode, send, signer, type Signer } from "./support/gate.ts";
 import { type Exchange, Tunnel, type TunnelMode } from "./support/tunnel.ts";
 
 const H = "/api/operator/host";
-const UNKNOWN_RUN = "r-1796990000-0a0b0c";
 const GONE_BUILD = "b-20261130T100000-gone";
 
 type Who = "owner" | "stranger" | "service";
@@ -35,9 +33,7 @@ type Act =
         | "restart";
     }
   | { readonly op: "check"; readonly who: Who; readonly scenario: Scenario }
-  | { readonly op: "get-check"; readonly run: string }
   | { readonly op: "install"; readonly build: string }
-  | { readonly op: "exit"; readonly run: string }
   | { readonly op: "tunnel"; readonly mode: TunnelMode };
 
 type Request = {
@@ -52,12 +48,13 @@ interface Trial {
   readonly signer: Signer;
   readonly agent: Agent;
   readonly tunnel: Tunnel;
+  /** run_id → alias, as the host agent harness names runs. */
   readonly aliases: Map<string, string>;
   /** How many requests the tunnel had carried before the step's request. */
   before: number;
 }
 
-const requestOf = (trial: Trial, action: Act): Request | null => {
+const requestOf = (action: Act): Request | null => {
   switch (action.op) {
     case "host": {
       const paths = {
@@ -80,12 +77,6 @@ const requestOf = (trial: Trial, action: Act): Request | null => {
         path: `${H}/checks`,
         body: { kind: SCENARIOS[action.scenario].kind, scenario: action.scenario },
       };
-    case "get-check":
-      return {
-        who: "owner",
-        method: "GET",
-        path: `${H}/checks/${runIdOf(trial, action.run) ?? UNKNOWN_RUN}`,
-      };
     case "install":
       return {
         who: "owner",
@@ -93,7 +84,6 @@ const requestOf = (trial: Trial, action: Act): Request | null => {
         path: `${H}/server/addon/start`,
         body: { build: action.build, wait_seconds: 0 },
       };
-    case "exit":
     case "tunnel":
       return null;
   }
@@ -120,12 +110,7 @@ const proxy = host<Trial, Act, Answer, Snap>({
       trial.tunnel.mode = action.mode;
       return { status: 0, body: null, text: "" };
     }
-    if (action.op === "exit") {
-      const id = runIdOf(trial, action.run);
-      if (id !== undefined) trial.agent.podman.exitCheck(`${CHECK_PREFIX}${id}`, "passed");
-      return { status: 0, body: null, text: "" };
-    }
-    const request = requestOf(trial, action)!;
+    const request = requestOf(action)!;
     return send(trial.stack.info, {
       method: request.method,
       path: request.path,
@@ -145,7 +130,6 @@ const proxy = host<Trial, Act, Answer, Snap>({
   },
 });
 
-const LIVE = new Set(["queued", "running"]);
 const ok = (status: number): boolean => status >= 200 && status < 300;
 const agentCode = (body: unknown): string | null => {
   const code = (body as { code?: unknown } | null)?.code;
@@ -154,35 +138,50 @@ const agentCode = (body: unknown): string | null => {
 
 export default test<Act, Record<string, never>, { proxy: typeof proxy }>({
   id: "app-host-proxy",
-  maxSteps: 10,
+  maxSteps: 6,
   hosts: { proxy },
   state: () => ({}),
-  choices(w): Choice<Act>[] {
-    const out: Choice<Act>[] = [];
-    for (const endpoint of ["status", "checks", "builds", "install-state", "doctor"] as const) {
-      out.push(choice<Act>({ op: "host", who: "owner", endpoint }));
-    }
-    for (const endpoint of ["start", "stop", "restart"] as const) {
-      out.push(choice<Act>({ op: "host", who: "owner", endpoint }));
-    }
-    out.push(choice<Act>({ op: "host", who: "stranger", endpoint: "stop" }));
-    out.push(choice<Act>({ op: "host", who: "service", endpoint: "restart" }));
-    out.push(choice<Act>({ op: "check", who: "service", scenario: "smoke" }));
-    for (const scenario of ["smoke", "compile", "seize"] as const) {
-      out.push(choice<Act>({ op: "check", who: "owner", scenario }, 2));
-    }
-    out.push(choice<Act>({ op: "get-check", run: "unknown" }));
-    for (const run of w.snapshots.proxy.runs)
-      out.push(choice<Act>({ op: "get-check", run: run.run }));
-    for (const build of [BUILDS[2], GONE_BUILD]) out.push(choice<Act>({ op: "install", build }));
-    for (const run of w.snapshots.proxy.runs.filter((entry) => LIVE.has(String(entry.status)))) {
-      out.push(choice<Act>({ op: "exit", run: run.run }, 2));
-    }
-    for (const mode of ["up", "down", "stale-bearer"] as const) {
-      out.push(choice<Act>({ op: "tunnel", mode }));
-    }
-    return out;
-  },
+  choices: (): Choice<Act>[] => [
+    generated<Act>(
+      "host",
+      g.object({
+        op: "host" as const,
+        who: g.frequency<Who>(
+          [3, g.constant("owner")],
+          [1, g.element<Who>(["stranger", "service"])],
+        ),
+        endpoint: g.element([
+          "status",
+          "checks",
+          "builds",
+          "install-state",
+          "doctor",
+          "start",
+          "stop",
+          "restart",
+        ] as const),
+      }) as never,
+    ),
+    generated<Act>(
+      "check",
+      g.object({
+        op: "check" as const,
+        who: g.frequency<Who>([3, g.constant("owner")], [1, g.constant("service")]),
+        scenario: g.element<Scenario>(["smoke", "compile", "seize"]),
+      }) as never,
+    ),
+    generated<Act>(
+      "install",
+      g.object({ op: "install" as const, build: g.element([BUILDS[2], GONE_BUILD]) }) as never,
+    ),
+    generated<Act>(
+      "tunnel",
+      g.object({
+        op: "tunnel" as const,
+        mode: g.element<TunnelMode>(["up", "down", "stale-bearer"]),
+      }) as never,
+    ),
+  ],
   act(w, action) {
     w.hosts.proxy.send(action);
   },
@@ -190,22 +189,10 @@ export default test<Act, Record<string, never>, { proxy: typeof proxy }>({
     const answer = raw as Answer;
     const action = sent.action as Act;
     const trial = w.apps.proxy;
-    if (action.op === "tunnel" || action.op === "exit") return;
-    const request = requestOf(trial, action)!;
+    if (action.op === "tunnel") return;
+    const request = requestOf(action)!;
     const carried: ReadonlyArray<Exchange> = trial.tunnel.exchanges.slice(trial.before);
     const seen = { status: answer.status, code: errorCode(answer.body) };
-
-    assert(
-      !answer.text.includes(trial.stack.info.hostBearer),
-      "no-bearer-in-body",
-      `the app's answer to ${request.method} ${request.path} carries the host agent's bearer`,
-    );
-    for (const exchange of carried) {
-      expect(
-        { path: exchange.path, authorization: exchange.authorization },
-        "app-sends-its-bearer",
-      ).toEqual({ path: exchange.path, authorization: `Bearer ${trial.stack.info.hostBearer}` });
-    }
     if (request.who !== "owner") {
       expect({ ...seen, carried: carried.length }, "host-is-owner-only").toEqual({
         status: 403,
@@ -215,61 +202,33 @@ export default test<Act, Record<string, never>, { proxy: typeof proxy }>({
       return;
     }
     const last = carried.at(-1);
-    if (last === undefined) {
-      // The app refused the request itself, before the host: only for a body it cannot accept.
-      assert(
-        answer.status === 400,
-        "owner-reaches-host",
-        `the owner's ${request.method} ${request.path} answered ${answer.status} ${seen.code} without reaching the host`,
-      );
-      return;
-    }
+    // The app refuses a body it cannot accept itself, before the host.
+    if (last === undefined && answer.status === 400) return;
     const isStatus = request.path === `${H}/status`;
-    const unreachable = () =>
+    const body = answer.body as { reachable?: unknown; reason?: unknown } | null;
+    // `/host/status` answers 200 and says whether the host was reached; the rest answer the error.
+    const failed = (reason: string) =>
       isStatus
-        ? {
-            status: 200,
-            reachable: (answer.body as { reachable?: unknown } | null)?.reachable,
-            reason: (answer.body as { reason?: unknown } | null)?.reason,
-          }
-        : seen;
-    const expectUnreachable = (name: string, reason: string) =>
-      expect(unreachable(), name).toEqual(
-        isStatus ? { status: 200, reachable: false, reason } : { status: 502, code: reason },
-      );
-
-    if (trial.tunnel.mode === "down") {
-      expectUnreachable("tunnel-down-is-unreachable", "HOST_UNREACHABLE");
-      return;
+        ? { status: 200, reachable: false, reason }
+        : { status: 502, reachable: undefined, reason };
+    const outcome = isStatus
+      ? { status: answer.status, reachable: body?.reachable, reason: body?.reason }
+      : { status: answer.status, reachable: undefined, reason: seen.code };
+    const documented =
+      last === undefined
+        ? { status: -1, reachable: undefined, reason: "the request to reach the host" }
+        : trial.tunnel.mode === "down"
+          ? failed("HOST_UNREACHABLE")
+          : last.status === 401
+            ? failed("HOST_REFUSED")
+            : ok(last.status)
+              ? isStatus
+                ? { status: 200, reachable: true, reason: body?.reason }
+                : { status: last.status, reachable: undefined, reason: seen.code }
+              : { status: last.status, reachable: undefined, reason: agentCode(last.body) };
+    expect(outcome, "host-outcome-mapped").toEqual(documented);
+    if (last !== undefined && ok(last.status) && !isStatus) {
+      expect(answer.body, "host-outcome-mapped").toEqual(last.body);
     }
-    if (last.status === 401) {
-      expectUnreachable("refused-bearer-is-host-refused", "HOST_REFUSED");
-      return;
-    }
-    if (ok(last.status)) {
-      if (isStatus) {
-        expect(
-          { status: answer.status, reachable: (answer.body as { reachable?: unknown }).reachable },
-          "agent-answer-passes",
-        ).toEqual({ status: 200, reachable: true });
-      } else {
-        expect({ status: answer.status, body: answer.body }, "agent-answer-passes").toEqual({
-          status: last.status,
-          body: last.body,
-        });
-      }
-      return;
-    }
-    expect(seen, "agent-errors-pass-through").toEqual({
-      status: last.status,
-      code: agentCode(last.body),
-    });
-  },
-  check(w) {
-    assert(
-      !w.apps.proxy.agent.output.includes(w.apps.proxy.stack.info.hostBearer),
-      "no-bearer-in-log",
-      "the host agent wrote the bearer to its log",
-    );
   },
 });

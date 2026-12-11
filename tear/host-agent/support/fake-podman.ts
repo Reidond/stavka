@@ -131,7 +131,7 @@ const logStream = (lines: ReadonlyArray<{ atMs: number; text: string }>): Buffer
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** How long a lifecycle call of the server takes, so that two of them could overlap. */
-const LIFECYCLE_MS = 120;
+const LIFECYCLE_MS = 80;
 
 export class FakePodman {
   readonly socket: string;

@@ -225,10 +225,10 @@ export class Agent {
   async close(): Promise<void> {
     const child = this.#child;
     if (child !== null && child.exitCode === null) {
+      // The trial is over and its directory goes next: nothing waits for a graceful stop.
       const exited = new Promise<void>((done) => child.once("exit", () => done()));
-      child.kill("SIGTERM");
+      child.kill("SIGKILL");
       await Promise.race([exited, sleep(2000)]);
-      if (child.exitCode === null) child.kill("SIGKILL");
     }
     await this.podman.close();
     rmSync(this.dir, { recursive: true, force: true });
