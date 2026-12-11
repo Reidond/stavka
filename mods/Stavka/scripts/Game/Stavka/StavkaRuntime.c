@@ -32,6 +32,9 @@ class StavkaRuntime
   ref StavkaConfig config;
   ref StavkaGroups registry;
   ref StavkaSnapshot snapshot;
+  // The observers that wake the engine's ambient patrols near commanded
+  // squads; null when the profile turns the opposition off.
+  ref StavkaOpposition opposition;
   ref StavkaHttpCallback callback;
   RestContext context;
   bool active;
@@ -68,16 +71,21 @@ class StavkaRuntime
     Print("[Stavka] Mission epoch " + config.epoch.ToString() + ".", LogLevel.NORMAL);
     registry.allowAISeizing = true;
     registry.income = true;
+    if (config.opposition) opposition = new StavkaOpposition();
+    else Print("[Stavka] Opposition: off in the profile; the engine's ambient patrols stay asleep.", LogLevel.NORMAL);
     return true;
   }
 
   void Update(float timeSlice)
   {
+    // A bridge that stopped leaves a vanilla server behind.
+    if (!active && opposition) { opposition.Stop(); opposition = null; }
     if (!active || !Replication.IsServer()) return;
     float now = registry.Now();
     if (now >= refreshAt)
     {
       registry.Refresh();
+      if (opposition) opposition.Refresh(registry);
       refreshAt = now + 1;
     }
     if (busy)
@@ -215,6 +223,7 @@ class StavkaRuntime
   void Stop()
   {
     active = false;
+    if (opposition) { opposition.Stop(); opposition = null; }
     generation++;
     if (callback) callback.owner = null;
     if (!connected || !context) return;

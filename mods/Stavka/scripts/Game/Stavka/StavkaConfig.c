@@ -30,6 +30,10 @@ class StavkaConfig
   float mapResolution = 250;
   bool adoptExistingGroups;
   bool uploadTerrain = true;
+  // Whether the commander's squads wake the engine's own enemy, the ambient
+  // patrols of the Conflict world (StavkaOpposition.c). On unless the profile
+  // says `"opposition": false`.
+  bool opposition = true;
   ref map<string, ResourceName> templates = new map<string, ResourceName>();
 
   // Why a profile that exists was refused: a field name, never a value.
@@ -92,6 +96,7 @@ class StavkaConfig
     if (context.DoesKeyExist("manpower") && !context.ReadValue("manpower", manpower)) return false;
     if (context.DoesKeyExist("adopt_existing_groups") && !context.ReadValue("adopt_existing_groups", adoptExistingGroups)) return false;
     if (context.DoesKeyExist("upload_terrain") && !context.ReadValue("upload_terrain", uploadTerrain)) return false;
+    if (context.DoesKeyExist("opposition") && !context.ReadValue("opposition", opposition)) { rejected = "opposition"; return false; }
     if (context.DoesKeyExist("map_resolution_meters") && !context.ReadValue("map_resolution_meters", mapResolution)) return false;
     if (maxGroups < 1 || maxGroups > MAX_GROUPS_CEILING) { rejected = "max_groups"; return false; }
     if (manpower < 0 || manpower > 10000) { rejected = "manpower"; return false; }

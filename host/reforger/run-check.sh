@@ -8,7 +8,7 @@
 # (start the server, watch the log, build the document) is the image's
 # `check` command, host/reforger/check.sh, which the host agent runs too.
 #
-# Usage: run-check --run-id ID [--scenario smoke|chain|compile|capture|seize|stats]
+# Usage: run-check --run-id ID [--scenario smoke|chain|compile|capture|seize|combat|stats]
 #                  [--timeout SECONDS] [--sync-ms N] [--expect-hash sha256:HEX]
 #                  [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
 set -u
@@ -40,7 +40,7 @@ done
 now_ms() { date +%s%3N; }
 t0="$(now_ms)"
 case "$run_id" in ''|*[!A-Za-z0-9._-]*) run_id="invalid" ; bad_args="run id must match [A-Za-z0-9._-]+" ;; esac
-case "$scenario" in smoke|chain|compile|capture|seize|stats) ;; *) bad_args="unknown scenario" ;; esac
+case "$scenario" in smoke|chain|compile|capture|seize|combat|stats) ;; *) bad_args="unknown scenario" ;; esac
 case "$timeout_s$sync_ms" in *[!0-9]*) bad_args="numeric argument expected" ;; esac
 case "$expect_hash" in *[!A-Za-z0-9:]*) bad_args="malformed source hash" ;; esac
 
@@ -99,7 +99,7 @@ case "$scenario" in
   # Outbound only, through rootless pasta, and no published port: the engine
   # needs Bohemia's backend for its REST API. See check.sh and entrypoint.sh
   # for how the bridge is kept on loopback.
-  capture|seize|stats) podman_args+=(--network pasta) ;;
+  capture|seize|combat|stats) podman_args+=(--network pasta) ;;
 esac
 
 removed=false

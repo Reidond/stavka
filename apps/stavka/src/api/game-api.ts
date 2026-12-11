@@ -1,3 +1,4 @@
+import { AccessRequired, AppUnavailable, errorEnvelope } from "@stavka/operator-api";
 import {
   Acknowledgement,
   ConnectResponse,
@@ -6,8 +7,6 @@ import {
 } from "@stavka/protocol";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
-
-import { AccessRequired, AppUnavailable, errorEnvelope } from "./errors";
 
 /**
  * The engine posts JSON bytes labelled `application/x-www-form-urlencoded`.

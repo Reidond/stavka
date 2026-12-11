@@ -437,6 +437,17 @@ class StavkaGroups
     array<string> removed = {};
     foreach (string id, StavkaManagedGroup managed : groups)
     {
+      if (!managed.entity)
+      {
+        // The engine deletes a group with its last member: that squad was
+        // destroyed, not taken over.
+        Cancel(managed, "group_destroyed");
+        removed.Insert(id);
+        if (managed.state.current > 0) Event("casualty", id, managed.state.position, "urgent");
+        managed.state.current = 0;
+        Event("group_destroyed", id, managed.state.position, "urgent");
+        continue;
+      }
       if (!SafeGroup(managed.entity))
       {
         Cancel(managed, "control_lost");
@@ -842,7 +853,10 @@ class StavkaGroups
         if (age < 0 || age > config.contactExpiry) continue;
         vector observed = target.GetLastSeenPosition();
         if (vector.Distance(managed.state.position, observed) > config.detectionRange) continue;
-        string id = "contact-" + target.GetTargetEntity().GetID().ToString();
+        string id = StavkaOpposition.ContactId(target.GetTargetEntity());
+        // A body is not a contact: a perceived enemy who has been killed
+        // leaves the list at once, and the next delta names him as expired.
+        if (!SCR_AIDamageHandling.IsAlive(target.GetTargetEntity())) { contacts.Remove(id); continue; }
         StavkaKnownEnemy contact = contacts.Get(id);
         if (!contact)
         {
@@ -853,6 +867,7 @@ class StavkaGroups
         }
         if (contact.observedAt > now - age) continue;
         contact.reporter = managed.state.id;
+        contact.type = StavkaOpposition.ContactType(target);
         contact.position = observed;
         contact.observedAt = now - age;
         contacts.Set(id, contact);
