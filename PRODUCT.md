@@ -614,10 +614,12 @@ Behaviour that the backend can rely on:
   drops the key; the Commander notes it, calls the general again and orders
   the squad as any other. A Commander that never asked for `controllable`
   sees the squad leave the snapshot while held and return afterwards.
-- A new squad appears on the nearest open ground to the point asked for, at
-  most 40 m from it: clear of structures, vehicles and other soldiers by the
-  engine's own search. A base's origin is inside its command post, and a squad
-  spawned there jams in the doorway on its first order.
+- A new squad appears, and the waypoint of every order is put, on the nearest
+  open ground to the point asked for, at most 40 m from it: clear of
+  structures, vehicles and other soldiers by the engine's own search. A base's
+  origin is inside its command post, and a squad spawned or sent there jams in
+  the doorway on its next order. The base an order is about is the one at the
+  point asked for.
 - Conflict bases are reported from the campaign base manager and their
   ownership is never changed by the bridge. An objective's id is `base-` and
   the base's entity name (`base-MossHill`), the same in every game process;

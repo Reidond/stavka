@@ -345,22 +345,25 @@ class StavkaGroups
   // and the radius of the cylinder that must be free of entities there.
   static const float SPAWN_SEARCH_RADIUS = 40;
   static const float SPAWN_CLEAR_RADIUS = 6;
-  // Set by -stavkaSpawnAsAsked 1: squads appear exactly where the order says,
-  // as they did before. For the first-order trials' "before" count only.
+  // Set by -stavkaSpawnAsAsked 1 and -stavkaWaypointsAsAsked 1: squads appear,
+  // and waypoints are put, exactly where the order says, as they were before.
+  // For the first-order trials' "before" counts only.
   bool spawnAsAsked;
+  bool exactWaypoints;
   int spawnsMoved;
+  int waypointsMoved;
 
-  // Open ground for a new squad, as near the asked point as there is any. The
+  // Open ground for a squad, as near the asked point as there is any. The
   // origin of a Conflict base is inside its command post tent, between the
-  // tables: a squad spawned there has to leave through the one doorway, its
-  // leader and its soldiers meet in it, and the engine's move task gives up as
-  // STUCK. The engine's own search (SCR_WorldTools.FindEmptyTerrainPosition,
-  // a hexagonal grid outward from the centre) finds the nearest place where a
-  // cylinder touches no entity: no tent, wall, sandbag, vehicle or soldier.
-  // False when there is none within reach; the squad then appears as asked.
+  // tables: a squad spawned there, or sent there by an order, has to leave
+  // through the one doorway, its leader and its soldiers meet in it, and the
+  // engine's move task gives up as STUCK. The engine's own search
+  // (SCR_WorldTools.FindEmptyTerrainPosition, a hexagonal grid outward from
+  // the centre) finds the nearest place where a cylinder touches no entity: no
+  // tent, wall, sandbag, vehicle or soldier. False when there is none within
+  // reach; `place` is then the asked point.
   bool OpenGround(vector asked, out vector place)
   {
-    if (spawnAsAsked) { place = asked; return false; }
     if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, SPAWN_SEARCH_RADIUS, SPAWN_CLEAR_RADIUS, 2)) return true;
     if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, SPAWN_SEARCH_RADIUS, SPAWN_CLEAR_RADIUS * 0.5, 2)) return true;
     place = asked;
@@ -379,7 +382,8 @@ class StavkaGroups
     vector position;
     if (!GroundPosition(command.position, position)) { Result(command.id, "failed", "invalid_position"); return; }
     vector asked = position;
-    bool open = OpenGround(asked, position);
+    bool open;
+    if (!spawnAsAsked) open = OpenGround(asked, position);
     float shift = vector.DistanceXZ(asked, position);
     if (shift > 1)
     {
@@ -566,6 +570,16 @@ class StavkaGroups
   {
     vector position;
     if (!GroundPosition(command.position, position)) { Result(command.id, "failed", "invalid_position"); return; }
+    // The waypoint goes on open ground too: an order aimed at a base names its
+    // origin, inside the command post, and a squad that walks in there jams in
+    // the doorway on its next order. The base the order is about stays the one
+    // at the point asked for.
+    vector asked = position;
+    if (!exactWaypoints && OpenGround(asked, position) && vector.DistanceXZ(asked, position) > 1)
+    {
+      waypointsMoved++;
+      Print("[Stavka] Order " + command.id + ": waypoint placed on open ground " + Math.Round(vector.DistanceXZ(asked, position)).ToString() + " m from the point asked for (" + Math.Round(position[0]).ToString() + "," + Math.Round(position[2]).ToString() + ").", LogLevel.NORMAL);
+    }
     ResourceName prefab;
     string status;
     if (command.kind == "move_group") { prefab = "{06E1B6EBD480C6E0}Prefabs/AI/Waypoints/AIWaypoint_ForcedMove.et"; status = "moving"; }
@@ -599,7 +613,7 @@ class StavkaGroups
     managed.retried = false;
     SCR_AIGroupUtilityComponent utility = Utility(managed);
     if (utility) utility.m_iStavkaMoveError = -1;
-    if (command.kind == "attack_group" || command.kind == "sweep_group") managed.targetBase = BaseAt(position);
+    if (command.kind == "attack_group" || command.kind == "sweep_group") managed.targetBase = BaseAt(asked);
     managed.deadline = Now() + 900;
     if (announce) Result(command.id, "accepted");
   }

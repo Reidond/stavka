@@ -18,7 +18,7 @@ Start parameters the addon reads: `-stavkaSmoke 1`, `-stavkaSmokeFailure 1`,
 `-stavkaRunId`, `-stavkaSourceHash`, and `-stavkaEpoch <n>`, the mission epoch
 of this game process (1 to 2147483647), which replaces the profile's
 `mission_epoch`. The host image sets it at every start. The first-order
-trials below read four more.
+trials below read six more.
 
 `scripts/Game/Stavka/StavkaSeizing.c` is a `modded class
 SCR_CampaignSeizingComponent`. Conflict's base prefab
@@ -87,7 +87,7 @@ in `StavkaSeizing.c` (`OnMoveFailed`):
 
 A second drop fails the order with `destination_not_reached`.
 
-## Where a new squad appears
+## Where a squad appears and where its waypoint goes
 
 The origin of a Conflict base is inside its command post: on Arland the
 headquarters' `E_Tent_CommandPost_Conflict_USSR_01` (an
@@ -113,19 +113,31 @@ numbers are the ones the Conflict base uses for its starting vehicles
 6 m, then 3 m if there is none. With no open ground in reach the squad appears
 where it was asked for and the log says so.
 
+The waypoint of every order goes through the same search (`Assign`). An order
+aimed at a base names the base's origin; a squad that walks onto it stands in
+the command post and jams in the doorway on its next order, less often than a
+squad spawned there. The base an attack or sweep is about is still the one at
+the point asked for, and the squad still stands inside its 50 m capture area:
+on Arland the open ground is 12 to 24 m from the origin of each of the eight
+bases.
+
 ```text
 [Stavka] Order c1796990111-340: squad placed on open ground 12 m from the point asked for (1168,3288).
+[Stavka] Order c1796990111-352: waypoint placed on open ground 21 m from the point asked for (1032,2878).
 ```
 
 `-stavkaSmoke 1 -stavkaSmokeFirstOrder <trials>` runs the first-order trials
 (`StavkaTrials.c`) in place of the smoke: each trial spawns a squad on the
 headquarters' origin, orders it at once to attack the nearest base that is
 not the commander's, watches it for 40 s and counts the waypoints the engine
-dropped. `-stavkaTrialDelay <seconds>` waits before the order,
-`-stavkaSpawnAsAsked 1` spawns on the asked point as before this change (the
-"before" count), `-stavkaTrialKeep 1` leaves the squads in the world. The
-result is `first_order` in `stavka-smoke-result.json`. Counts on game
-1.9.0.47 are in pull request 49.
+dropped. `-stavkaTrialDelay <seconds>` waits before the order and
+`-stavkaTrialKeep 1` leaves the squads in the world. `-stavkaTrialEnter 1`
+first orders each squad onto the headquarters' origin, so the trial's order
+finds it where an order aimed at a base leaves a squad. `-stavkaSpawnAsAsked
+1` and `-stavkaWaypointsAsAsked 1` put squads and waypoints exactly on the
+point asked for, as before this change: the "before" counts. The result is
+`first_order` in `stavka-smoke-result.json`. Counts on game 1.9.0.47 are in
+pull request 49.
 
 ## A player takes a squad
 

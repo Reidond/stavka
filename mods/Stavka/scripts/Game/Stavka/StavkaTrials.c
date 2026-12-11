@@ -8,7 +8,10 @@
 // (StavkaGroups.drops). `-stavkaSpawnAsAsked 1` puts each squad exactly on
 // the point asked for, as the addon did before it looked for open ground: the
 // "before" count. `-stavkaTrialKeep 1` leaves every squad in the world, so
-// later ones appear beside those already there. No network, no credentials;
+// later ones appear beside those already there. `-stavkaTrialEnter 1` first
+// orders each squad onto the headquarters' origin, inside the command post,
+// and `-stavkaWaypointsAsAsked 1` puts waypoints exactly on the point asked
+// for, as before: together the "before" count for a squad leaving a base. No network, no credentials;
 // the result goes to $profile:stavka-smoke-result.json like the smoke's.
 class StavkaTrials
 {
@@ -30,6 +33,8 @@ class StavkaTrials
   int dropsBefore;
   bool sampled;
   bool keep;
+  bool enter;
+  bool entering;
   string track;
   int heldBefore;
   // Totals over all trials.
@@ -77,7 +82,9 @@ class StavkaTrials
     string value;
     if (System.GetCLIParam("stavkaTrialDelay", value)) delay = Number(value);
     if (System.GetCLIParam("stavkaTrialKeep", value)) keep = Number(value) > 0;
+    if (System.GetCLIParam("stavkaTrialEnter", value)) enter = Number(value) > 0;
     if (System.GetCLIParam("stavkaSpawnAsAsked", value)) registry.spawnAsAsked = Number(value) > 0;
+    if (System.GetCLIParam("stavkaWaypointsAsAsked", value)) registry.exactWaypoints = Number(value) > 0;
     started = registry.Now();
     Print("[StavkaTrial] " + wanted.ToString() + " first-order trials, order " + delay.ToString() + " s after the spawn completes, watched " + WATCH.ToString() + " s each.", LogLevel.NORMAL);
   }
@@ -155,6 +162,30 @@ class StavkaTrials
       if (receipt.status != "completed") return;
       stage = 3;
       stageAt = now;
+      entering = false;
+    }
+    if (stage == 3 && enter && managed)
+    {
+      // First an order onto the very origin of the headquarters, which is
+      // inside its command post, as an order aimed at a base is; the trial's
+      // order then finds the squad where that one left it.
+      if (!entering)
+      {
+        StavkaCommand inside = new StavkaCommand();
+        inside.id = Id("enter");
+        inside.kind = "move_group";
+        inside.groupId = managed.state.id;
+        inside.position = registry.objectives.Get(hq).position;
+        inside.hasPosition = true;
+        inside.radius = 2;
+        inside.valid = true;
+        registry.Execute(inside);
+        entering = true;
+        stageAt = now;
+        return;
+      }
+      if (registry.receipts.Get(Id("enter")).status == "accepted" && now - stageAt < 45) return;
+      if (entering && delay == 0 && now - stageAt < 1) return;
     }
     if (stage == 3)
     {
@@ -229,6 +260,7 @@ class StavkaTrials
     summary += ",\"orders_failed\":" + failedOrders.ToString() + ",\"orders_held\":" + held.ToString() + ",\"squads_walked\":" + moved.ToString();
     summary += ",\"spawn_failures\":" + spawnFailures.ToString() + ",\"delay_seconds\":" + delay.ToString() + ",\"move_errors\":{" + byError + "}";
     summary += ",\"spawn_as_asked\":" + registry.spawnAsAsked.ToString() + ",\"squads_kept\":" + keep.ToString() + ",\"spawns_placed_on_open_ground\":" + registry.spawnsMoved.ToString();
+    summary += ",\"entered_first\":" + enter.ToString() + ",\"waypoints_as_asked\":" + registry.exactWaypoints.ToString() + ",\"waypoints_placed_on_open_ground\":" + registry.waypointsMoved.ToString();
     Print("[StavkaTrial] RESULT {" + summary + "}", LogLevel.NORMAL);
     string runId;
     string fingerprint;

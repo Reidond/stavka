@@ -712,11 +712,13 @@ class StavkaSmoke
     registry.Execute(despawn);
     Check(registry.receipts.Get(despawn.id).reason == "group_not_controllable" && squad.entity && !squad.entity.IsDeleted(), "a squad a player has cannot be despawned");
     StavkaGroupState.s_bReportPlayerControl = false;
-    Check(!snapshot.Build(90, true).Contains(StavkaWire.Quote(id)), "a Commander that did not ask does not see a squad a player has");
+    // The squad's row among a snapshot's groups; its id alone is also in events and receipts.
+    string row = "{\"id\":" + StavkaWire.Quote(id) + ",\"faction\"";
+    Check(!snapshot.Build(90, true).Contains(row), "a Commander that did not ask does not see a squad a player has");
     StavkaTickReply asked = StavkaWire.DecodeTick("{\"protocol_version\":1,\"tick_id\":0,\"tick_rate_hint\":5,\"request_full_snapshot\":false,\"config_updates\":{\"report_player_control\":true},\"commander_status\":{\"mode\":\"rule\",\"connected\":true,\"decision_pending\":false,\"active_groups\":0,\"doctrine\":\"balanced\"},\"commands\":[]}", 0);
     Check(asked && asked.reportPlayerControl, "config_updates.report_player_control decodes");
     StavkaGroupState.s_bReportPlayerControl = true;
-    Check(squad.state.ToJson().Contains("\"controllable\":false") && snapshot.Build(91, true).Contains(StavkaWire.Quote(id)), "once asked, the squad stays in the snapshot and says controllable false");
+    Check(squad.state.ToJson().Contains("\"controllable\":false") && snapshot.Build(91, true).Contains(row), "once asked, the squad stays in the snapshot and says controllable false");
     Save("held", snapshot.Build(92, true));
 
     // The player leaves.
