@@ -12,12 +12,13 @@ const files = readdirSync(fixtures)
   .sort();
 
 describe("recorded sessions", () => {
-  it("has the four recorded cases", () => {
+  it("has the five recorded cases", () => {
     expect(files).toEqual([
       "degraded-and-back.json",
       "general-takes-over.json",
       "player-takes-a-squad.json",
       "sergeants-react.json",
+      "under-fire.json",
     ]);
   });
 

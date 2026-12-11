@@ -70,9 +70,9 @@ export const CHECK_SCENARIOS = [
   },
   {
     name: "combat",
-    summary: "The bridge orders three squads against a base the engine's FIA patrols defend",
-    expected_seconds: 400,
-    timeout_seconds: 800,
+    summary: "Four squads staged out of contact attack a base the FIA patrols defend, by strength rules",
+    expected_seconds: 730,
+    timeout_seconds: 900,
     network: "outbound",
     kind: "smoke",
   },

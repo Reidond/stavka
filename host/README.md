@@ -82,7 +82,7 @@ it against the `case` of `reforger/check.sh`, so a scenario added to
 | `compile` | about 3 s | 150 s | none |
 | `chain` | about 3 min | 480 s | none |
 | `seize` | about 1 min 30 s, up to the limit when the squads are slow | 400 s | outbound only |
-| `combat` | about 12 min: the fight runs to its 330 ticks unless the base falls | 800 s | outbound only |
+| `combat` | about 12 min: the fight runs to its 330 ticks unless the base falls | 900 s | outbound only |
 | `capture` | about 1 min | 240 s | outbound only |
 | `stats` | about 1 min 45 s | 240 s | outbound only |
 

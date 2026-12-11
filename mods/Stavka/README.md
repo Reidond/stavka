@@ -104,7 +104,7 @@ bridge stops, the observers go and the flag goes back. The log:
 [Stavka] Opposition: game flag SpawnAI set, as the Conflict mission header sets it; this server had none.
 [Stavka] Opposition: on. Commanded squads count as observers for the engine's ambient patrols; 87 patrol points, 0 with a group; patrols appear within 776 m of a squad; active AI 0 of 128.
 [Stavka] Opposition: FIA patrol of 5 at base-MossHill, 125 m from the nearest commanded squad.
-[Stavka] Opposition: g-combat-spawn-b is under fire, 6 of 6 alive.
+[Stavka] Opposition: g-combat-spawn-1 is under fire, 6 of 6 alive.
 [Stavka] Opposition: patrol at base-MossHill 5 -> 3.
 [Stavka] Opposition: patrol at base-MossHill destroyed (3 -> 0).
 [Stavka] Opposition: patrol at base-MossHill withdrawn by the engine with 2 alive.

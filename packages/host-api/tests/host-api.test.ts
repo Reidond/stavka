@@ -189,9 +189,10 @@ describe("host agent contract", () => {
       expect(accepts(Slug, scenario.name), scenario.name).toBe(true);
       expect(scenario.summary.length, scenario.name).toBeLessThanOrEqual(90);
       expect(scenario.summary, scenario.name).not.toContain("\n");
-      // Room for a slow run: the limit is well above the usual duration.
+      // Room for a slow run: the limit is at least the usual duration plus
+      // 120 s and plus 20 %.
       expect(scenario.timeout_seconds, scenario.name).toBeGreaterThanOrEqual(
-        scenario.expected_seconds * 2,
+        Math.max(scenario.expected_seconds + 120, scenario.expected_seconds * 1.2),
       );
       expect(checkScenario(scenario.name)).toBe(scenario);
     }

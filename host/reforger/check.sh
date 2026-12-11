@@ -184,7 +184,7 @@ case "$scenario" in
     # patrols at the base and have to fight for it. They gather at the held
     # base nearest it, about 440 m from Airport Base, so the walk is part of
     # the run. Ends when the base is reported friendly or at the tick limit
-    # (about 2.2 s a tick, inside the scenario's 800 s); either way the
+    # (about 2.2 s a tick, inside the scenario's 900 s); either way the
     # document says what the tick bodies and the server log recorded of the
     # fight.
     export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=combat STAVKA_CAPTURE_TICKS=330
