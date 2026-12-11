@@ -12,7 +12,12 @@
 //                       model in `cf-consn-model-id`, `{ inputs, options }` as
 //                       the body) arrive here instead. They are forwarded
 //                       unchanged to the address a test sets (Tear's fake
-//                       service) and answered here while none is set.
+//                       service) and answered here while none is set. A test
+//                       may also script the answer to a call it can name
+//                       (`ai-script.mjs`); a scripted answer comes first.
+//   Inference           The private Worker has no route. Commander and the
+//                       app reach it over a service binding; a test reaches
+//                       the same contract on a direct socket (`inferenceUrl`).
 //   Host agent          `HOST_AGENT`, a Workers VPC service in production, is a
 //                       service binding to a function here that forwards each
 //                       request unchanged to the address a test sets (a host
@@ -31,6 +36,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import miniflarePackage from "miniflare";
+
+import { answerFromScript, logCall, scriptControl } from "./ai-script.mjs";
 
 const { Log, LogLevel, Miniflare, supportedCompatibilityDate } = miniflarePackage;
 
@@ -233,7 +240,10 @@ const runModel = async (request, response) => {
       headers[name.slice("mf-header-".length)] = value;
     }
   }
+  const model = headers["cf-consn-model-id"] ?? "";
+  const call = logCall(model, String(request.headers["mf-url"] ?? ""), text);
   try {
+    if (await answerFromScript(call, response)) return;
     if (aiTarget === null) {
       const body = JSON.parse(text);
       return json(response, 200, defaultAnswer(headers["cf-consn-model-id"] ?? "", body.inputs));
@@ -286,6 +296,7 @@ const control = createServer((request, response) => {
     });
   }
   if (url.pathname === "/__control/stats") return json(response, 200, { ai, hostAgent });
+  if (scriptControl(url, request, response, readBody, json)) return;
   return json(response, 404, { error: "no such stand-in route" });
 });
 
@@ -325,6 +336,8 @@ const miniflare = new Miniflare({
     {
       ...inference.worker,
       bindings: inference.vars,
+      // What a service binding reaches, on a socket of its own for the tests.
+      unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
       // The real binding, with this process where Cloudflare would be.
       ai: {
         binding: inference.config.ai.binding,
@@ -335,10 +348,15 @@ const miniflare = new Miniflare({
 });
 
 const appUrl = String(await miniflare.ready).replace(/\/$/, "");
+const inferenceUrl = String(await miniflare.unsafeGetDirectURL(inference.config.name)).replace(
+  /\/$/,
+  "",
+);
 
 process.stdout.write(
   `${JSON.stringify({
     appUrl,
+    inferenceUrl,
     controlUrl,
     issuer: controlUrl,
     audience,

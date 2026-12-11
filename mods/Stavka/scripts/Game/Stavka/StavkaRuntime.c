@@ -180,6 +180,11 @@ class StavkaRuntime
         StavkaObjectiveState.s_bReportCapturable = true;
         Print("[Stavka] Objectives now say whether they can be taken (capturable).", LogLevel.NORMAL);
       }
+      if (reply.reportPlayerControl && !StavkaGroupState.s_bReportPlayerControl)
+      {
+        StavkaGroupState.s_bReportPlayerControl = true;
+        Print("[Stavka] Squads a player takes stay in the snapshot and say so (controllable).", LogLevel.NORMAL);
+      }
       forceFull = reply.full;
       if (tick == 0) Print("[Stavka] First snapshot acknowledged.", LogLevel.NORMAL);
       else if (tick % 60 == 0) Print("[Stavka] Snapshot acknowledged: tick=" + tick.ToString(), LogLevel.NORMAL);
@@ -238,6 +243,7 @@ modded class SCR_BaseGameMode
 {
   protected ref StavkaRuntime m_StavkaRuntime;
   protected ref StavkaSmoke m_StavkaSmoke;
+  protected ref StavkaTrials m_StavkaTrials;
   protected bool m_StavkaSmokeChecked;
 
   // Smoke mode replaces the bridge for the whole process: the runtime is never
@@ -263,9 +269,13 @@ modded class SCR_BaseGameMode
     if (!m_StavkaSmokeChecked && Replication.IsServer())
     {
       m_StavkaSmokeChecked = true;
-      if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
+      // `-stavkaSmokeFirstOrder <trials>` runs the first-order trials in
+      // place of the smoke's assertions.
+      if (StavkaSmokeRequested() && StavkaTrials.Requested() > 0) m_StavkaTrials = new StavkaTrials();
+      else if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
     }
     if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
+    if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaRuntime) m_StavkaRuntime.Update(timeSlice);
   }
 

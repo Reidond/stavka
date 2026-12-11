@@ -61,6 +61,12 @@ export type Assignment = typeof Assignment.Type;
 export const GroupMemory = Schema.Struct({
   /** Lost to a player or reported `group_not_controllable`. */
   uncontrollable: Schema.Boolean,
+  /**
+   * The addon says a player has the squad now (`controllable: false` on its
+   * row). Cleared, with `uncontrollable`, when the addon stops saying so.
+   * Optional: a session stored before the key existed has none.
+   */
+  player_held: Schema.optionalKey(Schema.Boolean),
   /** Spawned by this Commander, so it may be despawned. */
   spawned: Schema.Boolean,
   standing: StandingOrder,
@@ -311,6 +317,18 @@ export interface DecisionRecord {
   /** Why a decision was discarded or failed, in words. */
   readonly note: string | null;
 }
+
+/**
+ * The stored trigger of a decision the session's timer started is `alarm`,
+ * after the Durable Object alarm that runs it. It is the regular look on the
+ * interval, not an alert, so what a model reads (the general's situation, the
+ * debrief's digest and its fallback text) says `scheduled`. Stored rows and
+ * the session detail of `@stavka/commander-api` keep `alarm`; the app maps it
+ * where it shows it.
+ */
+export const SCHEDULED_TRIGGER = "alarm";
+export const shownTrigger = (trigger: string): string =>
+  trigger === SCHEDULED_TRIGGER ? "scheduled" : trigger;
 
 export const groupIdOf = (body: CommandBody): string | null => {
   switch (body.type) {

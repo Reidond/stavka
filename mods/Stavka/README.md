@@ -17,7 +17,8 @@ replaces the bridge with the acceptance runner for that process.
 Start parameters the addon reads: `-stavkaSmoke 1`, `-stavkaSmokeFailure 1`,
 `-stavkaRunId`, `-stavkaSourceHash`, and `-stavkaEpoch <n>`, the mission epoch
 of this game process (1 to 2147483647), which replaces the profile's
-`mission_epoch`. The host image sets it at every start.
+`mission_epoch`. The host image sets it at every start. The first-order
+trials below read six more.
 
 `scripts/Game/Stavka/StavkaSeizing.c` is a `modded class
 SCR_CampaignSeizingComponent`. Conflict's base prefab
@@ -130,11 +131,106 @@ in `StavkaSeizing.c` (`OnMoveFailed`):
 
 A second drop fails the order with `destination_not_reached`.
 
-The smoke runner cannot reach two rules, because a check has no client: a
-player joining a group revokes control of it (`SafeGroup` asks the engine for
-the group's player count), and anything that needs a connected player. It
-does assert the other half of `SafeGroup`, that a group of another faction is
-not controllable.
+## Where a squad appears and where its waypoint goes
+
+The origin of a Conflict base is inside its command post: on Arland the
+headquarters' `E_Tent_CommandPost_Conflict_USSR_01` (an
+`SCR_DestructibleBuildingEntity`) with tables, chairs and arsenal boxes, one
+doorway, and a sandbag wall in front of it. The Commander asks for a squad on
+that origin. `SCR_AIGroup.SpawnMembers` puts the leader there and the others
+on the formation's offsets, 4 to 12 m away, each snapped to the navmesh, so
+some stand inside the tent and some outside its canvas. On the first order
+the leader walks to the doorway while soldiers come the other way to their
+places beside him; about one time in eight they block each other there, the
+leader stands 3 m from where he appeared, and the engine's move task
+(`AITaskMoveToWaypoint`, `AI/BehaviorTrees/Chimera/Group/MoveToLocation.bt`)
+reports `EMoveError.STUCK` after 10 s; `SCR_AIProcessFailedMovementResult`
+then completes the waypoint. A squad left standing in the doorway blocks
+every later squad spawned on the same point.
+
+`StavkaGroups.OpenGround` therefore moves the spawn to the nearest open
+ground with the engine's own search, `SCR_WorldTools.FindEmptyTerrainPosition`:
+a hexagonal grid outward from the asked point, taking the first place where a
+cylinder touches no entity (tent, wall, sandbag, vehicle or soldier). The
+numbers are the ones the Conflict base uses for its starting vehicles
+(`SCR_CampaignMilitaryBaseComponent`): at most 40 m away, a clear radius of
+6 m, then 3 m if there is none. With no open ground in reach the squad appears
+where it was asked for and the log says so.
+
+The waypoint of every order goes through the same search (`Assign`). An order
+aimed at a base names the base's origin; a squad that walks onto it stands in
+the command post and jams in the doorway on its next order, less often than a
+squad spawned there. The base an attack or sweep is about is still the one at
+the point asked for, and the squad still stands inside its 50 m capture area:
+on Arland the open ground is 12 to 24 m from the origin of each of the eight
+bases.
+
+```text
+[Stavka] Order c1796990111-340: squad placed on open ground 12 m from the point asked for (1168,3288).
+[Stavka] Order c1796990111-352: waypoint placed on open ground 21 m from the point asked for (1032,2878).
+```
+
+`-stavkaSmoke 1 -stavkaSmokeFirstOrder <trials>` runs the first-order trials
+(`StavkaTrials.c`) in place of the smoke: each trial spawns a squad on the
+headquarters' origin, orders it at once to attack the nearest base that is
+not the commander's, watches it for 40 s and counts the waypoints the engine
+dropped. `-stavkaTrialDelay <seconds>` waits before the order and
+`-stavkaTrialKeep 1` leaves the squads in the world. `-stavkaTrialEnter 1`
+first orders each squad onto the headquarters' origin, so the trial's order
+finds it where an order aimed at a base leaves a squad. `-stavkaSpawnAsAsked
+1` and `-stavkaWaypointsAsAsked 1` put squads and waypoints exactly on the
+point asked for, as before this change: the "before" counts. The result is
+`first_order` in `stavka-smoke-result.json`. Counts on game 1.9.0.47 are in
+pull request 49.
+
+## A player takes a squad
+
+`PRODUCT.md` section 8: a player joining a group revokes Commander control of
+it. `StavkaGroups.PlayerHold` asks the engine three things on every refresh,
+for every squad:
+
+| Reason | The engine's terms |
+|---|---|
+| `player_in_group` | `SCR_AIGroup.GetPlayerCount(true) > 0`: a player is in the group, or in its master or slave group (`SCR_AIGroup.AddPlayer`) |
+| `player_controls_member` | `PlayerManager.GetPlayerIdFromControlledEntity` names a player for one of its characters: the Game Master's take control (`SCR_PossessingManagerComponent`) |
+| `player_recruited_member` | one of its soldiers is alive and in a group whose master holds players. A Commander squad is not playable (`Group_USSR_RifleSquad.et`), so a client cannot join it from the group menu; what a Conflict player can do is recruit its soldiers one by one with the commanding menu (`SCR_RecruitAIGroupCommand`, then `SCR_PlayerControllerGroupComponent.AddAIToSlaveGroup`), which moves each into the slave group of the player's own group |
+
+The addon keeps every character a squad has had (`StavkaManagedGroup.members`)
+so a recruited soldier is still known as the squad's. While a player holds a
+squad (`StavkaGroups.Take`):
+
+- its order fails with `control_lost`, its waypoint is removed, and the event
+  `group_control_lost` is sent;
+- every order to it, a despawn included, fails with `group_not_controllable`;
+- it stays in the registry, with its position and the number of its soldiers
+  alive wherever the player took them. A recruited soldier is not a casualty.
+
+When no test holds any more (`StavkaGroups.GiveBack`), soldiers a player let
+go, who have no group or sit in a slave group nobody leads, are put back with
+`SCR_AIGroup.AddAgent`, and the squad takes orders again with none pending.
+
+On the wire the squad says `"controllable":false` and the return is the event
+`group_control_returned`, but only to a Commander that asked with
+`config_updates.report_player_control` (the log then says `Squads a player
+takes stay in the snapshot and say so`). To one that did not, the squad
+leaves the snapshot while held (`groups_destroyed`) and comes back when
+returned, with no new key and no new event type.
+
+```text
+[Stavka] Group g-c1796990111-331: a player has it (player_recruited_member); its order is cancelled and it takes none until the player lets go.
+[Stavka] Group g-c1796990111-331: no player has it any more (was player_recruited_member); 1 soldiers rejoined, the Commander controls it again.
+```
+
+A check has no client, so the smoke (`StavkaSmoke.CheckPlayerControl`) uses a
+player id no client holds and otherwise the engine's own calls:
+`SCR_AIGroup.AddPlayer` and `RemovePlayer` on the squad, and for recruitment a
+group of players made by `SCR_GroupsManagerComponent.CreateNewPlayableGroup`
+with its slave group, then the two server calls a client's recruit and
+dismiss commands end in (`AddAgentFromControlledEntity` with
+`AskAddAiMemberToGroup`, `RemoveAgentFromControlledEntity` with
+`AskRemoveAiMemberFromGroup`). What it cannot show is in pull request 49: a
+real client's group menu and commanding menu, and the Game Master's take
+control. It also asserts that a group of another faction is not controllable.
 
 The setup, packaging, configuration and acceptance guide was removed in the
 2026-12-10 workspace reset. Read it with `git show f4efa4d:docs/arma/README.md`.
