@@ -1,11 +1,17 @@
 import {
   bridgeStopCause,
   type Build,
+  CHECK_SCENARIOS,
   type CheckRun,
+  checkScenario,
+  type CheckScenarioName,
   type CheckStatus,
+  expectedDuration,
   type LogLevel,
   type LogSource,
   MAX_LOG_LINES,
+  runScenario,
+  scenarioOf,
   type ServerState,
   type ServerStatus,
   Slug,
@@ -13,8 +19,29 @@ import {
 import { Schema } from "effect";
 
 import type { HostUnreachableReason } from "../api";
+import { span } from "./format";
 
 type Tone = "green" | "red" | "orange" | "neutral";
+
+/**
+ * The Host page's boxes under its header. Below `xl` the grid is one column
+ * and is itself the scrolling pane; from `xl` it is three columns of the
+ * window's height that scroll on their own (the log's column gives its height
+ * to the log, which scrolls inside its panel).
+ *
+ * Every box that scrolls is `relative`. The controls of the kit keep a hidden
+ * native input that is `position: absolute`; with no positioned ancestor it is
+ * laid out against the document at the place it has in the content, which is
+ * below the window whenever a pane's content is taller than the window, and
+ * that made the document itself scroll. Inside a positioned box it scrolls
+ * with the box.
+ */
+export const hostLayout = {
+  grid: "relative grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-2.5 overflow-auto overscroll-contain p-2.5 xl:grid-cols-[minmax(20rem,23rem)_minmax(0,1.15fr)_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)] xl:content-stretch xl:overflow-hidden",
+  column:
+    "relative flex min-w-0 flex-col gap-2.5 xl:min-h-0 xl:overflow-auto xl:overscroll-contain",
+  logColumn: "relative flex min-w-0 flex-col gap-2.5 xl:min-h-0",
+} as const;
 
 export const serverTone: Record<ServerState, Tone> = {
   running: "green",
@@ -94,6 +121,50 @@ export const isActive = (run: CheckRun): boolean =>
 export const runElapsedMs = (run: CheckRun, now: number): number | null => {
   if (run.started_at_ms === null) return null;
   return Math.max(0, (run.finished_at_ms ?? now) - run.started_at_ms);
+};
+
+/** One choice of the Host page's check select. */
+export interface CheckChoice {
+  readonly value: CheckScenarioName;
+  readonly label: string;
+  /** One line: what the scenario does. */
+  readonly description: string;
+  /** How long a passing run usually takes. */
+  readonly aside: string;
+}
+
+/** Every scenario of the contract's list, in its order: one entry there is one choice here. */
+export const checkChoices: ReadonlyArray<CheckChoice> = CHECK_SCENARIOS.map((scenario) => ({
+  value: scenario.name,
+  label: scenario.name,
+  description: scenario.summary,
+  aside: expectedDuration(scenario.expected_seconds),
+}));
+
+/** What the page says under the select about the chosen scenario: its limit and its network. */
+export const checkNote = (name: CheckScenarioName): string => {
+  const scenario = scenarioOf(name);
+  const network =
+    scenario.network === "none"
+      ? "The container has no network."
+      : "The container has outbound network only and no published port; inside it the addon's origin is pinned to a loopback endpoint, so nothing reaches the live backend.";
+  return `Usually ${expectedDuration(scenario.expected_seconds)}; ended as a timeout after ${span(scenario.timeout_seconds)}. ${network}`;
+};
+
+/**
+ * When a run happened and how long it took or has been going. A run in
+ * progress is set against what its scenario usually takes, when this copy of
+ * the list knows the scenario.
+ */
+export const runTiming = (run: CheckRun, now: number): string => {
+  const elapsed = runElapsedMs(run, now);
+  if (elapsed === null) return "not started";
+  const lasted = span(elapsed / 1000);
+  if (run.finished_at_ms !== null) return `took ${lasted}`;
+  const scenario = checkScenario(runScenario(run));
+  return scenario === undefined
+    ? `running ${lasted}`
+    : `running ${lasted}, usually ${expectedDuration(scenario.expected_seconds)}`;
 };
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;

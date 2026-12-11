@@ -40,6 +40,11 @@ export interface CheckContainerSpec {
   readonly command: ReadonlyArray<string>;
   readonly env: Readonly<Record<string, string>>;
   readonly labels: Readonly<Record<string, string>>;
+  /**
+   * `none`: no network at all. `outbound`: rootless outbound network and no
+   * published port, for the scenarios whose engine needs its backend.
+   */
+  readonly network: "none" | "outbound";
   readonly binds: ReadonlyArray<Bind>;
   readonly volumes: ReadonlyArray<{
     readonly name: string;
