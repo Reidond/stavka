@@ -42,6 +42,7 @@ export interface Trial {
   readonly session: string;
   /** What the last settle ended on; `null` once something was sent since. */
   settled: string | null;
+  readonly openedAt: number;
 }
 
 /** What the owner's war room shows of the trial's session, without wall-clock values. */
@@ -49,9 +50,17 @@ export interface Snap {
   readonly status: number;
   readonly detail: unknown;
   readonly debrief: unknown;
+  /**
+   * Whether the trial has lasted the 15 s after which the Commander sends a command without a
+   * receipt again. No command of the trial can be due for that before.
+   */
+  readonly resendDue: boolean;
 }
 
 const sessionPath = (trial: Trial): string => `/sessions/${trial.session}/factions/${FACTION}`;
+
+/** `commandResendMs` of the Commander: a command with no receipt is sent again after this long. */
+const RESEND_MS = 15_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -92,6 +101,7 @@ const observe = async (trial: Trial): Promise<Snap> => {
     status: detail.status,
     detail: detail.status === 200 ? withoutClock(detail.body) : null,
     debrief: debrief.status === 200 ? withoutClock(debrief.body) : null,
+    resendDue: Date.now() - trial.openedAt >= RESEND_MS,
   };
 };
 
@@ -112,7 +122,7 @@ export const stavkaHost = (commanderVars: Readonly<Record<string, string>> = {})
     async open(ctx) {
       const stack = await stavka(commanderVars);
       await stack.modelCallsTo(ctx.services["llm"] ?? null);
-      return { stack, session: stack.nextSession(), settled: null };
+      return { stack, session: stack.nextSession(), settled: null, openedAt: Date.now() };
     },
     act: (trial, call) => send(trial, call),
     // Requests of one round are on the wire together, as a tick and an owner's click can be.
