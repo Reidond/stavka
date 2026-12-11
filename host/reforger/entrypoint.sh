@@ -44,7 +44,9 @@ start_capture() {
   while [ ! -f "$out/capture-ready" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
   [ -f "$out/capture-ready" ] || { echo "reforger: capture endpoint did not start" >&2; cat "$out/capture.log" >&2; exit 70; }
   # Placeholder identity for the bridge. These are not credentials: the only
-  # listener is the loopback capture endpoint above.
+  # listener is the loopback capture endpoint above. The opposition (the
+  # engine's ambient patrols, woken by commanded squads) is off for every
+  # scenario but `combat`, so the others stay the runs they were.
   # With `-profile <dir>` the engine's \$profile: is <dir>/profile.
   profile="${STAVKA_PROFILE_DIR:-/profile}/profile"
   mkdir -p "$profile"
@@ -61,7 +63,8 @@ start_capture() {
   "engine_faction": "USSR",
   "faction": "OPFOR",
   "max_groups": ${STAVKA_CAPTURE_MAX_GROUPS:-12},
-  "manpower": ${STAVKA_CAPTURE_MANPOWER:-48}
+  "manpower": ${STAVKA_CAPTURE_MANPOWER:-48},
+  "opposition": ${STAVKA_CAPTURE_OPPOSITION:-false}
 }
 JSON
 }

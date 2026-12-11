@@ -11,12 +11,19 @@ with an index of method, path, media type and header *names* (never values).
 Replies follow protocol v1 as decoded by StavkaWire.c.
 
     uv run --script capture.py --out DIR --cert FILE --key FILE
-                               [--plan tour|load|seize] [--ticks N] [--groups N]
+                               [--plan tour|load|seize|combat] [--ticks N] [--groups N]
 
 The `seize` plan reads the campaign's bases from the snapshots: it spawns two
 squads beside the enemy base nearest the commander's headquarters, orders
 them to attack it and ends a few ticks after that base is reported `friendly`,
 or at the tick limit with `complete: false`.
+
+The `combat` plan is the same attack with the opposition on (the profile's
+`opposition`, which only this plan turns on): the squads are spawned 150 m
+out, the engine's patrols at the base wake, and the plan keeps the attack
+going, with a fresh squad for each one destroyed, until the base is `friendly`
+or the tick limit. Its summary says what the tick bodies carried: contacts,
+the squads' losses, receipts and when the base fell.
 """
 import argparse
 import hashlib
@@ -52,6 +59,25 @@ class Commander:
         self.taken_tick = None
         self.taken_after_s = None
         self.progress_seen = []
+        # The combat plan: what the tick bodies said about the fight.
+        self.groups = {}
+        self.peak = {}
+        self.destroyed = []
+        self.contacts = {}
+        self.contact_ticks = 0
+        self.first_contact = None
+        self.max_contacts = 0
+        self.confidences = set()
+        self.max_age = 0.0
+        self.expired = set()
+        self.events = {}
+        self.receipts = {}
+        self.attackers = {}
+        self.attack_orders = 0
+        self.reinforcements = 0
+        self.first_loss = None
+        self.contested_tick = None
+        self.type_counts = {}
 
     # -- scripted orders ---------------------------------------------------
     def tour(self, tick):
@@ -128,9 +154,163 @@ class Commander:
                 self.taken_tick, self.taken_after_s = tick, round(time.time() - self.attack_at, 1)
         return orders
 
+
+    def combat(self, tick, parsed):
+        snapshot = parsed.get("snapshot") or {}
+        changes = parsed.get("changes") or {}
+        now = time.time()
+        for objective in snapshot.get("objectives", []) + changes.get("objectives_upserted", []):
+            self.objectives[objective["id"]] = objective
+        # The squads as the bodies give them: a full snapshot states all of
+        # them, a delta the changed ones and the ones that are gone.
+        if "friendly_groups" in snapshot:
+            listed = {g["id"] for g in snapshot["friendly_groups"]}
+            for missing in [g for g in self.groups if g not in listed]:
+                self.lose(missing, tick, now)
+        for group in snapshot.get("friendly_groups", []) + changes.get("groups_upserted", []):
+            self.groups[group["id"]] = group
+            self.peak[group["id"]] = max(self.peak.get(group["id"], 0), group["strength"]["max"])
+            if group["strength"]["current"] < group["strength"]["max"] and self.first_loss is None:
+                self.first_loss = {"tick": tick, "seconds_from_attack_order": self.since_attack(now)}
+        for gone in changes.get("groups_destroyed", []):
+            self.lose(gone, tick, now)
+        contacts = snapshot.get("known_enemies", []) + changes.get("known_enemies_upserted", [])
+        if contacts:
+            self.contact_ticks += 1
+            self.max_contacts = max(self.max_contacts, len(contacts))
+            if self.first_contact is None:
+                self.first_contact = {"tick": tick, "seconds_from_attack_order": self.since_attack(now),
+                                      "seconds_from_start": round(now - self.started, 1)}
+        for contact in contacts:
+            self.contacts[contact["id"]] = contact
+            self.confidences.add(contact["confidence"])
+            self.max_age = max(self.max_age, contact["age_seconds"])
+            self.type_counts[contact["type"]] = self.type_counts.get(contact["type"], 0) + 1
+        self.expired |= set(changes.get("known_enemies_expired", []))
+        for event in parsed.get("events", []):
+            self.events[event["id"]] = event["type"]
+        for receipt in parsed.get("command_results", []):
+            key = receipt["status"]
+            if receipt["status"] == "failed" and receipt.get("reason"):
+                key += ":" + receipt["reason"]
+            history = self.receipts.setdefault(receipt["command_id"], [])
+            if not history or history[-1] != key:
+                history.append(key)
+
+        orders = []
+        if self.target is None and self.objectives:
+            held = [o for o in self.objectives.values() if o["status"] == "friendly"]
+            said = [o for o in self.objectives.values() if o["status"] != "friendly" and "capturable" in o]
+            others = [o for o in said if o["capturable"]]
+            if said:
+                self.capturable = {o["id"]: o["capturable"] for o in said}
+            if held and others:
+                home = held[0]["position"]
+                nearest = min(others, key=lambda o: (o["position"][0] - home[0]) ** 2 + (o["position"][2] - home[2]) ** 2)
+                self.target, self.target_from = nearest["id"], nearest["status"]
+                x, y, z = nearest["position"]
+                # Three squads 150 m out: two could not take a defended base
+                # in eight minutes (run 20261211T120410Z-4749). Inside the distance at which the engine
+                # wakes the base's patrols, outside the first exchange of fire.
+                orders.append(("combat-spawn-a", "spawn_group", {"template": "infantry_squad", "position": [x + 150, y, z]}))
+                orders.append(("combat-spawn-b", "spawn_group", {"template": "infantry_squad", "position": [x - 150, y, z]}))
+                orders.append(("combat-spawn-c", "spawn_group", {"template": "infantry_squad", "position": [x, y, z + 150]}))
+        if self.target is None:
+            return orders
+        target = self.objectives[self.target]
+        if self.taken_tick is not None:
+            return orders
+        if target["status"] == "contested" and self.contested_tick is None:
+            self.contested_tick = tick
+        if 0 < target["capture_progress"] < 1:
+            self.progress_seen.append(target["capture_progress"])
+        if target["status"] == "friendly":
+            self.taken_tick = tick
+            self.taken_after_s = self.since_attack(now)
+            return orders
+        # Every squad that has finished spawning attacks, and attacks again
+        # when its order ended without the base: at most four orders a squad.
+        for command_id, history in list(self.receipts.items()):
+            if not command_id.startswith("combat-spawn-") or history[-1] != "completed":
+                continue
+            group_id = "g-" + command_id
+            state = self.attackers.setdefault(group_id, {"orders": 0, "open": None})
+            if group_id not in self.groups:
+                continue
+            if state["open"] is not None:
+                ended = self.receipts.get(state["open"], [])
+                if not ended or ended[-1] == "accepted":
+                    continue
+            if state["orders"] >= 4:
+                continue
+            state["orders"] += 1
+            state["open"] = f"combat-attack-{command_id[len('combat-spawn-'):]}-{state['orders']}"
+            if self.attack_tick is None:
+                self.attack_tick, self.attack_at = tick, now
+            self.attack_orders += 1
+            orders.append((state["open"], "attack_group", {"group_id": group_id, "destination": target["position"]}))
+        # A squad destroyed is replaced while the reserve lasts, 150 m north
+        # or south of the base: at most four replacements.
+        resources = snapshot.get("resources") or changes.get("resources") or {}
+        wanted = len(self.destroyed) - self.reinforcements
+        if wanted > 0 and self.reinforcements < 4 and resources.get("manpower", 0) >= 6:
+            self.reinforcements += 1
+            x, y, z = target["position"]
+            side = 150 if self.reinforcements % 2 else -150
+            orders.append((f"combat-spawn-r{self.reinforcements}", "spawn_group",
+                           {"template": "infantry_squad", "position": [x, y, z + side]}))
+        return orders
+
+    def since_attack(self, now):
+        return None if self.attack_at is None else round(now - self.attack_at, 1)
+
+    def lose(self, group_id, tick, now):
+        last = self.groups.pop(group_id, None)
+        if last is None:
+            return
+        self.destroyed.append({"group": group_id, "tick": tick, "seconds_from_attack_order": self.since_attack(now),
+                               "last_strength": last["strength"]})
+
+    def combat_summary(self):
+        kinds = {}
+        for kind in self.events.values():
+            kinds[kind] = kinds.get(kind, 0) + 1
+        lost = sum(self.peak.get(d["group"], 0) for d in self.destroyed)
+        lost += sum(max(0, self.peak.get(g, 0) - state["strength"]["current"]) for g, state in self.groups.items())
+        receipts = {c: h for c, h in sorted(self.receipts.items()) if c.startswith("combat-attack-")}
+        target = self.objectives.get(self.target) if self.target else None
+        return {
+            "objective": self.target, "status_before": self.target_from,
+            "status_at_end": target["status"] if target else None,
+            "base_fell": self.taken_tick is not None,
+            "attack_ordered_at_tick": self.attack_tick,
+            "contested_at_tick": self.contested_tick,
+            "friendly_at_tick": self.taken_tick,
+            "seconds_from_attack_order_to_friendly": self.taken_after_s,
+            "progress_values_seen": len(self.progress_seen),
+            "capturable_when_chosen": self.capturable,
+            "contacts": {
+                "distinct": len(self.contacts), "ticks_with_contacts": self.contact_ticks,
+                "most_in_one_tick": self.max_contacts, "first": self.first_contact,
+                "confidences": sorted(self.confidences), "oldest_age_seconds": round(self.max_age, 1),
+                "expired": len(self.expired), "types": self.type_counts,
+            },
+            "friendly": {
+                "squads_spawned": len(self.peak), "members_spawned": sum(self.peak.values()),
+                "members_lost": lost, "first_loss": self.first_loss,
+                "squads_destroyed": self.destroyed, "reinforcements_ordered": self.reinforcements,
+                "squads_at_end": {g: state["strength"] for g, state in sorted(self.groups.items())},
+            },
+            "events": kinds,
+            "attack_orders": self.attack_orders,
+            "attack_receipts": receipts,
+        }
+
     def commands(self, tick, parsed=None):
         if self.args.plan == "seize":
             chosen = self.seize(tick, parsed or {})
+        elif self.args.plan == "combat":
+            chosen = self.combat(tick, parsed or {})
         else:
             chosen = self.load(tick) if self.args.plan == "load" else self.tour(tick)
         return [{"command_id": cid, "type": kind, "params": params} for cid, kind, params in chosen]
@@ -184,7 +364,7 @@ class Commander:
         updates = {"full_snapshot_interval": 12} if tick == 0 else {}
         # As the Commander does on every reply; only the seize plan, so the
         # other plans keep recording the bodies an addon sends unasked.
-        if self.args.plan == "seize":
+        if self.args.plan in ("seize", "combat"):
             updates["report_capturable"] = True
         return updates
 
@@ -206,7 +386,7 @@ class Commander:
                 "protocol_version": 1,
                 "tick_id": tick,
                 # Two seconds a tick on the seize plan: a capture takes about a minute.
-                "tick_rate_hint": 2000 if self.args.plan == "seize" else 1000,
+                "tick_rate_hint": 2000 if self.args.plan in ("seize", "combat") else 1000,
                 # Ask for one extra full snapshot mid-run so both shapes repeat.
                 "request_full_snapshot": self.args.plan == "tour" and tick == 12,
                 "config_updates": self.config_updates(tick),
@@ -231,6 +411,12 @@ class Commander:
                     # What the addon said when the target was chosen: base id -> capturable.
                     "capturable_when_chosen": self.capturable,
                 }
+            if self.args.plan == "combat":
+                # A few more ticks after the base fell; a fight that does not
+                # take the base runs to the tick limit and is still a result.
+                finished = finished or (self.taken_tick is not None and tick >= self.taken_tick + 6)
+                summary["combat"] = self.combat_summary()
+                summary["complete"] = len(self.contacts) > 0
             if finished and not self.done:
                 self.done = True
                 with open(os.path.join(os.path.dirname(self.args.out), "capture-done.json"), "w", encoding="utf-8") as handle:
@@ -283,7 +469,7 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--cert", required=True)
     parser.add_argument("--key", required=True)
-    parser.add_argument("--plan", choices=("tour", "load", "seize"), default="tour")
+    parser.add_argument("--plan", choices=("tour", "load", "seize", "combat"), default="tour")
     parser.add_argument("--ticks", type=int, default=40)
     parser.add_argument("--groups", type=int, default=4)
     parser.add_argument("--port", type=int, default=443)

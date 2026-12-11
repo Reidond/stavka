@@ -33,6 +33,78 @@ CHECK = re.compile(r"\[StavkaSmoke\] (PASS|FAIL) (.*\S)")
 STAMP = re.compile(r"^\s*(\d\d):(\d\d):(\d\d)\.(\d\d\d)\s")
 ERROR_LINE = re.compile(r"\((E)\):\s*(.*\S)")
 
+# The addon's own record of the fight (StavkaOpposition.c, StavkaGroups.c).
+PATROL = re.compile(r"\[Stavka\] Opposition: (\w+) patrol of (\d+) at (\S+), (-?\d+) m from")
+PATROL_LOSS = re.compile(r"\[Stavka\] Opposition: patrol at (\S+) (?:destroyed \()?(\d+) -> (\d+)")
+PATROL_MORE = re.compile(r"\[Stavka\] Opposition: patrol at (\S+) now (\d+) \(was (\d+)\)")
+PATROL_GONE = re.compile(r"\[Stavka\] Opposition: patrol at (\S+) withdrawn by the engine with (\d+) alive")
+OPPOSITION_ON = re.compile(r"\[Stavka\] Opposition: on\..*?(\d+) patrol points, (\d+) with a group")
+UNDER_FIRE = re.compile(r"\[Stavka\] Opposition: (\S+) is under fire")
+OWNER = re.compile(r"\[Stavka\] Base (\S+): owner (\w+) -> (\w+)\.")
+ATTACK_ORDER = re.compile(r"\[Stavka\] Order combat-attack-")
+
+
+def seconds(line):
+    match = STAMP.search(line)
+    if not match:
+        return None
+    hours, minutes, secs, millis = (int(part) for part in match.groups())
+    return hours * 3600 + minutes * 60 + secs + millis / 1000
+
+
+def combat_log(lines):
+    """What the server log says of the enemy: the engine's patrols, their
+    losses, and when things happened, in seconds after the first attack order."""
+    start = None
+    patrols, losses, withdrawn, under_fire, owners = [], [], [], [], []
+    points = None
+    arrived_later = 0
+
+    def since(line):
+        at = seconds(line)
+        if at is None or start is None:
+            return None
+        # The log's clock is the time of day; a run does not last a day.
+        return round((at - start) % 86400, 1)
+
+    for line in lines:
+        if start is None and ATTACK_ORDER.search(line):
+            start = seconds(line)
+        match = OPPOSITION_ON.search(line)
+        if match:
+            points = {"patrol_points": int(match[1]), "with_a_group_at_start": int(match[2])}
+        match = PATROL.search(line)
+        if match:
+            patrols.append({"faction": match[1], "strength": int(match[2]), "at": match[3],
+                            "metres_from_nearest_squad": int(match[4]), "seconds_from_attack_order": since(line)})
+        match = PATROL_MORE.search(line)
+        if match:
+            arrived_later += int(match[2]) - int(match[3])
+        match = PATROL_LOSS.search(line)
+        if match:
+            losses.append({"at": match[1], "from": int(match[2]), "to": int(match[3]),
+                           "seconds_from_attack_order": since(line)})
+        match = PATROL_GONE.search(line)
+        if match:
+            withdrawn.append({"at": match[1], "alive": int(match[2]), "seconds_from_attack_order": since(line)})
+        match = UNDER_FIRE.search(line)
+        if match:
+            under_fire.append({"group": match[1], "seconds_from_attack_order": since(line)})
+        match = OWNER.search(line)
+        if match:
+            owners.append({"base": match[1], "from": match[2], "to": match[3], "seconds_from_attack_order": since(line)})
+    return {
+        "opposition": points,
+        "patrols": patrols,
+        "members_seen": sum(p["strength"] for p in patrols) + arrived_later,
+        "members_lost": sum(l["from"] - l["to"] for l in losses),
+        "losses": losses,
+        "patrols_destroyed": sum(1 for l in losses if l["to"] == 0),
+        "withdrawn_by_engine": withdrawn,
+        "squads_under_fire": under_fire,
+        "owner_changes": owners,
+    }
+
 
 def read_meta(path):
     meta = {}
@@ -168,6 +240,23 @@ def main(run_dir):
     elif scenario == "seize":
         ok = bool(capture_done) and capture_done.get("complete") is True
         status, reason = ("passed", "base_taken") if ok else ("failed", "base_not_taken")
+    elif scenario == "combat":
+        # A fight, not a victory: contacts in the tick bodies and a loss on
+        # either side. Whether the base fell is stated, not required.
+        fight = (capture_done or {}).get("combat") or {}
+        enemy = combat_log(lines)
+        contacts = (fight.get("contacts") or {}).get("distinct", 0)
+        shots = (fight.get("friendly") or {}).get("members_lost", 0) + enemy["members_lost"]
+        if not capture_done:
+            status, reason = "failed", "capture_incomplete"
+        elif not enemy["patrols"]:
+            status, reason = "failed", "no_enemy_appeared"
+        elif contacts == 0:
+            status, reason = "failed", "no_contact_reported"
+        elif shots == 0:
+            status, reason = "failed", "no_casualty_on_either_side"
+        else:
+            status, reason = "passed", "fought_base_taken" if fight.get("base_fell") else "fought_base_held_by_enemy"
     elif scenario == "stats":
         ok = bool(load_result) and bool(capture_done) and capture_done.get("complete") is True
         status, reason = ("passed", "measured") if ok else ("failed", "no_load_result")
@@ -262,6 +351,26 @@ def main(run_dir):
         result["load"] = load_result
     if capture_done:
         result["capture"] = capture_done
+    if scenario == "combat":
+        fight = (capture_done or {}).get("combat") or {}
+        enemy = combat_log(lines)
+        friendly = fight.get("friendly") or {}
+        # The one place to read the fight: the bodies' side and the log's side.
+        result["combat"] = {
+            "objective": fight.get("objective"),
+            "base_fell": bool(fight.get("base_fell")),
+            "seconds_from_attack_order_to_friendly": fight.get("seconds_from_attack_order_to_friendly"),
+            "contacts_seen": (fight.get("contacts") or {}).get("distinct", 0),
+            "first_contact": (fight.get("contacts") or {}).get("first"),
+            "friendly_members_spawned": friendly.get("members_spawned", 0),
+            "friendly_casualties": friendly.get("members_lost", 0),
+            "friendly_squads_destroyed": len(friendly.get("squads_destroyed") or []),
+            "enemy_members_seen": enemy["members_seen"],
+            "enemy_casualties": enemy["members_lost"],
+            "enemy_patrols_destroyed": enemy["patrols_destroyed"],
+            "shots_exchanged": friendly.get("members_lost", 0) > 0 and enemy["members_lost"] > 0,
+            "enemy": enemy,
+        }
     text = json.dumps(result, indent=2)
     for placeholder in ("__COLLECT_MS__", "__TOTAL_MS__", "__CONTAINER_REMOVED__"):
         text = text.replace(f'"{placeholder}"', placeholder)

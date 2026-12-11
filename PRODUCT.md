@@ -639,6 +639,30 @@ Behaviour that the backend can rely on:
   extended the network.* The log says `[Stavka] Base base-AirportNorth: radio
   antenna placed for USSR, 12 m from the base.` and `radio range 1000 m ->
   2000 m.`
+- The enemy is the game's own. Conflict on Arland has 87 FIA ambient patrol
+  points, two in every campaign base (`ConflictMilitaryBase.et`) and the rest
+  placed between the bases, each a fire team or a larger group of the FIA
+  catalog. On the server as Stavka starts it (the world, no mission header, no
+  player) none ever appears, for two reasons: `SCR_AmbientPatrolSystem`
+  switches itself off without the `SpawnAI` game flag, which only the Conflict
+  mission header sets, and it creates a patrol only near an observer
+  (`ObserversSystem`), which is a camera or a connected player. The authority
+  that runs the bridge sets that flag and keeps one of the engine's temporary
+  observers on every squad the commander controls
+  (`StavkaOpposition.c`). The engine does the rest as it does around players:
+  patrols appear within its despawn distance of a squad (776 m here), defend
+  and patrol by their own waypoints, go back to sleep when no squad is near,
+  and when their base falls the living ones are sent to retake it. The addon
+  places no enemy, gives none an order and changes no strength or distance. A
+  server that only loads the addon has no patrols, as before. *Decision of
+  2026-12-11, taken while the owner was away; the owner may reverse it: set
+  `"opposition": false` in the server profile (`$profile:stavka.json`) and
+  restart the server, and every base is undefended again. Before it, six live
+  matches on 2026-12-10 met no enemy: `known_enemies` was empty in every tick
+  and no squad lost a member.* The patrols share the server's limit of 128 AI
+  characters with the commander's squads, and the engine stops creating
+  ambient patrols once half of it is in use: with eleven or more squads of six
+  alive no new patrol appears (spike S17).
 - `capture_progress` is the share of the engine's seizing timer that has run
   while a capture is running (at most 0.99), 1 on a held base, 0 otherwise. `contested` means
   an enemy of the base's owner stands in it, the commander's own squads on an
@@ -652,14 +676,20 @@ Behaviour that the backend can rely on:
 - An objective says whether the faction can take it now (`capturable`) once
   the Commander has asked for it, from the engine's own radio and faction
   tests.
-- Contacts come from friendly agents' perception only.
+- Contacts come from friendly agents' perception only: one for each enemy a
+  squad member perceives, `infantry` or `vehicle` by the engine's own class of
+  the target, gone from the list the moment that enemy is dead and otherwise
+  when it has not been seen for the expiry time. A squad whose last member
+  dies is reported destroyed (`group_destroyed`, `groups_destroyed`); a squad
+  a player takes over is `group_control_lost`.
 
 Known gaps, in the order they hurt:
 
 1. One template, `infantry_squad`. No vehicles (`vehicle_pool` is always 0).
 2. Terrain classifier v1 reports only field or water, with no cover, roads,
    buildings or key features.
-3. Contacts are always `type: "unknown"`, `estimated_count: 1`.
+3. Contacts are always `estimated_count: 1`, one per perceived enemy; nothing
+   groups them into units.
 4. Planning objectives create no player task UI.
 5. `sergeant_reports` is always empty; group summaries are derived in the
    Commander from events.
@@ -927,4 +957,5 @@ tasks players; a second commander for the opposing faction.
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
 | S15 | **Answered 2026-12-10.** Can the commander's AI squads take a Conflict base with no player present? Not as shipped: `ConflictMilitaryBase.et`, the prefab of every base on Conflict Arland except the two headquarters, sets `m_bCapturingRequiresPlayer` on `SCR_CampaignSeizingComponent`, so a faction with no player in the 50 m capture area is never the prevailing one and the timer never starts. With that requirement lifted by the addon on the bridge's authority, two squads took Moss Hill about 30 s after it was lifted and one squad in 103 s, the owner changed by the engine; on the live server with no player the rule commander's squads took Airport North 4 min 57 s into the match. Since then the objective says whether it can be taken now (`capturable`). Still open: whether a base the commander holds should cost supplies as it does for players | M1 |
 | S14 | Podman in place of Docker Engine on Silverblue: any gap for the game's UDP ports, GPU access for the Workbench container, or Compose files. No gap found for building the image, named volumes, SELinux-labelled bind mounts or running the server rootless. **Answered 2026-12-10 for the units:** a stock quadlet service removes its container on stop and does not see one started through the API, which is how the host agent works, so the server unit is a oneshot with `--rm=false --restart=on-failure:5 -d`; on Podman 6.2.1 a stop through the API then stays stopped, a start works, and a non-zero exit is restarted by Podman. Published UDP ports and GPU access are untested | M0 |
+| S17 | **Answered 2026-12-11.** Why did six live matches meet no enemy, and what does the game give a commander to fight? Conflict Arland's enemy is the FIA's ambient patrols: 87 `SCR_AmbientPatrolSpawnPointComponent` points, two in every campaign base (`ConflictMilitaryBase.et`) and the rest in the world, with groups from `Configs/EntityCatalog/FIA/Groups_EntityCatalog_FIA.conf`. None appeared because `SCR_AmbientPatrolSystem` disables itself without `EGameFlags.SpawnAI`, which only a mission header sets (`m_eDefaultGameFlags 6` in `Missions/23_Campaign_Arland.conf`; the server starts the world with `-server` and has no header), and because it creates a group only near an observer of `ObserversSystem`, a camera or a connected player. With the flag set and an observer on each commanded squad (section 8), the `combat` check on game 1.9.0.47 (run `20261211T124433Z-32269`, no player): 12 patrols and 45 FIA soldiers appeared within 776 m of three squads spawned 150 m from Airport Base; the first contact was in the tick the squads finished spawning and the first loss 4 s after the attack order; in six and a half minutes the squads and one replacement lost 18 of 24 soldiers, one squad to the last man, and killed 10, one patrol to the last man; the base stayed the enemy's, its seizing timer reaching 0.36 once. The same script without the opposition takes the base in 56 s with two squads (`seize`). An earlier run against Moss Hill woke 26 patrols and 87 soldiers and ended the same way. Not measured: the engine's own comments (`SCR_EAISpawnImportance.c`) say ambient patrols are admitted only while half the active-AI limit is free, so a commander with eleven or more full squads would meet no new patrols, and patrols already awake count against the 128 the commander's own squads need (S8) | M4 |
 | S16 | **Answered 2026-12-10.** Can a faction of AI squads alone extend its radio network past the first base or two? Not as shipped. A base is in a faction's network when a chain of powered radios with the faction's encryption key reaches it from the headquarters (`SCR_RadioCoverageSystem.UpdateCoverage`, `SCR_CoverageRadioComponent.Ping`), each link no longer than the sending base's range, measured on the map. Every base of Conflict Arland sends 1000 m (`RelayTransceiver` in `ConflictBase_Base.et` and `ConflictMilitaryBase.et`); the only thing that raises it is an antenna service in the base (`SCR_AntennaServicePointComponent`, type `RADIO_ANTENNA`), whose 2000 m the base takes over in `SCR_CampaignMilitaryBaseComponent.RecalculateRadioRange`, and only players build one. A captured base brings nothing else: its own 1000 m, no relay, and no supplies are needed for the link. From Headquarters West the chain is Airport Base (440 m), then Military Training Area and Farm at 1138 and 1262 m, out of reach; from Headquarters East, Moss Hill (744 m), Arleville (630 m), then 1310 to 1333 m to the next three. With the antenna placed by the addon at each base a playable faction holds (section 8), every base of Arland is within 2000 m of one before it: in the `chain` check Military Training Area became takeable 2 s after Airport Base fell and Moss Hill 1 s after Military Training Area, and both were taken. On the live server with no player, from Headquarters East, the rule commander's squads took all six bases in 21 min 24 s: Moss Hill at 7 min 16 s, Arleville at 12 min 05 s, Military Training Area at 15 min 11 s, Beauregard at 19 min 49 s, Airport Base at 21 min 17 s and Farm at 21 min 24 s; before, the same start ended at Arleville. Still open: whether the antenna should cost the base supplies, as it does for players (S9) | M1 |
