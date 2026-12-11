@@ -8,6 +8,7 @@ import { assert, choice, type Choice, reply as part, test } from "@anomaly/tear/
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import {
+  connect,
   deltaTick,
   type Detail,
   errorCode,
@@ -24,6 +25,8 @@ type Act =
   | { readonly op: "revoke" }
   | { readonly op: "mode"; readonly mode: "rule" | "llm" }
   | { readonly op: "end" }
+  /** The game restarts: `connect` with the next mission epoch. */
+  | { readonly op: "restart" }
   /** Lets a short grant run out. */
   | { readonly op: "wait" }
   | {
@@ -36,6 +39,7 @@ type Act =
 type Kind = "general" | "repair" | "heavy" | "other";
 
 interface State {
+  epoch: number;
   next: number;
   acked: number | null;
   /** Every model call seen so far, by its arrival number. */
@@ -45,7 +49,7 @@ interface State {
   grantStep: number;
   short: boolean;
   /** Set when the grant was revoked or ran out: the highest call number at that moment. */
-  closed: { at: number; why: "revoked" | "expired" } | null;
+  closed: { at: number; why: "revoked" | "expired" | "restarted" } | null;
   /** Set when the owner ended the mission: the highest call number at that moment. */
   endedAt: number | null;
   /** The step of the round being built, and whether it answers model calls. */
@@ -54,7 +58,6 @@ interface State {
   used: { value: number; grantStep: number } | null;
 }
 
-const EPOCH = 1;
 const SQUADS = [group("g-alpha", 0), group("g-bravo", 1)];
 const REPORTED = new Set(SQUADS.map((squad) => squad.id));
 
@@ -121,6 +124,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
+    epoch: 1,
     next: 0,
     acked: null,
     calls: {},
@@ -142,6 +146,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "mode", mode: "rule" }),
       choice<Act>({ op: "mode", mode: "llm" }),
       choice<Act>({ op: "end" }),
+      choice<Act>({ op: "restart" }),
     ];
     if (w.state.short && w.state.closed === null) out.push(choice<Act>({ op: "wait" }, 2));
     for (const call of w.calls) {
@@ -167,8 +172,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       case "tick": {
         const body =
           state.acked === null
-            ? fullTick({ epoch: EPOCH, tickId: state.next, groups: SQUADS })
-            : deltaTick({ epoch: EPOCH, tickId: state.next, sinceTick: state.acked });
+            ? fullTick({ epoch: state.epoch, tickId: state.next, groups: SQUADS })
+            : deltaTick({ epoch: state.epoch, tickId: state.next, sinceTick: state.acked });
         state.next += 1;
         return send({ as: "game", call: "tick", body });
       }
@@ -180,7 +185,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           method: "PUT",
           path: "{session}/grant",
           body: {
-            mission_epoch: EPOCH,
+            mission_epoch: state.epoch,
             request_budget: action.budget,
             expires_in_ms: action.short ? 300 : 600_000,
           },
@@ -199,8 +204,13 @@ export default test<Act, State, { stavka: typeof stack }>({
           as: "operator",
           method: "POST",
           path: "{session}/end",
-          body: { mission_epoch: EPOCH },
+          body: { mission_epoch: state.epoch },
         });
+      case "restart":
+        state.epoch += 1;
+        state.next = 0;
+        state.acked = null;
+        return send({ as: "game", call: "connect", body: connect(state.epoch) });
       case "wait":
         return send({ as: "wait", ms: 400 });
       case "answer": {
@@ -225,6 +235,15 @@ export default test<Act, State, { stavka: typeof stack }>({
     see(state, w.calls);
     const call = sent.action as Call;
     const answer = reply as { status: number; body: unknown };
+    if (call.as === "game" && call.call === "connect") {
+      if (answer.status !== 200) return;
+      // A grant is for one epoch: the new one has none until the owner gives it.
+      state.short = false;
+      state.endedAt = null;
+      state.used = null;
+      state.closed = state.grantStep === w.step ? null : { at: top(state.calls), why: "restarted" };
+      return;
+    }
     if (call.as === "game") {
       const tick = tickReply(answer);
       if (tick === null) return;
@@ -253,8 +272,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (call.path.endsWith("/grant") && call.method === "DELETE" && answer.status === 200) {
       // A grant given in the same round may have landed after this revoke.
       state.short = false;
-      state.closed =
-        state.grantStep === w.step ? null : { at: top(state.calls), why: "revoked" };
+      state.closed = state.grantStep === w.step ? null : { at: top(state.calls), why: "revoked" };
     }
     if (call.path.endsWith("/end") && answer.status === 200 && state.endedAt === null) {
       state.endedAt = top(state.calls);
@@ -313,11 +331,15 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (closed !== null) {
       for (const call of numbered.filter((entry) => entry.number > closed.at)) {
         if (call.kind === "repair") continue;
-        if (closed.why === "expired" && call.kind === "heavy") continue;
+        if (closed.why !== "revoked" && call.kind === "heavy") continue;
         assert(
           false,
-          closed.why === "revoked" ? "no-call-after-revoke" : "no-general-call-after-expiry",
-          `model call llm#${call.number} (${call.kind}) was made after the grant was ${closed.why}`,
+          closed.why === "revoked"
+            ? "no-call-after-revoke"
+            : closed.why === "expired"
+              ? "no-general-call-after-expiry"
+              : "no-general-call-in-ungranted-epoch",
+          `model call llm#${call.number} (${call.kind}) was made after ${closed.why === "restarted" ? "the game restarted into an epoch without a grant" : `the grant was ${closed.why}`}`,
         );
       }
     }

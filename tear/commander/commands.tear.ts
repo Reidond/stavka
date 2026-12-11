@@ -37,8 +37,7 @@ const SQUADS: ReadonlyArray<ReadonlyArray<string>> = [
   ["g-alpha"],
   ["g-bravo", "g-charlie"],
 ];
-const squads = (index: number) =>
-  (SQUADS[index] ?? []).map((id, position) => group(id, position));
+const squads = (index: number) => (SQUADS[index] ?? []).map((id, position) => group(id, position));
 
 /** What the game itself did; everything about the Commander is read from it. */
 interface State {

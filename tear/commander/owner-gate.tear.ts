@@ -88,7 +88,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     const out: Choice<Act>[] = [choice<Act>({ op: "tick" }, 12)];
     for (const identity of INTRUDERS) {
       for (const bearer of BEARERS) {
-        for (const action of ACTIONS) out.push(choice<Act>({ op: "try", action, identity, bearer }));
+        for (const action of ACTIONS)
+          out.push(choice<Act>({ op: "try", action, identity, bearer }));
       }
     }
     for (const identity of ["owner", "stranger", "none", "forged", "expired"] as const) {
@@ -132,7 +133,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (call.as === "operator") {
       assert(
         answer.status === 401 || answer.status === 403,
-        call.identity === "service" ? "game-credential-no-owner-action" : "operator-refuses-non-owner",
+        call.identity === "service"
+          ? "game-credential-no-owner-action"
+          : "operator-refuses-non-owner",
         `${call.method} ${call.path} as ${String(call.identity)} with bearer ${String(call.bearer)} was answered ${answer.status}`,
       );
       return;
