@@ -187,6 +187,64 @@ prints why and exits 0, and the container is `stopped`. Only two starts skip
 that test, because they cannot reach a backend: `-noBackend`, and the
 check-only capture mode.
 
+## The game client
+
+Some behaviour needs a player on the server ("a player joining a group
+revokes Commander control of it", `PRODUCT.md` section 8). `host/bin/game-client`
+runs a real Arma Reforger client on the host for that: the Windows game under
+Steam for Linux and Proton, on a virtual display that renders on the host's
+GPU, driven by screenshots and synthetic input. It is an explicit operator
+action, outside CI and `pnpm verify`, and nothing else depends on it.
+
+```bash
+host/bin/game-client build       # the image, from host/client, on the host
+host/bin/game-client start       # the display and the viewer
+host/bin/game-client gpu-check   # Vulkan device, OpenGL renderer, vkcube
+host/bin/game-client steam       # Steam on the display; the owner signs in
+host/bin/game-client play        # the game, as a client of the server
+host/bin/game-client shot join /tmp/join.png   # a screenshot, kept on the host
+host/bin/game-client xdo mousemove 960 540 click 1
+host/bin/game-client stop
+```
+
+| Container | What it is |
+|---|---|
+| `stavka-game-client` | Xvnc with the GPU's render node, a window manager, Steam, Proton and the game. It joins the network namespace of `reforger-server` (`--network container:reforger-server`), so the server is `127.0.0.1:2001` for it and no game port is published anywhere. It opens no port itself: its VNC is the Unix socket `~/stavka/client/run/vnc.sock` |
+| `stavka-game-client-view` | noVNC and websockify, bridging a browser to that socket. Published on the host's `127.0.0.1:6080` only. A second container because one that shares another's network cannot publish a port |
+
+Both come from `localhost/stavka/game-client:latest`, built in
+`~/stavka/build/client`. State is under `~/stavka/client`, every directory
+`0700`: `home` (Steam's own state, its library and the game, about 3 GB before
+the game is installed), `run` (the socket and logs), `evidence` (screenshots,
+named by UTC time; never committed).
+
+- **Watching and signing in.** `ssh -N -L 6080:127.0.0.1:6080 silverblue`, then
+  `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale`. There is no VNC
+  password: the viewer listens on the host's loopback only and is reached
+  through SSH, and the socket behind it is in a directory only the owner can
+  enter. Steam's sign-in and Steam Guard are the owner's, typed in that page;
+  no tool here enters, reads or stores a credential, and Steam keeps its own
+  session in `~/stavka/client/home`.
+- **A restart of `reforger-server` ends the shared network.** A stopped
+  container's network namespace is gone and the new one is another. `status`
+  says `network: stale` then; `host/bin/game-client restart` starts the client
+  in the new one. Steam stays signed in.
+- **The addon.** The client mounts the directory the server loads its addon
+  from, `~/stavka/agent/addons`, read-only at `/addons`, so both always run the
+  same build. The container runs with SELinux labelling off for that reason:
+  the directory carries the server container's private label, and relabelling
+  it would lock the server out.
+- **The GPU.** `--device /dev/dri`, Mesa in the image, nothing on the host.
+  `gpu-check` on 2026-12-11: `AMD Radeon RX 9070 XT (RADV GFX1201)`, Mesa
+  26.2.8, OpenGL on radeonsi with direct rendering, vkcube 600 frames in under
+  2 s. Xvnc has no monitor, and with no viewer connected its frame clock ticks
+  about once a second, so a program that waits for vertical sync renders one
+  frame a second (vkcube: 60 frames in 57 s). The image therefore sets
+  `MESA_VK_WSI_PRESENT_MODE=immediate` and `vblank_mode=0`.
+- **Steam's runtime** makes its own user namespaces (pressure-vessel), so the
+  client container runs with `seccomp=unconfined` and `unmask=ALL`, as the
+  owner's user (`--userns=keep-id`), with no added capability.
+
 ## Builds
 
 `pnpm mod:deploy [-- --wait <0-300>] [--label <text>]` copies `mods/Stavka` to
