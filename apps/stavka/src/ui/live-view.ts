@@ -34,7 +34,8 @@ export const DISCONNECTED_AFTER_FAILURES = 2;
 /** A view is stale once its last good read is older than two intervals and two seconds. */
 export const staleAfterMs = (intervalMs: number): number => 2 * intervalMs + 2000;
 
-const retry = (read: ReadState, now: number): string => {
+/** When the poller tries again, as a sentence; empty when no read is planned. */
+export const retryText = (read: Pick<ReadState, "reading" | "nextAt">, now: number): string => {
   if (read.reading) return "Reading again now.";
   if (read.nextAt === undefined) return "";
   const wait = read.nextAt - now;
@@ -42,7 +43,7 @@ const retry = (read: ReadState, now: number): string => {
 };
 
 export const liveView = (read: ReadState, intervalMs: number, now: number): LiveView => {
-  const again = retry(read, now);
+  const again = retryText(read, now);
   if (read.updatedAt === undefined) {
     return read.failures === 0
       ? { state: "connecting", tone: "neutral", word: "CONNECTING", text: "Reading the session." }

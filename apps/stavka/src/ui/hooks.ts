@@ -82,7 +82,7 @@ const empty = <A>(key: string): View<A> => ({
  * page is shown again, comes back online or is restored from the back-forward
  * cache, and the last good read is older than the interval, a full read
  * starts at once, whatever the pause said. Without an interval the value is
- * read once.
+ * read until a read succeeds, in the same way, and then not again.
  */
 export function usePolled<A>(
   key: string,
@@ -136,9 +136,7 @@ export function usePolled<A>(
           publish({ data: outcome.value, error: undefined, reading: false, nextAt });
         } else {
           known.failures += 1;
-          // A single read is not tried again; it stays failed until a refresh.
-          nextAt =
-            intervalMs === undefined ? undefined : now + backoffMs(known.failures, maxBackoffMs);
+          nextAt = now + backoffMs(known.failures, maxBackoffMs);
           publish({ error: outcome.error, reading: false, nextAt });
         }
       });
@@ -160,13 +158,20 @@ export function usePolled<A>(
      * away may hang on a connection that is gone, so it is replaced.
      */
     const resync = (replace: boolean) => {
-      if (stopped || !visible() || intervalMs === undefined) return;
+      if (stopped || !visible()) return;
+      // A value read once is not read again once a read has succeeded.
+      if (intervalMs === undefined && known.updatedAt !== undefined) return;
       const now = Date.now();
       if (running !== null) {
         if (replace && now - running.startedAt > FRESH_READ_MS) start();
         return;
       }
-      if (known.updatedAt === undefined || now - known.updatedAt >= intervalMs) start();
+      if (
+        known.updatedAt === undefined ||
+        (intervalMs !== undefined && now - known.updatedAt >= intervalMs)
+      ) {
+        start();
+      }
     };
     const returned = () => resync(true);
     const focused = () => resync(false);
