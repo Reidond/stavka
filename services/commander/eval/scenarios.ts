@@ -511,8 +511,124 @@ const degradedAndBack: Scenario = {
   ],
 };
 
+/** `g-b` as the addon reports it while a player has it. */
+const taken = () => group("g-b", [700, 20, 400], { controllable: false });
+
+const playerTakesASquad: Scenario = {
+  name: "player-takes-a-squad",
+  description:
+    "A player takes squad g-b: the addon reports it with controllable false, fails its order as control_lost and sends group_control_lost. The rule commander stops ordering it, the general is told it is player-controlled and its order to it is rejected, and when the player lets go (the row without the key, group_control_returned) the general is called again and orders it.",
+  startMs: START,
+  script: sequence({
+    general: [
+      decided({
+        intent: "Keep the farm attack going and clear its approach.",
+        orders: [
+          {
+            action: "attack",
+            group_id: "g-b",
+            objective_id: "obj-farm",
+            intent: "Join the assault on the farm.",
+          },
+          {
+            action: "sweep",
+            group_id: "g-a",
+            position: [1400, 900],
+            intent: "Clear the south approach to the farm.",
+          },
+        ],
+        standing_orders: [],
+      }),
+      decided({
+        intent: "g-b is back under command: send it to the town.",
+        orders: [
+          {
+            action: "attack",
+            group_id: "g-b",
+            objective_id: "obj-town",
+            intent: "Probe the town.",
+          },
+        ],
+        standing_orders: [],
+      }),
+    ],
+  }),
+  steps: [
+    { do: "connect", body: connectBody() },
+    { do: "map", body: mapBody() },
+    { do: "tick", body: fullTick({ tickId: 1, groups: squads(), objectives: objectives() }) },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    idle(2),
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 3,
+        sinceTick: 2,
+        objectives: objectives(),
+        receipts: [
+          ...accepted("c7-1", "c7-2", "c7-3"),
+          { command_id: "c7-4", status: "failed", reason: "reinforcement_limit" },
+        ],
+      }),
+    },
+    { do: "advance", ms: 10_000 },
+    // The player joins g-b: its row, the order it held, the event.
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 4,
+        sinceTick: 3,
+        objectives: objectives(),
+        groups: [taken()],
+        receipts: [{ command_id: "c7-2", status: "failed", reason: "control_lost" }],
+        events: [event(1, "group_control_lost", "g-b", [700, 20, 400])],
+      }),
+    },
+    { do: "advance", ms: 36_000 },
+    idle(5),
+    // A rule cycle with the player in the squad: nothing for g-b.
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    idle(6),
+    { do: "grant", request: grantRequest(START) },
+    { do: "advance", ms: 46_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 7,
+        sinceTick: 6,
+        objectives: objectives(),
+        receipts: [{ command_id: "c7-5", status: "failed", reason: "reinforcement_limit" }],
+      }),
+    },
+    // The general is told g-b is player-controlled; its order to it is rejected.
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    idle(8),
+    { do: "advance", ms: 46_000 },
+    // The player leaves: the row no longer says so, and the event.
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 9,
+        sinceTick: 8,
+        objectives: objectives(),
+        groups: [group("g-b", [700, 20, 400])],
+        events: [event(2, "group_control_returned", "g-b", [700, 20, 400])],
+      }),
+    },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    idle(10),
+    { do: "disconnect", body: disconnectBody("server_shutdown") },
+  ],
+};
+
 export const scenarios: ReadonlyArray<Scenario> = [
   generalTakesOver,
   sergeantsReact,
   degradedAndBack,
+  playerTakesASquad,
 ];

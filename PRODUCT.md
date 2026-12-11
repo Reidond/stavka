@@ -533,8 +533,11 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
 - `config_updates` may set `full_snapshot_interval`,
   `delta_movement_threshold_meters`, `contact_expiry_seconds` and
   `detection_range_meters`, and may ask for `capturable` with
-  `report_capturable: true`. Bodies are decoded closed, so the addon sends a
-  key added after release only to a Commander that asked for it.
+  `report_capturable: true` and for `controllable` with
+  `report_player_control: true`. Bodies are decoded closed, so the addon sends
+  a key added after release only to a Commander that asked for it.
+- A group row carries `controllable: false` while a player has the squad
+  (section 8); the key is absent otherwise.
 
 **Commands.** Each has a unique `command_id`, a `type` and `params`.
 
@@ -553,7 +556,8 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
 `destination_not_reached` or `native_capture_is_engine_owned`.
 
 **Events.** `group_spawned`, `group_despawned`, `group_destroyed`,
-`group_control_lost`, `casualty` and `enemy_detected`, each with a group, a
+`group_control_lost`, `group_control_returned` (only to a Commander that asked
+for `controllable`), `casualty` and `enemy_detected`, each with a group, a
 position and a significance of `notable` or `urgent`. Events and receipts are
 resent until the tick that carried them is acknowledged.
 
@@ -604,7 +608,28 @@ Behaviour that the backend can rely on:
 - Movement uses the forced-move waypoint. Attack, defend, patrol and sweep
   use their native waypoints.
 - Existing mission groups are adopted only when configured and can never be
-  despawned. A player joining a group revokes Commander control of it.
+  despawned.
+- A player joining a group revokes Commander control of it, for as long as
+  the player has it. "Has" is any of: a player is in the group (or its master
+  or slave group), a player controls one of its characters, or a player
+  recruited one of its soldiers, which is how a Conflict player takes AI of a
+  squad that is not playable. The addon then fails the squad's order with
+  `control_lost`, removes its waypoint, refuses every order to it with
+  `group_not_controllable`, sends `group_control_lost`, and reports the squad
+  with `controllable: false`. The Commander stops ordering it (rules, general
+  and sergeants alike; the planner rejects an order to it), writes one line in
+  the session's notes, and calls the general, whose situation marks the squad
+  `player_controlled`. When the player lets go, the addon puts recruited
+  soldiers still alive back in the squad, sends `group_control_returned` and
+  drops the key; the Commander notes it, calls the general again and orders
+  the squad as any other. A Commander that never asked for `controllable`
+  sees the squad leave the snapshot while held and return afterwards.
+- A new squad appears, and the waypoint of every order is put, on the nearest
+  open ground to the point asked for, at most 40 m from it: clear of
+  structures, vehicles and other soldiers by the engine's own search. A base's
+  origin is inside its command post, and a squad spawned or sent there jams in
+  the doorway on its next order. The base an order is about is the one at the
+  point asked for.
 - Conflict bases are reported from the campaign base manager and their
   ownership is never changed by the bridge. An objective's id is `base-` and
   the base's entity name (`base-MossHill`), the same in every game process;
