@@ -217,7 +217,7 @@ describe("Host page: what it says about a check run", () => {
     };
     expect(runTiming(running, 61_000)).toBe("running 1 min 0 s, usually about 3 min");
     // A scenario this build of the app does not know is still shown.
-    expect(runTiming({ ...running, scenario: "combat" }, 61_000)).toBe("running 1 min 0 s");
+    expect(runTiming({ ...running, scenario: "siege" }, 61_000)).toBe("running 1 min 0 s");
     expect(runTiming(checkRun, 0)).toBe("took 1 min 34 s");
     expect(runTiming({ ...running, started_at_ms: null }, 0)).toBe("not started");
   });

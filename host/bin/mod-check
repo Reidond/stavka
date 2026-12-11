@@ -6,14 +6,14 @@
 # 3 timeout. Needs bash, ssh, rsync and shasum or sha256sum locally; the host
 # needs rootless Podman and the image and game volume from host/bin/host-setup.
 #
-#   host/bin/mod-check [--scenario smoke|compile|chain|seize|capture|stats] [--timeout SECONDS]
+#   host/bin/mod-check [--scenario smoke|compile|chain|seize|combat|capture|stats] [--timeout SECONDS]
 #                      [--host SSH_ALIAS] [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
 #
 # `pnpm mod:check` runs this script and, when no --timeout is given, passes the
 # scenario's own limit from the one list of scenarios
 # (packages/host-api/src/scenarios.ts; `pnpm mod:check -- --scenarios` prints
 # it). Run directly, the limit is 240 s unless --timeout says otherwise, which
-# is too short for chain and seize.
+# is too short for chain, seize and combat.
 set -u
 export LC_ALL=C
 
