@@ -456,8 +456,10 @@ named by UTC time; never committed).
   (identity=0x00000000)` and then `NETWORK (E): Trying to register connection
   of possibly unauthorized client.`: the client did not come through
   Bohemia's backend, so it has no identity there. On 2026-12-11 the connection
-  got as far as the checksum test; what an identity of zero means for a
-  player's name, faction and group in a running match is not yet observed.
+  got as far as the checksum test. In a running match (same day, game
+  1.9.0.42) the identity of zero changed nothing for the player: he had his
+  Steam name, chose the Soviet Army, joined a playable group, was made its
+  leader and deployed.
 - **The GPU.** `--device /dev/dri`, Mesa in the image, nothing on the host.
   `gpu-check` on 2026-12-11: `AMD Radeon RX 9070 XT (RADV GFX1201)`, Mesa
   26.2.8, OpenGL on radeonsi with direct rendering, vkcube 600 frames in under
@@ -468,6 +470,79 @@ named by UTC time; never committed).
 - **Steam's runtime** makes its own user namespaces (pressure-vessel), so the
   client container runs with `seccomp=unconfined` and `unmask=ALL`, as the
   owner's user (`--userns=keep-id`), with no added capability.
+
+### Driving the game
+
+The game runs in a window on the 1920x1080 display. Look with `shot`, act
+with `xdo`.
+
+- **Menus need a held click.** `xdo click 1` only moves the highlight. Press
+  and release with a pause: `xdo mousemove X Y sleep 0.2 mousedown 1 sleep 0.15
+  mouseup 1`.
+- **In the world the pointer turns the view.** `xdo mousemove_relative -- DX DY`
+  turns it by about that many screen pixels; the crosshair is the centre of
+  the window. Take a screenshot, measure from the centre to the target, move,
+  and look again: soldiers walk.
+- **The commanding menu** opens and closes with the grave key (`xdo key
+  grave`); it is a toggle, not a hold. What it offers is decided when it
+  opens: with the crosshair on a friendly AI soldier a few metres away its top
+  item is **Recruit**, or **Remove from group** for a soldier already
+  recruited; otherwise neither is there. Recruiting needs the player to lead
+  his group. While the menu is open the pointer chooses the item, not the
+  view: move it onto the item (three steps of `mousemove_relative -- 0 -50`
+  reach the top one), check the highlight in a screenshot, then a held left
+  click. To close the menu without an order, bring the pointer back to the
+  centre and press grave again.
+- **The pause menu** is Escape; "Exit to main menu" and its confirmation
+  leave the server and keep the game open.
+
+### The player-takeover test
+
+What `PRODUCT.md` asks ("a player joining a group revokes Commander control
+of it"), with a real client on the live server. Run on 2026-12-11, game
+1.9.0.42; both cycles matched the war room's notes to the second.
+
+1. `host/bin/game-client start`, `steam`, `play`. On the deployment screen
+   choose the Soviet Army (the Commander's side), open its group
+   (`Kompas-31`) and click a slot: the first player in becomes its leader.
+   Continue, and deploy at the Main Operating Base, where the Commander's
+   squads appear. The addon logs nothing for the join, the faction or the
+   spawn; the server's statistics line shows `Player: 1`.
+2. **Recruit.** Crosshair on a soldier, commanding menu, Recruit. The game
+   says "AI <name> joined the group", and the server:
+
+   ```text
+   [Stavka] Receipt c<epoch>-<n>: failed (control_lost).
+   [Stavka] Group g-c<epoch>-<n>: a player has it (player_recruited_member); its order is cancelled and it takes none until the player lets go.
+   ```
+
+   The war room notes "<group>: a player took the squad; no orders to it
+   until the player lets go". A soldier of the base's own garrison gives no
+   such line; take another. While the soldier is held, no `[Stavka] Order`
+   line names the squad.
+3. **Dismiss.** Crosshair on him, commanding menu, Remove from group:
+
+   ```text
+   [Stavka] Group g-c<epoch>-<n>: no player has it any more (was player_recruited_member); 1 soldiers rejoined, the Commander controls it again.
+   ```
+
+   The war room notes "<group>: the player let the squad go; the Commander
+   orders it again", and the squad is named in an order of the next batch
+   (nine seconds later in the run).
+4. **Recruit, then leave.** Recruit a soldier again and leave from the pause
+   menu while holding him. The server logs `Player disconnected:
+   connectionID=0` and, within a fifth of a second, the same "no player has
+   it any more" line; the next batch orders the squad again.
+
+Two of the addon's three reasons are not reachable this way:
+
+- `player_controls_member` is the Game Master's take control. The client has
+  no Game Master rights on the server: the Game Master key (Y) answers "No
+  Game Master to ping". Testing it needs those rights given on the server.
+- `player_in_group` needs a player inside the Commander's squad itself. Its
+  groups are not playable, so they are not in the group menu.
+
+The addon's smoke test covers both in the engine (`mods/Stavka/README.md`).
 
 ## Builds
 
