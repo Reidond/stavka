@@ -8,12 +8,50 @@ import { fileURLToPath } from "node:url";
 
 export interface StackInfo {
   readonly appUrl: string;
+  /** The private inference Worker, as its service binding reaches it. */
+  readonly inferenceUrl: string;
   readonly controlUrl: string;
   readonly issuer: string;
   readonly audience: string;
   readonly ownerEmail: string;
   readonly gameBearer: string;
   readonly privateJwk: JsonWebKey;
+}
+
+/** What the Workers AI stand-in answers one scripted call with. */
+export interface ScriptedAnswer {
+  readonly status: number;
+  readonly json?: unknown;
+  readonly text?: string;
+  /** A 200 the provider would send for this very request (`ai-script.mjs`). */
+  readonly wellFormed?: true;
+  /** Answer after this long. */
+  readonly delayMs?: number;
+  /** Never answer: the call stays open until the binding closes it. */
+  readonly hold?: true;
+}
+
+export interface ScriptEntry {
+  readonly contains?: string;
+  /** A text the call's body must not contain. */
+  readonly lacks?: string;
+  readonly model?: string;
+  readonly times?: number;
+  readonly answer: ScriptedAnswer;
+}
+
+/**
+ * One model call the stand-in received: the model the binding named
+ * (`cf-consn-model-id`), the URL it asked for, the script entry that answered
+ * it (`null`: another path did) and how it ended (`null` while open).
+ */
+export interface ModelCall {
+  /** The stand-in's number for the call, counted from 1 since boot. */
+  readonly n: number;
+  readonly model: string;
+  readonly path: string;
+  readonly entry: number | null;
+  readonly closed: "answered" | "aborted" | null;
 }
 
 /** An HTTP answer of the app: the status and the body, parsed when it is JSON. */
@@ -181,6 +219,82 @@ export class Stack {
     });
   }
 
+  /**
+   * A request to the private inference Worker's contract
+   * (`packages/inference-api/README.md`), as the Commander and the app send it
+   * over their `INFERENCE` service binding: no Access, no bearer.
+   */
+  /**
+   * A request to the inference Worker's own socket. `giveUpAfterMs`: the
+   * caller drops the request after that long, as a caller cancelled with its
+   * own request does; the reply is then status 0.
+   */
+  async inference(
+    method: string,
+    path: string,
+    body?: unknown,
+    giveUpAfterMs?: number,
+  ): Promise<HttpReply> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.info.inferenceUrl}${path}`, {
+        method,
+        ...(body === undefined
+          ? {}
+          : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        ...(giveUpAfterMs === undefined ? {} : { signal: AbortSignal.timeout(giveUpAfterMs) }),
+      });
+    } catch (cause) {
+      if (giveUpAfterMs === undefined) throw cause;
+      return { status: 0, body: "given up" };
+    }
+    const text = await response.text();
+    let parsed: unknown = text;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // Not JSON: the text is the body.
+    }
+    return { status: response.status, body: parsed };
+  }
+
+  /**
+   * Scripts what the Workers AI stand-in answers: each entry answers the next
+   * model call whose body contains `contains` (and names `model`, when given),
+   * `times` times (default once; 0 for every match). See `ai-script.mjs`.
+   */
+  async scriptModelCalls(entries: ReadonlyArray<ScriptEntry>): Promise<ReadonlyArray<number>> {
+    const response = await fetch(`${this.info.controlUrl}/__control/ai-script`, {
+      method: "POST",
+      body: JSON.stringify({ entries }),
+    });
+    return ((await response.json()) as { ids: ReadonlyArray<number> }).ids;
+  }
+
+  /** Drops the scripted answers not used yet: these, or every one. */
+  async clearScript(ids?: ReadonlyArray<number>): Promise<void> {
+    const query = ids === undefined ? "" : `?ids=${ids.join(",")}`;
+    await fetch(`${this.info.controlUrl}/__control/ai-script${query}`, { method: "DELETE" });
+  }
+
+  /**
+   * The model calls the stand-in received after call number `after` whose
+   * body contains `contains` (every call when it is `null`), in arrival
+   * order, and how many calls it has received in all.
+   */
+  async modelCallsWith(
+    contains: string | null,
+    after = 0,
+  ): Promise<{ readonly received: number; readonly calls: ReadonlyArray<ModelCall> }> {
+    const query = new URLSearchParams({ after: String(after) });
+    if (contains !== null) query.set("contains", contains);
+    const response = await fetch(`${this.info.controlUrl}/__control/ai-calls?${query}`);
+    return (await response.json()) as {
+      readonly received: number;
+      readonly calls: ReadonlyArray<ModelCall>;
+    };
+  }
+
   /** Where the Workers AI stand-in sends model calls: a Tear fake service, or nowhere. */
   async modelCallsTo(url: string | null): Promise<void> {
     await fetch(`${this.info.controlUrl}/__control/ai-target`, {
@@ -230,7 +344,8 @@ export class Stack {
   }
 }
 
-const TIERS = {
+/** The mapping every stack starts with, saved at boot. */
+export const TIERS = {
   "stavka/sergeant": { model: "typesafe/jev-1.13.0", daily_spend_cap_usd: 50 },
   "stavka/commander": { model: "anthropic/claude-sonnet-5.5", daily_spend_cap_usd: 50 },
   "stavka/heavy": { model: "anthropic/claude-opus-5.5", daily_spend_cap_usd: 50 },

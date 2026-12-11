@@ -21,9 +21,16 @@ class StavkaManagedGroup
   float strengthChangedAt;
   int previousStrength = -1;
   bool spawnedByStavka;
+  float spawnedAt;
   // Manpower taken for a spawn that has not completed yet; returned if it fails.
   int unsettledCost;
   ref map<AIAgent, int> previousLods = new map<AIAgent, int>();
+  // Every character the squad has had as a member, so one a player recruits
+  // out of it is still known as its own.
+  ref array<IEntity> members = {};
+  // Why a player has the squad now (StavkaGroups.PlayerHold); empty while
+  // the Commander controls it.
+  string heldBy;
 }
 
 // Only this registry grants authority over a group. A protocol group id is never
@@ -62,6 +69,13 @@ class StavkaGroups
   float incomeCarry;
   // Income never lifts manpower above what the mission started with.
   int manpowerCap;
+  // Counters for the acceptance runner's first-order trials (StavkaTrials.c):
+  // waypoints the engine dropped far from their destination, the engine's
+  // reason for the last one, and orders held back until the squad could walk.
+  int drops;
+  int heldOrders;
+  string lastDropError;
+  bool describeDrops;
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
@@ -128,9 +142,126 @@ class StavkaGroups
     events.Insert(payload);
   }
 
+  // A group of the commander's faction that exists.
+  bool OwnGroup(SCR_AIGroup group)
+  {
+    return group && group.GetFaction() && group.GetFaction().GetFactionKey() == config.engineFaction;
+  }
+
   bool SafeGroup(SCR_AIGroup group)
   {
-    return group && group.GetFaction() && group.GetFaction().GetFactionKey() == config.engineFaction && group.GetPlayerCount(true) == 0;
+    return OwnGroup(group) && group.GetPlayerCount(true) == 0;
+  }
+
+  // A squad the Commander may order: its own, and no player has it.
+  bool Commandable(StavkaManagedGroup managed)
+  {
+    return managed && SafeGroup(managed.entity) && managed.heldBy.IsEmpty();
+  }
+
+  static bool Alive(IEntity entity)
+  {
+    ChimeraCharacter character = ChimeraCharacter.Cast(entity);
+    if (!character || !character.GetCharacterController()) return false;
+    return character.GetCharacterController().GetLifeState() != ECharacterLifeState.DEAD;
+  }
+
+  static AIAgent AgentOf(IEntity entity)
+  {
+    if (!entity) return null;
+    AIControlComponent control = AIControlComponent.Cast(entity.FindComponent(AIControlComponent));
+    if (!control) return null;
+    return control.GetControlAIAgent();
+  }
+
+  // The group of players that leads the group a recruited soldier is in: the
+  // engine puts a soldier a player recruits (SCR_RecruitAIGroupCommand,
+  // SCR_PlayerControllerGroupComponent.AddAIToSlaveGroup) into the slave
+  // group of that player's own group. Null when no player leads it.
+  static SCR_AIGroup PlayerGroupOf(IEntity member)
+  {
+    AIAgent agent = AgentOf(member);
+    if (!agent) return null;
+    SCR_AIGroup parent = SCR_AIGroup.Cast(agent.GetParentGroup());
+    if (!parent) return null;
+    SCR_AIGroup master = parent.GetMaster();
+    if (master && master.GetPlayerCount() > 0) return master;
+    return null;
+  }
+
+  // Why a player has the squad, in the engine's terms, or "" when none has:
+  // - `player_in_group`: a player is in the group itself, or in its master or
+  //   slave group (SCR_AIGroup.AddPlayer, GetPlayerCount);
+  // - `player_controls_member`: a player controls one of its characters (the
+  //   Game Master's take control, SCR_PossessingManagerComponent);
+  // - `player_recruited_member`: a player recruited one of its soldiers, who
+  //   is alive and in the slave group of that player's group.
+  string PlayerHold(StavkaManagedGroup managed)
+  {
+    if (!managed.entity) return "";
+    if (managed.entity.GetPlayerCount(true) > 0) return "player_in_group";
+    PlayerManager players = GetGame().GetPlayerManager();
+    foreach (IEntity member : managed.members)
+    {
+      if (!member || !Alive(member)) continue;
+      if (players && players.GetPlayerIdFromControlledEntity(member) > 0) return "player_controls_member";
+      if (PlayerGroupOf(member)) return "player_recruited_member";
+    }
+    return "";
+  }
+
+  // Members now in the group are remembered; the dead and the deleted are
+  // forgotten. Returns the living members, wherever a player took them.
+  int TrackMembers(StavkaManagedGroup managed)
+  {
+    array<AIAgent> agents = {};
+    managed.entity.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent || !agent.GetControlledEntity()) continue;
+      if (managed.members.Find(agent.GetControlledEntity()) < 0 && managed.members.Count() < 64) managed.members.Insert(agent.GetControlledEntity());
+    }
+    for (int i = managed.members.Count() - 1; i >= 0; i--)
+    {
+      if (!managed.members[i] || !Alive(managed.members[i])) managed.members.Remove(i);
+    }
+    return managed.members.Count();
+  }
+
+  // A player took the squad: the Commander's order ends, its waypoint goes,
+  // and the squad takes no order until the player lets go.
+  void Take(StavkaManagedGroup managed, string hold)
+  {
+    Cancel(managed, "control_lost");
+    ReleaseNativeAI(managed);
+    managed.heldBy = hold;
+    managed.state.status = "idle";
+    managed.state.controllable = false;
+    Event("group_control_lost", managed.state.id, managed.state.position);
+    Print("[Stavka] Group " + managed.state.id + ": a player has it (" + hold + "); its order is cancelled and it takes none until the player lets go.", LogLevel.NORMAL);
+  }
+
+  // No player has the squad any more. A soldier a player recruited and let
+  // go has no group, or sits in a slave group no player leads: it goes back
+  // to its squad, the way the engine moves an agent between groups.
+  void GiveBack(StavkaManagedGroup managed)
+  {
+    int rejoined;
+    foreach (IEntity member : managed.members)
+    {
+      if (!member || !Alive(member)) continue;
+      AIAgent agent = AgentOf(member);
+      if (!agent || agent.GetParentGroup() == managed.entity) continue;
+      managed.entity.AddAgent(agent);
+      rejoined++;
+    }
+    string was = managed.heldBy;
+    managed.heldBy = "";
+    managed.state.controllable = true;
+    managed.state.status = "idle";
+    // An event type a Commander knows only if it asked for `controllable`.
+    if (StavkaGroupState.s_bReportPlayerControl) Event("group_control_returned", managed.state.id, managed.state.position);
+    Print("[Stavka] Group " + managed.state.id + ": no player has it any more (was " + was + "); " + rejoined.ToString() + " soldiers rejoined, the Commander controls it again.", LogLevel.NORMAL);
   }
 
   bool Adopt(IEntity entity)
@@ -194,7 +325,7 @@ class StavkaGroups
     if (command.kind == "spawn_group") { Spawn(command); return; }
     if (command.kind == "set_objective") { Objective(command); return; }
     StavkaManagedGroup managed = groups.Get(command.groupId);
-    if (!managed || !SafeGroup(managed.entity)) { Result(command.id, "failed", "group_not_controllable"); return; }
+    if (!Commandable(managed)) { Result(command.id, "failed", "group_not_controllable"); return; }
     if (command.kind == "despawn_group")
     {
       if (!managed.spawnedByStavka) { Result(command.id, "failed", "mission_group_cannot_be_deleted"); return; }
@@ -208,6 +339,37 @@ class StavkaGroups
     Assign(managed, command);
   }
 
+  // The numbers the Conflict base itself uses to place its starting vehicles
+  // (SCR_CampaignMilitaryBaseComponent.HQ_VEHICLE_SPAWN_RADIUS and
+  // HQ_VEHICLE_QUERY_SPACE): how far from the asked point a squad may be put,
+  // and the radius of the cylinder that must be free of entities there.
+  static const float SPAWN_SEARCH_RADIUS = 40;
+  static const float SPAWN_CLEAR_RADIUS = 6;
+  // Set by -stavkaSpawnAsAsked 1 and -stavkaWaypointsAsAsked 1: squads appear,
+  // and waypoints are put, exactly where the order says, as they were before.
+  // For the first-order trials' "before" counts only.
+  bool spawnAsAsked;
+  bool exactWaypoints;
+  int spawnsMoved;
+  int waypointsMoved;
+
+  // Open ground for a squad, as near the asked point as there is any. The
+  // origin of a Conflict base is inside its command post tent, between the
+  // tables: a squad spawned there, or sent there by an order, has to leave
+  // through the one doorway, its leader and its soldiers meet in it, and the
+  // engine's move task gives up as STUCK. The engine's own search
+  // (SCR_WorldTools.FindEmptyTerrainPosition, a hexagonal grid outward from
+  // the centre) finds the nearest place where a cylinder touches no entity: no
+  // tent, wall, sandbag, vehicle or soldier. False when there is none within
+  // reach; `place` is then the asked point.
+  bool OpenGround(vector asked, out vector place)
+  {
+    if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, SPAWN_SEARCH_RADIUS, SPAWN_CLEAR_RADIUS, 2)) return true;
+    if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, SPAWN_SEARCH_RADIUS, SPAWN_CLEAR_RADIUS * 0.5, 2)) return true;
+    place = asked;
+    return false;
+  }
+
   void Spawn(StavkaCommand command)
   {
     if ((!command.faction.IsEmpty() && command.faction != config.faction) || !config.templates.Contains(command.templateName))
@@ -219,6 +381,16 @@ class StavkaGroups
     { Result(command.id, "failed", "reinforcement_limit"); return; }
     vector position;
     if (!GroundPosition(command.position, position)) { Result(command.id, "failed", "invalid_position"); return; }
+    vector asked = position;
+    bool open;
+    if (!spawnAsAsked) open = OpenGround(asked, position);
+    float shift = vector.DistanceXZ(asked, position);
+    if (shift > 1)
+    {
+      spawnsMoved++;
+      Print("[Stavka] Order " + command.id + ": squad placed on open ground " + Math.Round(shift).ToString() + " m from the point asked for (" + Math.Round(position[0]).ToString() + "," + Math.Round(position[2]).ToString() + ").", LogLevel.NORMAL);
+    }
+    else if (!open && !spawnAsAsked) Print("[Stavka] Order " + command.id + ": no open ground within " + SPAWN_SEARCH_RADIUS.ToString() + " m of the point asked for; the squad appears on it.", LogLevel.WARNING);
     Resource resource = Resource.Load(config.templates.Get(command.templateName));
     if (!resource || !resource.IsValid()) { Result(command.id, "failed", "prefab_unavailable"); return; }
     EntitySpawnParams parameters = new EntitySpawnParams();
@@ -246,6 +418,7 @@ class StavkaGroups
     managed.initialBehavior = command.behavior;
     managed.spawnObjective = command.objectiveId;
     managed.deadline = Now() + 30;
+    managed.spawnedAt = Now();
     groups.Insert(managed.state.id, managed);
     config.manpower -= cost;
     managed.unsettledCost = cost;
@@ -335,12 +508,78 @@ class StavkaGroups
     return SCR_Enum.GetEnumName(EMoveError, utility.m_iStavkaMoveError);
   }
 
+  static string ClassOf(string instance)
+  {
+    int cut = instance.IndexOf("<");
+    if (cut < 0) return instance;
+    return instance.Substring(0, cut);
+  }
+
+  // What the engine holds about a squad's movement, for the server log: no
+  // player data. Each member: metres from the leader, metres from the nearest
+  // navmesh point (-1 when none within 2 m), LOD, whether its AI runs.
+  string DescribeMovement(StavkaManagedGroup managed)
+  {
+    if (!managed.entity) return "no group";
+    string text = "age=" + Math.Round(Now() - managed.spawnedAt).ToString() + "s waypoints=";
+    array<AIWaypoint> waypoints = {};
+    managed.entity.GetWaypoints(waypoints);
+    text += waypoints.Count().ToString();
+    SCR_AIGroupUtilityComponent utility = Utility(managed);
+    if (utility && utility.GetCurrentAction()) text += " activity=" + utility.GetCurrentAction().ToString();
+    AIBaseMovementComponent groupMovement = managed.entity.GetMovementComponent();
+    if (groupMovement)
+    {
+      array<vector> path = {};
+      groupMovement.GetCurrentPath(path);
+      text += " group_path_points=" + path.Count().ToString() + " request_done=" + groupMovement.HasCompletedRequest(false).ToString();
+    }
+    vector leaderPosition = managed.state.position;
+    text += " leader=" + leaderPosition.ToString() + " members=[";
+    array<AIAgent> agents = {};
+    managed.entity.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent || !agent.GetControlledEntity()) { text += " (none)"; continue; }
+      vector position = agent.GetControlledEntity().GetOrigin();
+      float offMesh = -1;
+      AIBaseMovementComponent movement = agent.GetMovementComponent();
+      if (movement && movement.GetPathfindingComponent())
+      {
+        vector snapped;
+        if (movement.GetPathfindingComponent().GetClosestPositionOnNavmesh(position, "2 2 2", snapped)) offMesh = vector.Distance(position, snapped);
+      }
+      text += " (" + vector.DistanceXZ(position, leaderPosition).ToString(-1, 1) + "m mesh=" + offMesh.ToString(-1, 1) + " lod=" + agent.GetLOD().ToString() + " ai=" + agent.IsAIActivated().ToString();
+      SCR_ChimeraAIAgent chimera = SCR_ChimeraAIAgent.Cast(agent);
+      if (chimera && chimera.m_UtilityComponent && chimera.m_UtilityComponent.GetCurrentBehavior()) text += " " + ClassOf(chimera.m_UtilityComponent.GetCurrentBehavior().ToString());
+      if (chimera && chimera.m_InfoComponent) text += " state=" + chimera.m_InfoComponent.GetAIState().ToString() + "/" + chimera.m_InfoComponent.GetUnitStates().ToString();
+      if (movement)
+      {
+        array<vector> own = {};
+        movement.GetCurrentPath(own);
+        text += " path=" + own.Count().ToString() + " done=" + movement.HasCompletedRequest(false).ToString();
+      }
+      text += ")";
+    }
+    return text + " ]";
+  }
+
   // `announce` is false for the order a spawn gives its own squad: that order
   // shares the spawn's command id, whose receipt is already `accepted`.
   void Assign(StavkaManagedGroup managed, StavkaCommand command, bool announce = true)
   {
     vector position;
     if (!GroundPosition(command.position, position)) { Result(command.id, "failed", "invalid_position"); return; }
+    // The waypoint goes on open ground too: an order aimed at a base names its
+    // origin, inside the command post, and a squad that walks in there jams in
+    // the doorway on its next order. The base the order is about stays the one
+    // at the point asked for.
+    vector asked = position;
+    if (!exactWaypoints && OpenGround(asked, position) && vector.DistanceXZ(asked, position) > 1)
+    {
+      waypointsMoved++;
+      Print("[Stavka] Order " + command.id + ": waypoint placed on open ground " + Math.Round(vector.DistanceXZ(asked, position)).ToString() + " m from the point asked for (" + Math.Round(position[0]).ToString() + "," + Math.Round(position[2]).ToString() + ").", LogLevel.NORMAL);
+    }
     ResourceName prefab;
     string status;
     if (command.kind == "move_group") { prefab = "{06E1B6EBD480C6E0}Prefabs/AI/Waypoints/AIWaypoint_ForcedMove.et"; status = "moving"; }
@@ -374,7 +613,7 @@ class StavkaGroups
     managed.retried = false;
     SCR_AIGroupUtilityComponent utility = Utility(managed);
     if (utility) utility.m_iStavkaMoveError = -1;
-    if (command.kind == "attack_group" || command.kind == "sweep_group") managed.targetBase = BaseAt(position);
+    if (command.kind == "attack_group" || command.kind == "sweep_group") managed.targetBase = BaseAt(asked);
     managed.deadline = Now() + 900;
     if (announce) Result(command.id, "accepted");
   }
@@ -395,7 +634,7 @@ class StavkaGroups
     if (command.action == "assign")
     {
       StavkaManagedGroup managed = groups.Get(command.assignee);
-      if (!managed || !SafeGroup(managed.entity)) { Result(command.id, "failed", "group_not_controllable"); return; }
+      if (!Commandable(managed)) { Result(command.id, "failed", "group_not_controllable"); return; }
       command.position = objective.position;
       command.kind = "move_group";
       Assign(managed, command);
@@ -439,8 +678,21 @@ class StavkaGroups
     {
       if (!managed.entity)
       {
-        // The engine deletes a group with its last member: that squad was
-        // destroyed, not taken over.
+        // The engine deletes a group with its last member. A player who
+        // recruited every soldier of a squad emptied it that way: the squad
+        // is gone for the Commander, and nobody died.
+        int withPlayer;
+        foreach (IEntity taken : managed.members)
+        {
+          if (taken && Alive(taken)) withPlayer++;
+        }
+        if (!managed.heldBy.IsEmpty() && withPlayer > 0)
+        {
+          removed.Insert(id);
+          Print("[Stavka] Group " + id + ": a player recruited its last soldier; the squad no longer exists.", LogLevel.NORMAL);
+          continue;
+        }
+        // Otherwise that squad was destroyed, not taken over.
         Cancel(managed, "group_destroyed");
         removed.Insert(id);
         if (managed.state.current > 0) Event("casualty", id, managed.state.position, "urgent");
@@ -448,12 +700,33 @@ class StavkaGroups
         Event("group_destroyed", id, managed.state.position, "urgent");
         continue;
       }
-      if (!SafeGroup(managed.entity))
+      if (!OwnGroup(managed.entity))
       {
+        // The group is gone or changed faction: it is nobody's to order.
         Cancel(managed, "control_lost");
         ReleaseNativeAI(managed);
         removed.Insert(id);
         Event("group_control_lost", id, managed.state.position);
+        continue;
+      }
+      int living = TrackMembers(managed);
+      bool spawning = managed.pendingKind == "spawn_group" && !managed.pendingCommand.IsEmpty();
+      string hold = PlayerHold(managed);
+      if (!hold.IsEmpty() && managed.heldBy.IsEmpty() && !spawning) Take(managed, hold);
+      else if (hold.IsEmpty() && !managed.heldBy.IsEmpty()) GiveBack(managed);
+      if (!managed.heldBy.IsEmpty())
+      {
+        // The player's squad for now: where it is and how many live, no more.
+        managed.heldBy = hold;
+        foreach (IEntity member : managed.members)
+        {
+          if (member) { managed.state.position = member.GetOrigin(); break; }
+        }
+        AIAgent heldLeader = managed.entity.GetLeaderAgent();
+        if (heldLeader && heldLeader.GetControlledEntity()) managed.state.position = heldLeader.GetControlledEntity().GetOrigin();
+        if (living < managed.state.current) Event("casualty", id, managed.state.position, "urgent");
+        managed.state.current = living;
+        managed.previousStrength = living;
         continue;
       }
       int count = managed.entity.GetAgentsCount();
@@ -534,6 +807,9 @@ class StavkaGroups
             // The operator's record of why: the engine's own move error.
             string dropped = "[Stavka] Order " + managed.pendingCommand + ": waypoint dropped " + Math.Round(remaining).ToString() + " m from its destination, "
               + Math.Round(now - (managed.deadline - 900)).ToString() + " s after the order, move error " + MoveError(managed);
+            drops++;
+            lastDropError = MoveError(managed);
+            if (describeDrops) Print("[Stavka] Order " + managed.pendingCommand + ": " + DescribeMovement(managed), LogLevel.NORMAL);
             // Once per order the same waypoint is given again before the order
             // fails: the first move of a squad often fails and the second holds.
             if (!managed.retried)

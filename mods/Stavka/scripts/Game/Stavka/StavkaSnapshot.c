@@ -69,6 +69,10 @@ class StavkaSnapshot
     array<string> receiptJson = {};
     foreach (string id, StavkaManagedGroup group : registry.groups)
     {
+      // A Commander that was not asked for `controllable` cannot be told a
+      // player has the squad; for it the squad leaves the snapshot, as it
+      // always did, and comes back when the player lets go.
+      if (!group.state.controllable && !StavkaGroupState.s_bReportPlayerControl) continue;
       string metadata = group.state.Metadata();
       pendingGroups.Set(id, metadata);
       pendingPositions.Set(id, group.state.position);

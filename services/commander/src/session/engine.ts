@@ -88,6 +88,7 @@ import {
   type Meta,
   newGroupMemory,
   type OrderDraft,
+  SCHEDULED_TRIGGER,
   type Tactical,
   type UnmatchedReceiptRecord,
   type World,
@@ -586,7 +587,39 @@ export const makeSessionEngine = Effect.gen(function* () {
         };
       }
       state.tactical = { ...state.tactical, groups };
+      reconcilePlayerControl(state);
     });
+
+  /**
+   * A squad the addon reports with `controllable: false` is a player's: the
+   * Commander stops ordering it (`uncontrollable`), and the general and the
+   * war room are told once. When the row stops saying so the player has let
+   * it go: it is the Commander's again, with no order. The addon's row is
+   * the truth here; a `group_control_lost` event or a `control_lost` receipt
+   * for the same takeover only repeats it.
+   */
+  const reconcilePlayerControl = (state: State): void => {
+    for (const group of state.world.groups) {
+      const memory = memoryOf(state, group.id);
+      const held = group.controllable === false;
+      if (held && memory.player_held !== true) {
+        remember(state, group.id, {
+          uncontrollable: true,
+          player_held: true,
+          assignment: memory.assignment === null ? null : { ...memory.assignment, active: false },
+        });
+        note(
+          state,
+          `${group.id}: a player took the squad; no orders to it until the player lets go`,
+        );
+        recall(state);
+      } else if (!held && memory.player_held === true) {
+        remember(state, group.id, { uncontrollable: false, player_held: false, assignment: null });
+        note(state, `${group.id}: the player let the squad go; the Commander orders it again`);
+        recall(state);
+      }
+    }
+  };
 
   // --- commands ---------------------------------------------------------------
 
@@ -991,7 +1024,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           ? since >= settings.generalMinSpacingMs
           : now - (generalLookedAt(meta) ?? now) >= settings.generalIntervalMs);
       if (!due) return null;
-      const trigger = meta.general_early ?? "alarm";
+      const trigger = meta.general_early ?? SCHEDULED_TRIGGER;
       const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
       const seen = yield* sha256(
         situationDigest({
@@ -1007,7 +1040,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       // asked only about a situation that differs from the one its last
       // applied decision was given, or after the longest allowed silence.
       if (
-        trigger === "alarm" &&
+        trigger === SCHEDULED_TRIGGER &&
         since !== null &&
         since < settings.generalMaxSilenceMs &&
         meta.general_seen != null &&
@@ -1709,6 +1742,16 @@ export const makeSessionEngine = Effect.gen(function* () {
           case "group_control_lost":
             if (known) remember(state, event.group_id, { uncontrollable: true });
             break;
+          case "group_control_returned":
+            // The addon says the squad takes orders again. The row of the
+            // same tick normally cleared it already (`reconcilePlayerControl`).
+            if (
+              known &&
+              state.world.groups.some((g) => g.id === event.group_id && g.controllable !== false)
+            ) {
+              remember(state, event.group_id, { uncontrollable: false, player_held: false });
+            }
+            break;
           case "casualty":
             if (known) {
               remember(state, event.group_id, {
@@ -1897,7 +1940,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_id: body.tick_id,
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
-        config_updates: { report_capturable: true },
+        config_updates: { report_capturable: true, report_player_control: true },
         commander_status: {
           mode: state.meta.mode,
           connected: true,
@@ -2424,7 +2467,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       (state.meta.rule_last_at_ms === null ||
         now - state.meta.rule_last_at_ms >= settings.ruleIntervalMs)
     ) {
-      yield* runRules(state, "alarm");
+      yield* runRules(state, SCHEDULED_TRIGGER);
     }
     const sergeants = yield* startSergeants(state);
     if (changed || state.meta.mode !== before) yield* publish(state);

@@ -138,6 +138,10 @@ class StavkaWire
     {
       if (!context.ReadValue("report_capturable", reply.reportCapturable)) return null;
     }
+    if (context.DoesKeyExist("report_player_control"))
+    {
+      if (!context.ReadValue("report_player_control", reply.reportPlayerControl)) return null;
+    }
     if (!context.EndObject() || !context.StartObject("commander_status")) return null;
     if (!ReadText(context, "mode", reply.mode)) return null;
     if (reply.mode != "rule" && reply.mode != "llm" && reply.mode != "degraded") return null;
@@ -179,6 +183,10 @@ class StavkaTickReply
   // The Commander reads `capturable` on an objective. One that never says so
   // refuses a body with a key it does not know, so the key is sent only then.
   bool reportCapturable;
+  // The Commander reads `controllable` on a group and the
+  // `group_control_returned` event. One that never says so sees a squad a
+  // player took leave the snapshot, as it always did.
+  bool reportPlayerControl;
   string mode;
   ref array<ref StavkaCommand> commands = {};
 }
@@ -297,6 +305,11 @@ class StavkaGroupState
   int maximum;
   string behavior = "native";
   string status = "idle";
+  // False while a player has the squad (StavkaGroups.PlayerHold): it stays in
+  // the snapshot, takes no orders, and says so.
+  bool controllable = true;
+  // Off until the Commander asks for the key (`config_updates.report_player_control`).
+  static bool s_bReportPlayerControl;
 
   string StrengthJson()
   {
@@ -305,13 +318,19 @@ class StavkaGroupState
 
   string Metadata()
   {
-    return faction + ":" + templateName + ":" + current.ToString() + ":" + maximum.ToString() + ":" + behavior + ":" + status;
+    return faction + ":" + templateName + ":" + current.ToString() + ":" + maximum.ToString() + ":" + behavior + ":" + status + ":" + controllable.ToString();
   }
 
   string ToJson()
   {
     return "{\"id\":" + StavkaWire.Quote(id) + ",\"faction\":" + StavkaWire.Quote(faction) + ",\"template\":" + StavkaWire.Quote(templateName)
-      + ",\"position\":" + StavkaWire.Position(position) + ",\"strength\":" + StrengthJson() + ",\"behavior\":" + StavkaWire.Quote(behavior) + ",\"status\":" + StavkaWire.Quote(status) + "}";
+      + ",\"position\":" + StavkaWire.Position(position) + ",\"strength\":" + StrengthJson() + ",\"behavior\":" + StavkaWire.Quote(behavior) + ",\"status\":" + StavkaWire.Quote(status) + ControlJson() + "}";
+  }
+
+  string ControlJson()
+  {
+    if (controllable || !s_bReportPlayerControl) return "";
+    return ",\"controllable\":false";
   }
 }
 

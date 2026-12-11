@@ -7,6 +7,7 @@ import {
   type GroupMemory,
   type OrderDraft,
   SergeantAction,
+  shownTrigger,
   type StandingOrder,
   type Tactical,
   type World,
@@ -35,6 +36,7 @@ Reading an objective:
 
 Reading the rest:
 - "reinforce" is rejected ("manpower_reserve") when it would leave manpower below "reserve". While "can_reinforce" is false do not order it; manpower returns over time with each base you hold.
+- A group with "player_controlled": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.
 - An order that failed with "destination_not_reached": the squad could not walk there. Send it again or pick another target.
 
 Use only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.`;
@@ -149,7 +151,7 @@ export const buildSituation = (input: SituationInput) => {
     if (command.group_id !== null) pendingByGroup.set(command.group_id, command);
   }
   return {
-    trigger: input.trigger,
+    trigger: shownTrigger(input.trigger),
     mission: {
       map: world.mission?.map ?? null,
       elapsed_seconds: round(elapsed),
@@ -199,6 +201,7 @@ export const buildSituation = (input: SituationInput) => {
         strength: `${group.strength.current}/${group.strength.max}`,
         status: group.status,
         controllable: memory?.uncontrollable !== true && group.status !== "initializing",
+        ...(group.controllable === false ? { player_controlled: true } : {}),
         order:
           memory?.assignment == null
             ? null

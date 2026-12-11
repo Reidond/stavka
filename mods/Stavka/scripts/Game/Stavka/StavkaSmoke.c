@@ -613,10 +613,189 @@ class StavkaSmoke
       garrison.objectiveId = seizeBase;
       registry.Execute(garrison);
       Check(registry.receipts.Get(garrison.id).status == "accepted", "spawn at a base just taken is accepted");
+      CheckPlayerControl(group);
       chainFrom = seizeBase;
       chainAt = seizeTakenAt;
       seizePhase = 6;
     }
+  }
+
+  StavkaCommand DefendOrder(string id, StavkaManagedGroup squad)
+  {
+    StavkaCommand defend = new StavkaCommand();
+    defend.id = id;
+    defend.kind = "defend_group";
+    defend.groupId = squad.state.id;
+    defend.position = squad.state.position;
+    defend.hasPosition = true;
+    defend.valid = true;
+    return defend;
+  }
+
+  bool EventSeen(string kind, string groupId)
+  {
+    foreach (string payload : registry.events)
+    {
+      if (payload.Contains("\"type\":\"" + kind + "\"") && payload.Contains("\"group_id\":\"" + groupId + "\"")) return true;
+    }
+    return false;
+  }
+
+  int Waypoints(StavkaManagedGroup squad)
+  {
+    array<AIWaypoint> waypoints = {};
+    squad.entity.GetWaypoints(waypoints);
+    return waypoints.Count();
+  }
+
+  // A player taking a Commander squad, as far as a server with no client can
+  // show it. The player is a stand-in: an id no client holds. Everything else
+  // is the engine's own: SCR_AIGroup.AddPlayer and RemovePlayer for a player
+  // in the group, and for a recruited soldier the group of players the groups
+  // manager makes (CreateNewPlayableGroup, with its slave group for AI) and
+  // the two calls of SCR_PlayerControllerGroupComponent.AddAIToSlaveGroup and
+  // RemoveAiFromSlaveGroup, which a client's recruit command ends in.
+  static const int STAND_IN_PLAYER = 4242;
+
+  // Where a squad asked for on each base's origin would appear. The origin of
+  // a base with a command post is inside the tent; the place found must be
+  // outside every entity and within the engine's search radius.
+  void CheckSpawnPlaces()
+  {
+    int moved;
+    int clear;
+    int unplaced;
+    float farthest;
+    foreach (string baseId, SCR_CampaignMilitaryBaseComponent base : registry.bases)
+    {
+      vector origin = base.GetOwner().GetOrigin();
+      vector place;
+      bool open = registry.OpenGround(origin, place);
+      float shift = vector.DistanceXZ(origin, place);
+      if (!open) { unplaced++; Print("[StavkaSmoke] no open ground at " + baseId, LogLevel.NORMAL); continue; }
+      if (shift > 1) moved++;
+      if (shift > farthest) farthest = shift;
+      if (SCR_WorldTools.TraceCilinderUtil(place + "0 1 0", StavkaGroups.SPAWN_CLEAR_RADIUS * 0.5, 2)) clear++;
+      if (base.IsHQ()) Print("[StavkaSmoke] a squad asked for at " + baseId + " " + origin.ToString() + " appears at " + place.ToString() + ", " + Math.Round(shift).ToString() + " m away", LogLevel.NORMAL);
+    }
+    int count = registry.bases.Count();
+    Print("[StavkaSmoke] spawn places: " + count.ToString() + " bases, " + moved.ToString() + " moved off the origin, farthest " + Math.Round(farthest).ToString() + " m, " + unplaced.ToString() + " with no open ground", LogLevel.NORMAL);
+    Check(count > 0 && unplaced == 0 && clear == count, "every base has open ground for a new squad near its origin (" + clear.ToString() + " of " + count.ToString() + ")");
+    Check(moved > 0 && farthest <= StavkaGroups.SPAWN_SEARCH_RADIUS, "a squad asked for inside a base's command post is placed outside it, at most " + StavkaGroups.SPAWN_SEARCH_RADIUS.ToString() + " m away (" + moved.ToString() + " bases, farthest " + Math.Round(farthest).ToString() + " m)");
+  }
+
+  void CheckPlayerControl(StavkaManagedGroup squad)
+  {
+    CheckSpawnPlaces();
+    string id = squad.state.id;
+    registry.Refresh();
+    int strength = squad.state.current;
+    Check(strength >= 2 && registry.Commandable(squad) && registry.PlayerHold(squad).IsEmpty(), "a squad no player has is the Commander's (" + strength.ToString() + " soldiers)");
+    registry.Execute(DefendOrder("smoke-held-order", squad));
+    Check(registry.receipts.Get("smoke-held-order").status == "accepted" && Waypoints(squad) == 1, "the squad holds a Commander order before a player joins");
+
+    // 1. A player in the group itself.
+    squad.entity.AddPlayer(STAND_IN_PLAYER);
+    registry.Refresh();
+    StavkaCommandReceipt cancelled = registry.receipts.Get("smoke-held-order");
+    Check(squad.heldBy == "player_in_group" && !squad.state.controllable, "a player joining the group takes it from the Commander (" + squad.heldBy + ")");
+    Check(cancelled.status == "failed" && cancelled.reason == "control_lost", "the order the squad held fails as control_lost");
+    Check(Waypoints(squad) == 0 && squad.state.status == "idle", "the Commander's waypoint is taken from a squad a player has");
+    Check(EventSeen("group_control_lost", id), "the takeover is reported as a group_control_lost event");
+    Check(registry.groups.Contains(id) && squad.state.current == strength, "a squad a player has stays known, with its strength");
+    registry.Execute(DefendOrder("smoke-held-refused", squad));
+    StavkaCommandReceipt refused = registry.receipts.Get("smoke-held-refused");
+    Check(refused.status == "failed" && refused.reason == "group_not_controllable" && Waypoints(squad) == 0, "an order to a squad a player has is refused as group_not_controllable");
+    StavkaCommand despawn = new StavkaCommand();
+    despawn.id = "smoke-held-despawn";
+    despawn.kind = "despawn_group";
+    despawn.groupId = id;
+    despawn.valid = true;
+    registry.Execute(despawn);
+    Check(registry.receipts.Get(despawn.id).reason == "group_not_controllable" && squad.entity && !squad.entity.IsDeleted(), "a squad a player has cannot be despawned");
+    StavkaGroupState.s_bReportPlayerControl = false;
+    // The squad's row among a snapshot's groups; its id alone is also in events and receipts.
+    string row = "{\"id\":" + StavkaWire.Quote(id) + ",\"faction\"";
+    Check(!snapshot.Build(90, true).Contains(row), "a Commander that did not ask does not see a squad a player has");
+    StavkaTickReply asked = StavkaWire.DecodeTick("{\"protocol_version\":1,\"tick_id\":0,\"tick_rate_hint\":5,\"request_full_snapshot\":false,\"config_updates\":{\"report_player_control\":true},\"commander_status\":{\"mode\":\"rule\",\"connected\":true,\"decision_pending\":false,\"active_groups\":0,\"doctrine\":\"balanced\"},\"commands\":[]}", 0);
+    Check(asked && asked.reportPlayerControl, "config_updates.report_player_control decodes");
+    StavkaGroupState.s_bReportPlayerControl = true;
+    Check(squad.state.ToJson().Contains("\"controllable\":false") && snapshot.Build(91, true).Contains(row), "once asked, the squad stays in the snapshot and says controllable false");
+    Save("held", snapshot.Build(92, true));
+
+    // The player leaves.
+    squad.entity.RemovePlayer(STAND_IN_PLAYER);
+    registry.Refresh();
+    Check(squad.heldBy.IsEmpty() && squad.state.controllable && registry.Commandable(squad), "the squad is the Commander's again when the player leaves");
+    Check(EventSeen("group_control_returned", id) && !squad.state.ToJson().Contains("controllable"), "the return is reported as a group_control_returned event and controllable leaves the wire");
+    registry.Execute(DefendOrder("smoke-returned-order", squad));
+    Check(registry.receipts.Get("smoke-returned-order").status == "accepted" && Waypoints(squad) == 1, "a returned squad takes orders again");
+    Save("returned", snapshot.Build(93, true));
+
+    // 2. A player recruits one soldier of the squad.
+    SCR_GroupsManagerComponent groupsManager = SCR_GroupsManagerComponent.GetInstance();
+    SCR_AIGroup playerGroup;
+    if (groupsManager) playerGroup = groupsManager.CreateNewPlayableGroup(squad.entity.GetFaction());
+    SCR_AIGroup slave;
+    if (playerGroup) slave = playerGroup.GetSlave();
+    SCR_ChimeraCharacter recruit;
+    array<AIAgent> agents = {};
+    squad.entity.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (agent && agent != squad.entity.GetLeaderAgent()) recruit = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
+    }
+    if (!slave || !recruit || !recruit.GetRplComponent())
+    {
+      Print("[StavkaSmoke] SKIP a player recruits a soldier of a Commander squad (no groups manager, slave group or soldier here)", LogLevel.NORMAL);
+      StavkaGroupState.s_bReportPlayerControl = false;
+      return;
+    }
+    RplId slaveId = RplComponent.Cast(slave.FindComponent(RplComponent)).Id();
+    RplId recruitId = recruit.GetRplComponent().Id();
+    playerGroup.AddPlayer(STAND_IN_PLAYER);
+    Check(recruit.IsRecruitable() && !recruit.IsRecruited(), "a soldier of a Commander squad is one the engine lets a player recruit");
+    if (!slave.IsAIActivated()) slave.ActivateAI();
+    slave.AddAgentFromControlledEntity(recruit);
+    groupsManager.AskAddAiMemberToGroup(slaveId, recruitId);
+    int casualtiesBefore = CountEvents("casualty", id);
+    registry.Refresh();
+    AIAgent recruitAgent = StavkaGroups.AgentOf(recruit);
+    Check(recruit.IsRecruited() && recruitAgent && recruitAgent.GetParentGroup() == slave && squad.entity.GetAgentsCount() == strength - 1, "the engine moved the recruited soldier into the player's group");
+    Check(squad.heldBy == "player_recruited_member" && !squad.state.controllable, "a player recruiting one soldier takes the squad from the Commander (" + squad.heldBy + ")");
+    Check(registry.receipts.Get("smoke-returned-order").reason == "control_lost" && Waypoints(squad) == 0, "the squad's order fails as control_lost when a soldier is recruited");
+    Check(squad.state.current == strength && CountEvents("casualty", id) == casualtiesBefore, "a recruited soldier is not a casualty");
+
+    // The player lets the soldier go.
+    slave.RemoveAgentFromControlledEntity(recruit);
+    groupsManager.AskRemoveAiMemberFromGroup(slaveId, recruitId);
+    registry.Refresh();
+    Check(!recruit.IsRecruited() && recruitAgent.GetParentGroup() == squad.entity && squad.entity.GetAgentsCount() == strength, "a soldier the player lets go rejoins its squad");
+    Check(squad.heldBy.IsEmpty() && registry.Commandable(squad), "the squad is the Commander's again when the soldier is let go");
+
+    // Recruited again, and this time the player leaves the game's group.
+    slave.AddAgentFromControlledEntity(recruit);
+    groupsManager.AskAddAiMemberToGroup(slaveId, recruitId);
+    registry.Refresh();
+    Check(squad.heldBy == "player_recruited_member", "a second recruitment takes the squad again");
+    playerGroup.RemovePlayer(STAND_IN_PLAYER);
+    registry.Refresh();
+    Check(squad.heldBy.IsEmpty() && recruitAgent.GetParentGroup() == squad.entity && squad.entity.GetAgentsCount() == strength, "when the player leaves, the recruited soldier goes back to its squad and the squad to the Commander");
+    registry.Execute(DefendOrder("smoke-rejoined-order", squad));
+    Check(registry.receipts.Get("smoke-rejoined-order").status == "accepted", "the squad takes orders after the recruit came back");
+    StavkaGroupState.s_bReportPlayerControl = false;
+    if (slave) SCR_EntityHelper.DeleteEntityAndChildren(slave);
+    if (playerGroup) SCR_EntityHelper.DeleteEntityAndChildren(playerGroup);
+  }
+
+  int CountEvents(string kind, string groupId)
+  {
+    int count;
+    foreach (string payload : registry.events)
+    {
+      if (payload.Contains("\"type\":\"" + kind + "\"") && payload.Contains("\"group_id\":\"" + groupId + "\"")) count++;
+    }
+    return count;
   }
 
   // The radio chain: a base the faction took gets the engine's antenna

@@ -75,6 +75,38 @@ Defaults are in `src/config.ts`. Six are Worker variables: `GENERAL_INTERVAL_SEC
 `GENERAL_MAX_SILENCE_SECONDS`, `RULE_INTERVAL_SECONDS`, `SERGEANT_HEARTBEAT_SECONDS`,
 `SERGEANT_CONFIDENCE`, `TRIAGE_THRESHOLD`.
 
+## A squad a player has
+
+The addon reports a squad a player took with `controllable: false` on its row
+(`packages/protocol/README.md`); every tick reply asks for it with
+`config_updates.report_player_control`. `reconcilePlayerControl` in
+`src/session/engine.ts` reads the rows after every world update:
+
+- First tick with the key: the squad's memory gets `uncontrollable` and
+  `player_held`, its assignment ends, the notes get `<group>: a player took
+the squad; no orders to it until the player lets go`, and the general's next
+  look is a call. From then the rules skip it, the planner rejects an order to
+  it (`group_not_controllable`), and an order already sent is closed at
+  dispatch (`group_lost`). The general's situation gives the group
+  `"controllable": false` and `"player_controlled": true`.
+- First tick without it: both flags clear, the notes get `<group>: the player
+let the squad go; the Commander orders it again`, and the general is called.
+- A squad lost for another reason (a `group_control_lost` event or a
+  `control_lost` or `group_not_controllable` receipt with no such row) stays
+  `uncontrollable`, as before.
+
+`tests/general-skips.test.ts` and the replay case
+`tests/fixtures/replay/player-takes-a-squad.json` cover it.
+
+## What a model is told about the timer
+
+A decision the session's timer started is stored with the trigger `alarm`,
+after the Durable Object alarm, and the session detail of
+`@stavka/commander-api` gives it so. It is the regular look, not an alert, so
+the general's situation and the debrief's digest and fallback text say
+`scheduled` (`shownTrigger` in `src/session/model.ts`). Stored rows are
+unchanged.
+
 ## When the general is called
 
 Every `GENERAL_INTERVAL_SECONDS` (45) the general looks; it is called only if
