@@ -7,6 +7,7 @@
     "build": "pnpm --recursive --if-present run build",
     "test": "vp test --run",
     "test:watch": "vp test",
+    "test:tear": "pnpm --filter @stavka/tasks test:tear",
     "typecheck": "pnpm --recursive --if-present run typecheck",
     "lint": "vp lint --deny-warnings",
     "format": "vp fmt",
