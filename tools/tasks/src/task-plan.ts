@@ -29,9 +29,44 @@ export const operatorParityTask: ReadonlyArray<TaskCommand> = [
 ];
 
 /**
- * `pnpm verify`: lint, format check, Tailwind diagnostics, typecheck, operator parity, build and
- * deterministic unit tests, in that order, stopping at the first failure. It is
- * what CI runs. Never deploys and never calls a provider.
+ * The seed and the number of trials of every Tear model in `pnpm verify` and
+ * CI. Fixed, so a run is the same trials on every machine; a failure prints a
+ * replay token.
+ */
+export const TEAR_SEED = "20261211";
+export const TEAR_RUNS = "10";
+
+/**
+ * The Tear models in `tear/`, against the Workers as they are built: the app
+ * Worker is bundled the way a deploy bundles it (a dry run, nothing uploaded),
+ * then every `*.tear.ts` runs. The service Workers come from `build`.
+ */
+const tearModels: ReadonlyArray<TaskCommand> = [
+  pnpm("Stavka app Worker bundle", "--filter", "@stavka/app", "run", "bundle"),
+  pnpm(
+    "Tear models",
+    "--filter",
+    "@stavka/tear",
+    "exec",
+    "tear",
+    "test",
+    "--seed",
+    TEAR_SEED,
+    "--runs",
+    TEAR_RUNS,
+  ),
+];
+
+/** `pnpm test:tear`: builds what the models run against, then runs them. */
+export const tearTask: ReadonlyArray<TaskCommand> = [
+  pnpm("build", "--recursive", "--if-present", "run", "build"),
+  ...tearModels,
+];
+
+/**
+ * `pnpm verify`: lint, format check, Tailwind diagnostics, typecheck, operator
+ * parity, build, deterministic unit tests and the Tear models, in that order, stopping at the
+ * first failure. It is what CI runs. Never deploys and never calls a provider.
  */
 export const verificationTask: ReadonlyArray<TaskCommand> = [
   pnpm("lint", "exec", "vp", "lint", "--deny-warnings"),
@@ -41,6 +76,7 @@ export const verificationTask: ReadonlyArray<TaskCommand> = [
   ...operatorParityTask,
   pnpm("build", "--recursive", "--if-present", "run", "build"),
   pnpm("unit tests", "exec", "vp", "test", "--run"),
+  ...tearModels,
 ];
 
 /**

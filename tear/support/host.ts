@@ -1,0 +1,134 @@
+// A Tear host over the running deployment: one trial is one game session
+// (`session_id` and faction) on the shared stack. Every action is one HTTP
+// request to the app's public surface, as the game or as a person.
+import { host } from "@anomaly/tear/mbt";
+
+import {
+  type Bearer,
+  FACTION,
+  type HttpReply,
+  type Identity,
+  type Stack,
+  stavka,
+  withoutClock,
+} from "./stack.ts";
+
+/**
+ * One request. The host fills in what only it knows: the trial's `session_id`
+ * in a game body, `{session}` in an operator path, and `expires_at_ms` from an
+ * `expires_in_ms` the test gives relative to now.
+ */
+export type Call =
+  | {
+      readonly as: "game";
+      readonly call: "connect" | "map" | "tick" | "disconnect";
+      readonly body: Readonly<Record<string, unknown>>;
+      readonly identity?: Identity;
+      readonly bearer?: Bearer;
+    }
+  | {
+      readonly as: "operator";
+      readonly method: "GET" | "PUT" | "POST" | "DELETE";
+      readonly path: string;
+      readonly body?: Readonly<Record<string, unknown>>;
+      readonly identity?: Identity;
+      readonly bearer?: Bearer;
+    }
+  /** Lets wall-clock time pass (a grant's expiry) and the Commander's alarms run: nothing is sent. */
+  | { readonly as: "wait"; readonly ms: number };
+
+export interface Trial {
+  readonly stack: Stack;
+  readonly session: string;
+  /** What the last settle ended on; `null` once something was sent since. */
+  settled: string | null;
+}
+
+/** What the owner's war room shows of the trial's session, without wall-clock values. */
+export interface Snap {
+  readonly status: number;
+  readonly detail: unknown;
+  readonly debrief: unknown;
+}
+
+const sessionPath = (trial: Trial): string => `/sessions/${trial.session}/factions/${FACTION}`;
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+const send = (trial: Trial, call: Call): Promise<HttpReply> => {
+  trial.settled = null;
+  if (call.as === "wait") return sleep(call.ms).then(() => ({ status: 0, body: null }));
+  const auth = {
+    ...(call.identity === undefined ? {} : { identity: call.identity }),
+    ...(call.bearer === undefined ? {} : { bearer: call.bearer }),
+  };
+  if (call.as === "game") {
+    return trial.stack.game(call.call, { ...call.body, session_id: trial.session }, auth);
+  }
+  let body: Record<string, unknown> | undefined;
+  if (call.body !== undefined) {
+    const { expires_in_ms: expiresIn, ...rest } = call.body;
+    body =
+      typeof expiresIn === "number" ? { ...rest, expires_at_ms: Date.now() + expiresIn } : rest;
+  }
+  return trial.stack.operator(
+    call.method,
+    call.path.replace("{session}", sessionPath(trial)),
+    body,
+    auth,
+  );
+};
+
+const observe = async (trial: Trial): Promise<Snap> => {
+  const [detail, debrief] = await Promise.all([
+    trial.stack.operator("GET", sessionPath(trial)),
+    trial.stack.operator("GET", `${sessionPath(trial)}/debrief`),
+  ]);
+  return {
+    status: detail.status,
+    detail: detail.status === 200 ? withoutClock(detail.body) : null,
+    debrief: debrief.status === 200 ? withoutClock(debrief.body) : null,
+  };
+};
+
+/** The session's own log is rewritten by looks that change nothing; it is not progress. */
+const progress = async (trial: Trial): Promise<string> => {
+  const [snap, calls] = await Promise.all([observe(trial), trial.stack.modelCalls()]);
+  const detail = snap.detail as { notes?: unknown } | null;
+  return JSON.stringify([{ ...detail, notes: undefined }, snap.debrief, calls]);
+};
+
+/**
+ * The deployment as one host. `commanderVars` are the Commander's tuning
+ * variables for this test's stack. A test that declares the fake service
+ * `llm` gets every model call of the trial as an open call on it.
+ */
+export const stavkaHost = (commanderVars: Readonly<Record<string, string>> = {}) =>
+  host<Trial, Call, HttpReply, Snap>({
+    async open(ctx) {
+      const stack = await stavka(commanderVars);
+      await stack.modelCallsTo(ctx.services["llm"] ?? null);
+      return { stack, session: stack.nextSession(), settled: null };
+    },
+    act: (trial, call) => send(trial, call),
+    // Requests of one round are on the wire together, as a tick and an owner's click can be.
+    round: (trial, calls) => Promise.all(calls.map((call) => send(trial, call))),
+    async settle(trial) {
+      trial.settled = await trial.stack.quiet(() => progress(trial), trial.settled);
+    },
+    observe,
+    async close(trial) {
+      await trial.stack.modelCallsTo(null);
+      // A disconnect stops the session's alarms; the next trial has its own session.
+      const detail = await trial.stack.operator("GET", sessionPath(trial));
+      const summary = (detail.body as { summary?: { mission_epoch?: unknown } } | null)?.summary;
+      if (detail.status !== 200 || typeof summary?.mission_epoch !== "number") return;
+      await trial.stack.game("disconnect", {
+        protocol_version: 1,
+        session_id: trial.session,
+        faction: FACTION,
+        mission_epoch: summary.mission_epoch,
+        reason: "trial_over",
+      });
+    },
+  });

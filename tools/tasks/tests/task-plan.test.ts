@@ -19,6 +19,8 @@ describe("task plans", () => {
       "operator parity",
       "build",
       "unit tests",
+      "Stavka app Worker bundle",
+      "Tear models",
     ]);
   });
 

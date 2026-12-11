@@ -13,6 +13,7 @@
     "mod:logs": "node --import tsx src/cli.ts mod-logs",
     "parity": "node --import tsx src/cli.ts parity",
     "session:replay": "node --import tsx src/cli.ts session-replay",
+    "test:tear": "node --import tsx src/cli.ts test-tear",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify": "node --import tsx src/cli.ts verify"
   },
