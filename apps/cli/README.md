@@ -26,11 +26,12 @@ built from, so it cannot fall behind. The groups are the web UI's pages:
 
 ## How `pnpm stavka` runs
 
-`pnpm stavka <command>` prints only what the command prints. The repository root has no `stavka`
-script; it depends on this package, whose `bin` is `bin/stavka.mjs`, and pnpm runs a name that is
-not a script as a command from `node_modules/.bin`. A script would make the outer `pnpm` echo
-`$ pnpm …` on stderr before the command's own output, and no setting short of `--silent` on every
-call turns that off. `pnpm --silent stavka …` still works, from the root or any package directory.
+`pnpm stavka <command>` prints only what the command prints, from the root or any package
+directory. No package has a `stavka` script. The root depends on this package, whose `bin` is
+`bin/stavka.mjs`, and pnpm runs a name that is not a script as a command from `node_modules/.bin`,
+the root's included. A script would make `pnpm` echo `$ …` on stderr before the command's own
+output, and no setting short of `--silent` on every call turns that off. `pnpm --silent stavka …`
+still works.
 
 `bin/stavka.mjs` runs `src/main.ts` under tsx in a child Node process with the caller's arguments,
 working directory, terminal and exit code. It passes `--disable-warning=DEP0205`: tsx 4.20

@@ -13,7 +13,6 @@
     }
   },
   "scripts": {
-    "stavka": "node bin/stavka.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
