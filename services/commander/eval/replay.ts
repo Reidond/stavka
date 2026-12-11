@@ -111,10 +111,7 @@ export const captureCases = (text: string) =>
     ),
   );
 
-export const fixtures = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "./fixtures/replay",
-);
+export const fixtures = resolve(dirname(fileURLToPath(import.meta.url)), "./fixtures/replay");
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
