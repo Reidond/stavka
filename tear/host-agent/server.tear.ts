@@ -32,6 +32,11 @@ type Act =
 interface State {
   admittedServerOps: Record<string, number>;
   serverOpsByStep: Record<string, number>;
+  /**
+   * What a start, stop or restart of a round of two answered: judged at quiet,
+   * once both replies are in and it is known whether both were admitted.
+   */
+  lifecycle: { step: number; answers: Array<{ op: string; state: unknown }> };
 }
 
 const MISSING = "b-20261130T100000-gone";
@@ -79,7 +84,11 @@ export default test<Act, State, { agent: typeof agent }>({
   maxSteps: 10,
   concurrency: 2,
   hosts: { agent },
-  state: () => ({ admittedServerOps: {}, serverOpsByStep: {} }),
+  state: () => ({
+    admittedServerOps: {},
+    serverOpsByStep: {},
+    lifecycle: { step: -1, answers: [] },
+  }),
   choices(w): Choice<Act>[] {
     const out: Choice<Act>[] = [];
     for (const action of ["start", "stop", "restart"] as const) {
@@ -96,6 +105,7 @@ export default test<Act, State, { agent: typeof agent }>({
     return out;
   },
   act(w, action) {
+    if (w.state.lifecycle.step !== w.step) w.state.lifecycle = { step: w.step, answers: [] };
     const call = toCall(action);
     if (serverOp(call)) {
       w.state.serverOpsByStep[w.step] = (w.state.serverOpsByStep[w.step] ?? 0) + 1;
@@ -113,6 +123,10 @@ export default test<Act, State, { agent: typeof agent }>({
       );
       if (call.as === "exit" || call.as === "fault" || call.as === "wait" || !serverOp(call))
         return;
+      // Recorded before anything is judged, so that a failure the race caused is known as such.
+      if (reply.status === 0 || reply.status === 200 || reply.status === 202) {
+        w.state.admittedServerOps[sent.id] = sent.step;
+      }
       if (
         reply.status === 500 &&
         codeOf(reply) === "INTERNAL" &&
@@ -149,10 +163,7 @@ export default test<Act, State, { agent: typeof agent }>({
         );
         if (call.path !== "/v1/server/addon/start" && reply.status === 200) {
           const state = (reply.body as { state?: unknown }).state;
-          expect({ op: call.path, state }, "lifecycle-result").toEqual({
-            op: call.path,
-            state: call.path.endsWith("/stop") ? "stopped" : "running",
-          });
+          w.state.lifecycle.answers.push({ op: call.path, state });
         }
       } else {
         // The CLI prints one JSON document and exits 0, or names its error on stderr.
@@ -162,14 +173,18 @@ export default test<Act, State, { agent: typeof agent }>({
           `host-agent ${call.args.join(" ")} exited ${reply.status}`,
         );
       }
-      if (reply.status === 0 || reply.status === 200 || reply.status === 202) {
-        w.state.admittedServerOps[sent.id] = sent.step;
-      }
     });
   },
   check(w) {
     return underRace(w.state.admittedServerOps, () => {
       const snap = w.snapshots.agent;
+      // A stop answers the stopped server, a start or restart the running one.
+      for (const answer of w.state.lifecycle.answers) {
+        expect(answer, "lifecycle-result").toEqual({
+          op: answer.op,
+          state: answer.op.endsWith("/stop") ? "stopped" : "running",
+        });
+      }
       const install = snap.install as { status?: unknown; build?: unknown } | null;
       assert(
         install === null || install.status !== "running",
