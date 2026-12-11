@@ -203,7 +203,7 @@ describe("host agent contract", () => {
       scenario: "chain",
       build: "b1",
     });
-    expect(LONGEST_CHECK_SECONDS).toBe(800 + CHECK_OUTER_GRACE_SECONDS);
+    expect(LONGEST_CHECK_SECONDS).toBe(900 + CHECK_OUTER_GRACE_SECONDS);
     expect([5, 85, 120, 190].map(expectedDuration)).toEqual([
       "about 5 s",
       "about 1 min 25 s",
