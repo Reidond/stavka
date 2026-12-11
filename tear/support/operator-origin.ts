@@ -30,7 +30,9 @@ export const RUN = "r-1";
 
 type Answer = readonly [status: number, body: unknown, type?: string];
 
-const answers = (now: number): ReadonlyArray<readonly [string, string, (body: unknown) => Answer]> => {
+const answers = (
+  now: number,
+): ReadonlyArray<readonly [string, string, (body: unknown) => Answer]> => {
   const grant = {
     mission_epoch: 3,
     request_budget: 500,
@@ -300,7 +302,11 @@ const answers = (now: number): ReadonlyArray<readonly [string, string, (body: un
       `${session}/debrief/rewrite`,
       () => [200, { ...debrief, status: "writing", markdown: null, rewritable: false }],
     ],
-    ["GET", `${session}/debrief/export`, () => [200, "# Debrief\n\nHeld the ridge.\n", "text/markdown"]],
+    [
+      "GET",
+      `${session}/debrief/export`,
+      () => [200, "# Debrief\n\nHeld the ridge.\n", "text/markdown"],
+    ],
     ["GET", "/api/operator/models/tiers", () => [200, mapping]],
     ["PUT", "/api/operator/models/tiers", () => [200, mapping]],
     [
