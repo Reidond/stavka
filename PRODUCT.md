@@ -538,7 +538,9 @@ the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
 The mission ends when the addon says so on disconnect or when the owner ends
 it from the war room; the owner's end also stops the Commander deciding for
-the rest of that epoch. A granted session that made decisions and then timed
+the rest of that epoch. An ended mission stays ended for its epoch: a
+`connect` in the same epoch, as the addon sends after a lost connection, does
+not revive it; only the next epoch starts afresh. A granted session that made decisions and then timed
 out or disconnected for another reason gets one interim debrief per epoch,
 which a real end replaces; a session with no grant or no decisions gets none.
 

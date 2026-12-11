@@ -2182,7 +2182,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         doctrine: body.doctrine,
         connected: true,
         connected_at_ms: now,
-        mission_ended: false,
+        // An ended mission stays ended for its epoch: a connect in the same
+        // epoch, as the addon sends after a lost connection, does not revive
+        // it (`PRODUCT.md` section 5.4). A new epoch has started afresh above.
         // Whatever the addon had acknowledged, it starts again from a full snapshot.
         baseline: false,
       };

@@ -2,7 +2,7 @@
 // "the owner's end also stops the Commander deciding for the rest of that
 // epoch"), also when the game connects again in that epoch, as the addon does
 // after a lost connection. A restart into the next epoch starts afresh.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { connect, type Detail } from "../support/wire.ts";
@@ -20,8 +20,6 @@ type Act =
   | { readonly op: "restart" };
 
 const SETS = [squads("g-alpha", "g-bravo"), squads("g-charlie", "g-delta"), squads("g-echo")];
-
-const RECONNECT_ISSUE = "https://github.com/Reidond/stavka/issues/57";
 
 interface State {
   game: Game;
@@ -85,10 +83,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (detail === null || ended === null) return;
     if (detail.summary.mission_epoch !== ended.epoch || w.step <= ended.step) return;
     const last = lastDecision(detail, ended.epoch);
-    // Known: a connect in the ended epoch lets the Commander decide again.
-    if (last > ended.lastDecision && state.reconnectStep >= ended.step) {
-      knownBug("reconnect-revives-ended-epoch", { issue: RECONNECT_ISSUE });
-    }
+    // A connect in the ended epoch does not let the Commander decide again (issue 57).
     assert(
       last <= ended.lastDecision,
       "no-decision-after-owner-end",
