@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { CHECK_SCENARIO_NAMES, type CheckScenarioName, scenarioOf } from "./scenarios";
+
 const Text = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128), Schema.isTrimmed());
 const Message = Schema.String.check(Schema.isMaxLength(2000));
 const Finite = Schema.Number.check(Schema.isFinite());
@@ -182,16 +184,39 @@ export const BuildList = Schema.Struct({
 });
 export type BuildList = typeof BuildList.Type;
 
-/** `compile` stops after the server's script compilation; `smoke` runs the scenario. */
+/**
+ * `compile` stops after the server's script compilation; `smoke` runs the
+ * game. From before scenarios had names: an agent older than 0.4.0 knows only
+ * this field and runs the scenario of the same name.
+ */
 export const CheckKind = Schema.Literals(["compile", "smoke"]);
 export type CheckKind = typeof CheckKind.Type;
 
+/** A name from `CHECK_SCENARIOS`, the one list of what a check can run. */
+export const CheckScenario = Schema.Literals(CHECK_SCENARIO_NAMES);
+export type CheckScenario = typeof CheckScenario.Type;
+
 export const StartCheckRequest = Schema.Struct({
   kind: CheckKind,
+  /**
+   * Which scenario to run; omitted means the one named like `kind`. When both
+   * are sent the scenario decides, and the run's `kind` is the scenario's.
+   */
+  scenario: Schema.optionalKey(CheckScenario),
   /** A build under the agent's builds directory; omitted means the synced sources. */
   build: Schema.optionalKey(Slug),
 });
 export type StartCheckRequest = typeof StartCheckRequest.Type;
+
+/**
+ * The request for a scenario, with the `kind` an agent older than 0.4.0 needs.
+ * Such an agent ignores `scenario` and runs `kind`; the run it reports has no
+ * `scenario`, which is how a caller can tell.
+ */
+export const startCheckRequest = (scenario: CheckScenarioName, build?: Slug): StartCheckRequest => {
+  const kind = scenarioOf(scenario).kind;
+  return build === undefined ? { kind, scenario } : { kind, scenario, build };
+};
 
 export const CheckStarted = Schema.Struct({ run_id: RunId });
 export type CheckStarted = typeof CheckStarted.Type;
@@ -228,6 +253,15 @@ export type Timing = typeof Timing.Type;
 export const CheckRun = Schema.Struct({
   run_id: RunId,
   kind: CheckKind,
+  /**
+   * The scenario the run executes. Optional so that the reply of an agent
+   * older than 0.4.0, and a run it recorded, still decode: there the scenario
+   * is `kind`. Text, not the list's literals, so that a run of a scenario this
+   * reader's copy of the list does not have yet still decodes.
+   */
+  scenario: Schema.optionalKey(Text),
+  /** The run's own deadline, from the scenario's entry; absent as `scenario` is. */
+  timeout_seconds: Schema.optionalKey(Natural),
   status: CheckStatus,
   build: Schema.NullOr(Slug),
   created_at_ms: EpochMs,
@@ -242,6 +276,9 @@ export const CheckRun = Schema.Struct({
   timings: Schema.Array(Timing),
 });
 export type CheckRun = typeof CheckRun.Type;
+
+/** The scenario of a run, whichever agent recorded it. */
+export const runScenario = (run: CheckRun): string => run.scenario ?? run.kind;
 
 export const CheckRunParams = { run_id: RunId };
 

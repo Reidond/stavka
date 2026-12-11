@@ -18,6 +18,8 @@ describe("task plans", () => {
       "typecheck",
       "build",
       "unit tests",
+      "Stavka app Worker bundle",
+      "Tear models",
     ]);
   });
 

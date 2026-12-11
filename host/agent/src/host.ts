@@ -4,7 +4,11 @@ import {
   bridgeStopMessage,
   type BridgeStatus,
   type BuildList,
+  CHECK_OUTER_GRACE_SECONDS,
+  CHECK_SCENARIOS,
   type CheckRun,
+  checkScenario,
+  type CheckScenarioSpec,
   type CheckStarted,
   DEFAULT_LOG_LINES,
   type DoctorFinding,
@@ -17,6 +21,8 @@ import {
   type LogPage,
   type LogSource,
   MAX_BUILDS,
+  runScenario,
+  scenarioOf,
   type ServerState,
   type ServerStatus,
   type StartCheckRequest,
@@ -87,6 +93,10 @@ export interface HostShape {
   readonly getCheck: (runId: string) => Effect.Effect<CheckRun, Infra | RunNotFound>;
   readonly logs: (request: LogRequest) => Effect.Effect<LogPage, Infra | RunNotFound | BadInput>;
   readonly doctor: Effect.Effect<DoctorReport>;
+  /** The list of check scenarios with the limits this agent applies to each. */
+  readonly scenarios: ReadonlyArray<
+    CheckScenarioSpec & { readonly limits: ReturnType<typeof checkLimits> }
+  >;
 }
 
 export class Host extends Context.Service<Host, HostShape>()("@stavka/host-agent/Host") {}
@@ -94,6 +104,8 @@ export class Host extends Context.Service<Host, HostShape>()("@stavka/host-agent
 const SERVER_LOCK = "server";
 const CHECK_LOCK = "check";
 const SERVER_LOCK_TTL_MS = 10 * 60 * 1000;
+/** How long past a check's wait its lock lasts, for the agent's own steps around the container. */
+const CHECK_LOCK_MARGIN_SECONDS = 120;
 /** How many of the newest log lines are searched for a filter or a marker. */
 const LOG_SCAN_LINES = 5000;
 /**
@@ -158,6 +170,24 @@ export const buildsToPrune = (
   keep: number,
   protect: ReadonlySet<string>,
 ): ReadonlyArray<string> => builds.slice(Math.max(0, keep)).filter((build) => !protect.has(build));
+
+/**
+ * How long a check may take. `run` is the check's own deadline, handed to the
+ * image's `check --timeout`; `wait` is how long the agent waits for the
+ * container before removing it, a grace period longer so that a check that
+ * reaches its deadline still writes its `timeout` result. Each scenario has
+ * its own limit; `STAVKA_CHECK_TIMEOUT_SECONDS` replaces the wait for all.
+ */
+export const checkLimits = (
+  scenario: CheckScenarioSpec,
+  override: number | undefined,
+): { readonly run: number; readonly wait: number } =>
+  override === undefined
+    ? {
+        run: scenario.timeout_seconds,
+        wait: scenario.timeout_seconds + CHECK_OUTER_GRACE_SECONDS,
+      }
+    : { run: Math.max(1, override - CHECK_OUTER_GRACE_SECONDS), wait: Math.max(1, override) };
 
 export const HostLive = Layer.effect(
   Host,
@@ -509,6 +539,11 @@ export const HostLive = Layer.effect(
         };
         const attempt = Effect.gen(function* () {
           yield* store.saveRun(running);
+          const scenario = checkScenario(runScenario(queued));
+          if (scenario === undefined) {
+            return outcome("blocked", `this agent has no scenario ${runScenario(queued)}`);
+          }
+          const limits = checkLimits(scenario, settings.checkTimeoutSeconds);
           if (settings.hostDataDir === undefined) {
             return outcome(
               "blocked",
@@ -523,9 +558,11 @@ export const HostLive = Layer.effect(
           yield* podman.create({
             name,
             image: settings.reforgerImage,
-            command: ["check", queued.kind],
-            env: { STAVKA_CHECK_RUN: queued.run_id, STAVKA_CHECK_KIND: queued.kind },
+            // Words from the list and a number: nothing of the request.
+            command: ["check", scenario.name, "--timeout", String(limits.run)],
+            env: { STAVKA_CHECK_RUN: queued.run_id, STAVKA_CHECK_KIND: scenario.name },
             labels: { "stavka.role": "check", "stavka.run": queued.run_id },
+            network: scenario.network,
             binds: [
               { source: host.result(queued.run_id), destination: "/result", readOnly: false },
               {
@@ -539,7 +576,7 @@ export const HostLive = Layer.effect(
           yield* podman.start(name);
           const exit = yield* podman
             .wait(name)
-            .pipe(Effect.timeoutOption(Duration.seconds(settings.checkTimeoutSeconds)));
+            .pipe(Effect.timeoutOption(Duration.seconds(limits.wait)));
           const lines = yield* podman
             .logs(name, { sinceMs: undefined, tail: LOG_SCAN_LINES })
             .pipe(Effect.orElseSucceed(() => []));
@@ -547,7 +584,7 @@ export const HostLive = Layer.effect(
           if (Option.isNone(exit)) {
             return outcome(
               "timeout",
-              `no result after ${settings.checkTimeoutSeconds} s; the container was removed`,
+              `${scenario.name} gave no result within ${limits.wait} s; the container was removed`,
             );
           }
           const result = yield* store.readResult(queued.run_id);
@@ -585,10 +622,12 @@ export const HostLive = Layer.effect(
             message: `no build ${request.build} in the agent's builds directory`,
           });
         }
+        const scenario = scenarioOf(request.scenario ?? request.kind);
+        const limits = checkLimits(scenario, settings.checkTimeoutSeconds);
         const now = yield* Clock.currentTimeMillis;
         const runId = `r-${Math.floor(now / 1000)}-${randomBytes(3).toString("hex")}`;
         yield* store
-          .acquireLock(CHECK_LOCK, runId, (settings.checkTimeoutSeconds + 120) * 1000)
+          .acquireLock(CHECK_LOCK, runId, (limits.wait + CHECK_LOCK_MARGIN_SECONDS) * 1000)
           .pipe(
             Effect.catchTag("LockHeld", (held) =>
               Effect.fail(new Busy({ message: `check ${held.holder} is still running` })),
@@ -596,7 +635,9 @@ export const HostLive = Layer.effect(
           );
         const run: CheckRun = {
           run_id: runId,
-          kind: request.kind,
+          kind: scenario.kind,
+          scenario: scenario.name,
+          timeout_seconds: limits.run,
           status: "queued",
           build: request.build ?? null,
           created_at_ms: now,
@@ -763,6 +804,10 @@ export const HostLive = Layer.effect(
           ),
       logs,
       doctor,
+      scenarios: CHECK_SCENARIOS.map((scenario) => ({
+        ...scenario,
+        limits: checkLimits(scenario, settings.checkTimeoutSeconds),
+      })),
     };
     return host;
   }),

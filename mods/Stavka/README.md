@@ -72,6 +72,50 @@ To go back to the engine's network as shipped, remove the `EnsureAntenna`
 call in `StavkaGroups.RefreshBases`. `capturable` needs no change either way:
 it asks the engine.
 
+The enemy is the engine's own (`scripts/Game/Stavka/StavkaOpposition.c`).
+Conflict on Arland has FIA ambient patrols: two spawn points in every campaign
+base (`ConflictMilitaryBase.et`, children of
+`Prefabs/Systems/AmbientPatrol/AmbientPatrolSpawnpoint_FIA.et` with
+`SCR_AmbientPatrolSpawnPointComponent`) and more placed in the world, 87 in
+all, with groups from `Configs/EntityCatalog/FIA/Groups_EntityCatalog_FIA.conf`.
+On a server started with `-server <world>` and no player none of them ever
+appears, for two reasons:
+
+- `SCR_AmbientPatrolSystem.OnUpdatePoint` switches the system off unless the
+  game flag `EGameFlags.SpawnAI` is set. The flag comes from the mission
+  header (`SCR_MissionHeader.m_eDefaultGameFlags`, 6 in
+  `Missions/23_Campaign_Arland.conf`); a server without a header has 0.
+- A patrol's group is created only when `ObserversSystem` has an observer
+  within the despawn distance of its spawn point (776 m with the server's
+  view distance), and keeps its members only while one stays in range
+  (`SCR_AIGroup.LifecycleTick`). Observers are cameras and connected players.
+
+While the bridge runs and the profile's `opposition` is not `false`, the
+authority sets the flag, lets the system run again, and keeps one temporary
+observer (`ObserversSystem.InsertObserverSP`) on every squad the commander
+controls, moved once a second and removed with the squad. The patrols, their
+faction, strength, waypoints, distances and the active-AI budget (ambient
+patrols stop appearing at half the server's limit) are the engine's. So is
+what follows a capture: `SCR_CampaignMilitaryBaseComponent` sends a base's
+living patrols to retake it and retires those that never appeared. When the
+bridge stops, the observers go and the flag goes back. The log:
+
+```text
+[Stavka] Opposition: game flag SpawnAI set, as the Conflict mission header sets it; this server had none.
+[Stavka] Opposition: on. Commanded squads count as observers for the engine's ambient patrols; 87 patrol points, 0 with a group; patrols appear within 776 m of a squad; active AI 0 of 128.
+[Stavka] Opposition: FIA patrol of 5 at base-MossHill, 125 m from the nearest commanded squad.
+[Stavka] Opposition: g-combat-spawn-b is under fire, 6 of 6 alive.
+[Stavka] Opposition: patrol at base-MossHill 5 -> 3.
+[Stavka] Opposition: patrol at base-MossHill destroyed (3 -> 0).
+[Stavka] Opposition: patrol at base-MossHill withdrawn by the engine with 2 alive.
+[Stavka] Opposition: off; 2 observers removed.
+```
+
+To go back to undefended bases, set `"opposition": false` in
+`$profile:stavka.json` and restart the server; the log then says `Opposition:
+off in the profile; the engine's ambient patrols stay asleep.` A server that
+only loads the addon, with no enabled profile, is unchanged.
+
 Manpower returns with held bases: one a minute for each base of the
 commander's faction, headquarters included, up to the profile's `manpower`
 (`StavkaGroups.Income`). Only the bridge turns it on.

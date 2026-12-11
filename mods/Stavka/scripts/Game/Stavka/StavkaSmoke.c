@@ -37,6 +37,8 @@ class StavkaSmoke
   int chainBeyond;
   float chainAt;
   float chainOrderedAt;
+  // The opposition track (StavkaOpposition.c), after the others.
+  ref StavkaOppositionSmoke oppositionTrack = new StavkaOppositionSmoke();
 
   void Check(bool condition, string label)
   {
@@ -385,7 +387,7 @@ class StavkaSmoke
       mainDone = true;
     }
     UpdateSeizing(now);
-    if (mainDone && seizePhase >= 9) { Finish(); return; }
+    if (mainDone && seizePhase >= 9 && oppositionTrack.Update(this, now)) { Finish(); return; }
     float limit = 150;
     if (ChainAsked()) limit = 420;
     if (now - started > limit)
@@ -920,7 +922,7 @@ class StavkaSmoke
     if (!basesChecked) Check(false, "conflict bases are reported with an owner on each side");
     if (!objectiveSpawnChecked) Check(false, "spawn whose initial order is refused fails and returns its manpower");
     if (seizePhase < 9) Check(false, "seizing track ended at phase " + seizePhase.ToString());
-    array<string> leftovers = {"g-smoke-seize", "g-smoke-seize-2", "g-smoke-garrison", "g-smoke-chain-1-a", "g-smoke-chain-1-b", "g-smoke-chain-2-a", "g-smoke-chain-2-b"};
+    array<string> leftovers = {"g-smoke-seize", "g-smoke-seize-2", "g-smoke-garrison", "g-smoke-chain-1-a", "g-smoke-chain-1-b", "g-smoke-chain-2-a", "g-smoke-chain-2-b", "g-smoke-opposition"};
     foreach (string leftover : leftovers)
     {
       StavkaManagedGroup remaining = registry.groups.Get(leftover);

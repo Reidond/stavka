@@ -338,6 +338,9 @@ class StavkaKnownEnemy
 {
   string id;
   string reporter;
+  // "infantry" or "vehicle" from the engine's own class of the perceived
+  // target (BaseTarget.GetUnitType), "unknown" for anything else.
+  string type = "unknown";
   vector position;
   float observedAt;
 
@@ -346,7 +349,7 @@ class StavkaKnownEnemy
     string confidence = "confirmed";
     if (now - observedAt > 15) confidence = "stale";
     return "{\"id\":" + StavkaWire.Quote(id) + ",\"reported_by\":" + StavkaWire.Quote(reporter)
-      + ",\"type\":\"unknown\",\"estimated_count\":1,\"last_known_position\":" + StavkaWire.Position(position)
+      + ",\"type\":" + StavkaWire.Quote(type) + ",\"estimated_count\":1,\"last_known_position\":" + StavkaWire.Position(position)
       + ",\"confidence\":" + StavkaWire.Quote(confidence) + ",\"age_seconds\":" + StavkaWire.Number(Math.Max(0, now - observedAt)) + "}";
   }
 }

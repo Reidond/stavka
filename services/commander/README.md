@@ -95,7 +95,7 @@ let the squad go; the Commander orders it again`, and the general is called.
   `control_lost` or `group_not_controllable` receipt with no such row) stays
   `uncontrollable`, as before.
 
-`tests/player-control.test.ts` and the replay case
+`tests/general-skips.test.ts` and the replay case
 `tests/fixtures/replay/player-takes-a-squad.json` cover it.
 
 ## What a model is told about the timer

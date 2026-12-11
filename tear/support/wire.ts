@@ -1,0 +1,170 @@
+// Protocol v1 bodies as the addon sends them, written from `PRODUCT.md`
+// section 7, `packages/protocol/README.md` and the engine's captured bodies in
+// `host/captures`. Nothing here is imported from the repository: a test that
+// reused the Commander's own schemas could not see them drift from the wire.
+import { FACTION } from "./stack.ts";
+
+export type Vector3 = readonly [number, number, number];
+
+export interface Group {
+  readonly id: string;
+  readonly faction: string;
+  readonly template: string;
+  readonly position: Vector3;
+  readonly strength: { readonly current: number; readonly max: number };
+  readonly behavior: string;
+  readonly status: "initializing" | "idle" | "moving" | "engaged" | "defending" | "patrolling";
+}
+
+export interface Receipt {
+  readonly command_id: string;
+  readonly status: "accepted" | "completed" | "failed";
+  readonly reason?: string;
+}
+
+/** A command of a tick reply: `command_id`, `type` and `params` (section 7). */
+export interface Command {
+  readonly command_id: string;
+  readonly type: string;
+  readonly params: Readonly<Record<string, unknown>>;
+}
+
+export interface TickReply {
+  readonly tick_id: number;
+  readonly request_full_snapshot: boolean;
+  readonly commander_status: { readonly mode: string; readonly decision_pending: boolean };
+  readonly commands: ReadonlyArray<Command>;
+}
+
+/** The envelope of every body, without `session_id`: the host adds the trial's. */
+const envelope = (epoch: number) => ({
+  protocol_version: 1,
+  faction: FACTION,
+  mission_epoch: epoch,
+});
+
+export const connect = (epoch: number) => ({
+  ...envelope(epoch),
+  mission_id: "tear-arland",
+  map_name: "Arland",
+  doctrine: "balanced",
+});
+
+export const disconnect = (epoch: number, reason: string) => ({ ...envelope(epoch), reason });
+
+const mission = (epoch: number, tickId: number) => ({
+  id: "tear-arland",
+  epoch,
+  name: "tear-arland",
+  map: "Arland",
+  time_elapsed_seconds: 5 + tickId * 2,
+  player_count: { friendly: 0, enemy: 0 },
+});
+
+/** Three Arland bases as the engine reports them: a headquarters held, two to take. */
+export const OBJECTIVES = [
+  {
+    id: "base-HQWest",
+    name: "Main Operating Base USSR",
+    position: [1157.665, 1.156, 3282.457],
+    status: "friendly",
+    capture_progress: 1,
+  },
+  {
+    id: "base-AirportNorth",
+    name: "Airport Base",
+    position: [946.642, 38.24, 2895.52],
+    status: "enemy",
+    capture_progress: 0,
+    capturable: true,
+  },
+  {
+    id: "base-Farm",
+    name: "Farm",
+    position: [2208.907, 53.814, 2909.468],
+    status: "enemy",
+    capture_progress: 0,
+    capturable: false,
+  },
+] as const;
+
+/** A squad standing idle near the headquarters, `index` metres apart from the others. */
+export const group = (id: string, index = 0): Group => ({
+  id,
+  faction: FACTION,
+  template: "infantry_squad",
+  position: [1160 + index * 10, 1.2, 3270],
+  strength: { current: 6, max: 6 },
+  behavior: "native",
+  status: "idle",
+});
+
+const resources = (manpower: number) => ({
+  manpower,
+  vehicle_pool: 0,
+  reinforcement_cooldown_seconds: 0,
+  max_active_units: 12,
+});
+
+const tickBase = (epoch: number, tickId: number, receipts: ReadonlyArray<Receipt>) => ({
+  ...envelope(epoch),
+  tick_id: tickId,
+  timestamp: 1_796_926_017 + tickId * 2,
+  full_snapshot_interval: 12,
+  sergeant_reports: [],
+  events: [],
+  command_results: receipts,
+});
+
+export const fullTick = (tick: {
+  readonly epoch: number;
+  readonly tickId: number;
+  readonly groups: ReadonlyArray<Group>;
+  readonly manpower?: number;
+  readonly receipts?: ReadonlyArray<Receipt>;
+}) => ({
+  ...tickBase(tick.epoch, tick.tickId, tick.receipts ?? []),
+  type: "full",
+  snapshot: {
+    mission: mission(tick.epoch, tick.tickId),
+    objectives: OBJECTIVES,
+    friendly_groups: tick.groups,
+    known_enemies: [],
+    resources: resources(tick.manpower ?? 48),
+  },
+});
+
+export const deltaTick = (tick: {
+  readonly epoch: number;
+  readonly tickId: number;
+  readonly sinceTick: number;
+  readonly upserted?: ReadonlyArray<Group>;
+  readonly destroyed?: ReadonlyArray<string>;
+  readonly manpower?: number;
+  readonly receipts?: ReadonlyArray<Receipt>;
+}) => ({
+  ...tickBase(tick.epoch, tick.tickId, tick.receipts ?? []),
+  type: "delta",
+  since_tick: tick.sinceTick,
+  changes: {
+    mission: mission(tick.epoch, tick.tickId),
+    groups_upserted: tick.upserted ?? [],
+    groups_moved: [],
+    groups_destroyed: tick.destroyed ?? [],
+    objectives_upserted: [],
+    objectives_removed: [],
+    known_enemies_upserted: [],
+    known_enemies_expired: [],
+    resources: resources(tick.manpower ?? 48),
+  },
+});
+
+/** A 200 tick reply, or `null` for anything else. */
+export const tickReply = (reply: { readonly status: number; readonly body: unknown }) =>
+  reply.status === 200 ? (reply.body as TickReply) : null;
+
+/** The `error.code` of a refusal, or `null` for a success. */
+export const errorCode = (reply: { readonly body: unknown }): string | null => {
+  const body = reply.body as { error?: { code?: unknown } } | null;
+  return typeof body?.error?.code === "string" ? body.error.code : null;
+};

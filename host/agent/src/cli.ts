@@ -1,4 +1,13 @@
-import { InstallAddonRequest, LogQuery, RunId, StartCheckRequest } from "@stavka/host-api";
+import {
+  CHECK_SCENARIO_NAMES,
+  CheckScenario,
+  InstallAddonRequest,
+  LogQuery,
+  RunId,
+  Slug,
+  type StartCheckRequest,
+  startCheckRequest,
+} from "@stavka/host-api";
 import { Exit, Schema } from "effect";
 
 import type { LogRequest } from "./host";
@@ -11,7 +20,9 @@ export const USAGE = `host-agent <command>
   install-state                           the install in progress, or the last one
   builds                                  addon builds on the host, newest first
   prune-builds                            remove builds outside the retention rule
-  check <compile|smoke> [--build <build>] run a check and print its result
+  check <scenario> [--build <build>]      run a check and print its result; a scenario
+                                          is one of ${CHECK_SCENARIO_NAMES.join(", ")}
+  scenarios                               the check scenarios and their time limits
   checks                                  recent check runs
   check-result <run_id>                   one check run
   logs [--source server|check|agent] [--level error|warning|all] [--limit <n>]
@@ -32,7 +43,8 @@ export type Command =
         | "doctor"
         | "builds"
         | "prune-builds"
-        | "install-state";
+        | "install-state"
+        | "scenarios";
     }
   | { readonly name: "install"; readonly request: InstallAddonRequest }
   | { readonly name: "check"; readonly request: StartCheckRequest }
@@ -77,6 +89,7 @@ export const parseCommand = (argv: ReadonlyArray<string>): Command | string => {
     case "builds":
     case "prune-builds":
     case "install-state":
+    case "scenarios":
       return rest.length === 0 ? { name } : `${name} takes no arguments`;
     case "install": {
       const [build, ...options] = rest;
@@ -89,13 +102,14 @@ export const parseCommand = (argv: ReadonlyArray<string>): Command | string => {
         : { name, request };
     }
     case "check": {
-      const [kind, ...options] = rest;
+      const [scenario, ...options] = rest;
       const parsed = flags(options, ["build"]);
       if (typeof parsed === "string") return parsed;
-      const request = decode(StartCheckRequest, { kind, ...parsed });
-      return typeof request === "string"
-        ? "check needs compile or smoke and an optional --build"
-        : { name, request };
+      const known = Schema.is(CheckScenario);
+      const build = parsed["build"] === undefined ? undefined : decode(Slug, parsed["build"]);
+      return !known(scenario) || build !== parsed["build"]
+        ? `check needs one of ${CHECK_SCENARIO_NAMES.join(", ")} and an optional --build`
+        : { name, request: startCheckRequest(scenario, build) };
     }
     case "check-result": {
       const runId = decode(RunId, rest[0]);

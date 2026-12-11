@@ -18,21 +18,20 @@ import { classifyRequest, ENV, HAIKU, JEV } from "./harness";
 interface Recorded {
   readonly model: string;
   readonly inputs: Record<string, unknown>;
-  readonly options: Parameters<AiBindingShape["run"]>[2];
+  readonly options: Parameters<AiBindingShape["runDetached"]>[2];
   readonly detached: boolean;
 }
 
 const binding = (respond: (call: Recorded) => Promise<unknown>) => {
   const calls: Array<Recorded> = [];
-  const record =
-    (detached: boolean): AiBindingShape["run"] =>
-    (model, inputs, options) => {
-      const call = { model, inputs, options, detached };
-      calls.push(call);
-      return respond(call);
-    };
+  // The binding has no other way to call: every call is a detached one.
+  const runDetached: AiBindingShape["runDetached"] = (model, inputs, options) => {
+    const call = { model, inputs, options, detached: true };
+    calls.push(call);
+    return respond(call);
+  };
   const layer = WorkersAiBackendLive.pipe(
-    Layer.provide(Layer.succeed(AiBinding, { run: record(false), runDetached: record(true) })),
+    Layer.provide(Layer.succeed(AiBinding, { runDetached })),
     Layer.provide(InferenceConfigLive),
   );
   return { calls, layer };
@@ -348,7 +347,7 @@ describe("Workers AI classify (Anthropic)", () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  it("still calls Jev directly, in Jev's own shape", async () => {
+  it("still calls Jev in Jev's own shape, started detached like every call", async () => {
     const b = backend(async () => ({
       model: "jev-1.13.0",
       answers: {
@@ -371,7 +370,7 @@ describe("Workers AI classify (Anthropic)", () => {
     const output = await b.run(classify(JEV));
     expect(b.calls).toHaveLength(1);
     expect(b.calls[0]?.model).toBe("typesafe/jev");
-    expect(b.calls[0]?.detached).toBe(false);
+    expect(b.calls[0]?.detached).toBe(true);
     expect(Object.keys(b.calls[0]?.inputs ?? {}).sort()).toEqual(["questions", "state"]);
     expect(output.answers.urgency).toEqual({
       type: "score",
