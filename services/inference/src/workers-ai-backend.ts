@@ -196,26 +196,98 @@ const JevResponse = Schema.Struct({
   usage: Schema.Struct({ input_tokens: TokenCount, output_tokens: TokenCount }),
 });
 
+/**
+ * A run as AI Gateway reports it: the model's response under `result`, next
+ * to the run's `state`. Cloudflare's REST guide shows this object (`id`,
+ * `state`, `result`, `error`, `provider`, `model`, `usage`) as the outcome of
+ * a run without listing the states. Measured 2026-12-11: the gateway logged
+ * `{"state":"Completed","result":{…}}` for a `typesafe/jev` call made through
+ * the binding, where the model page shows the bare response.
+ */
+const JevRun = Schema.Struct({
+  state: Schema.String,
+  result: Schema.optionalKey(Schema.Unknown),
+  error: Schema.optionalKey(Schema.Unknown),
+});
+const COMPLETED = "completed";
+
+/** What a run that did not complete said, as text: `error`, in whatever form it came. */
+const runErrorText = (error: unknown): string => {
+  if (error === undefined || error === null) return "no error text";
+  if (typeof error === "string") return error;
+  if (typeof error === "object" && "message" in error && typeof error.message === "string") {
+    return error.message;
+  }
+  return JSON.stringify(error) ?? String(error);
+};
+
+/**
+ * The model's response out of what the binding returned: the bare response,
+ * as the model page documents it, or the `result` of a completed run. A run
+ * in any other state is a failure that carries the provider's text. Anything
+ * else is passed on and fails the response's own check as `invalid`.
+ */
+export const jevResponseBody = (
+  raw: unknown,
+  id: string,
+): { readonly body: unknown } | { readonly failure: BackendFailed } => {
+  // The bare response has `answers` and no `state`; `state` is a request field.
+  if (typeof raw !== "object" || raw === null || "answers" in raw) return { body: raw };
+  const run = Schema.decodeUnknownOption(JevRun)(raw);
+  if (run._tag === "None") return { body: raw };
+  if (run.value.state.toLowerCase() === COMPLETED) return { body: run.value.result };
+  const said = redactCredentials(runErrorText(run.value.error));
+  const state = redactCredentials(run.value.state).slice(0, 40);
+  if (REGION_REFUSED.test(said)) {
+    return {
+      failure: new BackendFailed({
+        failure: "region_refused",
+        message: explained(REGION_REFUSED_ADVICE, said),
+      }),
+    };
+  }
+  return {
+    failure: new BackendFailed({
+      message: `${id} did not complete (state ${state}): ${said}`.slice(0, MESSAGE_LIMIT),
+    }),
+  };
+};
+
 const unit = (value: number): number => Math.min(1, Math.max(0, value));
 
 /**
- * Jev's `score` is the probability-weighted level and can be fractional; the
- * contract's score is a level index, so it is rounded to the nearest level.
- * Its per-level probabilities are keyed "0", "1", … and become an array.
+ * Maps one of Jev's answers to the contract's, or says why it cannot be used.
+ * The three shapes are the whole of `jev-1.13.0`'s output schema; it has no
+ * refusal or "unknown" answer, so a `choice` always names one of the labels
+ * it was given.
+ *
+ * - `noul`: the probability of yes.
+ * - `choice`: the label, the confidence and one probability per label asked.
+ *   A label that was not asked is not an answer.
+ * - `score`: Jev's `score` is the probability-weighted level and can be
+ *   fractional; the contract's score is a level index, so it is rounded to
+ *   the nearest level. Its per-level probabilities are keyed "0", "1", … and
+ *   become an array. `legend` repeats the criteria and is not used.
  */
-const answerFromJev = (answer: typeof JevAnswer.Type, question: Question): Answer | undefined => {
+const answerFromJev = (answer: typeof JevAnswer.Type, question: Question): Answer | string => {
+  if (answer.type !== question.type) return `a ${answer.type} answer to a ${question.type}`;
   if (answer.type === "noul") return { type: "noul", probability: unit(answer.noul) };
   if (answer.type === "choice") {
+    if (question.type !== "choice") return "a choice answer to another type";
+    if (!Object.hasOwn(question.criteria, answer.choice)) return "a label that was not asked";
     return {
       type: "choice",
       label: answer.choice,
       confidence: unit(answer.confidence),
       probabilities: Object.fromEntries(
-        Object.entries(answer.probabilities).map(([label, value]) => [label, unit(value)]),
+        Object.keys(question.criteria).map((label) => [
+          label,
+          unit(Object.hasOwn(answer.probabilities, label) ? (answer.probabilities[label] ?? 0) : 0),
+        ]),
       ),
     };
   }
-  if (question.type !== "score") return undefined;
+  if (question.type !== "score") return "a score answer to another type";
   const levels = question.criteria.length;
   return {
     type: "score",
@@ -391,7 +463,9 @@ export const WorkersAiBackendLive = Layer.effect(
         { state: call.request.state, questions: jevQuestions(call.request.questions) },
         call.request.deadline_ms,
       );
-      const decoded = Schema.decodeUnknownOption(JevResponse)(raw);
+      const unwrapped = jevResponseBody(raw, target.id);
+      if ("failure" in unwrapped) return yield* unwrapped.failure;
+      const decoded = Schema.decodeUnknownOption(JevResponse)(unwrapped.body);
       if (decoded._tag === "None") {
         return yield* new BackendInvalid({
           message: `${target.id} answered in an unexpected shape`,
@@ -407,10 +481,10 @@ export const WorkersAiBackendLive = Layer.effect(
       const answers: Record<string, Answer> = {};
       for (const [name, question] of Object.entries(call.request.questions)) {
         const answer = response.answers[name];
-        const mapped = answer === undefined ? undefined : answerFromJev(answer, question);
-        if (mapped === undefined) {
+        const mapped = answer === undefined ? "no answer" : answerFromJev(answer, question);
+        if (typeof mapped === "string") {
           return yield* new BackendInvalid({
-            message: `${target.id} gave no usable answer for question ${name}`,
+            message: `${target.id} gave no usable answer for question ${name}: ${mapped}`,
             usage: response.usage,
           });
         }

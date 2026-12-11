@@ -22,7 +22,14 @@ const anthropicReply = (text: string) => ({
 const store = (database = new DatabaseSync(":memory:")) => {
   const alarms = { deliver: true, set: 0 };
   /** What TypeSafe does with a Jev call: answers, or refuses with this text. */
-  const jev: { refusal: string | undefined } = { refusal: undefined };
+  const jev: { refusal: string | undefined; reply: unknown } = {
+    refusal: undefined,
+    reply: {
+      model: "jev-1.13.0",
+      answers: { clear: { type: "noul", noul: 0.9 } },
+      usage: { input_tokens: 30, output_tokens: 4 },
+    },
+  };
   /** `true` while the object's `alarm()` is on the stack: who started the call. */
   let inAlarm = false;
   const calls: Array<{
@@ -66,11 +73,7 @@ const store = (database = new DatabaseSync(":memory:")) => {
           calls.push({ model, options, fromAlarm: inAlarm });
           if (model === "typesafe/jev") {
             return jev.refusal === undefined
-              ? Promise.resolve({
-                  model: "jev-1.13.0",
-                  answers: { clear: { type: "noul", noul: 0.9 } },
-                  usage: { input_tokens: 30, output_tokens: 4 },
-                })
+              ? Promise.resolve(jev.reply)
               : Promise.reject(new Error(jev.refusal));
           }
           return Promise.resolve(
@@ -169,6 +172,38 @@ describe("InferenceStore: Jev calls and the alarm", () => {
     expect(s.alarms.set).toBe(1);
     expect(s.calls).toEqual([expect.objectContaining({ model: "typesafe/jev", fromAlarm: true })]);
     expect(Object.keys(s.calls[0]?.options ?? {}).sort()).toEqual(["gateway", "signal"]);
+  });
+
+  it("reads the run the gateway logged for the deployed probe as ok", async () => {
+    const s = store();
+    // The gateway's log of the Models page probe on 2026-12-11, verbatim.
+    s.jev.reply = JSON.parse(
+      '{"state":"Completed","result":{"model":"jev-1.13.0","answers":{"clear":{"type":"noul","noul":0.97}},"usage":{"input_tokens":294,"output_tokens":20}}}',
+    );
+    const probe = await s.call<ProbeResult>("POST", "/v1/probe", {
+      operation: "classify",
+      model: JEV,
+    });
+    expect(probe).toMatchObject({ status: "ok", operation: "classify", model: JEV, message: "ok" });
+    const mapping = await s.call<TierMapping>("GET", "/v1/tiers");
+    expect(mapping.credentials.providers).toEqual([
+      expect.objectContaining({ provider: "typesafe", outcome: "ok", source: "probe" }),
+    ]);
+  });
+
+  it("reads a run that did not complete as failed, with what the provider said", async () => {
+    const s = store();
+    s.jev.reply = { state: "Failed", error: "upstream model crashed" };
+    const probe = await s.call<ProbeResult>("POST", "/v1/probe", {
+      operation: "classify",
+      model: JEV,
+    });
+    expect(probe).toMatchObject({
+      status: "failed",
+      model: JEV,
+      message: "typesafe/jev did not complete (state Failed): upstream model crashed",
+    });
+    expect(probe).not.toHaveProperty("failure");
   });
 
   it("starts the probes of a save and a Jev classify from the alarm, with usage counted", async () => {

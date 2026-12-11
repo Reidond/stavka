@@ -71,9 +71,10 @@ call carries the data centre's own location. The backend has no other way to
 call the binding (`AiBinding` has `runDetached` only), so a probe from the
 Models page and the probes of a save take the same path.
 
-Jev calls were made directly from the request until this was changed, and the
-451 below was measured on that direct path. Whether TypeSafe serves a Jev call
-started from the alarm is not known: nothing has called it that way yet.
+Jev calls were made directly from the request until 2026-12-11, and TypeSafe
+refused them with HTTP 451 for the operator in Ukraine. Started from the
+alarm, the same call is served (measured 2026-12-11, below): the refusal was
+of the caller's location, as Anthropic's was.
 
 A call can only wait for that alarm, so the wait is bounded. While calls
 wait, the alarm is set again after 250 ms, then after pauses that double up to
@@ -101,15 +102,19 @@ backend path a classify call takes:
   purpose-built classifier, cheaper, with no output charge. TypeSafe does not
   serve every region. On 2026-12-10 the deployment got HTTP 451,
   `AiGatewayError: 7003: … Typesafe is not available in your region`, for the
-  operator in Ukraine, so its probe failed and it could not be saved. That
-  call was started from the operator's request (the direct path), so it
-  carried the operator's country. Jev calls are now started from the alarm
-  like Anthropic's, and the measurement has to be taken again on a deployment
-  with that change: probe `typesafe/jev-1.13.0` from the Models page. Until
-  then it is not known whether Jev answers.
-- `anthropic/claude-haiku-5.5` is the proposal, for that reason only: a
-  proposal has to be able to pass its probe. If the Jev probe passes, enter
-  `typesafe/jev-1.13.0` on the Models page instead; nothing else changes.
+  operator in Ukraine. That call was started from the operator's request
+  and carried the operator's country. Measured again on 2026-12-11 with the
+  call started from the alarm: TypeSafe answered the Models page probe with
+  HTTP 200 in 143 and 154 ms (AI Gateway's log, time at the provider), and
+  the provider line read "TypeSafe: answering". So the refusal was of the
+  caller's location, and Jev is served from the detached path. Those probes
+  were still reported `invalid`, because the response arrived inside a run
+  object (see "Jev's response" below); with that read, the probe has to be
+  taken once more before Jev is saved. Nothing here measures its accuracy.
+- `anthropic/claude-haiku-5.5` is still the proposal, because it is the model
+  whose probe has passed on the deployment. Once the Jev probe reads "ok",
+  enter `typesafe/jev-1.13.0` on the Models page instead; nothing else
+  changes.
   The Haiku price is Anthropic's list price for prompts up to 100K tokens.
 
 These are proposals. `GET /v1/tiers` shows them with `last_probe: null` and
@@ -122,6 +127,35 @@ every `classify` and `decide` answers `failed`.
   the suffixed id otherwise, and fails the call unless the response reports
   `jev-<version>`. If Cloudflare moves `typesafe/jev` to another version, calls
   fail instead of following it.
+- **Jev's response.** Cloudflare's model page and its raw output schema
+  (`developers.cloudflare.com/ai/models/typesafe/jev/`, read 2026-12-11)
+  give the response as `{model, answers, usage}`. Through the binding the
+  gateway logged it inside a run object,
+  `{"state":"Completed","result":{"model":"jev-1.13.0","answers":{…},"usage":{…}}}`
+  (measured 2026-12-11; Cloudflare's AI Gateway REST guide shows the same
+  object, with `id`, `error`, `provider`, `model` and `usage`, as a run's
+  outcome and does not list the states). The service accepts both: an
+  object with `answers` is the response itself; otherwise an object with a
+  text `state` is a run, whose `result` is the response when the state is
+  `Completed` (compared without case). A run in any other state is `failed`
+  with the message `typesafe/jev did not complete (state <state>): <the
+  run's error text>`, or `region_refused` when that text is a region
+  refusal. Anything else is `invalid`, "answered in an unexpected shape".
+- **Jev's answers.** `jev-1.13.0` has three question types and one answer
+  shape for each; the output schema allows nothing else, so there is no
+  refusal or "unknown" answer, and a `choice` always names one of the labels
+  it was given (Cloudflare's advice is to add a fallback label such as
+  `other` where that matters). `noul` `{noul}` becomes `{probability}`.
+  `choice` `{choice, confidence, probabilities{label: p}}` becomes
+  `{label, confidence, probabilities}` with one probability per label asked
+  (a label Jev left out is 0, a key that was not asked is dropped). `score`
+  `{score, confidence, legend, probabilities{"0": p, …}}` becomes
+  `{score, confidence, probabilities[]}`; `legend` repeats the criteria and
+  is not used. Numbers are clamped to 0..1. An answer that is missing, of
+  another type than its question, or a `choice` of a label that was not
+  asked makes the whole result `invalid`, with the usage kept and the
+  question named. `typesafe/jev-1.14.0` adds a beta `box` question; this
+  service does not send it.
 - **Classify on Claude.** One Messages turn with no tools: a fixed system
   prompt, then one user message holding the state and the questions as JSON.
   The reply is one JSON object with an answer per question; `max_tokens` is
@@ -254,25 +288,32 @@ Read and tested (`tests/detached-calls-waiting.test.ts`):
 ## What only a live probe can settle
 
 The request and response shapes follow Cloudflare's documentation of
-2026-12-10. Measured on the deployment that day: Anthropic decide probes
-answer when started detached, and `typesafe/jev`, called directly from the
-request, answered HTTP 451 for the operator's region. These points are still
+2026-12-10 and, for Jev, of 2026-12-11. Measured on the deployment:
+Anthropic decide probes answer when started detached (2026-12-10);
+`typesafe/jev` called directly from the request answered HTTP 451 for the
+operator's region (2026-12-10) and, started detached, answers with HTTP 200
+in about 150 ms at the provider (2026-12-11). These points are still
 assumptions:
 
-- Jev started from the alarm has not been called. Open: whether TypeSafe
-  serves it (the 451 may have been a refusal of the caller's country, as
-  Anthropic's 403 was, or of the account or the data centre's region, which
-  a detached start does not change). After deploy, probe
-  `typesafe/jev-1.13.0` (classify) on the Models page. "ok" means the direct
-  path was the cause; "refused by region" with "TypeSafe: refused by region"
-  means it was not, and Haiku stays the sergeant model.
+- Whether the binding returns Jev's run object, as the gateway logged it, or
+  only its `result`. Both are read. After deploy, probe
+  `typesafe/jev-1.13.0` (classify) on the Models page: it should read "ok".
+- Only a `noul` answer has been seen from the deployment. `choice` and
+  `score` answers are read as Cloudflare's schema gives them.
+- What a run that did not complete looks like: its states other than
+  `Completed` and the form of its `error` are not documented. A text, an
+  object with `message`, or any other JSON is quoted in the failure.
+- Jev's latency for the caller, which adds the wait for the alarm to the
+  150 ms at the provider, against the 2 second target, and its accuracy on
+  recorded squad situations (S11).
 - Classify on `anthropic/claude-haiku-5.5` has not been called. Open: that
   the binding passes `thinking: {"type": "disabled"}` through, that Haiku
   returns the bare JSON object the prompt asks for, that `classifyMaxTokens`
   is enough for its reply, and the latency against the 2 second target.
 
 - `env.AI.run` returns the documented response object directly for
-  third-party models, and reports `model: "jev-1.13.0"` for `typesafe/jev`.
+  Anthropic models. `typesafe/jev` reports `model: "jev-1.13.0"` (measured
+  2026-12-11).
 - The `signal` option stops the upstream call. It is in
   `@cloudflare/workers-types` but not in the documentation.
 - Errors are recognised by the gateway code in the thrown message
