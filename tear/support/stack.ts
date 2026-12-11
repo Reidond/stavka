@@ -177,6 +177,11 @@ export class Stack {
     const response = await fetch(`${this.info.appUrl}${path}`, {
       method,
       headers,
+      // A pooled connection the app's server has already closed fails the
+      // request ("socket connection was closed unexpectedly"), which happens
+      // under load when the gap between a trial's requests grows. A fresh
+      // connection per request costs nothing on localhost.
+      keepalive: false,
       ...(options.body === undefined ? {} : { body: options.body }),
     });
     const text = await response.text();
