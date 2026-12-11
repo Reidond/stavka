@@ -2,23 +2,28 @@ import { ago, bytes, clock, dateTime, duration, span } from "@stavka/app/view/fo
 import {
   bridgeView,
   buildSource,
+  checkChoices,
+  checkNote,
   defaultLogFilter,
   isActive,
   logQuery,
-  runElapsedMs,
   runSummary,
+  runTiming,
   unreachableAdvice,
   unreachableTitle,
 } from "@stavka/app/view/host";
 import {
+  CHECK_SCENARIO_NAMES,
   type CheckRun,
   type DoctorReport,
   type InstallState,
   type LogPage,
   MAX_LOG_LINES,
   RunId,
+  runScenario,
   type ServerStatus,
   Slug,
+  startCheckRequest,
 } from "@stavka/host-api";
 import type { HostStatus } from "@stavka/operator-api";
 import { Duration, Effect, Option } from "effect";
@@ -374,35 +379,26 @@ export const hostInstallWait = define({
 // --- checks ------------------------------------------------------------------------------
 
 const runLine = (run: CheckRun, now: number): ReadonlyArray<string> => {
-  const elapsed = runElapsedMs(run, now);
   return [
     run.run_id,
-    run.kind,
+    runScenario(run),
     run.status,
     run.build ?? "Synced sources",
     ago(run.created_at_ms, now),
-    elapsed === null
-      ? "not started"
-      : `${run.finished_at_ms === null ? "running" : "took"} ${duration(elapsed)}`,
+    runTiming(run, now),
     runSummary(run),
   ];
 };
 
 const runText = (run: CheckRun, now: number): string => {
-  const elapsed = runElapsedMs(run, now);
   return blocks(
     section(
-      `${run.run_id} · ${run.kind}: ${run.status}`,
+      `${run.run_id} · ${runScenario(run)}: ${run.status}`,
       facts([
         ["Result", runSummary(run)],
         ["Build", run.build ?? "Synced sources"],
         ["Created", dateTime(run.created_at_ms)],
-        [
-          "Time",
-          elapsed === null
-            ? "not started"
-            : `${run.finished_at_ms === null ? "running" : "took"} ${duration(elapsed)}`,
-        ],
+        ["Time", runTiming(run, now)],
         ["Source hash", run.source_hash],
         ["Game version", run.game_version],
       ]),
@@ -457,13 +453,14 @@ export const hostCheck = define({
   control: "the Check select, the Build field and the Run check button of the Checks panel",
   summary: "Run a check on a throwaway server and read its result",
   details: [
-    "A check compiles the addon on a throwaway server container with no network and, for a smoke check, runs the scenario. One check runs at a time; the public server is not touched.",
+    "A check runs one scenario on a throwaway server container, one at a time; the public server is not touched. The scenarios, as the Check select lists them:",
+    ...checkChoices.map((choice) => `  ${choice.label}: ${choice.description} (${choice.aside}).`),
     "Reads the run every 3 s until it ends, as the panel does; --no-wait returns the run id at once.",
     "Exit 0 when the run passed; 1 when it failed, was blocked or timed out.",
   ],
   config: {
-    kind: Argument.choice("kind", ["smoke", "compile"]).pipe(
-      Argument.withDescription("smoke: compile and run the scenario. compile: compile only"),
+    scenario: Argument.choice("scenario", CHECK_SCENARIO_NAMES).pipe(
+      Argument.withDescription("The scenario to run, as the Check select names it"),
     ),
     build: Flag.string("build").pipe(
       Flag.withSchema(Slug),
@@ -479,9 +476,7 @@ export const hostCheck = define({
       const operator = yield* Operator;
       const build = Option.getOrUndefined(input.build);
       const started = yield* operator.call((api) =>
-        api.host.startCheck({
-          payload: build === undefined ? { kind: input.kind } : { kind: input.kind, build },
-        }),
+        api.host.startCheck({ payload: startCheckRequest(input.scenario, build) }),
       );
       if (input.noWait) {
         return yield* emit(
@@ -490,7 +485,10 @@ export const hostCheck = define({
             `Started check ${value.run_id}. Read it with: stavka host check-result ${value.run_id}`,
         );
       }
-      yield* explain(`Started check ${started.run_id}; reading it every 3 s until it ends.`);
+      yield* explain(
+        checkNote(input.scenario),
+        `Started check ${started.run_id}; reading it every 3 s until it ends.`,
+      );
       let run = yield* operator.call((api) =>
         api.host.getCheck({ params: { run_id: started.run_id } }),
       );
@@ -520,7 +518,7 @@ export const hostChecks = define({
         return runs.length === 0
           ? "No check runs. Runs appear here with their result: passed, failed, blocked or timeout."
           : table(
-              ["Run", "Kind", "Status", "Build", "Created", "Time", "Result"],
+              ["Run", "Scenario", "Status", "Build", "Created", "Time", "Result"],
               runs.map((run) => runLine(run, now)),
             );
       });
