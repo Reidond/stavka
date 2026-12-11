@@ -24,6 +24,7 @@ ssh silverblue 'chmod 600 ~/stavka/server/profile/profile/stavka.json'
 | `api_key` | The game's machine bearer (`PRODUCT.md` section 10) |
 | `access_client_id`, `access_client_secret` | The Cloudflare Access service token for `stavka.sands.red` |
 | `map_name`, `engine_faction`, `faction`, `doctrine` | `Arland`; `USSR` or `US`; the commander's side; `balanced`, `aggressive` or `defensive` |
+| `opposition` | Optional, `true` when absent: the engine's FIA ambient patrols appear near the commander's squads and fight (`mods/Stavka/README.md`). `false` leaves every base undefended, as before 2026-12-11 |
 | `max_groups`, `manpower` | Group cap (1–20; a profile asking for more is refused and the log says so) and the abstract reserve, which gets a failed spawn's six back |
 
 The origin is pinned to `https://stavka.sands.red` in the addon and is not a

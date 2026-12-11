@@ -69,6 +69,14 @@ export const CHECK_SCENARIOS = [
     kind: "smoke",
   },
   {
+    name: "combat",
+    summary: "The bridge orders three squads against a base the engine's FIA patrols defend",
+    expected_seconds: 400,
+    timeout_seconds: 800,
+    network: "outbound",
+    kind: "smoke",
+  },
+  {
     name: "capture",
     summary: "The unmodified bridge against a loopback endpoint that scripts a tour of orders",
     expected_seconds: 60,

@@ -1,0 +1,122 @@
+import { operatorErrorStatus } from "@stavka/operator-api";
+import { Data, Runtime, Schema } from "effect";
+import { HttpClientError } from "effect/unstable/http";
+
+/**
+ * How a command ended when it did not succeed.
+ *
+ * - `failure`: the origin, a service behind it or the game host did not do it.
+ * - `usage`: the command line was wrong; nothing was sent.
+ * - `unauthorized`: no Access token, an expired one, or not the owner.
+ * - `not_found`: the session, decision, run or build does not exist.
+ * - `refused`: the contract said no (a conflict, a rejected probe, a bad
+ *   request), or a destructive action was not confirmed.
+ */
+export type FailureKind = "failure" | "usage" | "unauthorized" | "not_found" | "refused";
+
+/** The process exit code of each kind. `0` is success. */
+export const EXIT_CODES = {
+  failure: 1,
+  usage: 2,
+  unauthorized: 3,
+  not_found: 4,
+  refused: 5,
+} as const satisfies Record<FailureKind, number>;
+
+export class CliFailure extends Data.TaggedError("CliFailure")<{
+  readonly kind: FailureKind;
+  /** The contract's error code, or one of the CLI's own. */
+  readonly code: string;
+  readonly message: string;
+  /** What to do about it, when the CLI knows. */
+  readonly hint?: string;
+  /** More of the answer, for `--json`: the probes of a rejected save. */
+  readonly detail?: unknown;
+}> {
+  override readonly [Runtime.errorExitCode]: number = EXIT_CODES[this.kind];
+  // `main` prints it, in words or as JSON; the runtime must not print it again.
+  override readonly [Runtime.errorReported] = false;
+}
+
+export const failure = (
+  kind: FailureKind,
+  code: string,
+  message: string,
+  hint?: string,
+): CliFailure =>
+  new CliFailure(hint === undefined ? { kind, code, message } : { kind, code, message, hint });
+
+const kindOfStatus = (status: number): FailureKind => {
+  if (status === 401 || status === 403) return "unauthorized";
+  if (status === 404) return "not_found";
+  if (status === 400 || status === 409) return "refused";
+  return "failure";
+};
+
+const Envelope = Schema.Struct({
+  error: Schema.Struct({ code: Schema.String, message: Schema.String }),
+});
+const isEnvelope = Schema.is(Envelope);
+
+export const loginHint = (origin: string): string =>
+  `Sign in once with: cloudflared access login ${origin}`;
+
+/**
+ * One failed operator API call as a `CliFailure`. A declared error keeps its
+ * code and message, and its kind follows the HTTP status the contract gives
+ * that error. Anything else is the network, Cloudflare Access answering
+ * instead of the app, or a reply outside the contract.
+ */
+export const fromCallError =
+  (origin: string) =>
+  (error: unknown): CliFailure => {
+    if (error instanceof CliFailure) return error;
+    if (isEnvelope(error)) {
+      const { code, message } = error.error;
+      const kind = kindOfStatus(operatorErrorStatus(error) ?? 500);
+      return new CliFailure({
+        kind,
+        code,
+        message,
+        ...(kind === "unauthorized" && code === "ACCESS_REQUIRED"
+          ? { hint: loginHint(origin) }
+          : {}),
+        ...("probes" in error.error ? { detail: { probes: error.error.probes } } : {}),
+      });
+    }
+    if (HttpClientError.isHttpClientError(error)) {
+      const status = error.response?.status;
+      if (status === undefined) {
+        return failure(
+          "failure",
+          "REQUEST_FAILED",
+          `The request to ${origin} did not complete.`,
+          "Check the network and the origin (STAVKA_ORIGIN).",
+        );
+      }
+      // Access answers before the app does: a redirect to its login page, or
+      // its own 401/403, for a token it does not accept.
+      if ((status >= 300 && status < 400) || status === 401 || status === 403) {
+        return failure(
+          "unauthorized",
+          "ACCESS_REQUIRED",
+          `Cloudflare Access did not accept the token for ${origin} (HTTP ${status}).`,
+          loginHint(origin),
+        );
+      }
+      return failure(
+        kindOfStatus(status),
+        "UNEXPECTED_STATUS",
+        `${origin} answered HTTP ${status}, which the operator API does not declare for this call.`,
+      );
+    }
+    if (Schema.isSchemaError(error)) {
+      return failure(
+        "failure",
+        "BAD_REPLY",
+        `${origin} answered outside the operator API's contract.`,
+        "This CLI and the deployment may be built from different commits: compare `stavka revision` with this checkout.",
+      );
+    }
+    return failure("failure", "REQUEST_FAILED", `The request to ${origin} did not complete.`);
+  };

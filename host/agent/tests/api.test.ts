@@ -888,7 +888,7 @@ describe("checks", () => {
     // Only the scenarios whose engine needs its backend get a network.
     expect(
       fake.created.filter((spec) => spec.network === "outbound").map((spec) => spec.command[1]),
-    ).toEqual(["seize", "capture", "stats"]);
+    ).toEqual(["seize", "combat", "capture", "stats"]);
     // The scenario decides when a request names both; a name off the list is refused.
     const both = await call("POST", "/v1/checks", { body: { kind: "compile", scenario: "chain" } });
     expect(await finishedRun(both.body.run_id)).toMatchObject({ kind: "smoke", scenario: "chain" });

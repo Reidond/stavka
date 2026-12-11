@@ -1,7 +1,7 @@
+import { errorBody } from "@stavka/operator-api";
 import { Effect } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
 
-import { errorBody } from "../api/errors";
 import { Bindings, type FetchBinding } from "./upstream";
 
 const noStore = { "cache-control": "no-store" } as const;
