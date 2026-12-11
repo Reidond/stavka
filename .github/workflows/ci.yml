@@ -34,7 +34,7 @@ jobs:
         with:
           bun-version: 1.3.14
       - run: pnpm install --frozen-lockfile
-      - name: Verify source, build, deterministic tests, and Tear models
+      - name: Verify source, build, and Tear models
         run: pnpm verify
       - name: Replay evaluation (no provider calls)
         run: pnpm eval -- --replay

@@ -14,7 +14,7 @@ const result = yield * client.inference.classify({ payload });
 ```
 
 with `FetchHttpClient.Fetch` set to the binding's `fetch`. The host in the URL
-is never resolved; `tests/http.test.ts` does the same against the handler.
+is never resolved.
 
 ## Shape
 
@@ -28,7 +28,7 @@ is never resolved; `tests/http.test.ts` does the same against the handler.
 | `src/workers-ai-backend.ts` | Layer over `env.AI.run` for Jev and Anthropic models                            |
 | `src/anthropic-classify.ts` | Classify on an Anthropic model: the prompt, the token bound, reading the reply  |
 | `src/replay-backend.ts`     | Layer that answers only from `ReplayCase` recordings                            |
-| `src/scripted-backend.ts`   | Fake for unit tests                                                             |
+| `src/scripted-backend.ts`   | Scripted backend                                                                |
 | `src/detached-calls.ts`     | Starts Anthropic calls from the alarm, with a bounded wait                      |
 | `src/*-repository.ts`       | All SQL: tier mapping, idempotency records, daily usage, provider observations  |
 | `src/config.ts`             | Effect Config, with the proposed tiers and the price table                      |
@@ -261,13 +261,13 @@ One SQLite database in the Durable Object. Every table is created with
 rewritten: `tier_mapping`, `tier_mapping_meta`, `usage_daily` and the
 idempotency table are as they were; `provider_observation` and
 `service_counter` were added empty next to them. An object that already holds
-a mapping and usage keeps both (`tests/durable-object.test.ts`).
+a mapping and usage keeps both.
 
 ## What is known about a call left waiting
 
 Observed once on 2026-12-10: the first probe after a deploy ended at its 10
 second deadline with no gateway log entry, and the retry answered in 1 second.
-Read and tested (`tests/detached-calls-waiting.test.ts`):
+Read from the code:
 
 - A call queued while the alarm handler runs, or right after it emptied the
   queue, sets the alarm itself and is started by the next one. Not a cause.
@@ -346,7 +346,7 @@ assumptions:
 
 ## Checks
 
-`pnpm verify` runs the unit tests and bundles the Worker with
+`pnpm verify` runs the Tear models in `tear/inference` and bundles the Worker with
 `wrangler deploy --dry-run`. `pnpm eval -- --replay` runs `eval:replay`, which
 sends the cases in `fixtures/replay` through the service over the replay
 backend and requires each recorded result back.

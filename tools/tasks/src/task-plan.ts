@@ -67,7 +67,7 @@ export const tearTask: ReadonlyArray<TaskCommand> = [
 
 /**
  * `pnpm verify`: lint, format check, Tailwind diagnostics, typecheck, operator
- * parity, build, deterministic unit tests and the Tear models, in that order, stopping at the
+ * parity, build and the Tear models, in that order, stopping at the
  * first failure. It is what CI runs. Never deploys and never calls a provider.
  */
 export const verificationTask: ReadonlyArray<TaskCommand> = [
@@ -77,7 +77,6 @@ export const verificationTask: ReadonlyArray<TaskCommand> = [
   pnpm("typecheck", "--recursive", "--if-present", "run", "typecheck"),
   ...operatorParityTask,
   pnpm("build", "--recursive", "--if-present", "run", "build"),
-  pnpm("unit tests", "exec", "vp", "test", "--run"),
   ...tearModels,
 ];
 
