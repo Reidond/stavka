@@ -169,7 +169,14 @@ from TypeSafe AI, not an LLM: it takes a `state` and a map of named
   code and hands Jev a compact list of facts.
 - TypeSafe does not serve every region. Measured 2026-12-10: the deployment
   got HTTP 451, "Typesafe is not available in your region", for the operator
-  in Ukraine, so Jev cannot be the sergeant model there.
+  in Ukraine. That call was started from the operator's request and carried
+  the operator's country, as the Anthropic calls did that were refused the
+  same day (section 4.5). Measured again 2026-12-11 with the call started
+  from the Inference service's timer: TypeSafe answered with HTTP 200 in 143
+  and 154 ms at the provider. The refusal was of the caller's location, and
+  Jev is served from the timer path. The sergeant tier stays on a small
+  Claude model until a Jev probe reads "ok" on the Models page and the owner
+  saves it; Jev's accuracy is not measured (spike S11).
 
 **Claude as the classifier.** Where Jev is not served, the sergeant tier maps
 to a small Claude model instead. The service asks the same typed questions in
@@ -235,10 +242,13 @@ used and latency.
 
 - No tools, no file or network access for any model, one turn per request.
 - Target deadlines are 2 seconds for classify and 60 seconds for decide.
-- A call to a Claude model, decide or classify, is started from the service's
-  own timer, not from the request that asked for it, so it carries the data centre's location and not the
+- Every model call, Jev or Claude, decide, classify or a probe from the
+  Models page, is started from the service's own timer, not from the request
+  that asked for it, so it carries the data centre's location and not the
   caller's. Anthropic's edge refused calls whose chain started in Ukraine
-  while the key was valid (measured 2026-12-10). The wait for that timer is
+  while the key was valid (measured 2026-12-10), and TypeSafe refused Jev
+  the same way and serves it from the timer (measured 2026-12-11, section
+  4.2). The wait for that timer is
   bounded: a call it has not started within half the deadline (0.5 to 5
   seconds) is `failed` with its own message and is never sent from the
   request instead.
@@ -912,7 +922,7 @@ tasks players; a second commander for the opposing faction.
 | S8 | **First measurement 2026-12-10**, `-logStats`, Arland Game Master, no players, no combat, squads spawned by the bridge and sent on a sweep: 72 AI characters (12 squads) run at 1.0 ms per frame, 128 at 1.0–1.1 ms. The server stops at 128–129 AI characters: 25 and 50 requested squads both end at 22–23, and `-aiLimit 400` does not raise it. The ceiling met first is that native limit, not CPU. Still open: where the 128 limit is set, and frame time with players and combat | M4 |
 | S9 | Should the commander act through Conflict's native HQ Commander seat and spend real supplies, as AI Commander does, instead of an abstract reserve | After release |
 | S10 | Play General Staff and AI Commander on the host: what do they already do well, and where do the three release items visibly differ | M1 |
-| S11 | The sergeant model in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether Jev needs a TypeSafe key or bills through Cloudflare. Answered in part: Jev is refused by region (HTTP 451 for the operator in Ukraine, 2026-12-10), so the deployment classifies with `anthropic/claude-haiku-5.5` through the decide path. Still open, now for Haiku first: latency against the 2 second target, accuracy on recorded squad situations, how far its stated probabilities can be trusted as thresholds, and the hourly cost; for Jev, everything above where it is served | M2 |
+| S11 | The sergeant model in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether Jev needs a TypeSafe key or bills through Cloudflare. Answered in part: Jev was refused by region (HTTP 451 for the operator in Ukraine, 2026-12-10) on a call started from the operator's request, so the deployment classifies with `anthropic/claude-haiku-5.5` through the decide path. Measured 2026-12-11 with Jev calls started from the service's timer like Anthropic's: TypeSafe answers the Models page probe with HTTP 200 in 143 and 154 ms at the provider (AI Gateway's log), so the refusal was of the caller's location and Jev is served from the timer path. The response comes inside a run object, `{state, result}`, which the service reads since that day; a Jev probe that reads "ok" on the Models page is still to be taken. Not measured for Jev: latency for the caller including the wait for the timer, accuracy, rate limits. Still open, now for Haiku first: latency against the 2 second target, accuracy on recorded squad situations, how far its stated probabilities can be trusted as thresholds, and the hourly cost; for Jev, everything above where it is served | M2 |
 | S12 | Anthropic models through `env.AI.run`: structured output behaviour and where the operator's key is stored. Answered in part: the key is a Secrets Store secret named `<gateway>_anthropic_default` plus a provider entry on the gateway; a call whose chain starts from a caller in Ukraine is refused by Anthropic's edge, so decide calls start from a timer. Structured output behaviour is still open | M2 |
 | S13 | Can a Worker reach a tunnel-published service through a private binding, with no public hostname? If not, the host agent needs an Access-protected hostname and an exception to the single-origin rule | M4 |
 | S15 | **Answered 2026-12-10.** Can the commander's AI squads take a Conflict base with no player present? Not as shipped: `ConflictMilitaryBase.et`, the prefab of every base on Conflict Arland except the two headquarters, sets `m_bCapturingRequiresPlayer` on `SCR_CampaignSeizingComponent`, so a faction with no player in the 50 m capture area is never the prevailing one and the timer never starts. With that requirement lifted by the addon on the bridge's authority, two squads took Moss Hill about 30 s after it was lifted and one squad in 103 s, the owner changed by the engine; on the live server with no player the rule commander's squads took Airport North 4 min 57 s into the match. Since then the objective says whether it can be taken now (`capturable`). Still open: whether a base the commander holds should cost supplies as it does for players | M1 |

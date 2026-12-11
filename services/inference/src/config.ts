@@ -46,8 +46,9 @@ export class InferenceConfig extends Context.Service<InferenceConfig, InferenceC
  *
  * The sergeant tier has two supported models: `typesafe/jev-1.13.0` and
  * `anthropic/claude-haiku-5.5`. Haiku is proposed because TypeSafe refuses
- * Jev by region (HTTP 451 for the operator in Ukraine, measured 2026-12-10)
- * and a proposal that cannot pass its probe cannot be saved.
+ * Jev for a call started from the operator's request (HTTP 451 in Ukraine,
+ * measured 2026-12-10). Started detached it is served (2026-12-11), but no
+ * Jev probe has read `ok` on the deployment yet, and Haiku's has.
  */
 export const PROPOSED_TIERS: TierSettings = {
   "stavka/sergeant": { model: "anthropic/claude-haiku-5.5", daily_spend_cap_usd: 1 },
