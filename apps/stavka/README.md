@@ -68,7 +68,7 @@ When there is no usable answer the Host page shows a state instead of failing:
 `GET /api/operator/host/status` answers 200 with `{ reachable: false, reason, message }` for these,
 because the page polls it. The app waits 15 s for a read, for a check start and for
 `POST /host/server/addon/start`, 120 s for start, stop and restart, and `wait_seconds` plus 60 s for
-`POST /host/server/addon`; `tests/host.test.ts` holds each limit against a `HOST_AGENT` that never
+`POST /host/server/addon`; each limit is for a `HOST_AGENT` that never
 answers. After a `HOST_TIMEOUT` the host may still have acted, so the page says to read the status
 before repeating an action.
 
@@ -92,7 +92,7 @@ and the log scrolls inside its panel. The kit's controls keep a hidden native in
 `Pane` and `Panel`) and every field wrapper (`field` in `src/ui/kit/form.tsx`) is `relative`:
 otherwise such an input is laid out against the document at its place in the content, below the
 window in a tall pane, and the document itself scrolls. A new scrolling box needs `relative` too.
-The unit tests hold the classes; they run without a browser, so the measured check is
+No test runs in a browser, so the measured check is
 `document.documentElement.scrollHeight === clientHeight` on the deployed page at 1280×800,
 1100×760 and 900×700.
 

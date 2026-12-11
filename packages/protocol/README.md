@@ -2,7 +2,8 @@
 
 Protocol v1 between the Arma Reforger addon (`mods/Stavka`) and the Commander,
 as Effect Schemas. The reference is the addon source; `PRODUCT.md` section 7
-has the overview and `tests/` decodes real engine bodies from `host/captures`.
+has the overview, and the Commander replay (`pnpm eval -- --replay`) decodes real
+engine bodies from `host/captures`.
 
 Bodies are decoded closed: a key the schema does not name is refused (HTTP 400,
 which stops the addon's bridge), not stripped. A new key is therefore additive

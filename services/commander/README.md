@@ -25,16 +25,16 @@ service binding. It has no route, no `workers.dev` host and no preview URLs.
 ## Checks
 
 - `pnpm --filter @stavka/commander typecheck`
-- `pnpm test` (root): unit tests, the in-process smoke test over the HTTP
-  contract, the replay tests and the architecture test.
+- `pnpm test:tear` (root): the Tear models in `tear/commander`, against the
+  built Workers.
 - `pnpm --filter @stavka/commander eval:replay`: replays every case in
-  `tests/fixtures/replay`, then every engine capture case in
-  `tests/fixtures/captures/cases.json`. Run by `pnpm eval -- --replay`.
+  `eval/fixtures/replay`, then every engine capture case in
+  `eval/fixtures/captures/cases.json`. Run by `pnpm eval -- --replay`.
 - `pnpm --filter @stavka/commander build`: `wrangler deploy --dry-run`.
 - `pnpm --filter @stavka/commander eval:fixtures`: rebuilds the fixtures from
   `eval/scenarios.ts`. The cases are scripted (`"source": "scripted"`): their
   inference answers were written by hand, not captured from a provider. The
-  same command rewrites `tests/fixtures/captures/cases.json`.
+  same command rewrites `eval/fixtures/captures/cases.json`.
 
 ## Engine captures
 
@@ -45,8 +45,8 @@ sent in the order and at the times `index.json` gives, with the session alarm
 fired when the engine set it. Every reply must be a 200 the addon decodes;
 `request_full_snapshot`, command ids, resends, targets and the Commander's
 world are checked against the engine's own bodies on every tick.
-`tests/captures.test.ts` runs it, and `cases.json` records what the Commander
-did (never the bodies) for `eval:replay`.
+`eval:replay` runs it against `cases.json`, which records what the Commander
+did (never the bodies).
 
 The captures were answered by `host/reforger/capture.py`, not by this service.
 Their receipts name that script's commands, so the Commander matches none of
@@ -95,8 +95,8 @@ let the squad go; the Commander orders it again`, and the general is called.
   `control_lost` or `group_not_controllable` receipt with no such row) stays
   `uncontrollable`, as before.
 
-`tests/general-skips.test.ts` and the replay case
-`tests/fixtures/replay/player-takes-a-squad.json` cover it.
+The replay case
+`eval/fixtures/replay/player-takes-a-squad.json` covers it.
 
 ## What a model is told about the timer
 

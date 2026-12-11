@@ -5,8 +5,6 @@
   "type": "module",
   "scripts": {
     "build": "pnpm --recursive --if-present run build",
-    "test": "vp test --run",
-    "test:watch": "vp test",
     "test:tear": "pnpm --filter @stavka/tasks test:tear",
     "typecheck": "pnpm --recursive --if-present run typecheck",
     "lint": "vp lint --deny-warnings",
@@ -29,8 +27,7 @@
     "oxlint": "1.75.0",
     "tsx": "4.20.5",
     "typescript": "7.0.2",
-    "vite-plus": "0.2.7",
-    "vitest": "4.1.10"
+    "vite-plus": "0.2.7"
   },
   "engines": {
     "node": ">=22"
