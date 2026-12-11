@@ -7,12 +7,12 @@ lives under `~/stavka` and in rootless Podman storage.
 | Path | What it is |
 |---|---|
 | `reforger/Dockerfile` | The `reforger-server` image: Debian, SteamCMD, uv with a managed Python for the helpers. No game files and no credentials. Labelled `stavka.game-version` from `game.lock` |
-| `reforger/entrypoint.sh` | `install`, `version`, `server`, `check`, `report`, `capture-selftest` |
+| `reforger/entrypoint.sh` | `install`, `version`, `public`, `server`, `check`, `report`, `capture-selftest` |
 | `reforger/check.sh` | The check itself, inside the container: start the server, watch its log, build the result. Used by `mod-check` and by the host agent |
 | `reforger/report.py` | Builds the one result document from a run directory |
 | `reforger/run-check.sh` | Host side of `mod-check`: lock, run directory, throwaway container, outer deadline, teardown |
 | `reforger/capture.py` | Check-only capture endpoint and scripted commander |
-| `reforger/game.lock` | The pinned Steam build and game version |
+| `reforger/game.lock` | The pinned Steam build and game version: the build Steam's public branch serves (below) |
 | `reforger/reforger-server.container` | Quadlet unit for the long-running server |
 | `reforger/profile.example/` | Credential-free template of the server profile |
 | `agent/` | The host agent: control API and CLI for the containers above (`agent/README.md`) |
@@ -20,6 +20,8 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/host-setup` | Explicit operator action: build the image, create the volume, install or update the game, install the server unit |
 | `bin/agent-update` | Explicit operator action: build the host agent on the host from a commit and restart it, or roll it back (`agent/README.md`) |
 | `bin/mod-check` | The check loop, run from a developer machine |
+| `client/` | The `game-client` image: Steam for Linux, a display on the GPU, noVNC and the tools to drive it. No game files, no account. For tests that need a player ("The game client", below) |
+| `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
 | `captures/arma-<version>-seize/` | The `seize` scenario: two squads attack an enemy base and it becomes `friendly`, with the capture progress in between |
@@ -43,6 +45,112 @@ version label, and a check is `blocked` (`game_version_mismatch`) when the
 volume holds another build. Checks mount the volume read-only and never
 contact Steam. The host agent and the tunnel connector are installed as their
 own READMEs describe.
+
+### Which build: Steam's public branch
+
+The server runs the build that Steam's public branch serves, because that is
+the build players have. A client joins only a server whose game scripts have
+the same checksum, so a client on another game version is refused at connect.
+`--install-game` installs the public branch (anonymous SteamCMD, no `-beta`),
+and `game.lock` pins what it installed.
+
+Since 2026-12-11 the pin is build 26634883 of the dedicated server, which
+reports `version 1.9.0.42 built 2026-11-12 19:48:40 UTC`, engine 193598. Before
+it, the volume held build 26937022, game 1.9.0.47 (built 2026-11-25), engine
+193814. That build was what the public branch served when the first install
+began on 2026-12-10 at about 15:24 UTC. Steam's app info says the public branch
+was set back at 15:24:47 UTC (game, app 1874880, to build 26639613) and
+15:25:33 UTC (server, to build 26634883), while that install was still
+downloading; it finished on 1.9.0.47 at 15:38 UTC. On 2026-12-11 a client on
+the public branch was refused by our server with `RplConnection::ValidationError
+remote script source code checksum does not match! local=0x5B01A3DC75790A8D
+remote=0x6F3D04892725EFEA`. Running 1.9.0.42 is a reversible decision of
+2026-12-11 (`PRODUCT.md` section 9). The 1.9.0.47 volume is kept as an archive
+(below).
+
+The pin goes stale whenever Bohemia moves the public branch, forward or back.
+To see whether it has moved:
+
+```bash
+ssh silverblue podman run --rm localhost/stavka/reforger-server:latest public
+```
+
+It asks Steam anonymously for the public builds of the server (1874900) and
+the game (1874880) and prints them next to the pin, then `status=current`
+(exit 0) when the public server build is the pinned one, `status=moved`
+(exit 1) when it is not, `status=unknown` (exit 2) when Steam gave no answer.
+With `-v stavka-reforger-server:/reforger:ro` it also prints the installed
+build. Steam's app info has build ids, not game versions. The game version is
+in the server's log (`Creating game instance(ArmaReforgerScripted), version
+…`) and in every check document (`game_version`). A player or a client
+refused with the checksum error above is the other sign.
+
+When it has moved:
+
+1. Export the volume (below), so the build that worked stays recoverable.
+2. `host/bin/game-client stop` if the client exists, then stop the server:
+   `systemctl --user stop reforger-server`. The install replaces the game
+   files under it. The stop fails while the client container exists ("The
+   game server", below).
+3. `host/bin/host-setup --install-game`. It installs the public build and
+   prints its build id (`buildid=…`).
+4. In `reforger/game.lock` set `BUILD_ID`, the two depot manifests and
+   `INSTALLED` from the volume's `steamapps/appmanifest_1874900.acf`, then run
+   `host/bin/host-setup` again so the image carries the new lock.
+5. `pnpm mod:check -- --scenario compile`. Its document's `game_version` and
+   the log's `Initializing engine, version …` are the game and engine
+   versions: set `GAME_VERSION` and `ENGINE_VERSION`, and run `host-setup`
+   again for the image label.
+6. Run every scenario (below). If the addon fails, fix it, or restore the
+   archive and the old lock.
+7. `systemctl --user start reforger-server`, then
+   `podman exec stavka-host-agent host-agent status`: the bridge `connected`
+   and the new `game_version`. Then `host/bin/game-client start` if the
+   client is wanted.
+
+### Keeping a build recoverable
+
+Before a game install, export the volume to an owner-only archive:
+
+```bash
+ssh silverblue 'umask 077; mkdir -p ~/stavka/backups && chmod 700 ~/stavka/backups
+  f=~/stavka/backups/stavka-reforger-server-<version>-build<build>.tar
+  podman volume export stavka-reforger-server --output "$f" && chmod 600 "$f"
+  sha256sum "$f" > "$f.sha256"'
+```
+
+Podman writes the archive world-readable whatever the umask, hence the
+`chmod`. On the host it takes about 10 s for the 12 GB. The archive kept since
+2026-12-11:
+
+| Archive | Build | Bytes | sha256 |
+|---|---|---|---|
+| `~/stavka/backups/stavka-reforger-server-1.9.0.47-build26937022.tar` | 26937022, 1.9.0.47 | 11998357504 | `ae23045a5eb4ca74dd74ca80fc8986add2790984cf3054b84ff7826f351c4eb0` |
+
+To go back to an archived build:
+
+```bash
+ssh silverblue
+f=~/stavka/backups/stavka-reforger-server-1.9.0.47-build26937022.tar
+sha256sum -c "$f.sha256"
+systemctl --user stop reforger-server   # after host/bin/game-client stop
+flock -n ~/stavka/lock sh -c "
+  podman run --rm --network none --entrypoint /bin/sh -v stavka-reforger-server:/reforger \
+    localhost/stavka/reforger-server:latest -c 'find /reforger -mindepth 1 -delete' &&
+  podman volume import stavka-reforger-server $f"
+```
+
+The volume is emptied first because `podman volume import` only adds and
+overwrites; files of the newer build that the archive lacks would stay. The
+lock keeps a check from starting on a half-restored volume (the host agent's
+checks take their own lock, so stop them too). Then, on a developer machine,
+put the archived build's values back in `reforger/game.lock` (for 1.9.0.47:
+`BUILD_ID=26937022`, `GAME_VERSION=1.9.0.47`, `ENGINE_VERSION=193814`,
+manifests `2717250436140259120` and `2055048128810116400`, as at commit
+`d412678`), run `host/bin/host-setup`, and start the server with
+`systemctl --user start reforger-server`. A client on the public branch
+cannot join a server on an archived build that the public branch no longer
+serves.
 
 Build contexts on the host are fixed: `~/stavka/build/reforger` for the game
 image (`host-setup`) and `~/stavka/build/agent` for the host agent
@@ -95,7 +203,10 @@ its `check` lock for the limit plus 150 s.
 Measured through the agent (`host-agent check <scenario>`, version 0.4.0) on
 2026-12-11, game 1.9.0.47, while the host also ran the public server and
 seven other game containers: `compile` 2.5 s, `smoke` 81 s, `chain` 168 s
-and 178 s, `seize` 86 s, `capture` 61 s, `stats` 105 s.
+and 178 s, `seize` 86 s, `capture` 61 s, `stats` 105 s. Through `mod-check`
+from a laptop on 2026-12-11, game 1.9.0.42, while the host ran the public
+server, totals with the sync: `compile` 4.1 s, `smoke` 95 s, `chain` 174 s,
+`seize` 81 s, `capture` 75 s, `stats` 106 s, `combat` 403 s.
 
 ## mod-check
 
@@ -165,19 +276,48 @@ the agent is not a failure and stays stopped until the next start or boot.
 |---|---|
 | `host-agent start`, `stop`, `restart`, `install <build>` | The normal way; `pnpm mod:deploy` uses `install` |
 | `host-agent builds`, `install-state`, `prune-builds` | The builds on the host, the last install, and the retention rule on demand |
-| `systemctl --user stop reforger-server` | Removes the container; the agent reports `missing` |
-| `systemctl --user restart reforger-server` | Defines it again from the unit, as a boot does. Needed after rebuilding the image or editing the unit |
+| `systemctl --user stop reforger-server` | Removes the container; the agent reports `missing`. Fails while `stavka-game-client` exists (below) |
+| `systemctl --user restart reforger-server` | Defines it again from the unit, as a boot does. Needed after rebuilding the image or editing the unit. Fails while `stavka-game-client` exists |
+
+**The game client comes off first.** `stavka-game-client` joins this
+container's network namespace, and Podman refuses to remove a container that
+another one depends on (`has dependent containers which must be removed
+before it`). While the client container exists, running or stopped,
+`systemctl --user stop reforger-server` and `restart` fail, and so does the
+unit's `podman run --replace` at a start or a boot, which leaves the game
+server down. So `host/bin/game-client stop` comes first and
+`host/bin/game-client start` after; `host/bin/game-client status` says so
+while the client exists. A stop that failed this way leaves the unit
+`failed` and the container running. `systemctl --user reset-failed
+reforger-server` clears the unit; it is then inactive, so a second `stop` does
+nothing, and `podman stop reforger-server && podman rm -v -i reforger-server`
+(the unit's own stop command) removes the container. Seen on 2026-12-11. The
+client is started with `--rm` since then, so a stopped client does not
+outlive its stop or a reboot (the game client, below).
 
 ### The world
 
 The server plays Conflict on Arland: `-server
-{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent`, the addon's child of the
-base game's `worlds/MP/CTI_Campaign_Arland.ent`. The game mode is
-`SCR_GameModeCampaign`, so the campaign's eight bases exist with owners from
-the first second and the bridge reports them as objectives (`base-HQWest`,
-`base-MossHill`, …; the headquarters of the commander's side is `friendly`).
-Checks run on the same world. A build from before that world existed is
-checked on `Worlds/StavkaGM_Arland.ent`, where there are no bases.
+Worlds/StavkaConflict_Arland.ent`, the addon's child of the base game's
+`worlds/MP/CTI_Campaign_Arland.ent`. The game mode is `SCR_GameModeCampaign`,
+so the campaign's eight bases exist with owners from the first second and the
+bridge reports them as objectives (`base-HQWest`, `base-MossHill`, …; the
+headquarters of the commander's side is `friendly`). Checks run on the same
+world, named with its GUID (`{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent`);
+no client joins a check. A build from before that world existed is checked on
+`Worlds/StavkaGM_Arland.ent`, where there are no bases.
+
+The live server names the world by its path, without the `{GUID}` prefix,
+because a client has to open the same string. The server hands a joining
+client its `-server` argument exactly as typed, and the client opens it as a
+plain path: with `-server {F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent`
+a retail client fails with `Unable to set world file to
+'{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent'. File not found!`. With
+`-server Worlds/StavkaConflict_Arland.ent` the server loads the same addon
+world and the client gets in: its log reads `### Creating player:
+PlayerId=1` and the game shows Conflict's deployment screen (the game
+client's worker, 2026-12-11, on a throwaway server with the same image,
+volume and addon directory; the live server since the same day).
 
 ### The mission epoch
 
@@ -216,6 +356,193 @@ The server does not start without credentials. Until
 prints why and exits 0, and the container is `stopped`. Only two starts skip
 that test, because they cannot reach a backend: `-noBackend`, and the
 check-only capture mode.
+
+## The game client
+
+Some behaviour needs a player on the server ("a player joining a group
+revokes Commander control of it", `PRODUCT.md` section 8). `host/bin/game-client`
+runs a real Arma Reforger client on the host for that: the Windows game under
+Steam for Linux and Proton, on a virtual display that renders on the host's
+GPU, driven by screenshots and synthetic input. It is an explicit operator
+action, outside CI and `pnpm verify`, and nothing else depends on it.
+
+```bash
+host/bin/game-client build       # the image, from host/client, on the host
+host/bin/game-client start       # the display and the viewer
+host/bin/game-client gpu-check   # Vulkan device, OpenGL renderer, vkcube
+host/bin/game-client steam       # Steam on the display; the owner signs in
+host/bin/game-client play        # the game, as a client of the server
+host/bin/game-client shot join /tmp/join.png   # a screenshot, kept on the host
+host/bin/game-client xdo mousemove 960 540 click 1
+host/bin/game-client stop
+```
+
+| Container | What it is |
+|---|---|
+| `stavka-game-client` | Xvnc with the GPU's render node, a window manager, Steam, Proton and the game. It joins the network namespace of `reforger-server` (`--network container:reforger-server`), so the server is `127.0.0.1:2001` for it and no game port is published anywhere. It opens no port itself: its VNC is the Unix socket `~/stavka/client/run/vnc.sock` |
+| `stavka-game-client-view` | noVNC and websockify, bridging a browser to that socket. Published on the host's `127.0.0.1:6080` only. A second container because one that shares another's network cannot publish a port |
+
+Both come from `localhost/stavka/game-client:latest`, built in
+`~/stavka/build/client`. State is under `~/stavka/client`, every directory
+`0700`: `home` (Steam's own state, its library and the game, about 3 GB before
+the game is installed), `run` (the socket and logs), `evidence` (screenshots,
+named by UTC time; never committed).
+
+- **Watching and signing in.** `ssh -N -L 6080:127.0.0.1:6080 silverblue`, then
+  `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale`. There is no VNC
+  password: the viewer listens on the host's loopback only and is reached
+  through SSH, and the socket behind it is in a directory only the owner can
+  enter. Steam's sign-in and Steam Guard are the owner's, typed in that page;
+  no tool here enters, reads or stores a credential, and Steam keeps its own
+  session in `~/stavka/client/home`.
+- **A restart of `reforger-server` ends the shared network.** A stopped
+  container's network namespace is gone and the new one is another. `status`
+  says `network: stale` then; `host/bin/game-client restart` starts the client
+  in the new one. Steam stays signed in.
+- **The client blocks the server unit.** While `stavka-game-client` exists,
+  running or stopped, `systemctl --user stop` and `restart reforger-server`
+  fail, and so does the unit's `podman run --replace` at a start or a boot
+  ("The game server", above). Before any of those, `host/bin/game-client
+  stop`; after, `host/bin/game-client start`. The client container runs with
+  `--rm`, so it is gone once it stops and does not survive a reboot: Podman
+  removes such a container in the state refresh of its first command after a
+  boot, at the latest the server unit's own `podman run`, before that command
+  replaces anything. Tested on 2026-12-11 on throwaway containers in a separate
+  Podman storage on the host, a reboot simulated by killing conmon and the
+  container process and removing the storage's `alive` file: without `--rm`
+  the stopped dependent survived both a stop and the simulated reboot and
+  `podman run --replace` of the other container failed with `has dependent
+  containers`; with `--rm` it was gone both times and the replace worked. The
+  cost: once the client container exits, `podman logs` for it is gone too;
+  the display's and Steam's logs stay in `~/stavka/client/run`.
+- **The addon.** The client mounts the directory the server loads its addon
+  from, `~/stavka/agent/addons`, read-only at `/addons`, so both always run the
+  same build. The container runs with SELinux labelling off for that reason:
+  the directory carries the server container's private label, and relabelling
+  it would lock the server out.
+- **The game's parameters.** `play` runs
+  `steam -applaunch 1874880 -client -addonsDir Z:\addons -addons 6A4B4D6187F605E0 -window -noSplash`.
+  `-client` makes the game connect to a server on its own machine, which here
+  is the shared loopback (its log: `Starting RPL client … 127.0.0.1:2001`);
+  `-addonsDir` and `-addons` are the server's own pair, with Wine's `Z:` for
+  the container's root. Steam starts it through BattlEye's launcher under
+  Proton Experimental. The game's logs are in
+  `~/stavka/client/home/.local/share/Steam/steamapps/compatdata/1874880/pfx/drive_c/users/steamuser/Documents/My Games/ArmaReforger/logs`.
+- **Client and server must be the same game version.** The server compares
+  script checksums and drops a client of another version at once
+  (`RplConnection::ValidationError remote script source code checksum does not
+  match`, `group=4 reason=2`; the client shows "Unable to initialize the
+  game"). On 2026-12-11 Steam's public branch gave the client 1.9.0.42 (build
+  26639613) while the server volume held 1.9.0.47 (build 26937022, no longer
+  the public build of the server app either). The server has run 1.9.0.42 since
+  then ("Which build: Steam's public branch", above).
+- **The server names its world by path.** The client opens the server's
+  `-server` string as typed, as a plain path. Against a server started with
+  `{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent` it failed with `Unable
+  to set world file to '{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent'.
+  File not found!`; against `Worlds/StavkaConflict_Arland.ent` it logged
+  `### Creating player: PlayerId=1` and showed Conflict's deployment screen
+  ("The world", above).
+- **Only the retail executable gets in.** The game's diagnostic executable is
+  refused by a retail server: `RplConnection::ValidationError isDevBinary value
+  does not match! local=0 remote=1`, `group=4 reason=6`.
+- **`-client` is the only way in.** Direct Join in the game's server browser
+  answers "No server found": a server started with `-server <world>` is not a
+  room in Bohemia's backend, so the browser cannot find it by address.
+- **A crash at startup happens.** The client crashed once at startup with an
+  access violation and started normally on the next try (2026-12-11).
+- **A `-client` connection is not an authorised one.** For the connection the
+  server logs `Server L2 connection authentication passed
+  (identity=0x00000000)` and then `NETWORK (E): Trying to register connection
+  of possibly unauthorized client.`: the client did not come through
+  Bohemia's backend, so it has no identity there. On 2026-12-11 the connection
+  got as far as the checksum test. In a running match (same day, game
+  1.9.0.42) the identity of zero changed nothing for the player: he had his
+  Steam name, chose the Soviet Army, joined a playable group, was made its
+  leader and deployed.
+- **The GPU.** `--device /dev/dri`, Mesa in the image, nothing on the host.
+  `gpu-check` on 2026-12-11: `AMD Radeon RX 9070 XT (RADV GFX1201)`, Mesa
+  26.2.8, OpenGL on radeonsi with direct rendering, vkcube 600 frames in under
+  2 s. Xvnc has no monitor, and with no viewer connected its frame clock ticks
+  about once a second, so a program that waits for vertical sync renders one
+  frame a second (vkcube: 60 frames in 57 s). The image therefore sets
+  `MESA_VK_WSI_PRESENT_MODE=immediate` and `vblank_mode=0`.
+- **Steam's runtime** makes its own user namespaces (pressure-vessel), so the
+  client container runs with `seccomp=unconfined` and `unmask=ALL`, as the
+  owner's user (`--userns=keep-id`), with no added capability.
+
+### Driving the game
+
+The game runs in a window on the 1920x1080 display. Look with `shot`, act
+with `xdo`.
+
+- **Menus need a held click.** `xdo click 1` only moves the highlight. Press
+  and release with a pause: `xdo mousemove X Y sleep 0.2 mousedown 1 sleep 0.15
+  mouseup 1`.
+- **In the world the pointer turns the view.** `xdo mousemove_relative -- DX DY`
+  turns it by about that many screen pixels; the crosshair is the centre of
+  the window. Take a screenshot, measure from the centre to the target, move,
+  and look again: soldiers walk.
+- **The commanding menu** opens and closes with the grave key (`xdo key
+  grave`); it is a toggle, not a hold. What it offers is decided when it
+  opens: with the crosshair on a friendly AI soldier a few metres away its top
+  item is **Recruit**, or **Remove from group** for a soldier already
+  recruited; otherwise neither is there. Recruiting needs the player to lead
+  his group. While the menu is open the pointer chooses the item, not the
+  view: move it onto the item (three steps of `mousemove_relative -- 0 -50`
+  reach the top one), check the highlight in a screenshot, then a held left
+  click. To close the menu without an order, bring the pointer back to the
+  centre and press grave again.
+- **The pause menu** is Escape; "Exit to main menu" and its confirmation
+  leave the server and keep the game open.
+
+### The player-takeover test
+
+What `PRODUCT.md` asks ("a player joining a group revokes Commander control
+of it"), with a real client on the live server. Run on 2026-12-11, game
+1.9.0.42; both cycles matched the war room's notes to the second.
+
+1. `host/bin/game-client start`, `steam`, `play`. On the deployment screen
+   choose the Soviet Army (the Commander's side), open its group
+   (`Kompas-31`) and click a slot: the first player in becomes its leader.
+   Continue, and deploy at the Main Operating Base, where the Commander's
+   squads appear. The addon logs nothing for the join, the faction or the
+   spawn; the server's statistics line shows `Player: 1`.
+2. **Recruit.** Crosshair on a soldier, commanding menu, Recruit. The game
+   says "AI <name> joined the group", and the server:
+
+   ```text
+   [Stavka] Receipt c<epoch>-<n>: failed (control_lost).
+   [Stavka] Group g-c<epoch>-<n>: a player has it (player_recruited_member); its order is cancelled and it takes none until the player lets go.
+   ```
+
+   The war room notes "<group>: a player took the squad; no orders to it
+   until the player lets go". The line names the squad the soldier belongs
+   to; both soldiers recruited in the run were the Commander's. While the
+   soldier is held, no `[Stavka] Order` line names the squad.
+3. **Dismiss.** Crosshair on him, commanding menu, Remove from group:
+
+   ```text
+   [Stavka] Group g-c<epoch>-<n>: no player has it any more (was player_recruited_member); 1 soldiers rejoined, the Commander controls it again.
+   ```
+
+   The war room notes "<group>: the player let the squad go; the Commander
+   orders it again", and the squad is named in an order of the next batch
+   (nine seconds later in the run).
+4. **Recruit, then leave.** Recruit a soldier again and leave from the pause
+   menu while holding him. The server logs `Player disconnected:
+   connectionID=0` and, within a fifth of a second, the same "no player has
+   it any more" line; the next batch orders the squad again.
+
+Two of the addon's three reasons are not reachable this way:
+
+- `player_controls_member` is the Game Master's take control. The client has
+  no Game Master rights on the server: the Game Master key (Y) answers "No
+  Game Master to ping". Testing it needs those rights given on the server.
+- `player_in_group` needs a player inside the Commander's squad itself. Its
+  groups are not playable, so they are not in the group menu.
+
+What the addon's own smoke test covers of these is in `mods/Stavka/README.md`.
 
 ## Builds
 
@@ -376,6 +703,12 @@ interval may order nothing: `commands: []` is not a failure.
    (`host_unreachable`) or fail rather than wait.
 
 ## Findings on game 1.9.0.47
+
+They hold on 1.9.0.42 as far as the checks show: on 2026-12-11 the same
+scripts compiled and every scenario passed there (`PRODUCT.md` section 9),
+the `-logStats` line has the same form, and the user agent is
+`Arma Reforger/1.9.0.42 (Headless; LINUX)`. The captures under `captures/`
+were made on 1.9.0.47.
 
 - A loose addon loads with `-addonsDir <parent> -addons <guid>`; its script
   directory must be `scripts/` in lower case.
