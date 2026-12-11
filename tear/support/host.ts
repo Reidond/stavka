@@ -55,7 +55,11 @@ const sessionPath = (trial: Trial): string => `/sessions/${trial.session}/factio
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-const send = (trial: Trial, call: Call): Promise<HttpReply> => {
+/** Replies lose their wall-clock fields, so a replay of the same steps reads the same. */
+const send = (trial: Trial, call: Call): Promise<HttpReply> =>
+  request(trial, call).then((reply) => ({ status: reply.status, body: withoutClock(reply.body) }));
+
+const request = (trial: Trial, call: Call): Promise<HttpReply> => {
   trial.settled = null;
   if (call.as === "wait") return sleep(call.ms).then(() => ({ status: 0, body: null }));
   const auth = {
