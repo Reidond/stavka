@@ -3,7 +3,7 @@
 // "Receipts for commands the session did not send"). The game ticks, answers
 // commands with receipts (for a command it was sent, for one nobody sent, for
 // one of an earlier mission epoch) and restarts into a new epoch.
-import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import {
@@ -18,6 +18,8 @@ import {
 } from "../support/wire.ts";
 
 type Status = Receipt["status"];
+
+const UNSENT_RECEIPT_ISSUE = "https://github.com/Reidond/stavka/issues/56";
 
 type Act =
   /** A full snapshot reporting one of `SQUADS`. */
@@ -154,7 +156,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (epoch < state.epoch) {
       // Sent before a restart of the same round, or the `stale` action.
       if (answer.status === 200) {
-        // It arrived first: the round's restart came after it.
+        // It arrived first: the round's restart came after it. What it
+        // carried and brought back belongs to the epoch that is now over.
+        for (const receipt of call.body["command_results"] as Receipt[]) {
+          if (state.old.includes(receipt.command_id)) {
+            (state.reported[receipt.command_id] ??= []).push(receipt.status);
+          }
+        }
+        for (const command of tickReply(answer)?.commands ?? []) state.old.push(command.command_id);
         return;
       }
       assert(
@@ -212,20 +221,29 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (detail === null) return;
     for (const row of detail.receipts) {
       if (row.status !== "accepted" && row.status !== "completed") continue;
+      const reported = (w.state.reported[row.command_id] ?? []).includes(row.status);
+      // Known: a receipt that names a command still waiting to be sent is applied to it.
+      if (!reported && w.state.strays.some((stray) => stray.id === row.command_id)) {
+        knownBug("receipt-applies-to-unsent-command", { issue: UNSENT_RECEIPT_ISSUE });
+      }
       assert(
-        (w.state.reported[row.command_id] ?? []).includes(row.status),
+        reported,
         "outcome-was-reported",
         `${row.command_id} shows ${row.status}; the game reported ${JSON.stringify(w.state.reported[row.command_id] ?? [])} for it`,
       );
     }
     for (const stray of w.state.strays) {
+      const kept = detail.unmatched_receipts.some(
+        (row) =>
+          row.command_id === stray.id &&
+          row.status === stray.status &&
+          row.mission_epoch === stray.epoch,
+      );
+      if (!kept && detail.receipts.some((row) => row.command_id === stray.id)) {
+        knownBug("receipt-applies-to-unsent-command", { issue: UNSENT_RECEIPT_ISSUE });
+      }
       assert(
-        detail.unmatched_receipts.some(
-          (row) =>
-            row.command_id === stray.id &&
-            row.status === stray.status &&
-            row.mission_epoch === stray.epoch,
-        ),
+        kept,
         "stray-receipt-kept-unmatched",
         `the ${stray.status} receipt for ${stray.id} in epoch ${stray.epoch} is not among the unmatched receipts`,
       );

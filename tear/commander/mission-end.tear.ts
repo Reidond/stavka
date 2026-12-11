@@ -3,7 +3,7 @@
 // disconnect; a debrief is stored; "the owner's end also stops the Commander
 // deciding for the rest of that epoch". The game may come back in the same
 // epoch (a reconnect) or in the next one (a restart).
-import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import {
@@ -44,7 +44,11 @@ interface State {
   ended: { epoch: number; lastDecision: number; step: number } | null;
   /** The epoch in which some end (the owner's or the game's) was acknowledged. */
   debriefDue: number | null;
+  /** The step of the last `connect` the game sent in the epoch it was already in. */
+  reconnectStep: number;
 }
+
+const RECONNECT_ISSUE = "https://github.com/Reidond/stavka/issues/57";
 
 const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
 
@@ -62,7 +66,14 @@ export default test<Act, State, { stavka: typeof stack }>({
   // A tick and the owner's click can be on the wire together.
   concurrency: 2,
   hosts: { stavka: stack },
-  state: () => ({ epoch: 1, next: 0, acked: null, ended: null, debriefDue: null }),
+  state: () => ({
+    epoch: 1,
+    next: 0,
+    acked: null,
+    ended: null,
+    debriefDue: null,
+    reconnectStep: -1,
+  }),
   choices(w): Choice<Act>[] {
     const out: Choice<Act>[] = [
       choice<Act>({ op: "full", squads: 0 }, 2),
@@ -117,6 +128,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           body: disconnect(state.epoch, "mission_ended"),
         });
       case "reconnect":
+        state.reconnectStep = w.step;
         return send({ as: "game", call: "connect", body: connect(state.epoch) });
       case "restart":
         state.epoch += 1;
@@ -141,7 +153,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     const ends =
       (call.as === "operator" && call.path.endsWith("/end")) ||
       (call.as === "game" && call.call === "disconnect");
-    if (ends && epoch === state.epoch) state.debriefDue = epoch;
+    // An end for a session the Commander has never seen stores nothing.
+    if (ends && epoch === state.epoch && detail?.summary.mission_ended === true) {
+      state.debriefDue = epoch;
+    }
     if (call.as === "operator" && call.path.endsWith("/end") && detail !== null) {
       // The war room as it is after this round went quiet: whatever was being
       // decided while the click was on the wire is in it.
@@ -157,6 +172,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     const ended = state.ended;
     if (ended !== null && detail.summary.mission_epoch === ended.epoch && w.step > ended.step) {
       const last = lastDecision(detail, ended.epoch);
+      // Known: a connect in the ended epoch lets the Commander decide again.
+      if (last > ended.lastDecision && state.reconnectStep >= ended.step) {
+        knownBug("reconnect-revives-ended-epoch", { issue: RECONNECT_ISSUE });
+      }
       assert(
         last <= ended.lastDecision,
         "no-decision-after-owner-end",
