@@ -13,7 +13,12 @@
 //                       the body) arrive here instead. They are forwarded
 //                       unchanged to the address a test sets (Tear's fake
 //                       service) and answered here while none is set.
-//   Host agent          Not bound: the app reports the host as not configured.
+//   Host agent          `HOST_AGENT`, a Workers VPC service in production, is a
+//                       service binding to a function here that forwards each
+//                       request unchanged to the address a test sets (a host
+//                       agent, or a tunnel in front of one) and fails it like
+//                       a tunnel that is down while none is set.
+//                       `HOST_AGENT_BEARER` is a test value made at boot.
 //
 // Protocol with the parent: one JSON line on stdout once everything listens,
 // then the process runs until its stdin closes.

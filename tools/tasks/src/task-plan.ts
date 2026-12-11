@@ -30,10 +30,12 @@ export const TEAR_RUNS = "10";
 /**
  * The Tear models in `tear/`, against the Workers as they are built: the app
  * Worker is bundled the way a deploy bundles it (a dry run, nothing uploaded),
- * then every `*.tear.ts` runs. The service Workers come from `build`.
+ * the host agent the way its image bundles it, then every `*.tear.ts` runs.
+ * The service Workers come from `build`.
  */
 const tearModels: ReadonlyArray<TaskCommand> = [
   pnpm("Stavka app Worker bundle", "--filter", "@stavka/app", "run", "bundle"),
+  pnpm("Host agent bundle", "--filter", "@stavka/host-agent", "run", "bundle"),
   pnpm(
     "Tear models",
     "--filter",
