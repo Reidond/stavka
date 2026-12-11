@@ -20,7 +20,7 @@ import { observe, type SessionCase } from "./session-case";
  * exchange under its request hash, and what the Commander did. No provider is
  * involved; the "model" is the script in `scenarios.ts`.
  */
-const directory = resolve(dirname(fileURLToPath(import.meta.url)), "../tests/fixtures/replay");
+const directory = resolve(dirname(fileURLToPath(import.meta.url)), "./fixtures/replay");
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;

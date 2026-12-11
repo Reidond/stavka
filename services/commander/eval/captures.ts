@@ -631,7 +631,7 @@ export type CaptureCases = typeof CaptureCases.Type;
 
 export const captureFixtures = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  "../tests/fixtures/captures/cases.json",
+  "./fixtures/captures/cases.json",
 );
 
 /** The replays that are recorded. `eval:fixtures` writes what they did. */
