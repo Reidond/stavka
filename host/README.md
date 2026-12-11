@@ -23,6 +23,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
 | `captures/arma-<version>-seize/` | The `seize` scenario: two squads attack an enemy base and it becomes `friendly`, with the capture progress in between |
+| `captures/arma-<version>-combat/` | The `combat` scenario: three squads attack an enemy base that the engine's FIA patrols defend, with the contacts, the casualties and the destroyed squads in the tick bodies |
 | `captures/arma-<version>-capturable/` | The `seize` scenario with an endpoint that asks for `capturable` in every reply: each base the faction does not hold says whether it can be taken now |
 
 One image, one tag, one volume: `localhost/stavka/reforger-server:latest` and
@@ -82,6 +83,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--scenario compile` | Stop as soon as the scripts compile. No network |
 | `--scenario capture` | Run the unmodified bridge against the loopback capture endpoint and keep every request body |
 | `--scenario seize --timeout 400` | The same endpoint with another script: two squads are spawned beside the enemy base nearest the headquarters and ordered to attack it. Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |
+| `--scenario combat --timeout 600` | The same endpoint with the opposition on (`"opposition": true` in the check's profile; the other scenarios run with it off): three squads attack the enemy base nearest the headquarters while the engine's FIA patrols defend it, a destroyed squad is replaced, a finished order is given again. Passes when a patrol appeared, a tick body carried a contact and either side lost a member; whether the base fell is reported, not required. `combat` in the document has the contacts seen, the casualties on both sides, whether the base fell and the timings |
 | `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures |
 | `--timeout S` | Hard deadline, default 240 |
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |

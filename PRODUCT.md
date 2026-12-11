@@ -629,6 +629,30 @@ Behaviour that the backend can rely on:
   extended the network.* The log says `[Stavka] Base base-AirportNorth: radio
   antenna placed for USSR, 12 m from the base.` and `radio range 1000 m ->
   2000 m.`
+- The enemy is the game's own. Conflict on Arland has 87 FIA ambient patrol
+  points, two in every campaign base (`ConflictMilitaryBase.et`) and the rest
+  placed between the bases, each a fire team or a larger group of the FIA
+  catalog. On the server as Stavka starts it (the world, no mission header, no
+  player) none ever appears, for two reasons: `SCR_AmbientPatrolSystem`
+  switches itself off without the `SpawnAI` game flag, which only the Conflict
+  mission header sets, and it creates a patrol only near an observer
+  (`ObserversSystem`), which is a camera or a connected player. The authority
+  that runs the bridge sets that flag and keeps one of the engine's temporary
+  observers on every squad the commander controls
+  (`StavkaOpposition.c`). The engine does the rest as it does around players:
+  patrols appear within its despawn distance of a squad (776 m here), defend
+  and patrol by their own waypoints, go back to sleep when no squad is near,
+  and when their base falls the living ones are sent to retake it. The addon
+  places no enemy, gives none an order and changes no strength or distance. A
+  server that only loads the addon has no patrols, as before. *Decision of
+  2026-12-11, taken while the owner was away; the owner may reverse it: set
+  `"opposition": false` in the server profile (`$profile:stavka.json`) and
+  restart the server, and every base is undefended again. Before it, six live
+  matches on 2026-12-10 met no enemy: `known_enemies` was empty in every tick
+  and no squad lost a member.* The patrols share the server's limit of 128 AI
+  characters with the commander's squads, and the engine stops creating
+  ambient patrols once half of it is in use: with eleven or more squads of six
+  alive no new patrol appears (spike S17).
 - `capture_progress` is the share of the engine's seizing timer that has run
   while a capture is running (at most 0.99), 1 on a held base, 0 otherwise. `contested` means
   an enemy of the base's owner stands in it, the commander's own squads on an
@@ -642,14 +666,20 @@ Behaviour that the backend can rely on:
 - An objective says whether the faction can take it now (`capturable`) once
   the Commander has asked for it, from the engine's own radio and faction
   tests.
-- Contacts come from friendly agents' perception only.
+- Contacts come from friendly agents' perception only: one for each enemy a
+  squad member perceives, `infantry` or `vehicle` by the engine's own class of
+  the target, gone from the list the moment that enemy is dead and otherwise
+  when it has not been seen for the expiry time. A squad whose last member
+  dies is reported destroyed (`group_destroyed`, `groups_destroyed`); a squad
+  a player takes over is `group_control_lost`.
 
 Known gaps, in the order they hurt:
 
 1. One template, `infantry_squad`. No vehicles (`vehicle_pool` is always 0).
 2. Terrain classifier v1 reports only field or water, with no cover, roads,
    buildings or key features.
-3. Contacts are always `type: "unknown"`, `estimated_count: 1`.
+3. Contacts are always `estimated_count: 1`, one per perceived enemy; nothing
+   groups them into units.
 4. Planning objectives create no player task UI.
 5. `sergeant_reports` is always empty; group summaries are derived in the
    Commander from events.

@@ -184,7 +184,7 @@ case "$scenario" in
     # and have to fight for it. Ends when the base is reported friendly or at
     # the tick limit (two seconds a tick); either way the document says what
     # the tick bodies and the server log recorded of the fight.
-    export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=combat STAVKA_CAPTURE_TICKS=240
+    export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=combat STAVKA_CAPTURE_TICKS=180
     export STAVKA_CAPTURE_OPPOSITION=true
     done_file="$RUN/out/capture-done.json" ;;
   stats)

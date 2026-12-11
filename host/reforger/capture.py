@@ -209,10 +209,12 @@ class Commander:
                 nearest = min(others, key=lambda o: (o["position"][0] - home[0]) ** 2 + (o["position"][2] - home[2]) ** 2)
                 self.target, self.target_from = nearest["id"], nearest["status"]
                 x, y, z = nearest["position"]
-                # 150 m either side: inside the distance at which the engine
+                # Three squads 150 m out: two could not take a defended base
+                # in eight minutes (run 20261211T120410Z-4749). Inside the distance at which the engine
                 # wakes the base's patrols, outside the first exchange of fire.
                 orders.append(("combat-spawn-a", "spawn_group", {"template": "infantry_squad", "position": [x + 150, y, z]}))
                 orders.append(("combat-spawn-b", "spawn_group", {"template": "infantry_squad", "position": [x - 150, y, z]}))
+                orders.append(("combat-spawn-c", "spawn_group", {"template": "infantry_squad", "position": [x, y, z + 150]}))
         if self.target is None:
             return orders
         target = self.objectives[self.target]
