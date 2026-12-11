@@ -90,6 +90,10 @@ never part of `pnpm verify` or CI.
 - `pnpm verify` runs the operator parity check of `@stavka/tasks` (`tools/tasks/src/parity.ts`),
   which reads the contract, this table, the command tree and the web UI's sources, and fails when
   they do not cover the same endpoints.
+- The Tear model `tear/cli/commands.tear.ts` runs `pnpm stavka` as a process against a stand-in
+  origin and a stand-in `cloudflared`: every command the help lists reaches its endpoint with the
+  token and exits 0, the token is never printed, an unconfirmed destructive command changes
+  nothing, and without a login nothing is sent. A new command needs an entry in its table.
 
 To add an operator feature: add the endpoint to `@stavka/operator-api`, implement it in the Worker,
 add the control to the web UI and the command to `src/table.ts`, in one change.

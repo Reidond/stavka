@@ -1,0 +1,386 @@
+// A stand-in for the deployment's origin, for the `stavka` command line: it
+// answers every route of the operator API (`packages/operator-api/README.md`,
+// `PRODUCT.md` section 6) with one fixed answer of the documented shape and
+// keeps what it was sent. Nothing here is Stavka's code.
+import { createServer, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
+
+/** One request the stand-in received. */
+export interface Seen {
+  readonly method: string;
+  readonly path: string;
+  /** The `cf-access-token` header, or `null` when there was none. */
+  readonly token: string | null;
+  /** The `Origin` header; a browser sends one, a command line must not. */
+  readonly origin: string | null;
+  readonly cookie: string | null;
+}
+
+export interface OperatorOrigin {
+  readonly url: string;
+  /** Every request so far, oldest first. */
+  readonly seen: ReadonlyArray<Seen>;
+}
+
+export const SESSION = "tear-cli";
+export const FACTION = "OPFOR";
+export const DECISION = "d-7";
+export const BUILD = "b-new";
+export const RUN = "r-1";
+
+type Answer = readonly [status: number, body: unknown, type?: string];
+
+const answers = (now: number): ReadonlyArray<readonly [string, string, (body: unknown) => Answer]> => {
+  const grant = {
+    mission_epoch: 3,
+    request_budget: 500,
+    expires_at_ms: now + 3_600_000,
+    granted_by: "owner@tear.test",
+    granted_at_ms: now - 60_000,
+    requests_used: 12,
+  };
+  const summary = (extra: Record<string, unknown> = {}) => ({
+    session_id: SESSION,
+    faction: FACTION,
+    mission_id: "m1",
+    mission_epoch: 3,
+    map_name: "Everon",
+    doctrine: "balanced",
+    mode: "llm",
+    connected: true,
+    mission_ended: false,
+    last_tick_id: 42,
+    last_tick_at_ms: now - 4000,
+    group_count: 1,
+    grant,
+    degraded: null,
+    sergeants_suspended: null,
+    ...extra,
+  });
+  const decision = {
+    id: DECISION,
+    actor: "general",
+    group_id: null,
+    trigger: "heartbeat",
+    status: "applied",
+    intent: "Hold the ridge and probe north",
+    orders: [
+      {
+        command_id: "c-1",
+        type: "move_group",
+        group_id: "g1",
+        intent: "Probe north",
+        outcome: "accepted",
+        reason: null,
+      },
+    ],
+    model: "anthropic/claude-x-1",
+    inference_status: "ok",
+    started_at_ms: now - 20_000,
+    latency_ms: 4200,
+    input_tokens: 1200,
+    output_tokens: 300,
+  };
+  const receipt = {
+    command_id: "c-1",
+    status: "accepted",
+    reason: null,
+    type: "move_group",
+    decision_id: DECISION,
+    sent_tick_id: 41,
+    updated_at_ms: now - 9000,
+    order: {
+      command: {
+        command_id: "c-1",
+        type: "move_group",
+        params: { group_id: "g1", destination: [100.4, 0, 250.6] },
+      },
+      intent: "Probe north",
+      group_id: "g1",
+      objective_id: null,
+      state: "accepted",
+      attempts: 1,
+      queued_at_ms: now - 12_000,
+      sent_at_ms: now - 10_000,
+      answer: { status: "accepted", reason: null },
+    },
+  };
+  const detail = {
+    summary: summary(),
+    mission: {
+      id: "m1",
+      epoch: 3,
+      name: "Op",
+      map: "Everon",
+      time_elapsed_seconds: 754,
+      player_count: { friendly: 2, enemy: 0 },
+    },
+    resources: {
+      manpower: 40,
+      vehicle_pool: 3,
+      reinforcement_cooldown_seconds: 30,
+      max_active_units: 12,
+    },
+    groups: [
+      {
+        id: "g1",
+        faction: FACTION,
+        template: "rifle_squad",
+        position: [10, 0, 20],
+        strength: { current: 7, max: 8 },
+        behavior: "native",
+        status: "moving",
+      },
+    ],
+    objectives: [
+      {
+        id: "o1",
+        name: "Ridge",
+        position: [300, 0, 400],
+        status: "contested",
+        capture_progress: 0.4,
+        capturable: true,
+      },
+    ],
+    contacts: [],
+    decisions: [decision],
+    receipts: [receipt],
+    unmatched_receipts: [
+      {
+        command_id: "x-9",
+        status: "failed",
+        reason: "unknown_command",
+        mission_epoch: 3,
+        tick_id: 40,
+        received_at_ms: now - 50_000,
+      },
+    ],
+    notes: [{ at_ms: now - 70_000, text: "AI granted by owner@tear.test" }],
+  };
+  const decisionDetail = {
+    entry: decision,
+    mission_epoch: 3,
+    request_id: "req-1",
+    note: null,
+    input: { json: "{}", truncated: false },
+    raw_output: { json: "{}", truncated: false },
+    orders: [
+      {
+        ...decision.orders[0],
+        verdict: "accepted",
+        verdict_reason: null,
+        params: { json: "{}", truncated: false },
+        command: receipt,
+      },
+    ],
+  };
+  const debrief = {
+    status: "ready",
+    markdown: "# Debrief\n\nHeld the ridge.",
+    model: null,
+    written_at_ms: now - 5000,
+    cause: "operator",
+    without_model: "no_grant",
+    rewritable: true,
+  };
+  const probe = (model: string, operation: string) => ({
+    status: "ok",
+    operation,
+    model,
+    latency_ms: 812,
+    probed_at_ms: now - 1000,
+    message: "ok",
+  });
+  const mapping = {
+    tiers: {
+      "stavka/sergeant": {
+        model: "typesafe/jev-1.13.0",
+        daily_spend_cap_usd: 2,
+        last_probe: probe("typesafe/jev-1.13.0", "classify"),
+      },
+      "stavka/commander": {
+        model: "anthropic/claude-x-1",
+        daily_spend_cap_usd: 10,
+        last_probe: null,
+      },
+      "stavka/heavy": null,
+    },
+    credentials: { anthropic_key_present: true, providers: [] },
+    detached_calls: { not_started: 0, last_not_started_at_ms: null },
+    updated_at_ms: now - 1_000_000,
+  };
+  const server = {
+    state: "running",
+    container: "reforger-server",
+    image: "localhost/stavka/reforger-server:latest",
+    game_version: "1.4.0",
+    addon_build: "b-old",
+    started_at_ms: now - 3_600_000,
+    uptime_seconds: 3600,
+    player_count: 2,
+    bridge_connected: true,
+    bridge: {
+      state: "connected",
+      mission_epoch: 3,
+      stopped_http_status: null,
+      stopped_reason: null,
+      last_line_at_ms: now - 20_000,
+    },
+    checked_at_ms: now - 500,
+  };
+  const install = {
+    build: BUILD,
+    status: "connected",
+    wait_seconds: 90,
+    started_at_ms: now - 3000,
+    finished_at_ms: now - 500,
+    waited_ms: 2500,
+    message: null,
+  };
+  const run = {
+    run_id: RUN,
+    kind: "smoke",
+    scenario: "smoke",
+    status: "passed",
+    build: null,
+    created_at_ms: now - 60_000,
+    started_at_ms: now - 50_000,
+    finished_at_ms: now - 1000,
+    message: null,
+    source_hash: "abc123",
+    game_version: "1.4.0",
+    diagnostics: [],
+    assertions: [{ name: "bridge connects", passed: true, message: null }],
+    timings: [{ step: "compile", ms: 20_000 }],
+  };
+  const doctor = {
+    ok: true,
+    checked_at_ms: now - 100,
+    agent_version: "0.4.0",
+    podman_version: "5.2",
+    game_version: "1.4.0",
+    disk: { path: "/data", free_bytes: 50 * 1024 ** 3, total_bytes: 200 * 1024 ** 3 },
+    containers: [],
+    locks: [],
+    findings: [{ name: "podman", status: "ok", message: "socket answers" }],
+  };
+  const field = (body: unknown, name: string): unknown =>
+    typeof body === "object" && body !== null ? (body as Record<string, unknown>)[name] : undefined;
+  const session = `/api/operator/sessions/${SESSION}/factions/${FACTION}`;
+  return [
+    ["GET", "/api/operator/me", () => [200, { email: "owner@tear.test", role: "owner" }]],
+    [
+      "GET",
+      "/api/operator/revision",
+      () => [
+        200,
+        {
+          app: {
+            commit: "a".repeat(40),
+            commit_short: "aaaaaaa",
+            dirty: false,
+            deployed_at: "2026-12-11T10:00:00Z",
+          },
+          commander: null,
+          inference: null,
+          state: "unknown",
+        },
+      ],
+    ],
+    ["GET", "/api/operator/sessions", () => [200, { sessions: [summary()] }]],
+    ["GET", session, () => [200, detail]],
+    ["PUT", `${session}/grant`, () => [200, summary()]],
+    ["DELETE", `${session}/grant`, () => [200, summary({ grant: null, mode: "rule" })]],
+    ["PUT", `${session}/mode`, (body) => [200, summary({ mode: field(body, "mode") })]],
+    ["GET", `${session}/decisions/${DECISION}`, () => [200, decisionDetail]],
+    ["POST", `${session}/end`, () => [200, summary({ mission_ended: true })]],
+    ["GET", `${session}/debrief`, () => [200, debrief]],
+    [
+      "POST",
+      `${session}/debrief/rewrite`,
+      () => [200, { ...debrief, status: "writing", markdown: null, rewritable: false }],
+    ],
+    ["GET", `${session}/debrief/export`, () => [200, "# Debrief\n\nHeld the ridge.\n", "text/markdown"]],
+    ["GET", "/api/operator/models/tiers", () => [200, mapping]],
+    ["PUT", "/api/operator/models/tiers", () => [200, mapping]],
+    [
+      "POST",
+      "/api/operator/models/probe",
+      (body) => [200, probe(String(field(body, "model")), String(field(body, "operation")))],
+    ],
+    ["GET", "/api/operator/models/usage", () => [200, { rows: [] }]],
+    ["GET", "/api/operator/host/status", () => [200, { reachable: true, server }]],
+    ["POST", "/api/operator/host/server/start", () => [200, server]],
+    ["POST", "/api/operator/host/server/stop", () => [200, server]],
+    ["POST", "/api/operator/host/server/restart", () => [200, server]],
+    [
+      "POST",
+      "/api/operator/host/server/addon",
+      () => [200, { build: BUILD, status: "connected", waited_ms: 2400, server }],
+    ],
+    ["POST", "/api/operator/host/server/addon/start", () => [202, install]],
+    ["GET", "/api/operator/host/server/addon", () => [200, { install }]],
+    ["GET", "/api/operator/host/builds", () => [200, { builds: [], truncated: false, keep: 5 }]],
+    ["POST", "/api/operator/host/checks", () => [202, { run_id: RUN }]],
+    ["GET", "/api/operator/host/checks", () => [200, { runs: [run] }]],
+    ["GET", `/api/operator/host/checks/${RUN}`, () => [200, run]],
+    [
+      "GET",
+      "/api/operator/host/logs",
+      () => [200, { source: "server", level: "error", lines: [], truncated: false }],
+    ],
+    ["GET", "/api/operator/host/doctor", () => [200, doctor]],
+  ];
+};
+
+const header = (request: IncomingMessage, name: string): string | null => {
+  const value = request.headers[name];
+  return typeof value === "string" ? value : null;
+};
+
+const parsed = (text: string): unknown => {
+  if (text === "") return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+};
+
+/** Starts the stand-in on a free loopback port. It lives as long as the test process. */
+export const operatorOrigin = (): Promise<OperatorOrigin> =>
+  new Promise((ready, failed) => {
+    const seen: Array<Seen> = [];
+    const routes = answers(Date.now());
+    const server = createServer((request, response) => {
+      const chunks: Array<Buffer> = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        const method = request.method ?? "";
+        const path = new URL(request.url ?? "/", "http://stand-in").pathname;
+        const token = header(request, "cf-access-token");
+        seen.push({
+          method,
+          path,
+          token,
+          origin: header(request, "origin"),
+          cookie: header(request, "cookie"),
+        });
+        const route = routes.find((entry) => entry[0] === method && entry[1] === path);
+        const [status, body, type]: Answer =
+          token === null
+            ? [401, { error: { code: "ACCESS_REQUIRED", message: "no Access token" } }]
+            : route === undefined
+              ? [404, { error: { code: "NO_ROUTE", message: `${method} ${path} is not a route` } }]
+              : route[2](parsed(Buffer.concat(chunks).toString("utf8")));
+        response.writeHead(status, { "content-type": type ?? "application/json" });
+        response.end(typeof body === "string" ? body : JSON.stringify(body));
+      });
+    });
+    server.once("error", failed);
+    server.listen(0, "127.0.0.1", () => {
+      server.unref();
+      const { port } = server.address() as AddressInfo;
+      ready({ url: `http://127.0.0.1:${port}`, seen });
+    });
+  });
