@@ -40,7 +40,7 @@ interface State {
 }
 
 /** Found by this model; fixing it changes the shell, not the live view. */
-const SHELL_ISSUE = "war-room live-updates finding 1";
+const SHELL_ISSUE = "https://github.com/Reidond/stavka/issues/65";
 
 const page = warRoomHost({
   // Stale after 2 × 3 s + 2 s, and the strip renders once a second.
