@@ -219,5 +219,9 @@ export default test<Act, Record<string, never>, { app: typeof app }>({
       "verified-identity-admitted",
       `${action.identity}'s ${method} ${route.path} answered 401`,
     );
+    if (route.path.startsWith("/api/")) {
+      // An unknown API path is the envelope's 404, not the operator UI.
+      expect(seen, "unknown-api-is-json-404").toEqual({ status: 404, code: "NOT_FOUND" });
+    }
   },
 });

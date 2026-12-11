@@ -3,7 +3,7 @@
 // runs into one ends quietly; `--masks run` reports them instead. The pull
 // request that added the model describes each one with its replay token.
 
-const FOUND_IN = "found by the Tear models of the app and host agent (branch claude/tear-app-host)";
+const FOUND_IN = "https://github.com/Reidond/stavka/pull/59";
 
 /**
  * Two operations that take the same lock of the host agent (two checks, two

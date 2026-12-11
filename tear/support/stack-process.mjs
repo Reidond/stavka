@@ -19,11 +19,13 @@
 //                       agent, or a tunnel in front of one) and fails it like
 //                       a tunnel that is down while none is set.
 //                       `HOST_AGENT_BEARER` is a test value made at boot.
+//   Assets              The built UI (`pnpm build`), served as the app's
+//                       `assets` block says, when it has been built.
 //
 // Protocol with the parent: one JSON line on stdout once everything listens,
 // then the process runs until its stdin closes.
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,6 +97,24 @@ const service = (directory, bundle) => {
 };
 
 const app = service("apps/stavka", "dist/worker/index.js");
+
+/** The app's `assets` block of `wrangler.jsonc`, as Miniflare takes it. */
+const appAssets = (() => {
+  const assets = app.config.assets;
+  const directory = resolve(root, "apps/stavka", assets.directory);
+  if (!existsSync(directory)) return {};
+  return {
+    assets: {
+      directory,
+      binding: assets.binding,
+      routerConfig: {
+        has_user_worker: true,
+        invoke_user_worker_ahead_of_assets: assets.run_worker_first === true,
+      },
+      assetConfig: { not_found_handling: assets.not_found_handling },
+    },
+  };
+})();
 const commander = service("services/commander", "dist/index.js");
 const inference = service("services/inference", "dist/index.js");
 
@@ -294,6 +314,7 @@ const miniflare = new Miniflare({
         HOST_AGENT_BEARER: hostBearer,
       },
       serviceBindings: { ...app.worker.serviceBindings, HOST_AGENT: forwardToHost },
+      ...appAssets,
     },
     {
       ...commander.worker,

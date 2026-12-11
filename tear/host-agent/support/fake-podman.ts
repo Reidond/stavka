@@ -142,7 +142,8 @@ export class FakePodman {
   readonly #calls: Array<Call> = [];
   readonly #waiting = new Map<string, Array<(code: number) => void>>();
   readonly #busy = new Map<string, number>();
-  #inFlight = 0;
+  /** Requests not answered yet; a `wait` names its container. */
+  readonly #open = new Map<ServerResponse, string | null>();
   #epoch = 1_796_900_000;
   /** When anything last arrived or ended, for a host's quiet wait. */
   lastActivity = Date.now();
@@ -178,11 +179,16 @@ export class FakePodman {
       log: [{ atMs: Date.now() - 60_000, text: "agent started" }],
     });
     this.#server = createServer((request, response) => {
-      this.#inFlight += 1;
+      this.#open.set(response, null);
       this.lastActivity = Date.now();
-      response.on("close", () => {
-        this.#inFlight -= 1;
-        this.lastActivity = Date.now();
+      const done = () => {
+        if (this.#open.delete(response)) this.lastActivity = Date.now();
+      };
+      response.on("finish", done);
+      response.on("close", done);
+      request.on("close", () => {
+        // A caller that gave up on a request is not waiting for it any more.
+        if (!response.writableEnded) done();
       });
       void this.#handle(request, response).catch((cause: unknown) => {
         if (!response.headersSent) json(response, 500, { cause: String(cause), message: "fake" });
@@ -216,11 +222,13 @@ export class FakePodman {
 
   /** Requests in flight other than `wait` on a container that is still running. */
   activeRequests(): number {
-    let waits = 0;
-    for (const [name, waiters] of this.#waiting) {
-      if (this.#containers.get(name)?.state === "running") waits += waiters.length;
+    let active = 0;
+    for (const [response, waitsOn] of this.#open) {
+      if (response.writableEnded || response.destroyed) continue;
+      if (waitsOn !== null && this.#containers.get(waitsOn)?.state === "running") continue;
+      active += 1;
     }
-    return this.#inFlight - waits;
+    return active;
   }
 
   /**
@@ -457,6 +465,7 @@ export class FakePodman {
     if (verb === "/wait" && method === "POST") {
       this.#record("wait", request, path, name);
       if (entry === undefined) return json(response, 404, { message: "no such container" });
+      if (this.#open.has(response)) this.#open.set(response, entry.name);
       const code =
         entry.state === "exited"
           ? (entry.exitCode ?? 0)
