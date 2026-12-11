@@ -3,7 +3,7 @@
 # start the dedicated server on the addon at /addons/Stavka, watch its log,
 # stop it and build the one result document. `reforger check` runs this.
 #
-#   check <compile|smoke|chain|capture|seize|stats> [--run-id ID] [--timeout SECONDS]
+#   check <compile|smoke|chain|capture|seize|combat|stats> [--run-id ID] [--timeout SECONDS]
 #         [--t0 MS] [--sync-ms N] [--expect-hash sha256:HEX] [--artifacts DIR]
 #         [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
 #
@@ -57,7 +57,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$run_id" ] || run_id="check-$t_begin"
 case "$run_id" in *[!A-Za-z0-9._-]*) run_id="invalid"; bad_args="run id must match [A-Za-z0-9._-]+" ;; esac
-case "$scenario" in smoke|chain|compile|capture|seize|stats) ;; *) bad_args="${bad_args:-scenario must be compile, smoke, chain, capture, seize or stats}" ;; esac
+case "$scenario" in smoke|chain|compile|capture|seize|combat|stats) ;; *) bad_args="${bad_args:-scenario must be compile, smoke, chain, capture, seize, combat or stats}" ;; esac
 case "$timeout_s$t0$sync_ms$groups$duration_s$ai_limit" in *[!0-9]*) bad_args="${bad_args:-numeric argument expected}" ;; esac
 
 mkdir -p "$RUN/out" "$RUN/profile"
@@ -177,6 +177,15 @@ case "$scenario" in
     # the enemy base nearest the headquarters and ordered to attack it; the
     # run ends when that base is reported friendly, or at the tick limit.
     export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=seize STAVKA_CAPTURE_TICKS=110
+    done_file="$RUN/out/capture-done.json" ;;
+  combat)
+    # The seize script against a defended base: the profile turns the
+    # opposition on, so the squads wake the engine's FIA patrols at the base
+    # and have to fight for it. Ends when the base is reported friendly or at
+    # the tick limit (two seconds a tick); either way the document says what
+    # the tick bodies and the server log recorded of the fight.
+    export STAVKA_CAPTURE=1 STAVKA_CAPTURE_PLAN=combat STAVKA_CAPTURE_TICKS=180
+    export STAVKA_CAPTURE_OPPOSITION=true
     done_file="$RUN/out/capture-done.json" ;;
   stats)
     # Spike S8: the real bridge spawns N squads on the scripted commander's

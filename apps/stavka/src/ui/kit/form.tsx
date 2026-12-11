@@ -16,6 +16,18 @@ import { cn, label } from "./cn";
 const control =
   "h-7 w-full min-w-0 rounded-sm border border-line-strong bg-sunken px-2 text-sm text-fg";
 
+/**
+ * A labelled control. `relative`, because the controls keep a hidden native
+ * input for forms that is `position: absolute`: without a positioned ancestor
+ * it is laid out against the document, outside every scrolling pane, and makes
+ * the document itself scrollable wherever a pane's content is taller than the
+ * window. Positioned here, it stays inside the pane that holds the field.
+ */
+export const field = "relative flex min-w-0 flex-col gap-1";
+
+const item =
+  "flex cursor-pointer rounded-xs px-2 text-fg-muted data-highlighted:bg-hover data-highlighted:text-fg data-selected:text-fg";
+
 /** A labelled text input. `error` replaces the hint and marks the field invalid. */
 export function TextField(
   props: Omit<
@@ -32,10 +44,7 @@ export function TextField(
 ) {
   const { label: text, value, onChange, error, hint, className, ...rest } = props;
   return (
-    <Field
-      {...(error === undefined ? {} : { invalid: true })}
-      className={cn("flex min-w-0 flex-col gap-1", className)}
-    >
+    <Field {...(error === undefined ? {} : { invalid: true })} className={cn(field, className)}>
       <FieldLabel className={label}>{text}</FieldLabel>
       <Input
         {...rest}
@@ -61,19 +70,34 @@ interface Option<Value extends string> {
   readonly label: string;
 }
 
-/** One of a few fixed options, as a labelled select. */
+/** An option of a select that says more than its name. */
+interface DescribedOption<Value extends string> extends Option<Value> {
+  /** One line under the name, in the list. */
+  readonly description?: string;
+  /** A short fact beside the name, in the list and in the closed select. */
+  readonly aside?: string;
+}
+
+/**
+ * One of a few fixed options, as a labelled select. An option with a
+ * `description` takes two lines in the list: its name with its `aside`, then
+ * the description.
+ */
 export function Choice<Value extends string>(props: {
   readonly label: string;
   readonly value: Value;
-  readonly options: ReadonlyArray<Option<Value>>;
+  readonly options: ReadonlyArray<DescribedOption<Value>>;
   readonly onChange: (value: Value) => void;
   readonly className?: string;
 }) {
   return (
-    <Field className={cn("flex min-w-0 flex-col gap-1", props.className)}>
+    <Field className={cn(field, props.className)}>
       <FieldLabel className={label}>{props.label}</FieldLabel>
       <Select<string>
-        items={props.options.map((option) => ({ value: option.value, label: option.label }))}
+        items={props.options.map((option) => ({
+          value: option.value,
+          label: option.aside === undefined ? option.label : `${option.label} · ${option.aside}`,
+        }))}
         value={props.value}
         onValueChange={(next) => {
           const chosen = props.options.find((option) => option.value === next);
@@ -88,17 +112,33 @@ export function Choice<Value extends string>(props: {
         </SelectTrigger>
         <SelectContent
           sideOffset={4}
-          className="max-h-(--available-height) min-w-(--anchor-width) overflow-auto rounded-sm border border-line-strong bg-raised p-1 text-sm text-fg shadow-overlay"
+          className="max-h-(--available-height) max-w-[calc(100vw-1rem)] min-w-(--anchor-width) overflow-auto rounded-sm border border-line-strong bg-raised p-1 text-sm text-fg shadow-overlay"
         >
-          {props.options.map((option) => (
-            <SelectItem
-              key={option.value}
-              value={option.value}
-              className="flex h-7 cursor-pointer items-center rounded-xs px-2 whitespace-nowrap text-fg-muted data-highlighted:bg-hover data-highlighted:text-fg data-selected:text-fg"
-            >
-              {option.label}
-            </SelectItem>
-          ))}
+          {props.options.map((option) =>
+            option.description === undefined ? (
+              <SelectItem
+                key={option.value}
+                value={option.value}
+                className={cn(item, "h-7 items-center whitespace-nowrap")}
+              >
+                {option.label}
+              </SelectItem>
+            ) : (
+              <SelectItem
+                key={option.value}
+                value={option.value}
+                className={cn(item, "flex-col gap-0.5 py-1.5")}
+              >
+                <span className="flex items-baseline justify-between gap-4 whitespace-nowrap">
+                  <span className="font-mono font-medium text-fg">{option.label}</span>
+                  {option.aside === undefined ? null : (
+                    <span className="text-xs text-fg-subtle">{option.aside}</span>
+                  )}
+                </span>
+                <span className="text-xs text-fg-subtle">{option.description}</span>
+              </SelectItem>
+            ),
+          )}
         </SelectContent>
       </Select>
     </Field>
@@ -113,7 +153,7 @@ export function Segmented<Value extends string>(props: {
   readonly onChange: (value: Value) => void;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className={field}>
       <span className={label}>{props.label}</span>
       <SegmentedControl<string>
         aria-label={props.label}

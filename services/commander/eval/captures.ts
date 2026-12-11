@@ -687,6 +687,20 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
     capture: "arma-1.9.0.47-capturable",
     settings: { ruleIntervalMs: 5_000 },
   },
+  {
+    name: "arma-1.9.0.47-combat-defaults",
+    description:
+      "The 183 bodies of the combat script on the Conflict world with the opposition on: three squads the scripted endpoint spawned attack Airport Base, which the engine's FIA patrols defend, for six and a half minutes. The bodies carry up to 15 contacts at once, 18 casualties, one squad destroyed at tick 34 and its replacement; the base stays `contested`. Under the release defaults the rule commander decides every 45 s and plans as it does against an empty base: it sends captured squads against Airport Base whatever their strength, calls one of them back to hold the headquarters while it is in contact, and reinforces at the headquarters. Its order for the squad that is destroyed is closed (`group_gone`); the capture cannot answer the others, so each is resent and then closed (`receipt_timeout`).",
+    capture: "arma-1.9.0.47-combat",
+    settings: {},
+  },
+  {
+    name: "arma-1.9.0.47-combat-rules-every-5s",
+    description:
+      "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, sixteen decisions in all, and none of them differs for the fight: squads reported at one soldier of six are sent to take Airport Base again, and one squad in contact is ordered back to the headquarters each time. Nothing in its orders follows from the contacts or the casualties the bodies carry.",
+    capture: "arma-1.9.0.47-combat",
+    settings: { ruleIntervalMs: 5_000 },
+  },
 ];
 
 export const runCaptureScenario = (scenario: Omit<CaptureCase, "expect">): Promise<CaptureRun> =>

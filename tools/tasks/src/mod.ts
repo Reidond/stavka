@@ -1,5 +1,12 @@
 import { Config, Console, Data, Effect, FileSystem, Path } from "effect";
 
+// The one list of check scenarios, read from the contract package's source:
+// that module imports nothing, and this package may not depend on the contract.
+import {
+  CHECK_SCENARIO_NAMES,
+  CHECK_SCENARIOS,
+  checkScenario,
+} from "../../../packages/host-api/src/scenarios";
 import { captureOutput, type ProcessCommand, runSequentially } from "./run";
 
 /** The modding loop's commands that run on the game host (`PRODUCT.md` section 9.4). */
@@ -171,14 +178,43 @@ export const blockedResult = (message: string) => ({
 const forwarded = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
   args[0] === "--" ? args.slice(1) : args;
 
+const CHECK_USAGE = `usage: pnpm mod:check [-- --scenario <${CHECK_SCENARIO_NAMES.join("|")}>] [--timeout <seconds>] [other host/bin/mod-check options]
+       pnpm mod:check -- --scenarios`;
+
+/**
+ * The arguments `host/bin/mod-check` gets for `pnpm mod:check`'s own: the
+ * scenario must be one of the list, and a run with no `--timeout` gets the
+ * scenario's limit, so a long scenario is not cut at the script's default.
+ * `"list"` asks for the list itself; any other string is a usage error.
+ */
+export const checkArguments = (args: ReadonlyArray<string>): ReadonlyArray<string> | string => {
+  if (args.length === 1 && args[0] === "--scenarios") return "list";
+  const at = args.indexOf("--scenario");
+  const name = at < 0 ? "smoke" : (args[at + 1] ?? "");
+  const scenario = checkScenario(name);
+  if (scenario === undefined) {
+    return `${name === "" ? "--scenario needs a name" : `no scenario ${name}`}\n${CHECK_USAGE}`;
+  }
+  return args.includes("--timeout")
+    ? args
+    : [...args, "--timeout", String(scenario.timeout_seconds)];
+};
+
 /**
  * `pnpm mod:check`: hand over to `host/bin/mod-check`, which owns the loop
- * (sync, compile, smoke, one JSON result), and pass its output and exit code
+ * (sync, run the scenario, one JSON result), and pass its output and exit code
  * through. Without the script the result is `blocked`, on stdout like any other;
  * callers read `status`, not the exit code, to tell a pass from anything else.
  */
 export const modCheck = (repositoryRoot: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
+    const forwardedArguments = checkArguments(forwarded(args));
+    if (forwardedArguments === "list") {
+      return yield* Console.log(JSON.stringify({ scenarios: CHECK_SCENARIOS }));
+    }
+    if (typeof forwardedArguments === "string") {
+      return yield* new ModUsageError({ message: forwardedArguments });
+    }
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const script = path.join(repositoryRoot, MOD_CHECK_SCRIPT);
@@ -188,7 +224,7 @@ export const modCheck = (repositoryRoot: string, args: ReadonlyArray<string>) =>
       return yield* Console.log(JSON.stringify(blockedResult(message)));
     }
     yield* runSequentially(repositoryRoot, [
-      { label: MOD_CHECK_SCRIPT, executable: script, arguments: forwarded(args) },
+      { label: MOD_CHECK_SCRIPT, executable: script, arguments: forwardedArguments },
     ]);
   });
 

@@ -5,13 +5,29 @@ It serves the game ingress, the operator API and the operator UI.
 
 ## Layout
 
-- `src/api`: the contract (`HttpApi`) for the game ingress and the operator API.
+- `src/api`: the contract (`HttpApi`) for the game ingress. The operator API's contract is the
+  package `@stavka/operator-api`, re-exported here, so the `stavka` CLI imports the same one.
 - `src/worker`: the Worker. Access verification, machine bearer, handlers, static assets.
 - `src/ui`: the operator SPA (React, `@ui-sdk/react` behaviours, Stavka's own tokens), built into `dist/client` and served as Worker assets.
   - `src/ui/styles.css`: the design tokens (`@theme`) and the few component classes.
   - `src/ui/kit`: the styled components every page is built from: buttons, badges, banners, panels, tables, fields, selects, dialogs.
 - `tests`: in-process tests of the whole Worker handler with fake Commander, inference and host
   agent services, and the engine's captured bodies from `host/captures`.
+
+## Command line
+
+Everything the operator UI shows and does is also a command of the `stavka` CLI (`apps/cli`), over
+the same operator API: `pnpm stavka --help` lists the commands by page. `pnpm verify` fails when
+the contract, the UI and the CLI stop covering the same endpoints (`tools/tasks/src/parity.ts`).
+The view modules `src/ui/{format,host-view,models-view,revision-view,session-view}.ts` are exported
+as `@stavka/app/view/*` so the CLI prints the texts the pages and dialogs show.
+
+The CLI signs in as the owner through Cloudflare Access, never with the game's service token. Once
+per machine, run `cloudflared access login https://stavka.sands.red`; after that each command asks
+`cloudflared access token -app=https://stavka.sands.red` for the application token and sends it as
+the `cf-access-token` header. Access verifies it at the edge and the Worker then verifies the
+identity and the owner allow-list exactly as it does for the browser. The CLI never prints, logs
+or stores the token. `STAVKA_ORIGIN` names another origin. See `apps/cli/README.md`.
 
 ## Scripts
 
@@ -62,6 +78,23 @@ has recorded the install, and then reads `GET /host/server/addon` every 2 s unti
 length is bounded by the agent, not by a Worker subrequest or a browser request.
 `POST /host/server/addon`, which waits inside the request, stays for callers that still use it.
 `GET /host/builds` is the list the page installs from.
+
+The page's check select is `CHECK_SCENARIOS` of `@stavka/host-api`, every entry with its one-line
+summary and how long a passing run takes; under the select the page says the chosen scenario's time
+limit and whether its container has a network. It sends `scenario` beside `kind`
+(`startCheckRequest`), and a run is named by its `scenario`, or by its `kind` when the host agent
+reports none. A new scenario needs no change in the app besides a build with the new list.
+
+The page keeps the document's viewport bounded like every other page. Under `xl` (1280 px) its grid
+is one column and is the one scrolling pane; from `xl` each of its three columns scrolls on its own
+and the log scrolls inside its panel. The kit's controls keep a hidden native input that is
+`position: absolute`, so every scrolling box (`hostLayout` in `src/ui/host-view.ts`, the kit's
+`Pane` and `Panel`) and every field wrapper (`field` in `src/ui/kit/form.tsx`) is `relative`:
+otherwise such an input is laid out against the document at its place in the content, below the
+window in a tall pane, and the document itself scrolls. A new scrolling box needs `relative` too.
+The unit tests hold the classes; they run without a browser, so the measured check is
+`document.documentElement.scrollHeight === clientHeight` on the deployed page at 1280×800,
+1100×760 and 900×700.
 
 ## Revision
 

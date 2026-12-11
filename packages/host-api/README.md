@@ -99,6 +99,20 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   `passed`, `failed`, `blocked` or `timeout`. One check runs at a time on the
   host; a second `startCheck` is a 409 `BUSY`. `listChecks` returns recent
   runs, newest first, bounded by the agent.
+- **The check scenarios are one list**, `CHECK_SCENARIOS` in
+  `src/scenarios.ts`: name, a one-line summary, how long a passing run takes,
+  the run's time limit, the network its container gets and its `kind`. The
+  agent, its CLI, the Host page and `pnpm mod:check` read it; `tools/tasks`
+  imports the module by path, since it imports nothing itself. A test holds
+  the names against the `case` of `host/reforger/check.sh`. Adding a scenario
+  is one entry.
+- **`scenario` was added beside `kind`, not in place of it.**
+  `StartCheckRequest.kind` stays `compile | smoke` and required;
+  `scenario` is optional and one of the list, and decides when present
+  (`startCheckRequest(scenario, build)` builds the request). `CheckRun` has
+  `scenario` as open text and `timeout_seconds`, both optional, so a reader
+  built from an older list still decodes a run of a scenario it does not
+  know; `runScenario(run)` falls back to `kind` for a run of an older agent.
 - **`CheckRun` is flat**: diagnostics (`file`, `line`, `message`), assertions,
   timings (`step`, `ms`), `source_hash` and `game_version` sit on the run and
   are empty or `null` until it finishes.

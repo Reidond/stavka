@@ -1,0 +1,739 @@
+import { ago, clock, count, dateTime, duration } from "@stavka/app/view/format";
+import {
+  answerText,
+  commandsTabLabel,
+  debriefCauseText,
+  debriefPlan,
+  debriefWriterText,
+  noAnswerText,
+  orderText,
+  UNMATCHED_EXPLANATION,
+  UNMATCHED_TITLE,
+  unmatchedText,
+  verdictText,
+} from "@stavka/app/view/session";
+import {
+  type Debrief,
+  type DecisionDetail,
+  type DecisionEntry,
+  DecisionParams,
+  type LoggedJson,
+  type ReceiptEntry,
+  type SessionDetail,
+  SessionParams,
+  type SessionSummary,
+  type UnmatchedReceipt,
+} from "@stavka/commander-api";
+import type { Vector3 } from "@stavka/protocol";
+import { Effect, FileSystem, Option, Path } from "effect";
+import { Argument, Flag } from "effect/unstable/cli";
+
+import { Operator } from "../client";
+import { define } from "../command";
+import { failure } from "../failure";
+import { confirm, emit, explain } from "../output";
+import { blocks, facts, indent, section, table } from "../text";
+import {
+  controlText,
+  grantText,
+  linkText,
+  noticeLines,
+  summaryLine,
+  tickText,
+} from "./session-text";
+
+const session = {
+  session: Argument.string("session").pipe(
+    Argument.withSchema(SessionParams.session_id),
+    Argument.withDescription("The session id, as `stavka sessions list` prints it"),
+  ),
+  faction: Argument.string("faction").pipe(
+    Argument.withSchema(SessionParams.faction),
+    Argument.withDescription("The faction the Commander plays in that session"),
+  ),
+};
+
+const paramsOf = (input: { readonly session: string; readonly faction: string }) => ({
+  session_id: input.session,
+  faction: input.faction,
+});
+
+const epochFlag = Flag.integer("epoch").pipe(
+  Flag.withDescription(
+    "The mission epoch to act on. Default: the session's current epoch, read first, as the page sends the one it shows",
+  ),
+  Flag.optional,
+);
+
+const readDetail = (input: { readonly session: string; readonly faction: string }) =>
+  Effect.gen(function* () {
+    const operator = yield* Operator;
+    return yield* operator.call((api) => api.sessions.get({ params: paramsOf(input) }));
+  });
+
+/** Map coordinates as the tactical map reads them: east (x) and north (z), whole metres. */
+const place = (position: Vector3): string =>
+  `${Math.round(position[0])}, ${Math.round(position[2])}`;
+
+// --- the war room ------------------------------------------------------------------
+
+const stripText = (detail: SessionDetail, now: number): string => {
+  const { summary, mission, resources } = detail;
+  const holder = controlText[summary.mode];
+  const grant = summary.grant;
+  return facts([
+    ["Control", `${holder.word}. ${holder.text}`],
+    ["Link", linkText(summary)],
+    [
+      "Mission",
+      `${summary.mission_id} (${summary.map_name}, epoch ${summary.mission_epoch}, ${summary.doctrine})`,
+    ],
+    ["Last tick", tickText(summary, now)],
+    ["Elapsed", mission === null ? "unknown" : duration(mission.time_elapsed_seconds * 1000)],
+    [
+      "Players",
+      mission === null
+        ? "unknown"
+        : `${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`,
+    ],
+    [
+      "Manpower",
+      resources === null
+        ? "unknown"
+        : `${resources.manpower}, cap ${resources.max_active_units} groups, vehicle pool ${resources.vehicle_pool}, reinforcement cooldown ${duration(resources.reinforcement_cooldown_seconds * 1000)}`,
+    ],
+    ["AI grant", grantText(summary, now)],
+    [
+      "Granted",
+      grant === null ? null : `by ${grant.granted_by} at ${dateTime(grant.granted_at_ms)}`,
+    ],
+  ]);
+};
+
+const showText = (detail: SessionDetail): string => {
+  const now = Date.now();
+  const { summary, groups, objectives, contacts } = detail;
+  const notices = noticeLines(summary, now);
+  return blocks(
+    section(`${summary.session_id} / ${summary.faction}`, stripText(detail, now)),
+    notices.length === 0 ? null : notices.join("\n"),
+    section(
+      `Groups (${groups.length})`,
+      groups.length === 0
+        ? "No groups yet. They appear with the first full snapshot."
+        : table(
+            ["Group", "Template", "Status", "Behavior", "Strength", "Position (east, north)"],
+            groups.map((group) => [
+              group.id,
+              group.template,
+              group.status,
+              group.behavior,
+              `${group.strength.current} / ${group.strength.max}`,
+              place(group.position),
+            ]),
+          ),
+    ),
+    section(
+      `Objectives (${objectives.length})`,
+      objectives.length === 0
+        ? "None."
+        : table(
+            ["Objective", "Name", "Status", "Capture", "Capturable", "Position (east, north)"],
+            objectives.map((objective) => [
+              objective.id,
+              objective.name,
+              objective.status,
+              `${Math.round(objective.capture_progress * 100)}%`,
+              objective.capturable === undefined ? "" : objective.capturable ? "yes" : "no",
+              place(objective.position),
+            ]),
+          ),
+    ),
+    section(
+      `Contacts (${contacts.length}), only what this faction's groups perceive`,
+      contacts.length === 0
+        ? "None."
+        : table(
+            [
+              "Contact",
+              "Type",
+              "Count",
+              "Confidence",
+              "Age",
+              "Reported by",
+              "Position (east, north)",
+            ],
+            contacts.map((contact) => [
+              contact.id,
+              contact.type,
+              String(contact.estimated_count),
+              contact.confidence,
+              duration(contact.age_seconds * 1000),
+              contact.reported_by,
+              place(contact.last_known_position),
+            ]),
+          ),
+    ),
+    `Tabs: Decisions ${detail.decisions.length}, ${commandsTabLabel(
+      detail.receipts.length,
+      detail.unmatched_receipts,
+    )}, Log ${detail.notes?.length ?? 0}. Read them with \`stavka session decisions\`, \`commands\`, \`log\` and \`debrief\`.`,
+  );
+};
+
+export const sessionShow = define({
+  path: ["session", "show"],
+  page: "Session",
+  control: "the control strip, the tactical map and the roster",
+  summary: "The war room: control, mission, grant, groups, objectives and contacts",
+  details: [
+    "The map is printed as three tables with positions in metres east and north.",
+    "With --json, the whole SessionDetail, including decisions, commands and the log.",
+  ],
+  config: session,
+  run: (input) =>
+    Effect.gen(function* () {
+      const detail = yield* readDetail(input);
+      yield* emit(detail, showText);
+    }),
+});
+
+// --- decisions -----------------------------------------------------------------------
+
+const actorLabel = { general: "General", sergeant: "Sergeant", rule: "Rules" } as const;
+
+const decisionBlock = (decision: DecisionEntry, withOrders = true): string => {
+  const who = `${actorLabel[decision.actor]}${decision.group_id === null ? "" : ` · ${decision.group_id}`}`;
+  const model =
+    decision.model === null
+      ? null
+      : `${decision.model}${decision.latency_ms === null ? "" : `, ${duration(decision.latency_ms)}`}${
+          decision.input_tokens === null || decision.output_tokens === null
+            ? ""
+            : `, ${count(decision.input_tokens)} in / ${count(decision.output_tokens)} out`
+        }${decision.inference_status === null ? "" : `, inference ${decision.inference_status}`}`;
+  const head = [
+    clock(decision.started_at_ms),
+    decision.id,
+    who,
+    decision.status,
+    `trigger ${decision.trigger}`,
+    `${decision.orders.length} ${decision.orders.length === 1 ? "order" : "orders"}`,
+  ].join("  ");
+  return [
+    head,
+    indent(decision.intent === "" ? "No stated intent" : decision.intent),
+    ...(model === null ? [] : [indent(model)]),
+    ...(withOrders ? decision.orders : []).map((order) =>
+      indent(
+        `${order.outcome}  ${order.type}${order.group_id === null ? "" : ` ${order.group_id}`}  ${order.intent}${
+          order.reason === null ? "" : ` (${order.reason})`
+        }  [${order.command_id}]`,
+        "    ",
+      ),
+    ),
+  ].join("\n");
+};
+
+export const sessionDecisions = define({
+  path: ["session", "decisions"],
+  page: "Session",
+  control: "the Decisions tab",
+  summary: "Live decisions with their intent, orders and outcomes, newest first",
+  details: ["The first column after the time is the decision id `stavka session decision` takes."],
+  config: {
+    ...session,
+    actor: Flag.choice("actor", ["general", "sergeant", "rule"]).pipe(
+      Flag.withDescription("Only decisions of this decider"),
+      Flag.optional,
+    ),
+    limit: Flag.integer("limit").pipe(
+      Flag.withDescription("At most this many decisions, newest first"),
+      Flag.optional,
+    ),
+  },
+  run: (input) =>
+    Effect.gen(function* () {
+      const detail = yield* readDetail(input);
+      const actor = Option.getOrUndefined(input.actor);
+      const limit = Option.getOrUndefined(input.limit);
+      const filtered = detail.decisions.filter(
+        (decision) => actor === undefined || decision.actor === actor,
+      );
+      const decisions = limit === undefined ? filtered : filtered.slice(0, Math.max(0, limit));
+      yield* emit(decisions, (rows) =>
+        rows.length === 0
+          ? "No decisions yet. They appear here as the Commander decides, newest first."
+          : rows.map((row) => decisionBlock(row)).join("\n\n"),
+      );
+    }),
+});
+
+const logged = (title: string, value: LoggedJson): string =>
+  section(`${title}${value.truncated ? " (cut short: the log holds more)" : ""}`, value.json);
+
+const decisionText = (detail: DecisionDetail): string => {
+  const { entry } = detail;
+  return blocks(
+    decisionBlock(entry, false),
+    facts([
+      ["Mission epoch", String(detail.mission_epoch)],
+      ["Inference request", detail.request_id],
+      ["Note", detail.note],
+    ]),
+    logged("Facts given", detail.input),
+    detail.raw_output === null
+      ? section("Raw answer", noAnswerText(entry))
+      : logged("Raw answer", detail.raw_output),
+    section(
+      "Orders, the planner's verdict, and what became of them",
+      detail.orders.length === 0
+        ? "This decision issued no orders."
+        : detail.orders
+            .map((order) =>
+              [
+                `${order.type}${order.group_id === null ? "" : ` ${order.group_id}`}  ${order.verdict}  [${order.command_id}]`,
+                indent(`Intent: ${order.intent}`),
+                indent(verdictText(order)),
+                indent(
+                  order.command === null
+                    ? "No command was sent for this order."
+                    : `Command: ${
+                        order.command.order === undefined
+                          ? order.command.type
+                          : orderText(order.command.order.command)
+                      }. ${answerText(order.command)}`,
+                ),
+                indent(logged("Parameters proposed", order.params)),
+              ].join("\n"),
+            )
+            .join("\n\n"),
+    ),
+  );
+};
+
+export const sessionDecision = define({
+  path: ["session", "decision"],
+  page: "Session",
+  control: "a decision opened in the Decisions tab (end to end)",
+  summary: "One decision end to end: facts given, raw answer, orders, verdicts, receipts",
+  config: {
+    ...session,
+    decision: Argument.string("decision").pipe(
+      Argument.withSchema(DecisionParams.decision_id),
+      Argument.withDescription("The decision id, as `stavka session decisions` prints it"),
+    ),
+  },
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const detail = yield* operator.call((api) =>
+        api.sessions.decision({ params: { ...paramsOf(input), decision_id: input.decision } }),
+      );
+      yield* emit(detail, decisionText);
+    }),
+});
+
+// --- commands and receipts -----------------------------------------------------------
+
+const commandsTable = (receipts: ReadonlyArray<ReceiptEntry>, now: number): string =>
+  table(
+    ["Command", "State", "Order", "Answer", "Decision", "Tick", "Updated"],
+    receipts.map((receipt) => [
+      receipt.command_id,
+      receipt.order?.state ?? receipt.status,
+      receipt.order === undefined
+        ? receipt.type
+        : `${orderText(receipt.order.command)}${receipt.order.intent === "" ? "" : ` (${receipt.order.intent})`}`,
+      answerText(receipt),
+      receipt.decision_id ?? "",
+      receipt.sent_tick_id === null ? "" : String(receipt.sent_tick_id),
+      ago(receipt.updated_at_ms, now),
+    ]),
+  );
+
+const unmatchedBlock = (receipts: ReadonlyArray<UnmatchedReceipt>, now: number): string =>
+  section(
+    `${UNMATCHED_TITLE} (${receipts.length})`,
+    blocks(
+      UNMATCHED_EXPLANATION,
+      table(
+        ["Command", "Answer", "Reason", "Epoch", "Tick", "Received"],
+        receipts.map((receipt) => [
+          receipt.command_id,
+          receipt.status,
+          unmatchedText(receipt),
+          String(receipt.mission_epoch),
+          String(receipt.tick_id),
+          ago(receipt.received_at_ms, now),
+        ]),
+      ),
+    ),
+  );
+
+export const sessionCommands = define({
+  path: ["session", "commands"],
+  page: "Session",
+  control: "the Commands tab",
+  summary: "Commands sent to the game with their order, state and the addon's answer",
+  details: ["Unmatched receipts follow the table when there are any, as in the tab."],
+  config: session,
+  run: (input) =>
+    Effect.gen(function* () {
+      const detail = yield* readDetail(input);
+      const unmatched = detail.unmatched_receipts ?? [];
+      yield* emit({ receipts: detail.receipts, unmatched_receipts: unmatched }, (value) => {
+        const now = Date.now();
+        return blocks(
+          value.receipts.length === 0
+            ? "No commands sent. A command appears here when it is queued for the game, with its order and intent, and updates as the addon answers it."
+            : section(
+                commandsTabLabel(value.receipts.length, value.unmatched_receipts),
+                commandsTable(value.receipts, now),
+              ),
+          value.unmatched_receipts.length === 0
+            ? null
+            : unmatchedBlock(value.unmatched_receipts, now),
+        );
+      });
+    }),
+});
+
+export const sessionUnmatched = define({
+  path: ["session", "unmatched"],
+  page: "Session",
+  control: "the unmatched receipts under the Commands tab",
+  summary: "Receipts the addon sent for commands this Commander did not send",
+  config: session,
+  run: (input) =>
+    Effect.gen(function* () {
+      const detail = yield* readDetail(input);
+      yield* emit(detail.unmatched_receipts ?? [], (receipts) =>
+        receipts.length === 0
+          ? "No unmatched receipts: the addon reported only on commands this Commander sent."
+          : unmatchedBlock(receipts, Date.now()),
+      );
+    }),
+});
+
+export const sessionLog = define({
+  path: ["session", "log"],
+  page: "Session",
+  control: "the Log tab",
+  summary: "The session's own notes: mode changes with their cause, grants, disconnects",
+  config: session,
+  run: (input) =>
+    Effect.gen(function* () {
+      const detail = yield* readDetail(input);
+      yield* emit(detail.notes ?? [], (notes) =>
+        notes.length === 0
+          ? "Nothing logged yet. Mode changes with their cause, grants and disconnects appear here, newest first."
+          : notes.map((note) => `${dateTime(note.at_ms)}  ${note.text}`).join("\n"),
+      );
+    }),
+});
+
+// --- the debrief ---------------------------------------------------------------------
+
+const debriefEmpty: Record<Debrief["status"], readonly [string, string]> = {
+  unavailable: [
+    "No debrief yet",
+    "The debrief is written when the mission ends: when the game reports it, or when you end the mission with `stavka session end`.",
+  ],
+  writing: [
+    "Writing the debrief",
+    "The heavy tier is writing it from the decision log. Read it again in a few seconds.",
+  ],
+  failed: [
+    "The debrief could not be written",
+    "The heavy tier did not return a debrief for this mission. The decision log itself is kept as its text.",
+  ],
+  ready: ["No debrief text", "The debrief is marked ready but has no text."],
+};
+
+const REWRITE_TEXT =
+  "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
+
+const debriefText = (debrief: Debrief): string => {
+  const { status, markdown } = debrief;
+  if ((status === "ready" || status === "failed") && markdown !== null) {
+    const cause = debriefCauseText(debrief.cause);
+    return blocks(
+      `${debriefWriterText(debrief)} Written ${dateTime(debrief.written_at_ms)}${cause === null ? "" : `. ${cause}`}`,
+      debrief.model === null && debrief.rewritable === true
+        ? `The model can rewrite it once: \`stavka session rewrite\`. ${REWRITE_TEXT}`
+        : null,
+      markdown,
+    );
+  }
+  const [title, text] = debriefEmpty[status];
+  return `${title}. ${text}`;
+};
+
+export const sessionDebrief = define({
+  path: ["session", "debrief"],
+  page: "Session",
+  control: "the Debrief tab",
+  summary: "The debrief, who or what wrote it, and why",
+  config: session,
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const debrief = yield* operator.call((api) =>
+        api.sessions.debrief({ params: paramsOf(input) }),
+      );
+      yield* emit(debrief, debriefText);
+    }),
+});
+
+export const sessionExport = define({
+  path: ["session", "export"],
+  page: "Session",
+  control: "the Export Markdown button of the Debrief tab",
+  summary: "The debrief as Markdown, on stdout or into a file",
+  details: [
+    "Refused with DEBRIEF_NOT_READY until the debrief is ready, as the button is absent until then.",
+  ],
+  config: {
+    ...session,
+    out: Flag.string("out").pipe(
+      Flag.withDescription("Write the Markdown to this file instead of stdout"),
+      Flag.optional,
+    ),
+  },
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const markdown = yield* operator.call((api) =>
+        api.sessions.exportDebrief({ params: paramsOf(input) }),
+      );
+      const out = Option.getOrUndefined(input.out);
+      if (out === undefined) {
+        return yield* emit({ markdown }, (value) => value.markdown);
+      }
+      const files = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      // pnpm runs the CLI in its package directory; a relative path is the caller's.
+      const target = path.resolve(process.env["INIT_CWD"] ?? process.cwd(), out);
+      yield* files
+        .writeFileString(target, markdown)
+        .pipe(
+          Effect.mapError(() =>
+            failure("failure", "WRITE_FAILED", `The debrief could not be written to ${target}.`),
+          ),
+        );
+      yield* emit(
+        { path: target, bytes: Buffer.byteLength(markdown) },
+        (value) => `Wrote the debrief to ${value.path} (${value.bytes} bytes).`,
+      );
+    }),
+});
+
+/** The epoch a write names: the flag, or the one the session shows now. */
+const epochOf = (flag: Option.Option<number>, summary: SessionSummary): number =>
+  Option.getOrElse(flag, () => summary.mission_epoch);
+
+export const sessionRewrite = define({
+  path: ["session", "rewrite"],
+  page: "Session",
+  control: "the Rewrite the debrief with the model button of the Debrief tab",
+  summary: "Have the model (stavka/heavy) rewrite a debrief that was written without one",
+  details: [
+    REWRITE_TEXT,
+    "Asks for confirmation unless --yes: it authorizes a model call outside any grant.",
+  ],
+  config: { ...session, epoch: epochFlag },
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const detail = yield* readDetail(input);
+      const epoch = epochOf(input.epoch, detail.summary);
+      yield* confirm({
+        title: `Rewrite the debrief of ${input.session}, faction ${input.faction}, mission epoch ${epoch}, with the model`,
+        description: [REWRITE_TEXT],
+        action: "Rewrite the debrief with the model",
+      });
+      const debrief = yield* operator.call((api) =>
+        api.sessions.rewriteDebrief({
+          params: paramsOf(input),
+          payload: { mission_epoch: epoch },
+        }),
+      );
+      yield* emit(debrief, debriefText);
+    }),
+});
+
+// --- control -------------------------------------------------------------------------
+
+const positive = (name: string, description: string, fallback: number) =>
+  Flag.integer(name).pipe(
+    Flag.withDescription(description),
+    Flag.filter(
+      (value) => value > 0,
+      (value) => `--${name} must be a whole number above 0, not ${value}`,
+    ),
+    Flag.withDefault(fallback),
+  );
+
+const grantConfig = {
+  ...session,
+  budget: positive("budget", "Request budget: how many model requests the grant covers", 500),
+  minutes: positive("minutes", "Expires after this many minutes", 120),
+  epoch: epochFlag,
+};
+
+const grant = (
+  input: {
+    readonly session: string;
+    readonly faction: string;
+    readonly budget: number;
+    readonly minutes: number;
+    readonly epoch: Option.Option<number>;
+  },
+  renew: boolean,
+) =>
+  Effect.gen(function* () {
+    const operator = yield* Operator;
+    const { summary } = yield* readDetail(input);
+    if (renew && summary.grant === null) {
+      return yield* failure(
+        "refused",
+        "NO_GRANT",
+        `${input.session}, faction ${input.faction}, has no AI grant to renew.`,
+        "Grant AI first: stavka session grant.",
+      );
+    }
+    const epoch = epochOf(input.epoch, summary);
+    yield* explain(
+      renew ? "Renew grant" : "Grant AI",
+      `Authorizes model use for ${input.session}, faction ${input.faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the mission restarts.`,
+      `Request budget ${input.budget}; expires after ${input.minutes} minutes.`,
+    );
+    const granted = yield* operator.call((api) =>
+      api.sessions.grant({
+        params: paramsOf(input),
+        payload: {
+          mission_epoch: epoch,
+          request_budget: input.budget,
+          expires_at_ms: Date.now() + input.minutes * 60_000,
+        },
+      }),
+    );
+    yield* emit(granted, (value) => summaryLine(value, Date.now()));
+  });
+
+export const sessionGrant = define({
+  path: ["session", "grant"],
+  page: "Session",
+  control: "the Grant AI button and its dialog (also on the Sessions page)",
+  summary: "Grant AI: a request budget and an expiry, for this mission epoch only",
+  details: [
+    "The dialog's fields are --budget (default 500) and --minutes (default 120).",
+    "The grantor is the Access identity the deployment verified; the CLI cannot choose it.",
+  ],
+  config: grantConfig,
+  run: (input) => grant(input, false),
+});
+
+export const sessionRenew = define({
+  path: ["session", "renew"],
+  page: "Session",
+  control: "the Renew grant button and its dialog (also on the Sessions page)",
+  summary: "Renew the AI grant with a new budget and expiry",
+  details: [
+    "The same request as `stavka session grant`; refused here when the session has no grant, as the button is absent then.",
+  ],
+  config: grantConfig,
+  run: (input) => grant(input, true),
+});
+
+export const sessionRevoke = define({
+  path: ["session", "revoke"],
+  page: "Session",
+  control: "the Revoke AI button (also on the Sessions page)",
+  summary: "Revoke the AI grant",
+  details: ["Asks for confirmation unless --yes."],
+  config: session,
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      yield* confirm({
+        title: `Revoke AI for ${input.session}, faction ${input.faction}`,
+        description: [
+          "The AI grant ends now: the Commander makes no more model requests under it, and a debrief written after this uses no model. Granting again needs a new budget and expiry.",
+        ],
+        action: "Revoke AI",
+      });
+      const summary = yield* operator.call((api) =>
+        api.sessions.revoke({ params: paramsOf(input) }),
+      );
+      yield* emit(summary, (value) => summaryLine(value, Date.now()));
+    }),
+});
+
+export const sessionMode = define({
+  path: ["session", "mode"],
+  page: "Session",
+  control: "the Switch to LLM and Switch to rules buttons (also on the Sessions page)",
+  summary: "Switch who commands: the model general (llm) or the rule commander (rule)",
+  details: [
+    'Switching to llm needs an AI grant: without one the answer is GRANT_REQUIRED, as the button is disabled with "Grant AI first".',
+    "Only the Commander enters degraded mode; it cannot be chosen.",
+  ],
+  config: {
+    ...session,
+    mode: Argument.choice("mode", ["rule", "llm"]).pipe(
+      Argument.withDescription("rule: the rule commander. llm: the model general"),
+    ),
+  },
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const summary = yield* operator.call((api) =>
+        api.sessions.setMode({ params: paramsOf(input), payload: { mode: input.mode } }),
+      );
+      yield* emit(summary, (value) => summaryLine(value, Date.now()));
+    }),
+});
+
+export const sessionEnd = define({
+  path: ["session", "end"],
+  page: "Session",
+  control: "the End mission button and its dialog",
+  summary: "End the mission for the Commander and write the debrief",
+  details: [
+    "Prints the dialog's text and whether the debrief will use a model, then asks for confirmation unless --yes.",
+    "It cannot be undone for the mission epoch.",
+  ],
+  config: { ...session, epoch: epochFlag },
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const { summary } = yield* readDetail(input);
+      if (summary.mission_ended) {
+        return yield* failure(
+          "refused",
+          "MISSION_ENDED",
+          `The mission of ${input.session}, faction ${input.faction}, has ended.`,
+          "Read the debrief with: stavka session debrief.",
+        );
+      }
+      const epoch = epochOf(input.epoch, summary);
+      const plan = debriefPlan(summary, Date.now());
+      yield* confirm({
+        title: "End mission",
+        description: [
+          `Ends mission epoch ${epoch} of ${input.session}, faction ${input.faction}, for the Commander. It issues no more orders in this epoch, orders that have not been sent are dropped, and the debrief is written. The game server is not stopped: groups keep their last orders. This cannot be undone for this epoch; the Commander decides again when the mission restarts or the server reconnects.`,
+          `${plan.model ? "Debrief by the model" : "Debrief without a model"}. ${plan.text.replace(
+            "from the Debrief tab",
+            "with `stavka session rewrite`",
+          )}`,
+        ],
+        action: "End mission and write the debrief",
+      });
+      const ended = yield* operator.call((api) =>
+        api.sessions.endMission({ params: paramsOf(input), payload: { mission_epoch: epoch } }),
+      );
+      yield* emit(ended, (value) => summaryLine(value, Date.now()));
+    }),
+});
