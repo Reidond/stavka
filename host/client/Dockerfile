@@ -32,6 +32,11 @@ RUN dnf -y install \
 ENV MESA_VK_WSI_PRESENT_MODE=immediate \
     vblank_mode=0
 
+# Steam runs the game in its own container (pressure-vessel), which sees the
+# home directory and little else: the addon mount has to be named, or the game
+# stops at "Can't find '6A4B4D6187F605E0' addon".
+ENV PRESSURE_VESSEL_FILESYSTEMS_RO=/addons
+
 ENV LANG=en_US.UTF-8 \
     HOME=/home/player \
     DISPLAY=:1 \

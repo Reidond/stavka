@@ -234,6 +234,21 @@ named by UTC time; never committed).
   same build. The container runs with SELinux labelling off for that reason:
   the directory carries the server container's private label, and relabelling
   it would lock the server out.
+- **The game's parameters.** `play` runs
+  `steam -applaunch 1874880 -client -addonsDir Z:\addons -addons 6A4B4D6187F605E0 -window -noSplash`.
+  `-client` makes the game connect to a server on its own machine, which here
+  is the shared loopback (its log: `Starting RPL client … 127.0.0.1:2001`);
+  `-addonsDir` and `-addons` are the server's own pair, with Wine's `Z:` for
+  the container's root. Steam starts it through BattlEye's launcher under
+  Proton Experimental. The game's logs are in
+  `~/stavka/client/home/.local/share/Steam/steamapps/compatdata/1874880/pfx/drive_c/users/steamuser/Documents/My Games/ArmaReforger/logs`.
+- **Client and server must be the same game version.** The server compares
+  script checksums and drops a client of another version at once
+  (`RplConnection::ValidationError remote script source code checksum does not
+  match`, `group=4 reason=2`; the client shows "Unable to initialize the
+  game"). On 2026-12-11 Steam's public branch gave the client 1.9.0.42 (build
+  26639613) while the server volume held 1.9.0.47 (build 26937022, no longer
+  the public build of the server app either).
 - **The GPU.** `--device /dev/dri`, Mesa in the image, nothing on the host.
   `gpu-check` on 2026-12-11: `AMD Radeon RX 9070 XT (RADV GFX1201)`, Mesa
   26.2.8, OpenGL on radeonsi with direct rendering, vkcube 600 frames in under
