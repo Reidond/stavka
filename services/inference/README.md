@@ -138,8 +138,9 @@ every `classify` and `decide` answers `failed`.
   object with `answers` is the response itself; otherwise an object with a
   text `state` is a run, whose `result` is the response when the state is
   `Completed` (compared without case). A run in any other state is `failed`
-  with the message `typesafe/jev did not complete (state <state>): <the
-  run's error text>`, or `region_refused` when that text is a region
+  with the message
+  `typesafe/jev did not complete (state <state>): <error text>`, where the
+  text is the run's `error`, or `region_refused` when that text is a region
   refusal. Anything else is `invalid`, "answered in an unexpected shape".
 - **Jev's answers.** `jev-1.13.0` has three question types and one answer
   shape for each; the output schema allows nothing else, so there is no
