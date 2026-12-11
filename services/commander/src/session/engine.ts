@@ -1787,12 +1787,14 @@ export const makeSessionEngine = Effect.gen(function* () {
       for (const receipt of receipts) {
         const command = yield* repo.findCommand(receipt.command_id);
         // Not a command this session sent in this epoch: unknown, of an earlier
-        // epoch, or rejected by the planner before it reached the addon. It
-        // changes nothing here and is kept for the operator to see.
+        // epoch, rejected by the planner before it reached the addon, or still
+        // queued, never put in a reply. It changes nothing here, so a queued
+        // command is still sent, and it is kept for the operator to see.
         if (
           command === null ||
           command.mission_epoch !== state.meta.mission_epoch ||
-          command.status === "rejected"
+          command.status === "rejected" ||
+          command.status === "queued"
         ) {
           unmatched.push({
             mission_epoch: state.meta.mission_epoch,

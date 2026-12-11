@@ -56,8 +56,9 @@ are kept as unmatched receipts, which the replay checks.
 ## Receipts for commands the session did not send
 
 A receipt whose `command_id` is not a command this session sent in the current
-epoch (unknown id, a command of an earlier epoch, or an order the planner
-rejected before sending) changes nothing in the engine. It is kept in the
+epoch (unknown id, a command of an earlier epoch, an order the planner
+rejected before sending, or one still queued and not yet in a reply) changes
+nothing in the engine: a queued command is still sent. It is kept in the
 `unmatched_receipts` table of the session's own SQLite database, through
 `session-repository.ts`, and returned newest first on `SessionDetail`.
 
