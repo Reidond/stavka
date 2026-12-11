@@ -97,6 +97,11 @@ export interface Snap {
    * the cap (the service's own comparison); `null` while unmapped.
    */
   readonly headroom: Readonly<Record<Tier, number | null>>;
+  /**
+   * Per provider, the outcome of the last call or probe sent to it
+   * (`credentials.providers`); it may come from an earlier trial.
+   */
+  readonly providers: Readonly<Record<string, string>>;
 }
 
 /** Headroom is reported up to one dime, so a cap far above the spend reads the same in every trial. */
@@ -138,13 +143,27 @@ const usageKey = (row: UsageRow): string => `${row.day} ${row.tier} ${row.model}
 
 type Mapping = Record<Tier, { model: string; daily_spend_cap_usd: number } | null>;
 
-const readMapping = async (
+type SavedMapping = Record<
+  Tier,
+  { model: string; daily_spend_cap_usd: number; last_probe: unknown } | null
+>;
+
+/** The Models page's tiers, and per provider the outcome the service last saw. */
+const readTiers = async (
   stack: Stack,
-): Promise<Record<Tier, { model: string; daily_spend_cap_usd: number; last_probe: unknown }>> => {
+): Promise<{ tiers: SavedMapping; providers: Record<string, string> }> => {
   const reply = await stack.operator("GET", "/models/tiers");
   if (reply.status !== 200) throw new Error(`tiers answered ${reply.status}`);
-  return (reply.body as { tiers: never }).tiers;
+  const body = reply.body as {
+    tiers: SavedMapping;
+    credentials?: { providers?: ReadonlyArray<{ provider: string; outcome: string }> };
+  };
+  const providers: Record<string, string> = {};
+  for (const seen of body.credentials?.providers ?? []) providers[seen.provider] = seen.outcome;
+  return { tiers: body.tiers, providers };
 };
+
+const readMapping = async (stack: Stack): Promise<SavedMapping> => (await readTiers(stack)).tiers;
 
 /** `{trial}` filled in, in every string of a JSON value. */
 const fill = <T>(value: T, prefix: string): T =>
@@ -230,7 +249,10 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
 };
 
 const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
-  const [usage, mapping] = await Promise.all([readUsage(trial.stack), readMapping(trial.stack)]);
+  const [usage, { tiers: mapping, providers }] = await Promise.all([
+    readUsage(trial.stack),
+    readTiers(trial.stack),
+  ]);
   const deltas: Record<string, UsageDelta> = {};
   for (const row of usage) {
     const key = usageKey(row);
@@ -268,7 +290,7 @@ const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
           ? 0
           : Math.min(HEADROOM_LIMIT, Math.max(1, Math.round(cap * NANO - spent)));
   }
-  return { usage: deltas, tiers, headroom };
+  return { usage: deltas, tiers, headroom, providers };
 };
 
 /**

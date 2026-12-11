@@ -64,6 +64,9 @@ type Act = Draw;
 interface State {
   sent: number;
   draws: Record<string, Draw>;
+  /** The kinds drawn in the current step. */
+  step: number;
+  kinds: Kind[];
 }
 
 const DRAW = g.object({
@@ -182,6 +185,23 @@ const expectedAnswers = (draw: Draw): Record<string, unknown> => {
   return out;
 };
 
+/**
+ * What `credentials.providers` shows for TypeSafe after a call of each kind
+ * ("Observed provider state"): an unusable reply is `ok`, the provider took
+ * the call.
+ */
+const PROVIDER: Record<Kind, string> = {
+  match: "ok",
+  extra: "ok",
+  missing: "ok",
+  "wrong-type": "ok",
+  "unknown-label": "ok",
+  garbage: "ok",
+  "not-completed": "failed",
+  refused: "region_refused",
+  "wrong-version": "failed",
+};
+
 /** The status each kind of response is documented to give. */
 const STATUS: Record<Kind, string> = {
   match: "ok",
@@ -203,11 +223,16 @@ export default test<Act, State, { inference: typeof inference }>({
   // Several sergeants classify at once.
   concurrency: 2,
   hosts: { inference },
-  state: () => ({ sent: 0, draws: {} }),
+  state: () => ({ sent: 0, draws: {}, step: -1, kinds: [] }),
   choices(): Choice<Act>[] {
     return [generated("classify", DRAW)];
   },
   act(w, draw) {
+    if (w.state.step !== w.step) {
+      w.state.step = w.step;
+      w.state.kinds = [];
+    }
+    w.state.kinds.push(draw.kind);
     w.state.sent += 1;
     const id = `{trial}-jev-${w.state.sent}`;
     w.state.draws[id] = draw;
@@ -261,5 +286,13 @@ export default test<Act, State, { inference: typeof inference }>({
         answers: expectedAnswers(draw),
       });
     }
+  },
+  check(w) {
+    // Calls in one step finish in any order; a call alone says what is shown.
+    const [kind, ...others] = w.state.step === w.step ? w.state.kinds : [];
+    if (kind === undefined || others.length > 0) return;
+    expect(w.snapshots.inference.providers["typesafe"], "jev-provider-state").toEqual(
+      PROVIDER[kind],
+    );
   },
 });

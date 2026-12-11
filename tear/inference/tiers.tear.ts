@@ -232,9 +232,16 @@ export default test<Act, State, { inference: typeof inference }>({
         const echoed = (reply.body as { tiers: Record<Tier, SavedTier | null> }).tiers;
         expect(mappingOf(echoed), "save-echo").toEqual(wanted);
         for (const tier of TIER_NAMES) {
-          const saved = echoed[tier] as { last_probe?: { status?: string } } | null;
+          const saved = echoed[tier] as {
+            model: string;
+            last_probe?: { status?: string; model?: string };
+          } | null;
           if (saved !== null) {
-            expect(saved.last_probe?.status, "saved-after-ok-probe").toEqual("ok");
+            // The probe that allowed the model is a successful probe of that model.
+            expect(
+              { status: saved.last_probe?.status, model: saved.last_probe?.model },
+              "saved-after-ok-probe",
+            ).toEqual({ status: "ok", model: saved.model });
           }
         }
       }
