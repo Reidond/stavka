@@ -59,7 +59,8 @@ describe("what the general is told", () => {
   it("explains contested, a running capture, the reserve and a move that failed", () => {
     for (const phrase of [
       "It is not a capture",
-      '"capture_progress" is above 0 and rising',
+      '"capture_progress" is above 0',
+      "reads 0 and later resumes",
       "30 to 100 s",
       '"can_take_now": false',
       '"manpower_reserve"',

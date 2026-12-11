@@ -369,6 +369,9 @@ def main(run_dir):
             "enemy_casualties": enemy["members_lost"],
             "enemy_patrols_destroyed": enemy["patrols_destroyed"],
             "shots_exchanged": friendly.get("members_lost", 0) > 0 and enemy["members_lost"] > 0,
+            # Where the squads gathered, the assaults, the withdrawals and the
+            # orders that failed (the rules' side, `capture.py`).
+            "plan": fight.get("plan"),
             "enemy": enemy,
         }
     text = json.dumps(result, indent=2)

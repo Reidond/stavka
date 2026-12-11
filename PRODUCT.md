@@ -339,13 +339,39 @@ decision is in flight per faction. Its output is a set of orders, each with a
 one-line intent, plus a standing order per group that bounds what that group's
 sergeant may do.
 
+**Under fire the general is paced to its grant.** A grant of 60 requests for
+30 minutes must last the whole 30 minutes of a fight. While any squad has a
+known enemy within 600 m, the general is called at most every 90 s
+(`GENERAL_UNDER_FIRE_SECONDS`): triage, a sergeant's escalation and an urgent
+event mark it due, and everything that arrives meanwhile waits for that call.
+Only hard events are answered sooner, 10 s after the last call: a squad
+destroyed (`group_destroyed`) and a held objective lost. The sergeants are
+asked in at most one classify round a minute (`SERGEANT_ROUND_SECONDS`, 60),
+one request for up to six squads. Over 30 minutes that is at most 20 calls of
+the general and 30 rounds, 50 requests, which leaves 10 for hard events, the
+first call and the debrief. On top, no call but a hard event's runs ahead of
+the grant's pace: by a share of the grant's time the requests used may not
+exceed six plus the same share of the budget, so a grant spent faster than its
+time stops early calls and keeps its last requests for later. *Decision of
+2026-12-11, taken while the owner was away; the owner may reverse it: set
+`GENERAL_UNDER_FIRE_SECONDS` and `SERGEANT_ROUND_SECONDS` to 0 for the old
+cadence. Before it, in the live granted match of 2026-12-11 (session
+`live-arland-20261210`), triage woke the general on almost every event, it
+decided every 15 to 30 s, and the grant of 60 requests for 30 minutes was
+spent in eight minutes. The scripted session `under-fire` replays ten minutes
+of such a fight: before, 20 general calls and 40 sergeant requests spent the
+grant in 3 min 25 s; after, 8 general calls, one of them for a squad
+destroyed, and 10 sergeant rounds in the ten minutes.*
+
 **The general is called only when there is something new.** On its interval
 the Commander compares a digest of the situation with the one the general's
 last applied decision was given, and makes no model call while they are equal.
 The digest holds each objective's status, whether it can be taken now and
 whether a capture is running; each group's order state (idle, ordered and with
-what, failed), whether it can be ordered and whether it is at or below half
-strength; which contacts are known; whether manpower is at the reserve and
+what, failed), whether it can be ordered, whether it is at or below half
+strength and whether a known enemy is within 300 m of it; whether an objective
+not held has known defenders; how many enemies are known, in bands of none,
+1 to 4, 5 to 11 and 12 or more; whether manpower is at the reserve and
 whether a squad can be spawned; and the doctrine. Positions, the clock, capture
 progress and contact ages are not in it. A grant, a change of mode, a
 reconnect, and any order that failed or was rejected are answered by a call at
@@ -369,6 +395,16 @@ snapshots. An answer is acted on only above a confidence threshold and inside
 the general's standing order; otherwise the group keeps its order. Several
 groups are batched into one call where they fit.
 
+The threshold stays at 0.6 (`SERGEANT_CONFIDENCE`). A sergeant's confidence
+is the probability the model gives the label it chose among five, so 0.6 means
+that label is more likely than the other four together. In the live granted
+match of 2026-12-11, 8 of 19 answers fell below it, all `press` or
+`call_support`; each kept the general's order, which is the safe outcome, and
+lowering the threshold would act on answers the model itself rated a near tie.
+*Decision of 2026-12-11, taken while the owner was away; the owner may reverse
+it. Whether Jev's stated probabilities can be trusted as thresholds is still
+open (spike S11).*
+
 **Triage** uses the same model: does this event warrant an early decision from
 the general. It keeps the LLM off routine noise and on what matters. No
 classify request is sent while no group has a known enemy in range: an urgent
@@ -391,7 +427,9 @@ checked in spike S11.
 **The planner checks every order** before it is queued: the group exists and
 is controllable, the position is finite, inside the map and traversable, the
 manpower reserve and group cap allow a spawn, an attack does not aim at an
-objective that says it cannot be taken now (`objective_not_capturable`), ids
+objective that says it cannot be taken now (`objective_not_capturable`), a
+squad at or below half strength is not sent against an objective with known
+defenders (`group_too_weak`), ids
 are unique, and no reply carries more than 64 commands. Rejected orders are logged with a reason and
 never sent. While no map briefing is stored, a position must lie no farther
 than 500 m outside the rectangle of everything the snapshots have reported
@@ -416,15 +454,52 @@ queued, sent or accepted and still has a point (an attack on an objective not
 yet held, a defence of one that is held or contested), and orders only groups
 without one: idle, finished, failed, or stale — the group idle two minutes
 after the order, or a move, attack or sweep older than sixteen minutes, one
-more than the addon's own deadline. It gives up a kept order in two cases
+more than the addon's own deadline. It gives up a kept order in three cases
 only: a garrison above the doctrine's share returns its newest defenders to
-the attack, and a held objective threatened with nobody on it and nobody free
-calls the nearest attacker home. The planner drops any decider's order that
+the attack, a held objective threatened with nobody on it and nobody free
+calls the nearest attacker home, and an assault that is lost or a squad too
+weak for it withdraws (below). The planner drops any decider's order that
 repeats the one its group is carrying out (same kind, same place within 25 m)
 and never one that changes the kind or the target. An order sent without a
 receipt is resent only while its group is still in the snapshot. The rules
 reinforce one squad at a time, and not while a squad stands idle or is still
 forming within 150 m of where the new one would appear.
+
+**The rules fight by strength.** The only measure of the enemy is the contacts:
+one per enemy soldier a squad has seen (section 8). An objective's known
+defenders are the most contacts seen at once within 300 m of it, remembered for
+ten minutes after the last one is out of sight, because contacts expire when
+nobody sees them and a squad that pulls back would otherwise find every
+defended base empty. The rule commander:
+
+- never sends a squad at or below half strength into an assault, and withdraws
+  one that falls to it to the nearest held objective;
+- attacks an objective with known defenders only with squads ordered in
+  together that count at least twice the defenders (`ASSAULT_RATIO`); until it
+  has them it gathers its squads at the held objective nearest the target
+  ("Gather … for a stronger assault");
+- withdraws the whole assault when the squads in it are outnumbered by the
+  known defenders while no capture is running;
+- calls an attacker home to a threatened held objective (a known enemy within
+  300 m) only when that attacker is not itself in contact and is no farther
+  than 1,000 m;
+- raises no squad where a known enemy is within 300 m of where it would appear.
+
+*Decision of 2026-12-11, taken while the owner was away; the owner may
+reverse it. Before it, in the `combat` check of 2026-12-11 (run
+`20261211T124433Z-32269`), the rule commander sent squads reported at one
+soldier of six against Airport Base, and called a squad in contact back across
+the map to a headquarters "threatened" by an enemy 600 m away.*
+
+**An attack that is held up ends.** An attack or sweep the addon accepted whose
+squad has stood within 300 m of the objective for five minutes while no capture
+ran is closed by the Commander as failed, `attack_stalled`, and the objective's
+known defenders are raised to at least the strength of the squads that were
+held there. The general is told and called at its next look; the rule
+commander withdraws and gathers for a stronger assault. Under fire the
+engine's own deadline, the addon's fifteen minutes, would otherwise leave an
+assault running, and losing, with nothing to act on. *Decision of 2026-12-11,
+taken while the owner was away; the owner may reverse it.*
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
@@ -689,9 +764,18 @@ Behaviour that the backend can rely on:
   ambient patrols once half of it is in use: with eleven or more squads of six
   alive no new patrol appears (spike S17).
 - `capture_progress` is the share of the engine's seizing timer that has run
-  while a capture is running (at most 0.99), 1 on a held base, 0 otherwise. `contested` means
-  an enemy of the base's owner stands in it, the commander's own squads on an
-  enemy base included.
+  while a capture is running (at most 0.99), 1 on a held base, 0 otherwise. A
+  capture runs only while the attackers in the base's 50 m seizing area
+  outnumber its defenders there; when they stop outnumbering them the engine
+  interrupts it, `capture_progress` reads 0, and when they outnumber them
+  again it resumes with the time already run (game 1.9.0.47,
+  `SCR_CampaignSeizingComponent`). Under fire it therefore goes up and back to
+  0 several times; a base whose progress last read 0.36 is not lost ground.
+  `contested` means an enemy of the base's owner stands within the base's own
+  radius (`SCR_MilitaryBaseComponent.GetRadius`, which the addon logs as
+  `contested within … m`), wider than the seizing area, the commander's own
+  squads on an enemy base included: a base can be `contested` with no capture
+  running, while the squads fight on its edge.
 - An attack or sweep order aimed into a base's capture area completes when
   that base is held with no enemy in it. A move, attack or sweep order whose
   waypoint the engine drops while the squad is still far from the destination
@@ -714,7 +798,15 @@ Known gaps, in the order they hurt:
 2. Terrain classifier v1 reports only field or water, with no cover, roads,
    buildings or key features.
 3. Contacts are always `estimated_count: 1`, one per perceived enemy; nothing
-   groups them into units.
+   groups them into units. The addon does not group them, by decision: the
+   only thing that ties two perceived soldiers into one unit is the enemy's
+   own group, which is ground truth (section 5.5), and a grouping by distance
+   would only restate positions the Commander already has. The Commander
+   makes the estimate itself: an objective's known defenders, a squad's
+   enemies within 300 m, and the general's band of known enemies (section
+   5.3). An enemy nobody has seen is in none of them, so a base's real
+   garrison is at least its known defenders. *Decision of 2026-12-11, taken
+   while the owner was away; the owner may reverse it.*
 4. Planning objectives create no player task UI.
 5. `sergeant_reports` is always empty; group summaries are derived in the
    Commander from events.

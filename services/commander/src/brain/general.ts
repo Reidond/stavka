@@ -15,6 +15,7 @@ import {
 import { distance, nearest, round, wirePosition } from "../session/world";
 import { SPAWN_COST, SPAWN_TEMPLATES } from "./planner";
 import { DEFEND_RADIUS_METERS } from "./rules";
+import { defendersOf } from "./strength";
 
 export const GENERAL_INSTRUCTIONS = `You are the commanding general of one faction in an Arma Reforger Conflict mission.
 You command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.
@@ -30,14 +31,17 @@ Decide what the faction does next and answer with one JSON object that matches t
 - "memory_note": optional, one or two sentences you want to read again at your next decision.
 
 Reading an objective:
-- "contested" means an enemy of the base's owner stands in it. Your own squads standing in an enemy base make it "contested". It is not a capture.
-- A capture is running only while "capture_progress" is above 0 and rising. With your squads inside the base's 50 m area it takes roughly 30 to 100 s. On a base you hold, progress below 1 means an enemy is taking it.
+- "contested": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it "contested" long before they can take it. It is not a capture.
+- A capture is running only while "capture_progress" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.
 - "can_take_now": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with "can_take_now": true; when none is, hold what you have.
+- "known_defenders": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack it ("group_too_weak").
 
 Reading the rest:
 - "reinforce" is rejected ("manpower_reserve") when it would leave manpower below "reserve". While "can_reinforce" is false do not order it; manpower returns over time with each base you hold.
 - A group with "player_controlled": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.
 - An order that failed with "destination_not_reached": the squad could not walk there. Send it again or pick another target.
+- An attack that failed with "attack_stalled": the squad fought near the base for five minutes and no capture ran. Gather more squads, pick another base, or pull it back.
+- While a squad of yours is in contact you are called at most every 90 s, sooner only when a squad is destroyed or a base lost. Give orders that hold that long.
 
 Use only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.`;
 
@@ -187,6 +191,9 @@ export const buildSituation = (input: SituationInput) => {
         (contact) =>
           distance(contact.last_known_position, objective.position) <= input.contactRangeMeters,
       ).length,
+      ...(objective.status === "friendly"
+        ? {}
+        : { known_defenders: defendersOf(objective, world, tactical.defended) }),
     })),
     groups: world.groups.map((group) => {
       const memory: GroupMemory | undefined = tactical.groups[group.id];

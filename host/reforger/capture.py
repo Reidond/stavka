@@ -18,12 +18,19 @@ squads beside the enemy base nearest the commander's headquarters, orders
 them to attack it and ends a few ticks after that base is reported `friendly`,
 or at the tick limit with `complete: false`.
 
-The `combat` plan is the same attack with the opposition on (the profile's
-`opposition`, which only this plan turns on): the squads are spawned 150 m
-out, the engine's patrols at the base wake, and the plan keeps the attack
-going, with a fresh squad for each one destroyed, until the base is `friendly`
-or the tick limit. Its summary says what the tick bodies carried: contacts,
-the squads' losses, receipts and when the base fell.
+The `combat` plan attacks the same base with the opposition on (the profile's
+`opposition`, which only this plan turns on) the way the Commander's rules do
+under fire (`services/commander/src/brain/rules.ts`, `PRODUCT.md` section
+5.3): four squads are spawned at the held base nearest the target, out of
+contact, and go in together once they stand; a squad at or below half
+strength is withdrawn to that base, and so is the whole assault when its
+squads are outnumbered by the most defenders seen at once within 300 m while
+no capture runs, or when it has fought within 300 m for five minutes without
+a capture running (stalled). The squads gather again, lost ones are replaced
+while manpower stays above the reserve, and the next assault goes in with
+twice the known defenders. It ends when the base is `friendly` or at the tick
+limit. Its summary says what the tick bodies carried: contacts, the squads'
+losses, receipts, the waves and withdrawals, and when the base fell.
 """
 import argparse
 import hashlib
@@ -35,6 +42,21 @@ import threading
 import time
 
 ORIGIN = (2059.0, 0.0, 2047.0)  # open ground on Arland, as used by StavkaSmoke
+
+# The combat plan's numbers are the Commander's (`brain/strength.ts`,
+# `brain/rules.ts`, `brain/orders.ts`, `brain/planner.ts`).
+COMBAT_WAVE = 4          # squads in the first assault
+WEAK_SHARE = 0.5         # at or below this share of full strength a squad withdraws
+NEAR_M = 300             # defenders, contact and stall radius around the target
+ASSAULT_RATIO = 2        # own soldiers per known defender to start an assault
+HOLD_RATIO = 1           # ...and to keep one going while no capture runs
+STALL_S = 300            # held up near the target this long without a capture: stalled
+SPAWN_COST = 6
+RESERVE = 12             # manpower the rules never spend below
+
+
+def distance(a, b):
+    return ((a[0] - b[0]) ** 2 + (a[2] - b[2]) ** 2) ** 0.5
 
 
 class Commander:
@@ -78,6 +100,17 @@ class Commander:
         self.first_loss = None
         self.contested_tick = None
         self.type_counts = {}
+        self.live = {}            # contacts known now, by id
+        self.staging = None       # the held base the squads gather at
+        self.spawns = 0           # spawn orders given
+        self.roles = {}           # group id -> "attack" or "hold"
+        self.known = 0            # most defenders seen at once near the target
+        self.held_since = None    # when the assault was first held up near the target
+        self.waves = []
+        self.withdrawals = []
+        self.stalls = 0
+        self.orders = 0
+        self.manpower = 0
 
     # -- scripted orders ---------------------------------------------------
     def tour(self, tick):
@@ -175,6 +208,12 @@ class Commander:
         for gone in changes.get("groups_destroyed", []):
             self.lose(gone, tick, now)
         contacts = snapshot.get("known_enemies", []) + changes.get("known_enemies_upserted", [])
+        if "known_enemies" in snapshot:
+            self.live = {}
+        for contact in contacts:
+            self.live[contact["id"]] = contact
+        for gone in changes.get("known_enemies_expired", []):
+            self.live.pop(gone, None)
         if contacts:
             self.contact_ticks += 1
             self.max_contacts = max(self.max_contacts, len(contacts))
@@ -198,6 +237,9 @@ class Commander:
                 history.append(key)
 
         orders = []
+        resources = snapshot.get("resources") or changes.get("resources")
+        if resources:
+            self.manpower = resources.get("manpower", 0)
         if self.target is None and self.objectives:
             held = [o for o in self.objectives.values() if o["status"] == "friendly"]
             said = [o for o in self.objectives.values() if o["status"] != "friendly" and "capturable" in o]
@@ -206,15 +248,15 @@ class Commander:
                 self.capturable = {o["id"]: o["capturable"] for o in said}
             if held and others:
                 home = held[0]["position"]
-                nearest = min(others, key=lambda o: (o["position"][0] - home[0]) ** 2 + (o["position"][2] - home[2]) ** 2)
+                nearest = min(others, key=lambda o: distance(o["position"], home))
                 self.target, self.target_from = nearest["id"], nearest["status"]
-                x, y, z = nearest["position"]
-                # Three squads 150 m out: two could not take a defended base
-                # in eight minutes (run 20261211T120410Z-4749). Inside the distance at which the engine
-                # wakes the base's patrols, outside the first exchange of fire.
-                orders.append(("combat-spawn-a", "spawn_group", {"template": "infantry_squad", "position": [x + 150, y, z]}))
-                orders.append(("combat-spawn-b", "spawn_group", {"template": "infantry_squad", "position": [x - 150, y, z]}))
-                orders.append(("combat-spawn-c", "spawn_group", {"template": "infantry_squad", "position": [x, y, z + 150]}))
+                # The squads gather at the held base nearest the target, out
+                # of contact (the before run spawned them 150 m out, in it:
+                # 20261211T124433Z-32269).
+                stage = min(held, key=lambda o: distance(o["position"], nearest["position"]))
+                self.staging = stage["id"]
+                for _ in range(COMBAT_WAVE):
+                    orders.append(self.spawn())
         if self.target is None:
             return orders
         target = self.objectives[self.target]
@@ -222,44 +264,105 @@ class Commander:
             return orders
         if target["status"] == "contested" and self.contested_tick is None:
             self.contested_tick = tick
-        if 0 < target["capture_progress"] < 1:
+        running = 0 < target["capture_progress"] < 1
+        if running:
             self.progress_seen.append(target["capture_progress"])
         if target["status"] == "friendly":
             self.taken_tick = tick
             self.taken_after_s = self.since_attack(now)
             return orders
-        # Every squad that has finished spawning attacks, and attacks again
-        # when its order ended without the base: at most four orders a squad.
-        for command_id, history in list(self.receipts.items()):
-            if not command_id.startswith("combat-spawn-") or history[-1] != "completed":
-                continue
-            group_id = "g-" + command_id
-            state = self.attackers.setdefault(group_id, {"orders": 0, "open": None})
-            if group_id not in self.groups:
-                continue
-            if state["open"] is not None:
-                ended = self.receipts.get(state["open"], [])
-                if not ended or ended[-1] == "accepted":
-                    continue
-            if state["orders"] >= 4:
-                continue
-            state["orders"] += 1
-            state["open"] = f"combat-attack-{command_id[len('combat-spawn-'):]}-{state['orders']}"
-            if self.attack_tick is None:
-                self.attack_tick, self.attack_at = tick, now
-            self.attack_orders += 1
-            orders.append((state["open"], "attack_group", {"group_id": group_id, "destination": target["position"]}))
-        # A squad destroyed is replaced while the reserve lasts, 150 m north
-        # or south of the base: at most four replacements.
-        resources = snapshot.get("resources") or changes.get("resources") or {}
-        wanted = len(self.destroyed) - self.reinforcements
-        if wanted > 0 and self.reinforcements < 4 and resources.get("manpower", 0) >= 6:
-            self.reinforcements += 1
-            x, y, z = target["position"]
-            side = 150 if self.reinforcements % 2 else -150
-            orders.append((f"combat-spawn-r{self.reinforcements}", "spawn_group",
-                           {"template": "infantry_squad", "position": [x, y, z + side]}))
+        # The most defenders seen at once within 300 m of the target.
+        seen = sum(1 for c in self.live.values() if distance(c["last_known_position"], target["position"]) <= NEAR_M)
+        self.known = max(self.known, seen)
+
+        squads = {g: s for g, s in self.groups.items() if g.startswith("g-combat-spawn-") and s["strength"]["current"] > 0}
+        def weak(g):
+            return squads[g]["strength"]["current"] <= squads[g]["strength"]["max"] * WEAK_SHARE
+        def soldiers(ids):
+            return sum(squads[g]["strength"]["current"] for g in ids)
+        attackers = sorted(g for g in squads if self.roles.get(g) == "attack")
+
+        # A weak squad leaves the assault; an outnumbered assault, or one
+        # held up near the base for five minutes with no capture, ends.
+        for g in attackers:
+            if weak(g):
+                orders.append(self.withdraw(g, tick, now, "weak"))
+        fit = [g for g in attackers if self.roles.get(g) == "attack"]
+        near = [g for g in fit if distance(squads[g]["position"], target["position"]) <= NEAR_M]
+        if near and not running:
+            self.held_since = self.held_since or now
+        else:
+            self.held_since = None
+        if fit and not running and self.known > 0 and soldiers(fit) < HOLD_RATIO * self.known:
+            for g in fit:
+                orders.append(self.withdraw(g, tick, now, "outnumbered"))
+        elif fit and self.held_since is not None and now - self.held_since >= STALL_S:
+            self.stalls += 1
+            # A stall is evidence of defenders nobody counted (`raiseDefenders`).
+            self.known = max(self.known, soldiers(near))
+            for g in fit:
+                orders.append(self.withdraw(g, tick, now, "stalled"))
+        if any(self.roles.get(g) != "attack" for g in fit):
+            self.held_since = None
+
+        # Lost and weak squads are replaced at the staging base, one spawn at
+        # a time, while manpower stays above the reserve.
+        pending = [c for c, h in self.receipts.items() if c.startswith("combat-spawn-") and h[-1] == "accepted"]
+        pending += [c for c in self.spawned_ids() if c not in self.receipts]
+        completed = ["g-" + c for c, h in self.receipts.items() if c.startswith("combat-spawn-") and h[-1] == "completed"]
+        lost = {d["group"] for d in self.destroyed}
+        # A squad whose spawn completed shows in the same or the next body.
+        coming = [g for g in completed if g not in self.groups and g not in lost]
+        strong = [g for g in squads if not weak(g)] + coming
+        if not pending and len(strong) < COMBAT_WAVE and self.manpower - SPAWN_COST >= RESERVE and len(self.groups) < 12:
+            orders.append(self.spawn())
+
+        # An assault goes in with all the fit squads not in it, once there are
+        # twice the known defenders (the first: once the first wave stands);
+        # a fresh squad joins one under way when that keeps it even.
+        committed = [g for g in squads if self.roles.get(g) == "attack"]
+        ready = sorted(g for g in squads if self.roles.get(g) != "attack" and not weak(g))
+        # The first assault waits until no spawn of its wave is pending.
+        first_wave_up = bool(self.waves) or (not pending and not coming and len(completed) >= 2)
+        if ready and first_wave_up:
+            needed = (HOLD_RATIO if committed else ASSAULT_RATIO) * self.known
+            go = soldiers(committed) + soldiers(ready) >= needed and (committed or len(ready) >= 2)
+            if go:
+                if not committed:
+                    self.waves.append({"tick": tick, "seconds_from_start": round(now - self.started, 1),
+                                       "squads": len(ready), "soldiers": soldiers(ready), "known_defenders": self.known})
+                for g in ready:
+                    self.roles[g] = "attack"
+                    self.orders += 1
+                    if self.attack_tick is None:
+                        self.attack_tick, self.attack_at = tick, now
+                    self.attack_orders += 1
+                    orders.append((f"combat-attack-{g[len('g-combat-spawn-'):]}-{self.orders}", "attack_group",
+                                   {"group_id": g, "destination": target["position"]}))
         return orders
+
+    def spawned_ids(self):
+        return [f"combat-spawn-{n}" for n in range(1, self.spawns + 1)]
+
+    def spawn(self):
+        self.spawns += 1
+        if self.spawns > COMBAT_WAVE:
+            self.reinforcements += 1
+        x, y, z = self.objectives[self.staging]["position"]
+        # Around the staging base; the addon puts each on open ground.
+        offset = [(40, 0), (-40, 0), (0, 40), (0, -40)][(self.spawns - 1) % 4]
+        return (f"combat-spawn-{self.spawns}", "spawn_group",
+                {"template": "infantry_squad", "position": [x + offset[0], y, z + offset[1]]})
+
+    def withdraw(self, group_id, tick, now, why):
+        self.roles[group_id] = "hold"
+        self.orders += 1
+        self.withdrawals.append({"group": group_id, "why": why, "tick": tick,
+                                 "seconds_from_attack_order": self.since_attack(now),
+                                 "strength": self.groups[group_id]["strength"]})
+        position = self.objectives[self.staging]["position"]
+        return (f"combat-withdraw-{group_id[len('g-combat-spawn-'):]}-{self.orders}", "defend_group",
+                {"group_id": group_id, "position": position, "radius": 50})
 
     def since_attack(self, now):
         return None if self.attack_at is None else round(now - self.attack_at, 1)
@@ -278,6 +381,11 @@ class Commander:
         lost = sum(self.peak.get(d["group"], 0) for d in self.destroyed)
         lost += sum(max(0, self.peak.get(g, 0) - state["strength"]["current"]) for g, state in self.groups.items())
         receipts = {c: h for c, h in sorted(self.receipts.items()) if c.startswith("combat-attack-")}
+        failed = {}
+        for history in self.receipts.values():
+            for state in history:
+                if state.startswith("failed"):
+                    failed[state] = failed.get(state, 0) + 1
         target = self.objectives.get(self.target) if self.target else None
         return {
             "objective": self.target, "status_before": self.target_from,
@@ -304,6 +412,18 @@ class Commander:
             "events": kinds,
             "attack_orders": self.attack_orders,
             "attack_receipts": receipts,
+            # The rules' side of the fight: where the squads gathered, each
+            # assault, each withdrawal and why, and every order that failed.
+            "plan": {
+                "staging": self.staging,
+                "known_defenders": self.known,
+                "waves": self.waves,
+                "withdrawals": self.withdrawals,
+                "stalls": self.stalls,
+                "orders_failed": failed,
+                "seconds_from_start_to_friendly": None if self.taken_tick is None or self.attack_at is None
+                else round(self.attack_at - self.started + self.taken_after_s, 1),
+            },
         }
 
     def commands(self, tick, parsed=None):

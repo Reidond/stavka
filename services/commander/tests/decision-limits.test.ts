@@ -37,8 +37,11 @@ describe("decision lists", () => {
         classify: () => okClassify({}),
       },
       // The lists are the subject: the general is called at every look, also
-      // on a situation that did not change (`general-skips.test.ts`).
-      { settings: { generalMaxSilenceMs: 45_000 } },
+      // on a situation that did not change (`general-skips.test.ts`), and
+      // under fire neither it nor the sergeants wait for their spacing.
+      {
+        settings: { generalMaxSilenceMs: 45_000, generalUnderFireMs: 0, sergeantRoundMs: 0 },
+      },
     );
     await session.ok({ op: "connect", body: connectBody() });
     await session.ok({ op: "tick", body: fullTick({ tickId: 1, groups: squads, objectives }) });

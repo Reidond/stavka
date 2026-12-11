@@ -25,13 +25,20 @@ const enemy = [contact("k-1", "g-b", [700, 20, 450])];
 /**
  * These tests are about which tier is paused, not about the general's
  * cadence: every look of the general is a call here, as it was before it
- * learned to skip an unchanged situation (`general-skips.test.ts`).
+ * learned to skip an unchanged situation (`general-skips.test.ts`), and
+ * under fire neither it nor the sergeants wait for their spacing or for the
+ * grant's pace: the grant is far larger than these calls.
  */
 const granted = async (script: Script) => {
-  const session = await openSession(script, { settings: { generalMaxSilenceMs: 45_000 } });
+  const session = await openSession(script, {
+    settings: { generalMaxSilenceMs: 45_000, generalUnderFireMs: 0, sergeantRoundMs: 0 },
+  });
   await session.ok({ op: "connect", body: connectBody() });
   await session.ok({ op: "tick", body: fullTick({ tickId: 1, groups: squads, objectives }) });
-  await session.ok({ op: "grantAi", body: grantRequest(session.clock.now) });
+  await session.ok({
+    op: "grantAi",
+    body: grantRequest(session.clock.now, { request_budget: 1_000 }),
+  });
   // The general's first decision.
   await session.alarm();
   return session;

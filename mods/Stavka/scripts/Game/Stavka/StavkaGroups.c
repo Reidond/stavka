@@ -997,7 +997,9 @@ class StavkaGroups
     if (base.GetFaction()) owner = base.GetFaction().GetFactionKey();
     string text = id + ": owner=" + owner + " hq=" + base.IsHQ().ToString() + " initialized=" + base.IsInitialized().ToString();
     text += " type=" + base.GetType().ToString() + " in_radio_range=" + InRadioRange(base).ToString() + " can_take_now=" + CanTakeNow(base).ToString();
-    text += " enemies_present=" + base.AreEnemiesPresent().ToString();
+    // `contested` is the engine's enemy presence within the base's own radius,
+    // wider than the seizing area that a capture needs.
+    text += " enemies_present=" + base.AreEnemiesPresent().ToString() + " base_radius=" + base.GetRadius().ToString();
     SCR_CampaignSeizingComponent seizing = Seizing(base);
     if (seizing) text += " " + seizing.StavkaDescribe();
     else text += " no seizing component";
@@ -1083,7 +1085,7 @@ class StavkaGroups
         string takeable = "held by the commander";
         if (objective.capturable == 1) takeable = "can be taken now";
         else if (objective.capturable == 0) takeable = "cannot be taken yet (out of radio range)";
-        Print("[Stavka] Base " + id + ": " + takeable + "; its radio range " + Math.Round(base.GetRadioRange()).ToString() + " m.", LogLevel.NORMAL);
+        Print("[Stavka] Base " + id + ": " + takeable + "; its radio range " + Math.Round(base.GetRadioRange()).ToString() + " m; contested within " + base.GetRadius().ToString() + " m.", LogLevel.NORMAL);
       }
       baseCapturable.Set(id, objective.capturable);
       // While the engine's seizing timer runs, progress is its share: towards
@@ -1097,6 +1099,9 @@ class StavkaGroups
         if (seizedBy == config.engineFaction && owner != config.engineFaction) objective.progress = share;
         else if (!seizedBy.IsEmpty() && owner == config.engineFaction) objective.progress = 1 - share;
       }
+      // The engine's enemy presence: any enemy of the owner within the base's
+      // own radius (`GetRadius`, logged above), wider than the seizing area.
+      // It is not a capture, which `progress` reports.
       if (base.AreEnemiesPresent()) objective.status = "contested";
       objectives.Set(id, objective);
     }

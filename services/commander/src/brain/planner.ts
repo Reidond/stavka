@@ -17,6 +17,7 @@ import {
   positionOf,
   sameEffect,
 } from "./orders";
+import { type Defended, defendersOf, isWeak } from "./strength";
 
 /** Each spawned squad costs six manpower (`StavkaGroups.Spawn`). */
 export const SPAWN_COST = 6;
@@ -35,6 +36,7 @@ export type Rejection =
   | "faction_not_allowed"
   | "unknown_target_objective"
   | "objective_not_capturable"
+  | "group_too_weak"
   | "manpower_reserve"
   | "group_cap"
   | "reinforcement_cooldown"
@@ -58,6 +60,8 @@ export interface PlannerContext {
   /** The order each group holds now, by group id. */
   readonly current: Readonly<Record<string, CurrentOrder>>;
   readonly nowMs: number;
+  /** What is remembered of each objective's defenders (`brain/strength.ts`). */
+  readonly defended?: Defended;
 }
 
 const isCommand = Schema.is(Command);
@@ -135,8 +139,10 @@ export const checkOrder = (
 
 /**
  * An attack on an objective the faction cannot take now is refused: the squad
- * would stand in the base for nothing. The objective is the one the order
- * names, or the one whose capture area holds the destination.
+ * would stand in the base for nothing. So is an attack by a squad at or below
+ * half strength on an objective with known defenders (`group_too_weak`): it
+ * would be lost for nothing (`PRODUCT.md` section 5.3). The objective is the
+ * one the order names, or the one whose capture area holds the destination.
  */
 export const checkAttack = (
   context: PlannerContext,
@@ -150,9 +156,17 @@ export const checkAttack = (
       ? distance(candidate.position, destination) <= CAPTURE_RADIUS_METERS
       : candidate.id === objectiveId,
   );
-  return objective !== undefined && objective.status !== "friendly" && !canBeTaken(objective)
-    ? "objective_not_capturable"
-    : null;
+  if (objective === undefined || objective.status === "friendly") return null;
+  if (!canBeTaken(objective)) return "objective_not_capturable";
+  const group = context.world.groups.find((candidate) => candidate.id === body.params.group_id);
+  if (
+    group !== undefined &&
+    isWeak(group) &&
+    defendersOf(objective, context.world, context.defended) > 0
+  ) {
+    return "group_too_weak";
+  }
+  return null;
 };
 
 export interface PlannedOrder {

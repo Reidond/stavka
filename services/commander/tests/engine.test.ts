@@ -668,13 +668,17 @@ describe("sergeants", () => {
     session.clock.now += 11_000;
     await session.ok({ op: "tick", body: withContact(2) });
     await session.alarm();
-    const general = (await session.ok({ op: "getSession" })).decisions.filter(
-      (entry) => entry.actor === "general",
-    );
-    expect(general.map((entry) => entry.trigger)).toEqual([
-      `event:${identity.session_id}:7:2`,
-      "alarm",
-    ]);
+    const generalTriggers = async () =>
+      (await session.ok({ op: "getSession" })).decisions
+        .filter((entry) => entry.actor === "general")
+        .map((entry) => entry.trigger);
+    // A squad is in contact: triage's wake waits for the general's spacing
+    // under fire, 90 s after its last call (`generalUnderFireMs`).
+    expect(await generalTriggers()).toEqual(["alarm"]);
+    session.clock.now += 80_000;
+    await session.ok({ op: "tick", body: withContact(3, []) });
+    await session.alarm();
+    expect(await generalTriggers()).toEqual([`event:${identity.session_id}:7:2`, "alarm"]);
   });
 });
 

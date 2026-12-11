@@ -203,7 +203,7 @@ describe("the digest of the general's situation: what changes it", () => {
     expect(groupWith("g-222", { strength: { current: 4, max: 8 } })).not.toBe(same);
   });
 
-  it("a contact that appears, and one that disappears", () => {
+  it("a contact that appears, and as many more as change the band of known enemies", () => {
     const one = withWorld({ contacts: [contact("e-1", "g-222", [1000, 10, 2800])] });
     const two = withWorld({
       contacts: [
@@ -211,8 +211,14 @@ describe("the digest of the general's situation: what changes it", () => {
         contact("e-2", "g-222", [1010, 10, 2800]),
       ],
     });
+    const five = withWorld({
+      contacts: [1, 2, 3, 4, 5].map((n) => contact(`e-${n}`, "g-222", [1000 + n * 10, 10, 2800])),
+    });
     expect(one).not.toBe(same);
-    expect(two).not.toBe(one);
+    // Under fire contacts come and go every few seconds, one per soldier
+    // seen: one more in the same band is not news for the general.
+    expect(two).toBe(one);
+    expect(five).not.toBe(one);
   });
 
   it("manpower that crosses the reserve, or the price of a squad above it", () => {
@@ -243,20 +249,39 @@ describe("the facts behind the digest", () => {
       doctrine: "balanced",
       recalls: 0,
       objectives: [
-        { id: "base-Airport", status: "friendly", can_take_now: null, capture_running: false },
-        { id: "base-Farm", status: "enemy", can_take_now: false, capture_running: false },
-        { id: "base-HQWest", status: "friendly", can_take_now: null, capture_running: false },
+        {
+          id: "base-Airport",
+          status: "friendly",
+          can_take_now: null,
+          capture_running: false,
+          defended: false,
+        },
+        {
+          id: "base-Farm",
+          status: "enemy",
+          can_take_now: false,
+          capture_running: false,
+          defended: false,
+        },
+        {
+          id: "base-HQWest",
+          status: "friendly",
+          can_take_now: null,
+          capture_running: false,
+          defended: false,
+        },
       ],
       groups: [
         {
           id: "g-220",
           controllable: true,
           weak: false,
+          in_contact: false,
           order: "ordered defend_group base-HQWest",
         },
-        { id: "g-222", controllable: true, weak: false, order: "idle" },
+        { id: "g-222", controllable: true, weak: false, in_contact: false, order: "idle" },
       ],
-      contacts: [],
+      known_enemies: "none",
       manpower: { at_reserve: true, can_reinforce: true },
     });
   });
