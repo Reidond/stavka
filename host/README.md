@@ -88,11 +88,10 @@ refused with the checksum error above is the other sign.
 When it has moved:
 
 1. Export the volume (below), so the build that worked stays recoverable.
-2. Stop the server: `systemctl --user stop reforger-server`. The install
-   replaces the game files under it. The stop fails while another container
-   uses the server's network namespace (`--network container:reforger-server`,
-   as the game client container does): Podman refuses to remove a container
-   that has dependents. That container has to be removed first.
+2. `host/bin/game-client stop` if the client exists, then stop the server:
+   `systemctl --user stop reforger-server`. The install replaces the game
+   files under it. The stop fails while the client container exists ("The
+   game server", below).
 3. `host/bin/host-setup --install-game`. It installs the public build and
    prints its build id (`buildid=…`).
 4. In `reforger/game.lock` set `BUILD_ID`, the two depot manifests and
@@ -106,7 +105,8 @@ When it has moved:
    archive and the old lock.
 7. `systemctl --user start reforger-server`, then
    `podman exec stavka-host-agent host-agent status`: the bridge `connected`
-   and the new `game_version`.
+   and the new `game_version`. Then `host/bin/game-client start` if the
+   client is wanted.
 
 ### Keeping a build recoverable
 
@@ -133,7 +133,7 @@ To go back to an archived build:
 ssh silverblue
 f=~/stavka/backups/stavka-reforger-server-1.9.0.47-build26937022.tar
 sha256sum -c "$f.sha256"
-systemctl --user stop reforger-server   # after removing containers that use its network
+systemctl --user stop reforger-server   # after host/bin/game-client stop
 flock -n ~/stavka/lock sh -c "
   podman run --rm --network none --entrypoint /bin/sh -v stavka-reforger-server:/reforger \
     localhost/stavka/reforger-server:latest -c 'find /reforger -mindepth 1 -delete' &&
@@ -273,8 +273,24 @@ the agent is not a failure and stays stopped until the next start or boot.
 |---|---|
 | `host-agent start`, `stop`, `restart`, `install <build>` | The normal way; `pnpm mod:deploy` uses `install` |
 | `host-agent builds`, `install-state`, `prune-builds` | The builds on the host, the last install, and the retention rule on demand |
-| `systemctl --user stop reforger-server` | Removes the container; the agent reports `missing` |
-| `systemctl --user restart reforger-server` | Defines it again from the unit, as a boot does. Needed after rebuilding the image or editing the unit |
+| `systemctl --user stop reforger-server` | Removes the container; the agent reports `missing`. Fails while `stavka-game-client` exists (below) |
+| `systemctl --user restart reforger-server` | Defines it again from the unit, as a boot does. Needed after rebuilding the image or editing the unit. Fails while `stavka-game-client` exists |
+
+**The game client comes off first.** `stavka-game-client` joins this
+container's network namespace, and Podman refuses to remove a container that
+another one depends on (`has dependent containers which must be removed
+before it`). While the client container exists, running or stopped,
+`systemctl --user stop reforger-server` and `restart` fail, and so does the
+unit's `podman run --replace` at a start or a boot, which leaves the game
+server down. So `host/bin/game-client stop` comes first and
+`host/bin/game-client start` after; `host/bin/game-client status` says so
+while the client exists. A stop that failed this way leaves the unit
+`failed` and the container running. `systemctl --user reset-failed
+reforger-server` clears the unit; it is then inactive, so a second `stop` does
+nothing, and `podman stop reforger-server && podman rm -v -i reforger-server`
+(the unit's own stop command) removes the container. Seen on 2026-12-11. The
+client is started with `--rm` since then, so a stopped client does not
+outlive its stop or a reboot (the game client, below).
 
 ### The world
 
@@ -367,6 +383,21 @@ named by UTC time; never committed).
   container's network namespace is gone and the new one is another. `status`
   says `network: stale` then; `host/bin/game-client restart` starts the client
   in the new one. Steam stays signed in.
+- **The client blocks the server unit.** While `stavka-game-client` exists,
+  running or stopped, `systemctl --user stop` and `restart reforger-server`
+  fail, and so does the unit's `podman run --replace` at a start or a boot
+  ("The game server", above). Before any of those, `host/bin/game-client
+  stop`; after, `host/bin/game-client start`. The client container runs with
+  `--rm`, so it is gone once it stops and does not survive a reboot: Podman
+  removes such a container at its first command after the boot, before the
+  server unit runs. Tested on 2026-12-11 on throwaway containers in a separate
+  Podman storage on the host, a reboot simulated by killing conmon and the
+  container process and removing the storage's `alive` file: without `--rm`
+  the stopped dependent survived both a stop and the simulated reboot and
+  `podman run --replace` of the other container failed with `has dependent
+  containers`; with `--rm` it was gone both times and the replace worked. The
+  cost: once the client container exits, `podman logs` for it is gone too;
+  the display's and Steam's logs stay in `~/stavka/client/run`.
 - **The addon.** The client mounts the directory the server loads its addon
   from, `~/stavka/agent/addons`, read-only at `/addons`, so both always run the
   same build. The container runs with SELinux labelling off for that reason:
@@ -386,7 +417,8 @@ named by UTC time; never committed).
   match`, `group=4 reason=2`; the client shows "Unable to initialize the
   game"). On 2026-12-11 Steam's public branch gave the client 1.9.0.42 (build
   26639613) while the server volume held 1.9.0.47 (build 26937022, no longer
-  the public build of the server app either).
+  the public build of the server app either). The server has run 1.9.0.42 since
+  then ("Which build: Steam's public branch", above).
 - **A `-client` connection is not an authorised one.** For the connection the
   server logs `Server L2 connection authentication passed
   (identity=0x00000000)` and then `NETWORK (E): Trying to register connection
