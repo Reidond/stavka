@@ -5523,6 +5523,6063 @@
           }
         ]
       }
+    },
+    {
+      "name": "arma-1.9.0.47-combat-defaults",
+      "description": "PENDING",
+      "capture": "arma-1.9.0.47-combat",
+      "settings": {},
+      "expect": {
+        "alarms_at_ms": [
+          12390,
+          57390,
+          102390,
+          147390,
+          192390,
+          237390,
+          282390,
+          327390,
+          372390
+        ],
+        "connect": {
+          "accepted": true,
+          "protocol_version": 1,
+          "request_full_snapshot": true,
+          "tick_rate_hint": 2000
+        },
+        "final": {
+          "connected": true,
+          "decisions": [
+            {
+              "actor": "rule",
+              "id": "d1-1",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-1",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-2",
+              "intent": "Rule commander (balanced): 3 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-2",
+                  "group_id": "g-combat-spawn-a",
+                  "intent": "Take Airport Base with g-combat-spawn-a.",
+                  "outcome": "failed",
+                  "reason": "group_gone",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-3",
+                  "group_id": "g-combat-spawn-b",
+                  "intent": "Take Airport Base with g-combat-spawn-b.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-4",
+                  "group_id": "g-combat-spawn-c",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-c.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-3",
+              "intent": "Rule commander (balanced): 2 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-5",
+                  "group_id": "g-combat-spawn-r1",
+                  "intent": "Take Airport Base with g-combat-spawn-r1.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-6",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-4",
+              "intent": "Rule commander (balanced): 4 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-7",
+                  "group_id": "g-combat-spawn-b",
+                  "intent": "Take Airport Base with g-combat-spawn-b.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-8",
+                  "group_id": "g-combat-spawn-c",
+                  "intent": "Take Airport Base with g-combat-spawn-c.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-9",
+                  "group_id": "g-combat-spawn-r1",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-r1.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                },
+                {
+                  "command_id": "c1-10",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-5",
+              "intent": "Rule commander (balanced): 3 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-11",
+                  "group_id": "g-combat-spawn-b",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-b.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                },
+                {
+                  "command_id": "c1-12",
+                  "group_id": "g-combat-spawn-r1",
+                  "intent": "Take Airport Base with g-combat-spawn-r1.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-13",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-6",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-14",
+                  "group_id": "g-combat-spawn-c",
+                  "intent": "Take Airport Base with g-combat-spawn-c.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-7",
+              "intent": "Rule commander (balanced): 3 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-15",
+                  "group_id": "g-combat-spawn-b",
+                  "intent": "Take Airport Base with g-combat-spawn-b.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-16",
+                  "group_id": "g-combat-spawn-r1",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-r1.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "defend_group"
+                },
+                {
+                  "command_id": "c1-17",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            }
+          ],
+          "groups": [
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-combat-spawn-r1",
+              "position": [
+                959.933,
+                38.271,
+                3040.154
+              ],
+              "status": "engaged",
+              "strength": {
+                "current": 4,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            },
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-combat-spawn-b",
+              "position": [
+                920.435,
+                37.022,
+                2950.764
+              ],
+              "status": "engaged",
+              "strength": {
+                "current": 1,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            },
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-combat-spawn-c",
+              "position": [
+                985.166,
+                38.496,
+                2941.513
+              ],
+              "status": "engaged",
+              "strength": {
+                "current": 1,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            }
+          ],
+          "last_tick_id": 180,
+          "mode": "rule",
+          "objectives": [
+            {
+              "capture_progress": 1,
+              "id": "base-HQWest",
+              "name": "Main Operating Base USSR",
+              "position": [
+                1157.665,
+                1.156,
+                3282.457
+              ],
+              "status": "friendly"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-HQEast",
+              "name": "Main Operating Base US",
+              "position": [
+                1621.769,
+                4.045,
+                902.667
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-Farm",
+              "name": "Farm",
+              "position": [
+                2208.907,
+                53.814,
+                2909.468
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": true,
+              "capture_progress": 0,
+              "id": "base-AirportNorth",
+              "name": "Airport Base",
+              "position": [
+                946.642,
+                38.24,
+                2895.52
+              ],
+              "status": "contested"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-MilitarySouth",
+              "name": "Military Training Area",
+              "position": [
+                1413.433,
+                10.959,
+                1857.548
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-MossHill",
+              "name": "Moss Hill",
+              "position": [
+                2292.761,
+                89.208,
+                1223.622
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-BeauregardBase",
+              "name": "Beauregard",
+              "position": [
+                3297.467,
+                2,
+                2860.182
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-ArlevilleBase",
+              "name": "Arleville",
+              "position": [
+                2727.073,
+                77.531,
+                1680.716
+              ],
+              "status": "enemy"
+            }
+          ],
+          "receipts": [
+            {
+              "command_id": "c1-1",
+              "decision_id": "d1-1",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 15,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-2",
+              "decision_id": "d1-2",
+              "reason": "group_gone",
+              "sent_tick_id": 29,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-3",
+              "decision_id": "d1-2",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 36,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-4",
+              "decision_id": "d1-2",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 36,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-5",
+              "decision_id": "d1-3",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 57,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-6",
+              "decision_id": "d1-3",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 57,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-7",
+              "decision_id": "d1-4",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 99,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-8",
+              "decision_id": "d1-4",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 99,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-9",
+              "decision_id": "d1-4",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 99,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-10",
+              "decision_id": "d1-4",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 99,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-11",
+              "decision_id": "d1-5",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 141,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-12",
+              "decision_id": "d1-5",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 141,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-13",
+              "decision_id": "d1-5",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 141,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-14",
+              "decision_id": "d1-6",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 161,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-15",
+              "decision_id": "d1-7",
+              "reason": null,
+              "sent_tick_id": 175,
+              "status": "pending",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-16",
+              "decision_id": "d1-7",
+              "reason": null,
+              "sent_tick_id": 175,
+              "status": "pending",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-17",
+              "decision_id": "d1-7",
+              "reason": null,
+              "sent_tick_id": 175,
+              "status": "pending",
+              "type": "spawn_group"
+            }
+          ],
+          "resources": {
+            "manpower": 30,
+            "max_active_units": 12,
+            "reinforcement_cooldown_seconds": 0,
+            "vehicle_pool": 0
+          },
+          "unmatched_receipts": [
+            {
+              "command_id": "combat-spawn-a",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-a",
+              "status": "accepted",
+              "tick_id": 2
+            },
+            {
+              "command_id": "combat-spawn-b",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-b",
+              "status": "accepted",
+              "tick_id": 2
+            },
+            {
+              "command_id": "combat-spawn-c",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-c",
+              "status": "accepted",
+              "tick_id": 2
+            },
+            {
+              "command_id": "combat-spawn-a",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-a",
+              "status": "completed",
+              "tick_id": 5
+            },
+            {
+              "command_id": "combat-spawn-b",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-b",
+              "status": "completed",
+              "tick_id": 5
+            },
+            {
+              "command_id": "combat-spawn-c",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-c",
+              "status": "completed",
+              "tick_id": 5
+            },
+            {
+              "command_id": "combat-attack-a-1",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 6
+            },
+            {
+              "command_id": "combat-attack-c-1",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 6
+            },
+            {
+              "command_id": "combat-attack-b-1",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 6
+            },
+            {
+              "command_id": "combat-attack-a-1",
+              "mission_epoch": 1,
+              "reason": "group_destroyed",
+              "status": "failed",
+              "tick_id": 34
+            },
+            {
+              "command_id": "combat-spawn-r1",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-r1",
+              "status": "accepted",
+              "tick_id": 35
+            },
+            {
+              "command_id": "combat-spawn-r1",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-r1",
+              "status": "completed",
+              "tick_id": 36
+            },
+            {
+              "command_id": "combat-attack-r1-1",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 37
+            }
+          ]
+        },
+        "foreign_receipts": [
+          {
+            "command_id": "combat-spawn-a",
+            "status": "accepted",
+            "tick_id": 2
+          },
+          {
+            "command_id": "combat-spawn-b",
+            "status": "accepted",
+            "tick_id": 2
+          },
+          {
+            "command_id": "combat-spawn-c",
+            "status": "accepted",
+            "tick_id": 2
+          },
+          {
+            "command_id": "combat-spawn-a",
+            "status": "completed",
+            "tick_id": 5
+          },
+          {
+            "command_id": "combat-spawn-b",
+            "status": "completed",
+            "tick_id": 5
+          },
+          {
+            "command_id": "combat-spawn-c",
+            "status": "completed",
+            "tick_id": 5
+          },
+          {
+            "command_id": "combat-attack-a-1",
+            "status": "accepted",
+            "tick_id": 6
+          },
+          {
+            "command_id": "combat-attack-c-1",
+            "status": "accepted",
+            "tick_id": 6
+          },
+          {
+            "command_id": "combat-attack-b-1",
+            "status": "accepted",
+            "tick_id": 6
+          },
+          {
+            "command_id": "combat-attack-a-1",
+            "status": "failed",
+            "tick_id": 34
+          },
+          {
+            "command_id": "combat-spawn-r1",
+            "status": "accepted",
+            "tick_id": 35
+          },
+          {
+            "command_id": "combat-spawn-r1",
+            "status": "completed",
+            "tick_id": 36
+          },
+          {
+            "command_id": "combat-attack-r1-1",
+            "status": "accepted",
+            "tick_id": 37
+          }
+        ],
+        "ticks": [
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 0,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 1,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 2,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 3,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 4,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 5,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 6,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 7,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 8,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 9,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 10,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 11,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 12,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 13,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 14,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 15,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 16,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 17,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 18,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 19,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 20,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 21,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-a"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-4",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 22,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 23,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 24,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 25,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 26,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 27,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 28,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-a"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-4",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 29,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 30,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 31,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 32,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 33,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 34,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 35,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-4",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 36,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 37,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 38,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 39,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 40,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 41,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 42,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-5",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-6",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 43,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 44,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 45,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 46,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 47,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 48,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 49,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-5",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-6",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 50,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 51,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 52,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 53,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 54,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 55,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 56,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-5",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-6",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 57,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 58,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 59,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 60,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 61,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 62,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 63,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 64,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 65,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 66,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 67,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 68,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 69,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 70,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 71,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 72,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 73,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 74,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 75,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 76,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 77,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 78,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 79,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 80,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 81,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 82,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 83,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 84,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-7",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-8",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-9",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-10",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 85,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 86,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 87,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 88,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 89,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 90,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 91,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-7",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-8",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-9",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-10",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 92,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 93,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 94,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 95,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 96,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 97,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 98,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-7",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-8",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-9",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-10",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 99,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 100,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 101,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 102,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 103,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 104,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 105,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 106,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 107,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 108,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 109,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 110,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 111,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 112,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 113,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 114,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 115,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 116,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 117,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 118,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 119,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 120,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 121,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 122,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 123,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 124,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 125,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 126,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-11",
+                "params": {
+                  "group_id": "g-combat-spawn-b",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-12",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-13",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 127,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 128,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 129,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 130,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 131,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 132,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 133,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-11",
+                "params": {
+                  "group_id": "g-combat-spawn-b",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-12",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-13",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 134,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 135,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 136,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 137,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 138,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 139,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 140,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-11",
+                "params": {
+                  "group_id": "g-combat-spawn-b",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-12",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-13",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 141,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 142,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 143,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 144,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 145,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 146,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-14",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 147,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 148,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 149,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 150,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 151,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 152,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 153,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-14",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 154,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 155,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 156,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 157,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 158,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 159,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 160,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-14",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 161,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 162,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 163,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 164,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 165,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 166,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 167,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-15",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-16",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-17",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 168,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 169,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 170,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 171,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 172,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 173,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 174,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-15",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-16",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-17",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 175,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 176,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 177,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 178,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 179,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 180,
+            "tick_rate_hint": 1000
+          }
+        ]
+      }
+    },
+    {
+      "name": "arma-1.9.0.47-combat-rules-every-5s",
+      "description": "PENDING",
+      "capture": "arma-1.9.0.47-combat",
+      "settings": {
+        "ruleIntervalMs": 5000
+      },
+      "expect": {
+        "alarms_at_ms": [
+          12390,
+          17390,
+          22390,
+          27390,
+          32390,
+          37390,
+          42390,
+          47390,
+          52390,
+          57390,
+          62390,
+          67390,
+          72390,
+          77390,
+          82390,
+          87390,
+          92390,
+          97390,
+          102390,
+          107390,
+          112390,
+          117390,
+          122390,
+          127390,
+          132390,
+          137390,
+          142390,
+          147390,
+          152390,
+          157390,
+          162390,
+          167390,
+          172390,
+          177390,
+          182390,
+          187390,
+          192390,
+          197390,
+          202390,
+          207390,
+          212390,
+          217390,
+          222390,
+          227390,
+          232390,
+          237390,
+          242390,
+          247390,
+          252390,
+          257390,
+          262390,
+          267390,
+          272390,
+          277390,
+          282390,
+          287390,
+          292390,
+          297390,
+          302390,
+          307390,
+          312390,
+          317390,
+          322390,
+          327390,
+          332390,
+          337390,
+          342390,
+          347390,
+          352390,
+          357390,
+          362390,
+          367390,
+          372390,
+          377390,
+          382390,
+          387390,
+          392390,
+          397390
+        ],
+        "connect": {
+          "accepted": true,
+          "protocol_version": 1,
+          "request_full_snapshot": true,
+          "tick_rate_hint": 2000
+        },
+        "final": {
+          "connected": true,
+          "decisions": [
+            {
+              "actor": "rule",
+              "id": "d1-1",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-1",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-2",
+              "intent": "Rule commander (balanced): 3 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-2",
+                  "group_id": "g-combat-spawn-a",
+                  "intent": "Take Airport Base with g-combat-spawn-a.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-3",
+                  "group_id": "g-combat-spawn-b",
+                  "intent": "Take Airport Base with g-combat-spawn-b.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-4",
+                  "group_id": "g-combat-spawn-c",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-c.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-3",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-5",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-4",
+              "intent": "Rule commander (balanced): 2 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-6",
+                  "group_id": "g-combat-spawn-c",
+                  "intent": "Take Airport Base with g-combat-spawn-c.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-7",
+                  "group_id": "g-combat-spawn-r1",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-r1.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-5",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-8",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-6",
+              "intent": "Rule commander (balanced): 2 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-9",
+                  "group_id": "g-combat-spawn-c",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-c.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                },
+                {
+                  "command_id": "c1-10",
+                  "group_id": "g-combat-spawn-r1",
+                  "intent": "Take Airport Base with g-combat-spawn-r1.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-7",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-11",
+                  "group_id": "g-combat-spawn-b",
+                  "intent": "Take Airport Base with g-combat-spawn-b.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-8",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-12",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-9",
+              "intent": "Rule commander (balanced): 2 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-13",
+                  "group_id": "g-combat-spawn-c",
+                  "intent": "Take Airport Base with g-combat-spawn-c.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-14",
+                  "group_id": "g-combat-spawn-r1",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-r1.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-10",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-15",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-11",
+              "intent": "Rule commander (balanced): 3 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-16",
+                  "group_id": "g-combat-spawn-c",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-c.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                },
+                {
+                  "command_id": "c1-17",
+                  "group_id": "g-combat-spawn-r1",
+                  "intent": "Take Airport Base with g-combat-spawn-r1.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-18",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-12",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-19",
+                  "group_id": "g-combat-spawn-b",
+                  "intent": "Take Airport Base with g-combat-spawn-b.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-13",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-20",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-14",
+              "intent": "Rule commander (balanced): 2 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-21",
+                  "group_id": "g-combat-spawn-c",
+                  "intent": "Take Airport Base with g-combat-spawn-c.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "attack_group"
+                },
+                {
+                  "command_id": "c1-22",
+                  "group_id": "g-combat-spawn-r1",
+                  "intent": "Hold Main Operating Base USSR with g-combat-spawn-r1.",
+                  "outcome": "failed",
+                  "reason": "receipt_timeout",
+                  "type": "defend_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-15",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-23",
+                  "group_id": null,
+                  "intent": "Reinforce at Main Operating Base USSR.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "spawn_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            },
+            {
+              "actor": "rule",
+              "id": "d1-16",
+              "intent": "Rule commander (balanced): 1 order(s).",
+              "orders": [
+                {
+                  "command_id": "c1-24",
+                  "group_id": "g-combat-spawn-b",
+                  "intent": "Take Airport Base with g-combat-spawn-b.",
+                  "outcome": "queued",
+                  "reason": null,
+                  "type": "attack_group"
+                }
+              ],
+              "status": "applied",
+              "trigger": "alarm"
+            }
+          ],
+          "groups": [
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-combat-spawn-r1",
+              "position": [
+                959.933,
+                38.271,
+                3040.154
+              ],
+              "status": "engaged",
+              "strength": {
+                "current": 4,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            },
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-combat-spawn-b",
+              "position": [
+                920.435,
+                37.022,
+                2950.764
+              ],
+              "status": "engaged",
+              "strength": {
+                "current": 1,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            },
+            {
+              "behavior": "native",
+              "faction": "OPFOR",
+              "id": "g-combat-spawn-c",
+              "position": [
+                985.166,
+                38.496,
+                2941.513
+              ],
+              "status": "engaged",
+              "strength": {
+                "current": 1,
+                "max": 6
+              },
+              "template": "infantry_squad"
+            }
+          ],
+          "last_tick_id": 180,
+          "mode": "rule",
+          "objectives": [
+            {
+              "capture_progress": 1,
+              "id": "base-HQWest",
+              "name": "Main Operating Base USSR",
+              "position": [
+                1157.665,
+                1.156,
+                3282.457
+              ],
+              "status": "friendly"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-HQEast",
+              "name": "Main Operating Base US",
+              "position": [
+                1621.769,
+                4.045,
+                902.667
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-Farm",
+              "name": "Farm",
+              "position": [
+                2208.907,
+                53.814,
+                2909.468
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": true,
+              "capture_progress": 0,
+              "id": "base-AirportNorth",
+              "name": "Airport Base",
+              "position": [
+                946.642,
+                38.24,
+                2895.52
+              ],
+              "status": "contested"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-MilitarySouth",
+              "name": "Military Training Area",
+              "position": [
+                1413.433,
+                10.959,
+                1857.548
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-MossHill",
+              "name": "Moss Hill",
+              "position": [
+                2292.761,
+                89.208,
+                1223.622
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-BeauregardBase",
+              "name": "Beauregard",
+              "position": [
+                3297.467,
+                2,
+                2860.182
+              ],
+              "status": "enemy"
+            },
+            {
+              "capturable": false,
+              "capture_progress": 0,
+              "id": "base-ArlevilleBase",
+              "name": "Arleville",
+              "position": [
+                2727.073,
+                77.531,
+                1680.716
+              ],
+              "status": "enemy"
+            }
+          ],
+          "receipts": [
+            {
+              "command_id": "c1-1",
+              "decision_id": "d1-1",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 15,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-2",
+              "decision_id": "d1-2",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 22,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-3",
+              "decision_id": "d1-2",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 22,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-4",
+              "decision_id": "d1-2",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 22,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-5",
+              "decision_id": "d1-3",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 38,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-6",
+              "decision_id": "d1-4",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 52,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-7",
+              "decision_id": "d1-4",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 52,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-8",
+              "decision_id": "d1-5",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 61,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-9",
+              "decision_id": "d1-6",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 75,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-10",
+              "decision_id": "d1-6",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 75,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-11",
+              "decision_id": "d1-7",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 78,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-12",
+              "decision_id": "d1-8",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 85,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-13",
+              "decision_id": "d1-9",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 99,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-14",
+              "decision_id": "d1-9",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 99,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-15",
+              "decision_id": "d1-10",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 108,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-16",
+              "decision_id": "d1-11",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 131,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-17",
+              "decision_id": "d1-11",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 131,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-18",
+              "decision_id": "d1-11",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 131,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-19",
+              "decision_id": "d1-12",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 134,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-20",
+              "decision_id": "d1-13",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 154,
+              "status": "failed",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-21",
+              "decision_id": "d1-14",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 164,
+              "status": "failed",
+              "type": "attack_group"
+            },
+            {
+              "command_id": "c1-22",
+              "decision_id": "d1-14",
+              "reason": "receipt_timeout",
+              "sent_tick_id": 164,
+              "status": "failed",
+              "type": "defend_group"
+            },
+            {
+              "command_id": "c1-23",
+              "decision_id": "d1-15",
+              "reason": null,
+              "sent_tick_id": 178,
+              "status": "pending",
+              "type": "spawn_group"
+            },
+            {
+              "command_id": "c1-24",
+              "decision_id": "d1-16",
+              "reason": null,
+              "sent_tick_id": 175,
+              "status": "pending",
+              "type": "attack_group"
+            }
+          ],
+          "resources": {
+            "manpower": 30,
+            "max_active_units": 12,
+            "reinforcement_cooldown_seconds": 0,
+            "vehicle_pool": 0
+          },
+          "unmatched_receipts": [
+            {
+              "command_id": "combat-spawn-a",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-a",
+              "status": "accepted",
+              "tick_id": 2
+            },
+            {
+              "command_id": "combat-spawn-b",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-b",
+              "status": "accepted",
+              "tick_id": 2
+            },
+            {
+              "command_id": "combat-spawn-c",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-c",
+              "status": "accepted",
+              "tick_id": 2
+            },
+            {
+              "command_id": "combat-spawn-a",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-a",
+              "status": "completed",
+              "tick_id": 5
+            },
+            {
+              "command_id": "combat-spawn-b",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-b",
+              "status": "completed",
+              "tick_id": 5
+            },
+            {
+              "command_id": "combat-spawn-c",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-c",
+              "status": "completed",
+              "tick_id": 5
+            },
+            {
+              "command_id": "combat-attack-a-1",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 6
+            },
+            {
+              "command_id": "combat-attack-c-1",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 6
+            },
+            {
+              "command_id": "combat-attack-b-1",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 6
+            },
+            {
+              "command_id": "combat-attack-a-1",
+              "mission_epoch": 1,
+              "reason": "group_destroyed",
+              "status": "failed",
+              "tick_id": 34
+            },
+            {
+              "command_id": "combat-spawn-r1",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-r1",
+              "status": "accepted",
+              "tick_id": 35
+            },
+            {
+              "command_id": "combat-spawn-r1",
+              "mission_epoch": 1,
+              "reason": "g-combat-spawn-r1",
+              "status": "completed",
+              "tick_id": 36
+            },
+            {
+              "command_id": "combat-attack-r1-1",
+              "mission_epoch": 1,
+              "reason": null,
+              "status": "accepted",
+              "tick_id": 37
+            }
+          ]
+        },
+        "foreign_receipts": [
+          {
+            "command_id": "combat-spawn-a",
+            "status": "accepted",
+            "tick_id": 2
+          },
+          {
+            "command_id": "combat-spawn-b",
+            "status": "accepted",
+            "tick_id": 2
+          },
+          {
+            "command_id": "combat-spawn-c",
+            "status": "accepted",
+            "tick_id": 2
+          },
+          {
+            "command_id": "combat-spawn-a",
+            "status": "completed",
+            "tick_id": 5
+          },
+          {
+            "command_id": "combat-spawn-b",
+            "status": "completed",
+            "tick_id": 5
+          },
+          {
+            "command_id": "combat-spawn-c",
+            "status": "completed",
+            "tick_id": 5
+          },
+          {
+            "command_id": "combat-attack-a-1",
+            "status": "accepted",
+            "tick_id": 6
+          },
+          {
+            "command_id": "combat-attack-c-1",
+            "status": "accepted",
+            "tick_id": 6
+          },
+          {
+            "command_id": "combat-attack-b-1",
+            "status": "accepted",
+            "tick_id": 6
+          },
+          {
+            "command_id": "combat-attack-a-1",
+            "status": "failed",
+            "tick_id": 34
+          },
+          {
+            "command_id": "combat-spawn-r1",
+            "status": "accepted",
+            "tick_id": 35
+          },
+          {
+            "command_id": "combat-spawn-r1",
+            "status": "completed",
+            "tick_id": 36
+          },
+          {
+            "command_id": "combat-attack-r1-1",
+            "status": "accepted",
+            "tick_id": 37
+          }
+        ],
+        "ticks": [
+          {
+            "active_groups": 0,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 0,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 0,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 1,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 2,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 3,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 4,
+            "tick_rate_hint": 2000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 5,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 6,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 7,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              },
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-a"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-4",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 8,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 9,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 10,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 11,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 12,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 13,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 14,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-1",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              },
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-a"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-4",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 15,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 16,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 17,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 18,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 19,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 20,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 21,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-2",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-a"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-3",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-4",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 22,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 23,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-5",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 24,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 25,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 26,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 27,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 28,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 29,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 30,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-5",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 31,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 32,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 33,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 2,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 34,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 35,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 36,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 37,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-5",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              },
+              {
+                "command_id": "c1-6",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-7",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 38,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 39,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 40,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 41,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 42,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 43,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 44,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-6",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-7",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 45,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 46,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-8",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 47,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 48,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 49,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 50,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 51,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-6",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-7",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 52,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 53,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-8",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 54,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 55,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 56,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 57,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 58,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 59,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 60,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-8",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              },
+              {
+                "command_id": "c1-9",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-10",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 61,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 62,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 63,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-11",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 64,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 65,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 66,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 67,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-9",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-10",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 68,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 69,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 70,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-11",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-12",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 71,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 72,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 73,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 74,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-9",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-10",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 75,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 76,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 77,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-11",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-12",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 78,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 79,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 80,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 81,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 82,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 83,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 84,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-12",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              },
+              {
+                "command_id": "c1-13",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-14",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 85,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 86,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 87,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 88,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 89,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 90,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 91,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-13",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-14",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 92,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 93,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-15",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 94,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 95,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 96,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 97,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 98,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-13",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-14",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 99,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 100,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-15",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 101,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 102,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 103,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 104,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 105,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 106,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 107,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-15",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 108,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 109,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 110,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 111,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 112,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 113,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 114,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 115,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 116,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-16",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-17",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-18",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 117,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 118,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 119,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-19",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 120,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 121,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 122,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 123,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-16",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-17",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-18",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 124,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 125,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 126,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-19",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 127,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 128,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 129,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 130,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-16",
+                "params": {
+                  "group_id": "g-combat-spawn-c",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-17",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-r1"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-18",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 131,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 132,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 133,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-19",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 134,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 135,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 136,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 137,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 138,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 139,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-20",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 140,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 141,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 142,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 143,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 144,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 145,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 146,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-20",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 147,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 148,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 149,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-21",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-22",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 150,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 151,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 152,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 153,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-20",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 154,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 155,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 156,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-21",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-22",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 157,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 158,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 159,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 160,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 161,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 162,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 163,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-21",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-c"
+                },
+                "type": "attack_group"
+              },
+              {
+                "command_id": "c1-22",
+                "params": {
+                  "group_id": "g-combat-spawn-r1",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              },
+              {
+                "command_id": "c1-23",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 164,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 165,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 166,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 167,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 168,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 169,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 170,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-23",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 171,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 172,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 173,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 174,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-24",
+                "params": {
+                  "destination": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "group_id": "g-combat-spawn-b"
+                },
+                "type": "attack_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 175,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 176,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 177,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [
+              {
+                "command_id": "c1-23",
+                "params": {
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
+                  ],
+                  "target_objective": "base-HQWest",
+                  "template": "infantry_squad"
+                },
+                "type": "spawn_group"
+              }
+            ],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 178,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 179,
+            "tick_rate_hint": 1000
+          },
+          {
+            "active_groups": 3,
+            "commands": [],
+            "mode": "rule",
+            "request_full_snapshot": false,
+            "tick_id": 180,
+            "tick_rate_hint": 1000
+          }
+        ]
+      }
     }
   ]
 }

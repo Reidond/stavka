@@ -347,14 +347,14 @@ class StavkaOppositionSmoke
   // True once the track has finished, passed or failed.
   bool Update(StavkaSmoke smoke, float now)
   {
-    if (phase >= 3) return true;
+    if (phase >= 9) return true;
     StavkaGroups registry = smoke.registry;
     if (phase == 0)
     {
       if (!SCR_GameModeCampaign.Cast(GetGame().GetGameMode()) || !SCR_AmbientPatrolSystem.GetInstance() || !StavkaOpposition.Observers())
       {
         Print("[StavkaSmoke] SKIP the opposition wakes the engine's ambient patrols (no Conflict world or no patrol system)", LogLevel.NORMAL);
-        phase = 3;
+        phase = 9;
         return true;
       }
       int spawned;
@@ -367,7 +367,7 @@ class StavkaOppositionSmoke
       {
         // A camera or a mission header: not the server this track is about.
         Print("[StavkaSmoke] SKIP the opposition wakes the engine's ambient patrols (this process already has the flag or an observer)", LogLevel.NORMAL);
-        phase = 3;
+        phase = 9;
         return true;
       }
       smoke.Check(points > 0 && spawned == 0, "no ambient patrol is in the world while the opposition is off (" + points.ToString() + " patrol points)");
@@ -379,7 +379,7 @@ class StavkaOppositionSmoke
         if (candidate && !candidate.IsHQ()) { base = id; break; }
       }
       smoke.Check(!base.IsEmpty(), "an enemy base that was never attacked exists for the opposition track");
-      if (base.IsEmpty()) { phase = 3; return true; }
+      if (base.IsEmpty()) { phase = 9; return true; }
       // Manpower is not this track's subject.
       registry.config.manpower = registry.config.manpower + StavkaGroups.SPAWN_COST;
       registry.Execute(smoke.SpawnOrder("smoke-opposition", registry.objectives.Get(base).position + Vector(200, 0, 0)));
@@ -408,12 +408,21 @@ class StavkaOppositionSmoke
       phase = 2;
       return false;
     }
-    opposition.Stop();
+    if (phase == 2)
+    {
+      opposition.Stop();
+      startedAt = now;
+      phase = 3;
+      return false;
+    }
+    // The engine drops a removed observer at its next update.
+    if (now - startedAt < 2) return false;
     array<vector> left = {};
     StavkaOpposition.Observers().GetObservers(left);
-    smoke.Check(left.Count() == 0 && !GetGame().AreGameFlagsSet(EGameFlags.SpawnAI), "stopping the opposition removes its observers and the game flag it set");
+    smoke.Check(left.Count() == 0, "stopping the opposition removes its observers (" + left.Count().ToString() + " left)");
+    smoke.Check(!GetGame().AreGameFlagsSet(EGameFlags.SpawnAI), "stopping the opposition clears the game flag it set");
     opposition = null;
-    phase = 3;
+    phase = 9;
     return true;
   }
 }
