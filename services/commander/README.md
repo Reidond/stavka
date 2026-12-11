@@ -164,3 +164,24 @@ capture running is closed at dispatch as failed, `attack_stalled`
 the objective's known defenders (`Tactical.defended`, `src/brain/strength.ts`)
 are raised to the strength of the squads held there, the notes say so, and the
 general's next look is a call.
+
+## An objective a squad cannot get to
+
+A failed receipt of a move, attack or sweep that names an objective is
+remembered in the group's memory, `GroupMemory.setbacks`
+(`src/brain/setbacks.ts`), whichever decider gave the order:
+
+- `destination_not_reached` keeps the rule commander from sending that group
+  to that objective for `UNREACHABLE_COOLDOWN_MS` (15 min); so do
+  `TIMEOUTS_BEFORE_COOLDOWN` (2) `order_timeout`s in a row on its orders there.
+  The notes say when the wait begins. A completed order there forgets it.
+- During the wait the rules give the group the next-best target, or with none
+  the nearest held objective it can reach, and the intent says
+  `<group> could not get to <objective> lately.` A garrison above the
+  doctrine's share does not hand back a defender that has nothing it can attack.
+- The memory goes with the tactical document through `session-repository.ts`;
+  a session stored before the key existed has none.
+
+The Tear model `tear/commander/unreachable.tear.ts` answers every attack with
+`destination_not_reached` or `order_timeout` and checks that the same squad is
+not sent to the same place again.

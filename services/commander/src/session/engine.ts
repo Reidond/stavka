@@ -67,6 +67,7 @@ import {
 } from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
 import { ruleOrders, THREAT_RANGE_METERS } from "../brain/rules";
+import { coolingDown, setbacksAfter, UNREACHABLE_COOLDOWN_MS } from "../brain/setbacks";
 import {
   actionDraft,
   buildClassify,
@@ -1836,9 +1837,26 @@ export const makeSessionEngine = Effect.gen(function* () {
           reason: receipt.reason ?? null,
           updated_at_ms: state.now,
         });
-        if (receipt.status !== "failed" || command.group_id === null) continue;
+        if (receipt.status === "accepted" || command.group_id === null) continue;
         const memory = state.tactical.groups[command.group_id];
         if (memory === undefined) continue;
+        // Whether the order got there, whichever order of the group it was:
+        // the rules keep the group away from an objective it cannot reach.
+        const setbacks = setbacksAfter(
+          memory.setbacks,
+          {
+            type: command.command.type,
+            objective_id: command.objective_id,
+            status: receipt.status,
+            reason: receipt.reason ?? null,
+          },
+          state.now,
+        );
+        const reached = setbacks === undefined ? {} : { setbacks };
+        if (receipt.status !== "failed") {
+          if (setbacks !== undefined) remember(state, command.group_id, reached);
+          continue;
+        }
         const lost =
           receipt.reason === "group_not_controllable" || receipt.reason === "control_lost";
         // Only the failure of the order the group was last given frees it for
@@ -1851,7 +1869,20 @@ export const makeSessionEngine = Effect.gen(function* () {
           last.at_ms === command.created_at_ms
             ? { assignment: { ...last, active: false } }
             : {}),
+          ...reached,
         });
+        const objectiveId = command.objective_id;
+        if (
+          setbacks !== undefined &&
+          objectiveId !== null &&
+          !coolingDown(memory, objectiveId, state.now) &&
+          coolingDown({ setbacks }, objectiveId, state.now)
+        ) {
+          note(
+            state,
+            `${command.group_id} cannot get to ${objectiveId} (${receipt.reason ?? "failed"}); the rules send it elsewhere for ${UNREACHABLE_COOLDOWN_MS / 60_000} min`,
+          );
+        }
       }
       yield* repo.recordUnmatchedReceipts(unmatched, UNMATCHED_RECEIPT_LIMIT);
     });
