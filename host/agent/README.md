@@ -151,7 +151,7 @@ For a run the agent passes the scenario's limit to the command, waits 30 s
 longer for the container, and then records `timeout` and removes it. The
 `check` lock expires 150 s after the limit. Until 0.4.0 there was one wait of
 180 s for every check and the command's own deadline of 150 s, which ended
-`chain` (about 190 s) and most `seize` runs as `timeout`.
+`chain` (about 3 min) and a slow `seize` as `timeout`.
 `STAVKA_CHECK_TIMEOUT_SECONDS` is unset by default; set, it replaces the wait
 of every scenario, with the command's limit 30 s inside it.
 

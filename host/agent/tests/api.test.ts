@@ -905,7 +905,7 @@ describe("checks", () => {
     fake.images.add(IMAGE);
     for (const name of ["chain", "seize"] as const) {
       const runId = await startHangingCheck({ kind: "smoke", scenario: name }, name);
-      // 180 s was the agent's one limit; `chain` takes about 190 s on the host.
+      // 180 s was the wait for every check and 150 s the deadline of the command; `chain` takes about 3 min.
       await clock.advance(Duration.seconds(waitSeconds("compile")));
       await clock.advance(Duration.seconds(scenarioOf(name).expected_seconds));
       expect((await call("GET", `/v1/checks/${runId}`)).body.status, name).toBe("running");

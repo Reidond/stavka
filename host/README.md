@@ -78,17 +78,22 @@ it against the `case` of `reforger/check.sh`, so a scenario added to
 | Scenario | A passing run takes | Limit | Network |
 |---|---|---|---|
 | `smoke` | about 1 min 25 s | 240 s | none |
-| `compile` | about 5 s | 150 s | none |
-| `chain` | about 3 min 10 s | 480 s | none |
+| `compile` | about 3 s | 150 s | none |
+| `chain` | about 3 min | 480 s | none |
 | `seize` | about 1 min 30 s, up to the limit when the squads are slow | 400 s | outbound only |
-| `capture` | about 1 min 10 s | 240 s | outbound only |
-| `stats` | about 1 min 40 s | 240 s | outbound only |
+| `capture` | about 1 min | 240 s | outbound only |
+| `stats` | about 1 min 45 s | 240 s | outbound only |
 
 The limit is the run's own deadline (`check.sh --timeout`): a run that has
 not finished by then ends as `timeout`. Whoever started the container waits
 30 s longer and then removes it; a run removed that way is `blocked`
 (`check_hung`) from `mod-check` and `timeout` from the agent. The agent holds
 its `check` lock for the limit plus 150 s.
+
+Measured through the agent (`host-agent check <scenario>`, version 0.4.0) on
+2026-12-11, game 1.9.0.47, while the host also ran the public server and
+seven other game containers: `compile` 2.5 s, `smoke` 81 s, `chain` 168 s
+and 178 s, `seize` 86 s, `capture` 61 s, `stats` 105 s.
 
 ## mod-check
 

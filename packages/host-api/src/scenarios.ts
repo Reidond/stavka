@@ -47,7 +47,7 @@ export const CHECK_SCENARIOS = [
   {
     name: "compile",
     summary: "Stop as soon as the scripts compile",
-    expected_seconds: 5,
+    expected_seconds: 3,
     timeout_seconds: 150,
     network: "none",
     kind: "compile",
@@ -55,7 +55,7 @@ export const CHECK_SCENARIOS = [
   {
     name: "chain",
     summary: "The smoke run, then two more bases that were out of radio range at the start",
-    expected_seconds: 190,
+    expected_seconds: 180,
     timeout_seconds: 480,
     network: "none",
     kind: "smoke",
@@ -71,7 +71,7 @@ export const CHECK_SCENARIOS = [
   {
     name: "capture",
     summary: "The unmodified bridge against a loopback endpoint that scripts a tour of orders",
-    expected_seconds: 70,
+    expected_seconds: 60,
     timeout_seconds: 240,
     network: "outbound",
     kind: "smoke",
@@ -79,7 +79,7 @@ export const CHECK_SCENARIOS = [
   {
     name: "stats",
     summary: "The bridge spawns four squads and the server logs its own load figures for a minute",
-    expected_seconds: 100,
+    expected_seconds: 105,
     timeout_seconds: 240,
     network: "outbound",
     kind: "smoke",

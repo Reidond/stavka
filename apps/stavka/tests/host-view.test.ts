@@ -194,14 +194,14 @@ describe("Host page: what it says about a check run", () => {
       expect(choice.aside, choice.value).toMatch(/^about \d/);
     }
     const chain = checkChoices.find((choice) => choice.value === "chain");
-    expect(chain).toMatchObject({ label: "chain", aside: "about 3 min 10 s" });
+    expect(chain).toMatchObject({ label: "chain", aside: "about 3 min" });
     expect(checkNote("chain")).toBe(
-      "Usually about 3 min 10 s; ended as a timeout after 8 min 0 s. The container has no network.",
+      "Usually about 3 min; ended as a timeout after 8 min 0 s. The container has no network.",
     );
     expect(checkNote("seize")).toContain("ended as a timeout after 6 min 40 s");
     expect(checkNote("seize")).toContain("outbound network only and no published port");
     expect(checkNote("compile")).toContain(
-      "Usually about 5 s; ended as a timeout after 2 min 30 s",
+      "Usually about 3 s; ended as a timeout after 2 min 30 s",
     );
   });
 
@@ -215,7 +215,7 @@ describe("Host page: what it says about a check run", () => {
       started_at_ms: 1000,
       finished_at_ms: null,
     };
-    expect(runTiming(running, 61_000)).toBe("running 1 min 0 s, usually about 3 min 10 s");
+    expect(runTiming(running, 61_000)).toBe("running 1 min 0 s, usually about 3 min");
     // A scenario this build of the app does not know is still shown.
     expect(runTiming({ ...running, scenario: "combat" }, 61_000)).toBe("running 1 min 0 s");
     expect(runTiming(checkRun, 0)).toBe("took 1 min 34 s");
