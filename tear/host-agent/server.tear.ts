@@ -9,7 +9,8 @@ import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/te
 import { BUILDS, codeOf, type Reply } from "./support/agent.ts";
 import { SERVER } from "./support/fake-podman.ts";
 import { agentHost, type Call, type Snap } from "./support/host.ts";
-import { LOCK_RACE, LOCK_RACE_ISSUE } from "../support/known-bugs.ts";
+import { TEMP_COLLISION, TEMP_COLLISION_ISSUE } from "../support/known-bugs.ts";
+import { underRace } from "./support/race.ts";
 
 type Build = (typeof BUILDS)[number];
 
@@ -24,9 +25,13 @@ type Act =
   | { readonly op: "check" }
   | { readonly op: "exit"; readonly run: string };
 
-/** Only what the agent cannot tell: which requests of a step were admitted. */
+/**
+ * Only what the agent cannot tell: which requests of a step were admitted, and
+ * how many server operations each step sent.
+ */
 interface State {
   admittedServerOps: Record<string, number>;
+  serverOpsByStep: Record<string, number>;
 }
 
 const MISSING = "b-20261130T100000-gone";
@@ -74,7 +79,7 @@ export default test<Act, State, { agent: typeof agent }>({
   maxSteps: 10,
   concurrency: 2,
   hosts: { agent },
-  state: () => ({ admittedServerOps: {} }),
+  state: () => ({ admittedServerOps: {}, serverOpsByStep: {} }),
   choices(w): Choice<Act>[] {
     const out: Choice<Act>[] = [];
     for (const action of ["start", "stop", "restart"] as const) {
@@ -91,106 +96,118 @@ export default test<Act, State, { agent: typeof agent }>({
     return out;
   },
   act(w, action) {
-    w.hosts.agent.send(toCall(action));
+    const call = toCall(action);
+    if (serverOp(call)) {
+      w.state.serverOpsByStep[w.step] = (w.state.serverOpsByStep[w.step] ?? 0) + 1;
+    }
+    w.hosts.agent.send(call);
   },
   reply(w, sent, raw) {
-    const reply = raw as Reply;
-    const call = sent.action as Call;
-    assert(
-      !JSON.stringify(reply.body).includes(w.apps.agent.agent.bearer),
-      "no-bearer-in-reply",
-      `a reply to ${JSON.stringify(call)} carries the machine bearer`,
-    );
-    if (call.as === "exit" || call.as === "fault" || call.as === "wait" || !serverOp(call)) return;
-    if (call.as === "api") {
-      const build = (call.body as { build?: string } | undefined)?.build;
-      if (build === MISSING) {
-        // The README names both refusals and no order between them.
-        assert(
-          (reply.status === 404 && codeOf(reply) === "BUILD_NOT_FOUND") ||
-            (reply.status === 409 && codeOf(reply) === "BUSY"),
-          "missing-build",
-          `installing a build that was never uploaded was answered ${reply.status} ${JSON.stringify(reply.body)}`,
-        );
-        return;
-      }
-      if (reply.status === 404 && build !== undefined) {
-        // Retention removed it at an earlier install; builds only ever go away.
-        assert(
-          !w.snapshots.agent.builds.includes(build),
-          "build-not-found-means-gone",
-          `${build} is listed, but installing it was answered 404 ${JSON.stringify(reply.body)}`,
-        );
-        return;
-      }
+    return underRace(w.state.admittedServerOps, () => {
+      const reply = raw as Reply;
+      const call = sent.action as Call;
       assert(
-        [200, 202].includes(reply.status) || (reply.status === 409 && codeOf(reply) === "BUSY"),
-        "server-answer",
-        `${call.path} was answered ${reply.status} ${JSON.stringify(reply.body)}`,
+        !JSON.stringify(reply.body).includes(w.apps.agent.agent.bearer),
+        "no-bearer-in-reply",
+        `a reply to ${JSON.stringify(call)} carries the machine bearer`,
       );
-      if (call.path !== "/v1/server/addon/start" && reply.status === 200) {
-        const state = (reply.body as { state?: unknown }).state;
-        expect({ op: call.path, state }, "lifecycle-result").toEqual({
-          op: call.path,
-          state: call.path.endsWith("/stop") ? "stopped" : "running",
-        });
+      if (call.as === "exit" || call.as === "fault" || call.as === "wait" || !serverOp(call))
+        return;
+      if (
+        reply.status === 500 &&
+        codeOf(reply) === "INTERNAL" &&
+        (w.state.serverOpsByStep[sent.step] ?? 0) > 1
+      ) {
+        // Two operations of one round both got past the lock and wrote one file at once.
+        knownBug(TEMP_COLLISION, { issue: TEMP_COLLISION_ISSUE });
       }
-    } else {
-      // The CLI prints one JSON document and exits 0, or names its error on stderr.
-      assert(
-        reply.status === 0 || reply.status === 1,
-        "cli-exit",
-        `host-agent ${call.args.join(" ")} exited ${reply.status}`,
-      );
-    }
-    if (reply.status === 0 || reply.status === 200 || reply.status === 202) {
-      w.state.admittedServerOps[sent.id] = sent.step;
-    }
+      if (call.as === "api") {
+        const build = (call.body as { build?: string } | undefined)?.build;
+        if (build === MISSING) {
+          // The README names both refusals and no order between them.
+          assert(
+            (reply.status === 404 && codeOf(reply) === "BUILD_NOT_FOUND") ||
+              (reply.status === 409 && codeOf(reply) === "BUSY"),
+            "missing-build",
+            `installing a build that was never uploaded was answered ${reply.status} ${JSON.stringify(reply.body)}`,
+          );
+          return;
+        }
+        if (reply.status === 404 && build !== undefined) {
+          // Retention removed it at an earlier install; builds only ever go away.
+          assert(
+            !w.snapshots.agent.builds.includes(build),
+            "build-not-found-means-gone",
+            `${build} is listed, but installing it was answered 404 ${JSON.stringify(reply.body)}`,
+          );
+          return;
+        }
+        assert(
+          [200, 202].includes(reply.status) || (reply.status === 409 && codeOf(reply) === "BUSY"),
+          "server-answer",
+          `${call.path} was answered ${reply.status} ${JSON.stringify(reply.body)}`,
+        );
+        if (call.path !== "/v1/server/addon/start" && reply.status === 200) {
+          const state = (reply.body as { state?: unknown }).state;
+          expect({ op: call.path, state }, "lifecycle-result").toEqual({
+            op: call.path,
+            state: call.path.endsWith("/stop") ? "stopped" : "running",
+          });
+        }
+      } else {
+        // The CLI prints one JSON document and exits 0, or names its error on stderr.
+        assert(
+          reply.status === 0 || reply.status === 1,
+          "cli-exit",
+          `host-agent ${call.args.join(" ")} exited ${reply.status}`,
+        );
+      }
+      if (reply.status === 0 || reply.status === 200 || reply.status === 202) {
+        w.state.admittedServerOps[sent.id] = sent.step;
+      }
+    });
   },
   check(w) {
-    const snap = w.snapshots.agent;
-    const install = snap.install as { status?: unknown; build?: unknown } | null;
-    assert(
-      install === null || install.status !== "running",
-      "install-ends",
-      `the install of ${String(install?.build)} is still running at quiet`,
-    );
-    assert(
-      !snap.locks.includes("server"),
-      "server-lock-released",
-      `no server operation runs, but the server lock is held (${snap.locks.join(", ")})`,
-    );
-    if (install !== null && install.status !== "failed") {
-      expect(snap.server.addon_build, "installed-build-recorded").toEqual(install.build);
-    }
-    const protectedBuilds = [
-      ...(typeof snap.server.addon_build === "string" ? [snap.server.addon_build] : []),
-      ...live(snap).flatMap((run) => (typeof run.build === "string" ? [run.build] : [])),
-    ];
-    for (const build of protectedBuilds) {
+    return underRace(w.state.admittedServerOps, () => {
+      const snap = w.snapshots.agent;
+      const install = snap.install as { status?: unknown; build?: unknown } | null;
       assert(
-        snap.builds.includes(build),
-        "protected-builds-kept",
-        `${build} is installed or under a running check, but was pruned`,
+        install === null || install.status !== "running",
+        "install-ends",
+        `the install of ${String(install?.build)} is still running at quiet`,
       );
-    }
-    const overlapped = snap.podman.calls.filter(
-      (call) => call.container === SERVER && call.overlapped,
-    );
-    if (overlapped.length > 0) {
-      const steps = Object.values(w.state.admittedServerOps);
-      // Two server operations of one round were both admitted: the lock race.
-      if (steps.length !== new Set(steps).size) knownBug(LOCK_RACE, { issue: LOCK_RACE_ISSUE });
-    }
-    assert(
-      overlapped.length === 0,
-      "server-ops-exclusive",
-      `Podman ${overlapped.map((call) => call.op).join(", ")} of ${SERVER} began while another was running`,
-    );
-    assert(
-      !w.apps.agent.agent.output.includes(w.apps.agent.agent.bearer),
-      "no-bearer-in-log",
-      "the agent wrote its machine bearer to its log",
-    );
+      assert(
+        !snap.locks.includes("server"),
+        "server-lock-released",
+        `no server operation runs, but the server lock is held (${snap.locks.join(", ")})`,
+      );
+      if (install !== null && install.status !== "failed") {
+        expect(snap.server.addon_build, "installed-build-recorded").toEqual(install.build);
+      }
+      const protectedBuilds = [
+        ...(typeof snap.server.addon_build === "string" ? [snap.server.addon_build] : []),
+        ...live(snap).flatMap((run) => (typeof run.build === "string" ? [run.build] : [])),
+      ];
+      for (const build of protectedBuilds) {
+        assert(
+          snap.builds.includes(build),
+          "protected-builds-kept",
+          `${build} is installed or under a running check, but was pruned`,
+        );
+      }
+      const overlapped = snap.podman.calls.filter(
+        (call) => call.container === SERVER && call.overlapped,
+      );
+      assert(
+        overlapped.length === 0,
+        "server-ops-exclusive",
+        `Podman ${overlapped.map((call) => call.op).join(", ")} of ${SERVER} began while another was running`,
+      );
+      assert(
+        !w.apps.agent.agent.output.includes(w.apps.agent.agent.bearer),
+        "no-bearer-in-log",
+        "the agent wrote its machine bearer to its log",
+      );
+    });
   },
 });

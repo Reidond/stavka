@@ -18,6 +18,17 @@ export const LOCK_RACE = "lock-acquire-race";
 export const LOCK_RACE_ISSUE = `host agent lock acquire race; ${FOUND_IN}`;
 
 /**
+ * Two writes of one JSON file by the host agent at once: `writeJson` writes
+ * `<file>.<pid>.tmp` and renames it over the file, and the temporary name is
+ * the same for every write of that file in the process. The second rename
+ * finds no temporary file, and the request fails 500 `INTERNAL` ("could not
+ * read or write its data directory") after the agent has acted. The lock
+ * race above is how two installs come to write the install state together.
+ */
+export const TEMP_COLLISION = "json-write-temp-collision";
+export const TEMP_COLLISION_ISSUE = `host agent writeJson temporary name shared by concurrent writes; ${FOUND_IN}`;
+
+/**
  * An operator request whose body the contract refuses is answered 400 with an
  * empty body, not the `{ error: { code: "BAD_REQUEST", message } }` that
  * `@stavka/operator-api` declares for 400 (`OperatorBadRequest`).
