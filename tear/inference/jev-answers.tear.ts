@@ -1,0 +1,265 @@
+// Pass 1. TypeSafe Jev's answers, as the sergeant tier receives them
+// (`services/inference/README.md`, "Jev's response" and "Jev's answers"):
+// a classify on `stavka/sergeant`, mapped to `typesafe/jev-1.13.0`, sent over
+// the inference contract as the Commander sends it, with what the provider
+// answers drawn by the test.
+//
+// - The response is read bare (`{model, answers, usage}`) or inside a run
+//   object (`{"state":"Completed","result":{…}}`, the state compared without
+//   case). A run in another state is `failed`; a region refusal (HTTP 451) is
+//   `failed` with `failure: "region_refused"`; a response that reports
+//   another Jev version is `failed`; anything else unreadable is `invalid`.
+// - An answer that is missing, of another type than its question, or a
+//   `choice` of a label that was not asked makes the whole result `invalid`.
+// - Otherwise the result is `ok`, with one answer per question asked:
+//   `noul` → `{probability}`, `choice` → `{label, confidence, probabilities}`
+//   with one probability per label asked (left out: 0; not asked: dropped),
+//   `score` → the nearest level, its confidence and one probability per
+//   level; numbers clamped to 0..1.
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+
+import { type Call, calledAs, inferenceHost, type Reply } from "../support/inference.ts";
+
+const LABELS = ["hold", "push", "withdraw"] as const;
+const LEVELS = ["calm", "tense", "critical"] as const;
+
+const QUESTIONS = {
+  clear: { type: "noul", text: "Is the objective clear of enemies?" },
+  order: {
+    type: "choice",
+    text: "What should the squad do?",
+    criteria: { hold: "stay in place", push: "advance on the objective", withdraw: "fall back" },
+  },
+  threat: { type: "score", text: "How threatened is the squad?", criteria: [...LEVELS] },
+} as const;
+type Name = keyof typeof QUESTIONS;
+
+type Kind =
+  | "match"
+  | "extra"
+  | "missing"
+  | "wrong-type"
+  | "unknown-label"
+  | "not-completed"
+  | "refused"
+  | "wrong-version"
+  | "garbage";
+
+interface Draw {
+  readonly ask: ReadonlyArray<Name>;
+  readonly kind: Kind;
+  /** `bare`, or the state of the run object the response comes in. */
+  readonly wrap: "bare" | "Completed" | "completed" | "COMPLETED";
+  readonly noul: number;
+  readonly label: (typeof LABELS)[number];
+  /** Which labels Jev gives a probability for. */
+  readonly probs: "all" | "some" | "with-unasked";
+  readonly score: number;
+  readonly tokens: number;
+}
+
+type Act = Draw;
+
+/** Only what the service cannot tell: what the test asked and drew, by request id. */
+interface State {
+  sent: number;
+  draws: Record<string, Draw>;
+}
+
+const DRAW = g.object({
+  ask: g.element<ReadonlyArray<Name>>([
+    ["clear"],
+    ["order"],
+    ["threat"],
+    ["clear", "order"],
+    ["order", "threat"],
+    ["clear", "order", "threat"],
+  ]),
+  kind: g.frequency<Kind>(
+    [6, g.constant("match")],
+    [1, g.constant("extra")],
+    [1, g.constant("missing")],
+    [1, g.constant("wrong-type")],
+    [1, g.constant("unknown-label")],
+    [1, g.constant("not-completed")],
+    [1, g.constant("refused")],
+    [1, g.constant("wrong-version")],
+    [1, g.constant("garbage")],
+  ),
+  wrap: g.element(["bare", "Completed", "completed", "COMPLETED"] as const),
+  noul: g.element([-0.4, 0, 0.35, 1, 1.6]),
+  label: g.element(LABELS),
+  probs: g.element(["all", "some", "with-unasked"] as const),
+  // No x.5: the nearest level is never a tie.
+  score: g.element([0, 0.4, 0.6, 1.2, 1.8, 2]),
+  tokens: g.int(0, 3000),
+});
+
+const clamp = (value: number): number => Math.min(1, Math.max(0, value));
+
+/** The questions a draw asks: `unknown-label` needs the choice question. */
+const asked = (draw: Draw): ReadonlyArray<Name> =>
+  draw.kind === "unknown-label" && !draw.ask.includes("order") ? [...draw.ask, "order"] : draw.ask;
+
+const choiceProbabilities = (draw: Draw): Record<string, number> => {
+  const all: Record<string, number> = { hold: 0.2, push: 1.3, withdraw: -0.1 };
+  if (draw.probs === "some") delete all["withdraw"];
+  if (draw.probs === "with-unasked") all["regroup"] = 0.4;
+  return all;
+};
+
+/** Jev's answer to one question, as its output schema gives it. */
+const jevAnswer = (name: Name, draw: Draw): Record<string, unknown> => {
+  if (name === "clear") return { type: "noul", noul: draw.noul };
+  if (name === "order") {
+    return {
+      type: "choice",
+      choice: draw.kind === "unknown-label" ? "regroup" : draw.label,
+      confidence: 0.7,
+      probabilities: choiceProbabilities(draw),
+    };
+  }
+  return {
+    type: "score",
+    score: draw.score,
+    confidence: 1.2,
+    legend: [...LEVELS],
+    probabilities: { "0": 0.1, "1": 0.6, "2": 0.3 },
+  };
+};
+
+/** What the Workers AI stand-in answers for this draw. */
+const upstreamAnswer = (draw: Draw) => {
+  const names = asked(draw);
+  if (draw.kind === "refused") {
+    return { status: 451, text: "AiGatewayError: 7003: Typesafe is not available in your region" };
+  }
+  if (draw.kind === "not-completed") {
+    return { status: 200, json: { state: "Failed", error: { message: "the run was cancelled" } } };
+  }
+  if (draw.kind === "garbage") return { status: 200, json: { result: "no answers here" } };
+  const answers: Record<string, unknown> = {};
+  for (const name of names) answers[name] = jevAnswer(name, draw);
+  if (draw.kind === "extra") answers["unasked"] = { type: "noul", noul: 0.5 };
+  const first = names[0] as Name;
+  if (draw.kind === "missing") delete answers[first];
+  if (draw.kind === "wrong-type") {
+    answers[first] = first === "clear" ? jevAnswer("threat", draw) : { type: "noul", noul: 0.5 };
+  }
+  const response = {
+    model: draw.kind === "wrong-version" ? "jev-1.14.0" : "jev-1.13.0",
+    answers,
+    usage: { input_tokens: draw.tokens, output_tokens: 0 },
+  };
+  return {
+    status: 200,
+    json: draw.wrap === "bare" ? response : { state: draw.wrap, result: response },
+  };
+};
+
+/** The answers the contract promises for a well-formed response. */
+const expectedAnswers = (draw: Draw): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  for (const name of asked(draw)) {
+    if (name === "clear") out[name] = { type: "noul", probability: clamp(draw.noul) };
+    else if (name === "order") {
+      const given = choiceProbabilities(draw);
+      out[name] = {
+        type: "choice",
+        label: draw.label,
+        confidence: 0.7,
+        probabilities: Object.fromEntries(LABELS.map((label) => [label, clamp(given[label] ?? 0)])),
+      };
+    } else {
+      out[name] = {
+        type: "score",
+        score: Math.round(draw.score),
+        confidence: 1,
+        probabilities: [0.1, 0.6, 0.3],
+      };
+    }
+  }
+  return out;
+};
+
+/** The status each kind of response is documented to give. */
+const STATUS: Record<Kind, string> = {
+  match: "ok",
+  extra: "ok",
+  missing: "invalid",
+  "wrong-type": "invalid",
+  "unknown-label": "invalid",
+  garbage: "invalid",
+  "not-completed": "failed",
+  refused: "failed",
+  "wrong-version": "failed",
+};
+
+const inference = inferenceHost();
+
+export default test<Act, State, { inference: typeof inference }>({
+  id: "inference-jev-answers",
+  maxSteps: 10,
+  // Several sergeants classify at once.
+  concurrency: 2,
+  hosts: { inference },
+  state: () => ({ sent: 0, draws: {} }),
+  choices(): Choice<Act>[] {
+    return [generated("classify", DRAW)];
+  },
+  act(w, draw) {
+    w.state.sent += 1;
+    const id = `{trial}-jev-${w.state.sent}`;
+    w.state.draws[id] = draw;
+    w.hosts.inference.send({
+      as: "inference",
+      method: "POST",
+      path: "/v1/classify",
+      marker: id,
+      upstream: [{ contains: id, answer: upstreamAnswer(draw) }],
+      body: {
+        request_id: id,
+        tier: "stavka/sergeant",
+        state: { marker: id, facts: ["two enemy squads near the farm"] },
+        questions: Object.fromEntries(asked(draw).map((name) => [name, QUESTIONS[name]])),
+        deadline_ms: 5000,
+      },
+    } satisfies Call);
+  },
+  reply(w, sent, raw) {
+    const call = sent.action as Extract<Call, { as: "inference" }>;
+    const id = call.marker as string;
+    const draw = w.state.draws[id] as Draw;
+    const reply = raw as Reply;
+    assert(
+      reply.status === 200,
+      "classify-answered",
+      `classify ${id} answered HTTP ${reply.status}`,
+    );
+    expect(
+      reply.upstream.map((upstream) => upstream.model),
+      "jev-called-once",
+    ).toEqual([calledAs("typesafe/jev-1.13.0")]);
+    const body = reply.body as {
+      status: string;
+      failure?: string;
+      answers?: unknown;
+      usage?: unknown;
+      model?: string;
+    };
+    expect(body.status, "jev-status").toEqual(STATUS[draw.kind]);
+    if (draw.kind === "refused") {
+      expect(body.failure, "jev-region-refused").toEqual("region_refused");
+    }
+    if (body.status === "ok") {
+      expect(
+        { model: body.model, usage: body.usage, answers: body.answers },
+        "jev-answers",
+      ).toEqual({
+        model: "typesafe/jev-1.13.0",
+        usage: { input_tokens: draw.tokens, output_tokens: 0 },
+        answers: expectedAnswers(draw),
+      });
+    }
+  },
+});

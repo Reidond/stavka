@@ -1,0 +1,312 @@
+// A Tear host over the private inference service, reached two ways, as
+// production reaches it:
+//
+// - the owner's Models page actions (mapping, caps, probe, usage) through the
+//   app's operator API, `/api/operator/models/*`, behind Access;
+// - model calls (`POST /v1/classify`, `POST /v1/decide`) over the inference
+//   Worker's own contract, as the Commander sends them over its `INFERENCE`
+//   service binding (`packages/inference-api/README.md`).
+//
+// What the provider answers is part of each action: the action scripts the
+// Workers AI stand-in for the calls its request causes, which it names with a
+// marker the test puts into `state` or `input`. One trial shares the stack
+// with the trials before it, so it starts from the stack's own mapping and
+// reports usage relative to what it found.
+import { host } from "@anomaly/tear/mbt";
+
+import {
+  type HttpReply,
+  type ModelCall,
+  type ScriptEntry,
+  type Stack,
+  stavka,
+  TIERS,
+  withoutClock,
+} from "./stack.ts";
+
+export type Tier = "stavka/sergeant" | "stavka/commander" | "stavka/heavy";
+export const TIER_NAMES: ReadonlyArray<Tier> = [
+  "stavka/sergeant",
+  "stavka/commander",
+  "stavka/heavy",
+];
+
+/** Every string `{trial}` in an action is replaced by the trial's own prefix. */
+export const TRIAL = "{trial}";
+
+interface RequestCall {
+  readonly method: "GET" | "POST" | "PUT";
+  readonly path: string;
+  readonly body?: unknown;
+  /** Scripted before the request is sent, in order. */
+  readonly upstream?: ReadonlyArray<ScriptEntry>;
+  /** A text only this request's model calls contain; the reply lists those calls. */
+  readonly marker?: string;
+  /** The reply is `late` when it arrives after this many milliseconds. */
+  readonly withinMs?: number;
+  /** Inference only: the caller drops the request after this long (status 0). */
+  readonly giveUpAfterMs?: number;
+}
+
+export type Call =
+  /** The inference Worker's contract, as a service binding sends it. */
+  | ({ readonly as: "inference" } & RequestCall)
+  /** The owner on the app's operator API (`/api/operator` is prefixed). */
+  | ({ readonly as: "operator" } & RequestCall)
+  /**
+   * The owner sets one tier's daily cap to today's spend on that tier plus
+   * `aboveUsd`, or to 0 when `aboveUsd` is negative, keeping every model: a
+   * save without a probe.
+   */
+  | { readonly as: "cap"; readonly tier: Tier; readonly aboveUsd: number }
+  | { readonly as: "wait"; readonly ms: number };
+
+export interface Reply {
+  /** The HTTP status; 0 for a wait. */
+  readonly status: number;
+  /** The body without wall-clock fields and with the trial's prefix as `{trial}`. */
+  readonly body: unknown;
+  /** The model calls the stand-in received for this request's marker, or while it ran. */
+  readonly upstream: ReadonlyArray<Pick<ModelCall, "model" | "closed">>;
+  readonly late: boolean;
+}
+
+export interface UsageDelta {
+  readonly calls: number;
+  readonly input_tokens: number;
+  readonly output_tokens: number;
+  readonly spend_nano_usd: number;
+}
+
+export interface SavedTier {
+  readonly model: string;
+  /** Left out unless the host was made with `caps: true`. */
+  readonly daily_spend_cap_usd?: number;
+  /** The status of the probe that allowed the model. */
+  readonly probe: string | null;
+}
+
+export interface Snap {
+  /** Usage since the trial opened, by `<day> <tier> <model>`. */
+  readonly usage: Readonly<Record<string, UsageDelta>>;
+  /** The mapping as `GET /models/tiers` shows it. */
+  readonly tiers: Readonly<Record<Tier, SavedTier | null>>;
+  /**
+   * Per tier, what today's spend may still grow by before calls are refused,
+   * in nano-dollars, at most `HEADROOM_LIMIT`: 0 once the spend has reached
+   * the cap (the service's own comparison); `null` while unmapped.
+   */
+  readonly headroom: Readonly<Record<Tier, number | null>>;
+}
+
+/** Headroom is reported up to one dime, so a cap far above the spend reads the same in every trial. */
+export const HEADROOM_LIMIT = 100_000_000;
+
+export interface Trial {
+  readonly stack: Stack;
+  readonly prefix: string;
+  readonly baseline: ReadonlyMap<string, UsageDelta>;
+}
+
+const NANO = 1_000_000_000;
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+const today = (): string => new Date().toISOString().slice(0, 10);
+
+interface UsageRow extends UsageDelta {
+  readonly day: string;
+  readonly tier: Tier;
+  readonly model: string;
+}
+
+/** Usage rows as the Models page reads them, spend in whole nano-dollars. */
+const readUsage = async (stack: Stack): Promise<ReadonlyArray<UsageRow>> => {
+  const reply = await stack.operator("GET", "/models/usage");
+  if (reply.status !== 200) throw new Error(`usage answered ${reply.status}`);
+  const rows = (reply.body as { rows: ReadonlyArray<Record<string, unknown>> }).rows;
+  return rows.map((row) => ({
+    day: row["day"] as string,
+    tier: row["tier"] as Tier,
+    model: row["model"] as string,
+    calls: row["calls"] as number,
+    input_tokens: row["input_tokens"] as number,
+    output_tokens: row["output_tokens"] as number,
+    spend_nano_usd: Math.round((row["spend_usd"] as number) * NANO),
+  }));
+};
+
+const usageKey = (row: UsageRow): string => `${row.day} ${row.tier} ${row.model}`;
+
+type Mapping = Record<Tier, { model: string; daily_spend_cap_usd: number } | null>;
+
+const readMapping = async (
+  stack: Stack,
+): Promise<Record<Tier, { model: string; daily_spend_cap_usd: number; last_probe: unknown }>> => {
+  const reply = await stack.operator("GET", "/models/tiers");
+  if (reply.status !== 200) throw new Error(`tiers answered ${reply.status}`);
+  return (reply.body as { tiers: never }).tiers;
+};
+
+/** `{trial}` filled in, in every string of a JSON value. */
+const fill = <T>(value: T, prefix: string): T =>
+  value === undefined ? value : (JSON.parse(JSON.stringify(value).replaceAll(TRIAL, prefix)) as T);
+
+/** The trial's prefix back to `{trial}`, so two runs of the same steps agree. */
+const unfill = (value: unknown, prefix: string): unknown =>
+  value === undefined ? null : JSON.parse(JSON.stringify(value).replaceAll(prefix, TRIAL));
+
+const request = (trial: Trial, call: { readonly as: "inference" | "operator" } & RequestCall) => {
+  const body = fill(call.body, trial.prefix);
+  return call.as === "inference"
+    ? trial.stack.inference(call.method, call.path, body, call.giveUpAfterMs)
+    : trial.stack.operator(call.method, call.path, body);
+};
+
+/** Sets one tier's cap from today's spend, keeping the models: no probe. */
+const setCap = async (trial: Trial, tier: Tier, aboveUsd: number): Promise<HttpReply> => {
+  const [mapping, usage] = await Promise.all([readMapping(trial.stack), readUsage(trial.stack)]);
+  const day = today();
+  const spent = usage
+    .filter((row) => row.day === day && row.tier === tier)
+    .reduce((sum, row) => sum + row.spend_nano_usd, 0);
+  const settings: Mapping = {
+    "stavka/sergeant": null,
+    "stavka/commander": null,
+    "stavka/heavy": null,
+  };
+  for (const name of TIER_NAMES) {
+    const saved = mapping[name];
+    settings[name] =
+      saved === null
+        ? null
+        : { model: saved.model, daily_spend_cap_usd: saved.daily_spend_cap_usd };
+  }
+  const saved = settings[tier];
+  if (saved === null) return { status: 409, body: { error: `${tier} is unmapped` } };
+  const cap = aboveUsd < 0 ? 0 : (spent + Math.round(aboveUsd * NANO)) / NANO;
+  settings[tier] = { ...saved, daily_spend_cap_usd: cap };
+  const reply = await trial.stack.operator("PUT", "/models/tiers", settings);
+  return { status: reply.status, body: null };
+};
+
+/**
+ * Scripts the stand-in for the calls of a request; the answers are the
+ * action's. Returns the entries, to drop the ones the request did not use.
+ */
+const prepare = async (trial: Trial, call: Call): Promise<ReadonlyArray<number>> => {
+  if ((call.as === "inference" || call.as === "operator") && call.upstream !== undefined) {
+    return trial.stack.scriptModelCalls(fill(call.upstream, trial.prefix));
+  }
+  return [];
+};
+
+/** Sends a prepared request; its unused script entries go once it is answered. */
+const run = async (trial: Trial, call: Call, entries: ReadonlyArray<number>): Promise<Reply> => {
+  const reply = await fire(trial, call);
+  if (entries.length > 0) await trial.stack.clearScript(entries);
+  return reply;
+};
+
+const fire = async (trial: Trial, call: Call): Promise<Reply> => {
+  if (call.as === "wait") {
+    await sleep(call.ms);
+    return { status: 0, body: null, upstream: [], late: false };
+  }
+  if (call.as === "cap") {
+    const reply = await setCap(trial, call.tier, call.aboveUsd);
+    return { status: reply.status, body: reply.body, upstream: [], late: false };
+  }
+  const marker = call.marker === undefined ? null : fill(call.marker, trial.prefix);
+  const before = marker === null ? (await trial.stack.modelCallsWith(null, 0)).received : 0;
+  const started = Date.now();
+  const reply = await request(trial, call);
+  const elapsed = Date.now() - started;
+  const seen = await trial.stack.modelCallsWith(marker, before);
+  return {
+    status: reply.status,
+    body: withoutClock(unfill(reply.body, trial.prefix)),
+    upstream: seen.calls.map(({ model, closed }) => ({ model, closed })),
+    late: call.withinMs !== undefined && elapsed > call.withinMs,
+  };
+};
+
+const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
+  const [usage, mapping] = await Promise.all([readUsage(trial.stack), readMapping(trial.stack)]);
+  const deltas: Record<string, UsageDelta> = {};
+  for (const row of usage) {
+    const key = usageKey(row);
+    const base = trial.baseline.get(key);
+    const delta = {
+      calls: row.calls - (base?.calls ?? 0),
+      input_tokens: row.input_tokens - (base?.input_tokens ?? 0),
+      output_tokens: row.output_tokens - (base?.output_tokens ?? 0),
+      spend_nano_usd: row.spend_nano_usd - (base?.spend_nano_usd ?? 0),
+    };
+    if (Object.values(delta).some((value) => value !== 0)) deltas[key] = delta;
+  }
+  const day = today();
+  const tiers = {} as Record<Tier, SavedTier | null>;
+  const headroom = {} as Record<Tier, number | null>;
+  for (const tier of TIER_NAMES) {
+    const saved = mapping[tier];
+    const probe = (saved?.last_probe ?? null) as { status?: string } | null;
+    tiers[tier] =
+      saved === null
+        ? null
+        : {
+            model: saved.model,
+            ...(caps ? { daily_spend_cap_usd: saved.daily_spend_cap_usd } : {}),
+            probe: probe?.status ?? null,
+          };
+    const spent = usage
+      .filter((row) => row.day === day && row.tier === tier)
+      .reduce((sum, row) => sum + row.spend_nano_usd, 0);
+    const cap = saved?.daily_spend_cap_usd ?? 0;
+    headroom[tier] =
+      saved === null
+        ? null
+        : spent >= cap * NANO
+          ? 0
+          : Math.min(HEADROOM_LIMIT, Math.max(1, Math.round(cap * NANO - spent)));
+  }
+  return { usage: deltas, tiers, headroom };
+};
+
+/**
+ * The private inference service as one host; every trial starts from the
+ * stack's mapping. `caps`: the snapshot carries each tier's absolute cap, for
+ * a test that sets caps to fixed values rather than from the day's spend.
+ */
+export const inferenceHost = (options: { readonly caps?: boolean } = {}) =>
+  host<Trial, Call, Reply, Snap>({
+    async open() {
+      const stack = await stavka();
+      await Promise.all([stack.clearScript(), stack.modelCallsTo(null)]);
+      // The mapping the stack booted with; models a trial changed are probed
+      // again here, answered by the stand-in's default.
+      const reset = await stack.operator("PUT", "/models/tiers", TIERS);
+      if (reset.status !== 200) {
+        throw new Error(
+          `resetting the mapping answered ${reset.status}: ${JSON.stringify(reset.body)}`,
+        );
+      }
+      const baseline = new Map((await readUsage(stack)).map((row) => [usageKey(row), row]));
+      return { stack, prefix: stack.nextSession(), baseline };
+    },
+    async act(trial, call) {
+      return run(trial, call, await prepare(trial, call));
+    },
+    // Scripts go in first, in the round's order, then the requests are on the wire together.
+    async round(trial, calls) {
+      const entries: Array<ReadonlyArray<number>> = [];
+      for (const call of calls) entries.push(await prepare(trial, call));
+      return Promise.all(calls.map((call, index) => run(trial, call, entries[index] ?? [])));
+    },
+    observe: (trial) => observe(trial, options.caps === true),
+    async close(trial) {
+      await trial.stack.clearScript();
+    },
+  });
+
+/** The id the binding is called with for a tier's model (`README.md`, "Models"). */
+export const calledAs = (model: string): string =>
+  model === "typesafe/jev-1.13.0" ? "typesafe/jev" : model;
