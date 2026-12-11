@@ -18,12 +18,19 @@
 //   Inference           The private Worker has no route. Commander and the
 //                       app reach it over a service binding; a test reaches
 //                       the same contract on a direct socket (`inferenceUrl`).
-//   Host agent          Not bound: the app reports the host as not configured.
+//   Host agent          `HOST_AGENT`, a Workers VPC service in production, is a
+//                       service binding to a function here that forwards each
+//                       request unchanged to the address a test sets (a host
+//                       agent, or a tunnel in front of one) and fails it like
+//                       a tunnel that is down while none is set.
+//                       `HOST_AGENT_BEARER` is a test value made at boot.
+//   Assets              The built UI (`pnpm build`), served as the app's
+//                       `assets` block says, when it has been built.
 //
 // Protocol with the parent: one JSON line on stdout once everything listens,
 // then the process runs until its stdin closes.
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,6 +104,24 @@ const service = (directory, bundle) => {
 };
 
 const app = service("apps/stavka", "dist/worker/index.js");
+
+/** The app's `assets` block of `wrangler.jsonc`, as Miniflare takes it. */
+const appAssets = (() => {
+  const assets = app.config.assets;
+  const directory = resolve(root, "apps/stavka", assets.directory);
+  if (!existsSync(directory)) return {};
+  return {
+    assets: {
+      directory,
+      binding: assets.binding,
+      routerConfig: {
+        has_user_worker: true,
+        invoke_user_worker_ahead_of_assets: assets.run_worker_first === true,
+      },
+      assetConfig: { not_found_handling: assets.not_found_handling },
+    },
+  };
+})();
 const commander = service("services/commander", "dist/index.js");
 const inference = service("services/inference", "dist/index.js");
 
@@ -111,10 +136,47 @@ const privateJwk = { ...privateKey.export({ format: "jwk" }), kid, alg: "RS256" 
 const audience = `tear-aud-${randomBytes(8).toString("hex")}`;
 const gameBearer = `tear-bearer-${randomBytes(16).toString("hex")}`;
 const ownerEmail = "owner@tear.test";
+const hostBearer = `tear-host-${randomBytes(16).toString("hex")}`;
 
 /** Where model calls go. `null`: answered here, for the probes of a tier save. */
 let aiTarget = null;
 const ai = { received: 0, finished: 0 };
+
+/** Where the host agent's requests go. `null`: nowhere, as with the tunnel down. */
+let hostTarget = null;
+const hostAgent = { received: 0 };
+
+/**
+ * One request of the app's `HOST_AGENT` binding, forwarded as it came: the
+ * method, path, query, headers (the app's bearer among them) and body.
+ * cloudflared answers 502 when nothing listens behind it.
+ */
+const forwardToHost = async (request) => {
+  hostAgent.received += 1;
+  if (hostTarget === null) {
+    return new Response("stand-in: no host agent behind the tunnel", { status: 502 });
+  }
+  const url = new URL(request.url);
+  const headers = new Headers(request.headers);
+  headers.delete("host");
+  headers.delete("content-length");
+  const body =
+    request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
+  try {
+    const upstream = await fetch(`${hostTarget}${url.pathname}${url.search}`, {
+      method: request.method,
+      headers,
+      body,
+      redirect: "manual",
+    });
+    return new Response(await upstream.arrayBuffer(), {
+      status: upstream.status,
+      headers: upstream.headers,
+    });
+  } catch {
+    return new Response("stand-in: the host agent did not answer", { status: 502 });
+  }
+};
 
 const readBody = (request) =>
   new Promise((done, fail) => {
@@ -227,7 +289,13 @@ const control = createServer((request, response) => {
       json(response, 200, { ok: true });
     });
   }
-  if (url.pathname === "/__control/stats") return json(response, 200, { ai });
+  if (url.pathname === "/__control/host-target" && request.method === "POST") {
+    return void readBody(request).then((text) => {
+      hostTarget = JSON.parse(text).url ?? null;
+      json(response, 200, { ok: true });
+    });
+  }
+  if (url.pathname === "/__control/stats") return json(response, 200, { ai, hostAgent });
   if (scriptControl(url, request, response, readBody, json)) return;
   return json(response, 404, { error: "no such stand-in route" });
 });
@@ -254,7 +322,10 @@ const miniflare = new Miniflare({
         ACCESS_AUD: audience,
         OWNER_EMAILS: ownerEmail,
         GAME_BEARER: gameBearer,
+        HOST_AGENT_BEARER: hostBearer,
       },
+      serviceBindings: { ...app.worker.serviceBindings, HOST_AGENT: forwardToHost },
+      ...appAssets,
     },
     {
       ...commander.worker,
@@ -291,6 +362,7 @@ process.stdout.write(
     audience,
     ownerEmail,
     gameBearer,
+    hostBearer,
     privateJwk,
   })}\n`,
 );

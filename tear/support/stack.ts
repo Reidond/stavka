@@ -15,6 +15,8 @@ export interface StackInfo {
   readonly audience: string;
   readonly ownerEmail: string;
   readonly gameBearer: string;
+  /** `HOST_AGENT_BEARER` of the app: what a host agent behind `HOST_AGENT` must expect. */
+  readonly hostBearer: string;
   readonly privateJwk: JsonWebKey;
 }
 
@@ -175,6 +177,11 @@ export class Stack {
     const response = await fetch(`${this.info.appUrl}${path}`, {
       method,
       headers,
+      // A pooled connection the app's server has already closed fails the
+      // request ("socket connection was closed unexpectedly"), which happens
+      // under load when the gap between a trial's requests grows. A fresh
+      // connection per request costs nothing on localhost.
+      keepalive: false,
       ...(options.body === undefined ? {} : { body: options.body }),
     });
     const text = await response.text();
@@ -298,6 +305,14 @@ export class Stack {
   /** Where the Workers AI stand-in sends model calls: a Tear fake service, or nowhere. */
   async modelCallsTo(url: string | null): Promise<void> {
     await fetch(`${this.info.controlUrl}/__control/ai-target`, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+  }
+
+  /** Where the app's `HOST_AGENT` binding leads: a host agent's origin, or nowhere (a tunnel that is down). */
+  async hostAgentAt(url: string | null): Promise<void> {
+    await fetch(`${this.info.controlUrl}/__control/host-target`, {
       method: "POST",
       body: JSON.stringify({ url }),
     });
