@@ -12,7 +12,7 @@ replaces the bridge with the acceptance runner for that process.
 
 | File | What it is |
 |---|---|
-| `Worlds/StavkaConflict_Arland.ent` | The world the server and the checks play: a child of the base game's Conflict on Arland (`worlds/MP/CTI_Campaign_Arland.ent`), started with `-server {F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent` |
+| `Worlds/StavkaConflict_Arland.ent` | The world the server and the checks play: a child of the base game's Conflict on Arland (`worlds/MP/CTI_Campaign_Arland.ent`), started on the live server with `-server Worlds/StavkaConflict_Arland.ent`, by path, because a joining client opens that string as a plain path (`host/README.md`, "The world"); the checks name it `{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent` |
 | `Worlds/StavkaGM_Arland.ent` | A child of Game Master Arland: no campaign, so no bases and no objectives |
 | `Missions/Stavka_Conflict.conf` | A mission header on the base game's Conflict Arland, for a server started with `-config`. The engine refuses `-config` with a loose addon, so it is unused until the addon is packed; it names no world of its own, because a loose addon's world GUID does not resolve from a header |
 

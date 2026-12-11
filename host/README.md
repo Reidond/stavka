@@ -298,13 +298,26 @@ outlive its stop or a reboot (the game client, below).
 ### The world
 
 The server plays Conflict on Arland: `-server
-{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent`, the addon's child of the
-base game's `worlds/MP/CTI_Campaign_Arland.ent`. The game mode is
-`SCR_GameModeCampaign`, so the campaign's eight bases exist with owners from
-the first second and the bridge reports them as objectives (`base-HQWest`,
-`base-MossHill`, …; the headquarters of the commander's side is `friendly`).
-Checks run on the same world. A build from before that world existed is
-checked on `Worlds/StavkaGM_Arland.ent`, where there are no bases.
+Worlds/StavkaConflict_Arland.ent`, the addon's child of the base game's
+`worlds/MP/CTI_Campaign_Arland.ent`. The game mode is `SCR_GameModeCampaign`,
+so the campaign's eight bases exist with owners from the first second and the
+bridge reports them as objectives (`base-HQWest`, `base-MossHill`, …; the
+headquarters of the commander's side is `friendly`). Checks run on the same
+world, named with its GUID (`{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent`);
+no client joins a check. A build from before that world existed is checked on
+`Worlds/StavkaGM_Arland.ent`, where there are no bases.
+
+The live server names the world by its path, without the `{GUID}` prefix,
+because a client has to open the same string. The server hands a joining
+client its `-server` argument exactly as typed, and the client opens it as a
+plain path: with `-server {F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent`
+a retail client fails with `Unable to set world file to
+'{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent'. File not found!`. With
+`-server Worlds/StavkaConflict_Arland.ent` the server loads the same addon
+world and the client gets in: its log reads `### Creating player:
+PlayerId=1` and the game shows Conflict's deployment screen (the game
+client's worker, 2026-12-11, on a throwaway server with the same image,
+volume and addon directory; the live server since the same day).
 
 ### The mission epoch
 
@@ -423,6 +436,21 @@ named by UTC time; never committed).
   26639613) while the server volume held 1.9.0.47 (build 26937022, no longer
   the public build of the server app either). The server has run 1.9.0.42 since
   then ("Which build: Steam's public branch", above).
+- **The server names its world by path.** The client opens the server's
+  `-server` string as typed, as a plain path. Against a server started with
+  `{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent` it failed with `Unable
+  to set world file to '{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent'.
+  File not found!`; against `Worlds/StavkaConflict_Arland.ent` it logged
+  `### Creating player: PlayerId=1` and showed Conflict's deployment screen
+  ("The world", above).
+- **Only the retail executable gets in.** The game's diagnostic executable is
+  refused by a retail server: `RplConnection::ValidationError isDevBinary value
+  does not match! local=0 remote=1`, `group=4 reason=6`.
+- **`-client` is the only way in.** Direct Join in the game's server browser
+  answers "No server found": a server started with `-server <world>` is not a
+  room in Bohemia's backend, so the browser cannot find it by address.
+- **A crash at startup happens.** The client crashed once at startup with an
+  access violation and started normally on the next try (2026-12-11).
 - **A `-client` connection is not an authorised one.** For the connection the
   server logs `Server L2 connection authentication passed
   (identity=0x00000000)` and then `NETWORK (E): Trying to register connection
