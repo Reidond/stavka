@@ -168,3 +168,43 @@ export const errorCode = (reply: { readonly body: unknown }): string | null => {
   const body = reply.body as { error?: { code?: unknown } } | null;
   return typeof body?.error?.code === "string" ? body.error.code : null;
 };
+
+/** What the tests read of the owner's view of a session (`GET /api/operator/sessions/…`). */
+export interface Detail {
+  readonly summary: {
+    readonly mission_epoch: number;
+    readonly mode: "rule" | "llm" | "degraded";
+    readonly connected: boolean;
+    readonly mission_ended: boolean;
+    readonly last_tick_id: number | null;
+    readonly grant: {
+      readonly mission_epoch: number;
+      readonly request_budget: number;
+      readonly requests_used: number;
+    } | null;
+  };
+  readonly decisions: ReadonlyArray<{
+    readonly id: string;
+    readonly actor: string;
+    readonly status: string;
+    readonly orders: ReadonlyArray<{
+      readonly command_id: string | null;
+      readonly group_id: string | null;
+      readonly outcome: string;
+    }>;
+  }>;
+  /** One row per command of the current epoch, with the latest receipt's status. */
+  readonly receipts: ReadonlyArray<{
+    readonly command_id: string;
+    readonly status: string;
+    readonly reason: string | null;
+  }>;
+  readonly unmatched_receipts: ReadonlyArray<{
+    readonly command_id: string;
+    readonly status: string;
+    readonly mission_epoch: number;
+  }>;
+}
+
+/** The trailing number of `c3-12`, `d3-4` or `llm#7`. */
+export const sequence = (id: string): number => Number(/(\d+)$/.exec(id)?.[1] ?? Number.NaN);
