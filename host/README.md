@@ -517,9 +517,9 @@ of it"), with a real client on the live server. Run on 2026-12-11, game
    ```
 
    The war room notes "<group>: a player took the squad; no orders to it
-   until the player lets go". A soldier of the base's own garrison gives no
-   such line; take another. While the soldier is held, no `[Stavka] Order`
-   line names the squad.
+   until the player lets go". The line names the squad the soldier belongs
+   to; both soldiers recruited in the run were the Commander's. While the
+   soldier is held, no `[Stavka] Order` line names the squad.
 3. **Dismiss.** Crosshair on him, commanding menu, Remove from group:
 
    ```text
@@ -542,7 +542,7 @@ Two of the addon's three reasons are not reachable this way:
 - `player_in_group` needs a player inside the Commander's squad itself. Its
   groups are not playable, so they are not in the group menu.
 
-The addon's smoke test covers both in the engine (`mods/Stavka/README.md`).
+What the addon's own smoke test covers of these is in `mods/Stavka/README.md`.
 
 ## Builds
 
