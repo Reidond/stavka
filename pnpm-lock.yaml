@@ -13,6 +13,9 @@ importers:
 
   .:
     devDependencies:
+      '@stavka/cli':
+        specifier: workspace:*
+        version: link:apps/cli
       '@types/node':
         specifier: 24.3.0
         version: 24.3.0
@@ -61,6 +64,9 @@ importers:
       effect:
         specifier: 4.0.0-beta.102
         version: 4.0.0-beta.102
+      tsx:
+        specifier: 4.20.5
+        version: 4.20.5
 
   apps/stavka:
     dependencies:

@@ -21,8 +21,16 @@ import { cn, label, type Tone } from "../kit/cn";
 import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { segment } from "../kit/form";
 import { PageHeader, Pane, Panel, Table } from "../kit/layout";
+import { type LiveView, liveView } from "../live-view";
 import { RouteLink } from "../router";
-import { commandsTabLabel, debriefCauseText, debriefWriterText } from "../session-view";
+import {
+  commandsTabLabel,
+  debriefCauseText,
+  debriefWriterText,
+  playerHeldCount,
+  playerHold,
+  triggerText,
+} from "../session-view";
 
 type Tab = "decisions" | "receipts" | "debrief" | "log";
 
@@ -81,7 +89,7 @@ function Decision(props: {
           </span>
           <Badge tone={decisionTone[decision.status]}>{decision.status}</Badge>
           <span className="font-mono">{clock(decision.started_at_ms)}</span>
-          <span>trigger {decision.trigger}</span>
+          <span>trigger {triggerText(decision.trigger)}</span>
           <span>
             {decision.orders.length} {decision.orders.length === 1 ? "order" : "orders"}
           </span>
@@ -299,11 +307,47 @@ function Cell(props: {
 }
 
 /**
- * The strip over the war room: who holds control, the facts of the mission,
- * the AI grant, and the controls that change them.
+ * Whether what the page shows is current: live, stale (a read is slow or one
+ * failed) or disconnected (reads keep failing), with a button that reads now.
+ */
+function LiveCell(props: { readonly view: LiveView; readonly onReconnect: () => void }) {
+  const { view } = props;
+  return (
+    <Cell label="View" className="max-w-80">
+      <span className="flex items-center gap-2">
+        <Badge tone={view.tone} dot>
+          {view.word}
+        </Badge>
+        {view.state === "stale" || view.state === "disconnected" ? (
+          <Button size="sm" variant="ghost" onClick={props.onReconnect}>
+            Reconnect now
+          </Button>
+        ) : null}
+      </span>
+      <span
+        className={cn(
+          "block text-xs",
+          view.state === "disconnected"
+            ? "text-bad"
+            : view.state === "stale"
+              ? "text-warn"
+              : "text-fg-muted",
+        )}
+      >
+        {view.text}
+      </span>
+    </Cell>
+  );
+}
+
+/**
+ * The strip over the war room: who holds control, whether the view is
+ * current, the facts of the mission, the AI grant, and the controls that
+ * change them.
  */
 function ControlStrip(props: {
   readonly detail: SessionDetail;
+  readonly live: LiveView;
   readonly now: number;
   readonly onChanged: () => void;
 }) {
@@ -323,6 +367,7 @@ function ControlStrip(props: {
           </span>
           <span className="block text-xs text-fg-muted">{holder.text}</span>
         </Cell>
+        <LiveCell view={props.live} onReconnect={props.onChanged} />
         <Cell label="Mission">
           {summary.mission_id}
           <span className="block text-xs text-fg-muted">
@@ -381,6 +426,7 @@ function Roster(props: {
             <th>Strength</th>
             <th>Status</th>
             <th>Behaviour</th>
+            <th>Control</th>
             <th>Position</th>
           </tr>
         </thead>
@@ -388,6 +434,7 @@ function Roster(props: {
           {props.groups.map((group) => {
             const chosen = props.selection?.kind === "group" && props.selection.id === group.id;
             const share = group.strength.max > 0 ? group.strength.current / group.strength.max : 0;
+            const held = playerHold(group);
             return (
               <tr
                 key={group.id}
@@ -399,7 +446,10 @@ function Roster(props: {
                   <button
                     type="button"
                     aria-pressed={chosen}
-                    className="cursor-pointer border-0 bg-transparent p-0 font-mono text-sm font-medium text-info"
+                    className={cn(
+                      "cursor-pointer border-0 bg-transparent p-0 font-mono text-sm font-medium",
+                      held === null ? "text-info" : "text-warn",
+                    )}
                   >
                     {group.id}
                   </button>
@@ -413,6 +463,16 @@ function Roster(props: {
                 </td>
                 <td>{group.status}</td>
                 <td>{group.behavior}</td>
+                <td>
+                  {held === null ? (
+                    <span className="text-fg-muted">Commander</span>
+                  ) : (
+                    <span className="flex flex-col items-start gap-0.5" title={held.reason}>
+                      <Badge tone="orange">{held.word}</Badge>
+                      <span className="text-xs text-fg-muted">{held.short}</span>
+                    </span>
+                  )}
+                </td>
                 <td className="font-mono whitespace-nowrap text-fg-muted">
                   {coordinates(group.position)}
                 </td>
@@ -425,18 +485,29 @@ function Roster(props: {
   );
 }
 
+/** How often the war room reads the session, and how long one read may take. */
+const LIVE_INTERVAL_MS = 3000;
+const LIVE_TIMEOUT_MS = 8000;
+/** After failures the war room tries again after 1, 2, 4 and then every 8 seconds. */
+const LIVE_MAX_BACKOFF_MS = 8000;
+
 /**
  * The war room for one session and faction. It reads the whole `SessionDetail`
  * every 3 seconds: the map, the decisions with their intent and outcome (an
  * opened decision reads its full log record on its own), the
  * commands with their order, state and the addon's answer, the receipts for
  * commands this Commander did not send, and the debrief once the mission has
- * ended.
+ * ended. Every read is a full read, so the first read after a gap (a tab in
+ * the background, a dropped connection) brings the whole view up to date; the
+ * control strip says when the view is stale or disconnected.
  */
 export function SessionPage(props: { readonly sessionId: string; readonly faction: string }) {
   const params = { session_id: props.sessionId, faction: props.faction };
   const key = `session/${props.sessionId}/${props.faction}`;
-  const detail = usePolled(key, (api) => api.sessions.get({ params }), 3000);
+  const detail = usePolled(key, (api) => api.sessions.get({ params }), LIVE_INTERVAL_MS, {
+    timeoutMs: LIVE_TIMEOUT_MS,
+    maxBackoffMs: LIVE_MAX_BACKOFF_MS,
+  });
   const now = useNow();
   const [tab, setTab] = useState<Tab>("decisions");
   const [openDecision, setOpenDecision] = useState<string | null>(null);
@@ -475,6 +546,18 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
   }
   const data = detail.data;
   const { summary, decisions, receipts, unmatched_receipts: unmatched } = data;
+  const heldCount = playerHeldCount(data.groups);
+  const live = liveView(
+    {
+      updatedAt: detail.updatedAt,
+      failures: detail.failures,
+      reading: detail.reading,
+      nextAt: detail.nextAt,
+      errorCode: detail.error?.code,
+    },
+    LIVE_INTERVAL_MS,
+    now,
+  );
   const tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }> = [
     { value: "decisions", label: `Decisions ${decisions.length}` },
     { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
@@ -500,7 +583,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
             error={detail.error}
           />
         )}
-        <ControlStrip detail={data} now={now} onChanged={detail.refresh} />
+        <ControlStrip detail={data} live={live} now={now} onChanged={detail.refresh} />
         <PauseNotices summary={summary} now={now} />
         <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-2.5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1">
           <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
@@ -510,7 +593,12 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
             <Panel
               title="Groups"
               className="max-h-64 flex-1"
-              aside={<span>{data.groups.length} on the roster</span>}
+              aside={
+                <span>
+                  {data.groups.length} on the roster
+                  {heldCount === null ? "" : `, ${heldCount}`}
+                </span>
+              }
             >
               <Roster groups={data.groups} selection={selection} onSelect={setSelection} />
             </Panel>

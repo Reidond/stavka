@@ -17,7 +17,19 @@ import {
   type Usage,
   type UsageReport,
 } from "@stavka/inference-api";
-import { Clock, Context, Data, Deferred, Duration, Effect, Layer, Option, Schema } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Data,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
 
 import { InferenceConfig } from "./config";
 import { IdempotencyRepository } from "./idempotency-repository";
@@ -245,16 +257,18 @@ export const InferenceServiceLive = Layer.effect(
     /**
      * Runs one model interaction under the deadline. Passing the deadline
      * interrupts the backend call, which aborts the request to the provider.
+     * `leftMs`: what is left of the deadline when the call starts, if less.
      */
     const timed = <A>(
       deadlineMs: number,
       run: (usage: Meter) => Effect.Effect<Outcome<A>, ReplayMiss>,
+      leftMs: number = deadlineMs,
     ) =>
       Effect.gen(function* () {
         const usage = meter();
         const started = yield* Clock.currentTimeMillis;
         const outcome = yield* run(usage).pipe(
-          Effect.timeoutOption(Duration.millis(deadlineMs)),
+          Effect.timeoutOption(Duration.millis(Math.max(0, Math.min(deadlineMs, leftMs)))),
           Effect.map(
             Option.getOrElse(
               (): Outcome<A> => ({
@@ -398,115 +412,152 @@ export const InferenceServiceLive = Layer.effect(
         message: `request_id ${request.request_id} was already used for a different ${operation} request`,
       });
 
-      const fresh = Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        const day = dayOf(now);
-        const refused = (outcome: Outcome<Value>) =>
-          options.shape(outcome, { model: "", latency_ms: 0, usage: meter() });
+      /** `deadlineAt`: when this request's `deadline_ms`, counted from its arrival, ends. */
+      const fresh = (deadlineAt: number) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          const day = dayOf(now);
+          const refused = (outcome: Outcome<Value>) =>
+            options.shape(outcome, { model: "", latency_ms: 0, usage: meter() });
 
-        const mapping = yield* tiersRepository.read;
-        const saved: SavedTier | null = Option.match(mapping, {
-          onNone: () => null,
-          onSome: (value) => value.tiers[request.tier],
-        });
-        if (saved === null) {
-          return refused({
-            status: "failed",
-            message: `tier ${request.tier} has no saved model; save a probed mapping with PUT /v1/tiers`,
+          const mapping = yield* tiersRepository.read;
+          const saved: SavedTier | null = Option.match(mapping, {
+            onNone: () => null,
+            onSome: (value) => value.tiers[request.tier],
           });
-        }
-        if (spendOf(saved.model, meter()) === undefined) {
-          return refused({
-            status: "failed",
-            message: `no price is configured for ${saved.model}, so its spend cap cannot be enforced`,
-          });
-        }
-        const spent = yield* usageRepository.spendNanoUsd(request.tier, day);
-        if (spent >= saved.daily_spend_cap_usd * NANO_USD) {
-          return refused({
-            status: "limited",
-            reason: "spend_cap",
-            reset_at_ms: nextUtcMidnight(now),
-            message: `tier ${request.tier} reached its daily spend cap of ${saved.daily_spend_cap_usd} USD`,
-          });
-        }
+          if (saved === null) {
+            return refused({
+              status: "failed",
+              message: `tier ${request.tier} has no saved model; save a probed mapping with PUT /v1/tiers`,
+            });
+          }
+          if (spendOf(saved.model, meter()) === undefined) {
+            return refused({
+              status: "failed",
+              message: `no price is configured for ${saved.model}, so its spend cap cannot be enforced`,
+            });
+          }
+          const spent = yield* usageRepository.spendNanoUsd(request.tier, day);
+          if (spent >= saved.daily_spend_cap_usd * NANO_USD) {
+            return refused({
+              status: "limited",
+              reason: "spend_cap",
+              reset_at_ms: nextUtcMidnight(now),
+              message: `tier ${request.tier} reached its daily spend cap of ${saved.daily_spend_cap_usd} USD`,
+            });
+          }
 
-        const { outcome, usage, latency_ms } = yield* timed(
-          request.deadline_ms,
-          options.call(saved.model),
-        );
-        yield* usageRepository.add({
-          day,
-          tier: request.tier,
-          model: saved.model,
-          calls: 1,
-          input_tokens: usage.input_tokens,
-          output_tokens: usage.output_tokens,
-          spend_nano_usd: spendOf(saved.model, usage) ?? 0,
-        });
-        yield* observe("call", saved.model, outcome, now + latency_ms);
-        // Metadata only: never the state, the input or the model's output.
-        yield* Effect.logInfo("inference call").pipe(
-          Effect.annotateLogs({
-            operation,
+          const { outcome, usage, latency_ms } = yield* timed(
+            request.deadline_ms,
+            options.call(saved.model),
+            deadlineAt - (yield* Clock.currentTimeMillis),
+          );
+          yield* usageRepository.add({
+            day,
             tier: request.tier,
             model: saved.model,
-            status: outcome.status,
-            ...(outcome.status === "failed" && outcome.failure !== undefined
-              ? { failure: outcome.failure }
-              : {}),
-            latency_ms,
+            calls: 1,
             input_tokens: usage.input_tokens,
             output_tokens: usage.output_tokens,
-          }),
-        );
-        return options.shape(outcome, { model: saved.model, latency_ms, usage });
-      });
-
-      const owned = Effect.gen(function* () {
-        const stored = yield* idempotency.find(operation, request.request_id);
-        if (Option.isSome(stored)) {
-          if (stored.value.request_hash !== hash) return yield* reused;
-          return yield* options.decode(stored.value.result).pipe(
-            Effect.mapError(
-              () =>
-                new RepositoryError({
-                  operation: "idempotency.decode",
-                  message: `the stored ${operation} result for ${request.request_id} is unreadable`,
-                }),
-            ),
+            spend_nano_usd: spendOf(saved.model, usage) ?? 0,
+          });
+          yield* observe("call", saved.model, outcome, now + latency_ms);
+          // Metadata only: never the state, the input or the model's output.
+          yield* Effect.logInfo("inference call").pipe(
+            Effect.annotateLogs({
+              operation,
+              tier: request.tier,
+              model: saved.model,
+              status: outcome.status,
+              ...(outcome.status === "failed" && outcome.failure !== undefined
+                ? { failure: outcome.failure }
+                : {}),
+              latency_ms,
+              input_tokens: usage.input_tokens,
+              output_tokens: usage.output_tokens,
+            }),
           );
-        }
-        const result = yield* fresh;
-        const now = yield* Clock.currentTimeMillis;
-        yield* idempotency.store({
-          operation,
-          request_id: request.request_id,
-          request_hash: hash,
-          result,
-          stored_at_ms: now,
+          return options.shape(outcome, { model: saved.model, latency_ms, usage });
         });
-        yield* idempotency.prune(now - config.idempotencyRetentionMs);
-        return result;
-      });
+
+      const owned = (deadlineAt: number) =>
+        Effect.gen(function* () {
+          const stored = yield* idempotency.find(operation, request.request_id);
+          if (Option.isSome(stored)) {
+            if (stored.value.request_hash !== hash) return yield* reused;
+            return yield* options.decode(stored.value.result).pipe(
+              Effect.mapError(
+                () =>
+                  new RepositoryError({
+                    operation: "idempotency.decode",
+                    message: `the stored ${operation} result for ${request.request_id} is unreadable`,
+                  }),
+              ),
+            );
+          }
+          const result = yield* fresh(deadlineAt);
+          const now = yield* Clock.currentTimeMillis;
+          yield* idempotency.store({
+            operation,
+            request_id: request.request_id,
+            request_hash: hash,
+            result,
+            stored_at_ms: now,
+          });
+          yield* idempotency.prune(now - config.idempotencyRetentionMs);
+          return result;
+        });
+
+      /**
+       * A concurrent repeat waits for the request already being served, but
+       * only until its own deadline: then it gets `timeout`, and the first
+       * request goes on and stores its result for later repeats.
+       */
+      const repeatTimedOut = options.shape(
+        {
+          status: "timeout",
+          message: `no answer within ${request.deadline_ms} ms: an earlier request with this request_id is still waiting for the model; repeat it to read that request's result once it is stored`,
+        },
+        { model: "", latency_ms: request.deadline_ms, usage: meter() },
+      );
+
+      const key = `${operation}:${request.request_id}`;
+      const serve = (deadlineAt: number): Effect.Effect<Result, ServiceError> =>
+        Effect.gen(function* () {
+          const done = yield* Deferred.make<unknown, ServiceError>();
+          const running = yield* Effect.sync(() => {
+            const existing = inFlight.get(key);
+            if (existing === undefined) inFlight.set(key, { hash, done });
+            return existing;
+          });
+          if (running === undefined) {
+            return yield* owned(deadlineAt).pipe(
+              Effect.onExit((exit) =>
+                Effect.sync(() => inFlight.delete(key)).pipe(
+                  Effect.andThen(Deferred.done(done, exit)),
+                ),
+              ),
+            );
+          }
+          if (running.hash !== hash) return yield* reused;
+          const left = deadlineAt - (yield* Clock.currentTimeMillis);
+          const waited = yield* Deferred.await(running.done).pipe(
+            Effect.exit,
+            Effect.timeoutOption(Duration.millis(Math.max(0, left))),
+          );
+          if (Option.isNone(waited)) return repeatTimedOut;
+          const exit = waited.value;
+          if (Exit.isSuccess(exit)) return exit.value as Result;
+          // The first request went away (its caller cancelled it) before it
+          // stored a result: this one is served on its own, in what is left
+          // of its deadline.
+          if (Cause.hasInterruptsOnly(exit.cause)) return yield* serve(deadlineAt);
+          return yield* Effect.failCause(exit.cause);
+        });
 
       return Effect.gen(function* () {
-        const key = `${operation}:${request.request_id}`;
-        const done = yield* Deferred.make<unknown, ServiceError>();
-        const running = yield* Effect.sync(() => {
-          const existing = inFlight.get(key);
-          if (existing === undefined) inFlight.set(key, { hash, done });
-          return existing;
-        });
-        if (running !== undefined) {
-          if (running.hash !== hash) return yield* reused;
-          return (yield* Deferred.await(running.done)) as Result;
-        }
-        return yield* owned.pipe(
-          Effect.onExit((exit) =>
-            Effect.sync(() => inFlight.delete(key)).pipe(Effect.andThen(Deferred.done(done, exit))),
-          ),
-        );
+        const arrived = yield* Clock.currentTimeMillis;
+        return yield* serve(arrived + request.deadline_ms);
       });
     };
 

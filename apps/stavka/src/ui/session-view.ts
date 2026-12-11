@@ -8,11 +8,58 @@ import type {
   SessionSummary,
   UnmatchedReceipt,
 } from "@stavka/commander-api";
-import type { Command, Vector3 } from "@stavka/protocol";
+import type { Command, GroupState, Vector3 } from "@stavka/protocol";
 
 import { duration } from "./format";
 
 type Tone = "green" | "red" | "orange" | "blue" | "neutral";
+
+/**
+ * The trigger the Commander stores for a decision its own timer started: the
+ * Durable Object alarm that runs it. The session detail keeps this value.
+ */
+export const SCHEDULED_TRIGGER = "alarm";
+
+/**
+ * Why a decision ran, in the words the war room and the CLI show. A decision
+ * the session's timer started is the regular look on the interval, not an
+ * alert, so it reads `scheduled`, as the general's situation and the debrief
+ * say; a heartbeat or an event id is shown as stored.
+ */
+export const triggerText = (trigger: string): string =>
+  trigger === SCHEDULED_TRIGGER ? "scheduled" : trigger;
+
+/**
+ * Whether a player has taken a squad, as the addon reports it on the group's
+ * row (`controllable: false`), and what that means for the Commander. `null`
+ * when the Commander commands it: the key is absent or `true`.
+ */
+export interface PlayerHold {
+  /** The short word for a badge or a table cell. */
+  readonly word: string;
+  /** What it means for the Commander, in a few words. */
+  readonly short: string;
+  /** Why the Commander does not order it, in sentences. */
+  readonly reason: string;
+}
+
+export const PLAYER_HELD: PlayerHold = {
+  word: "player-held",
+  short: "No orders until the player lets go",
+  reason:
+    "A player has taken this squad: a player is in it, controls one of its soldiers, or recruited one. The Commander gives it no orders until the player lets it go.",
+};
+
+export const playerHold = (group: Pick<GroupState, "controllable">): PlayerHold | null =>
+  group.controllable === false ? PLAYER_HELD : null;
+
+/** "3 player-held" for a count line, or `null` when the Commander commands every squad. */
+export const playerHeldCount = (
+  groups: ReadonlyArray<Pick<GroupState, "controllable">>,
+): string | null => {
+  const held = groups.filter((group) => playerHold(group) !== null).length;
+  return held === 0 ? null : `${held} ${PLAYER_HELD.word}`;
+};
 
 /** The Commander's own states for a command, in the colours the page uses. */
 export const stateTone: Record<CommandState, Tone> = {
