@@ -18,7 +18,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
 
 import { errorEnvelope } from "./errors";
-import { OperatorBadRequest, OperatorInternal, OwnerGate } from "./operator-api";
+import { OperatorBadRequest, OperatorInternal, OwnerGate, RefusedRequest } from "./operator-api";
 
 /**
  * Why the app could not get an answer from the host agent.
@@ -144,4 +144,5 @@ export const HostGroup = HttpApiGroup.make("host")
     HttpApiEndpoint.get("doctor", "/host/doctor", { success: DoctorReport, error: hostErrors }),
   )
   .middleware(OwnerGate)
+  .middleware(RefusedRequest)
   .prefix("/api/operator");

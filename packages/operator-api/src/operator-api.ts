@@ -74,6 +74,18 @@ export class OwnerGate extends HttpApiMiddleware.Service<OwnerGate, { provides: 
   { error: gateErrors },
 ) {}
 
+/**
+ * A request whose path, query, headers or body the contract refuses is
+ * answered 400 `BAD_REQUEST` in the error envelope, and an answer of the app's
+ * own that the contract refuses 500 `INTERNAL`; `HttpApi` alone answers both
+ * with an empty 400. Every operator group carries it. The schemas are applied
+ * inside `OwnerGate`, so anyone but the owner is still answered by the gate.
+ */
+export class RefusedRequest extends HttpApiMiddleware.Service<RefusedRequest>()(
+  "stavka/app/RefusedRequest",
+  { error: [OperatorBadRequest, OperatorInternal] },
+) {}
+
 export const Me = Schema.Struct({ email: Schema.String, role: Schema.Literal("owner") });
 export type Me = typeof Me.Type;
 
@@ -111,6 +123,7 @@ const session = "/sessions/:session_id/factions/:faction" as const;
 export const MeGroup = HttpApiGroup.make("me")
   .add(HttpApiEndpoint.get("get", "/me", { success: Me }))
   .middleware(OwnerGate)
+  .middleware(RefusedRequest)
   .prefix("/api/operator");
 
 /** Sessions and the war room, served by the Commander over `COMMANDER`. */
@@ -168,6 +181,7 @@ export const SessionsGroup = HttpApiGroup.make("sessions")
     }),
   )
   .middleware(OwnerGate)
+  .middleware(RefusedRequest)
   .prefix("/api/operator");
 
 /** Tier mapping, probes, usage and spend caps, served by inference over `INFERENCE`. */
@@ -191,4 +205,5 @@ export const ModelsGroup = HttpApiGroup.make("models")
     }),
   )
   .middleware(OwnerGate)
+  .middleware(RefusedRequest)
   .prefix("/api/operator");

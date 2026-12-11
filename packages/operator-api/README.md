@@ -21,7 +21,11 @@ import { OperatorApi, operatorEndpoints, type OperatorEndpointKey } from "@stavk
 | `deployment` | `get` (`/revision`)                                                                                                                                          |
 
 Every group carries the `OwnerGate` middleware: the verified Access identity must be on the owner
-allow-list, and a service token never passes. The app provides the implementation.
+allow-list, and a service token never passes. Every group also carries `RefusedRequest`: a request
+whose path, query or body the contract's schemas refuse is answered 400
+`{ error: { code: "BAD_REQUEST", message } }`, the message saying what does not match, and not the
+empty 400 `HttpApi` answers by itself; an answer of the app's own that the contract refuses is 500
+`INTERNAL`. The app provides both implementations.
 
 `OperatorEndpointKey` is `group.endpoint` for every endpoint, as a type; `operatorEndpoints()` is
 the same list at run time with each method and path, and `operatorErrorStatus(error)` is the HTTP

@@ -1,7 +1,7 @@
 import { ProbeResult } from "@stavka/inference-api";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpApiBuilder, HttpApiMiddleware } from "effect/unstable/httpapi";
 
 import {
   AppApi,
@@ -10,6 +10,7 @@ import {
   type ModelError,
   Owner,
   OwnerGate,
+  RefusedRequest,
   type SessionError,
 } from "../api";
 import { Settings } from "./settings";
@@ -63,6 +64,38 @@ export const OwnerGateLive = Layer.effect(
         return yield* Effect.provideService(httpEffect, Owner, { email });
       });
   }),
+);
+
+const REFUSED_PART = {
+  Params: "path",
+  Query: "query",
+  Headers: "headers",
+  Payload: "body",
+} as const;
+
+/**
+ * Where `HttpApi` turns a schema failure into a response: a request the
+ * contract refuses is 400 `BAD_REQUEST` with the schema's reason, and the
+ * app's own answer that the contract refuses is 500 `INTERNAL`.
+ */
+export const RefusedRequestLive = HttpApiMiddleware.layerSchemaErrorTransform(
+  RefusedRequest,
+  (error) =>
+    error.kind === "Body"
+      ? Effect.logError(`an answer does not match the contract: ${error.cause.message}`).pipe(
+          Effect.andThen(
+            Effect.fail(errorBody("INTERNAL", "The app's answer does not match the contract")),
+          ),
+        )
+      : Effect.fail(
+          errorBody(
+            "BAD_REQUEST",
+            `The request's ${REFUSED_PART[error.kind]} does not match the contract: ${error.cause.message}`.slice(
+              0,
+              2000,
+            ),
+          ),
+        ),
 );
 
 const codeOf = (error: unknown): { readonly code: string; readonly message: string } | null =>

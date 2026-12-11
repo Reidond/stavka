@@ -12,6 +12,7 @@ import {
   MeHandlersLive,
   ModelsHandlersLive,
   OwnerGateLive,
+  RefusedRequestLive,
   SessionsHandlersLive,
 } from "./operator-handlers";
 import { DeploymentHandlersLive } from "./revision-handlers";
@@ -42,7 +43,7 @@ export const makeApp = (env: WorkerEnv, options: AppOptions = {}) => {
       HostHandlersLive,
       DeploymentHandlersLive,
     ]),
-    Layer.provide(OwnerGateLive),
+    Layer.provide([OwnerGateLive, RefusedRequestLive]),
   );
 
   const AppLive = Layer.mergeAll(ApiLive, StaticRoutesLive).pipe(
