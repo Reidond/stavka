@@ -1,17 +1,23 @@
+import { CHECK_SCENARIO_NAMES, runScenario } from "@stavka/host-api";
 import { describe, expect, it } from "vitest";
 
 import { bytes, span } from "../src/ui/format";
 import {
   bridgeView,
   buildSource,
+  checkChoices,
+  checkNote,
   defaultLogFilter,
+  hostLayout,
   isActive,
   logQuery,
   parseSlug,
   parseWaitSeconds,
   runElapsedMs,
   runSummary,
+  runTiming,
 } from "../src/ui/host-view";
+import { field } from "../src/ui/kit/form";
 import { buildList, checkRun, serverStatus } from "./harness";
 
 describe("Host page: the Stavka bridge", () => {
@@ -178,6 +184,67 @@ describe("Host page: what it says about a check run", () => {
     expect(runElapsedMs(running, 5000)).toBe(4000);
     expect(isActive(checkRun)).toBe(false);
     expect(runElapsedMs(checkRun, 0)).toBe(94_000);
+  });
+
+  it("offers every scenario of the contract's list with what it does and how long it takes", () => {
+    expect(checkChoices.map((choice) => choice.value)).toEqual(CHECK_SCENARIO_NAMES);
+    for (const choice of checkChoices) {
+      expect(choice.description.length, choice.value).toBeGreaterThan(10);
+      expect(choice.description, choice.value).not.toMatch(/[.\n]$/);
+      expect(choice.aside, choice.value).toMatch(/^about \d/);
+    }
+    const chain = checkChoices.find((choice) => choice.value === "chain");
+    expect(chain).toMatchObject({ label: "chain", aside: "about 3 min" });
+    expect(checkNote("chain")).toBe(
+      "Usually about 3 min; ended as a timeout after 8 min 0 s. The container has no network.",
+    );
+    expect(checkNote("seize")).toContain("ended as a timeout after 6 min 40 s");
+    expect(checkNote("seize")).toContain("outbound network only and no published port");
+    expect(checkNote("compile")).toContain(
+      "Usually about 3 s; ended as a timeout after 2 min 30 s",
+    );
+  });
+
+  it("names a run by its scenario, and by its kind for a host that reports none", () => {
+    expect(runScenario(checkRun)).toBe("smoke");
+    expect(runScenario({ ...checkRun, scenario: "seize" })).toBe("seize");
+    const running = {
+      ...checkRun,
+      scenario: "chain",
+      status: "running" as const,
+      started_at_ms: 1000,
+      finished_at_ms: null,
+    };
+    expect(runTiming(running, 61_000)).toBe("running 1 min 0 s, usually about 3 min");
+    // A scenario this build of the app does not know is still shown.
+    expect(runTiming({ ...running, scenario: "combat" }, 61_000)).toBe("running 1 min 0 s");
+    expect(runTiming(checkRun, 0)).toBe("took 1 min 34 s");
+    expect(runTiming({ ...running, started_at_ms: null }, 0)).toBe("not started");
+  });
+
+  it("keeps what the page positions absolutely inside its scrolling panes", () => {
+    // Computed layout cannot be measured here (no browser in these tests);
+    // this holds the classes the layout depends on. See `hostLayout`.
+    const classes = (names: string) => names.split(" ");
+    for (const [name, box] of Object.entries(hostLayout)) {
+      expect(classes(box), name).toContain("relative");
+      expect(classes(box), name).toContain("min-w-0");
+    }
+    // One column: the grid is the pane. Three columns: each column is.
+    expect(classes(hostLayout.grid)).toEqual(
+      expect.arrayContaining([
+        "min-h-0",
+        "flex-1",
+        "overflow-auto",
+        "xl:overflow-hidden",
+        "xl:grid-rows-[minmax(0,1fr)]",
+      ]),
+    );
+    expect(classes(hostLayout.column)).toEqual(
+      expect.arrayContaining(["xl:min-h-0", "xl:overflow-auto"]),
+    );
+    expect(classes(hostLayout.logColumn)).toContain("xl:min-h-0");
+    expect(classes(field)).toContain("relative");
   });
 
   it("formats uptime and disk sizes", () => {

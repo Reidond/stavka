@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { CHECK_SCENARIOS } from "../../../packages/host-api/src/scenarios";
 import {
   configurationProblems,
   credentialProblems,
@@ -19,6 +20,7 @@ import {
   MOD_CHECK_SCRIPT,
   buildMeta,
   bridgeStopped,
+  checkArguments,
   deployDocument,
   modInstallCommand,
   modUploadTask,
@@ -323,6 +325,50 @@ describe("mod tasks", () => {
       assertions: [],
       timings: [],
     });
+  });
+
+  it("gives every scenario of the list to mod-check with a limit that fits it", () => {
+    // No scenario named: the smoke check, with its limit.
+    expect(checkArguments([])).toEqual(["--timeout", "240"]);
+    for (const scenario of CHECK_SCENARIOS) {
+      expect(checkArguments(["--scenario", scenario.name]), scenario.name).toEqual([
+        "--scenario",
+        scenario.name,
+        "--timeout",
+        String(scenario.timeout_seconds),
+      ]);
+    }
+    expect(checkArguments(["--scenario", "chain"])).toContain("480");
+    expect(checkArguments(["--scenario", "seize"])).toContain("400");
+    // The operator's own limit and the script's other options pass through.
+    expect(checkArguments(["--scenario", "chain", "--timeout", "600", "--fail"])).toEqual([
+      "--scenario",
+      "chain",
+      "--timeout",
+      "600",
+      "--fail",
+    ]);
+    expect(checkArguments(["--host", "other", "--scenario", "stats", "--groups", "8"])).toEqual([
+      "--host",
+      "other",
+      "--scenario",
+      "stats",
+      "--groups",
+      "8",
+      "--timeout",
+      "240",
+    ]);
+    expect(checkArguments(["--scenarios"])).toBe("list");
+    for (const bad of [["--scenario", "shell"], ["--scenario"], ["--scenario", "chain; ls"]]) {
+      const refused = checkArguments(bad);
+      expect(typeof refused, bad.join(" ")).toBe("string");
+      expect(refused).toContain("usage: pnpm mod:check");
+    }
+  });
+
+  it("names in the mod-check script every scenario of the list", () => {
+    const script = root(MOD_CHECK_SCRIPT);
+    for (const scenario of CHECK_SCENARIOS) expect(script, scenario.name).toContain(scenario.name);
   });
 
   it("has single-command root aliases for every platform task", () => {

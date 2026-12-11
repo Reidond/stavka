@@ -18,7 +18,8 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 | `install-state`                                                  | `GET /v1/server/addon`                           |
 | `builds`                                                         | `GET /v1/builds`                                 |
 | `prune-builds`                                                   | — (the retention rule, on demand)                |
-| `check <compile\|smoke> [--build <build>]`                       | `POST /v1/checks` (the CLI waits for the result) |
+| `check <scenario> [--build <build>]`                             | `POST /v1/checks` (the CLI waits for the result) |
+| `scenarios`                                                      | — (the scenarios and the limits this agent uses) |
 | `checks`, `check-result <run_id>`                                | `GET /v1/checks`, `GET /v1/checks/:run_id`       |
 | `logs [--source --level --limit --since-ms --contains --run-id]` | `GET /v1/logs`                                   |
 | `doctor`                                                         | `GET /v1/doctor`                                 |
@@ -34,10 +35,13 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
   (`reforger-server`). It never creates or removes it.
 - It creates, waits for and always removes check containers named
   `reforger-test-<run_id>`: the configured image, the fixed command
-  `check <compile|smoke>`, no network, no privilege, and three mounts
+  `check <scenario> --timeout <limit>` with a scenario and a limit from the
+  one list (below), no privilege, no published port, and three mounts
   (`/result` writable, `/addons/Stavka` read-only, the game volume read-only).
-  It never touches a container with another name, including a plain
-  `reforger-test`.
+  The container has no network, except for the scenarios the list marks
+  `outbound` (`seize`, `capture`, `stats`), which get rootless `pasta` as
+  `host/reforger/run-check.sh` gives them. It never touches a container with
+  another name, including a plain `reforger-test`.
 - Every HTTP request needs `Authorization: Bearer <machine bearer>`. The
   bearer is compared in constant time (SHA-256 of both sides, then
   `timingSafeEqual`), read from a mounted secret file, and never logged.
@@ -115,19 +119,41 @@ that path, and Cloudflare's own advice for longer work is to poll. With
 The agent does not know the game. It relies on three things from the
 `reforger-server` image and unit in `host/reforger` (see `host/README.md`):
 
-- the `check <compile|smoke>` command (`host/reforger/check.sh`), which writes
+- the `check <scenario> --timeout <seconds>` command
+  (`host/reforger/check.sh`), which writes
   `/result/result.json` with `status` (`passed`, `failed`, `blocked` or
   `timeout`), `message`, `source_hash`, `game_version`, `diagnostics`
   (`file`, `line`, `message`), `assertions` (`name`, `passed`, `message`) and
   `timings` (`step`, `ms`), next to the detail `host/bin/mod-check` prints.
-  No file, or an unreadable one, is a `blocked` run. The command's own
-  deadline is 150 s, inside the agent's 180 s;
+  No file, or an unreadable one, is a `blocked` run. The command ends the run
+  as `timeout` at the limit it is given; the agent waits 30 s longer;
 - the label `stavka.game-version` on the image, which the server container
   inherits, for the version;
 - the server unit mounting `~/stavka/agent/addons` at `/addons`, for `install`.
 
 A check with no `--build` runs `sources/`, which `host/bin/mod-check`
 (`pnpm mod:check`) fills on every run.
+
+### Check scenarios and limits
+
+The scenarios are the list in `packages/host-api/src/scenarios.ts`, which the
+contract, this agent, `pnpm mod:check` and the Host page share; the table is
+in `host/README.md`, and `host-agent scenarios` prints what this agent uses.
+Each entry has the run's limit, the network the container gets and the `kind`
+the run is recorded with. Adding a scenario of `check.sh` is one entry there
+and a new agent image.
+
+A request names its scenario in `scenario`; `kind` (`compile` or `smoke`)
+stays required, as before scenarios had names, and a request with `kind` only
+runs the scenario of that name. A run records both, with `timeout_seconds`.
+
+For a run the agent passes the scenario's limit to the command, waits 30 s
+longer for the container, and then records `timeout` and removes it. The
+`check` lock expires 150 s after the limit. Until 0.4.0 there was one wait of
+180 s for every check and the command's own deadline of 150 s, which ended
+`chain` (about 3 min) and a slow `seize` as `timeout`.
+`STAVKA_CHECK_TIMEOUT_SECONDS` is unset by default; set, it replaces the wait
+of every scenario, with the command's limit 30 s inside it.
 
 `install` copies the build, restarts the container and waits for the bridge
 only while the server is up and the bridge has not stopped: a server that
@@ -180,21 +206,22 @@ Measured on the host on 2026-12-10, game 1.9.0.47, through the CLI:
 
 Names only; values live in the unit and in Podman secrets.
 
-| Name                                                          | Default                                                                  |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Podman secret `stavka-host-agent-bearer`                      | required for `serve`; mounted at `/run/secrets/stavka-host-agent-bearer` |
-| `STAVKA_HOST_AGENT_BEARER_FILE`                               | `/run/secrets/stavka-host-agent-bearer`                                  |
-| `STAVKA_HOST_AGENT_BEARER`                                    | unset; development only, overrides the file                              |
-| `STAVKA_HOST_AGENT_HOST`, `STAVKA_HOST_AGENT_PORT`            | `0.0.0.0`, `8787`                                                        |
-| `STAVKA_PODMAN_SOCKET`                                        | `/run/podman/podman.sock`                                                |
-| `STAVKA_SERVER_CONTAINER`                                     | `reforger-server`                                                        |
-| `STAVKA_AGENT_CONTAINER`                                      | `stavka-host-agent`                                                      |
-| `STAVKA_REFORGER_IMAGE`                                       | `localhost/stavka/reforger-server:latest`; the unit sets the same        |
-| `STAVKA_GAME_VOLUME`                                          | `reforger-game`; the unit sets `stavka-reforger-server`                  |
-| `STAVKA_AGENT_DATA`                                           | `/data`                                                                  |
-| `STAVKA_HOST_DATA_DIR`                                        | unset; the data directory as the host sees it, needed for checks         |
-| `STAVKA_CHECK_TIMEOUT_SECONDS`, `STAVKA_STOP_TIMEOUT_SECONDS` | `180`, `30`                                                              |
-| `STAVKA_KEEP_BUILDS`                                          | `5`; the newest builds an install keeps besides the installed one        |
+| Name                                               | Default                                                                  |
+| -------------------------------------------------- | ------------------------------------------------------------------------ |
+| Podman secret `stavka-host-agent-bearer`           | required for `serve`; mounted at `/run/secrets/stavka-host-agent-bearer` |
+| `STAVKA_HOST_AGENT_BEARER_FILE`                    | `/run/secrets/stavka-host-agent-bearer`                                  |
+| `STAVKA_HOST_AGENT_BEARER`                         | unset; development only, overrides the file                              |
+| `STAVKA_HOST_AGENT_HOST`, `STAVKA_HOST_AGENT_PORT` | `0.0.0.0`, `8787`                                                        |
+| `STAVKA_PODMAN_SOCKET`                             | `/run/podman/podman.sock`                                                |
+| `STAVKA_SERVER_CONTAINER`                          | `reforger-server`                                                        |
+| `STAVKA_AGENT_CONTAINER`                           | `stavka-host-agent`                                                      |
+| `STAVKA_REFORGER_IMAGE`                            | `localhost/stavka/reforger-server:latest`; the unit sets the same        |
+| `STAVKA_GAME_VOLUME`                               | `reforger-game`; the unit sets `stavka-reforger-server`                  |
+| `STAVKA_AGENT_DATA`                                | `/data`                                                                  |
+| `STAVKA_HOST_DATA_DIR`                             | unset; the data directory as the host sees it, needed for checks         |
+| `STAVKA_CHECK_TIMEOUT_SECONDS`                     | unset: each scenario has its own limit; set, one wait for every scenario |
+| `STAVKA_STOP_TIMEOUT_SECONDS`                      | `30`                                                                     |
+| `STAVKA_KEEP_BUILDS`                               | `5`; the newest builds an install keeps besides the installed one        |
 
 ## Install on the host
 
@@ -244,7 +271,11 @@ podman exec stavka-host-agent host-agent doctor
 ```
 
 An older agent ignores `agent/bridge.json` and answers without `bridge`; the
-app then shows what `bridge_connected` meant before 0.3.0. The unit file is
+app then shows what `bridge_connected` meant before 0.3.0. An agent older
+than 0.4.0 ignores `scenario` in a check request and runs the request's
+`kind`, so the Host page's `chain`, `seize`, `capture` and `stats` run as
+`smoke` against it, with the old 180 s limit; an app older than the scenarios
+keeps working against 0.4.0, which runs `kind` as before. The unit file is
 not copied by an update: after a change to
 `host/agent/stavka-host-agent.container`, copy it from `~/stavka/build/agent`
 as above, then `systemctl --user daemon-reload` and restart the unit.

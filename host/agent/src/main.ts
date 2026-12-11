@@ -97,6 +97,8 @@ const run = (command: Exclude<Command, { readonly name: "serve" }>) =>
         return yield* host.runCheck(command.request);
       case "checks":
         return { runs: yield* host.listChecks };
+      case "scenarios":
+        return { scenarios: host.scenarios };
       case "check-result":
         return yield* host.getCheck(command.runId);
       case "logs":

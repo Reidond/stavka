@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -6,7 +9,12 @@ import {
   bridgeStopMessage,
   Build,
   BuildList,
+  CHECK_OUTER_GRACE_SECONDS,
+  CHECK_SCENARIO_NAMES,
+  CHECK_SCENARIOS,
   CheckRun,
+  checkScenario,
+  expectedDuration,
   DoctorReport,
   HostAgentAuth,
   HostApi,
@@ -15,10 +23,13 @@ import {
   InstallState,
   LogPage,
   LogQuery,
+  LONGEST_CHECK_SECONDS,
+  runScenario,
   type ServerStatus,
   ServerStatus as ServerStatusSchema,
   Slug,
   StartCheckRequest,
+  startCheckRequest,
 } from "../src";
 
 const strict = { onExcessProperty: "error" } as const;
@@ -167,6 +178,50 @@ describe("host agent contract", () => {
     expect(accepts(StartCheckRequest, { kind: "shell" })).toBe(false);
   });
 
+  it("offers every scenario of the one list, each with a limit that fits it", () => {
+    expect(CHECK_SCENARIO_NAMES).toEqual(CHECK_SCENARIOS.map((scenario) => scenario.name));
+    expect(new Set(CHECK_SCENARIO_NAMES).size).toBe(CHECK_SCENARIOS.length);
+    for (const scenario of CHECK_SCENARIOS) {
+      const request = startCheckRequest(scenario.name);
+      expect(accepts(StartCheckRequest, request), scenario.name).toBe(true);
+      // An agent from before scenarios reads `kind` alone and must find one it knows.
+      expect(request.kind).toBe(scenario.name === "compile" ? "compile" : "smoke");
+      expect(accepts(Slug, scenario.name), scenario.name).toBe(true);
+      expect(scenario.summary.length, scenario.name).toBeLessThanOrEqual(90);
+      expect(scenario.summary, scenario.name).not.toContain("\n");
+      // Room for a slow run: the limit is well above the usual duration.
+      expect(scenario.timeout_seconds, scenario.name).toBeGreaterThanOrEqual(
+        scenario.expected_seconds * 2,
+      );
+      expect(checkScenario(scenario.name)).toBe(scenario);
+    }
+    expect(checkScenario("shell")).toBeUndefined();
+    expect(accepts(StartCheckRequest, { kind: "smoke", scenario: "shell" })).toBe(false);
+    expect(startCheckRequest("chain", "b1")).toEqual({
+      kind: "smoke",
+      scenario: "chain",
+      build: "b1",
+    });
+    expect(LONGEST_CHECK_SECONDS).toBe(480 + CHECK_OUTER_GRACE_SECONDS);
+    expect([5, 85, 120, 190].map(expectedDuration)).toEqual([
+      "about 5 s",
+      "about 1 min 25 s",
+      "about 2 min",
+      "about 3 min 10 s",
+    ]);
+  });
+
+  it("names only scenarios the image's check command takes", () => {
+    // The image's `check` is the implementation; this list is what is offered.
+    const script = readFileSync(
+      fileURLToPath(new URL("../../../host/reforger/check.sh", import.meta.url)),
+      "utf8",
+    );
+    const accepted = /case "\$scenario" in ([a-z|]+)\) ;;/.exec(script)?.[1]?.split("|") ?? [];
+    expect(accepted.length).toBeGreaterThan(0);
+    for (const name of CHECK_SCENARIO_NAMES) expect(accepted, name).toContain(name);
+  });
+
   it("describes a build with what its upload recorded, or null", () => {
     const build = {
       build: "b-20261210T173044-06cc0c1b7960",
@@ -237,6 +292,13 @@ describe("host agent contract", () => {
     expect(accepts(CheckRun, run)).toBe(true);
     expect(accepts(CheckRun, { ...run, status: "skipped" })).toBe(false);
     expect(accepts(CheckRun, { ...run, status: "queued", finished_at_ms: null })).toBe(true);
+    // A run recorded before scenarios had names has none: its scenario is its kind.
+    expect(runScenario(run as CheckRun)).toBe("smoke");
+    const chain = { ...run, scenario: "chain", timeout_seconds: 480 };
+    expect(accepts(CheckRun, chain)).toBe(true);
+    expect(runScenario(chain as CheckRun)).toBe("chain");
+    // A scenario newer than this copy of the list is still a readable run.
+    expect(accepts(CheckRun, { ...run, scenario: "not-listed-yet" })).toBe(true);
   });
 
   it("decodes the log query from strings and bounds it", () => {
