@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { statfs } from "node:fs/promises";
 
 import { BridgeStatus, CheckRun, InstallState, Slug } from "@stavka/host-api";
@@ -173,14 +174,23 @@ export const StoreLive = Layer.effect(
           guard(Schema.decodeUnknownEffect(Schema.fromJsonString(schema as never))(text)),
         ),
       ) as Effect.Effect<S["Type"], StoreError>;
+    /**
+     * A name beside `file` that no other write uses, in this process or
+     * another: two writes of one file at once must not share a temporary file.
+     */
+    const beside = (file: string, suffix: "tmp" | "stale") =>
+      Effect.sync(() => `${file}.${process.pid}.${randomBytes(6).toString("hex")}.${suffix}`);
+    const discard = (file: string) => fs.remove(file, { force: true }).pipe(Effect.ignore);
     /** Write beside the target and rename, so a reader never sees half a file. */
     const writeJson = (file: string, value: unknown) =>
       guard(
         Effect.gen(function* () {
           yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-          const temporary = `${file}.${process.pid}.tmp`;
-          yield* fs.writeFileString(temporary, JSON.stringify(value));
-          yield* fs.rename(temporary, file);
+          const temporary = yield* beside(file, "tmp");
+          yield* fs.writeFileString(temporary, JSON.stringify(value)).pipe(
+            Effect.andThen(fs.rename(temporary, file)),
+            Effect.onError(() => discard(temporary)),
+          );
         }),
       );
     const exists = (file: string) => guard(fs.exists(file));
