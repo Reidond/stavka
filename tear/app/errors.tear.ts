@@ -2,9 +2,8 @@
 // `apps/stavka/README.md`): every error is the envelope
 // `{ error: { code, message } }`, and the owner's writes from another origin
 // are refused 403 `CROSS_ORIGIN`.
-import { assert, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, test } from "@anomaly/tear/mbt";
 
-import { BARE_400, BARE_400_ISSUE } from "../support/known-bugs.ts";
 import {
   appHost,
   type Call,
@@ -36,9 +35,6 @@ export default test<Call, undefined, { app: typeof app }>({
     const route = ROUTES[call.route];
     const what = `${methodOf(call)} ${route.path} as ${call.identity}`;
     if (!ok(answer.status) && answer.status !== 101) {
-      if (answer.status === 400 && answer.text === "" && "body" in route) {
-        knownBug(BARE_400, { issue: BARE_400_ISSUE });
-      }
       assert(
         errorCode(answer.body) !== null,
         "error-envelope",

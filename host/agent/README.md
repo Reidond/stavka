@@ -47,7 +47,13 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
   `timingSafeEqual`), read from a mounted secret file, and never logged.
 - One server operation and one check run at a time, enforced by lock files
   with an expiry under the data directory, so the API and the CLI exclude
-  each other. A second caller gets 409 `BUSY`.
+  each other. A second caller gets 409 `BUSY`. A lock file is written whole
+  under a name of its own and then linked into place, so no caller ever reads
+  one that is empty or half written. A lock past its expiry belongs to a
+  holder that is gone: one caller moves it aside and takes the lock, and the
+  others get `BUSY`. A lock file that cannot be read (left by an agent older
+  than this rule) counts as held for the lock's expiry from when it was
+  written.
 
 ## Data directory
 

@@ -103,6 +103,8 @@ const IDLE_WATCH_MS = 3_000;
 const POLL_MS = 200;
 /** A requirement is looked at this long after it falls due: the strip renders once a second. */
 const LOOK_AFTER_MS = 300;
+/** The shell's read of who is signed in (`apps/stavka/README.md`, "Live view"). */
+const IDENTITY_PATH = "/api/operator/me";
 
 const DIST = fileURLToPath(new URL("../../apps/stavka/dist/client/", import.meta.url));
 const PAGE = fileURLToPath(new URL("./war-room-page.mjs", import.meta.url));
@@ -133,7 +135,11 @@ class Edge {
   /** Whether the edge has delivered the signed-in identity to the tab. */
   signedIn = false;
   readonly #held = new Set<Socket>();
-  /** When each held session read that the tab has not given up on arrived. */
+  /**
+   * When each held read that the tab waits for and has not given up on
+   * arrived: the session's, and the shell's read of who is signed in, without
+   * which no page is shown.
+   */
   readonly #heldReads = new Map<Socket, number>();
   readonly #server: Server;
   readonly #detailPath: string;
@@ -167,7 +173,7 @@ class Edge {
       if (this.link === "hold") {
         const socket = request.socket;
         this.#held.add(socket);
-        if (url.pathname === this.#detailPath) {
+        if (url.pathname === this.#detailPath || url.pathname === IDENTITY_PATH) {
           this.#heldReads.set(socket, Date.now());
           socket.once("close", () => this.#heldReads.delete(socket));
         }
@@ -191,7 +197,7 @@ class Edge {
       const bytes = Buffer.from(await upstream.arrayBuffer());
       const read = request.method === "GET" && upstream.status === 200;
       const detail = read && url.pathname === this.#detailPath;
-      const identity = read && url.pathname === "/api/operator/me";
+      const identity = read && url.pathname === IDENTITY_PATH;
       response.writeHead(upstream.status, {
         "content-type": upstream.headers.get("content-type") ?? "application/json",
         "content-length": bytes.length,
@@ -220,7 +226,7 @@ class Edge {
     response.end(bytes);
   }
 
-  /** When the last session read the edge holds, and the tab still waits for, arrived. */
+  /** When the last read the edge holds, and the tab still waits for, arrived. */
   lastHeldRead(): number | null {
     let last: number | null = null;
     for (const at of this.#heldReads.values()) last = Math.max(last ?? at, at);

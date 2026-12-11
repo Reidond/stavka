@@ -1,7 +1,20 @@
+import { randomBytes } from "node:crypto";
 import { statfs } from "node:fs/promises";
 
 import { BridgeStatus, CheckRun, InstallState, Slug } from "@stavka/host-api";
-import { Clock, Context, Data, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import {
+  Clock,
+  Context,
+  Data,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+  Semaphore,
+} from "effect";
+import type { PlatformError } from "effect/PlatformError";
 
 import type { BridgeScan } from "./bridge";
 import { AgentConfig } from "./config";
@@ -173,14 +186,23 @@ export const StoreLive = Layer.effect(
           guard(Schema.decodeUnknownEffect(Schema.fromJsonString(schema as never))(text)),
         ),
       ) as Effect.Effect<S["Type"], StoreError>;
+    /**
+     * A name beside `file` that no other write uses, in this process or
+     * another: two writes of one file at once must not share a temporary file.
+     */
+    const beside = (file: string, suffix: "tmp" | "stale") =>
+      Effect.sync(() => `${file}.${process.pid}.${randomBytes(6).toString("hex")}.${suffix}`);
+    const discard = (file: string) => fs.remove(file, { force: true }).pipe(Effect.ignore);
     /** Write beside the target and rename, so a reader never sees half a file. */
     const writeJson = (file: string, value: unknown) =>
       guard(
         Effect.gen(function* () {
           yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-          const temporary = `${file}.${process.pid}.tmp`;
-          yield* fs.writeFileString(temporary, JSON.stringify(value));
-          yield* fs.rename(temporary, file);
+          const temporary = yield* beside(file, "tmp");
+          yield* fs.writeFileString(temporary, JSON.stringify(value)).pipe(
+            Effect.andThen(fs.rename(temporary, file)),
+            Effect.onError(() => discard(temporary)),
+          );
         }),
       );
     const exists = (file: string) => guard(fs.exists(file));
@@ -218,6 +240,73 @@ export const StoreLive = Layer.effect(
         // A build that vanished or cannot be read is not listed.
       }).pipe(Effect.orElseSucceed(() => Option.none<StoredBuild>()));
     const lockFile = (name: string) => path.join(locks, `${name}.lock`);
+    /** One lock operation at a time in this process; the file system orders the processes. */
+    const lockGate = yield* Semaphore.make(1);
+    const alreadyExists = (error: PlatformError) => error.reason._tag === "AlreadyExists";
+    const notFound = (error: PlatformError) => error.reason._tag === "NotFound";
+    /** A lock file as it is now: its text, its lock if it can be read, and when it was written. */
+    const readLock = (file: string) =>
+      Effect.gen(function* () {
+        const text = yield* fs.readFileString(file);
+        const info = yield* fs.stat(file);
+        const lock = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Lock))(text).pipe(
+          Effect.option,
+        );
+        return Option.some({
+          text,
+          lock: Option.getOrNull(lock),
+          writtenAtMs: Option.match(info.mtime, {
+            onNone: () => 0,
+            onSome: (date) => date.getTime(),
+          }),
+        });
+      }).pipe(Effect.catchIf(notFound, () => Effect.succeed(Option.none())));
+    /**
+     * Link the complete lock file `mine` into place as `file`. A lock already
+     * there is held until it expires; one that cannot be read, for as long as
+     * a new lock would be, from when it was written, so a lock file being
+     * written never counts as stale. An expired lock is moved aside first, so
+     * that only one caller takes it away, and removed only if it is still the
+     * lock that was judged expired; one another caller took meanwhile is put
+     * back. A lock that is released or taken away under a caller is tried
+     * again, three times in all.
+     */
+    const takeLock = (name: string, file: string, mine: string, now: number, ttlMs: number) =>
+      Effect.gen(function* () {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const placed = yield* guard(
+            fs.link(mine, file).pipe(
+              Effect.as(true),
+              Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
+            ),
+          );
+          if (placed) return;
+          const seen = yield* guard(readLock(file));
+          if (Option.isNone(seen)) continue;
+          const { text, lock, writtenAtMs } = seen.value;
+          const expiresAtMs = lock === null ? writtenAtMs + ttlMs : lock.expires_at_ms;
+          if (expiresAtMs > now) {
+            return yield* new LockHeld({ name, holder: lock?.holder ?? "another operation" });
+          }
+          // Expired: its holder is gone.
+          const aside = yield* beside(file, "stale");
+          const moved = yield* guard(
+            fs.rename(file, aside).pipe(
+              Effect.as(true),
+              Effect.catchIf(notFound, () => Effect.succeed(false)),
+            ),
+          );
+          if (!moved) continue;
+          const taken = yield* fs.readFileString(aside).pipe(Effect.orElseSucceed(() => null));
+          if (taken !== text) {
+            yield* fs.link(aside, file).pipe(Effect.ignore);
+            yield* discard(aside);
+            return yield* new LockHeld({ name, holder: "another operation" });
+          }
+          yield* discard(aside);
+        }
+        return yield* new LockHeld({ name, holder: "another operation" });
+      });
 
     const store: StoreShape = {
       addonBuild: Effect.gen(function* () {
@@ -331,26 +420,22 @@ export const StoreLive = Layer.effect(
           return yield* readJson(StoredLog, file);
         }),
       acquireLock: (name, holder, ttlMs) =>
-        Effect.gen(function* () {
-          const file = lockFile(name);
-          const now = yield* Clock.currentTimeMillis;
-          yield* guard(fs.makeDirectory(locks, { recursive: true }));
-          const write = fs.writeFileString(
-            file,
-            JSON.stringify({ holder, held_since_ms: now, expires_at_ms: now + ttlMs }),
-            { flag: "wx" },
-          );
-          const first = yield* Effect.exit(write);
-          if (first._tag === "Success") return;
-          const current = yield* readJson(Lock, file).pipe(Effect.option);
-          if (Option.isSome(current) && current.value.expires_at_ms > now) {
-            return yield* new LockHeld({ name, holder: current.value.holder });
-          }
-          // Expired or unreadable: its holder is gone.
-          yield* guard(fs.remove(file, { force: true }));
-          yield* Effect.mapError(write, () => new LockHeld({ name, holder: "another operation" }));
-        }),
-      releaseLock: (name) => fs.remove(lockFile(name), { force: true }).pipe(Effect.ignore),
+        lockGate.withPermit(
+          Effect.gen(function* () {
+            const file = lockFile(name);
+            const now = yield* Clock.currentTimeMillis;
+            yield* guard(fs.makeDirectory(locks, { recursive: true }));
+            // Written whole under a name of its own, then linked into place: the
+            // lock file appears complete or not at all.
+            const mine = yield* beside(file, "tmp");
+            const lock: Lock = { holder, held_since_ms: now, expires_at_ms: now + ttlMs };
+            yield* guard(fs.writeFileString(mine, JSON.stringify(lock))).pipe(
+              Effect.andThen(takeLock(name, file, mine, now, ttlMs)),
+              Effect.ensuring(discard(mine)),
+            );
+          }),
+        ),
+      releaseLock: (name) => lockGate.withPermit(discard(lockFile(name))),
       locks: Effect.gen(function* () {
         if (!(yield* exists(locks))) return [];
         const names = (yield* guard(fs.readDirectory(locks))).filter((name) =>

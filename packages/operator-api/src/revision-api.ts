@@ -2,7 +2,7 @@ import { Revision, UNKNOWN_COMMIT } from "@stavka/inference-api";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/unstable/httpapi";
 
-import { OwnerGate } from "./operator-api";
+import { OwnerGate, RefusedRequest } from "./operator-api";
 
 /**
  * Whether the three services run the same commit.
@@ -48,4 +48,5 @@ export const describeDeployment = (services: Omit<Deployment, "state">): Deploym
 export const DeploymentGroup = HttpApiGroup.make("deployment")
   .add(HttpApiEndpoint.get("get", "/revision", { success: Deployment }))
   .middleware(OwnerGate)
+  .middleware(RefusedRequest)
   .prefix("/api/operator");

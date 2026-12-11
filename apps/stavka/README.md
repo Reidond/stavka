@@ -110,6 +110,15 @@ is open:
 - Reads stop while the page is hidden. When it is shown again, restored from the back-forward
   cache or back online, and the last good read is older than the interval, a read starts at once
   and replaces one still hanging from before.
+- A value read without an interval is read in the same way until one read succeeds, and then not
+  again.
+
+The shell shows no page until it has read who is signed in (`GET /api/operator/me`). That read
+has the war room's timeout and backoff (8 s each) and is tried again until it succeeds, so a tab
+opened while the API cannot be reached (the network is down, the Worker is restarting, the laptop
+woke before its network) signs in by itself once the API answers. Until then the page says the
+API could not be reached, or that the account is not an owner, with the reason and when it tries
+again; `Try again now` reads at once.
 
 Every read of the war room is the whole `SessionDetail`, so the first read after a gap brings the
 whole view up to date. The control strip's View cell says how current it is (`src/ui/live-view.ts`):

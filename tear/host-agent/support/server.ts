@@ -58,7 +58,3 @@ export const serverCall = (action: LifecycleAct | InstallAct): Call => {
       }
     : { as: "cli", args: ["install", build, "--wait", "0"] };
 };
-
-/** Whether a reply says the operation was let through the lock. */
-export const admitted = (call: Call, status: number): boolean =>
-  call.as === "cli" ? status === 0 : status === 200 || status === 202;

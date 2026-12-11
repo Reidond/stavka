@@ -15,19 +15,16 @@ import {
 } from "./support/checks.ts";
 import { CHECK_PREFIX } from "./support/fake-podman.ts";
 import { agentHost, type Call } from "./support/host.ts";
-import { underRace } from "./support/race.ts";
 
 type Act = CheckAct | ExitAct | { readonly op: "podman"; readonly failCreate: boolean };
 
 /**
  * Only what a reply cannot be judged without: the step a check container was
- * ended in, the run that was live before the step's requests went out, and
- * the step each run was admitted in.
+ * ended in, and the run that was live before the step's requests went out.
  */
 interface State {
   exitStep: number;
   liveBefore: { step: number; run: string | null };
-  admitted: Record<string, number>;
 }
 
 const agent = agentHost();
@@ -38,7 +35,7 @@ export default test<Act, State, { agent: typeof agent }>({
   // Two requests of one round are on the wire together, as the app's and the CLI's can be.
   concurrency: 2,
   hosts: { agent },
-  state: () => ({ exitStep: -1, liveBefore: { step: -1, run: null }, admitted: {} }),
+  state: () => ({ exitStep: -1, liveBefore: { step: -1, run: null } }),
   choices: (w): Choice<Act>[] => [
     checkChoice(["sources", "uploaded"], 3),
     ...exitChoice(w.snapshots.agent),
@@ -58,41 +55,35 @@ export default test<Act, State, { agent: typeof agent }>({
     w.hosts.agent.send(call);
   },
   reply(w, sent, raw) {
-    return underRace(w.state.admitted, () => {
-      const reply = raw as Reply;
-      const call = sent.action as Call;
-      if (call.as !== "api" || reply.status !== 202) return;
-      const runId = (reply.body as { run_id?: unknown } | null)?.run_id;
-      if (typeof runId === "string") w.state.admitted[runId] = sent.step;
-      // A run ends only when the test ends its container: without that in
-      // this step, a run seen before the request still holds the slot.
-      const before = w.state.liveBefore;
-      assert(
-        w.state.exitStep === sent.step || before.step !== sent.step || before.run === null,
-        "one-check-at-a-time",
-        `a check was admitted while ${String(before.run)} was running`,
-      );
-    });
+    const reply = raw as Reply;
+    const call = sent.action as Call;
+    if (call.as !== "api" || reply.status !== 202) return;
+    // A run ends only when the test ends its container: without that in
+    // this step, a run seen before the request still holds the slot.
+    const before = w.state.liveBefore;
+    assert(
+      w.state.exitStep === sent.step || before.step !== sent.step || before.run === null,
+      "one-check-at-a-time",
+      `a check was admitted while ${String(before.run)} was running`,
+    );
   },
   check(w) {
-    return underRace(w.state.admitted, () => {
-      const snap = w.snapshots.agent;
-      const running = live(snap);
-      const containers = snap.podman.containers.filter(
-        (container) => container.name.startsWith(CHECK_PREFIX) && container.state !== "exited",
-      );
-      assert(
-        running.length <= 1 && containers.length <= 1,
-        "one-check-at-a-time",
-        `runs ${running.map((run) => run.run).join(", ")} and containers ${containers
-          .map((container) => container.name)
-          .join(", ")} are live at once`,
-      );
-      assert(
-        running.length > 0 || !snap.locks.includes("check"),
-        "check-lock-released",
-        `no check runs, but the check lock is held (${snap.locks.join(", ")})`,
-      );
-    });
+    const snap = w.snapshots.agent;
+    const running = live(snap);
+    const containers = snap.podman.containers.filter(
+      (container) => container.name.startsWith(CHECK_PREFIX) && container.state !== "exited",
+    );
+    assert(
+      running.length <= 1 && containers.length <= 1,
+      "one-check-at-a-time",
+      `runs ${running.map((run) => run.run).join(", ")} and containers ${containers
+        .map((container) => container.name)
+        .join(", ")} are live at once`,
+    );
+    assert(
+      running.length > 0 || !snap.locks.includes("check"),
+      "check-lock-released",
+      `no check runs, but the check lock is held (${snap.locks.join(", ")})`,
+    );
   },
 });
