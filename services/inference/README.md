@@ -61,13 +61,19 @@ made with `wrangler secrets-store` needs
 afterwards, and `cf ai-gateway gateways providers test <entry id> --gateway-id <gateway id>`
 checks it.
 
-Anthropic calls, decide and classify, are started from the Durable Object's
-alarm, not from the request that asked for them (`src/detached-calls.ts`). A call made inside a request
-carries the country of whoever started the chain, and Anthropic's edge refused
-every call whose chain started in Ukraine with 403 `Request not allowed`
-(surfaced as `AiGatewayError: 2054`) while the key was valid. Started from the
-alarm, the call carries the data centre's own location. Jev classify calls are
-made directly, as before.
+Every model call, Jev or Anthropic, classify, decide or probe, is started from
+the Durable Object's alarm, not from the request that asked for it
+(`src/detached-calls.ts`). A call made inside a request carries the country of
+whoever started the chain, and Anthropic's edge refused every call whose chain
+started in Ukraine with 403 `Request not allowed` (surfaced as
+`AiGatewayError: 2054`) while the key was valid. Started from the alarm, the
+call carries the data centre's own location. The backend has no other way to
+call the binding (`AiBinding` has `runDetached` only), so a probe from the
+Models page and the probes of a save take the same path.
+
+Jev calls were made directly from the request until this was changed, and the
+451 below was measured on that direct path. Whether TypeSafe serves a Jev call
+started from the alarm is not known: nothing has called it that way yet.
 
 A call can only wait for that alarm, so the wait is bounded. While calls
 wait, the alarm is set again after 250 ms, then after pauses that double up to
@@ -95,9 +101,14 @@ backend path a classify call takes:
   purpose-built classifier, cheaper, with no output charge. TypeSafe does not
   serve every region. On 2026-12-10 the deployment got HTTP 451,
   `AiGatewayError: 7003: … Typesafe is not available in your region`, for the
-  operator in Ukraine, so its probe fails there and it cannot be saved.
+  operator in Ukraine, so its probe failed and it could not be saved. That
+  call was started from the operator's request (the direct path), so it
+  carried the operator's country. Jev calls are now started from the alarm
+  like Anthropic's, and the measurement has to be taken again on a deployment
+  with that change: probe `typesafe/jev-1.13.0` from the Models page. Until
+  then it is not known whether Jev answers.
 - `anthropic/claude-haiku-5.5` is the proposal, for that reason only: a
-  proposal has to be able to pass its probe. Where Jev is available, enter
+  proposal has to be able to pass its probe. If the Jev probe passes, enter
   `typesafe/jev-1.13.0` on the Models page instead; nothing else changes.
   The Haiku price is Anthropic's list price for prompts up to 100K tokens.
 
@@ -146,7 +157,11 @@ every `classify` and `decide` answers `failed`.
   callers do not change. `region_refused`: the provider does not serve the
   region (HTTP 451; through the gateway it arrived as the generic code 7003
   with the provider's sentence, so it is recognised by the text "not available
-  in your region" or by 451). `location_refused`: gateway error 2054, the
+  in your region" or by 451, before any code is read, so it is never
+  reported as a missing key, as insufficient credits (2021, 2052: `limited`)
+  or as a timeout; a 7003 without that text stays a plain `failed`). On the
+  Models page the probe reads "refused by region" and the provider line
+  "TypeSafe: refused by region". `location_refused`: gateway error 2054, the
   provider's 403 to a call made with the stored key, which Anthropic answers by
   caller location. Each message starts with what the owner can do and ends
   with what the provider said.
@@ -240,9 +255,17 @@ Read and tested (`tests/detached-calls-waiting.test.ts`):
 
 The request and response shapes follow Cloudflare's documentation of
 2026-12-10. Measured on the deployment that day: Anthropic decide probes
-answer when started detached, and `typesafe/jev` answers HTTP 451 for the
-operator's region. These points are still assumptions:
+answer when started detached, and `typesafe/jev`, called directly from the
+request, answered HTTP 451 for the operator's region. These points are still
+assumptions:
 
+- Jev started from the alarm has not been called. Open: whether TypeSafe
+  serves it (the 451 may have been a refusal of the caller's country, as
+  Anthropic's 403 was, or of the account or the data centre's region, which
+  a detached start does not change). After deploy, probe
+  `typesafe/jev-1.13.0` (classify) on the Models page. "ok" means the direct
+  path was the cause; "refused by region" with "TypeSafe: refused by region"
+  means it was not, and Haiku stays the sergeant model.
 - Classify on `anthropic/claude-haiku-5.5` has not been called. Open: that
   the binding passes `thinking: {"type": "disabled"}` through, that Haiku
   returns the bare JSON object the prompt asks for, that `classifyMaxTokens`
