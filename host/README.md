@@ -206,7 +206,9 @@ seven other game containers: `compile` 2.5 s, `smoke` 81 s, `chain` 168 s
 and 178 s, `seize` 86 s, `capture` 61 s, `stats` 105 s. Through `mod-check`
 from a laptop on 2026-12-11, game 1.9.0.42, while the host ran the public
 server, totals with the sync: `compile` 4.1 s, `smoke` 95 s, `chain` 174 s,
-`seize` 81 s, `capture` 75 s, `stats` 106 s, `combat` 403 s.
+`seize` 81 s, `capture` 75 s, `stats` 106 s, `combat` 403 s with the
+three-squad script and 726 s with the staged four-squad one
+(`20261211T154242Z-55904`).
 
 ## mod-check
 
