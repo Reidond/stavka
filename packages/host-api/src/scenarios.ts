@@ -70,7 +70,8 @@ export const CHECK_SCENARIOS = [
   },
   {
     name: "combat",
-    summary: "Four squads staged out of contact attack a base the FIA patrols defend, by strength rules",
+    summary:
+      "Four squads staged out of contact attack a base the FIA patrols defend, by strength rules",
     expected_seconds: 730,
     timeout_seconds: 900,
     network: "outbound",
