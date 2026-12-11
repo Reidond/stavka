@@ -22,23 +22,28 @@ import { redactCredentials } from "./redact";
  * Cloudflare's documentation; `signal` is only in `@cloudflare/workers-types`
  * (spike S12 confirms whether an abort stops the upstream call).
  */
-type AiRun = (
+export type AiRun = (
   model: string,
   inputs: Record<string, unknown>,
   options: {
     readonly gateway: { readonly id: string };
     readonly signal: AbortSignal;
-    /** `runDetached` only: how long the call may wait to be started. */
+    /** How long the call may wait to be started. */
     readonly startWithinMs?: number;
   },
 ) => Promise<unknown>;
 
-export interface AiBindingShape {
+/** The platform's binding, `env.AI`. Only the Durable Object holds it. */
+export interface WorkersAi {
   readonly run: AiRun;
+}
+
+export interface AiBindingShape {
   /**
-   * The same call, started outside the request that asked for it, so it does
-   * not carry that request's location to the provider (see `DetachedCalls`).
-   * Every Anthropic call goes through it.
+   * `env.AI.run`, started outside the request that asked for it, so the call
+   * does not carry that request's location to the provider (see
+   * `DetachedCalls`). It is the only way this service calls a model: every
+   * call, Jev or Anthropic, classify, decide or probe, goes through it.
    */
   readonly runDetached: AiRun;
 }
@@ -73,8 +78,10 @@ const UNAUTHENTICATED_CODES = new Set([
 ]);
 // A provider that does not serve the region answers HTTP 451. Through the
 // gateway that arrived as the generic code 7003 with the provider's sentence
-// ("Typesafe is not available in your region", measured 2026-12-10), so the
-// refusal is recognised by its text and not by the code.
+// ("Typesafe is not available in your region", measured 2026-12-10 on a call
+// started from the request), so the refusal is recognised by its text and not
+// by the code. It is checked before the codes, so it is never read as a
+// missing key, an exhausted balance (2021, 2052) or a timeout.
 const REGION_REFUSED =
   /(?:HTTP|status)[^0-9]{0,12}451\b|(?:un|not )available in (?:your|this) (?:region|country)/i;
 
@@ -189,26 +196,98 @@ const JevResponse = Schema.Struct({
   usage: Schema.Struct({ input_tokens: TokenCount, output_tokens: TokenCount }),
 });
 
+/**
+ * A run as AI Gateway reports it: the model's response under `result`, next
+ * to the run's `state`. Cloudflare's REST guide shows this object (`id`,
+ * `state`, `result`, `error`, `provider`, `model`, `usage`) as the outcome of
+ * a run without listing the states. Measured 2026-12-11: the gateway logged
+ * `{"state":"Completed","result":{…}}` for a `typesafe/jev` call made through
+ * the binding, where the model page shows the bare response.
+ */
+const JevRun = Schema.Struct({
+  state: Schema.String,
+  result: Schema.optionalKey(Schema.Unknown),
+  error: Schema.optionalKey(Schema.Unknown),
+});
+const COMPLETED = "completed";
+
+/** What a run that did not complete said, as text: `error`, in whatever form it came. */
+const runErrorText = (error: unknown): string => {
+  if (error === undefined || error === null) return "no error text";
+  if (typeof error === "string") return error;
+  if (typeof error === "object" && "message" in error && typeof error.message === "string") {
+    return error.message;
+  }
+  return JSON.stringify(error) ?? String(error);
+};
+
+/**
+ * The model's response out of what the binding returned: the bare response,
+ * as the model page documents it, or the `result` of a completed run. A run
+ * in any other state is a failure that carries the provider's text. Anything
+ * else is passed on and fails the response's own check as `invalid`.
+ */
+export const jevResponseBody = (
+  raw: unknown,
+  id: string,
+): { readonly body: unknown } | { readonly failure: BackendFailed } => {
+  // The bare response has `answers` and no `state`; `state` is a request field.
+  if (typeof raw !== "object" || raw === null || "answers" in raw) return { body: raw };
+  const run = Schema.decodeUnknownOption(JevRun)(raw);
+  if (run._tag === "None") return { body: raw };
+  if (run.value.state.toLowerCase() === COMPLETED) return { body: run.value.result };
+  const said = redactCredentials(runErrorText(run.value.error));
+  const state = redactCredentials(run.value.state).slice(0, 40);
+  if (REGION_REFUSED.test(said)) {
+    return {
+      failure: new BackendFailed({
+        failure: "region_refused",
+        message: explained(REGION_REFUSED_ADVICE, said),
+      }),
+    };
+  }
+  return {
+    failure: new BackendFailed({
+      message: `${id} did not complete (state ${state}): ${said}`.slice(0, MESSAGE_LIMIT),
+    }),
+  };
+};
+
 const unit = (value: number): number => Math.min(1, Math.max(0, value));
 
 /**
- * Jev's `score` is the probability-weighted level and can be fractional; the
- * contract's score is a level index, so it is rounded to the nearest level.
- * Its per-level probabilities are keyed "0", "1", … and become an array.
+ * Maps one of Jev's answers to the contract's, or says why it cannot be used.
+ * The three shapes are the whole of `jev-1.13.0`'s output schema; it has no
+ * refusal or "unknown" answer, so a `choice` always names one of the labels
+ * it was given.
+ *
+ * - `noul`: the probability of yes.
+ * - `choice`: the label, the confidence and one probability per label asked.
+ *   A label that was not asked is not an answer.
+ * - `score`: Jev's `score` is the probability-weighted level and can be
+ *   fractional; the contract's score is a level index, so it is rounded to
+ *   the nearest level. Its per-level probabilities are keyed "0", "1", … and
+ *   become an array. `legend` repeats the criteria and is not used.
  */
-const answerFromJev = (answer: typeof JevAnswer.Type, question: Question): Answer | undefined => {
+const answerFromJev = (answer: typeof JevAnswer.Type, question: Question): Answer | string => {
+  if (answer.type !== question.type) return `a ${answer.type} answer to a ${question.type}`;
   if (answer.type === "noul") return { type: "noul", probability: unit(answer.noul) };
   if (answer.type === "choice") {
+    if (question.type !== "choice") return "a choice answer to another type";
+    if (!Object.hasOwn(question.criteria, answer.choice)) return "a label that was not asked";
     return {
       type: "choice",
       label: answer.choice,
       confidence: unit(answer.confidence),
       probabilities: Object.fromEntries(
-        Object.entries(answer.probabilities).map(([label, value]) => [label, unit(value)]),
+        Object.keys(question.criteria).map((label) => [
+          label,
+          unit(Object.hasOwn(answer.probabilities, label) ? (answer.probabilities[label] ?? 0) : 0),
+        ]),
       ),
     };
   }
-  if (question.type !== "score") return undefined;
+  if (question.type !== "score") return "a score answer to another type";
   const levels = question.criteria.length;
   return {
     type: "score",
@@ -300,14 +379,11 @@ export const WorkersAiBackendLive = Layer.effect(
     const config = yield* InferenceConfig;
 
     // Interrupting the fiber (a deadline) aborts the signal given to the binding.
-    const run = (id: string, inputs: Record<string, unknown>) =>
-      Effect.tryPromise({
-        try: (signal) => ai.run(id, inputs, { gateway: { id: config.gatewayId }, signal }),
-        catch: backendErrorFromThrown,
-      });
-    // Jev is called directly, as it always was. Anthropic refuses some caller
-    // locations, so every Anthropic call, classify or decide, is started
-    // detached, and waits for that start for a bounded part of its deadline.
+    // Providers refuse by caller location: Anthropic answered 403 to calls
+    // whose chain started in Ukraine, and TypeSafe answered 451 to a Jev call
+    // started from such a request. So every call, Jev or Anthropic, classify,
+    // decide or probe, is started detached, and waits for that start for a
+    // bounded part of its deadline. Nothing here can call from the request.
     const runDetached = (id: string, inputs: Record<string, unknown>, deadlineMs: number) =>
       Effect.tryPromise({
         try: (signal) =>
@@ -382,11 +458,14 @@ export const WorkersAiBackendLive = Layer.effect(
             "(expected typesafe/jev-<version> or anthropic/claude-<model>)",
         });
       }
-      const raw = yield* run(target.id, {
-        state: call.request.state,
-        questions: jevQuestions(call.request.questions),
-      });
-      const decoded = Schema.decodeUnknownOption(JevResponse)(raw);
+      const raw = yield* runDetached(
+        target.id,
+        { state: call.request.state, questions: jevQuestions(call.request.questions) },
+        call.request.deadline_ms,
+      );
+      const unwrapped = jevResponseBody(raw, target.id);
+      if ("failure" in unwrapped) return yield* unwrapped.failure;
+      const decoded = Schema.decodeUnknownOption(JevResponse)(unwrapped.body);
       if (decoded._tag === "None") {
         return yield* new BackendInvalid({
           message: `${target.id} answered in an unexpected shape`,
@@ -402,10 +481,10 @@ export const WorkersAiBackendLive = Layer.effect(
       const answers: Record<string, Answer> = {};
       for (const [name, question] of Object.entries(call.request.questions)) {
         const answer = response.answers[name];
-        const mapped = answer === undefined ? undefined : answerFromJev(answer, question);
-        if (mapped === undefined) {
+        const mapped = answer === undefined ? "no answer" : answerFromJev(answer, question);
+        if (typeof mapped === "string") {
           return yield* new BackendInvalid({
-            message: `${target.id} gave no usable answer for question ${name}`,
+            message: `${target.id} gave no usable answer for question ${name}: ${mapped}`,
             usage: response.usage,
           });
         }

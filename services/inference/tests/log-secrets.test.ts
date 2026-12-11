@@ -112,7 +112,7 @@ const service = () => {
     }),
   );
   const backend = WorkersAiBackendLive.pipe(
-    Layer.provide(Layer.succeed(AiBinding, { run: respond, runDetached: respond })),
+    Layer.provide(Layer.succeed(AiBinding, { runDetached: respond })),
     Layer.provide(InferenceConfigLive),
   );
   const sql = Layer.effect(
