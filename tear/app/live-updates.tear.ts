@@ -2,7 +2,9 @@
 // the tab reads the session every 3 s, a read that hangs is cancelled after
 // 8 s, a failed read is tried again after 1, 2, 4, up to 8 s, a tab shown
 // again reads at once, and the control strip's View cell says LIVE only
-// while its last good read is at most two intervals and two seconds old.
+// while its last good read is at most two intervals and two seconds old. The
+// shell shows no page until it has read who is signed in, and reads that the
+// same way until the read succeeds.
 //
 // The tab is the built client in happy-dom (`../support/war-room.ts`); the
 // network in front of the app can hold requests for good (a connection that
@@ -12,16 +14,11 @@
 // - honest-when-cut: a visible tab whose reads have been failing longer than
 //   the stale threshold allows does not say LIVE.
 // - live-again / shows-last-tick: once the API is reachable and the tab
-//   visible, the tab is LIVE again with the session's last tick, in at most
-//   the time the documented timeout, backoff and heartbeat add up to; soon
-//   after it is shown again from the background.
+//   visible, the tab is signed in and LIVE again with the session's last
+//   tick, in at most the time the documented timeout, backoff and heartbeat
+//   add up to; soon after it is shown again from the background.
 // - player-held: a squad a player has taken reads player-held in the roster.
-//
-// Known: the shell shows no page until it has read who is signed in, and that
-// read is not tried again when it fails. A tab opened while the API cannot be
-// reached shows "The operator API could not be reached" until it is reloaded,
-// whatever the network does next (`shell-identity-not-retried`).
-import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, type Link, type Snap, warRoomHost } from "../support/war-room.ts";
 
@@ -39,9 +36,6 @@ interface State {
   hidden: boolean;
 }
 
-/** Found by this model; fixing it changes the shell, not the live view. */
-const SHELL_ISSUE = "https://github.com/Reidond/stavka/issues/65";
-
 const page = warRoomHost({
   // Stale after 2 × 3 s + 2 s, and the strip renders once a second.
   honestMs: 10_000,
@@ -51,7 +45,8 @@ const page = warRoomHost({
   hiddenAtLeastMs: 2_000,
   // A read with no answer is cancelled after 8 s.
   readTimeoutMs: 8_000,
-  // The next read after a failure waits at most 8 s, the heartbeat is 1 s, and the read itself.
+  // The next read after a failure waits at most 8 s, the heartbeat is 1 s, and
+  // the reads themselves: who is signed in, if that is still to be read, then the session.
   recoverMs: 10_000,
   // The next read is at most 3 s away, the heartbeat 1 s.
   tickShownMs: 5_000,
@@ -116,7 +111,6 @@ export default test<Act, State, { page: typeof page }>({
   },
   check(w) {
     const { shown, signedIn, serverTick, due } = w.snapshots.page;
-    if (due.live && !signedIn) knownBug("shell-identity-not-retried", { issue: SHELL_ISSUE });
     if (due.notLive) {
       assert(
         shown.view !== "LIVE",
@@ -125,6 +119,11 @@ export default test<Act, State, { page: typeof page }>({
       );
     }
     if (due.live) {
+      assert(
+        signedIn,
+        "live-again",
+        "the API is reachable and the tab visible, and the shell has not read who is signed in",
+      );
       assert(
         shown.view === "LIVE",
         "live-again",
