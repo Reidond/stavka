@@ -4,14 +4,15 @@ import type { GroupMemory, Setback } from "../session/model";
 
 /**
  * How long the rule commander keeps a group away from an objective its order
- * could not reach (issue 71): fifteen minutes.
+ * could not reach (issues 71 and 73): fifteen minutes.
  *
  * - `destination_not_reached` is the engine's verdict, not bad luck. The addon
  *   has already given the order a second time, and both tries ended with the
  *   waypoint dropped far from the destination (move error `UNREACHABLE` in
  *   issue 71). Nothing changes that while the squad stands where it stands, so
  *   the same order fails again 8 s later; repeated on every decision, 45 s
- *   apart, it is twenty futile orders in fifteen minutes.
+ *   apart, it is twenty futile orders in fifteen minutes. A hold the squad
+ *   cannot walk to ends the same way (issue 73).
  * - 900 s is what the addon gives one attack before it ends it `order_timeout`
  *   (`StavkaGroups.c`). The squad spends no longer on something else (another
  *   objective, or the nearest held post) than one more try would have cost,
@@ -35,12 +36,24 @@ export const TIMEOUTS_BEFORE_COOLDOWN = 2;
 /** At most this many objectives are remembered per group; the oldest is dropped first. */
 export const SETBACK_LIMIT = 8;
 
-/** The addon's reasons for a move, attack or sweep it gave up on (`KNOWN_FAILURE_REASONS`). */
+/**
+ * The addon's reasons for an order it gave up on (`KNOWN_FAILURE_REASONS`):
+ * `destination_not_reached` for a move, attack, sweep or hold, `order_timeout`
+ * for a move, attack or sweep (a hold has no deadline).
+ */
 export const DESTINATION_NOT_REACHED = "destination_not_reached";
 export const ORDER_TIMEOUT = "order_timeout";
 
-/** The only orders the addon ends for want of arriving. */
-const TRAVEL: ReadonlySet<CommandType> = new Set(["move_group", "attack_group", "sweep_group"]);
+/**
+ * The only orders the addon ends for want of arriving: a move, attack or
+ * sweep, and a hold whose post the squad never reached (issue 73).
+ */
+const REACHING: ReadonlySet<CommandType> = new Set([
+  "move_group",
+  "attack_group",
+  "sweep_group",
+  "defend_group",
+]);
 
 /** A setback still says something: a cooldown that runs, or timeouts that count. */
 const live = (setback: Setback, nowMs: number): boolean =>
@@ -48,8 +61,8 @@ const live = (setback: Setback, nowMs: number): boolean =>
 
 /**
  * A group's setbacks once the addon has ended one of its orders, or
- * `undefined` when that end changes nothing. Only a move, attack or sweep that
- * names an objective counts. `destination_not_reached` starts the cooldown at
+ * `undefined` when that end changes nothing. Only a move, attack, sweep or hold
+ * that names an objective counts. `destination_not_reached` starts the cooldown at
  * once; an `order_timeout` counts, and the `TIMEOUTS_BEFORE_COOLDOWN`th in a
  * row starts it; one that completed forgets the objective. Any other end
  * (superseded, lost, destroyed) says nothing about the way there. Setbacks
@@ -66,7 +79,7 @@ export const setbacksAfter = (
   nowMs: number,
 ): ReadonlyArray<Setback> | undefined => {
   const objectiveId = order.objective_id;
-  if (objectiveId === null || !TRAVEL.has(order.type)) return undefined;
+  if (objectiveId === null || !REACHING.has(order.type)) return undefined;
   const known = setbacks ?? [];
   const entry = known.find((setback) => setback.objective_id === objectiveId);
   let next: Setback | null;

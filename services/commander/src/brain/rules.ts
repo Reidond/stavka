@@ -157,9 +157,11 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * reinforcement appears where a known enemy is within the threat range.
  *
  * A group is not sent to an objective it could not get to lately
- * (`brain/setbacks.ts`): after its order there ended `destination_not_reached`,
- * or `order_timeout` twice in a row, it takes the next-best target, or holds
- * the nearest held objective it can reach, for `UNREACHABLE_COOLDOWN_MS`.
+ * (`brain/setbacks.ts`): after its attack or hold there ended
+ * `destination_not_reached`, or `order_timeout` twice in a row, it takes the
+ * next-best target, or holds the nearest held objective it can reach, for
+ * `UNREACHABLE_COOLDOWN_MS`. A group that can get to none of them is given no
+ * order and stays where it is.
  *
  * Assignments are stable. A group keeps the order it holds while that order is
  * pending or being carried out and still has a point; only a group without
@@ -357,8 +359,9 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
 
   // 3. Everyone else without an order attacks, or holds when nothing is left
   //    to take. A weak squad holds the nearest held objective instead. A
-  //    target the group could not get to lately is skipped for the next-best
-  //    one, and with none it holds the nearest held objective.
+  //    target or post the group could not get to lately is skipped for the
+  //    next-best one; with no target it holds the nearest post it can get to,
+  //    and with neither it is given nothing and stays where it is.
   const proposed = new Map<string, Array<GroupState>>();
   for (const group of controllable) {
     if (!isFree(group)) continue;
@@ -383,7 +386,8 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   }
   //    A defended target is attacked only by enough squads at once: twice its
   //    known defenders to start, as many to join an assault under way. Short
-  //    of that, the squads gather at the held objective nearest to it.
+  //    of that, the squads gather at the held objective nearest to it that
+  //    each can get to; a squad that can get to none waits where it is.
   for (const [targetId, squads] of proposed) {
     const target = targets.find((candidate) => candidate.id === targetId);
     if (target === undefined) continue;
@@ -392,10 +396,18 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     const committed = soldiers(keptAttackers(targetId));
     const needed = (committed > 0 ? HOLD_RATIO : ASSAULT_RATIO) * known;
     if (committed + soldiers(squads) >= needed) continue;
-    const staging = pickNearest(target.position, held, new Map());
-    if (staging === undefined) continue;
+    if (held.length === 0) continue;
     for (const group of squads) {
       addLoad(targetId, -1);
+      const staging = pickNearest(
+        target.position,
+        held.filter((objective) => reachable(group, objective)),
+        new Map(),
+      );
+      if (staging === undefined) {
+        tasks.delete(group.id);
+        continue;
+      }
       assign(group, {
         kind: "defend",
         objective: staging,

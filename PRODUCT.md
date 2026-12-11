@@ -502,18 +502,20 @@ assault running, and losing, with nothing to act on. *Decision of 2026-12-11,
 taken while the owner was away; the owner may reverse it.*
 
 **A squad that cannot get there goes elsewhere.** When the addon ends a
-squad's move, attack or sweep `destination_not_reached` (the engine found no
-way there, and the addon's second try ended the same way), or ends two of its
-orders to the same objective in a row `order_timeout`, the rule commander does
-not send that squad to that objective for fifteen minutes, as long as the addon
-gives one attack. Meanwhile the squad attacks the next-best objective or, with
-none, holds the nearest held objective; the order's intent names the objective
+squad's move, attack, sweep or hold `destination_not_reached` (the engine found
+no way there, and the addon's second try ended the same way), or ends two of
+its orders to the same objective in a row `order_timeout`, the rule commander
+does not send that squad to that objective for fifteen minutes, as long as the
+addon gives one attack. Meanwhile the squad attacks the next-best objective or,
+with none, holds the nearest held objective it can get to; a squad that can get
+to none stays where it is with no order. The order's intent names the objective
 it could not get to, and the session's notes say when the wait began. An order
 to the objective that completes forgets it. What the rules remember of it is
 the squad's own memory, so the same input still gives the same orders. *Issue
 71: before, in a live session, the rule commander sent one squad the same
 unreachable attack on every decision, 45 s apart, for an hour and forty
-minutes.*
+minutes. Issue 73: the same squad was then sent to hold a base 900 m away every
+2 minutes, and the addon answered each hold `completed` while it never moved.*
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
@@ -796,8 +798,9 @@ Behaviour that the backend can rely on:
   that base is held with no enemy in it. A move, attack or sweep order whose
   waypoint the engine drops while the squad is still far from the destination
   is given again once by the addon, and fails with `destination_not_reached`
-  instead of completing if that ends the same way. The log names the engine's
-  move error each time.
+  instead of completing if that ends the same way; so is a defend order whose
+  post the squad has not reached yet. The log names the engine's move error
+  each time.
 - An objective says whether the faction can take it now (`capturable`) once
   the Commander has asked for it, from the engine's own radio and faction
   tests.

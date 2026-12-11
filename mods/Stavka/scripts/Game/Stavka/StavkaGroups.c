@@ -10,13 +10,18 @@ class StavkaManagedGroup
   // The campaign base an attack or sweep order is aimed at, when its
   // destination lies inside that base's capture area.
   string targetBase;
-  // Where a move, attack or sweep order sends the squad, and how close counts.
+  // Where a move, attack, sweep or defend order sends the squad, and how close
+  // counts.
   vector destination;
   float arrivalRadius;
   // The waypoint prefab of the running order, and whether the order was
   // already given again after the engine dropped its waypoint.
   ResourceName waypointPrefab;
   bool retried;
+  // Whether the squad has stood within the order's radius plus ARRIVAL_MARGIN
+  // of its destination since the order was given: a hold whose post it
+  // reached was carried out, wherever a fight takes the squad afterwards.
+  bool arrived;
   float deadline;
   float strengthChangedAt;
   int previousStrength = -1;
@@ -611,6 +616,7 @@ class StavkaGroups
     managed.arrivalRadius = command.radius;
     managed.waypointPrefab = prefab;
     managed.retried = false;
+    managed.arrived = false;
     SCR_AIGroupUtilityComponent utility = Utility(managed);
     if (utility) utility.m_iStavkaMoveError = -1;
     if (command.kind == "attack_group" || command.kind == "sweep_group") managed.targetBase = BaseAt(asked);
@@ -790,17 +796,21 @@ class StavkaGroups
       }
       else if (!managed.pendingCommand.IsEmpty())
       {
+        float remaining = vector.DistanceXZ(managed.state.position, managed.destination);
+        if (remaining <= managed.arrivalRadius + ARRIVAL_MARGIN) managed.arrived = true;
         array<AIWaypoint> active = {};
         managed.entity.GetWaypoints(active);
         if (!managed.waypoint || active.Find(managed.waypoint) < 0)
         {
           // The engine also drops a waypoint it gives up on: a move that
           // fails on foot completes its waypoint
-          // (SCR_AIProcessFailedMovementResult). Only a squad that is near
-          // where it was sent has carried the order out.
+          // (SCR_AIProcessFailedMovementResult), a defend's too when the
+          // squad cannot walk to its post. Only a squad that is near where
+          // it was sent, or that reached the post it holds, has carried the
+          // order out.
           bool travels = managed.pendingKind == "move_group" || managed.pendingKind == "attack_group" || managed.pendingKind == "sweep_group";
-          float remaining = vector.DistanceXZ(managed.state.position, managed.destination);
-          bool lost = travels && remaining > managed.arrivalRadius + ARRIVAL_MARGIN;
+          bool holdsAfar = managed.pendingKind == "defend_group" && !managed.arrived;
+          bool lost = (travels || holdsAfar) && remaining > managed.arrivalRadius + ARRIVAL_MARGIN;
           bool again;
           if (lost)
           {
