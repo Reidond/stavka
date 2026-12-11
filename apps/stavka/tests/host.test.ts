@@ -1,3 +1,4 @@
+import { startCheckRequest } from "@stavka/host-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { HostAgentBinding } from "../src/worker/upstream";
@@ -187,6 +188,18 @@ describe("host endpoints: a reachable agent", () => {
       { call: "listChecks", payload: null },
       { call: "getCheck", payload: { run_id: checkRun.run_id } },
     ]);
+  });
+
+  it("passes the scenario of a check to the host and refuses one off the list", async () => {
+    const app = harness();
+    const started = await post(app, "/checks", startCheckRequest("seize", "b-1"));
+    expect(started.status).toBe(202);
+    expect(app.host.received).toEqual([
+      { call: "startCheck", payload: { kind: "smoke", scenario: "seize", build: "b-1" } },
+    ]);
+    const refused = await post(app, "/checks", { kind: "smoke", scenario: "shell" });
+    expect(refused.status).toBe(400);
+    expect(app.host.received).toHaveLength(1);
   });
 
   it("reads bounded logs with the page's filter and the doctor report", async () => {

@@ -79,6 +79,23 @@ length is bounded by the agent, not by a Worker subrequest or a browser request.
 `POST /host/server/addon`, which waits inside the request, stays for callers that still use it.
 `GET /host/builds` is the list the page installs from.
 
+The page's check select is `CHECK_SCENARIOS` of `@stavka/host-api`, every entry with its one-line
+summary and how long a passing run takes; under the select the page says the chosen scenario's time
+limit and whether its container has a network. It sends `scenario` beside `kind`
+(`startCheckRequest`), and a run is named by its `scenario`, or by its `kind` when the host agent
+reports none. A new scenario needs no change in the app besides a build with the new list.
+
+The page keeps the document's viewport bounded like every other page. Under `xl` (1280 px) its grid
+is one column and is the one scrolling pane; from `xl` each of its three columns scrolls on its own
+and the log scrolls inside its panel. The kit's controls keep a hidden native input that is
+`position: absolute`, so every scrolling box (`hostLayout` in `src/ui/host-view.ts`, the kit's
+`Pane` and `Panel`) and every field wrapper (`field` in `src/ui/kit/form.tsx`) is `relative`:
+otherwise such an input is laid out against the document at its place in the content, below the
+window in a tall pane, and the document itself scrolls. A new scrolling box needs `relative` too.
+The unit tests hold the classes; they run without a browser, so the measured check is
+`document.documentElement.scrollHeight === clientHeight` on the deployed page at 1280×800,
+1100×760 and 900×700.
+
 ## Revision
 
 `GET /api/operator/revision` (owner-only) answers `{ app, commander, inference, state }`: the commit

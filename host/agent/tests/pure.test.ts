@@ -1,8 +1,9 @@
+import { CHECK_OUTER_GRACE_SECONDS, CHECK_SCENARIOS, scenarioOf } from "@stavka/host-api";
 import { describe, expect, it } from "vitest";
 
 import { sameSecret } from "../src/auth";
-import { parseCommand } from "../src/cli";
-import { buildsToPrune, serverState } from "../src/host";
+import { parseCommand, USAGE } from "../src/cli";
+import { buildsToPrune, checkLimits, serverState } from "../src/host";
 import {
   classify,
   demuxLogStream,
@@ -156,6 +157,32 @@ describe("machine bearer", () => {
   });
 });
 
+describe("check limits", () => {
+  it("gives each scenario its own limit and waits a grace period longer", () => {
+    const limits = Object.fromEntries(
+      CHECK_SCENARIOS.map((scenario) => [scenario.name, checkLimits(scenario, undefined)]),
+    );
+    expect(limits).toMatchObject({
+      compile: { run: 150, wait: 180 },
+      smoke: { run: 240, wait: 270 },
+      chain: { run: 480, wait: 510 },
+      seize: { run: 400, wait: 430 },
+    });
+    for (const scenario of CHECK_SCENARIOS) {
+      const own = checkLimits(scenario, undefined);
+      expect(own.wait - own.run, scenario.name).toBe(CHECK_OUTER_GRACE_SECONDS);
+      expect(own.run, scenario.name).toBeGreaterThan(scenario.expected_seconds);
+    }
+  });
+
+  it("lets STAVKA_CHECK_TIMEOUT_SECONDS replace the wait for every scenario", () => {
+    for (const scenario of CHECK_SCENARIOS) {
+      expect(checkLimits(scenario, 180), scenario.name).toEqual({ run: 150, wait: 180 });
+    }
+    expect(checkLimits(scenarioOf("chain"), 10)).toEqual({ run: 1, wait: 10 });
+  });
+});
+
 describe("check container", () => {
   it("has no network, no privilege and only the given mounts", () => {
     const body = createBody({
@@ -164,10 +191,27 @@ describe("check container", () => {
       command: ["check", "smoke"],
       env: {},
       labels: { "stavka.role": "check" },
+      network: "none",
       binds: [{ source: "/home/op/stavka/agent/x", destination: "/result", readOnly: false }],
       volumes: [{ name: "reforger-game", destination: "/reforger", readOnly: true }],
     });
     expect(body.netns).toEqual({ nsmode: "none" });
+    // A scenario whose engine needs its backend: outbound only, nothing published.
+    const outbound = createBody({
+      name: "reforger-test-r2",
+      image: "localhost/stavka/reforger-server:test",
+      command: ["check", "seize"],
+      env: {},
+      labels: {},
+      network: "outbound",
+      binds: [],
+      volumes: [],
+    });
+    expect(outbound.netns).toEqual({ nsmode: "pasta" });
+    expect(outbound.privileged).toBe(false);
+    for (const key of ["portmappings", "publish_image_ports", "expose"]) {
+      expect(Object.keys(outbound)).not.toContain(key);
+    }
     expect(body.privileged).toBe(false);
     expect(body.mounts).toEqual([
       {
@@ -189,11 +233,23 @@ describe("command line", () => {
       name: "install",
       request: { build: "b-1", wait_seconds: 30 },
     });
-    expect(parseCommand(["check", "smoke"])).toEqual({ name: "check", request: { kind: "smoke" } });
+    expect(parseCommand(["check", "smoke"])).toEqual({
+      name: "check",
+      request: { kind: "smoke", scenario: "smoke" },
+    });
     expect(parseCommand(["check", "compile", "--build", "b-1"])).toEqual({
       name: "check",
-      request: { kind: "compile", build: "b-1" },
+      request: { kind: "compile", scenario: "compile", build: "b-1" },
     });
+    // Every scenario of the list, with the kind an older reader understands.
+    for (const scenario of CHECK_SCENARIOS) {
+      expect(parseCommand(["check", scenario.name]), scenario.name).toEqual({
+        name: "check",
+        request: { kind: scenario.kind, scenario: scenario.name },
+      });
+      expect(USAGE).toContain(scenario.name);
+    }
+    expect(parseCommand(["scenarios"])).toEqual({ name: "scenarios" });
     expect(parseCommand(["check-result", "r-1-abc"])).toEqual({
       name: "check-result",
       runId: "r-1-abc",
@@ -226,6 +282,10 @@ describe("command line", () => {
       ["install", "b", "--force", "1"],
       ["check", "shell"],
       ["check", "smoke", "--build"],
+      ["check", "smoke", "--build", "../x"],
+      ["check", "smoke", "--timeout", "9000"],
+      ["check"],
+      ["scenarios", "extra"],
       ["check-result", "a/b"],
       ["logs", "--limit", "501"],
       ["logs", "--tail", "5"],

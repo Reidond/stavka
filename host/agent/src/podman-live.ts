@@ -151,8 +151,11 @@ export const createBody = (spec: CheckContainerSpec) => ({
     dest: volume.destination,
     options: [volume.readOnly ? "ro" : "rw"],
   })),
-  // A check never touches a live session: the container has no network.
-  netns: { nsmode: "none" },
+  // No network unless the scenario needs the engine's backend; then outbound
+  // only, through rootless pasta as `podman run --network pasta` gives it, and
+  // never a published port. The image keeps such a run off the live backend:
+  // it pins the addon's origin to loopback and refuses to start otherwise.
+  netns: { nsmode: spec.network === "outbound" ? "pasta" : "none" },
   remove: false,
   privileged: false,
 });
