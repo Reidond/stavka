@@ -19,8 +19,12 @@ export const IMAGE = "localhost/stavka/reforger-server:latest";
 export const GAME_VERSION = "1.9.0.47";
 export const CHECK_PREFIX = "reforger-test-";
 
-/** How a check container ends: the result file it leaves, or none, or one the agent cannot read. */
-export type Outcome = "passed" | "failed" | "blocked" | "no-result" | "unreadable";
+/**
+ * How a check container ends: the result file `check.sh` leaves (`timeout`
+ * when the command's own limit ended the run), or none, or one the agent
+ * cannot read.
+ */
+export type Outcome = "passed" | "failed" | "blocked" | "timeout" | "no-result" | "unreadable";
 
 export interface Mount {
   readonly type?: string;
@@ -142,6 +146,8 @@ export class FakePodman {
   #epoch = 1_796_900_000;
   /** When anything last arrived or ended, for a host's quiet wait. */
   lastActivity = Date.now();
+  /** Podman refuses to create check containers (a full disk, a broken image store). */
+  failCreate = false;
 
   constructor(socket: string, options: { readonly server?: boolean } = {}) {
     this.socket = socket;
@@ -387,6 +393,13 @@ export class FakePodman {
       this.#record("create", request, path, created);
       if (created === "" || this.#containers.has(created)) {
         return json(response, 409, { cause: "name in use", message: "container exists" });
+      }
+      if (this.failCreate && created.startsWith(CHECK_PREFIX)) {
+        return json(response, 500, {
+          cause: "no space left on device",
+          message: "creating container storage: no space left on device",
+          response: 500,
+        });
       }
       const container: Container = {
         name: created,

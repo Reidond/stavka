@@ -63,6 +63,8 @@ export interface AgentOptions {
   readonly env?: Readonly<Record<string, string>>;
   /** Whether the game server container exists (the host unit defined it). */
   readonly server?: boolean;
+  /** The bearer the agent expects, when a caller such as the app already has one. */
+  readonly bearer?: string;
 }
 
 export class Agent {
@@ -88,7 +90,8 @@ export class Agent {
   static async start(seed: bigint, options: AgentOptions = {}): Promise<Agent> {
     const dir = mkdtempSync(join(tmpdir(), "tear-agent-"));
     // A test value, the length `openssl rand -hex 32` gives; never a real secret.
-    const bearer = createHash("sha256").update(`tear-agent-${seed}`).digest("hex");
+    const bearer =
+      options.bearer ?? createHash("sha256").update(`tear-agent-${seed}`).digest("hex");
     const agent = new Agent(dir, bearer, options.env ?? {}, options.server ?? true);
     agent.#layout();
     await agent.podman.listen();
@@ -160,6 +163,11 @@ export class Agent {
       await sleep(25);
     }
     throw new Error(`the host agent did not answer within 15 s: ${this.output.slice(-2000)}`);
+  }
+
+  /** Where the agent's HTTP API listens. */
+  get url(): string {
+    return this.#url;
   }
 
   /** One request of the HTTP API, with the agent's bearer unless told otherwise. */

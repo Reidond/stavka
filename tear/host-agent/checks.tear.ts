@@ -8,7 +8,7 @@ import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/te
 import { BUILDS, codeOf, type Reply, SCENARIOS, SCENARIO_NAMES, type Scenario } from "./support/agent.ts";
 import { CHECK_PREFIX, type Outcome, SERVER } from "./support/fake-podman.ts";
 import { agentHost, type Call, type Snap } from "./support/host.ts";
-import { LOCK_RACE, LOCK_RACE_ISSUE } from "./support/known-bugs.ts";
+import { LOCK_RACE, LOCK_RACE_ISSUE } from "../support/known-bugs.ts";
 
 type Act =
   | {
@@ -20,6 +20,7 @@ type Act =
     }
   | { readonly op: "exit"; readonly run: string; readonly outcome: Outcome }
   | { readonly op: "server"; readonly action: "start" | "stop" | "restart" }
+  | { readonly op: "podman"; readonly failCreate: boolean }
   | { readonly op: "stranger"; readonly bearer: "wrong" | "none" };
 
 /**
@@ -33,12 +34,20 @@ interface State {
   admitted: Record<string, number>;
 }
 
-const OUTCOMES: ReadonlyArray<Outcome> = ["passed", "failed", "blocked", "no-result", "unreadable"];
+const OUTCOMES: ReadonlyArray<Outcome> = [
+  "passed",
+  "failed",
+  "blocked",
+  "timeout",
+  "no-result",
+  "unreadable",
+];
 /** What the run must say for each way its container ended (README: no file or an unreadable one is `blocked`). */
 const RECORDED: Record<Outcome, string> = {
   passed: "passed",
   failed: "failed",
   blocked: "blocked",
+  timeout: "timeout",
   "no-result": "blocked",
   unreadable: "blocked",
 };
@@ -81,6 +90,8 @@ export default test<Act, State, { agent: typeof agent }>({
     for (const action of ["start", "stop", "restart"] as const) {
       out.push(choice<Act>({ op: "server", action }, 2));
     }
+    out.push(choice<Act>({ op: "podman", failCreate: true }));
+    out.push(choice<Act>({ op: "podman", failCreate: false }));
     out.push(choice<Act>({ op: "stranger", bearer: "wrong" }));
     out.push(choice<Act>({ op: "stranger", bearer: "none" }));
     return out;
@@ -100,6 +111,9 @@ export default test<Act, State, { agent: typeof agent }>({
         break;
       case "server":
         call = { as: "api", method: "POST", path: `/v1/server/${action.action}` };
+        break;
+      case "podman":
+        call = { as: "fault", failCreate: action.failCreate };
         break;
       case "stranger":
         call = {

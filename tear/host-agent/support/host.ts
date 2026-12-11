@@ -18,7 +18,11 @@ export type Call =
     }
   | { readonly as: "cli"; readonly args: ReadonlyArray<string> }
   /** The running check container with this alias ends as `outcome` says. */
-  | { readonly as: "exit"; readonly run: string; readonly outcome: Outcome };
+  | { readonly as: "exit"; readonly run: string; readonly outcome: Outcome }
+  /** Podman starts or stops refusing to create check containers. */
+  | { readonly as: "fault"; readonly failCreate: boolean }
+  /** Lets wall-clock time pass: nothing is sent. */
+  | { readonly as: "wait"; readonly ms: number };
 
 export interface Trial {
   readonly agent: Agent;
@@ -91,6 +95,14 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
     if (runId !== undefined) agent.podman.exitCheck(`${CHECK_PREFIX}${runId}`, call.outcome);
     return { status: 0, body: null };
   }
+  if (call.as === "wait") {
+    await sleep(call.ms);
+    return { status: 0, body: null };
+  }
+  if (call.as === "fault") {
+    agent.podman.failCreate = call.failCreate;
+    return { status: 0, body: null };
+  }
   if (call.as === "cli") {
     const result = await agent.cli(call.args);
     let body: unknown = result.stdout.trim();
@@ -122,7 +134,7 @@ const LIVE = new Set(["queued", "running"]);
  * container that runs until the test ends it, nothing moved for a while, and
  * every queued or running check has its container running.
  */
-const settle = async (trial: Trial): Promise<void> => {
+export const settle = async (trial: Trial): Promise<void> => {
   const { agent } = trial;
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
@@ -147,7 +159,7 @@ const settle = async (trial: Trial): Promise<void> => {
   }
 };
 
-const observe = async (trial: Trial): Promise<Snap> => {
+export const observe = async (trial: Trial): Promise<Snap> => {
   const { agent } = trial;
   const [checks, doctor, install, server, builds] = await Promise.all([
     agent.request("GET", "/v1/checks"),

@@ -13,6 +13,8 @@ export interface StackInfo {
   readonly audience: string;
   readonly ownerEmail: string;
   readonly gameBearer: string;
+  /** `HOST_AGENT_BEARER` of the app: what a host agent behind `HOST_AGENT` must expect. */
+  readonly hostBearer: string;
   readonly privateJwk: JsonWebKey;
 }
 
@@ -181,6 +183,14 @@ export class Stack {
   /** Where the Workers AI stand-in sends model calls: a Tear fake service, or nowhere. */
   async modelCallsTo(url: string | null): Promise<void> {
     await fetch(`${this.info.controlUrl}/__control/ai-target`, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+  }
+
+  /** Where the app's `HOST_AGENT` binding leads: a host agent's origin, or nowhere (a tunnel that is down). */
+  async hostAgentAt(url: string | null): Promise<void> {
+    await fetch(`${this.info.controlUrl}/__control/host-target`, {
       method: "POST",
       body: JSON.stringify({ url }),
     });

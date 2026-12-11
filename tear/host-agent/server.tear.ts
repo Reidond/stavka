@@ -9,7 +9,7 @@ import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/te
 import { BUILDS, codeOf, type Reply } from "./support/agent.ts";
 import { SERVER } from "./support/fake-podman.ts";
 import { agentHost, type Call, type Snap } from "./support/host.ts";
-import { LOCK_RACE, LOCK_RACE_ISSUE } from "./support/known-bugs.ts";
+import { LOCK_RACE, LOCK_RACE_ISSUE } from "../support/known-bugs.ts";
 
 type Build = (typeof BUILDS)[number];
 
@@ -97,7 +97,7 @@ export default test<Act, State, { agent: typeof agent }>({
       "no-bearer-in-reply",
       `a reply to ${JSON.stringify(call)} carries the machine bearer`,
     );
-    if (call.as === "exit" || !serverOp(call)) return;
+    if (call.as === "exit" || call.as === "fault" || call.as === "wait" || !serverOp(call)) return;
     if (call.as === "api") {
       const build = (call.body as { build?: string } | undefined)?.build;
       if (build === MISSING) {
