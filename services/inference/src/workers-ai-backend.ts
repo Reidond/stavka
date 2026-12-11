@@ -22,7 +22,7 @@ import { redactCredentials } from "./redact";
  * Cloudflare's documentation; `signal` is only in `@cloudflare/workers-types`
  * (spike S12 confirms whether an abort stops the upstream call).
  */
-type AiRun = (
+export type AiRun = (
   model: string,
   inputs: Record<string, unknown>,
   options: {
@@ -32,6 +32,11 @@ type AiRun = (
     readonly startWithinMs?: number;
   },
 ) => Promise<unknown>;
+
+/** The platform's binding, `env.AI`. Only the Durable Object holds it. */
+export interface WorkersAi {
+  readonly run: AiRun;
+}
 
 export interface AiBindingShape {
   /**

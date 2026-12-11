@@ -6,7 +6,7 @@ import { DetachedCalls } from "./detached-calls";
 import { makeWebHandler } from "./http";
 import { inferenceLayer } from "./layers";
 import { SqlClient, type SqlRow, type SqlValue } from "./sql";
-import { AiBinding, type AiBindingShape, WorkersAiBackendLive } from "./workers-ai-backend";
+import { AiBinding, type WorkersAi, WorkersAiBackendLive } from "./workers-ai-backend";
 
 /** The parts of the Durable Object runtime this class touches. */
 interface SqlStorageLike {
@@ -23,7 +23,7 @@ interface DurableObjectStateLike {
 }
 
 export interface InferenceEnv {
-  readonly AI: AiBindingShape;
+  readonly AI: WorkersAi;
   readonly INFERENCE_STORE: {
     readonly idFromName: (name: string) => unknown;
     readonly get: (id: unknown) => { readonly fetch: (request: Request) => Promise<Response> };

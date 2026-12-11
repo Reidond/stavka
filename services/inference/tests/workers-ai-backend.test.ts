@@ -100,9 +100,7 @@ describe("Workers AI classify (Jev)", () => {
     expect(b.calls[0]?.detached).toBe(true);
     expect(b.calls[0]?.options.gateway).toEqual({ id: "test-gateway" });
     // The same bound as an Anthropic call: half the request's deadline.
-    expect(b.calls[0]?.options.startWithinMs).toBe(
-      startWithinMs(classifyRequest().deadline_ms),
-    );
+    expect(b.calls[0]?.options.startWithinMs).toBe(startWithinMs(classifyRequest().deadline_ms));
     expect(b.calls[0]?.options.signal).toBeInstanceOf(AbortSignal);
     expect(b.calls[0]?.inputs).toEqual({
       state: { facts: ["contact 120 m north", "strength ratio 0.6"] },

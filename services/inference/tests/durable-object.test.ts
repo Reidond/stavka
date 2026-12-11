@@ -77,7 +77,6 @@ const store = (database = new DatabaseSync(":memory:")) => {
             anthropicReply(model === HAIKU ? '{"clear":{"probability":0.9}}' : '{"ok":true}'),
           );
         },
-        runDetached: () => Promise.reject(new Error("the object builds its own")),
       },
       INFERENCE_STORE: { idFromName: () => "", get: () => ({ fetch: () => Promise.reject() }) },
     } as never,
@@ -155,7 +154,6 @@ describe("InferenceStore: Anthropic calls and the alarm", () => {
     const next = await s.call<ClassifyResult>("POST", "/v1/classify", classify("c-2"));
     expect(next).toMatchObject({ status: "ok", model: HAIKU });
   });
-
 });
 
 describe("InferenceStore: Jev calls and the alarm", () => {
