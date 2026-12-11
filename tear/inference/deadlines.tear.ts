@@ -11,7 +11,7 @@
 // - A repeat of a `request_id` returns the stored result without a call, and
 //   a concurrent repeat waits for the first: one `request_id` causes at most
 //   one model call (a decide: at most two, with its one repair).
-import { assert, type Choice, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -126,11 +126,6 @@ export default test<Act, State, { inference: typeof inference }>({
       "one-call-per-request",
       `${id} caused ${reply.upstream.length} model calls`,
     );
-    if (reply.late && w.state.ids.filter((other) => other === id).length > 1) {
-      // A repeat that arrives while the first request with its id is still
-      // out waits for that request's whole deadline, not its own.
-      knownBug("repeat-waits-past-deadline", { issue: "tear-inference finding 1" });
-    }
     assert(
       !reply.late,
       "deadline-kept",
