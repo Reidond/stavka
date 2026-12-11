@@ -1,9 +1,7 @@
 // Bugs the models found and the product still has. Each is marked with
 // `knownBug` where a model meets it, so the suite stays green and a trial that
 // runs into one ends quietly; `--masks run` reports them instead. The pull
-// request that added the model describes each one with its replay token.
-
-const FOUND_IN = "https://github.com/Reidond/stavka/pull/59";
+// request that added the model (PR 59) and each issue give its replay token.
 
 /**
  * Two operations that take the same lock of the host agent (two checks, two
@@ -15,7 +13,7 @@ const FOUND_IN = "https://github.com/Reidond/stavka/pull/59";
  * file system's timing, so a trial runs into it only now and then.
  */
 export const LOCK_RACE = "lock-acquire-race";
-export const LOCK_RACE_ISSUE = `host agent lock acquire race; ${FOUND_IN}`;
+export const LOCK_RACE_ISSUE = "https://github.com/Reidond/stavka/issues/67";
 
 /**
  * Two writes of one JSON file by the host agent at once: `writeJson` writes
@@ -26,7 +24,7 @@ export const LOCK_RACE_ISSUE = `host agent lock acquire race; ${FOUND_IN}`;
  * race above is how two installs come to write the install state together.
  */
 export const TEMP_COLLISION = "json-write-temp-collision";
-export const TEMP_COLLISION_ISSUE = `host agent writeJson temporary name shared by concurrent writes; ${FOUND_IN}`;
+export const TEMP_COLLISION_ISSUE = "https://github.com/Reidond/stavka/issues/68";
 
 /**
  * An operator request whose body the contract refuses is answered 400 with an
@@ -34,4 +32,4 @@ export const TEMP_COLLISION_ISSUE = `host agent writeJson temporary name shared 
  * `@stavka/operator-api` declares for 400 (`OperatorBadRequest`).
  */
 export const BARE_400 = "operator-400-without-envelope";
-export const BARE_400_ISSUE = `operator API 400 without its envelope; ${FOUND_IN}`;
+export const BARE_400_ISSUE = "https://github.com/Reidond/stavka/issues/69";
