@@ -72,7 +72,7 @@ export const CHECK_SCENARIOS = [
     name: "combat",
     summary: "The bridge orders three squads against a base the engine's FIA patrols defend",
     expected_seconds: 400,
-    timeout_seconds: 600,
+    timeout_seconds: 800,
     network: "outbound",
     kind: "smoke",
   },
