@@ -249,6 +249,13 @@ named by UTC time; never committed).
   game"). On 2026-12-11 Steam's public branch gave the client 1.9.0.42 (build
   26639613) while the server volume held 1.9.0.47 (build 26937022, no longer
   the public build of the server app either).
+- **A `-client` connection is not an authorised one.** For the connection the
+  server logs `Server L2 connection authentication passed
+  (identity=0x00000000)` and then `NETWORK (E): Trying to register connection
+  of possibly unauthorized client.`: the client did not come through
+  Bohemia's backend, so it has no identity there. On 2026-12-11 the connection
+  got as far as the checksum test; what an identity of zero means for a
+  player's name, faction and group in a running match is not yet observed.
 - **The GPU.** `--device /dev/dri`, Mesa in the image, nothing on the host.
   `gpu-check` on 2026-12-11: `AMD Radeon RX 9070 XT (RADV GFX1201)`, Mesa
   26.2.8, OpenGL on radeonsi with direct rendering, vkcube 600 frames in under
