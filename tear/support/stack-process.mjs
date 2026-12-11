@@ -1,0 +1,289 @@
+// The Stavka deployment for Tear tests, as one Node process: the three built
+// Workers in workerd (Miniflare), configured from each service's
+// `wrangler.jsonc`, with the external services stood in for at the network
+// boundary. Nothing here imports repository source: the Workers are the
+// bundles `wrangler deploy --dry-run` wrote.
+//
+//   Cloudflare Access   The app verifies a JWT against the JWKS of
+//                       `ACCESS_TEAM_DOMAIN`. That variable points at this
+//                       process, which serves a JWKS for a key made at boot.
+//   Workers AI          `env.AI` of the inference Worker is workerd's own AI
+//                       binding. Its requests to Cloudflare (`POST /run`, the
+//                       model in `cf-consn-model-id`, `{ inputs, options }` as
+//                       the body) arrive here instead. They are forwarded
+//                       unchanged to the address a test sets (Tear's fake
+//                       service) and answered here while none is set.
+//   Host agent          Not bound: the app reports the host as not configured.
+//
+// Protocol with the parent: one JSON line on stdout once everything listens,
+// then the process runs until its stdin closes.
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import miniflarePackage from "miniflare";
+
+const { Log, LogLevel, Miniflare, supportedCompatibilityDate } = miniflarePackage;
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+/** `wrangler.jsonc` is JSON with comments and trailing commas. */
+const readJsonc = (path) => {
+  const text = readFileSync(path, "utf8");
+  let out = "";
+  let inString = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      out += char;
+      if (char === "\\") {
+        index += 1;
+        out += text[index];
+      } else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      out += char;
+    } else if (char === "/" && text[index + 1] === "/") {
+      while (index < text.length && text[index] !== "\n") index += 1;
+      out += "\n";
+    } else if (char === "/" && text[index + 1] === "*") {
+      index = text.indexOf("*/", index + 2) + 1;
+    } else out += char;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+};
+
+const service = (directory, bundle) => {
+  const config = readJsonc(resolve(root, directory, "wrangler.jsonc"));
+  const scriptPath = resolve(root, directory, bundle);
+  return {
+    config,
+    worker: {
+      name: config.name,
+      modules: true,
+      scriptPath,
+      modulesRoot: dirname(scriptPath),
+      // workerd refuses a date newer than its own build.
+      compatibilityDate:
+        config.compatibility_date > supportedCompatibilityDate
+          ? supportedCompatibilityDate
+          : config.compatibility_date,
+      compatibilityFlags: config.compatibility_flags ?? [],
+      serviceBindings: Object.fromEntries(
+        (config.services ?? []).map((entry) => [entry.binding, entry.service]),
+      ),
+      durableObjects: Object.fromEntries(
+        (config.durable_objects?.bindings ?? []).map((entry) => [
+          entry.name,
+          { className: entry.class_name, useSQLite: true },
+        ]),
+      ),
+    },
+    vars: Object.fromEntries(
+      Object.entries(config.vars ?? {}).filter(([, value]) => typeof value === "string"),
+    ),
+  };
+};
+
+const app = service("apps/stavka", "dist/worker/index.js");
+const commander = service("services/commander", "dist/index.js");
+const inference = service("services/inference", "dist/index.js");
+
+// --- stand-ins ---------------------------------------------------------------
+
+const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const kid = "tear-access-key";
+const publicJwk = { ...publicKey.export({ format: "jwk" }), kid, alg: "RS256", use: "sig" };
+const privateJwk = { ...privateKey.export({ format: "jwk" }), kid, alg: "RS256" };
+
+// Test values, made anew at every boot.
+const audience = `tear-aud-${randomBytes(8).toString("hex")}`;
+const gameBearer = `tear-bearer-${randomBytes(16).toString("hex")}`;
+const ownerEmail = "owner@tear.test";
+
+/** Where model calls go. `null`: answered here, for the probes of a tier save. */
+let aiTarget = null;
+const ai = { received: 0, finished: 0 };
+
+const readBody = (request) =>
+  new Promise((done, fail) => {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => done(Buffer.concat(chunks).toString("utf8")));
+    request.on("error", fail);
+  });
+
+const json = (response, status, body) => {
+  const text = JSON.stringify(body);
+  response.writeHead(status, {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(text),
+  });
+  response.end(text);
+};
+
+/** A well-formed answer of each provider, for calls made while no test listens. */
+const defaultAnswer = (model, inputs) => {
+  if (model.startsWith("typesafe/jev")) {
+    const answers = Object.fromEntries(
+      Object.entries(inputs?.questions ?? {}).map(([name, question]) => [
+        name,
+        question.type === "noul"
+          ? { type: "noul", noul: 0.5 }
+          : question.type === "choice"
+            ? {
+                type: "choice",
+                choice: Object.keys(question.criteria)[0],
+                confidence: 0,
+                probabilities: {},
+              }
+            : { type: "score", score: 0, confidence: 0, probabilities: {} },
+      ]),
+    );
+    return {
+      model: model === "typesafe/jev" ? "jev-1.13.0" : model.replace("typesafe/", ""),
+      answers,
+      usage: { input_tokens: 1, output_tokens: 0 },
+    };
+  }
+  return {
+    content: [{ type: "text", text: '{"ok": true}' }],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 1, output_tokens: 1 },
+  };
+};
+
+/**
+ * One request of the AI binding. Miniflare's proxy client names the URL the
+ * binding asked for in `MF-URL` and prefixes the binding's own headers with
+ * `MF-Header-`.
+ */
+const runModel = async (request, response) => {
+  ai.received += 1;
+  const text = await readBody(request);
+  const headers = {};
+  for (const [name, value] of Object.entries(request.headers)) {
+    if (name.startsWith("mf-header-") && typeof value === "string") {
+      headers[name.slice("mf-header-".length)] = value;
+    }
+  }
+  try {
+    if (aiTarget === null) {
+      const body = JSON.parse(text);
+      return json(response, 200, defaultAnswer(headers["cf-consn-model-id"] ?? "", body.inputs));
+    }
+    const asked = new URL(String(request.headers["mf-url"] ?? "https://workers-binding.ai/run"));
+    const abort = new AbortController();
+    response.on("close", () => abort.abort());
+    const upstream = await fetch(`${aiTarget}${asked.pathname}${asked.search}`, {
+      method: "POST",
+      headers: {
+        "content-type": headers["content-type"] ?? "application/json",
+        "cf-consn-model-id": headers["cf-consn-model-id"] ?? "",
+      },
+      body: text,
+      signal: abort.signal,
+    });
+    const body = await upstream.text();
+    const type = upstream.headers.get("content-type") ?? "";
+    response.writeHead(upstream.status, {
+      // The binding reads a body as JSON only under exactly this media type.
+      "content-type": type.includes("json") ? "application/json" : type || "text/plain",
+      "content-length": Buffer.byteLength(body),
+    });
+    response.end(body);
+  } catch (cause) {
+    if (!response.headersSent) json(response, 502, { error: `stand-in: ${String(cause)}` });
+  } finally {
+    ai.finished += 1;
+  }
+};
+
+const control = createServer((request, response) => {
+  const url = new URL(request.url ?? "/", "http://stack");
+  if (url.pathname === "/cdn-cgi/access/certs") {
+    return json(response, 200, { keys: [publicJwk] });
+  }
+  if (url.pathname === "/workers-ai" && request.method === "POST") {
+    return void runModel(request, response);
+  }
+  if (url.pathname === "/__control/ai-target" && request.method === "POST") {
+    return void readBody(request).then((text) => {
+      aiTarget = JSON.parse(text).url ?? null;
+      json(response, 200, { ok: true });
+    });
+  }
+  if (url.pathname === "/__control/stats") return json(response, 200, { ai });
+  return json(response, 404, { error: "no such stand-in route" });
+});
+
+await new Promise((done) => control.listen(0, "127.0.0.1", done));
+const controlUrl = `http://127.0.0.1:${control.address().port}`;
+
+// STACK_VERBOSE=1 prints what the Workers log, for debugging a model. Stdout
+// carries the one line the parent reads, so the log goes to stderr.
+const verbose = process.env.STACK_VERBOSE === "1";
+if (verbose) console.log = console.error;
+
+const miniflare = new Miniflare({
+  host: "127.0.0.1",
+  port: 0,
+  ...(verbose ? { log: new Log(LogLevel.DEBUG) } : {}),
+  workers: [
+    {
+      ...app.worker,
+      bindings: {
+        ...app.vars,
+        // The Access stand-in: issuer of the JWT and origin of the JWKS.
+        ACCESS_TEAM_DOMAIN: controlUrl,
+        ACCESS_AUD: audience,
+        OWNER_EMAILS: ownerEmail,
+        GAME_BEARER: gameBearer,
+      },
+    },
+    {
+      ...commander.worker,
+      // COMMANDER_VARS: the Commander's documented tuning variables
+      // (services/commander/README.md), chosen by the test.
+      bindings: { ...commander.vars, ...JSON.parse(process.env.COMMANDER_VARS ?? "{}") },
+    },
+    {
+      ...inference.worker,
+      bindings: inference.vars,
+      // The real binding, with this process where Cloudflare would be.
+      ai: {
+        binding: inference.config.ai.binding,
+        remoteProxyConnectionString: new URL(`${controlUrl}/workers-ai`),
+      },
+    },
+  ],
+});
+
+const appUrl = String(await miniflare.ready).replace(/\/$/, "");
+
+process.stdout.write(
+  `${JSON.stringify({
+    appUrl,
+    controlUrl,
+    issuer: controlUrl,
+    audience,
+    ownerEmail,
+    gameBearer,
+    privateJwk,
+  })}\n`,
+);
+
+const stop = async () => {
+  control.close();
+  await miniflare.dispose().catch(() => {});
+  process.exit(0);
+};
+process.stdin.on("end", stop);
+process.stdin.on("close", stop);
+process.stdin.resume();
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);

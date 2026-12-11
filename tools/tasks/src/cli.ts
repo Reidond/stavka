@@ -14,6 +14,7 @@ import {
   parseEvalArguments,
   tailwindLintTask,
   type TaskCommand,
+  tearTask,
   verificationTask,
   workspaceReplayTask,
 } from "./task-plan";
@@ -28,6 +29,7 @@ const TaskName = Schema.Literals([
   "mod-logs",
   "mod-doctor",
   "session-replay",
+  "test-tear",
 ]);
 
 class TaskUsageError extends Data.TaggedError("TaskUsageError")<{
@@ -88,6 +90,8 @@ const program = Effect.gen(function* () {
       return yield* modDoctor(repositoryRoot);
     case "session-replay":
       return yield* sessionReplay(repositoryRoot, args);
+    case "test-tear":
+      return yield* runAll(tearTask);
   }
 }).pipe(
   Effect.tapError((error) => Console.error(`\n${error._tag}: ${JSON.stringify(error)}`)),

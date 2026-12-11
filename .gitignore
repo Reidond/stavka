@@ -11,6 +11,7 @@ coverage/
 .playwright-mcp/
 playwright-report/
 test-results/
+.tear-failures/
 .output/
 .tanstack/
 .maskirovka/
