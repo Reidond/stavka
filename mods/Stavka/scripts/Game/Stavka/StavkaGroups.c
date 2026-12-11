@@ -21,6 +21,7 @@ class StavkaManagedGroup
   float strengthChangedAt;
   int previousStrength = -1;
   bool spawnedByStavka;
+  float spawnedAt;
   // Manpower taken for a spawn that has not completed yet; returned if it fails.
   int unsettledCost;
   ref map<AIAgent, int> previousLods = new map<AIAgent, int>();
@@ -62,6 +63,13 @@ class StavkaGroups
   float incomeCarry;
   // Income never lifts manpower above what the mission started with.
   int manpowerCap;
+  // Counters for the acceptance runner's first-order trials (StavkaTrials.c):
+  // waypoints the engine dropped far from their destination, the engine's
+  // reason for the last one, and orders held back until the squad could walk.
+  int drops;
+  int heldOrders;
+  string lastDropError;
+  bool describeDrops;
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
@@ -246,6 +254,7 @@ class StavkaGroups
     managed.initialBehavior = command.behavior;
     managed.spawnObjective = command.objectiveId;
     managed.deadline = Now() + 30;
+    managed.spawnedAt = Now();
     groups.Insert(managed.state.id, managed);
     config.manpower -= cost;
     managed.unsettledCost = cost;
@@ -333,6 +342,45 @@ class StavkaGroups
     SCR_AIGroupUtilityComponent utility = Utility(managed);
     if (!utility || utility.m_iStavkaMoveError < 0) return "none";
     return SCR_Enum.GetEnumName(EMoveError, utility.m_iStavkaMoveError);
+  }
+
+  // What the engine holds about a squad's movement, for the server log: no
+  // player data. Each member: metres from the leader, metres from the nearest
+  // navmesh point (-1 when none within 2 m), LOD, whether its AI runs.
+  string DescribeMovement(StavkaManagedGroup managed)
+  {
+    if (!managed.entity) return "no group";
+    string text = "age=" + Math.Round(Now() - managed.spawnedAt).ToString() + "s waypoints=";
+    array<AIWaypoint> waypoints = {};
+    managed.entity.GetWaypoints(waypoints);
+    text += waypoints.Count().ToString();
+    SCR_AIGroupUtilityComponent utility = Utility(managed);
+    if (utility && utility.GetCurrentAction()) text += " activity=" + utility.GetCurrentAction().ToString();
+    AIBaseMovementComponent groupMovement = managed.entity.GetMovementComponent();
+    if (groupMovement)
+    {
+      array<vector> path = {};
+      groupMovement.GetCurrentPath(path);
+      text += " group_path_points=" + path.Count().ToString() + " request_done=" + groupMovement.HasCompletedRequest(false).ToString();
+    }
+    vector leaderPosition = managed.state.position;
+    text += " leader=" + leaderPosition.ToString() + " members=[";
+    array<AIAgent> agents = {};
+    managed.entity.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent || !agent.GetControlledEntity()) { text += " (none)"; continue; }
+      vector position = agent.GetControlledEntity().GetOrigin();
+      float offMesh = -1;
+      AIBaseMovementComponent movement = agent.GetMovementComponent();
+      if (movement && movement.GetPathfindingComponent())
+      {
+        vector snapped;
+        if (movement.GetPathfindingComponent().GetClosestPositionOnNavmesh(position, "2 2 2", snapped)) offMesh = vector.Distance(position, snapped);
+      }
+      text += " (" + vector.DistanceXZ(position, leaderPosition).ToString(-1, 1) + "m mesh=" + offMesh.ToString(-1, 1) + " lod=" + agent.GetLOD().ToString() + " ai=" + agent.IsAIActivated().ToString() + ")";
+    }
+    return text + " ]";
   }
 
   // `announce` is false for the order a spawn gives its own squad: that order
@@ -523,6 +571,9 @@ class StavkaGroups
             // The operator's record of why: the engine's own move error.
             string dropped = "[Stavka] Order " + managed.pendingCommand + ": waypoint dropped " + Math.Round(remaining).ToString() + " m from its destination, "
               + Math.Round(now - (managed.deadline - 900)).ToString() + " s after the order, move error " + MoveError(managed);
+            drops++;
+            lastDropError = MoveError(managed);
+            if (describeDrops) Print("[Stavka] Order " + managed.pendingCommand + ": " + DescribeMovement(managed), LogLevel.NORMAL);
             // Once per order the same waypoint is given again before the order
             // fails: the first move of a squad often fails and the second holds.
             if (!managed.retried)
