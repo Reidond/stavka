@@ -203,7 +203,10 @@ its `check` lock for the limit plus 150 s.
 Measured through the agent (`host-agent check <scenario>`, version 0.4.0) on
 2026-12-11, game 1.9.0.47, while the host also ran the public server and
 seven other game containers: `compile` 2.5 s, `smoke` 81 s, `chain` 168 s
-and 178 s, `seize` 86 s, `capture` 61 s, `stats` 105 s.
+and 178 s, `seize` 86 s, `capture` 61 s, `stats` 105 s. Through `mod-check`
+from a laptop on 2026-12-11, game 1.9.0.42, while the host ran the public
+server, totals with the sync: `compile` 4.1 s, `smoke` 95 s, `chain` 174 s,
+`seize` 81 s, `capture` 75 s, `stats` 106 s, `combat` 403 s.
 
 ## mod-check
 
@@ -596,6 +599,12 @@ interval may order nothing: `commands: []` is not a failure.
    (`host_unreachable`) or fail rather than wait.
 
 ## Findings on game 1.9.0.47
+
+They hold on 1.9.0.42 as far as the checks show: on 2026-12-11 the same
+scripts compiled and every scenario passed there (`PRODUCT.md` section 9),
+the `-logStats` line has the same form, and the user agent is
+`Arma Reforger/1.9.0.42 (Headless; LINUX)`. The captures under `captures/`
+were made on 1.9.0.47.
 
 - A loose addon loads with `-addonsDir <parent> -addons <guid>`; its script
   directory must be `scripts/` in lower case.
