@@ -131,7 +131,13 @@ in `StavkaSeizing.c` (`OnMoveFailed`):
 [Stavka] Order c1796934341-201: waypoint dropped 630 m from its destination, 13 s after the order, move error STUCK; given again once.
 ```
 
-A second drop fails the order with `destination_not_reached`.
+A second drop fails the order with `destination_not_reached`. Far is more
+than the order's radius plus 50 m (`ARRIVAL_MARGIN`). A defend is treated the
+same way until its squad has once stood that close to the post: the engine
+drops the waypoint of a defend it cannot walk to as well (issue 73, a squad
+900 m from its post whose hold was answered `completed` within seconds). A
+defend whose post the squad reached completes when its waypoint goes,
+wherever the squad stands then.
 
 ## Where a squad appears and where its waypoint goes
 

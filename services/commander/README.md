@@ -167,21 +167,26 @@ general's next look is a call.
 
 ## An objective a squad cannot get to
 
-A failed receipt of a move, attack or sweep that names an objective is
-remembered in the group's memory, `GroupMemory.setbacks`
+A failed receipt of a move, attack, sweep or defend that names an objective
+is remembered in the group's memory, `GroupMemory.setbacks`
 (`src/brain/setbacks.ts`), whichever decider gave the order:
 
 - `destination_not_reached` keeps the rule commander from sending that group
-  to that objective for `UNREACHABLE_COOLDOWN_MS` (15 min); so do
-  `TIMEOUTS_BEFORE_COOLDOWN` (2) `order_timeout`s in a row on its orders there.
-  The notes say when the wait begins. A completed order there forgets it.
+  to that objective for `UNREACHABLE_COOLDOWN_MS` (15 min), to attack it or to
+  hold it; so do `TIMEOUTS_BEFORE_COOLDOWN` (2) `order_timeout`s in a row on
+  its orders there (the addon times out only a move, attack or sweep). The
+  notes say when the wait begins. A completed order there forgets it.
 - During the wait the rules give the group the next-best target, or with none
   the nearest held objective it can reach, and the intent says
-  `<group> could not get to <objective> lately.` A garrison above the
-  doctrine's share does not hand back a defender that has nothing it can attack.
+  `<group> could not get to <objective> lately.` A squad gathering for an
+  assault gathers at the held objective nearest the target that it can reach.
+  A group that can reach none of them gets no order and stays where it is. A
+  garrison above the doctrine's share does not hand back a defender that has
+  nothing it can attack.
 - The memory goes with the tactical document through `session-repository.ts`;
   a session stored before the key existed has none.
 
 The Tear model `tear/commander/unreachable.tear.ts` answers every attack with
-`destination_not_reached` or `order_timeout` and checks that the same squad is
-not sent to the same place again.
+`destination_not_reached` or `order_timeout`, and every hold with
+`destination_not_reached` (issue 73), and checks that the same squad is not
+sent to the same place again.

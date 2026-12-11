@@ -109,9 +109,10 @@ export type CommandReceipt = typeof CommandReceipt.Type;
 
 /**
  * Every `reason` the addon emits on a `failed` receipt (`StavkaGroups.c`).
- * `destination_not_reached`: the engine gave up a move, attack or sweep while
- * the squad was still far from where it was sent, and the addon's one repeat
- * of the order ended the same way. The squad could not walk there.
+ * `destination_not_reached`: the engine gave up a move, attack, sweep or
+ * defend while the squad was still far from where it was sent (a defend only
+ * before the squad reached its post), and the addon's one repeat of the order
+ * ended the same way. The squad could not walk there.
  */
 export const KNOWN_FAILURE_REASONS = [
   "invalid_or_unsupported_command",

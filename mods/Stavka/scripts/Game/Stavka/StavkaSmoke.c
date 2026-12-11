@@ -423,6 +423,20 @@ class StavkaSmoke
     return attack;
   }
 
+  // A hold as the rule commander gives it: its post and 50 m around it.
+  StavkaCommand HoldOrder(string id, string groupId, vector position)
+  {
+    StavkaCommand defend = new StavkaCommand();
+    defend.id = id;
+    defend.kind = "defend_group";
+    defend.groupId = groupId;
+    defend.position = position;
+    defend.hasPosition = true;
+    defend.radius = 50;
+    defend.valid = true;
+    return defend;
+  }
+
   // Two commanded squads are ordered against an undefended base that the
   // campaign's own rules let their faction take (not a headquarters, in radio
   // range). With the engine's attribute as shipped nothing happens while they
@@ -554,6 +568,24 @@ class StavkaSmoke
       lost = registry.receipts.Get("smoke-lost-attack");
       Check(lost.status == "failed" && lost.reason == "destination_not_reached", "an order whose waypoint ends far from its destination fails as destination_not_reached");
       Check(second.state.status == "idle", "a squad whose order failed is idle");
+      // A hold the same way (issue 73): the engine drops the waypoint of a
+      // defend whose post the squad cannot walk to.
+      registry.Execute(HoldOrder("smoke-lost-defend", second.state.id, seizeHome));
+      second.entity.RemoveWaypoint(second.waypoint);
+      registry.Refresh();
+      StavkaCommandReceipt lostHold = registry.receipts.Get("smoke-lost-defend");
+      array<AIWaypoint> posted = {};
+      second.entity.GetWaypoints(posted);
+      Check(lostHold.status == "accepted" && second.retried && second.waypoint && posted.Find(second.waypoint) >= 0, "a hold whose waypoint is dropped far from its post is given again once");
+      second.entity.RemoveWaypoint(second.waypoint);
+      registry.Refresh();
+      lostHold = registry.receipts.Get("smoke-lost-defend");
+      Check(lostHold.status == "failed" && lostHold.reason == "destination_not_reached", "a hold whose waypoint ends far from its post fails as destination_not_reached");
+      // A hold whose post the squad reached was carried out when its waypoint goes.
+      registry.Execute(HoldOrder("smoke-held-defend", second.state.id, second.state.position));
+      second.entity.RemoveWaypoint(second.waypoint);
+      registry.Refresh();
+      Check(registry.receipts.Get("smoke-held-defend").status == "completed" && !second.retried, "a hold whose waypoint is dropped at its post completes");
       registry.Execute(AttackOrder("smoke-seize-attack", group.state.id, objective.position));
       registry.Execute(AttackOrder("smoke-seize-attack-2", second.state.id, objective.position));
       Check(registry.receipts.Get("smoke-seize-attack").status == "accepted" && group.targetBase == seizeBase, "attack order on a base is accepted and tied to that base");
