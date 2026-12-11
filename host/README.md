@@ -7,12 +7,12 @@ lives under `~/stavka` and in rootless Podman storage.
 | Path | What it is |
 |---|---|
 | `reforger/Dockerfile` | The `reforger-server` image: Debian, SteamCMD, uv with a managed Python for the helpers. No game files and no credentials. Labelled `stavka.game-version` from `game.lock` |
-| `reforger/entrypoint.sh` | `install`, `version`, `server`, `check`, `report`, `capture-selftest` |
+| `reforger/entrypoint.sh` | `install`, `version`, `public`, `server`, `check`, `report`, `capture-selftest` |
 | `reforger/check.sh` | The check itself, inside the container: start the server, watch its log, build the result. Used by `mod-check` and by the host agent |
 | `reforger/report.py` | Builds the one result document from a run directory |
 | `reforger/run-check.sh` | Host side of `mod-check`: lock, run directory, throwaway container, outer deadline, teardown |
 | `reforger/capture.py` | Check-only capture endpoint and scripted commander |
-| `reforger/game.lock` | The pinned Steam build and game version |
+| `reforger/game.lock` | The pinned Steam build and game version: the build Steam's public branch serves (below) |
 | `reforger/reforger-server.container` | Quadlet unit for the long-running server |
 | `reforger/profile.example/` | Credential-free template of the server profile |
 | `agent/` | The host agent: control API and CLI for the containers above (`agent/README.md`) |
@@ -43,6 +43,112 @@ version label, and a check is `blocked` (`game_version_mismatch`) when the
 volume holds another build. Checks mount the volume read-only and never
 contact Steam. The host agent and the tunnel connector are installed as their
 own READMEs describe.
+
+### Which build: Steam's public branch
+
+The server runs the build that Steam's public branch serves, because that is
+the build players have. A client joins only a server whose game scripts have
+the same checksum, so a client on another game version is refused at connect.
+`--install-game` installs the public branch (anonymous SteamCMD, no `-beta`),
+and `game.lock` pins what it installed.
+
+Since 2026-12-11 the pin is build 26634883 of the dedicated server, which
+reports `version 1.9.0.42 built 2026-11-12 19:48:40 UTC`, engine 193598. Before
+it, the volume held build 26937022, game 1.9.0.47 (built 2026-11-25), engine
+193814. That build was what the public branch served when the first install
+began on 2026-12-10 at about 15:24 UTC. Steam's app info says the public branch
+was set back at 15:24:47 UTC (game, app 1874880, to build 26639613) and
+15:25:33 UTC (server, to build 26634883), while that install was still
+downloading; it finished on 1.9.0.47 at 15:38 UTC. On 2026-12-11 a client on
+the public branch was refused by our server with `RplConnection::ValidationError
+remote script source code checksum does not match! local=0x5B01A3DC75790A8D
+remote=0x6F3D04892725EFEA`. Running 1.9.0.42 is a reversible decision of
+2026-12-11 (`PRODUCT.md` section 9). The 1.9.0.47 volume is kept as an archive
+(below).
+
+The pin goes stale whenever Bohemia moves the public branch, forward or back.
+To see whether it has moved:
+
+```bash
+ssh silverblue podman run --rm localhost/stavka/reforger-server:latest public
+```
+
+It asks Steam anonymously for the public builds of the server (1874900) and
+the game (1874880) and prints them next to the pin, then `status=current`
+(exit 0) when the public server build is the pinned one, `status=moved`
+(exit 1) when it is not, `status=unknown` (exit 2) when Steam gave no answer.
+With `-v stavka-reforger-server:/reforger:ro` it also prints the installed
+build. Steam's app info has build ids, not game versions. The game version is
+in the server's log (`Creating game instance(ArmaReforgerScripted), version
+…`) and in every check document (`game_version`). A player or a client
+refused with the checksum error above is the other sign.
+
+When it has moved:
+
+1. Export the volume (below), so the build that worked stays recoverable.
+2. Stop the server: `systemctl --user stop reforger-server`. The install
+   replaces the game files under it. The stop fails while another container
+   uses the server's network namespace (`--network container:reforger-server`,
+   as the game client container does): Podman refuses to remove a container
+   that has dependents. That container has to be removed first.
+3. `host/bin/host-setup --install-game`. It installs the public build and
+   prints its build id (`buildid=…`).
+4. In `reforger/game.lock` set `BUILD_ID`, the two depot manifests and
+   `INSTALLED` from the volume's `steamapps/appmanifest_1874900.acf`, then run
+   `host/bin/host-setup` again so the image carries the new lock.
+5. `pnpm mod:check -- --scenario compile`. Its document's `game_version` and
+   the log's `Initializing engine, version …` are the game and engine
+   versions: set `GAME_VERSION` and `ENGINE_VERSION`, and run `host-setup`
+   again for the image label.
+6. Run every scenario (below). If the addon fails, fix it, or restore the
+   archive and the old lock.
+7. `systemctl --user start reforger-server`, then
+   `podman exec stavka-host-agent host-agent status`: the bridge `connected`
+   and the new `game_version`.
+
+### Keeping a build recoverable
+
+Before a game install, export the volume to an owner-only archive:
+
+```bash
+ssh silverblue 'umask 077; mkdir -p ~/stavka/backups && chmod 700 ~/stavka/backups
+  f=~/stavka/backups/stavka-reforger-server-<version>-build<build>.tar
+  podman volume export stavka-reforger-server --output "$f" && chmod 600 "$f"
+  sha256sum "$f" > "$f.sha256"'
+```
+
+Podman writes the archive world-readable whatever the umask, hence the
+`chmod`. On the host it takes about 10 s for the 12 GB. The archive kept since
+2026-12-11:
+
+| Archive | Build | Bytes | sha256 |
+|---|---|---|---|
+| `~/stavka/backups/stavka-reforger-server-1.9.0.47-build26937022.tar` | 26937022, 1.9.0.47 | 11998357504 | `ae23045a5eb4ca74dd74ca80fc8986add2790984cf3054b84ff7826f351c4eb0` |
+
+To go back to an archived build:
+
+```bash
+ssh silverblue
+f=~/stavka/backups/stavka-reforger-server-1.9.0.47-build26937022.tar
+sha256sum -c "$f.sha256"
+systemctl --user stop reforger-server   # after removing containers that use its network
+flock -n ~/stavka/lock sh -c "
+  podman run --rm --network none --entrypoint /bin/sh -v stavka-reforger-server:/reforger \
+    localhost/stavka/reforger-server:latest -c 'find /reforger -mindepth 1 -delete' &&
+  podman volume import stavka-reforger-server $f"
+```
+
+The volume is emptied first because `podman volume import` only adds and
+overwrites; files of the newer build that the archive lacks would stay. The
+lock keeps a check from starting on a half-restored volume (the host agent's
+checks take their own lock, so stop them too). Then, on a developer machine,
+put the archived build's values back in `reforger/game.lock` (for 1.9.0.47:
+`BUILD_ID=26937022`, `GAME_VERSION=1.9.0.47`, `ENGINE_VERSION=193814`,
+manifests `2717250436140259120` and `2055048128810116400`, as at commit
+`d412678`), run `host/bin/host-setup`, and start the server with
+`systemctl --user start reforger-server`. A client on the public branch
+cannot join a server on an archived build that the public branch no longer
+serves.
 
 Build contexts on the host are fixed: `~/stavka/build/reforger` for the game
 image (`host-setup`) and `~/stavka/build/agent` for the host agent
