@@ -16,6 +16,7 @@ describe("task plans", () => {
       "format check",
       "Stavka app Tailwind diagnostics",
       "typecheck",
+      "operator parity",
       "build",
       "unit tests",
     ]);

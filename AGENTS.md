@@ -28,6 +28,16 @@
 - Make every web application feel like a desktop shell: use `100vh` as a fallback immediately followed by `100dvh`, keep the document viewport bounded, and put overflow scrolling on explicit content panes with `min-height: 0`.
 - Human surfaces must retain Cloudflare Access verification for HTTP and WebSocket upgrades.
 
+## Operator surfaces
+
+- Every operator feature is an endpoint of the operator API, defined contract-first in `@stavka/operator-api`. Nothing the owner can see or do exists only in the web UI or only in the CLI.
+- The web UI (`apps/stavka`) and the `stavka` CLI (`@stavka/cli`, run as `pnpm stavka <command>`) both cover every endpoint, and both derive their client from that contract with `HttpApiClient`. An operator feature is added in one change: the endpoint, its Worker handler, its control in the web UI, and its command in `apps/cli/src/table.ts`.
+- `pnpm verify` runs the operator parity check of `@stavka/tasks` (`tools/tasks/src/parity.ts`). It fails when an endpoint has no CLI command, when a CLI command names an endpoint that no longer exists, when a command is outside the command table, or when the web UI's sources do not reach an endpoint. An endpoint the web UI has no control for is an exception declared, with its reason, in that file; do not add one to make the check pass.
+- The CLI's command table is keyed by a type derived from the contract, and its command tree and help are built from the table. Keep it that way: no command defined outside the table, no hand-written list of endpoints.
+- Text the web UI shows in a dialog or a state (what a grant authorizes, whether a debrief will use a model, what a restart drops) lives in the app's view modules (`apps/stavka/src/ui/*-view.ts`, exported as `@stavka/app/view/*`); the CLI imports it instead of repeating it.
+- The CLI acts as the owner through Cloudflare Access: it sends the application token that `cloudflared access token -app=<origin>` prints, never a service token, and never prints, logs, or stores it. Destructive commands ask for confirmation unless `--yes` is given.
+- A `stavka` command against the deployment is a live operator action, like a click in the web UI. It is never part of `pnpm verify` or CI.
+
 ## Tooling architecture
 
 - Keep every root `package.json` script as a short single-command alias. Do not embed file lists, configuration matrices, or shell control operators such as `&&` and `||` in package scripts.

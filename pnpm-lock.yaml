@@ -35,6 +35,33 @@ importers:
         specifier: 4.1.10
         version: 4.1.10(@types/node@24.3.0)(@vitest/browser-preview@4.1.10)(@voidzero-dev/vite-plus-core@0.2.7(@types/node@24.3.0)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.20.5)(typescript@7.0.2)(yaml@2.9.1))
 
+  apps/cli:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 4.0.0-beta.102
+        version: 4.0.0-beta.102(effect@4.0.0-beta.102)(ioredis@5.11.1(supports-color@10.2.2))
+      '@stavka/app':
+        specifier: workspace:*
+        version: link:../stavka
+      '@stavka/commander-api':
+        specifier: workspace:*
+        version: link:../../packages/commander-api
+      '@stavka/host-api':
+        specifier: workspace:*
+        version: link:../../packages/host-api
+      '@stavka/inference-api':
+        specifier: workspace:*
+        version: link:../../packages/inference-api
+      '@stavka/operator-api':
+        specifier: workspace:*
+        version: link:../../packages/operator-api
+      '@stavka/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      effect:
+        specifier: 4.0.0-beta.102
+        version: 4.0.0-beta.102
+
   apps/stavka:
     dependencies:
       '@fontsource-variable/geist':
@@ -55,6 +82,9 @@ importers:
       '@stavka/inference-api':
         specifier: workspace:*
         version: link:../../packages/inference-api
+      '@stavka/operator-api':
+        specifier: workspace:*
+        version: link:../../packages/operator-api
       '@stavka/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -151,6 +181,21 @@ importers:
         specifier: 4.0.0-beta.102
         version: 4.0.0-beta.102
 
+  packages/operator-api:
+    dependencies:
+      '@stavka/commander-api':
+        specifier: workspace:*
+        version: link:../commander-api
+      '@stavka/host-api':
+        specifier: workspace:*
+        version: link:../host-api
+      '@stavka/inference-api':
+        specifier: workspace:*
+        version: link:../inference-api
+      effect:
+        specifier: 4.0.0-beta.102
+        version: 4.0.0-beta.102
+
   packages/protocol:
     dependencies:
       effect:
@@ -212,9 +257,15 @@ importers:
       '@effect/platform-node':
         specifier: 4.0.0-beta.102
         version: 4.0.0-beta.102(effect@4.0.0-beta.102)(ioredis@5.11.1(supports-color@10.2.2))
+      '@stavka/cli':
+        specifier: workspace:*
+        version: link:../../apps/cli
       '@stavka/inference-api':
         specifier: workspace:*
         version: link:../../packages/inference-api
+      '@stavka/operator-api':
+        specifier: workspace:*
+        version: link:../../packages/operator-api
       effect:
         specifier: 4.0.0-beta.102
         version: 4.0.0-beta.102

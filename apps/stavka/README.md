@@ -5,13 +5,29 @@ It serves the game ingress, the operator API and the operator UI.
 
 ## Layout
 
-- `src/api`: the contract (`HttpApi`) for the game ingress and the operator API.
+- `src/api`: the contract (`HttpApi`) for the game ingress. The operator API's contract is the
+  package `@stavka/operator-api`, re-exported here, so the `stavka` CLI imports the same one.
 - `src/worker`: the Worker. Access verification, machine bearer, handlers, static assets.
 - `src/ui`: the operator SPA (React, `@ui-sdk/react` behaviours, Stavka's own tokens), built into `dist/client` and served as Worker assets.
   - `src/ui/styles.css`: the design tokens (`@theme`) and the few component classes.
   - `src/ui/kit`: the styled components every page is built from: buttons, badges, banners, panels, tables, fields, selects, dialogs.
 - `tests`: in-process tests of the whole Worker handler with fake Commander, inference and host
   agent services, and the engine's captured bodies from `host/captures`.
+
+## Command line
+
+Everything the operator UI shows and does is also a command of the `stavka` CLI (`apps/cli`), over
+the same operator API: `pnpm stavka --help` lists the commands by page. `pnpm verify` fails when
+the contract, the UI and the CLI stop covering the same endpoints (`tools/tasks/src/parity.ts`).
+The view modules `src/ui/{format,host-view,models-view,revision-view,session-view}.ts` are exported
+as `@stavka/app/view/*` so the CLI prints the texts the pages and dialogs show.
+
+The CLI signs in as the owner through Cloudflare Access, never with the game's service token. Once
+per machine, run `cloudflared access login https://stavka.sands.red`; after that each command asks
+`cloudflared access token -app=https://stavka.sands.red` for the application token and sends it as
+the `cf-access-token` header. Access verifies it at the edge and the Worker then verifies the
+identity and the owner allow-list exactly as it does for the browser. The CLI never prints, logs
+or stores the token. `STAVKA_ORIGIN` names another origin. See `apps/cli/README.md`.
 
 ## Scripts
 

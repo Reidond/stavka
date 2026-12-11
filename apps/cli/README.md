@@ -1,0 +1,104 @@
+# @stavka/cli
+
+`stavka`: the operator's command line. Every view and action of the web UI at
+`https://stavka.sands.red`, over the same operator API (`@stavka/operator-api`), as the signed-in
+owner. It exists so that the owner, and Claude operating Stavka for the owner, can read and control
+the deployment from a terminal.
+
+```sh
+pnpm stavka --help                      # every command, grouped by the page it stands for
+pnpm stavka session grant --help        # one command: its page and control, its endpoint, its flags
+pnpm stavka sessions list
+pnpm stavka session show <session> <faction>
+pnpm stavka host logs --level all --contains Stavka --json
+```
+
+`pnpm stavka --help` is the list of commands; it is printed from the same table the commands are
+built from, so it cannot fall behind. The groups are the web UI's pages:
+
+| Group                | Page                       | Covers                                                                                                                                                                  |
+| -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions`           | Sessions                   | The list of sessions.                                                                                                                                                   |
+| `session`            | Session (the war room)     | Control strip and map, decisions, one decision end to end, commands, unmatched receipts, log, debrief; grant, renew, revoke, switch mode, end mission, export, rewrite. |
+| `models`             | Models                     | Tiers and mapping, provider state, probe, save mapping and caps, usage.                                                                                                 |
+| `host`               | Host                       | Status, start, stop, restart, builds, install, checks and their results, logs, doctor.                                                                                  |
+| `whoami`, `revision` | The shell around the pages | Who the deployment says you are; which commit each service runs.                                                                                                        |
+
+## Output and exit codes
+
+- Text on stdout by default. `--json` prints the operator API's answer instead, as one JSON document.
+- What a dialog or hint of the web UI would say (what a grant authorizes, whether a debrief will use
+  a model, how many players a restart drops) goes to stderr, so stdout stays the answer.
+- A failure is printed on stderr with its code, as text or with `--json` as
+  `{ "error": { "code", "message", "kind" } }`.
+
+| Exit | Kind           | When                                                                                                                                                               |
+| ---- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0    | done           | The call succeeded.                                                                                                                                                |
+| 1    | `failure`      | The app, a service behind it or the game host did not do it; a check that did not pass; an install whose bridge did not connect; a probe that did not answer `ok`. |
+| 2    | `usage`        | The command line or a setting was wrong. Nothing was sent.                                                                                                         |
+| 3    | `unauthorized` | No Access token, a token Access did not accept, or an identity that is not the owner.                                                                              |
+| 4    | `not_found`    | The session, decision, check run or build does not exist.                                                                                                          |
+| 5    | `refused`      | The contract said no (a stale epoch, no grant, a busy host, a rejected probe, a bad request), or a destructive action was not confirmed.                           |
+
+The kind of a declared error follows the HTTP status the contract gives it (401 and 403, 404, 400
+and 409, anything else), read from the contract itself.
+
+## Confirmation
+
+Stop, restart, install, end mission, revoke and rewrite print the text of the web UI's dialog and
+ask. `--yes` confirms. Without a terminal and without `--yes` the action is refused and nothing is
+sent, so a script or an agent has to say `--yes` on purpose. Revoke and rewrite have no dialog in
+the web UI; the CLI asks for them as well, because one ends model use and the other authorizes a
+model call outside any grant.
+
+## Authentication
+
+The CLI acts as the owner, through Cloudflare Access. It never uses the game's service token: a
+service token does not authorize an operator route.
+
+1. Once, on the machine: `cloudflared access login https://stavka.sands.red`. A browser opens, the
+   owner signs in, and `cloudflared` keeps the application token.
+2. Every run: the CLI runs `cloudflared access token -app=<origin>` and sends the token as the
+   `cf-access-token` header, which Access verifies at the edge before the app verifies the
+   identity again and checks the owner allow-list.
+
+The CLI holds the token in memory for the run, as a redacted value. It does not print, log or store
+it, and it does not relay anything `cloudflared` prints. When there is no token, or Access does not
+accept it (expired), the CLI says to run the login command again and exits 3. A redirect to the
+Access login page is reported, never followed.
+
+| Variable             | Default                    | Meaning                                                  |
+| -------------------- | -------------------------- | -------------------------------------------------------- |
+| `STAVKA_ORIGIN`      | `https://stavka.sands.red` | The origin to call and to ask `cloudflared` a token for. |
+| `STAVKA_CLOUDFLARED` | `cloudflared`              | The `cloudflared` executable, when it is not on `PATH`.  |
+
+Running a command against the deployment is a live operator action, like using the web UI. It is
+never part of `pnpm verify` or CI.
+
+## Parity with the web UI
+
+"They always match" is structural:
+
+- The contract is one package, `@stavka/operator-api`. The Worker implements it, the web UI and the
+  CLI derive their typed client from it (`HttpApiClient`).
+- `src/table.ts` maps every endpoint to its commands. Its keys are a type derived from the contract,
+  so an endpoint without a command, or a command for an endpoint that is gone, does not compile.
+  The command tree and the help are built from the table, so a command outside it does not exist.
+- The texts of the web UI's dialogs and states come from the app's view modules
+  (`@stavka/app/view/*`), which the CLI imports instead of repeating them.
+- `pnpm verify` runs the operator parity check of `@stavka/tasks` (`tools/tasks/src/parity.ts`),
+  which reads the contract, this table, the command tree and the web UI's sources, and fails when
+  they do not cover the same endpoints.
+
+To add an operator feature: add the endpoint to `@stavka/operator-api`, implement it in the Worker,
+add the control to the web UI and the command to `src/table.ts`, in one change.
+
+## Layout
+
+- `src/main.ts`: the entry point; exit codes.
+- `src/table.ts`: endpoint to commands. `src/root.ts`: the command tree and the help built from it.
+- `src/commands`: one file per page.
+- `src/client.ts`, `src/access.ts`, `src/settings.ts`: the client, the Access token, the settings.
+- `src/output.ts`, `src/text.ts`, `src/failure.ts`: `--json`, `--yes`, confirmation, text layout,
+  failures and their exit codes.

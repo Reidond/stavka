@@ -1,0 +1,354 @@
+import { ago, count, duration, usd, utcDay } from "@stavka/app/view/format";
+import {
+  type Drafts,
+  draftsFrom,
+  notStartedText,
+  probeLabel,
+  providerStates,
+  saveStep,
+  saveStepText,
+  saveSummary,
+  settingsFrom,
+  TIERS,
+} from "@stavka/app/view/models";
+import {
+  Day,
+  ModelId,
+  type ProbeResult,
+  type Tier,
+  TIER_OPERATION,
+  type TierMapping,
+  type UsageReport,
+} from "@stavka/inference-api";
+import { Effect, Option } from "effect";
+import { Argument, Flag } from "effect/unstable/cli";
+
+import { Operator } from "../client";
+import { define } from "../command";
+import { CliFailure, failure } from "../failure";
+import { emit, explain } from "../output";
+import { blocks, facts, indent, section, table } from "../text";
+
+const about: Record<Tier, string> = {
+  "stavka/sergeant": "Classifies each group's situation every few seconds.",
+  "stavka/commander": "The general: writes the faction's orders.",
+  "stavka/heavy": "Writes the debrief after the mission.",
+};
+
+/** A tier by its short name, as the flags and arguments take it. */
+const SHORT = {
+  sergeant: "stavka/sergeant",
+  commander: "stavka/commander",
+  heavy: "stavka/heavy",
+} as const;
+type Short = keyof typeof SHORT;
+const SHORTS: ReadonlyArray<Short> = ["sergeant", "commander", "heavy"];
+
+const probeText = (probe: ProbeResult | null, now: number): string => {
+  if (probe === null) return "Never probed";
+  const said = probe.status === "ok" || probe.message === "" ? "" : ` ${probe.message}`;
+  return `${probeLabel(probe)}: ${probe.model}, ${duration(probe.latency_ms)}, ${ago(probe.probed_at_ms, now)}.${said}`;
+};
+
+const providersText = (mapping: TierMapping, now: number): string => {
+  const notStarted = notStartedText(mapping, now);
+  return [
+    ...providerStates(mapping, now).map((state) =>
+      [`${state.label}.`, state.detail, state.message].filter((part) => part !== null).join(" "),
+    ),
+    ...(notStarted === null ? [] : [`Timer: ${notStarted}`]),
+  ].join("\n");
+};
+
+const spentToday = (usage: UsageReport, today: string): Record<Tier, number> => {
+  const spent: Record<Tier, number> = {
+    "stavka/sergeant": 0,
+    "stavka/commander": 0,
+    "stavka/heavy": 0,
+  };
+  for (const row of usage.rows) if (row.day === today) spent[row.tier] += row.spend_usd;
+  return spent;
+};
+
+const tiersText = (mapping: TierMapping, usage: UsageReport, now: number): string => {
+  const spent = spentToday(usage, utcDay(now));
+  return blocks(
+    ...TIERS.map((tier) => {
+      const state = mapping.tiers[tier];
+      const cap = state?.daily_spend_cap_usd ?? 0;
+      return section(
+        `${tier} · ${TIER_OPERATION[tier]}`,
+        facts([
+          ["Does", about[tier]],
+          ["Exact model", state === null ? "Unmapped" : state.model],
+          ["Daily cap, USD", String(cap)],
+          ["Spend", `${usd(spent[tier])} of ${usd(cap)} today (UTC)`],
+          ["Last probe", probeText(state?.last_probe ?? null, now)],
+        ]),
+      );
+    }),
+    mapping.updated_at_ms === null
+      ? "Nothing is saved yet: these are the proposals. `stavka models save` saves them."
+      : `Mapping saved ${ago(mapping.updated_at_ms, now)}.`,
+    section("Providers", providersText(mapping, now)),
+  );
+};
+
+export const modelsTiers = define({
+  path: ["models", "tiers"],
+  page: "Models",
+  control: "the Tiers panel",
+  summary: "Tier mapping, daily caps, spend today, last probe and provider state",
+  details: [
+    "With --json, { mapping, usage }: the tier mapping and today's usage rows the spend is summed from.",
+  ],
+  config: {},
+  run: () =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const now = Date.now();
+      const today = utcDay(now);
+      const [mapping, usage] = yield* Effect.all(
+        [
+          operator.call((api) => api.models.tiers()),
+          operator.call((api) => api.models.usage({ query: { from: today, to: today } })),
+        ],
+        { concurrency: 2 },
+      );
+      yield* emit({ mapping, usage }, (value) => tiersText(value.mapping, value.usage, Date.now()));
+    }),
+});
+
+export const modelsProviders = define({
+  path: ["models", "providers"],
+  page: "Models",
+  control: "the provider badges at the top of the Tiers panel",
+  summary: "What the last call or probe showed of each provider, and calls the timer dropped",
+  details: [
+    "The key itself is never returned: only whether it is stated present, and what a call showed.",
+  ],
+  config: {},
+  run: () =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const mapping = yield* operator.call((api) => api.models.tiers());
+      yield* emit(
+        { credentials: mapping.credentials, detached_calls: mapping.detached_calls ?? null },
+        () => providersText(mapping, Date.now()),
+      );
+    }),
+});
+
+const tierArgument = Argument.choice("tier", SHORTS).pipe(
+  Argument.withDescription("sergeant, commander or heavy: the tier stavka/<name>"),
+);
+
+export const modelsProbe = define({
+  path: ["models", "probe"],
+  page: "Models",
+  control: "the Probe button of a tier",
+  summary: "Probe an exact model for a tier: one minimal live call",
+  details: [
+    "Without --model it probes the model the tier is mapped to, as the button probes the field's text.",
+    "A probe is a live model call. Exit 0 when the probe answered ok, 1 otherwise.",
+  ],
+  config: {
+    tier: tierArgument,
+    model: Flag.string("model").pipe(
+      Flag.withSchema(ModelId),
+      Flag.withDescription("The exact model id to probe, e.g. the one you are about to save"),
+      Flag.optional,
+    ),
+  },
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const tier = SHORT[input.tier];
+      const stated = Option.getOrUndefined(input.model);
+      const model =
+        stated ?? (yield* operator.call((api) => api.models.tiers())).tiers[tier]?.model;
+      if (model === undefined) {
+        return yield* failure(
+          "refused",
+          "TIER_UNMAPPED",
+          `${tier} is unmapped, so there is no model to probe.`,
+          "Name one with --model.",
+        );
+      }
+      const result = yield* operator.call((api) =>
+        api.models.probe({ payload: { operation: TIER_OPERATION[tier], model } }),
+      );
+      yield* emit(
+        result,
+        (value) => `${tier} · ${value.operation}: ${probeText(value, Date.now())}`,
+      );
+      if (result.status !== "ok") {
+        return yield* failure(
+          "failure",
+          "PROBE_FAILED",
+          `The probe of ${model} answered ${probeLabel(result)}.`,
+        );
+      }
+    }),
+});
+
+const tierFlags = (short: Short) => ({
+  model: Flag.string(`${short}-model`).pipe(
+    Flag.withSchema(ModelId),
+    Flag.withDescription(`Exact model for stavka/${short}`),
+    Flag.optional,
+  ),
+  cap: Flag.float(`${short}-cap`).pipe(
+    Flag.withDescription(`Daily cap in USD for stavka/${short}: a number, 0 or more`),
+    Flag.filter(
+      (value) => Number.isFinite(value) && value >= 0,
+      (value) => `--${short}-cap must be a number, 0 or more, not ${value}`,
+    ),
+    Flag.optional,
+  ),
+  unmap: Flag.boolean(`unmap-${short}`).pipe(
+    Flag.withDescription(`Leave stavka/${short} unmapped (the field left empty)`),
+  ),
+});
+
+export const modelsSave = define({
+  path: ["models", "save"],
+  page: "Models",
+  control: "the Exact model and Daily cap fields and the Save mapping button",
+  summary: "Save the tier mapping and spend caps",
+  details: [
+    "Starts from the saved mapping, as the form does, and changes only what the flags name.",
+    "Prints what the save will do before sending it: a tier whose model changed is probed first (a live model call), and if a probe fails nothing is saved (PROBE_REJECTED, exit 5).",
+    "--dry-run prints that and sends nothing.",
+  ],
+  config: {
+    sergeant: tierFlags("sergeant"),
+    commander: tierFlags("commander"),
+    heavy: tierFlags("heavy"),
+    dryRun: Flag.boolean("dry-run").pipe(
+      Flag.withDescription("Print what the save would do and send nothing"),
+    ),
+  },
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const mapping = yield* operator.call((api) => api.models.tiers());
+      const saved = draftsFrom(mapping);
+      const draft = (short: Short) => {
+        const flags = input[short];
+        const before = saved[SHORT[short]];
+        if (flags.unmap) return { model: "", cap: before.cap };
+        return {
+          model: Option.getOrElse(flags.model, () => before.model),
+          cap: Option.match(flags.cap, { onNone: () => before.cap, onSome: String }),
+        };
+      };
+      const drafts: Drafts = {
+        "stavka/sergeant": draft("sergeant"),
+        "stavka/commander": draft("commander"),
+        "stavka/heavy": draft("heavy"),
+      };
+      const settings = settingsFrom(drafts);
+      if (settings === undefined) {
+        return yield* failure("usage", "BAD_CAP", "A daily cap is not a number, 0 or more.");
+      }
+      yield* explain(
+        "Save mapping",
+        ...TIERS.flatMap((tier) => {
+          const step = saveStepText[saveStep(mapping, tier, drafts[tier])];
+          const model = drafts[tier].model.trim();
+          return [
+            `${tier}: ${model === "" ? "Unmapped" : `${model}, daily cap ${drafts[tier].cap} USD`}${step === null ? "" : `. ${step}`}`,
+          ];
+        }),
+        saveSummary(mapping, drafts),
+      );
+      if (input.dryRun) {
+        return yield* emit({ dry_run: true, settings }, () => "Dry run: nothing was sent.");
+      }
+      const next = yield* operator
+        .call((api) => api.models.putTiers({ payload: settings }))
+        .pipe(
+          Effect.mapError((error) =>
+            error.code === "PROBE_REJECTED"
+              ? new CliFailure({
+                  kind: error.kind,
+                  code: error.code,
+                  message: `Nothing was saved: a changed model failed its probe. ${error.message}`,
+                  detail: error.detail,
+                })
+              : error,
+          ),
+        );
+      const usage = yield* operator.call((api) => {
+        const today = utcDay(Date.now());
+        return api.models.usage({ query: { from: today, to: today } });
+      });
+      yield* emit({ mapping: next, usage }, (value) =>
+        blocks("The mapping was saved.", tiersText(value.mapping, value.usage, Date.now())),
+      );
+    }),
+});
+
+const dayFlag = (name: string, description: string) =>
+  Flag.string(name).pipe(Flag.withSchema(Day), Flag.withDescription(description), Flag.optional);
+
+export const modelsUsage = define({
+  path: ["models", "usage"],
+  page: "Models",
+  control: "the Usage panel (last 7 days) and its spend-by-day bars",
+  summary: "Model calls, tokens and spend by day, tier and model",
+  details: ["Default: the last seven UTC days, as the panel shows."],
+  config: {
+    from: dayFlag("from", "First UTC day, YYYY-MM-DD. Default: six days before --to"),
+    to: dayFlag("to", "Last UTC day, YYYY-MM-DD. Default: today"),
+  },
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const now = Date.now();
+      const to = Option.getOrElse(input.to, () => utcDay(now));
+      const from = Option.getOrElse(input.from, () => utcDay(Date.parse(`${to}T00:00:00Z`), 6));
+      const usage = yield* operator.call((api) => api.models.usage({ query: { from, to } }));
+      yield* emit(usage, ({ rows }) => {
+        if (rows.length === 0) {
+          return `No usage from ${from} to ${to} (UTC). Model calls appear here by day, tier and model.`;
+        }
+        const byDay = new Map<string, number>();
+        for (const row of rows) byDay.set(row.day, (byDay.get(row.day) ?? 0) + row.spend_usd);
+        const sorted = [...rows].sort((left, right) =>
+          left.day === right.day
+            ? left.tier.localeCompare(right.tier)
+            : left.day < right.day
+              ? 1
+              : -1,
+        );
+        const total = rows.reduce((sum, row) => sum + row.spend_usd, 0);
+        return blocks(
+          `Usage, ${from} to ${to} (UTC): ${usd(total)} in total.`,
+          section(
+            "Spend by day",
+            indent(
+              [...byDay.entries()]
+                .sort(([left], [right]) => (left < right ? -1 : 1))
+                .map(([day, spend]) => `${day}  ${usd(spend)}`)
+                .join("\n"),
+              "",
+            ),
+          ),
+          table(
+            ["Day", "Tier", "Model", "Calls", "Input tokens", "Output tokens", "Spend"],
+            sorted.map((row) => [
+              row.day,
+              row.tier,
+              row.model,
+              count(row.calls),
+              count(row.input_tokens),
+              count(row.output_tokens),
+              usd(row.spend_usd),
+            ]),
+          ),
+        );
+      });
+    }),
+});

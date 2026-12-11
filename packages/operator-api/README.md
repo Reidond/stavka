@@ -1,0 +1,32 @@
+# @stavka/operator-api
+
+The contract of the operator API: everything the owner can do with a deployment, as one Effect
+`HttpApi`. Schemas and endpoint definitions only.
+
+```ts
+import { OperatorApi, operatorEndpoints, type OperatorEndpointKey } from "@stavka/operator-api";
+```
+
+- `apps/stavka` implements it in the Worker (`HttpApiBuilder`) and its UI calls it
+  (`HttpApiClient`).
+- `apps/cli` calls it with the same derived client and maps every endpoint to a command.
+- `tools/tasks` reads it for the parity check of `pnpm verify`.
+
+| Group        | Endpoints under `/api/operator`                                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `me`         | `get`                                                                                                                                                        |
+| `sessions`   | `list`, `get`, `grant`, `revoke`, `setMode`, `decision`, `endMission`, `debrief`, `rewriteDebrief`, `exportDebrief`                                          |
+| `models`     | `tiers`, `putTiers`, `probe`, `usage`                                                                                                                        |
+| `host`       | `status`, `start`, `stop`, `restart`, `installAddon`, `startInstall`, `installState`, `listBuilds`, `startCheck`, `listChecks`, `getCheck`, `logs`, `doctor` |
+| `deployment` | `get` (`/revision`)                                                                                                                                          |
+
+Every group carries the `OwnerGate` middleware: the verified Access identity must be on the owner
+allow-list, and a service token never passes. The app provides the implementation.
+
+`OperatorEndpointKey` is `group.endpoint` for every endpoint, as a type; `operatorEndpoints()` is
+the same list at run time with each method and path, and `operatorErrorStatus(error)` is the HTTP
+status the contract answers a declared error with. A table keyed by `OperatorEndpointKey` stops
+compiling when an endpoint is added or removed, which is how the CLI is held to the contract.
+
+`errors.ts` also holds the error envelope and the two gate errors the game ingress of the app
+shares (`errorEnvelope`, `AccessRequired`, `AppUnavailable`).

@@ -7,6 +7,7 @@ import { Console, Data, Effect, Schema } from "effect";
 
 import { deployProduction } from "./deploy";
 import { modCheck, modDeploy, modDoctor, modLogs } from "./mod";
+import { operatorParity } from "./parity";
 import { runReplay } from "./replay";
 import { runSequentially } from "./run";
 import { sessionReplay } from "./session-replay";
@@ -22,6 +23,7 @@ const TaskName = Schema.Literals([
   "verify",
   "eval",
   "lint-tailwind",
+  "parity",
   "deploy-production",
   "mod-check",
   "mod-deploy",
@@ -76,6 +78,8 @@ const program = Effect.gen(function* () {
         return yield* Console.log("lint:tailwind: no application with Tailwind classes yet.");
       }
       return yield* runAll(tailwindLintTask);
+    case "parity":
+      return yield* operatorParity(repositoryRoot);
     case "deploy-production":
       return yield* deployProduction(repositoryRoot);
     case "mod-check":

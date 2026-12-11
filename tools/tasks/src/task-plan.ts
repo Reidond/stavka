@@ -20,7 +20,16 @@ export const tailwindLintTask: ReadonlyArray<TaskCommand> = [
 ];
 
 /**
- * `pnpm verify`: lint, format check, Tailwind diagnostics, typecheck, build and
+ * The operator API, the web UI and the `stavka` CLI cover the same endpoints:
+ * `src/parity.ts`. It runs after the typecheck, which is where a missing entry
+ * of the CLI's command table fails first.
+ */
+export const operatorParityTask: ReadonlyArray<TaskCommand> = [
+  pnpm("operator parity", "--filter", "@stavka/tasks", "run", "parity"),
+];
+
+/**
+ * `pnpm verify`: lint, format check, Tailwind diagnostics, typecheck, operator parity, build and
  * deterministic unit tests, in that order, stopping at the first failure. It is
  * what CI runs. Never deploys and never calls a provider.
  */
@@ -29,6 +38,7 @@ export const verificationTask: ReadonlyArray<TaskCommand> = [
   pnpm("format check", "exec", "vp", "fmt", "--check"),
   ...tailwindLintTask,
   pnpm("typecheck", "--recursive", "--if-present", "run", "typecheck"),
+  ...operatorParityTask,
   pnpm("build", "--recursive", "--if-present", "run", "build"),
   pnpm("unit tests", "exec", "vp", "test", "--run"),
 ];
