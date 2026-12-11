@@ -70,7 +70,11 @@ uid=\$(id -u); gid=\$(id -g)
 # label=disable: the addon directory carries the server container's private
 # SELinux label and must not be relabelled. seccomp and unmask: Steam's runtime
 # (pressure-vessel) makes its own user namespaces inside the container.
-podman run -d --name $client \
+# --rm: while this container exists, even stopped, Podman refuses to remove
+# $server, so its unit's stop, restart and boot-time run --replace fail and the
+# game server stays down. With --rm a stopped client is gone, and Podman
+# removes it at its first command after a reboot.
+podman run -d --rm --name $client \
   --network container:$server \
   --userns=keep-id --user \$uid:\$gid \
   --passwd-entry \"player:*:\$uid:\$gid:Stavka game client:/home/player:/bin/bash\" \
@@ -119,6 +123,7 @@ if podman container exists $client; then
   then=\$(podman inspect $client --format '{{index .Config.Labels \"stavka.server-started\"}}')
   if [ \"\$now\" = \"\$then\" ]; then echo 'network: shared with the running $server'
   else echo 'network: stale, $server restarted since; run host/bin/game-client restart'; fi
+  echo 'server unit: systemctl --user stop/restart $server fails while this container exists; host/bin/game-client stop first, start after'
 fi"
     ;;
   gpu-check) in_client "client-gpu-check" ;;

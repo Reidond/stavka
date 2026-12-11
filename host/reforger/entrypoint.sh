@@ -1,14 +1,33 @@
 #!/bin/sh
-# reforger <install|version|server|check|report|capture-selftest|shell> [args...]
+# reforger <install|version|public|server|check|report|capture-selftest|shell> [args...]
 set -eu
 
 APP_ID=1874900
+# The game client players run. Its build id differs from the server's, but a
+# client joins only a server of the same game version.
+CLIENT_APP_ID=1874880
 GAME_DIR=/reforger
 MANIFEST="$GAME_DIR/steamapps/appmanifest_${APP_ID}.acf"
+LOCK=/opt/stavka/game.lock
 
 build_id() {
   [ -f "$MANIFEST" ] || { echo "not-installed"; return 0; }
   sed -n 's/^[[:space:]]*"buildid"[[:space:]]*"\([0-9]*\)".*/\1/p' "$MANIFEST" | head -n 1
+}
+
+# The build Steam's public branch serves now, per app, from anonymous app info:
+# "<app> <buildid> <timeupdated>" for the server and the client. Reads nothing
+# from the volume and changes nothing.
+public_builds() {
+  /opt/steamcmd/steamcmd.sh +login anonymous +app_info_update 1 \
+    +app_info_print "$APP_ID" +app_info_print "$CLIENT_APP_ID" +quit 2>&1 \
+  | awk -v apps="$APP_ID $CLIENT_APP_ID" '
+      /AppID : [0-9]+/ { match($0, /AppID : [0-9]+/); app = substr($0, RSTART + 8, RLENGTH - 8); branches = 0; pub = 0; next }
+      /^[[:space:]]*"branches"[[:space:]]*$/ { branches = 1; next }
+      branches && /^[[:space:]]*"public"[[:space:]]*$/ { pub = 1; next }
+      pub && $1 == "\"buildid\"" { gsub(/"/, "", $2); build[app] = $2 }
+      pub && $1 == "\"timeupdated\"" { gsub(/"/, "", $2); updated[app] = $2; branches = 0; pub = 0 }
+      END { n = split(apps, list, " "); for (i = 1; i <= n; i++) print list[i], (list[i] in build ? build[list[i]] : "unknown"), (list[i] in updated ? updated[list[i]] : 0) }'
 }
 
 # Check-only capture mode (STAVKA_CAPTURE=1, set by run-check and never by the
@@ -145,6 +164,24 @@ case "$cmd" in
   version)
     echo "buildid=$(build_id)"
     ;;
+  public)
+    # Has Steam's public branch moved away from the pin? Anonymous app info
+    # only, no volume needed. Exit 0 when the public server build is the
+    # pinned one, 1 when it is another, 2 when Steam gave no answer.
+    builds="$(public_builds)"
+    printf '%s\n' "$builds" | while read -r app build updated; do
+      echo "public app=$app buildid=$build updated=$(date -u -d "@$updated" +%FT%TZ)"
+    done
+    pinned="$(sed -n 's/^BUILD_ID=//p' "$LOCK" | head -n 1)"
+    echo "pinned app=$APP_ID buildid=$pinned version=$(sed -n 's/^GAME_VERSION=//p' "$LOCK" | head -n 1)"
+    echo "installed app=$APP_ID buildid=$(build_id)"
+    public="$(printf '%s\n' "$builds" | awk -v app="$APP_ID" '$1 == app { print $2 }')"
+    case "$public" in
+      ''|unknown) echo "status=unknown"; exit 2 ;;
+      "$pinned") echo "status=current" ;;
+      *) echo "status=moved"; exit 1 ;;
+    esac
+    ;;
   server)
     [ -x "$GAME_DIR/ArmaReforgerServer" ] || {
       echo "reforger: game is not installed in $GAME_DIR; run the install command first" >&2
@@ -185,7 +222,7 @@ case "$cmd" in
     exec /bin/sh "$@"
     ;;
   *)
-    echo "usage: reforger <install|version|server|check|report|capture-selftest|shell> [args...]" >&2
+    echo "usage: reforger <install|version|public|server|check|report|capture-selftest|shell> [args...]" >&2
     exit 64
     ;;
 esac

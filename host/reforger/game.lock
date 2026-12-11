@@ -1,10 +1,18 @@
 # Pinned Arma Reforger dedicated server build. mod-check reports `blocked`
 # (game_version_mismatch) when the volume holds any other Steam build.
 # Update only together with an explicit `host/bin/host-setup --install-game`.
+#
+# The pin follows Steam's public branch, the build players have: a client
+# joins only a server of its own game version (host/README.md, "Which build").
+# `podman run --rm localhost/stavka/reforger-server:latest public` says
+# whether the public branch has moved away from this pin.
+# Before 2026-12-11: BUILD_ID=26937022, GAME_VERSION=1.9.0.47,
+# ENGINE_VERSION=193814, manifests 2717250436140259120 and 2055048128810116400
+# (backup and restore in host/README.md).
 APP_ID=1874900
-BUILD_ID=26937022
-GAME_VERSION=1.9.0.47
-ENGINE_VERSION=193814
-DEPOT_1874901_MANIFEST=2717250436140259120
-DEPOT_1874902_MANIFEST=2055048128810116400
-INSTALLED=2026-12-10
+BUILD_ID=26634883
+GAME_VERSION=1.9.0.42
+ENGINE_VERSION=193598
+DEPOT_1874901_MANIFEST=7738628130080542279
+DEPOT_1874902_MANIFEST=7819949356857984310
+INSTALLED=2026-12-11
