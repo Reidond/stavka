@@ -26,6 +26,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Option,
   Schema,
@@ -72,6 +73,33 @@ export class InferenceService extends Context.Service<InferenceService, Inferenc
 
 /** Probes are one minimal call; they get more room than a live classify. */
 export const PROBE_DEADLINE_MS = { classify: 10_000, decide: 60_000 } as const;
+
+/**
+ * A repeat whose deadline ends less than this after the call's does not move
+ * the call's end: the call's result answers it, before its own deadline. Two
+ * requests sent together with the same `deadline_ms` then share one end,
+ * whichever arrived first.
+ */
+const MIN_EXTENSION_MS = 250;
+
+/** When a call has to end, and the `deadline_ms` that set it, for the message. */
+interface Deadline {
+  readonly at: number;
+  readonly ms: number;
+}
+
+/**
+ * The call for one `request_id`, shared by every request with that id that
+ * waits for it. It ends by the latest of their deadlines, and is cancelled
+ * when none of them waits any more.
+ */
+interface Shared {
+  readonly hash: string;
+  readonly done: Deferred.Deferred<unknown, ServiceError>;
+  deadline: Deadline;
+  waiting: number;
+  fiber: Fiber.Fiber<unknown, ServiceError> | undefined;
+}
 
 const TIERS = ["stavka/sergeant", "stavka/commander", "stavka/heavy"] as const;
 const MESSAGE_LIMIT = 500;
@@ -248,32 +276,38 @@ export const InferenceServiceLive = Layer.effect(
     const usageRepository = yield* UsageRepository;
     const observations = yield* ObservationRepository;
 
-    /** Requests being served now, so a concurrent repeat waits for the first. */
-    const inFlight = new Map<
-      string,
-      { readonly hash: string; readonly done: Deferred.Deferred<unknown, ServiceError> }
-    >();
+    /** Calls being made now, by operation and `request_id`. */
+    const inFlight = new Map<string, Shared>();
+
+    /** Waits until the deadline, read again when it comes, has passed; returns its `deadline_ms`. */
+    const passed = (deadline: () => Deadline): Effect.Effect<number> =>
+      Effect.gen(function* () {
+        const { at, ms } = deadline();
+        const left = at - (yield* Clock.currentTimeMillis);
+        if (left <= 0) return ms;
+        yield* Effect.sleep(Duration.millis(left));
+        return yield* passed(deadline);
+      });
 
     /**
-     * Runs one model interaction under the deadline. Passing the deadline
+     * Runs one model interaction until its deadline. Passing the deadline
      * interrupts the backend call, which aborts the request to the provider.
-     * `leftMs`: what is left of the deadline when the call starts, if less.
+     * The deadline is read again when it comes, as a repeat may move it later.
      */
     const timed = <A>(
-      deadlineMs: number,
+      deadline: () => Deadline,
       run: (usage: Meter) => Effect.Effect<Outcome<A>, ReplayMiss>,
-      leftMs: number = deadlineMs,
     ) =>
       Effect.gen(function* () {
         const usage = meter();
         const started = yield* Clock.currentTimeMillis;
-        const outcome = yield* run(usage).pipe(
-          Effect.timeoutOption(Duration.millis(Math.max(0, Math.min(deadlineMs, leftMs)))),
-          Effect.map(
-            Option.getOrElse(
-              (): Outcome<A> => ({
+        const outcome = yield* Effect.raceFirst(
+          run(usage),
+          passed(deadline).pipe(
+            Effect.map(
+              (ms): Outcome<A> => ({
                 status: "timeout",
-                message: `no answer within ${deadlineMs} ms; the call was cancelled`,
+                message: `no answer within ${ms} ms; the call was cancelled`,
               }),
             ),
           ),
@@ -412,8 +446,8 @@ export const InferenceServiceLive = Layer.effect(
         message: `request_id ${request.request_id} was already used for a different ${operation} request`,
       });
 
-      /** `deadlineAt`: when this request's `deadline_ms`, counted from its arrival, ends. */
-      const fresh = (deadlineAt: number) =>
+      /** `deadline`: when the call has to end, read again when it comes. */
+      const fresh = (deadline: () => Deadline) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           const day = dayOf(now);
@@ -447,11 +481,7 @@ export const InferenceServiceLive = Layer.effect(
             });
           }
 
-          const { outcome, usage, latency_ms } = yield* timed(
-            request.deadline_ms,
-            options.call(saved.model),
-            deadlineAt - (yield* Clock.currentTimeMillis),
-          );
+          const { outcome, usage, latency_ms } = yield* timed(deadline, options.call(saved.model));
           yield* usageRepository.add({
             day,
             tier: request.tier,
@@ -480,7 +510,7 @@ export const InferenceServiceLive = Layer.effect(
           return options.shape(outcome, { model: saved.model, latency_ms, usage });
         });
 
-      const owned = (deadlineAt: number) =>
+      const owned = (deadline: () => Deadline) =>
         Effect.gen(function* () {
           const stored = yield* idempotency.find(operation, request.request_id);
           if (Option.isSome(stored)) {
@@ -495,7 +525,7 @@ export const InferenceServiceLive = Layer.effect(
               ),
             );
           }
-          const result = yield* fresh(deadlineAt);
+          const result = yield* fresh(deadline);
           const now = yield* Clock.currentTimeMillis;
           yield* idempotency.store({
             operation,
@@ -509,55 +539,99 @@ export const InferenceServiceLive = Layer.effect(
         });
 
       /**
-       * A concurrent repeat waits for the request already being served, but
-       * only until its own deadline: then it gets `timeout`, and the first
-       * request goes on and stores its result for later repeats.
+       * This request's deadline passed while the call goes on for another
+       * request with this `request_id` and a later deadline.
        */
-      const repeatTimedOut = options.shape(
+      const goesOn = options.shape(
         {
           status: "timeout",
-          message: `no answer within ${request.deadline_ms} ms: an earlier request with this request_id is still waiting for the model; repeat it to read that request's result once it is stored`,
+          message: `no answer within ${request.deadline_ms} ms; the call goes on for another request with this request_id and a later deadline; repeat it to read the result once it is stored`,
         },
         { model: "", latency_ms: request.deadline_ms, usage: meter() },
       );
 
       const key = `${operation}:${request.request_id}`;
-      const serve = (deadlineAt: number): Effect.Effect<Result, ServiceError> =>
+
+      /**
+       * Joins the call for this `request_id`, or starts it when there is none:
+       * synchronous, so no other request can come between the read and the
+       * write. `undefined` when the call in flight is for a different request.
+       */
+      const join = (deadline: Deadline) => {
+        const existing = inFlight.get(key);
+        if (existing === undefined) {
+          const shared: Shared = {
+            hash,
+            done: Deferred.makeUnsafe<unknown, ServiceError>(),
+            deadline,
+            waiting: 1,
+            fiber: undefined,
+          };
+          inFlight.set(key, shared);
+          return { shared, start: true };
+        }
+        if (existing.hash !== hash) return undefined;
+        existing.waiting += 1;
+        if (deadline.at >= existing.deadline.at + MIN_EXTENSION_MS) existing.deadline = deadline;
+        return { shared: existing, start: false };
+      };
+
+      /** The last request to stop waiting cancels a call that has not ended. */
+      const leave = (shared: Shared) =>
+        Effect.suspend(() => {
+          shared.waiting -= 1;
+          return shared.waiting > 0 || shared.fiber === undefined
+            ? Effect.void
+            : Fiber.interrupt(shared.fiber);
+        });
+
+      /**
+       * The call's exit, or none when this request's deadline passed first
+       * and the call goes on for a request with a later deadline.
+       */
+      const wait = (shared: Shared, deadlineAt: number) =>
         Effect.gen(function* () {
-          const done = yield* Deferred.make<unknown, ServiceError>();
-          const running = yield* Effect.sync(() => {
-            const existing = inFlight.get(key);
-            if (existing === undefined) inFlight.set(key, { hash, done });
-            return existing;
-          });
-          if (running === undefined) {
-            return yield* owned(deadlineAt).pipe(
-              Effect.onExit((exit) =>
-                Effect.sync(() => inFlight.delete(key)).pipe(
-                  Effect.andThen(Deferred.done(done, exit)),
-                ),
-              ),
-            );
-          }
-          if (running.hash !== hash) return yield* reused;
           const left = deadlineAt - (yield* Clock.currentTimeMillis);
-          const waited = yield* Deferred.await(running.done).pipe(
+          const waited = yield* Deferred.await(shared.done).pipe(
             Effect.exit,
             Effect.timeoutOption(Duration.millis(Math.max(0, left))),
           );
-          if (Option.isNone(waited)) return repeatTimedOut;
+          if (Option.isSome(waited) || shared.deadline.at > deadlineAt) return waited;
+          // The call ends by this request's deadline: its own timer is ending it.
+          return Option.some(yield* Effect.exit(Deferred.await(shared.done)));
+        });
+
+      const serve = (deadline: Deadline): Effect.Effect<Result, ServiceError> =>
+        Effect.gen(function* () {
+          const joined = join(deadline);
+          if (joined === undefined) return yield* reused;
+          const { shared } = joined;
+          if (joined.start) {
+            // The call runs in a fiber of its own: it goes on while any
+            // request with this request_id waits for it, not only the first.
+            shared.fiber = yield* owned(() => shared.deadline).pipe(
+              Effect.onExit((exit) =>
+                Effect.sync(() => {
+                  if (inFlight.get(key) === shared) inFlight.delete(key);
+                }).pipe(Effect.andThen(Deferred.done(shared.done, exit))),
+              ),
+              Effect.forkDetach,
+            );
+          }
+          const waited = yield* wait(shared, deadline.at).pipe(Effect.ensuring(leave(shared)));
+          if (Option.isNone(waited)) return goesOn;
           const exit = waited.value;
           if (Exit.isSuccess(exit)) return exit.value as Result;
-          // The first request went away (its caller cancelled it) before it
-          // stored a result: this one is served on its own, in what is left
-          // of its deadline.
-          if (Cause.hasInterruptsOnly(exit.cause)) return yield* serve(deadlineAt);
+          // The call was cancelled before it stored a result, though this
+          // request still waited: it is served again, in what is left of its
+          // deadline.
+          if (Cause.hasInterruptsOnly(exit.cause)) return yield* serve(deadline);
           return yield* Effect.failCause(exit.cause);
         });
 
       return Effect.gen(function* () {
         const arrived = yield* Clock.currentTimeMillis;
-        return yield* serve(arrived + request.deadline_ms);
+        return yield* serve({ at: arrived + request.deadline_ms, ms: request.deadline_ms });
       });
     };
 
@@ -640,7 +714,9 @@ export const InferenceServiceLive = Layer.effect(
         request.operation === "classify"
           ? classifyWith(request.model, PROBE_CLASSIFY)
           : decideWith(request.model, PROBE_DECIDE, check, 0);
-      const { outcome, latency_ms } = yield* timed(PROBE_DEADLINE_MS[request.operation], run);
+      const ms = PROBE_DEADLINE_MS[request.operation];
+      const deadline: Deadline = { at: (yield* Clock.currentTimeMillis) + ms, ms };
+      const { outcome, latency_ms } = yield* timed(() => deadline, run);
       const probed_at_ms = yield* Clock.currentTimeMillis;
       yield* observe("probe", request.model, outcome, probed_at_ms);
       return {

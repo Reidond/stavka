@@ -216,10 +216,11 @@ every `classify` and `decide` answers `failed`.
   unmapped tier, the spend cap, an id the backend does not call, a call the
   alarm did not start) is not an observation.
 - **Deadline.** `deadline_ms` covers the whole request, including a repair
-  and, for a concurrent repeat, the wait for the request already being served
-  (Idempotency, below). It counts from the request's arrival. When it passes,
-  the fiber is interrupted, which aborts the `AbortSignal` given to
-  `env.AI.run`, and the result is `timeout`.
+  and, for a concurrent repeat, the wait for the call it shares
+  (Idempotency, below). It counts from the request's arrival, and the request
+  is answered by then. The call ends at the latest deadline of the requests
+  that wait for it: when that passes, the call's fiber is interrupted, which
+  aborts the `AbortSignal` given to `env.AI.run`, and the result is `timeout`.
 - **Repair.** A decision whose output is not valid JSON for `output_schema`
   (JSON Schema 2020-12, checked with `@cfworker/json-schema`) is retried once
   with the rejected reply and the validation errors, then `invalid`. Both
@@ -227,16 +228,18 @@ every `classify` and `decide` answers `failed`.
   `output_schema` that cannot be compiled is HTTP 400.
 - **Idempotency.** Results are stored per operation and `request_id` for 24
   hours, whatever their status, and a repeat returns the stored result without
-  a call. A concurrent repeat waits for the first, within its own
-  `deadline_ms`: when that passes first, the repeat gets `timeout` with the
-  message `no answer within <deadline_ms> ms: an earlier request with this
-request_id is still waiting for the model; …`, nothing is stored for it, and
-  the first request goes on, under its own deadline, and stores its result for
-  later repeats. A repeat never extends or shortens the first request's call.
-  If the first request is cancelled by its caller before it stores a result,
-  a repeat still waiting is served on its own, in what is left of its
-  deadline. A `request_id` reused for a different request (by `requestHash`)
-  is HTTP 400.
+  a call. Requests with the same `request_id` that arrive while its call is
+  running share that call. It runs until the latest of their deadlines (a
+  repeat whose deadline ends less than 250 ms after the call's does not move
+  it, so requests sent together with one deadline share one end whichever
+  arrives first), and it is cancelled once none of them waits any more: a
+  caller that goes away stops waiting. Each request is answered by its own
+  deadline, with the call's result, or with `timeout` and the message
+  `no answer within <deadline_ms> ms; the call goes on for another request
+with this request_id and a later deadline; …` when another request still
+  waits; nothing is stored for that answer. The call's result is stored when
+  the call ends. Which request arrived first does not matter. A `request_id`
+  reused for a different request (by `requestHash`) is HTTP 400.
 - **Spend cap.** Spend is tokens times the configured price, kept in
   nano-dollars per tier and UTC day. A call is refused with `limited`,
   `reason: "spend_cap"` and `reset_at_ms` at the next UTC midnight once the

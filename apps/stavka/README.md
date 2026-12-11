@@ -96,6 +96,27 @@ The unit tests hold the classes; they run without a browser, so the measured che
 `document.documentElement.scrollHeight === clientHeight` on the deployed page at 1280×800,
 1100×760 and 900×700.
 
+## Live view
+
+The pages poll the operator API; there is no WebSocket, so every read passes the Access gate
+like any other request. `usePolled` (`src/ui/hooks.ts`) keeps a read going for as long as the page
+is open:
+
+- Every read has a timeout (30 s by default; the war room 8 s), after which its fetch is aborted
+  and it counts as failed. `request` (`src/ui/client.ts`) always resolves, whatever the call does.
+- After a failed read the next one waits 1, 2, 4 s and so on, up to 30 s (the war room 8 s).
+- A heartbeat every second starts a read whose timer a background tab lost, and replaces a read
+  that outlived its timeout without settling.
+- Reads stop while the page is hidden. When it is shown again, restored from the back-forward
+  cache or back online, and the last good read is older than the interval, a read starts at once
+  and replaces one still hanging from before.
+
+Every read of the war room is the whole `SessionDetail`, so the first read after a gap brings the
+whole view up to date. The control strip's View cell says how current it is (`src/ui/live-view.ts`):
+`LIVE`, `STALE` once the last good read is older than two intervals and two seconds or one read
+failed, `DISCONNECTED` after two failed reads in a row, each with the time of the read shown and
+when the next try is; `Reconnect now` reads at once.
+
 ## Revision
 
 `GET /api/operator/revision` (owner-only) answers `{ app, commander, inference, state }`: the commit
