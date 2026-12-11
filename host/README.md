@@ -20,6 +20,8 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/host-setup` | Explicit operator action: build the image, create the volume, install or update the game, install the server unit |
 | `bin/agent-update` | Explicit operator action: build the host agent on the host from a commit and restart it, or roll it back (`agent/README.md`) |
 | `bin/mod-check` | The check loop, run from a developer machine |
+| `client/` | The `game-client` image: Steam for Linux, a display on the GPU, noVNC and the tools to drive it. No game files, no account. For tests that need a player ("The game client", below) |
+| `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
 | `captures/arma-<version>-seize/` | The `seize` scenario: two squads attack an enemy base and it becomes `friendly`, with the capture progress in between |
@@ -322,6 +324,86 @@ The server does not start without credentials. Until
 prints why and exits 0, and the container is `stopped`. Only two starts skip
 that test, because they cannot reach a backend: `-noBackend`, and the
 check-only capture mode.
+
+## The game client
+
+Some behaviour needs a player on the server ("a player joining a group
+revokes Commander control of it", `PRODUCT.md` section 8). `host/bin/game-client`
+runs a real Arma Reforger client on the host for that: the Windows game under
+Steam for Linux and Proton, on a virtual display that renders on the host's
+GPU, driven by screenshots and synthetic input. It is an explicit operator
+action, outside CI and `pnpm verify`, and nothing else depends on it.
+
+```bash
+host/bin/game-client build       # the image, from host/client, on the host
+host/bin/game-client start       # the display and the viewer
+host/bin/game-client gpu-check   # Vulkan device, OpenGL renderer, vkcube
+host/bin/game-client steam       # Steam on the display; the owner signs in
+host/bin/game-client play        # the game, as a client of the server
+host/bin/game-client shot join /tmp/join.png   # a screenshot, kept on the host
+host/bin/game-client xdo mousemove 960 540 click 1
+host/bin/game-client stop
+```
+
+| Container | What it is |
+|---|---|
+| `stavka-game-client` | Xvnc with the GPU's render node, a window manager, Steam, Proton and the game. It joins the network namespace of `reforger-server` (`--network container:reforger-server`), so the server is `127.0.0.1:2001` for it and no game port is published anywhere. It opens no port itself: its VNC is the Unix socket `~/stavka/client/run/vnc.sock` |
+| `stavka-game-client-view` | noVNC and websockify, bridging a browser to that socket. Published on the host's `127.0.0.1:6080` only. A second container because one that shares another's network cannot publish a port |
+
+Both come from `localhost/stavka/game-client:latest`, built in
+`~/stavka/build/client`. State is under `~/stavka/client`, every directory
+`0700`: `home` (Steam's own state, its library and the game, about 3 GB before
+the game is installed), `run` (the socket and logs), `evidence` (screenshots,
+named by UTC time; never committed).
+
+- **Watching and signing in.** `ssh -N -L 6080:127.0.0.1:6080 silverblue`, then
+  `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale`. There is no VNC
+  password: the viewer listens on the host's loopback only and is reached
+  through SSH, and the socket behind it is in a directory only the owner can
+  enter. Steam's sign-in and Steam Guard are the owner's, typed in that page;
+  no tool here enters, reads or stores a credential, and Steam keeps its own
+  session in `~/stavka/client/home`.
+- **A restart of `reforger-server` ends the shared network.** A stopped
+  container's network namespace is gone and the new one is another. `status`
+  says `network: stale` then; `host/bin/game-client restart` starts the client
+  in the new one. Steam stays signed in.
+- **The addon.** The client mounts the directory the server loads its addon
+  from, `~/stavka/agent/addons`, read-only at `/addons`, so both always run the
+  same build. The container runs with SELinux labelling off for that reason:
+  the directory carries the server container's private label, and relabelling
+  it would lock the server out.
+- **The game's parameters.** `play` runs
+  `steam -applaunch 1874880 -client -addonsDir Z:\addons -addons 6A4B4D6187F605E0 -window -noSplash`.
+  `-client` makes the game connect to a server on its own machine, which here
+  is the shared loopback (its log: `Starting RPL client … 127.0.0.1:2001`);
+  `-addonsDir` and `-addons` are the server's own pair, with Wine's `Z:` for
+  the container's root. Steam starts it through BattlEye's launcher under
+  Proton Experimental. The game's logs are in
+  `~/stavka/client/home/.local/share/Steam/steamapps/compatdata/1874880/pfx/drive_c/users/steamuser/Documents/My Games/ArmaReforger/logs`.
+- **Client and server must be the same game version.** The server compares
+  script checksums and drops a client of another version at once
+  (`RplConnection::ValidationError remote script source code checksum does not
+  match`, `group=4 reason=2`; the client shows "Unable to initialize the
+  game"). On 2026-12-11 Steam's public branch gave the client 1.9.0.42 (build
+  26639613) while the server volume held 1.9.0.47 (build 26937022, no longer
+  the public build of the server app either).
+- **A `-client` connection is not an authorised one.** For the connection the
+  server logs `Server L2 connection authentication passed
+  (identity=0x00000000)` and then `NETWORK (E): Trying to register connection
+  of possibly unauthorized client.`: the client did not come through
+  Bohemia's backend, so it has no identity there. On 2026-12-11 the connection
+  got as far as the checksum test; what an identity of zero means for a
+  player's name, faction and group in a running match is not yet observed.
+- **The GPU.** `--device /dev/dri`, Mesa in the image, nothing on the host.
+  `gpu-check` on 2026-12-11: `AMD Radeon RX 9070 XT (RADV GFX1201)`, Mesa
+  26.2.8, OpenGL on radeonsi with direct rendering, vkcube 600 frames in under
+  2 s. Xvnc has no monitor, and with no viewer connected its frame clock ticks
+  about once a second, so a program that waits for vertical sync renders one
+  frame a second (vkcube: 60 frames in 57 s). The image therefore sets
+  `MESA_VK_WSI_PRESENT_MODE=immediate` and `vblank_mode=0`.
+- **Steam's runtime** makes its own user namespaces (pressure-vessel), so the
+  client container runs with `seccomp=unconfined` and `unmask=ALL`, as the
+  owner's user (`--userns=keep-id`), with no added capability.
 
 ## Builds
 

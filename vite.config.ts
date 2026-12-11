@@ -6,16 +6,6 @@ import { defineConfig } from "vite-plus";
 const foreign = ["mods/**", "host/*", "!host/agent", ".agents/**"];
 
 export default defineConfig({
-  test: {
-    include: [
-      "packages/**/*.test.{ts,tsx}",
-      "apps/**/*.test.{ts,tsx}",
-      "services/**/*.test.{ts,tsx}",
-      "tools/**/*.test.{ts,tsx}",
-      "host/agent/**/*.test.{ts,tsx}",
-    ],
-    passWithNoTests: true,
-  },
   lint: {
     ignorePatterns: [
       "**/dist/**",
@@ -32,7 +22,7 @@ export default defineConfig({
       "**/dist/**",
       "**/routeTree.gen.ts",
       "**/worker-configuration.d.ts",
-      "**/tests/fixtures/**",
+      "**/eval/fixtures/**",
       "pnpm-lock.yaml",
       "PRODUCT.md",
       "AGENTS.md",
