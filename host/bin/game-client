@@ -37,13 +37,31 @@ host="${STAVKA_HOST:-silverblue}"
 image="localhost/stavka/game-client:latest"
 client="stavka-game-client"
 view="stavka-game-client-view"
-server="reforger-server"
+# STAVKA_CLIENT_SERVER: the game server container whose network the client
+# joins (default the live one). STAVKA_CLIENT_ADDONS: the directory it mounts
+# at /addons, which must be the one that server loads its addons from: the
+# live server's (default), or a directory under ~/stavka/test/, given relative
+# to ~ (stavka/test/<name>[/...]).
+server="${STAVKA_CLIENT_SERVER:-reforger-server}"
+addons_dir="${STAVKA_CLIENT_ADDONS:-stavka/agent/addons}"
+[[ "$server" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] \
+  || { echo "game-client: STAVKA_CLIENT_SERVER takes a container name" >&2; exit 64; }
+if [ "$addons_dir" != "stavka/agent/addons" ]; then
+  [[ "$addons_dir" =~ ^stavka/test(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+$ ]] && [[ ! "$addons_dir" =~ /\.\.?(/|$) ]] \
+    || { echo "game-client: STAVKA_CLIENT_ADDONS takes stavka/agent/addons or a path under stavka/test/ (no . or .. segments)" >&2; exit 64; }
+fi
 state="stavka/client"
 view_port=6080
 # The game: Steam app, the addon's project id, and the launch parameters that
 # make it a client of the server on this network namespace's loopback.
 app_id=1874880
-addon_id=6A4B4D6187F605E0
+# STAVKA_CLIENT_ADDON_IDS: the -addons list the server loads, as comma-separated
+# 16-digit hex GUIDs; set it empty for a server that loads no addon.
+addon_ids="${STAVKA_CLIENT_ADDON_IDS-6A4B4D6187F605E0}"
+[ -z "$addon_ids" ] || [[ "$addon_ids" =~ ^[0-9A-Fa-f]{16}(,[0-9A-Fa-f]{16})*$ ]] \
+  || { echo "game-client: STAVKA_CLIENT_ADDON_IDS takes comma-separated 16-digit hex GUIDs, or nothing" >&2; exit 64; }
+addon_args=""
+[ -z "$addon_ids" ] || addon_args="-addonsDir 'Z:\\addons' -addons $addon_ids"
 
 # STAVKA_SSH_OPTIONS: extra ssh options, for example a ControlPath over a slow link.
 ssh_cmd="ssh -o BatchMode=yes -o ConnectTimeout=15 ${STAVKA_SSH_OPTIONS:-}"
@@ -85,7 +103,7 @@ podman run -d --rm --name $client \
   -v ~/$state/home:/home/player \
   -v ~/$state/run:/run/stavka-client \
   -v ~/$state/evidence:/evidence \
-  -v ~/stavka/agent/addons:/addons:ro \
+  -v ~/$addons_dir:/addons:ro \
   $image >/dev/null
 if ! podman container exists $view; then
   podman run -d --name $view \
@@ -134,7 +152,7 @@ fi"
   play)
     # -client: connect to the server on this machine (the shared loopback).
     # -addonsDir/-addons: the same loose addon directory the server loads.
-    in_client ". /run/stavka-client/session.env; nohup steam -applaunch $app_id -client -addonsDir 'Z:\\addons' -addons $addon_id -window -noSplash $(quote "$@") >>/run/stavka-client/steam.log 2>&1 &"
+    in_client ". /run/stavka-client/session.env; nohup steam -applaunch $app_id -client $addon_args -window -noSplash $(quote "$@") >>/run/stavka-client/steam.log 2>&1 &"
     ;;
   shot)
     name="${1:-}"; file="${2:-}"

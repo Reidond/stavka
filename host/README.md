@@ -397,6 +397,16 @@ named by UTC time; never committed).
   enter. Steam's sign-in and Steam Guard are the owner's, typed in that page;
   no tool here enters, reads or stores a credential, and Steam keeps its own
   session in `~/stavka/client/home`.
+- **Another server.** `STAVKA_CLIENT_SERVER=<container name>` starts the
+  client in the network of another game server container on the host, for
+  example a throwaway one, instead of `reforger-server`;
+  `STAVKA_CLIENT_ADDONS=stavka/test/<name>[/...]` mounts that server's addon
+  directory, which has to be under `~/stavka/test/` (relative to `~`, no `.` or
+  `..` segments), at `/addons`; and `STAVKA_CLIENT_ADDON_IDS` gives its
+  `-addons` list for `play` as comma-separated 16-digit GUIDs (empty for a
+  server with no addon). Anything else is refused before Podman runs. The
+  server must name its world by path and run with a network of its own (not
+  `--network none`). The defaults are the live server's.
 - **A restart of `reforger-server` ends the shared network.** A stopped
   container's network namespace is gone and the new one is another. `status`
   says `network: stale` then; `host/bin/game-client restart` starts the client
@@ -679,6 +689,105 @@ interval may order nothing: `commands: []` is not a failure.
 | `CaptureInvalid`, `SessionReplayUsage` | The capture directory or an option is wrong | Nothing was sent |
 | `ReplayInterrupted` | Stopped by the operator | The disconnect was still sent |
 
+## Release readiness on the host
+
+What the host showed for release 0.1 (`PRODUCT.md` M4) on 2026-12-15, game
+1.9.0.42 (server build 26634883), addon at `f2c24c0`. **Measured** marks what
+was run and seen; **Not shown** marks what is still assumption or untested.
+
+### Checks
+
+**Measured.** With the host's addon sources equal to `mods/Stavka` at
+`f2c24c0` and the live server running beside it, the image's `check` command
+passed `compile` in 2.6 s and `smoke` in 97 s with 134 assertions; the live
+server kept running with its bridge `connected`.
+
+**Not shown.** `pnpm mod:check` reaches the host over SSH, and the host runs
+no SSH server of its own, so the task cannot be run from the host itself;
+those two runs used the host side of the same check. Run `pnpm mod:check`
+from a developer machine.
+
+### A retail client on the live server
+
+**Measured.** The game client (`host/bin/game-client`, Steam already signed
+in) joined a freshly started live server with `-client` and stayed about
+7 minutes: the server logged `Player connected` and then `Player
+disconnected`. The 40 `-logStats` lines (one every 10 s) with `Player: 1`
+read 59.9–60.0 FPS (average frame time 16.7 ms), `AI` 94–117 and `AIChar`
+69–87; these are 10 s samples, not a continuous measurement. The bridge stayed
+`connected`. The client chose the Commander's side and an empty playable
+group, deployed at the Main Operating Base and stood still; it ordered and
+recruited nothing. As before, the server logged the connection as `possibly
+unauthorized client` (no identity from Bohemia's backend).
+
+### Players and load
+
+`Player: N` in the server's `-logStats` line (every 10 s) and `player_count`
+from `host-agent status` count connected clients. `AI` and `AIChar` count AI
+agents and AI characters, not clients. The `stats` scenario reports the same
+figures for squads spawned on a throwaway server.
+
+**Not shown.** Several simultaneous clients: the host has one game client and
+one Steam account. Real clients reach only a listed server, which needs the
+packed addon, a server config, published UDP ports and a firewall and router
+opening ("What is left for the operator", below).
+
+### Packing for the Workshop
+
+**Measured.** The dedicated server has no pack mode; Workbench, in Arma
+Reforger Tools (Steam app 1874910), writes a Workshop addon: `addon.gproj`,
+`data.pak` and `resourceDatabase.rdb`, the layout of the game's own
+`addons/core`. On 2026-12-15 the Tools (build 26634956, about 726 MB) were
+installed under Steam in the game client's library, and Workbench packed
+`mods/Stavka` at
+`f2c24c0` offline under Proton in the game client's container, started
+through Steam with no input on the display:
+
+```bash
+steam -applaunch 1874910 -wbModule=ResourceManager \
+  -gproj 'Z:\<writable copy>\Stavka\addon.gproj' \
+  -addonsDir 'Z:\<game library>\common\Arma Reforger\addons' \
+  -packAddon -packAddonDir 'Z:\<output>\Stavka'
+```
+
+Workbench started in about 6 s, logged `Packaging project successful` with
+15 files in one `data.pak` of 52,021 bytes, and exited by itself. It also
+writes `resourceDatabase.rdb` into the source directory, so it packs a
+writable copy, never the repository. The game's own `addons` (game build
+26639613, the same 1.9.0.42 as the server) supplies the base game it
+depends on.
+
+The packed build loads on the dedicated server with the same `-addonsDir`
+and `-addons 6A4B4D6187F605E0` as the loose one: the log names the project
+`(packed)` with `pak count: 1`, and the GUID of the Conflict world resolves
+from the packed database. Through the image's `check` command in a throwaway
+container with no network, `compile` passed, and `smoke` passed on
+`StavkaConflict_Arland.ent` with all 134 assertions, as the loose sources do.
+`check.sh` now treats a directory with `data.pak` as a packed build of today's
+addon, so it runs on the Conflict world rather than the Game Master world it
+keeps for builds older than that world, and the result says
+`"loaded_from": "packed"`.
+
+**Not shown.** A Workshop-installed addon on a `-config` server, BattlEye
+with it, and players who download it (see below). Publishing is the owner's,
+from Workbench; nothing here does it.
+
+### BattlEye
+
+**Measured.** The live server does not run BattlEye: a server started with
+`-server <world>` has no server config and logs no BattlEye line. BattlEye is
+a property of the server config (`game.gameProperties.battlEye`), and
+`-config` cannot be combined with a loose addon, so BattlEye with Stavka needs
+the packed addon. In a throwaway container (no network, the volume read-only,
+`-config` with `battlEye: true` and no mods, `-noBackend`) the server logged
+`BattlEye Server: Initialized (v1.220, Arma Reforger 1.9.0.42)`, and the game
+then stopped with `Backend services are not available` and `Unable to
+initialize the game`: a `-config` server needs Bohemia's backend.
+
+**Not shown.** A `-config` server with outbound network, which registers a
+server with Bohemia's backend and is a live action; and whether BattlEye then
+wants to update its library in the read-only volume.
+
 ## What is left for the operator
 
 1. **The game profile.** Follow `reforger/profile.example/README.md`: create
@@ -696,10 +805,11 @@ interval may order nothing: `commands: []` is not a failure.
    published UDP ports are untested on this host (`PRODUCT.md` S14), and a
    server started with `-server <world>` has no server config, so its name,
    password and visibility in the server browser are untested too.
-3. **Steam sign-in for the Tools.** Workbench (Steam app 1874910) cannot be
-   downloaded anonymously. Packing the addon for the Workshop needs one Steam
-   sign-in with Steam Guard inside a container (`PRODUCT.md` S1). Nothing in
-   the check loop or the loose-file server depends on it.
+3. **Publishing.** The Tools are installed and the pack works offline
+   ("Packing for the Workshop", above). Publishing to the Workshop is the
+   owner's, from Workbench, and so is the `-config` server that loads the
+   Workshop addon. Nothing in the check loop or the loose-file server depends
+   on it.
 4. **Tailscale SSH policy.** `mod-check` and the `pnpm mod:*` tasks use SSH in
    batch mode; if the policy asks for a browser check they report `blocked`
    (`host_unreachable`) or fail rather than wait.
