@@ -11,8 +11,18 @@ It serves the game ingress, the operator API and the operator UI.
 - `src/ui`: the operator SPA (React, `@ui-sdk/react` behaviours, Stavka's own tokens), built into `dist/client` and served as Worker assets.
   - `src/ui/styles.css`: the design tokens (`@theme`) and the few component classes.
   - `src/ui/kit`: the styled components every page is built from: buttons, badges, banners, panels, tables, fields, selects, dialogs.
-- `tests`: in-process tests of the whole Worker handler with fake Commander, inference and host
-  agent services, and the engine's captured bodies from `host/captures`.
+- [App models](../../tear/app) exercise the built Worker and the war room through Tear fixtures.
+
+## Sessions dashboard
+
+Live sessions are connected sessions whose mission has not ended. Open the war room to follow a
+session. The game server and spend summaries link to Host and Models. The session list refreshes
+every five seconds, host state every fifteen seconds and spend every minute. Refresh reads all
+three again. A dash means the summary has no current reading.
+
+History separates disconnected sessions from ended missions. Search by session ID, mission ID,
+map or faction. Open a session by name or expand Details for its last tick, groups and grant.
+Disconnected sessions can resume, so their controls remain available under Details.
 
 ## Command line
 

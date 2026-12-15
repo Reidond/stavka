@@ -1,3 +1,10 @@
+import {
+  CpuIcon,
+  HardDrivesIcon,
+  SquaresFourIcon,
+  StackIcon,
+  UserCircleIcon,
+} from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 
 import type { Me } from "../api";
@@ -16,9 +23,9 @@ import { SessionsPage } from "./pages/sessions";
 import { matchRoute, type Route, RouteLink, usePath } from "./router";
 
 const sections = [
-  { to: "/", label: "Sessions", pages: ["sessions", "session"] },
-  { to: "/models", label: "Models", pages: ["models"] },
-  { to: "/host", label: "Host", pages: ["host"] },
+  { to: "/", label: "Sessions", icon: SquaresFourIcon, pages: ["sessions", "session"] },
+  { to: "/models", label: "Models", icon: CpuIcon, pages: ["models"] },
+  { to: "/host", label: "Host", icon: HardDrivesIcon, pages: ["host"] },
 ] as const;
 
 const page = (route: Route): ReactNode => {
@@ -90,15 +97,15 @@ export function Shell() {
 
   return (
     <div className="stavka-shell bg-canvas text-fg">
-      <header className="flex h-11 shrink-0 items-center gap-5 border-b border-line bg-panel px-3.5">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b border-line bg-panel px-4 py-2.5 sm:px-6">
         <RouteLink
           to="/"
-          className="flex items-center gap-2 font-mono text-base/none font-semibold tracking-brand text-fg no-underline"
+          className="flex items-center gap-2 text-xl font-semibold text-fg no-underline"
         >
-          <span aria-hidden className="size-2 rounded-xs bg-accent" />
-          STAVKA
+          <StackIcon size={26} weight="fill" aria-hidden className="text-accent" />
+          Stavka
         </RouteLink>
-        <nav aria-label="Sections" className="flex gap-0.5 self-stretch">
+        <nav aria-label="Sections" className="order-1 flex w-full gap-1 sm:order-0 sm:w-auto">
           {sections.map((section) => {
             const active = (section.pages as ReadonlyArray<string>).includes(route.page);
             return (
@@ -107,21 +114,33 @@ export function Shell() {
                 to={section.to}
                 current={active}
                 className={cn(
-                  "flex items-center border-y-2 border-transparent px-3 font-medium no-underline hover:text-fg",
-                  active ? "border-b-accent text-fg" : "text-fg-muted",
+                  "flex flex-1 items-center justify-center gap-1.5 rounded-md p-2 text-sm font-medium no-underline sm:px-3",
+                  active
+                    ? "bg-accent/12 text-accent"
+                    : "text-fg-muted hover:bg-hover hover:text-fg",
                 )}
               >
+                <section.icon size={16} weight={active ? "fill" : "regular"} aria-hidden />
                 {section.label}
               </RouteLink>
             );
           })}
         </nav>
-        <div className="ml-auto flex min-w-0 items-center gap-2">
-          {me.data === undefined ? null : <StatusChips />}
+        {me.data === undefined || route.page === "sessions" ? null : (
+          <div className="order-last flex w-full gap-2 overflow-x-auto xl:order-0 xl:w-auto xl:flex-1 xl:justify-end">
+            <StatusChips />
+          </div>
+        )}
+        <div className="ml-auto flex min-w-0 items-center justify-end gap-2 max-xl:flex-1 xl:max-w-xs">
           <RevisionBadge />
-          <span className="truncate pl-1.5 text-xs text-fg-subtle">
-            {me.data === undefined ? "" : `${me.data.email} · ${me.data.role}`}
-          </span>
+          {me.data === undefined ? null : (
+            <span className="flex min-w-0 items-center gap-1.5 border-l border-line pl-3 text-xs text-fg-muted">
+              <UserCircleIcon aria-hidden size={18} className="shrink-0" />
+              <span className="truncate">
+                {me.data.email} · {me.data.role}
+              </span>
+            </span>
+          )}
         </div>
       </header>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">

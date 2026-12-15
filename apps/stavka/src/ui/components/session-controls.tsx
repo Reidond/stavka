@@ -6,8 +6,8 @@ import { useAction } from "../hooks";
 import { Button } from "../kit/button";
 import { Badge, Banner, Bar, FailureBanner } from "../kit/feedback";
 import { TextField } from "../kit/form";
-import { Modal } from "../kit/overlay";
-import { debriefPlan, pauseNotices } from "../session-view";
+import { ConfirmAction, Modal } from "../kit/overlay";
+import { debriefPlan, pauseNotices, revokeDialog } from "../session-view";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
   if (props.mode === "llm") return <Badge tone="accent">LLM</Badge>;
@@ -143,11 +143,12 @@ export function SessionControls(props: {
   const parsedBudget = positiveInteger(budget);
   const parsedMinutes = positiveInteger(minutes);
   const failure = revoke.error ?? setMode.error;
+  const dialog = revokeDialog(summary.session_id, summary.faction);
   const busy = grant.pending || revoke.pending || setMode.pending;
 
   return (
     <div className="flex flex-col items-end gap-1.5">
-      <div className="flex items-center justify-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
         {summary.grant === null ? (
           <Button size="sm" variant="primary" disabled={busy} onClick={() => setOpen(true)}>
             Grant AI
@@ -157,15 +158,15 @@ export function SessionControls(props: {
             <Button size="sm" disabled={busy} onClick={() => setOpen(true)}>
               Renew grant
             </Button>
-            <Button
-              size="sm"
-              variant="danger"
+            <ConfirmAction
+              label={dialog.action}
+              title={dialog.title}
+              description={dialog.description}
+              confirmLabel={dialog.action}
               disabled={busy}
-              loading={revoke.pending}
-              onClick={() => void revoke.run(null)}
-            >
-              Revoke AI
-            </Button>
+              pending={revoke.pending}
+              onConfirm={() => void revoke.run(null)}
+            />
           </>
         )}
         {summary.mode === "rule" ? (

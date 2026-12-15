@@ -12,6 +12,35 @@ import type { Command, GroupState, Vector3 } from "@stavka/protocol";
 
 import { duration } from "./format";
 
+/** A disconnected mission may resume. Only an explicit mission end is final. */
+export const sessionGroups = (rows: ReadonlyArray<SessionSummary>) => ({
+  live: rows.filter((row) => row.connected && !row.mission_ended),
+  disconnected: rows.filter((row) => !row.connected && !row.mission_ended),
+  ended: rows.filter((row) => row.mission_ended),
+});
+
+export const filterSessions = (rows: ReadonlyArray<SessionSummary>, query: string) => {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return rows;
+  return rows.filter((row) =>
+    [row.session_id, row.faction, row.mission_id, row.map_name].some((value) =>
+      value.toLowerCase().includes(needle),
+    ),
+  );
+};
+
+export const noMatchingSessions = "No matching sessions";
+
+export const revokeDialog = (session: string, faction: string) => ({
+  title: `Revoke AI for ${session} · ${faction}?`,
+  description:
+    "The rule commander takes over and the grant ends immediately. Without a new grant, the mission debrief will use no model.",
+  action: "Revoke AI",
+});
+
+export const noLiveSessions =
+  "A session appears here when a game server with the Stavka addon connects. AI stays off until you grant it.";
+
 type Tone = "green" | "red" | "orange" | "blue" | "neutral";
 
 /**

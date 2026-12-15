@@ -1,4 +1,11 @@
+import {
+  filterSessions,
+  noLiveSessions,
+  noMatchingSessions,
+  sessionGroups,
+} from "@stavka/app/view/session";
 import { Effect } from "effect";
+import { Flag } from "effect/unstable/cli";
 
 import { Operator } from "../client";
 import { define } from "../command";
@@ -9,25 +16,35 @@ import { sessionsTable } from "./session-text";
 export const sessionsList = define({
   path: ["sessions", "list"],
   page: "Sessions",
-  control: "the Sessions and Mission ended tables",
+  control: "the live sessions and session history on the dashboard",
   summary: "Sessions with their mode, link, tick age, groups and AI grant",
   details: [
-    "Running missions come first, ended ones below, as on the page.",
+    "Live sessions come first, followed by disconnected sessions and ended missions.",
     "The session id and faction of a row are the arguments of every `stavka session` command.",
   ],
-  config: {},
-  run: () =>
+  config: {
+    search: Flag.string("search").pipe(
+      Flag.withDescription("Filter by session, mission, map or faction, including live sessions"),
+      Flag.withDefault(""),
+    ),
+  },
+  run: ({ search }) =>
     Effect.gen(function* () {
       const operator = yield* Operator;
       const list = yield* operator.call((api) => api.sessions.list());
-      yield* emit(list, ({ sessions }) => {
+      yield* emit({ ...list, sessions: filterSessions(list.sessions, search) }, ({ sessions }) => {
+        if (search.trim() !== "" && sessions.length === 0) return noMatchingSessions;
         const now = Date.now();
-        const running = sessions.filter((summary) => !summary.mission_ended);
-        const ended = sessions.filter((summary) => summary.mission_ended);
+        const { live, disconnected, ended } = sessionGroups(sessions);
         return blocks(
-          running.length === 0
-            ? `${sessions.length === 0 ? "No sessions" : "No running sessions"}. A session appears here when a game server with the Stavka addon connects. AI stays off until you grant it.`
-            : section(`Sessions (${running.length} running)`, sessionsTable(running, now)),
+          live.length === 0
+            ? search.trim() === ""
+              ? `No live sessions. ${noLiveSessions}`
+              : null
+            : section(`Live sessions (${live.length})`, sessionsTable(live, now)),
+          disconnected.length === 0
+            ? null
+            : section(`Disconnected (${disconnected.length})`, sessionsTable(disconnected, now)),
           ended.length === 0
             ? null
             : section(`Mission ended (${ended.length} ended)`, sessionsTable(ended, now)),
