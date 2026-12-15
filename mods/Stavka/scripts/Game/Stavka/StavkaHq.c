@@ -43,6 +43,9 @@ class StavkaHq
   // Whether a tick reply has said `commander_status.mode` "llm" (a live grant).
   bool granted;
   ref map<string, bool> ambiguous = new map<string, bool>();
+  // The replicated flag behind the map header's "AI (Stavka)", and what it says now.
+  StavkaHqSeatComponent seatView;
+  bool shown;
 
   void StavkaHq(StavkaConfig settings, StavkaGroups groups)
   {
@@ -74,6 +77,8 @@ class StavkaHq
       return false;
     }
     SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction = config.engineFaction;
+    seatView = StavkaHqSeatComponent.Spawn();
+    if (!seatView) Print("[Stavka] HQ: the map header flag could not be spawned; the map shows the game's own AI header.", LogLevel.WARNING);
     Print("[Stavka] HQ: Stavka holds the " + config.engineFaction + " AI commander seat while the bridge runs; the game's own seize tasks for it are paused. No squads are spawned or ordered in this mode.", LogLevel.NORMAL);
     return true;
   }
@@ -83,12 +88,31 @@ class StavkaHq
   {
     if (released) return;
     released = true;
+    Publish();
     if (SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction != config.engineFaction) return;
     SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction = "";
     SCR_CampaignFactionCommanderHandlerComponent handler = Handler();
     SCR_CampaignFaction faction = OwnFaction();
     if (handler && faction) handler.StavkaCheckSeizeTasks(faction);
     Print("[Stavka] HQ: seat returned to the game's AI commander (" + why + "); its own seize tasks resume. Existing tasks are kept.", LogLevel.NORMAL);
+  }
+
+  // Stavka is in control: seat held, a live grant, not released, no player
+  // in the role. Only then does the faction map say "AI (Stavka)".
+  bool InControl()
+  {
+    SCR_CampaignFaction faction = OwnFaction();
+    return !released && granted && faction && faction.IsAICommander() && SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction == config.engineFaction;
+  }
+
+  void Publish()
+  {
+    bool control = InControl();
+    if (seatView) seatView.SetControl(OwnFaction(), control);
+    if (control == shown) return;
+    shown = control;
+    if (control) Print("[Stavka] HQ: takeover; the " + config.engineFaction + " map header reads AI (Stavka) at r" + revision.ToString() + ".", LogLevel.NORMAL);
+    else Print("[Stavka] HQ: the " + config.engineFaction + " map header is the game's own again.", LogLevel.NORMAL);
   }
 
   bool HasSeizeTask(SCR_CampaignMilitaryBaseComponent base, SCR_CampaignFaction faction)
@@ -176,6 +200,7 @@ class StavkaHq
     string next = nextSeat;
     foreach (StavkaHqOption listed : options) next += "|" + listed.id;
     seat = nextSeat;
+    Publish();
     if (next == signature) return;
     if (!signature.IsEmpty()) revision++;
     signature = next;

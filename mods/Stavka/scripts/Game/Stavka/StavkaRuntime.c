@@ -229,6 +229,7 @@ class StavkaRuntime
       {
         hq.granted = true;
         Print("[Stavka] HQ: Commander mode llm; the model may select.", LogLevel.NORMAL);
+        hq.Publish();
       }
       else if (hq && reply.mode != "llm" && hq.granted)
       {
