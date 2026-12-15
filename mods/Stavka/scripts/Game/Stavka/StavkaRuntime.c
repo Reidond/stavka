@@ -35,6 +35,15 @@ class StavkaRuntime
   // The observers that wake the engine's ambient patrols near commanded
   // squads; null when the profile turns the opposition off.
   ref StavkaOpposition opposition;
+  // The native HQ seat; null unless the profile or `-stavkaHqMode 1` asks.
+  ref StavkaHq hq;
+  // HQ mode: when the bridge started, and whether it stops after the next
+  // acknowledged tick (a grant ended; that tick carries the last receipts).
+  float hqStartedAt;
+  bool hqStopAfterAck;
+  // How long the seat waits for a first grant before the game's AI commander
+  // has it back: time for players to join before the Commander is granted.
+  static const float HQ_GRANT_WINDOW_SECONDS = 300;
   ref StavkaHttpCallback callback;
   RestContext context;
   bool active;
@@ -64,11 +73,23 @@ class StavkaRuntime
     }
     registry = new StavkaGroups(config);
     snapshot = new StavkaSnapshot(registry);
-    registry.ScanExisting();
+    if (config.hqMode)
+    {
+      hq = new StavkaHq(config, registry);
+      if (!hq.Hold()) { hq = null; Print("[Stavka] HQ mode could not start; bridge disabled, the game is vanilla.", LogLevel.ERROR); return false; }
+      registry.hq = hq;
+      hqStartedAt = registry.Now();
+    }
+    else registry.ScanExisting();
     active = true;
     nextRequest = registry.Now() + 2;
     Print("[Stavka] Authority bridge enabled; protocol 1.", LogLevel.NORMAL);
     Print("[Stavka] Mission epoch " + config.epoch.ToString() + ".", LogLevel.NORMAL);
+    if (hq)
+    {
+      Print("[Stavka] HQ mode: session " + config.sessionId + ", mission " + config.missionId + ", map " + config.mapName + ", faction " + config.engineFaction + ".", LogLevel.NORMAL);
+      return true;
+    }
     registry.allowAISeizing = true;
     registry.income = true;
     if (config.opposition) opposition = new StavkaOpposition();
@@ -80,12 +101,21 @@ class StavkaRuntime
   {
     // A bridge that stopped leaves a vanilla server behind.
     if (!active && opposition) { opposition.Stop(); opposition = null; }
+    if (!active && hq) hq.Release("bridge stopped");
     if (!active || !Replication.IsServer()) return;
     float now = registry.Now();
     if (now >= refreshAt)
     {
       registry.Refresh();
       if (opposition) opposition.Refresh(registry);
+      if (hq) hq.Refresh();
+      if (hq && !hq.granted && !hq.released && !hqStopAfterAck && now > hqStartedAt + HQ_GRANT_WINDOW_SECONDS)
+      {
+        active = false;
+        Print("[Stavka] HQ: no grant within " + HQ_GRANT_WINDOW_SECONDS.ToString() + " s of the bridge starting; bridge stopped.", LogLevel.NORMAL);
+        hq.Release("no grant within " + HQ_GRANT_WINDOW_SECONDS.ToString() + " s");
+        return;
+      }
       refreshAt = now + 1;
     }
     if (busy)
@@ -170,6 +200,12 @@ class StavkaRuntime
       StavkaTickReply reply = StavkaWire.DecodeTick(body, tick);
       if (!reply) { Fail(0); return; }
       snapshot.Acknowledge(tick);
+      if (hqStopAfterAck)
+      {
+        active = false;
+        Print("[Stavka] HQ: last receipts delivered; bridge stopped.", LogLevel.NORMAL);
+        return;
+      }
       config.interval = StavkaWire.TickIntervalSeconds(reply.interval);
       if (reply.fullInterval > 0) config.fullInterval = Math.ClampInt(reply.fullInterval, 1, 120);
       if (reply.movementThreshold >= 0) config.movementThreshold = Math.Clamp(reply.movementThreshold, 0, 100);
@@ -184,6 +220,21 @@ class StavkaRuntime
       {
         StavkaGroupState.s_bReportPlayerControl = true;
         Print("[Stavka] Squads a player takes stay in the snapshot and say so (controllable).", LogLevel.NORMAL);
+      }
+      // HQ mode (StavkaHq.c): the Commander acts only under a live grant
+      // (mode "llm"). A reply in any other mode after a grant ends it before
+      // its commands run, so nothing is selected while the seat goes back to
+      // the game; the bridge sends one more tick with their receipts and stops.
+      if (hq && reply.mode == "llm" && !hq.granted && !hq.released)
+      {
+        hq.granted = true;
+        Print("[Stavka] HQ: Commander mode llm; the model may select.", LogLevel.NORMAL);
+      }
+      else if (hq && reply.mode != "llm" && hq.granted)
+      {
+        hq.granted = false;
+        hq.Release("grant ended, Commander mode " + reply.mode);
+        hqStopAfterAck = true;
       }
       forceFull = reply.full;
       if (tick == 0) Print("[Stavka] First snapshot acknowledged.", LogLevel.NORMAL);
@@ -220,6 +271,15 @@ class StavkaRuntime
       return;
     }
     failures++;
+    // In HQ mode the seat goes back to the game rather than wait: three
+    // failures in a row stop the bridge, and Update returns the seat.
+    if (hq && failures >= 3)
+    {
+      active = false;
+      Print("[Stavka] HQ: Commander unreachable after " + failures.ToString() + " attempts; bridge stopped.", LogLevel.ERROR);
+      hq.Release("Commander unreachable");
+      return;
+    }
     float delay = Math.Min(60, Math.Pow(2, Math.Min(failures, 6)));
     nextRequest = registry.Now() + delay;
     Print("[Stavka] Request failed; retry in " + delay.ToString() + " seconds.", LogLevel.WARNING);
@@ -229,6 +289,7 @@ class StavkaRuntime
   {
     active = false;
     if (opposition) { opposition.Stop(); opposition = null; }
+    if (hq) hq.Release("mission ended");
     generation++;
     if (callback) callback.owner = null;
     if (!connected || !context) return;
@@ -244,6 +305,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaRuntime m_StavkaRuntime;
   protected ref StavkaSmoke m_StavkaSmoke;
   protected ref StavkaTrials m_StavkaTrials;
+  protected ref StavkaHqSmoke m_StavkaHqSmoke;
   protected bool m_StavkaSmokeChecked;
 
   // Smoke mode replaces the bridge for the whole process: the runtime is never
@@ -258,6 +320,9 @@ modded class SCR_BaseGameMode
   {
     super.OnGameModeStart();
     if (!Replication.IsServer()) return;
+    // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
+    // the seat here, before the game's first seize-task fill.
+    if (StavkaSmokeRequested() && StavkaHqSmoke.Requested()) { m_StavkaHqSmoke = new StavkaHqSmoke(); m_StavkaSmokeChecked = true; return; }
     if (StavkaSmokeRequested()) return;
     m_StavkaRuntime = new StavkaRuntime();
     if (!m_StavkaRuntime.Start()) m_StavkaRuntime = null;
@@ -275,6 +340,7 @@ modded class SCR_BaseGameMode
       else if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
     }
     if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
+    if (m_StavkaHqSmoke) m_StavkaHqSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaRuntime) m_StavkaRuntime.Update(timeSlice);
   }

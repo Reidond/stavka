@@ -112,18 +112,20 @@ class StavkaSnapshot
       receiptJson.Insert(receipt);
     }
     pendingEventCount = registry.events.Count();
+    string hqJson;
+    if (registry.hq) hqJson = ",\"hq\":" + registry.hq.ToJson();
     string resources = "{\"manpower\":" + config.manpower.ToString() + ",\"vehicle_pool\":0,\"reinforcement_cooldown_seconds\":0,\"max_active_units\":" + config.maxGroups.ToString() + "}";
     string body = "{" + config.IdentityJson() + ",\"tick_id\":" + tick.ToString() + ",\"timestamp\":" + System.GetUnixTime().ToString()
       + ",\"full_snapshot_interval\":" + config.fullInterval.ToString() + ",\"sergeant_reports\":[],\"events\":" + Join(registry.events)
       + ",\"command_results\":" + Join(receiptJson);
     if (full)
       return body + ",\"type\":\"full\",\"snapshot\":{\"mission\":" + MissionJson() + ",\"objectives\":" + Join(objectiveJson)
-        + ",\"friendly_groups\":" + Join(groupJson) + ",\"known_enemies\":" + Join(contactJson) + ",\"resources\":" + resources + "}}";
+        + ",\"friendly_groups\":" + Join(groupJson) + ",\"known_enemies\":" + Join(contactJson) + ",\"resources\":" + resources + hqJson + "}}";
     body += ",\"type\":\"delta\",\"since_tick\":" + acknowledgedTick.ToString() + ",\"changes\":{\"mission\":" + MissionJson();
     body += ",\"groups_upserted\":" + Join(groupJson) + ",\"groups_moved\":" + Join(moved) + ",\"groups_destroyed\":" + Join(destroyed);
     body += ",\"objectives_upserted\":" + Join(objectiveJson) + ",\"objectives_removed\":" + Join(removedObjectives);
     body += ",\"known_enemies_upserted\":" + Join(contactJson) + ",\"known_enemies_expired\":" + Join(expiredContacts);
-    return body + ",\"resources\":" + resources + "}}";
+    return body + ",\"resources\":" + resources + hqJson + "}}";
   }
 
   void Acknowledge(int tick)

@@ -34,6 +34,10 @@ class StavkaConfig
   // patrols of the Conflict world (StavkaOpposition.c). On unless the profile
   // says `"opposition": false`.
   bool opposition = true;
+  // The native HQ seat (StavkaHq.c): the Commander takes the faction's AI
+  // commander seat in Conflict and nothing else. Profile `"hq_mode": true` or
+  // start parameter `-stavkaHqMode 1`.
+  bool hqMode;
   ref map<string, ResourceName> templates = new map<string, ResourceName>();
 
   // Why a profile that exists was refused: a field name, never a value.
@@ -47,7 +51,7 @@ class StavkaConfig
     // Commander and not a replay of the previous process's tick ids.
     string stamped;
     if (System.GetCLIParam("stavkaEpoch", stamped) && !ApplyProcessEpoch(stamped)) return false;
-    return true;
+    return ApplyStartParameters();
   }
 
   // Accepts a positive decimal integer of at most 2147483647 with no sign,
@@ -68,6 +72,65 @@ class StavkaConfig
     if (value <= 0 || value.ToString() != stamped) return false;
     rejected = "";
     epoch = value;
+    return true;
+  }
+
+  // Start parameters that override the profile for this game process, so an
+  // isolated server can run another session on the same read-only profile:
+  // `-stavkaHqMode 1`, `-stavkaSessionId`, `-stavkaMissionId`, `-stavkaMapName`,
+  // `-stavkaEngineFaction US|USSR`, `-stavkaFaction`.
+  // A value that is not acceptable refuses the profile; its value is never
+  // printed.
+  bool ApplyStartParameters()
+  {
+    string value;
+    if (System.GetCLIParam("stavkaHqMode", value))
+    {
+      rejected = "stavkaHqMode";
+      if (value != "1") return false;
+      hqMode = true;
+    }
+    if (!StartParameter("stavkaSessionId", sessionId)) return false;
+    if (!StartParameter("stavkaMissionId", missionId)) return false;
+    if (!StartParameter("stavkaMapName", mapName)) return false;
+    // The engine faction the seat is taken for (US or USSR) and the protocol
+    // faction name the Commander knows it by.
+    if (System.GetCLIParam("stavkaEngineFaction", value))
+    {
+      rejected = "stavkaEngineFaction";
+      if (value != "US" && value != "USSR") return false;
+      engineFaction = value;
+      ConfigureTemplates();
+    }
+    if (!StartParameter("stavkaFaction", faction)) return false;
+    rejected = "";
+    return true;
+  }
+
+  // A text start parameter replaces `field` when given; false when its value
+  // is not acceptable.
+  bool StartParameter(string name, inout string field)
+  {
+    string value;
+    if (!System.GetCLIParam(name, value)) return true;
+    if (!StartText(value))
+    {
+      rejected = name;
+      return false;
+    }
+    field = value;
+    return true;
+  }
+
+  // Letters, digits, '-', '_' and '.', 1 to 64 characters.
+  static bool StartText(string value)
+  {
+    if (value.IsEmpty() || value.Length() > 64) return false;
+    for (int i = 0; i < value.Length(); i++)
+    {
+      int code = value.ToAscii(i);
+      if (!((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 45 || code == 95 || code == 46)) return false;
+    }
     return true;
   }
 
@@ -97,6 +160,7 @@ class StavkaConfig
     if (context.DoesKeyExist("adopt_existing_groups") && !context.ReadValue("adopt_existing_groups", adoptExistingGroups)) return false;
     if (context.DoesKeyExist("upload_terrain") && !context.ReadValue("upload_terrain", uploadTerrain)) return false;
     if (context.DoesKeyExist("opposition") && !context.ReadValue("opposition", opposition)) { rejected = "opposition"; return false; }
+    if (context.DoesKeyExist("hq_mode") && !context.ReadValue("hq_mode", hqMode)) { rejected = "hq_mode"; return false; }
     if (context.DoesKeyExist("map_resolution_meters") && !context.ReadValue("map_resolution_meters", mapResolution)) return false;
     if (maxGroups < 1 || maxGroups > MAX_GROUPS_CEILING) { rejected = "max_groups"; return false; }
     if (manpower < 0 || manpower > 10000) { rejected = "manpower"; return false; }
@@ -144,7 +208,9 @@ class StavkaConfig
 
   string ConnectJson()
   {
+    string hq;
+    if (hqMode) hq = ",\"hq_mode\":true";
     return "{" + IdentityJson() + ",\"mission_id\":" + StavkaWire.Quote(missionId)
-      + ",\"map_name\":" + StavkaWire.Quote(mapName) + ",\"doctrine\":" + StavkaWire.Quote(doctrine) + "}";
+      + ",\"map_name\":" + StavkaWire.Quote(mapName) + ",\"doctrine\":" + StavkaWire.Quote(doctrine) + hq + "}";
   }
 }

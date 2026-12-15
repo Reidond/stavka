@@ -245,3 +245,140 @@ The setup, packaging, configuration and acceptance guide was removed in the
 
 The bridge is disabled until the authority's external `$profile:stavka.json`
 is configured. Never put credentials in this addon directory.
+
+## The native HQ seat
+
+`StavkaHq.c` is the opt-in path that puts the Commander in the native
+faction-commander role of stock Conflict and does nothing else. Turn it on
+with the profile's `"hq_mode": true` or the start parameter `-stavkaHqMode 1`.
+`PRODUCT.md` section 8 explains why it exists and how it differs from the
+direct-squad bridge above. Everything below was read from the game 1.9.0.42
+scripts.
+
+**The seat.** `SCR_FactionCommanderHandlerComponent` keeps one commander per
+faction. `SCR_Faction.GetCommanderId()` returns 0 (`AI_COMMANDER_ID`) while no
+player holds the role; that is the seat `vacant`. Any other id is a player who
+volunteered or won the vote; that is the seat `player`. While the AI holds the
+role, stock Conflict gives the faction a Seize task on every enemy base its
+radio reaches. The work is done by
+`SCR_CampaignFactionCommanderHandlerComponent.CheckSeizeTasks`, which calls
+`CreateSeizeTask` with author 0. That is the AI seat's only action.
+
+**What the addon changes.** A `modded` `CreateSeizeTask` skips the fill for
+the profile's `engine_faction`, but only while all three are true:
+
+- the bridge holds the seat;
+- the faction's commander is the AI;
+- the call is not the addon's own selection.
+
+A player commander's tasks come through
+`SCR_CampaignFactionCommanderPlayerComponent` and never reach this method.
+
+**What it turns off.** In HQ mode the addon does none of the following:
+
+- spawn, adopt or order a squad;
+- lift the player-in-area capture rule;
+- place antennas;
+- wake the ambient patrols;
+- count a reserve.
+
+A base outside the faction's radio range, other than a headquarters, reads as
+`neutral`, with no progress, as the faction's map draws it
+(`SCR_CampaignMapUIBase`).
+
+**Wire.** The Commander owns the wire; this is the addon's side.
+
+- `connect` carries `"hq_mode":true`.
+- Every tick carries `hq` in `snapshot` or `changes`:
+
+  ```json
+  {"revision":1,"seat":"vacant",
+   "options":[{"option_id":"seize:47","kind":"seize","target_id":"base-SP_T3H_SpaniardsBay","label":"Seize Spaniards Bay Pier"}],
+   "tasks":[{"task_id":"USSR_SeizeCampaignMilitaryBase_47","kind":"seize","target_id":"base-SP_T3H_SpaniardsBay","state":"created"}]}
+  ```
+
+  An option is a base on which all of these hold, as the game tests them:
+  `IsValidForSeizeTask`, an owner that is not the faction,
+  `IsHQRadioTrafficPossible`, no live Seize task of the faction, and
+  `CanCreateNewTaskWithResourceName`. The faction must also be playable, have
+  tasks enabled and have the AI commander. Options are ordered by callsign; a
+  callsign two bases share is offered for neither.
+- `revision` goes up when the seat or the options change.
+- `tasks` lists the live Seize tasks this seat made.
+- The only command is
+  `{"type":"select_hq_task","params":{"option_id":…,"revision":…}}`. The
+  addon asks the game every condition again, then calls the game's
+  `CreateSeizeTask(faction, base, -1)`. It answers `completed` with the
+  native task id only after reading the task back: it must be a live Seize
+  task of the faction on that base. Failures:
+
+  | Reason | When |
+  |---|---|
+  | `hq_seat_held_by_player` | a player holds the commander role |
+  | `hq_revision_stale` | the revision is not the current one |
+  | `hq_option_unavailable` | the option is not offered now, there is no live grant, or the seat was given back |
+  | `hq_native_refused` | the game made no task |
+  | `hq_mode_legacy_disabled` | any other command |
+
+**When the seat goes back to the game.** The addon calls `CheckSeizeTasks`
+for the faction, and from then on the AI commander is the game's again, in
+four cases:
+
+- No tick reply says `commander_status.mode` `llm` within 300 s of the bridge
+  starting (`HQ_GRANT_WINDOW_SECONDS`).
+- A reply after a grant says another mode. The seat goes back before that
+  reply's commands run. The bridge sends one more tick with their receipts
+  and stops.
+- Three requests fail in a row, or a reply is late by 25 s three times.
+- An HTTP 4xx stops the bridge, or the mission ends.
+
+No task is cancelled or deleted in any case.
+
+**Start parameters.** These override the profile for one game process, so an
+isolated server can use the operator's profile read-only: `-stavkaHqMode 1`,
+`-stavkaSessionId`, `-stavkaMissionId`, `-stavkaMapName`, `-stavkaFaction`
+(letters, digits, `-`, `_` and `.`, at most 64 characters) and
+`-stavkaEngineFaction US|USSR`. A bad value refuses the profile, and the log names
+only the parameter.
+
+**Log.** These lines are what the film shows:
+
+```text
+[Stavka] HQ: Stavka holds the USSR AI commander seat while the bridge runs; the game's own seize tasks for it are paused. No squads are spawned or ordered in this mode.
+[Stavka] HQ r1: seat vacant; eligible seize:47 base-SP_T3H_SpaniardsBay; tasks 0.
+[Stavka] HQ: Commander mode llm; the model may select.
+[Stavka] HQ select c1-7: seize:47 at r1 (current r1, seat vacant).
+[Stavka] HQ select c1-7: native task USSR_SeizeCampaignMilitaryBase_47 (Seize base-SP_T3H_SpaniardsBay) made by the USSR AI commander seat; visible to the faction's players.
+[Stavka] Receipt c1-7: completed (USSR_SeizeCampaignMilitaryBase_47).
+[Stavka] HQ: a player took the USSR commander role; Stavka selects nothing while a player holds it.
+[Stavka] HQ: seat returned to the game's AI commander (grant ended, Commander mode rule); its own seize tasks resume. Existing tasks are kept.
+```
+
+**Acceptance run.** It needs no network, no credentials and no player:
+
+```bash
+podman run --rm --network none -v stavka-reforger-server:/reforger:ro \
+  -v <dir with Stavka>:/addons:ro,Z -v <scratch profile>:/profile:Z \
+  --entrypoint sh localhost/stavka/reforger-server:latest -c \
+  'cd /reforger && exec ./ArmaReforgerServer -server "{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent" \
+   -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -noBackend \
+   -stavkaSmoke 1 -stavkaSmokeHq 1 [-stavkaSmokeHqFaction US]'
+```
+
+After 60 s of world time, `StavkaHqSmoke.c` writes
+`<profile>/profile/stavka-hq-smoke-result.json` with 22 assertions; stop the
+container then. With `-stavkaSmokeHqStart 1` and a placeholder
+`stavka.json` in the scratch profile (no credentials), two more assertions
+show the HQ start parameters override that profile. On 1.9.0.42 every assertion passed for both factions:
+
+| Faction | Fill paused for it | Other faction's tasks | Options at the start |
+|---|---|---|---|
+| USSR | 0 tasks | US had 2 | Spaniards Bay Pier |
+| US | 0 tasks | USSR had 1 | Fisherman's Bay Harbor, Pier Laruns |
+
+The selected task in the USSR run was the game's
+`USSR_SeizeCampaignMilitaryBase_47`. The player-seat assertions set the role
+through `SetFactionCommander(faction, 4242)`, a player id no client holds.
+After the US release, the game's fill made the second task. A copy with the
+`CreateSeizeTask` guard removed fails ("the seat lists bases the game would
+task"), because the game had already filled them.
