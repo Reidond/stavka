@@ -702,8 +702,9 @@ from a developer machine.
 **Measured.** The game client (`host/bin/game-client`, Steam already signed
 in) joined a freshly started live server with `-client` and stayed about
 7 minutes: the server logged `Player connected` and then `Player
-disconnected`, its `-logStats` line read `Player: 1` throughout, at 60 FPS
-(frame time 16.7 ms) with `AI` 97–103 and `AIChar` 74–79, and the bridge stayed
+disconnected`. The 40 `-logStats` lines (one every 10 s) with `Player: 1`
+read 59.9–60.0 FPS (average frame time 16.7 ms), `AI` 94–117 and `AIChar`
+69–87; these are 10 s samples, not a continuous measurement. The bridge stayed
 `connected`. The client chose the Commander's side and an empty playable
 group, deployed at the Main Operating Base and stood still; it ordered and
 recruited nothing. As before, the server logged the connection as `possibly
