@@ -4,7 +4,7 @@
 // decided in its epoch. No tick reply may still say `llm` (the addon keeps the
 // commander seat for Stavka while it does) or carry a selection, and the
 // owner's view says `rule`, also after a later grant or mode request.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import {
@@ -18,8 +18,6 @@ import {
 } from "../support/wire.ts";
 import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
 import { end } from "./mission.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/82";
 
 type Act =
   | { readonly op: "tick" }
@@ -50,9 +48,9 @@ const HQ = {
   ],
 };
 
-/** The seat stays with Stavka on an ended mission: issue #82. */
+/** The seat goes back to the game on an ended mission (issue #82). */
 const released = (holds: boolean, what: string): void => {
-  if (!holds) knownBug(`ended-mission-releases-the-seat: ${what}`, { issue: ISSUE });
+  assert(holds, "ended-mission-releases-the-seat", what);
 };
 
 const stack = stavkaHost(GENERAL_ALWAYS_CALLS);
