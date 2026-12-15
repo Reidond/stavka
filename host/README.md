@@ -397,6 +397,14 @@ named by UTC time; never committed).
   enter. Steam's sign-in and Steam Guard are the owner's, typed in that page;
   no tool here enters, reads or stores a credential, and Steam keeps its own
   session in `~/stavka/client/home`.
+- **Another server.** `STAVKA_CLIENT_SERVER=<container>` starts the client in
+  the network of another game server container on the host, for example a
+  throwaway one, instead of `reforger-server`; `STAVKA_CLIENT_ADDONS=<dir under
+  ~>` mounts that server's addon directory at `/addons`, and
+  `STAVKA_CLIENT_ADDON_IDS` gives its `-addons` list for `play` (empty for a
+  server with no addon). The server must name its world by path and run with
+  a network of its own (not `--network none`). The defaults are the live
+  server's.
 - **A restart of `reforger-server` ends the shared network.** A stopped
   container's network namespace is gone and the new one is another. `status`
   says `network: stale` then; `host/bin/game-client restart` starts the client
