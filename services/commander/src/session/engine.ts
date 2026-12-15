@@ -171,6 +171,8 @@ const INTERIM_DEBRIEF: ReadonlySet<DebriefCause | undefined> = new Set<DebriefCa
 ]);
 /** Reasons the Commander itself writes on a command it closes without a receipt. */
 const RECEIPT_TIMEOUT = "receipt_timeout";
+/** A selection the owner's grant, revoke or mode switch closed. */
+const HQ_GRANT_ENDED = "hq_grant_ended";
 const EPOCH_ENDED = "epoch_ended";
 
 /** The note `startEpoch` writes first in a new epoch's notes. */
@@ -419,11 +421,6 @@ export const makeSessionEngine = Effect.gen(function* () {
   const isHq = (meta: Meta): boolean => meta.hq_mode === true;
 
   /**
-   * The owner changed who may decide (grant, replacement grant, revoke, mode
-   * switch): on a native-seat session no selection made before may still go
-   * out, and the decision in flight, if any, is void when it comes back.
-   */
-  /**
    * The grant still covers a selection already paid for: this epoch's, not
    * expired. A spent budget does not void it: the request that chose it was
    * the budget's last one and is paid. Revoke, a replacement grant and a
@@ -434,14 +431,21 @@ export const makeSessionEngine = Effect.gen(function* () {
     meta.grant.mission_epoch === meta.mission_epoch &&
     meta.grant.expires_at_ms > now;
 
+  /**
+   * The owner changed who may decide (grant, replacement grant, revoke, mode
+   * switch): on a native-seat session no selection made before may still go
+   * out, and the decision in flight, if any, is void when it comes back.
+   */
   const voidSelections = (state: State) =>
     Effect.gen(function* () {
       if (!isHq(state.meta)) return;
-      for (const command of yield* repo.listCommands(state.meta.mission_epoch, ["queued"])) {
+      for (const command of yield* repo.listCommands(state.meta.mission_epoch, OPEN)) {
         if (command.command.type !== "select_hq_task") continue;
+        // A sent one is closed too and never resent; a receipt the addon
+        // still sends for it is kept with the session's unmatched receipts.
         yield* repo.updateCommand(command.command_id, {
-          status: "rejected",
-          reason: "hq_grant_ended",
+          status: command.status === "queued" ? "rejected" : "failed",
+          reason: HQ_GRANT_ENDED,
           updated_at_ms: state.now,
         });
       }
@@ -629,9 +633,20 @@ export const makeSessionEngine = Effect.gen(function* () {
     const candidates: Array<number> = [];
     if (debriefWriting) candidates.push(now + 30_000);
     if (isConnected(meta, now) && !meta.mission_ended) {
+      // A native seat with nothing to choose (a player holds it, no option,
+      // no budget left) waits for the tick that changes that: each tick
+      // schedules again.
+      const hqIdle =
+        isHq(meta) &&
+        (state.world.hq === undefined ||
+          state.world.hq.seat !== "vacant" ||
+          state.world.hq.options.length === 0 ||
+          !grantLive(meta, now));
       if (meta.mode === "llm") {
         if (meta.general_inflight_since_ms !== null) {
           candidates.push(meta.general_inflight_since_ms + settings.generalDeadlineMs + 30_000);
+        } else if (hqIdle) {
+          // Nothing to ask the model now.
         } else if (meta.general_last_at_ms === null) {
           candidates.push(now);
         } else {
@@ -649,7 +664,9 @@ export const makeSessionEngine = Effect.gen(function* () {
           const used = meta.grant?.requests_used ?? 0;
           candidates.push(hard ? at : Math.max(at, pacedBy(meta, used + 1)));
         }
-        if (sergeantsHeld(meta, now)) {
+        if (isHq(meta)) {
+          // No sergeants on a native seat.
+        } else if (sergeantsHeld(meta, now)) {
           // Nothing is asked until the retry; a waiting group or event does not
           // keep the alarm busy.
           if (state.world.contacts.length > 0) {
@@ -674,7 +691,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         if (meta.grant !== null) candidates.push(meta.grant.expires_at_ms);
       } else {
         // Rules need a baseline: the first cycle follows the first full snapshot.
-        if (meta.baseline) {
+        // A native seat has no rules.
+        if (meta.baseline && !isHq(meta)) {
           candidates.push(
             meta.rule_last_at_ms === null ? now : meta.rule_last_at_ms + settings.ruleIntervalMs,
           );
@@ -2138,6 +2156,23 @@ export const makeSessionEngine = Effect.gen(function* () {
           });
           continue;
         }
+        // A selection the owner closed may still have reached the game: what
+        // the addon says of it is kept, not applied.
+        if (
+          command.status === "failed" &&
+          command.reason === HQ_GRANT_ENDED &&
+          command.command.type === "select_hq_task"
+        ) {
+          unmatched.push({
+            mission_epoch: state.meta.mission_epoch,
+            command_id: receipt.command_id,
+            status: receipt.status,
+            reason: receipt.reason ?? null,
+            tick_id: tickId,
+            received_at_ms: state.now,
+          });
+          continue;
+        }
         // A terminal receipt is final; `accepted` never overwrites anything later.
         if (command.status === "completed" || command.status === "failed") continue;
         if (receipt.status === "accepted" && command.status === "accepted") continue;
@@ -2351,8 +2386,8 @@ export const makeSessionEngine = Effect.gen(function* () {
             // options moved on, or the grant ended, it is closed instead.
             const params = command.command.params;
             const stale =
-              !isHq(state.meta) || !grantCovers(state.meta, state.now)
-                ? "hq_grant_ended"
+              !isHq(state.meta) || state.meta.mode !== "llm" || !grantCovers(state.meta, state.now)
+                ? HQ_GRANT_ENDED
                 : checkSelection(state.world.hq, params.revision, params.option_id);
             if (
               stale !== null &&
@@ -2391,8 +2426,10 @@ export const makeSessionEngine = Effect.gen(function* () {
           const rejection =
             command.command.type === "select_hq_task"
               ? isHq(state.meta)
-                ? state.meta.mission_ended || !grantCovers(state.meta, state.now)
-                  ? "hq_grant_ended"
+                ? state.meta.mission_ended ||
+                  state.meta.mode !== "llm" ||
+                  !grantCovers(state.meta, state.now)
+                  ? HQ_GRANT_ENDED
                   : checkSelection(
                       state.world.hq,
                       command.command.params.revision,

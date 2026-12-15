@@ -31,6 +31,7 @@ type Options = ReadonlyArray<"seize:1" | "seize:2">;
 type Act =
   | { readonly op: "tick"; readonly seat: Seat; readonly options: Options }
   | { readonly op: "grant"; readonly budget: number }
+  | { readonly op: "revoke" }
   | { readonly op: "answer"; readonly call: string; readonly option: string | null };
 
 interface Hq {
@@ -41,8 +42,16 @@ interface Hq {
 
 interface State {
   connected: boolean;
-  /** Grants the Commander accepted, and the grant count when each model call was first seen. */
+  /**
+   * Owner changes the Commander accepted (grants and revokes), and the count
+   * when each model call was first seen; `granted` while a grant stands.
+   */
   grants: number;
+  granted: boolean;
+  /** Options the model chose, with the owner change count of the call that chose each. */
+  chosen: Array<{ readonly option: string; readonly owner: number }>;
+  /** Selections an owner change closed before the game answered them. */
+  voided: string[];
   seenAt: Record<string, number>;
   /**
    * The tick in flight was sent while a model call of the current grant was
@@ -94,6 +103,9 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({
     connected: false,
     grants: 0,
+    granted: false,
+    chosen: [],
+    voided: [],
     seenAt: {},
     holding: false,
     toReceipt: [],
@@ -112,6 +124,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "tick", seat: "player", options: ["seize:1"] }, 1),
       choice<Act>({ op: "grant", budget: 4 }, 2),
       choice<Act>({ op: "grant", budget: 1 }, 2),
+      choice<Act>({ op: "revoke" }, 1),
     ];
     for (const call of w.calls) {
       out.push(choice<Act>({ op: "answer", call: call.id, option: "seize:1" }, 3));
@@ -133,6 +146,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       const open = w.calls.find((call) => call.id === action.call);
       const revision = open === undefined ? null : shownRevision(open.body);
       const listed = revision === null ? undefined : state.reported[revision];
+      if (action.option !== null) {
+        state.chosen.push({ option: action.option, owner: state.seenAt[action.call] ?? -1 });
+      }
       state.expect =
         action.option !== null &&
         revision !== null &&
@@ -140,7 +156,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         listed?.seat === "vacant" &&
         listed.options.includes(action.option as never) &&
         state.seenAt[action.call] === state.grants &&
-        state.grants > 0 &&
+        state.granted &&
         state.toReceipt.length === 0
           ? { option: action.option, revision }
           : null;
@@ -157,6 +173,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (!state.connected) {
       state.connected = true;
       send({ as: "game", call: "connect", body: { ...connect(EPOCH), hq_mode: true } });
+      return;
+    }
+    if (action.op === "revoke") {
+      send({ as: "operator", method: "DELETE", path: "{session}/grant" });
       return;
     }
     if (action.op === "grant") {
@@ -197,7 +217,7 @@ export default test<Act, State, { stavka: typeof stack }>({
             return { ...delta, changes: { ...delta.changes, hq } };
           })();
     state.holding =
-      state.grants > 0 &&
+      state.granted &&
       (receipts.length === 0
         ? w.calls.some((open) => state.seenAt[open.id] === state.grants)
         : false);
@@ -208,8 +228,13 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const got = answer as { status: number; body: unknown };
     if (call.as === "operator") {
-      if (got.status === 200) state.grants += 1;
-      // A grant, accepted or not, may void the selection the answer made.
+      if (got.status === 200) {
+        state.grants += 1;
+        state.granted = call.method === "PUT";
+        // Sent and unanswered selections are closed by the owner's change.
+        state.voided.push(...state.toReceipt);
+      }
+      // A grant or revoke, accepted or not, may void the selection the answer made.
       state.expect = null;
       return;
     }
@@ -246,6 +271,18 @@ export default test<Act, State, { stavka: typeof stack }>({
     );
     for (const id of state.receipted) {
       const row = detail?.receipts.find((receipt) => receipt.command_id === id);
+      if (state.voided.includes(id)) {
+        assert(
+          row?.status === "failed" &&
+            row.reason === "hq_grant_ended" &&
+            (detail?.unmatched_receipts ?? []).some(
+              (late) => late.command_id === id && late.status === "completed",
+            ),
+          "closed-selection-keeps-late-receipt",
+          `the selection ${id} closed by the owner shows as ${JSON.stringify(row ?? null)}, its late receipt ${JSON.stringify((detail?.unmatched_receipts ?? []).filter((late) => late.command_id === id))}`,
+        );
+        continue;
+      }
       assert(
         row?.status === "completed" && row.reason === taskId(id),
         "native-outcome-shown",
@@ -283,6 +320,14 @@ export default test<Act, State, { stavka: typeof stack }>({
         `an hq epoch was sent ${command.type}`,
       );
       const revision = command.params["revision"] as number;
+      assert(
+        state.chosen.some(
+          (choice) =>
+            choice.option === command.params["option_id"] && choice.owner === state.grants,
+        ),
+        "select-chosen-under-current-grant",
+        `select ${String(command.params["option_id"])} went out, but no answer under the current grant chose it`,
+      );
       const option = command.params["option_id"] as string;
       const listed = state.reported[revision];
       assert(
