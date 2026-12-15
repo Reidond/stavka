@@ -334,6 +334,28 @@ four cases:
 
 No task is cancelled or deleted in any case.
 
+**The map header.** While Stavka is in control, the faction map's commander
+header reads "AI (Stavka)": the game's own AI text with the suffix. Stavka is
+in control when all of these hold:
+
+- the seat is held;
+- a tick reply has said `llm`;
+- the seat has not been given back;
+- the faction's commander is the AI.
+
+The server spawns one `Prefabs/Stavka/StavkaHqSeat.et`. Its
+`StavkaHqSeatComponent` replicates one bit per faction, so every client sees
+it, players who join later included, and an open map redraws when the bit
+changes. The client draws the suffix only when its own faction's commander is
+still the AI, so a player commander's name shows as the game draws it even
+before the server's bit clears. No role, player name or other map changes. In
+the log:
+
+```text
+[Stavka] HQ: takeover; the USSR map header reads AI (Stavka) at r1.
+[Stavka] HQ: the USSR map header is the game's own again.
+```
+
 **Start parameters.** These override the profile for one game process, so an
 isolated server can use the operator's profile read-only: `-stavkaHqMode 1`,
 `-stavkaSessionId`, `-stavkaMissionId`, `-stavkaMapName`, `-stavkaFaction`
@@ -366,8 +388,18 @@ podman run --rm --network none -v stavka-reforger-server:/reforger:ro \
 ```
 
 After 60 s of world time, `StavkaHqSmoke.c` writes
-`<profile>/profile/stavka-hq-smoke-result.json` with 22 assertions; stop the
-container then. With `-stavkaSmokeHqStart 1` and a placeholder
+`<profile>/profile/stavka-hq-smoke-result.json` with 27 assertions, six of
+them on the map header flag; stop the container then. Its `status` is
+`passed`, `failed`, or `inconclusive`. The start is random, so a match can
+offer a faction no base. That match is `inconclusive`, never `passed`: its
+`unproven` list names what it could not show. When the run's own faction has
+no option, the run checks the no-action case instead:
+
+- a selection is refused and adds no task;
+- the seat stays held;
+- after release, the game's own fill also finds nothing.
+
+The proof of a selection still needs a `passed` run. With `-stavkaSmokeHqStart 1` and a placeholder
 `stavka.json` in the scratch profile (no credentials), two more assertions
 show the HQ start parameters override that profile. On 1.9.0.42 every assertion passed for both factions:
 
@@ -382,3 +414,13 @@ through `SetFactionCommander(faction, 4242)`, a player id no client holds.
 After the US release, the game's fill made the second task. A copy with the
 `CreateSeizeTask` guard removed fails ("the seat lists bases the game would
 task"), because the game had already filled them.
+
+With the map header (27 assertions), on 1.9.0.42:
+
+- USSR passed twice.
+- US passed three times.
+- A copy that shows the header without a grant fails "no grant: the map
+  header is the game's own".
+- A copy that offers no option fails "no action: the game's own fill also
+  finds nothing to task". A genuine no-base start has not come up in these
+  runs; the earlier packed US run that met one predates this check.

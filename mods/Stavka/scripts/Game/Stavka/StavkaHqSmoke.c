@@ -18,6 +18,8 @@ class StavkaHqSmoke
   bool failed;
   bool done;
   bool held;
+  // What this match could not prove (the start is random): never a pass.
+  ref array<string> unproven = {};
   int sequence;
 
   static bool Requested()
@@ -45,6 +47,12 @@ class StavkaHqSmoke
     if (condition) Print("[StavkaHqSmoke] PASS " + line, LogLevel.NORMAL);
     else { failed = true; Print("[StavkaHqSmoke] FAIL " + line, LogLevel.ERROR); }
     results.Insert("{\"name\":" + StavkaWire.Quote(label) + ",\"ok\":" + condition.ToString() + ",\"detail\":" + StavkaWire.Quote(detail) + "}");
+  }
+
+  void Unproven(string label, string detail)
+  {
+    Print("[StavkaHqSmoke] UNPROVEN " + label + " (" + detail + ")", LogLevel.WARNING);
+    unproven.Insert("{\"name\":" + StavkaWire.Quote(label) + ",\"detail\":" + StavkaWire.Quote(detail) + "}");
   }
 
   int SeizeTasks(string factionKey)
@@ -105,8 +113,8 @@ class StavkaHqSmoke
     int other = SeizeTasks(Other());
     Check(faction.GetCommanderId() == SCR_Faction.AI_COMMANDER_ID && hq.seat == "vacant", "seat vacant: the AI commander holds the role", "commander id " + faction.GetCommanderId().ToString());
     Check(own == 0, "the game's own seize fill is paused for " + config.engineFaction, own.ToString() + " seize tasks");
-    Check(other > 0, "the game's own seize fill still runs for " + Other(), other.ToString() + " seize tasks");
-    Check(hq.options.Count() > 0, "the seat lists bases the game would task", hq.ToJson());
+    if (other > 0) Check(true, "the game's own seize fill still runs for " + Other(), other.ToString() + " seize tasks");
+    else Unproven("the game's own seize fill still runs for " + Other(), "the game offered " + Other() + " no base this match");
 
     // Only what the faction's map shows.
     int hidden;
@@ -120,7 +128,11 @@ class StavkaHqSmoke
     }
     Check(hiddenWrong == 0, "bases out of radio range read as the map draws them", hidden.ToString() + " out of range");
 
-    if (hq.options.IsEmpty()) { Finish(); return; }
+    Faction rival = GetGame().GetFactionManager().GetFactionByKey(Other());
+    Check(hq.seatView != null && StavkaHqSeatComponent.GetInstance() == hq.seatView, "the map header flag entity is spawned");
+    Check(!StavkaHqSeatComponent.Controls(faction) && !StavkaHqSeatComponent.Controls(rival), "no grant: the map header is the game's own");
+
+    if (hq.options.IsEmpty()) { CheckNoAction(faction, rival); Finish(); return; }
     int offered = hq.options.Count();
     StavkaHqOption first = hq.options[0];
     string expectedId = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, faction.GetFactionKey(), first.callsign);
@@ -128,6 +140,8 @@ class StavkaHqSmoke
     string receipt = Run("select_hq_task", first.id, hq.revision);
     Check(receipt == "failed:hq_option_unavailable" && own == SeizeTasks(config.engineFaction), "no grant, no selection", receipt);
     hq.granted = true;
+    hq.Publish();
+    Check(StavkaHqSeatComponent.Controls(faction) && !StavkaHqSeatComponent.Controls(rival), "a live grant: the map header reads AI (Stavka) for this faction only");
     receipt = Run("spawn_group", "", 0);
     Check(receipt == "failed:hq_mode_legacy_disabled" && registry.groups.IsEmpty(), "a squad order is refused in HQ mode", receipt);
     receipt = Run("select_hq_task", first.id, hq.revision + 7);
@@ -154,17 +168,41 @@ class StavkaHqSmoke
     receipt = Run("select_hq_task", "seize:1", hq.revision);
     Check(receipt == "failed:hq_seat_held_by_player", "a player commander: selection refused", receipt);
     Check(SeizeTasks(config.engineFaction) == 1 && SCR_TaskSystem.GetTaskFromTaskID(expectedId, false) != null, "a player commander: no task added or removed");
+    Check(!StavkaHqSeatComponent.Controls(faction), "a player commander: the map header shows the game's own name");
 
     handler.SetFactionCommander(faction, SCR_Faction.AI_COMMANDER_ID);
     hq.Refresh();
     Check(hq.seat == "vacant" && SeizeTasks(config.engineFaction) == 1, "the role vacant again: the seat is Stavka's and the fill stays paused");
+    Check(StavkaHqSeatComponent.Controls(faction), "the role vacant again: the map header reads AI (Stavka) again");
 
     // The bridge stops: the game's AI commander is the game's again.
     hq.Release("smoke");
     int after = SeizeTasks(config.engineFaction);
+    Check(!StavkaHqSeatComponent.Controls(faction), "release: the map header is the game's own");
     Check(after >= 1 && SCR_TaskSystem.GetTaskFromTaskID(expectedId, false) != null, "release keeps the selected task", after.ToString() + " seize tasks");
     Check(after == offered, "release resumes the game's own fill on every base it offered", offered.ToString() + " offered, " + after.ToString() + " seize tasks");
     Finish();
+  }
+
+  // The game offered this faction no base to seize (the start is random). The
+  // seat must then do nothing and keep the seat; the game's own fill, run on
+  // release, must agree there was nothing to task. A run that ends here is
+  // "inconclusive", never "passed": it proves no selection.
+  void CheckNoAction(SCR_CampaignFaction faction, Faction rival)
+  {
+    Unproven("a selection makes the game's own Seize task", "the game offered " + config.engineFaction + " no base this match; no-action checks only");
+    int own = SeizeTasks(config.engineFaction);
+    hq.granted = true;
+    hq.Publish();
+    Check(StavkaHqSeatComponent.Controls(faction) && !StavkaHqSeatComponent.Controls(rival), "no action: a live grant still reads AI (Stavka)");
+    string receipt = Run("select_hq_task", "seize:1", hq.revision);
+    Check(receipt == "failed:hq_option_unavailable" && SeizeTasks(config.engineFaction) == own, "no action: a selection with nothing offered is refused and adds no task", receipt);
+    hq.Refresh();
+    Check(hq.seat == "vacant" && SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction == config.engineFaction && hq.options.IsEmpty(), "no action: the seat stays Stavka's with nothing offered", hq.ToJson());
+    hq.Release("smoke");
+    int after = SeizeTasks(config.engineFaction);
+    Check(after == own, "no action: the game's own fill also finds nothing to task", own.ToString() + " before, " + after.ToString() + " after release");
+    Check(!StavkaHqSeatComponent.Controls(faction), "release: the map header is the game's own");
   }
 
   // With `-stavkaSmokeHqStart 1` the run directory holds a placeholder
@@ -185,10 +223,11 @@ class StavkaHqSmoke
   {
     string status = "passed";
     if (failed) status = "failed";
+    else if (!unproven.IsEmpty()) status = "inconclusive";
     FileHandle file = FileIO.OpenFile("$profile:stavka-hq-smoke-result.json", FileMode.WRITE);
     if (file)
     {
-      file.Write("{\"status\":\"" + status + "\",\"faction\":" + StavkaWire.Quote(config.engineFaction) + ",\"assertions\":" + StavkaSnapshot.Join(results) + "}");
+      file.Write("{\"status\":\"" + status + "\",\"faction\":" + StavkaWire.Quote(config.engineFaction) + ",\"assertions\":" + StavkaSnapshot.Join(results) + ",\"unproven\":" + StavkaSnapshot.Join(unproven) + "}");
       file.Close();
     }
     Print("[StavkaHqSmoke] DONE " + status + " " + results.Count().ToString() + " assertions.", LogLevel.NORMAL);
