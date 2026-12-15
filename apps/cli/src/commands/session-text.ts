@@ -1,5 +1,5 @@
 import { ago, dateTime } from "@stavka/app/view/format";
-import { pauseNotices } from "@stavka/app/view/session";
+import { groupCountText, NATIVE_HQ, pauseNotices } from "@stavka/app/view/session";
 import type { SessionSummary } from "@stavka/commander-api";
 
 import { table } from "../text";
@@ -51,12 +51,12 @@ export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number):
       `${summary.mission_id} (${summary.map_name}, epoch ${summary.mission_epoch}, ${summary.doctrine})`,
       [
         controlText[summary.mode].word,
-        ...(summary.hq_mode === true ? ["native seat"] : []),
+        ...(summary.hq_mode === true ? [NATIVE_HQ.word] : []),
         ...pauseNotices(summary, now).map((notice) => notice.title),
       ].join("; "),
       linkText(summary),
       tickText(summary, now),
-      String(summary.group_count),
+      groupCountText(summary),
       grantText(summary, now),
     ]),
   );

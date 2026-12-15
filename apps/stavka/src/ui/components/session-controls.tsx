@@ -7,7 +7,7 @@ import { Button } from "../kit/button";
 import { Badge, Banner, Bar, FailureBanner } from "../kit/feedback";
 import { TextField } from "../kit/form";
 import { ConfirmAction, Modal } from "../kit/overlay";
-import { debriefPlan, hqGrantNote, pauseNotices, revokeDialog } from "../session-view";
+import { debriefPlan, hqGrantNote, NATIVE_HQ, pauseNotices, revokeDialog } from "../session-view";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
   if (props.mode === "llm") return <Badge tone="accent">LLM</Badge>;
@@ -57,6 +57,15 @@ export function PauseNotices(props: {
       ))}
     </div>
   );
+}
+
+/** Marks a native-seat session (`hq_mode`); nothing on a squad session. */
+export function NativeHqBadge(props: { readonly summary: Pick<SessionSummary, "hq_mode"> }) {
+  return props.summary.hq_mode === true ? (
+    <span title={NATIVE_HQ.text}>
+      <Badge tone="blue">{NATIVE_HQ.word}</Badge>
+    </span>
+  ) : null;
 }
 
 export function ConnectionBadge(props: { readonly summary: SessionSummary }) {
@@ -143,7 +152,7 @@ export function SessionControls(props: {
   const parsedBudget = positiveInteger(budget);
   const parsedMinutes = positiveInteger(minutes);
   const failure = revoke.error ?? setMode.error;
-  const dialog = revokeDialog(summary.session_id, summary.faction);
+  const dialog = revokeDialog(summary.session_id, summary.faction, summary);
   const busy = grant.pending || revoke.pending || setMode.pending;
 
   return (

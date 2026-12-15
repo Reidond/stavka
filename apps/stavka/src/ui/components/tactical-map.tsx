@@ -2,8 +2,8 @@ import type { SessionDetail } from "@stavka/commander-api";
 import { type ReactNode, useMemo } from "react";
 
 import { cn, label } from "../kit/cn";
-import { fitMap, type WorldPosition } from "../map-projection";
-import { PLAYER_HELD, playerHold } from "../session-view";
+import { type Box, fitMap, placeLabels, type WorldPosition } from "../map-projection";
+import { hqTargetIds, PLAYER_HELD, playerHold } from "../session-view";
 
 const WIDTH = 960;
 const HEIGHT = 640;
@@ -53,6 +53,11 @@ function Inspector(props: {
  * contacts orange triangles: shape and colour both tell them apart. A squad
  * a player has taken is a hollow, dashed rectangle in the warning colour with
  * a P, labelled `player-held`; the Commander gives it no orders.
+ *
+ * Objective names never overlap: the selected objective and the targets of
+ * live native HQ tasks are labelled first, then held bases, then the rest,
+ * each where it fits. A marker whose name finds no room keeps its marker,
+ * its accessible name and its tooltip. A native task's target is ringed.
  */
 export function TacticalMap(props: {
   readonly detail: SessionDetail;
@@ -91,6 +96,48 @@ export function TacticalMap(props: {
   const chosenContact =
     selection?.kind === "contact" ? contacts.find((c) => c.id === selection.id) : undefined;
   const clear = () => onSelect(null);
+  const hqMode = props.detail.summary.hq_mode === true;
+  const targets = hqTargetIds(props.detail.hq);
+  const labels = placeLabels(
+    objectives.map((objective) => {
+      const at = view.project(objective.position);
+      return {
+        id: objective.id,
+        x: at.x,
+        y: at.y,
+        text: objective.name,
+        priority:
+          objective.id === chosenObjective?.id
+            ? 3
+            : targets.has(objective.id)
+              ? 2
+              : objective.status === "neutral"
+                ? 0
+                : 1,
+      };
+    }),
+    [
+      ...objectives.map((objective): Box => {
+        const at = view.project(objective.position);
+        return { x: at.x - 13, y: at.y - 13, w: 26, h: 26 };
+      }),
+      ...contacts.map((contact): Box => {
+        const at = view.project(contact.last_known_position);
+        return { x: at.x - 10, y: at.y - 11, w: 20, h: 20 };
+      }),
+      ...groups.flatMap((group): ReadonlyArray<Box> => {
+        const at = view.project(group.position);
+        const text = playerHold(group) === null ? group.id : `${group.id} · player-held`;
+        const w = text.length * 7;
+        return [
+          { x: at.x - 12, y: at.y - 9, w: 24, h: 18 },
+          { x: at.x - w / 2, y: at.y + 12, w, h: 13 },
+        ];
+      }),
+    ],
+    WIDTH,
+    HEIGHT,
+  );
 
   return (
     <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-sunken">
@@ -99,7 +146,7 @@ export function TacticalMap(props: {
         preserveAspectRatio="xMidYMid meet"
         className="block size-full"
         role="img"
-        aria-label={`Map with ${groups.length} groups, ${objectives.length} objectives and ${contacts.length} contacts`}
+        aria-label={`Map with ${hqMode && groups.length === 0 ? "" : `${groups.length} groups, `}${objectives.length} objectives and ${contacts.length} contacts`}
       >
         <g className="stroke-line" strokeWidth={1}>
           {view.gridX.map((line) => (
@@ -124,13 +171,21 @@ export function TacticalMap(props: {
         {objectives.map((objective) => {
           const at = view.project(objective.position);
           const active = chosenObjective?.id === objective.id;
+          const target = targets.has(objective.id);
+          const spot = labels.get(objective.id) ?? null;
+          const name = target ? `${objective.name}, native task target` : objective.name;
           return (
             <g
               key={objective.id}
               transform={`translate(${at.x} ${at.y})`}
               className="cursor-pointer outline-none"
+              aria-label={name}
               {...select({ kind: "objective", id: objective.id })}
             >
+              <title>{name}</title>
+              {target ? (
+                <circle r={17} className="fill-none stroke-accent" strokeWidth={2} />
+              ) : null}
               <rect
                 x={-9}
                 y={-9}
@@ -140,9 +195,18 @@ export function TacticalMap(props: {
                 className={active ? "fill-warn stroke-fg" : "fill-sunken stroke-warn"}
                 strokeWidth={2}
               />
-              <text y={-16} textAnchor="middle" fontSize={11} className="fill-fg">
-                {objective.name}
-              </text>
+              {spot === null ? null : (
+                <text
+                  aria-hidden
+                  x={spot.dx}
+                  y={spot.dy}
+                  textAnchor={spot.anchor}
+                  fontSize={11}
+                  className={target ? "fill-accent font-semibold" : "fill-fg"}
+                >
+                  {objective.name}
+                </text>
+              )}
             </g>
           );
         })}
@@ -229,10 +293,12 @@ export function TacticalMap(props: {
           "top-2.5 right-2.5 flex items-center gap-3 px-2.5 py-1.5 text-fg-muted",
         )}
       >
-        <span className="flex items-center gap-1.5">
-          <span aria-hidden className="inline-block h-2 w-3 rounded-xs bg-info" />
-          Groups {groups.length}
-        </span>
+        {hqMode && groups.length === 0 ? null : (
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className="inline-block h-2 w-3 rounded-xs bg-info" />
+            Groups {groups.length}
+          </span>
+        )}
         {heldCount === 0 ? null : (
           <span className="flex items-center gap-1.5 text-warn" title={PLAYER_HELD.reason}>
             <span
@@ -246,6 +312,15 @@ export function TacticalMap(props: {
           <span aria-hidden className="inline-block size-2 rotate-45 border border-warn" />
           Objectives {objectives.length}
         </span>
+        {targets.size === 0 ? null : (
+          <span className="flex items-center gap-1.5 text-accent">
+            <span
+              aria-hidden
+              className="inline-block size-2.5 rounded-full border-2 border-accent"
+            />
+            Native task {targets.size}
+          </span>
+        )}
         <span className="flex items-center gap-1.5">
           <svg aria-hidden viewBox="0 0 10 10" className="size-2.5 fill-contact">
             <path d="M5 0 L10 10 L0 10 Z" />

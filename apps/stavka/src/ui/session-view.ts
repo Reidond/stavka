@@ -8,7 +8,7 @@ import type {
   SessionSummary,
   UnmatchedReceipt,
 } from "@stavka/commander-api";
-import type { Command, GroupState, HqState, Vector3 } from "@stavka/protocol";
+import type { Command, GroupState, HqState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
 import { duration } from "./format";
 
@@ -31,10 +31,22 @@ export const filterSessions = (rows: ReadonlyArray<SessionSummary>, query: strin
 
 export const noMatchingSessions = "No matching sessions";
 
-export const revokeDialog = (session: string, faction: string) => ({
+/** When a grant can still reach the seat in a native-seat epoch (`mods/Stavka/README.md`, "When the seat goes back to the game"). */
+const HQ_GRANT_WINDOW =
+  "A grant reaches the seat only while the game's bridge still holds it: within 5 minutes of the bridge starting, and before an earlier grant ended, was revoked or was switched to rules. After that the seat stays with the game until a new mission.";
+
+const HQ_RETURN_FINAL = "a new grant does not take it back; that needs a new mission.";
+
+export const revokeDialog = (
+  session: string,
+  faction: string,
+  summary?: Pick<SessionSummary, "hq_mode">,
+) => ({
   title: `Revoke AI for ${session} · ${faction}?`,
   description:
-    "The rule commander takes over and the grant ends immediately. Without a new grant, the mission debrief will use no model.",
+    summary?.hq_mode === true
+      ? `The grant ends immediately and the commander seat goes back to the game's own AI commander for the rest of this mission: ${HQ_RETURN_FINAL} Without a new grant, the mission debrief will use no model.`
+      : "The rule commander takes over and the grant ends immediately. Without a new grant, the mission debrief will use no model.",
   action: "Revoke AI",
 });
 
@@ -44,24 +56,159 @@ export const revokeDialog = (session: string, faction: string) => ({
  */
 export const hqGrantNote = (summary: Pick<SessionSummary, "hq_mode">): string | null =>
   summary.hq_mode === true
-    ? "This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (seize a base), one at a time. It sends no squad commands. While a player holds the commander seat it selects nothing."
+    ? `This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (seize a base), one at a time. It sends no squad commands. While a player holds the commander seat it selects nothing. ${HQ_GRANT_WINDOW}`
     : null;
 
-/** The commander seat in words. */
-export const hqSeatText = (hq: HqState | undefined): string =>
+/**
+ * Who holds control of a native-seat session, from what the Commander knows:
+ * the mission state, the seat as last reported, the mode, and whether this
+ * epoch had a grant (one still listed, or a decision or command it made). The
+ * mode is the owner's authorization; it is shown beside this, never as it.
+ * Ended or disconnected sessions never claim live control. A revoke clears the
+ * grant, so a seat returned before any decision reads as waiting, with the
+ * window that limits it.
+ */
+export const hqControl = (detail: {
+  readonly summary: Pick<SessionSummary, "mode" | "grant" | "mission_ended" | "connected">;
+  readonly hq?: HqState | undefined;
+  readonly decisions: ReadonlyArray<unknown>;
+  readonly receipts: ReadonlyArray<unknown>;
+}): {
+  readonly word: string;
+  readonly text: string;
+  readonly detail: string | null;
+  readonly tone: "accent" | "warn" | "muted";
+} => {
+  const { summary, hq } = detail;
+  if (summary.mission_ended)
+    return {
+      word: "ENDED",
+      text: "Mission ended.",
+      detail: null,
+      tone: "muted",
+    };
+  if (!summary.connected)
+    return {
+      word: "LAST KNOWN",
+      text: "Disconnected; not live.",
+      detail: null,
+      tone: "muted",
+    };
+  if (hq?.seat === "player")
+    return {
+      word: "PLAYER",
+      text: "A human holds the seat; Stavka selects nothing.",
+      detail: null,
+      tone: "warn",
+    };
+  if (summary.mode === "llm")
+    return {
+      word: "LLM",
+      text: "Stavka can create HQ tasks.",
+      detail: null,
+      tone: "accent",
+    };
+  if (summary.grant !== null || detail.decisions.length > 0 || detail.receipts.length > 0)
+    return {
+      word: "GAME AI",
+      text: "The game's AI commander has the seat again.",
+      detail: `The seat went back to the game when the grant ended: ${HQ_RETURN_FINAL}`,
+      tone: "muted",
+    };
+  return {
+    word: "WAITING",
+    text: "No grant yet; nothing is selected.",
+    detail: HQ_GRANT_WINDOW,
+    tone: "muted",
+  };
+};
+
+/** The owner's mode in words, shown beside who holds a native seat. */
+export const modeWord = { llm: "LLM", rule: "Rules", degraded: "Degraded" } as const;
+
+/** The commander seat in words; `live` false (ended, disconnected) reads it as last reported. */
+export const hqSeatText = (hq: HqState | undefined, live = true): string =>
   hq === undefined
-    ? "Not reported yet: it comes with the next tick."
-    : hq.seat === "player"
-      ? "A player holds the commander seat: the model selects nothing."
-      : "The game's AI commander slot holds the seat: the model may select under a grant.";
+    ? live
+      ? "Not reported yet: it comes with the next tick."
+      : "Never reported."
+    : !live
+      ? `Last reported: ${hq.seat === "player" ? "a player held the commander seat" : "the game's AI commander slot held the seat"}.`
+      : hq.seat === "player"
+        ? "A player holds the commander seat: the model selects nothing."
+        : "The game's AI commander slot holds the seat: the model may select under a grant.";
 
-/** The rows of the options table: option, kind, target, label. */
+/**
+ * A native-seat session (`hq_mode`) by name, wherever a session is shown: the
+ * Sessions page, the war room and the CLI. Such a session plays the game's own
+ * commander seat, so the squad roster, manpower and group cap do not apply.
+ */
+export const NATIVE_HQ = {
+  word: "Native HQ",
+  text: "This session plays the game's own commander seat. Stavka only creates the native tasks the game lists; it spawns and commands no groups, so the squad roster, manpower and group cap do not apply.",
+  groups: "None: native HQ",
+} as const;
+
+/** What a session card and the CLI show under Groups: the count, or that a native-seat session has none. */
+export const groupCountText = (summary: Pick<SessionSummary, "hq_mode" | "group_count">): string =>
+  summary.hq_mode === true ? NATIVE_HQ.groups : String(summary.group_count);
+
+/** The commander seat and Stavka's live tasks in a few words, for the control strip. */
+export const hqSeatParts = (
+  hq: HqState | undefined,
+): { readonly seat: string; readonly tasks: string } => {
+  if (hq === undefined) return { seat: "Not reported", tasks: "Comes with the next tick" };
+  const live = (hq.tasks ?? []).length;
+  return {
+    seat: hq.seat === "player" ? "Player seat" : "AI seat",
+    tasks: `${live} live task${live === 1 ? "" : "s"}`,
+  };
+};
+
+export const hqSeatShort = (hq: HqState | undefined): string => {
+  const parts = hqSeatParts(hq);
+  return `${parts.seat}, ${parts.tasks.toLowerCase()}`;
+};
+
+/** The objectives a live native task targets, so the map can mark and label them first. */
+export const hqTargetIds = (hq: HqState | undefined): ReadonlySet<string> =>
+  new Set(
+    (hq?.tasks ?? []).flatMap((task) => (task.target_id === undefined ? [] : [task.target_id])),
+  );
+
+const kindWord: Record<HqState["options"][number]["kind"], string> = { seize: "Seize" };
+
+/**
+ * A native task by the game's own name for its objective ("Seize Halcyon
+ * Strait Wharf"), or by its kind and target id when the objective is not known.
+ */
+export const hqTaskName = (
+  task: NonNullable<HqState["tasks"]>[number],
+  objectives: ReadonlyArray<Pick<ObjectiveState, "id" | "name">>,
+): string => {
+  const objective = objectives.find((candidate) => candidate.id === task.target_id);
+  return `${kindWord[task.kind]} ${objective?.name ?? task.target_id ?? "an unnamed target"}`;
+};
+
+export const HQ_OPTION_COLUMNS = ["Option", "Id", "Target"] as const;
+
+/** The rows of the options table: the game's label, the option id, the target objective id. */
 export const hqOptionRows = (hq: HqState): ReadonlyArray<ReadonlyArray<string>> =>
-  hq.options.map((option) => [option.option_id, option.kind, option.target_id ?? "", option.label]);
+  hq.options.map((option) => [option.label, option.option_id, option.target_id ?? ""]);
 
-/** The rows of the live tasks table: task, kind, target, state. */
-export const hqTaskRows = (hq: HqState): ReadonlyArray<ReadonlyArray<string>> =>
-  (hq.tasks ?? []).map((task) => [task.task_id, task.kind, task.target_id ?? "", task.state]);
+export const HQ_TASK_COLUMNS = ["Task", "Id", "Target", "State"] as const;
+
+/** The rows of the live tasks table: the task by name, the game's task id, the target objective id, the state. */
+export const hqTaskRows = (
+  hq: HqState,
+  objectives: ReadonlyArray<Pick<ObjectiveState, "id" | "name">>,
+): ReadonlyArray<ReadonlyArray<string>> =>
+  (hq.tasks ?? []).map((task) => [
+    hqTaskName(task, objectives),
+    task.task_id,
+    task.target_id ?? "",
+    task.state,
+  ]);
 
 export const noLiveSessions =
   "A session appears here when a game server with the Stavka addon connects. AI stays off until you grant it.";

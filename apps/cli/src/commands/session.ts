@@ -5,10 +5,16 @@ import {
   debriefCauseText,
   debriefPlan,
   debriefWriterText,
+  HQ_OPTION_COLUMNS,
+  HQ_TASK_COLUMNS,
   hqGrantNote,
   hqOptionRows,
+  hqSeatShort,
   hqSeatText,
+  hqControl,
   hqTaskRows,
+  modeWord,
+  NATIVE_HQ,
   noAnswerText,
   orderText,
   PLAYER_HELD,
@@ -89,9 +95,23 @@ const place = (position: Vector3): string =>
 const stripText = (detail: SessionDetail, now: number): string => {
   const { summary, mission, resources } = detail;
   const holder = controlText[summary.mode];
+  const native = summary.hq_mode === true ? hqControl(detail) : null;
   const grant = summary.grant;
   return facts([
-    ["Control", `${holder.word}. ${holder.text}`],
+    [
+      "Control",
+      native === null
+        ? `${holder.word}. ${holder.text}`
+        : [
+            `${native.word}. ${native.text}`,
+            native.detail,
+            native.word === modeWord[summary.mode].toUpperCase()
+              ? null
+              : `Mode: ${modeWord[summary.mode]}.`,
+          ]
+            .filter((part) => part !== null)
+            .join(" "),
+    ],
     ["Link", linkText(summary)],
     [
       "Mission",
@@ -105,12 +125,17 @@ const stripText = (detail: SessionDetail, now: number): string => {
         ? "unknown"
         : `${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`,
     ],
-    [
-      "Manpower",
-      resources === null
-        ? "unknown"
-        : `${resources.manpower}, cap ${resources.max_active_units} groups, vehicle pool ${resources.vehicle_pool}, reinforcement cooldown ${duration(resources.reinforcement_cooldown_seconds * 1000)}`,
-    ],
+    summary.hq_mode === true
+      ? [
+          NATIVE_HQ.word,
+          `${summary.mission_ended || !summary.connected ? "last reported: " : ""}${hqSeatShort(detail.hq)}`,
+        ]
+      : [
+          "Manpower",
+          resources === null
+            ? "unknown"
+            : `${resources.manpower}, cap ${resources.max_active_units} groups, vehicle pool ${resources.vehicle_pool}, reinforcement cooldown ${duration(resources.reinforcement_cooldown_seconds * 1000)}`,
+        ],
     ["AI grant", grantText(summary, now)],
     [
       "Granted",
@@ -127,50 +152,56 @@ const showText = (detail: SessionDetail): string => {
   return blocks(
     section(`${summary.session_id} / ${summary.faction}`, stripText(detail, now)),
     notices.length === 0 ? null : notices.join("\n"),
-    section(
-      `Groups (${groups.length}${held === null ? "" : `, ${held}`})`,
-      groups.length === 0
-        ? "No groups yet. They appear with the first full snapshot."
-        : blocks(
-            table(
-              [
-                "Group",
-                "Template",
-                "Status",
-                "Behavior",
-                "Strength",
-                "Control",
-                "Position (east, north)",
-              ],
-              groups.map((group) => {
-                const hold = playerHold(group);
-                return [
-                  group.id,
-                  group.template,
-                  group.status,
-                  group.behavior,
-                  `${group.strength.current} / ${group.strength.max}`,
-                  hold === null ? "Commander" : `${hold.word}: ${hold.short.toLowerCase()}`,
-                  place(group.position),
-                ];
-              }),
-            ),
-            held === null ? null : `${PLAYER_HELD.word}: ${PLAYER_HELD.reason}`,
-          ),
-    ),
+    summary.hq_mode === true && groups.length === 0
+      ? null
+      : section(
+          `Groups (${groups.length}${held === null ? "" : `, ${held}`})`,
+          groups.length === 0
+            ? "No groups yet. They appear with the first full snapshot."
+            : blocks(
+                table(
+                  [
+                    "Group",
+                    "Template",
+                    "Status",
+                    "Behavior",
+                    "Strength",
+                    "Control",
+                    "Position (east, north)",
+                  ],
+                  groups.map((group) => {
+                    const hold = playerHold(group);
+                    return [
+                      group.id,
+                      group.template,
+                      group.status,
+                      group.behavior,
+                      `${group.strength.current} / ${group.strength.max}`,
+                      hold === null ? "Commander" : `${hold.word}: ${hold.short.toLowerCase()}`,
+                      place(group.position),
+                    ];
+                  }),
+                ),
+                held === null ? null : `${PLAYER_HELD.word}: ${PLAYER_HELD.reason}`,
+              ),
+        ),
     summary.hq_mode === true
       ? section(
           `Native commander seat${detail.hq === undefined ? "" : ` (revision ${detail.hq.revision})`}`,
           blocks(
-            hqSeatText(detail.hq),
+            NATIVE_HQ.text,
+            hqSeatText(detail.hq, !summary.mission_ended && summary.connected),
+            detail.hq === undefined || (detail.hq.tasks ?? []).length === 0
+              ? null
+              : table(HQ_TASK_COLUMNS, hqTaskRows(detail.hq, objectives)),
             detail.hq === undefined
               ? null
               : detail.hq.options.length === 0
                 ? "Options: none the game allows now."
-                : table(["Option", "Kind", "Target", "Label"], hqOptionRows(detail.hq)),
+                : table(HQ_OPTION_COLUMNS, hqOptionRows(detail.hq)),
             detail.hq === undefined || (detail.hq.tasks ?? []).length === 0
               ? "Live Stavka tasks: none."
-              : table(["Task", "Kind", "Target", "State"], hqTaskRows(detail.hq)),
+              : null,
           ),
         )
       : null,
@@ -230,7 +261,7 @@ export const sessionShow = define({
   details: [
     "The map is printed as three tables with positions in metres east and north.",
     "A squad a player has taken reads player-held in the Control column, as on the map and the roster; the Commander gives it no orders.",
-    "A native-seat session (hq_mode) also shows the commander seat, the options the game allows now and Stavka's live tasks, as the war room's Native commander seat panel does.",
+    "A native-seat session (hq_mode) reads Native HQ: it shows the commander seat, the options the game allows now and Stavka's live tasks by the game's objective names with their ids, as the war room's Native commander seat panel does, and no roster or manpower, which do not apply to it.",
     "With --json, the whole SessionDetail, including decisions, commands and the log.",
   ],
   config: session,
@@ -708,7 +739,8 @@ export const sessionRevoke = define({
   run: (input) =>
     Effect.gen(function* () {
       const operator = yield* Operator;
-      const dialog = revokeDialog(input.session, input.faction);
+      const current = yield* readDetail(input);
+      const dialog = revokeDialog(input.session, input.faction, current.summary);
       yield* confirm({ ...dialog, description: [dialog.description] });
       const summary = yield* operator.call((api) =>
         api.sessions.revoke({ params: paramsOf(input) }),

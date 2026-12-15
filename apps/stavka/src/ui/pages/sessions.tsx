@@ -15,6 +15,7 @@ import {
   ConnectionBadge,
   GrantSummary,
   ModeBadge,
+  NativeHqBadge,
   PauseNotices,
   SessionControls,
   TickAge,
@@ -28,7 +29,12 @@ import { Dot, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { TextField } from "../kit/form";
 import { Pane } from "../kit/layout";
 import { RouteLink, sessionPath } from "../router";
-import { filterSessions, noLiveSessions, noMatchingSessions } from "../session-view";
+import {
+  filterSessions,
+  groupCountText,
+  noLiveSessions,
+  noMatchingSessions,
+} from "../session-view";
 
 type Overview = ReturnType<typeof useOverview>;
 
@@ -167,14 +173,17 @@ function Facts({ summary, now, onChanged }: SessionProps) {
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line p-4 sm:px-5">
       <dl className="m-0 flex min-w-0 flex-1 basis-104 flex-wrap items-start justify-between gap-x-6 gap-y-3 text-sm lg:max-w-xl">
         <div>
-          <dt className="mb-1 text-xs text-fg-subtle">In control</dt>
-          <dd className="m-0">
+          <dt className="mb-1 text-xs text-fg-subtle">
+            {summary.hq_mode === true ? "Mode" : "In control"}
+          </dt>
+          <dd className="m-0 flex flex-wrap gap-1.5">
             <ModeBadge mode={summary.mode} />
+            <NativeHqBadge summary={summary} />
           </dd>
         </div>
         <div>
           <dt className="mb-1 text-xs text-fg-subtle">Groups</dt>
-          <dd className="m-0 font-medium">{summary.group_count}</dd>
+          <dd className="m-0 font-medium">{groupCountText(summary)}</dd>
         </div>
         <div>
           <dt className="mb-1 text-xs text-fg-subtle">Last tick</dt>
