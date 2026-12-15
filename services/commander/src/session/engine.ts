@@ -162,6 +162,10 @@ const INTERIM_DEBRIEF: ReadonlySet<DebriefCause | undefined> = new Set<DebriefCa
 /** Reasons the Commander itself writes on a command it closes without a receipt. */
 const RECEIPT_TIMEOUT = "receipt_timeout";
 const EPOCH_ENDED = "epoch_ended";
+
+/** The note `startEpoch` writes first in a new epoch's notes. */
+const epochStartNote = (epoch: number): string => `mission epoch ${epoch} started`;
+
 /** A sent command that got no receipt before its group was gone, or lost to the Commander. */
 const GROUP_GONE = "group_gone";
 const GROUP_LOST = "group_lost";
@@ -318,7 +322,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     const meta = yield* repo.loadMeta;
     if (meta === null) return null;
     const state: State = {
-      meta,
+      meta: notesOfEpoch(meta),
       world: (yield* repo.loadWorld) ?? emptyWorld,
       tactical: (yield* repo.loadTactical) ?? emptyTactical,
       now: yield* time.now,
@@ -333,6 +337,24 @@ export const makeSessionEngine = Effect.gen(function* () {
     }
     return state;
   });
+
+  /**
+   * The notes are of the current epoch only. A session stored before
+   * `startEpoch` cleared them still holds an earlier epoch's notes ahead of
+   * this epoch's start note; they are dropped when it is read. Without that
+   * note every note is this epoch's: the session began in it, or the note
+   * was rotated out together with everything older.
+   */
+  const notesOfEpoch = (meta: Meta): Meta => {
+    const start = epochStartNote(meta.mission_epoch);
+    for (let at = meta.notes.length - 1; at > 0; at--) {
+      const text = meta.notes[at]!.text;
+      if (text === start || text.startsWith(`${start};`)) {
+        return { ...meta, notes: meta.notes.slice(at) };
+      }
+    }
+    return meta;
+  };
 
   const newMeta = (
     identity: {
@@ -545,12 +567,13 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_failures: 0,
         sergeant_failures: 0,
         rule_last_at_ms: null,
+        notes: [],
       };
       state.world = emptyWorld;
       state.tactical = emptyTactical;
       note(
         state,
-        `mission epoch ${epoch} started${hadGrant ? "; the previous grant ended with its epoch" : ""}`,
+        `${epochStartNote(epoch)}${hadGrant ? "; the previous grant ended with its epoch" : ""}`,
       );
       yield* repo.pruneTickReplies(epoch, 0);
     });
@@ -2089,7 +2112,7 @@ export const makeSessionEngine = Effect.gen(function* () {
               now,
             }
           : {
-              meta: stored,
+              meta: notesOfEpoch(stored),
               world: (yield* repo.loadWorld) ?? emptyWorld,
               tactical: (yield* repo.loadTactical) ?? emptyTactical,
               now,
