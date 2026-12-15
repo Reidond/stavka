@@ -17,6 +17,18 @@ import {
 } from "../support/wire.ts";
 import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
 
+/**
+ * The model calls of the native-seat decision: their input carries the seat's
+ * `pending_selections` and the `revision` it was shown. The fake provider also
+ * sees calls a session of an earlier trial still makes (its debrief after the
+ * trial's closing disconnect); they are not this session's.
+ */
+const hqCalls = <C extends { readonly body: unknown }>(calls: ReadonlyArray<C>): C[] =>
+  calls.filter(
+    (call) =>
+      /pending_selections/.test(JSON.stringify(call.body)) && shownRevision(call.body) !== null,
+  );
+
 const taskId = (commandId: string) => `USSR_SeizeCampaignMilitaryBase_${commandId}`;
 
 /** The `revision` of the `hq` a model call was shown, from its prompt. */
@@ -126,7 +138,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "grant", budget: 1 }, 2),
       choice<Act>({ op: "revoke" }, 1),
     ];
-    for (const call of w.calls) {
+    for (const call of hqCalls(w.calls)) {
       out.push(choice<Act>({ op: "answer", call: call.id, option: "seize:1" }, 3));
       out.push(choice<Act>({ op: "answer", call: call.id, option: "seize:2" }, 1));
       out.push(choice<Act>({ op: "answer", call: call.id, option: null }, 1));
@@ -135,7 +147,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   },
   act(w, action) {
     const { state } = w;
-    for (const call of w.calls) state.seenAt[call.id] ??= state.grants;
+    for (const call of hqCalls(w.calls)) state.seenAt[call.id] ??= state.grants;
     const answers = action.op === "answer";
     if (state.round.step !== w.step) state.round = { step: w.step, answers };
     if (state.round.answers !== answers) return;
@@ -219,7 +231,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.holding =
       state.granted &&
       (receipts.length === 0
-        ? w.calls.some((open) => state.seenAt[open.id] === state.grants)
+        ? hqCalls(w.calls).some((open) => state.seenAt[open.id] === state.grants)
         : false);
     send({ as: "game", call: "tick", body });
   },
