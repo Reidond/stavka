@@ -38,20 +38,28 @@ image="localhost/stavka/game-client:latest"
 client="stavka-game-client"
 view="stavka-game-client-view"
 # STAVKA_CLIENT_SERVER: the game server container whose network the client
-# joins (default the live one); STAVKA_CLIENT_ADDONS: the host directory it
-# mounts at /addons, which must be the one that server loads its addons from.
+# joins (default the live one). STAVKA_CLIENT_ADDONS: the directory it mounts
+# at /addons, which must be the one that server loads its addons from: the
+# live server's (default), or a directory under ~/stavka/test/, given relative
+# to ~ (stavka/test/<name>[/...]).
 server="${STAVKA_CLIENT_SERVER:-reforger-server}"
 addons_dir="${STAVKA_CLIENT_ADDONS:-stavka/agent/addons}"
-case "$server$addons_dir" in *[!A-Za-z0-9._/-]*) echo "game-client: STAVKA_CLIENT_SERVER and STAVKA_CLIENT_ADDONS take letters, digits, . _ / - only" >&2; exit 64 ;; esac
+[[ "$server" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] \
+  || { echo "game-client: STAVKA_CLIENT_SERVER takes a container name" >&2; exit 64; }
+if [ "$addons_dir" != "stavka/agent/addons" ]; then
+  [[ "$addons_dir" =~ ^stavka/test(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+$ ]] && [[ ! "$addons_dir" =~ /\.\.?(/|$) ]] \
+    || { echo "game-client: STAVKA_CLIENT_ADDONS takes stavka/agent/addons or a path under stavka/test/ (no . or .. segments)" >&2; exit 64; }
+fi
 state="stavka/client"
 view_port=6080
 # The game: Steam app, the addon's project id, and the launch parameters that
 # make it a client of the server on this network namespace's loopback.
 app_id=1874880
-# STAVKA_CLIENT_ADDON_IDS: the comma-separated -addons list the server loads;
-# set it empty for a server that loads no addon.
+# STAVKA_CLIENT_ADDON_IDS: the -addons list the server loads, as comma-separated
+# 16-digit hex GUIDs; set it empty for a server that loads no addon.
 addon_ids="${STAVKA_CLIENT_ADDON_IDS-6A4B4D6187F605E0}"
-case "$addon_ids" in *[!A-Fa-f0-9,]*) echo "game-client: STAVKA_CLIENT_ADDON_IDS takes hex GUIDs separated by commas" >&2; exit 64 ;; esac
+[ -z "$addon_ids" ] || [[ "$addon_ids" =~ ^[0-9A-Fa-f]{16}(,[0-9A-Fa-f]{16})*$ ]] \
+  || { echo "game-client: STAVKA_CLIENT_ADDON_IDS takes comma-separated 16-digit hex GUIDs, or nothing" >&2; exit 64; }
 addon_args=""
 [ -z "$addon_ids" ] || addon_args="-addonsDir 'Z:\\addons' -addons $addon_ids"
 

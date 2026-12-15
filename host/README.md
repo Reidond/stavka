@@ -397,14 +397,16 @@ named by UTC time; never committed).
   enter. Steam's sign-in and Steam Guard are the owner's, typed in that page;
   no tool here enters, reads or stores a credential, and Steam keeps its own
   session in `~/stavka/client/home`.
-- **Another server.** `STAVKA_CLIENT_SERVER=<container>` starts the client in
-  the network of another game server container on the host, for example a
-  throwaway one, instead of `reforger-server`; `STAVKA_CLIENT_ADDONS=<dir under
-  ~>` mounts that server's addon directory at `/addons`, and
-  `STAVKA_CLIENT_ADDON_IDS` gives its `-addons` list for `play` (empty for a
-  server with no addon). The server must name its world by path and run with
-  a network of its own (not `--network none`). The defaults are the live
-  server's.
+- **Another server.** `STAVKA_CLIENT_SERVER=<container name>` starts the
+  client in the network of another game server container on the host, for
+  example a throwaway one, instead of `reforger-server`;
+  `STAVKA_CLIENT_ADDONS=stavka/test/<name>[/...]` mounts that server's addon
+  directory, which has to be under `~/stavka/test/` (relative to `~`, no `.` or
+  `..` segments), at `/addons`; and `STAVKA_CLIENT_ADDON_IDS` gives its
+  `-addons` list for `play` as comma-separated 16-digit GUIDs (empty for a
+  server with no addon). Anything else is refused before Podman runs. The
+  server must name its world by path and run with a network of its own (not
+  `--network none`). The defaults are the live server's.
 - **A restart of `reforger-server` ends the shared network.** A stopped
   container's network namespace is gone and the new one is another. `status`
   says `network: stale` then; `host/bin/game-client restart` starts the client
@@ -735,9 +737,9 @@ opening ("What is left for the operator", below).
 **Measured.** The dedicated server has no pack mode; Workbench, in Arma
 Reforger Tools (Steam app 1874910), writes a Workshop addon: `addon.gproj`,
 `data.pak` and `resourceDatabase.rdb`, the layout of the game's own
-`addons/core`. On 2026-12-15 the owner accepted Bohemia's Tools EULA, and
-the game client's Steam installed the Tools (build 26634956, about 726 MB, no
-purchase) into its own library. Workbench then packed `mods/Stavka` at
+`addons/core`. On 2026-12-15 the Tools (build 26634956, about 726 MB) were
+installed under Steam in the game client's library, and Workbench packed
+`mods/Stavka` at
 `f2c24c0` offline under Proton in the game client's container, started
 through Steam with no input on the display:
 
