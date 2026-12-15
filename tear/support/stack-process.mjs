@@ -2,7 +2,8 @@
 // Workers in workerd (Miniflare), configured from each service's
 // `wrangler.jsonc`, with the external services stood in for at the network
 // boundary. Nothing here imports repository source: the Workers are the
-// bundles `wrangler deploy --dry-run` wrote.
+// bundles `pnpm --filter @stavka/tasks bundle-workers` wrote, the same files
+// the production task uploads.
 //
 //   Cloudflare Access   The app verifies a JWT against the JWKS of
 //                       `ACCESS_TEAM_DOMAIN`. That variable points at this

@@ -52,8 +52,11 @@ Use the pinned pnpm and Node versions and put Bun on PATH. Install with
   Commander, inference, host agent and CLI. The [task plan](tools/tasks/src/task-plan.ts) sets
   the shared seed and run count.
 - `pnpm eval -- --replay` runs recorded cases without live provider calls. A miss fails.
-- [CI](.github/workflows/ci.yml) runs `pnpm verify` and replay. The current Worker bundle scripts
-  used by `verify` and `test:tear` invoke Wrangler in dry-run mode. See [AGENTS.md](AGENTS.md)
-  for tooling and operator constraints.
+- [CI](.github/workflows/ci.yml) runs `pnpm verify` and replay. `verify` and `test:tear` bundle the
+  three Workers with esbuild from their `wrangler.jsonc` (`pnpm --filter @stavka/tasks
+bundle-workers`); no Cloudflare tool runs. See [AGENTS.md](AGENTS.md) for tooling and operator
+  constraints.
 
 Native game checks and the manual production workflow are separate from repository verification.
+The production task uploads the same bundles with `cf deploy --prebuilt`;
+`pnpm run deploy:production -- --dry-run` has `cf` validate them and uploads nothing.
