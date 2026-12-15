@@ -1,0 +1,304 @@
+// Pass 1. The native HQ path (`packages/protocol/README.md`, "The native
+// commander seat"): a game that connected with `hq_mode` gets no squad
+// command ever, and a `select_hq_task` only names an option the game listed,
+// at the very revision it listed it, with the seat the AI's. The other way
+// round: a model answer that picks a legal option goes out with the next tick,
+// and its completed receipt shows in the owner's view with the native task id.
+import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
+
+import { type Call, stavkaHost } from "../support/host.ts";
+import {
+  connect,
+  deltaTick,
+  type Detail,
+  errorCode,
+  fullTick,
+  tickReply,
+} from "../support/wire.ts";
+import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
+
+const taskId = (commandId: string) => `USSR_SeizeCampaignMilitaryBase_${commandId}`;
+
+/** The `revision` of the `hq` a model call was shown, from its prompt. */
+const shownRevision = (body: unknown): number | null => {
+  const match = /revision\\*":(\d+)/.exec(JSON.stringify(body));
+  return match === null ? null : Number(match[1]);
+};
+
+type Seat = "vacant" | "player";
+type Options = ReadonlyArray<"seize:1" | "seize:2">;
+
+type Act =
+  | { readonly op: "tick"; readonly seat: Seat; readonly options: Options }
+  | { readonly op: "grant"; readonly budget: number }
+  | { readonly op: "answer"; readonly call: string; readonly option: string | null };
+
+interface Hq {
+  readonly revision: number;
+  readonly seat: Seat;
+  readonly options: Options;
+}
+
+interface State {
+  connected: boolean;
+  /** Grants the Commander accepted, and the grant count when each model call was first seen. */
+  grants: number;
+  seenAt: Record<string, number>;
+  /**
+   * The tick in flight was sent while a model call of the current grant was
+   * open or a selection was unanswered: its reply must keep the seat (`llm`),
+   * whatever is left of the budget.
+   */
+  holding: boolean;
+  /** Selections of the last reply: the next tick completes them. */
+  toReceipt: string[];
+  /** Receipts the last tick carried, to find in the owner's view. */
+  receipted: string[];
+  /** An answer that must go out with the next tick, if the seat and options still allow it. */
+  expect: { readonly option: string; readonly revision: number } | null;
+  next: number;
+  acked: number | null;
+  hq: Hq;
+  /** Every `hq` the game reported, by revision. */
+  reported: Record<number, Hq>;
+  round: { step: number; answers: boolean };
+}
+
+const EPOCH = 1;
+
+const hqOf = (hq: Hq) => ({
+  revision: hq.revision,
+  seat: hq.seat,
+  options: hq.options.map((id) => ({
+    option_id: id,
+    kind: "seize",
+    target_id: id === "seize:1" ? "base-AirportNorth" : "base-Farm",
+    label: id === "seize:1" ? "Airport Base" : "Farm",
+  })),
+});
+
+const answerText = (option: string | null) =>
+  JSON.stringify({
+    intent: "Give the faction a base to take.",
+    ...(option === null ? {} : { option_id: option }),
+    reason: "Closest legal option.",
+  });
+
+const stack = stavkaHost(GENERAL_ALWAYS_CALLS);
+
+export default test<Act, State, { stavka: typeof stack }>({
+  id: "commander-hq-mode",
+  maxSteps: 10,
+  hosts: { stavka: stack },
+  services: ["llm"],
+  state: () => ({
+    connected: false,
+    grants: 0,
+    seenAt: {},
+    holding: false,
+    toReceipt: [],
+    receipted: [],
+    expect: null,
+    next: 0,
+    acked: null,
+    hq: { revision: 0, seat: "vacant", options: ["seize:1"] },
+    reported: {},
+    round: { step: -1, answers: false },
+  }),
+  choices: (w): Choice<Act>[] => {
+    const out: Choice<Act>[] = [
+      choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1"] }, 3),
+      choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1", "seize:2"] }, 2),
+      choice<Act>({ op: "tick", seat: "player", options: ["seize:1"] }, 1),
+      choice<Act>({ op: "grant", budget: 4 }, 2),
+      choice<Act>({ op: "grant", budget: 1 }, 2),
+    ];
+    for (const call of w.calls) {
+      out.push(choice<Act>({ op: "answer", call: call.id, option: "seize:1" }, 3));
+      out.push(choice<Act>({ op: "answer", call: call.id, option: "seize:2" }, 1));
+      out.push(choice<Act>({ op: "answer", call: call.id, option: null }, 1));
+    }
+    return out;
+  },
+  act(w, action) {
+    const { state } = w;
+    for (const call of w.calls) state.seenAt[call.id] ??= state.grants;
+    const answers = action.op === "answer";
+    if (state.round.step !== w.step) state.round = { step: w.step, answers };
+    if (state.round.answers !== answers) return;
+    const send = (call: Call): void => {
+      w.hosts.stavka.send(call);
+    };
+    if (action.op === "answer") {
+      const open = w.calls.find((call) => call.id === action.call);
+      const revision = open === undefined ? null : shownRevision(open.body);
+      const listed = revision === null ? undefined : state.reported[revision];
+      state.expect =
+        action.option !== null &&
+        revision !== null &&
+        revision === state.hq.revision &&
+        listed?.seat === "vacant" &&
+        listed.options.includes(action.option as never) &&
+        state.seenAt[action.call] === state.grants &&
+        state.grants > 0 &&
+        state.toReceipt.length === 0
+          ? { option: action.option, revision }
+          : null;
+      w.services["llm"]?.reply(
+        action.call,
+        reply.json(200, {
+          content: [{ type: "text", text: answerText(action.option) }],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 10, output_tokens: 10 },
+        }),
+      );
+      return;
+    }
+    if (!state.connected) {
+      state.connected = true;
+      send({ as: "game", call: "connect", body: { ...connect(EPOCH), hq_mode: true } });
+      return;
+    }
+    if (action.op === "grant") {
+      send({
+        as: "operator",
+        method: "PUT",
+        path: "{session}/grant",
+        body: { mission_epoch: EPOCH, request_budget: action.budget, expires_in_ms: 600_000 },
+      });
+      return;
+    }
+    const changed =
+      action.seat !== state.hq.seat || action.options.join() !== state.hq.options.join();
+    state.hq = {
+      revision: state.hq.revision + (changed ? 1 : 0),
+      seat: action.seat,
+      options: action.options,
+    };
+    state.reported[state.hq.revision] = state.hq;
+    const tickId = state.next;
+    state.next += 1;
+    const hq = hqOf(state.hq);
+    const receipts = state.toReceipt.map((id) => ({
+      command_id: id,
+      status: "completed" as const,
+      reason: taskId(id),
+    }));
+    state.receipted = state.toReceipt;
+    state.toReceipt = [];
+    const body =
+      state.acked === null
+        ? (() => {
+            const full = fullTick({ epoch: EPOCH, tickId, groups: [], receipts });
+            return { ...full, snapshot: { ...full.snapshot, hq } };
+          })()
+        : (() => {
+            const delta = deltaTick({ epoch: EPOCH, tickId, sinceTick: state.acked, receipts });
+            return { ...delta, changes: { ...delta.changes, hq } };
+          })();
+    state.holding =
+      state.grants > 0 &&
+      (receipts.length === 0
+        ? w.calls.some((open) => state.seenAt[open.id] === state.grants)
+        : false);
+    send({ as: "game", call: "tick", body });
+  },
+  reply(w, sent, answer) {
+    const { state } = w;
+    const call = sent.action as Call;
+    const got = answer as { status: number; body: unknown };
+    if (call.as === "operator") {
+      if (got.status === 200) state.grants += 1;
+      // A grant, accepted or not, may void the selection the answer made.
+      state.expect = null;
+      return;
+    }
+    if (call.as !== "game" || call.call !== "tick") return;
+    assert(
+      errorCode(got) === null,
+      "hq-tick-not-refused",
+      `an hq tick was refused: ${JSON.stringify(got.body)}`,
+    );
+    assert(got.status === 200, "hq-tick-accepted", `an hq tick was answered ${got.status}`);
+    const tick = tickReply(got);
+    if (tick === null) return;
+    state.acked = Math.max(state.acked ?? -1, call.body["tick_id"] as number);
+    assert(
+      !state.holding || tick.commander_status.mode === "llm",
+      "seat-held-while-deciding",
+      `a tick sent while the grant's model call was open was answered in ${tick.commander_status.mode}`,
+    );
+    const config = (got.body as { config_updates?: unknown }).config_updates;
+    assert(
+      JSON.stringify(config) === "{}",
+      "hq-asks-no-squad-reports",
+      `an hq reply asked for ${JSON.stringify(config)}`,
+    );
+    const detail = w.snapshots.stavka.detail as
+      | (Detail & { summary: { hq_mode?: boolean }; hq?: { revision: number } })
+      | null;
+    assert(
+      detail !== null &&
+        detail.summary.hq_mode === true &&
+        detail.hq?.revision === state.hq.revision,
+      "owner-sees-the-seat",
+      `the owner's view shows hq_mode ${String(detail?.summary.hq_mode)}, hq revision ${String(detail?.hq?.revision)}; the game is at ${state.hq.revision}`,
+    );
+    for (const id of state.receipted) {
+      const row = detail?.receipts.find((receipt) => receipt.command_id === id);
+      assert(
+        row?.status === "completed" && row.reason === taskId(id),
+        "native-outcome-shown",
+        `the completed selection ${id} shows as ${JSON.stringify(row ?? null)}`,
+      );
+    }
+    state.receipted = [];
+    const expect = state.expect;
+    state.expect = null;
+    if (
+      expect !== null &&
+      state.hq.revision === expect.revision &&
+      state.hq.seat === "vacant" &&
+      state.hq.options.includes(expect.option as never)
+    ) {
+      assert(
+        tick.commands.some(
+          (command) =>
+            command.type === "select_hq_task" && command.params["option_id"] === expect.option,
+        ),
+        "legal-choice-is-sent",
+        `the model chose ${expect.option} at revision ${expect.revision}, still legal, and the tick reply carried ${JSON.stringify(tick.commands)}`,
+      );
+    }
+    assert(
+      tick.commands.length === 0 || tick.commander_status.mode === "llm",
+      "select-only-with-the-seat",
+      `a reply in ${tick.commander_status.mode} carried ${tick.commands.length} command(s)`,
+    );
+    for (const command of tick.commands) {
+      state.toReceipt.push(command.command_id);
+      assert(
+        command.type === "select_hq_task",
+        "hq-only-selects",
+        `an hq epoch was sent ${command.type}`,
+      );
+      const revision = command.params["revision"] as number;
+      const option = command.params["option_id"] as string;
+      const listed = state.reported[revision];
+      assert(
+        listed !== undefined &&
+          listed.seat === "vacant" &&
+          listed.options.includes(option as never),
+        "select-names-a-listed-option",
+        `select ${option} at revision ${revision}; the game listed ${JSON.stringify(listed ?? null)}`,
+      );
+      // The tick that carried this reply reported the current hq: a selection
+      // goes out only while it is still at the revision the model saw.
+      assert(
+        revision === state.hq.revision,
+        "select-at-current-revision",
+        `select at revision ${revision} answered a tick at revision ${state.hq.revision}`,
+      );
+    }
+  },
+});

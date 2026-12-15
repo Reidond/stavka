@@ -6,6 +6,7 @@ import {
   Doctrine,
   GameEvent,
   GroupState,
+  HqState,
   KnownEnemy,
   MapBriefing,
   MissionState,
@@ -233,6 +234,11 @@ export const Meta = Schema.Struct({
   published_at_ms: NullableNumber,
   /** Mode changes and other things the debrief should know, at most 50. */
   notes: Schema.Array(Note),
+  /**
+   * The epoch's `connect` set `hq_mode`: the Commander only selects native HQ
+   * tasks and sends no squad command. Absent on sessions stored before it.
+   */
+  hq_mode: Schema.optionalKey(Schema.Boolean),
 });
 export type Meta = typeof Meta.Type;
 
@@ -242,6 +248,8 @@ export const World = Schema.Struct({
   groups: Schema.Array(GroupState),
   objectives: Schema.Array(ObjectiveState),
   contacts: Schema.Array(KnownEnemy),
+  /** The latest `hq` of an `hq_mode` epoch. */
+  hq: Schema.optionalKey(HqState),
 });
 export type World = typeof World.Type;
 
@@ -384,6 +392,7 @@ export const shownTrigger = (trigger: string): string =>
 export const groupIdOf = (body: CommandBody): string | null => {
   switch (body.type) {
     case "spawn_group":
+    case "select_hq_task":
       return null;
     case "set_objective":
       return body.params.action === "assign" ? body.params.assignee_group_id : null;

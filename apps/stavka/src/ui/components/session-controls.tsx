@@ -7,7 +7,7 @@ import { Button } from "../kit/button";
 import { Badge, Banner, Bar, FailureBanner } from "../kit/feedback";
 import { TextField } from "../kit/form";
 import { ConfirmAction, Modal } from "../kit/overlay";
-import { debriefPlan, pauseNotices, revokeDialog } from "../session-view";
+import { debriefPlan, hqGrantNote, pauseNotices, revokeDialog } from "../session-view";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
   if (props.mode === "llm") return <Badge tone="accent">LLM</Badge>;
@@ -203,7 +203,7 @@ export function SessionControls(props: {
           <>
             Authorizes model use for {summary.session_id}, faction {summary.faction}, mission epoch{" "}
             {summary.mission_epoch} only. The grant ends when the budget is spent, at the expiry, or
-            when the mission restarts.
+            when the mission restarts. {hqGrantNote(summary)}
           </>
         }
         actions={

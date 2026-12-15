@@ -631,6 +631,13 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
   a key added after release only to a Commander that asked for it.
 - A group row carries `controllable: false` while a player has the squad
   (section 8); the key is absent otherwise.
+- A `connect` with `hq_mode: true` makes its epoch a native-seat epoch (first
+  step of spike S9): every tick carries `hq` (the commander seat, the native
+  HQ tasks the game lists as legal, Stavka's live tasks), the only command is
+  `select_hq_task`, and rules, sergeants and squad orders do not run. The
+  general picks at most one listed option per decision under a live grant,
+  only while the seat is the AI's; everything else fails closed
+  (`packages/protocol/README.md`, "The native commander seat").
 
 **Commands.** Each has a unique `command_id`, a `type` and `params`.
 

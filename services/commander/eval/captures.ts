@@ -220,6 +220,7 @@ const targetOf = (command: Command): Vector3 | null => {
     case "set_objective":
       return "position" in command.params ? (command.params.position ?? null) : null;
     case "despawn_group":
+    case "select_hq_task":
       return null;
   }
 };
@@ -227,6 +228,7 @@ const targetOf = (command: Command): Vector3 | null => {
 const groupOf = (command: Command): string | null => {
   switch (command.type) {
     case "spawn_group":
+    case "select_hq_task":
       return null;
     case "set_objective":
       return command.params.action === "assign" ? command.params.assignee_group_id : null;
