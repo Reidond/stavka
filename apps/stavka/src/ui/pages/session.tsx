@@ -22,7 +22,7 @@ import { cn, label, type Tone } from "../kit/cn";
 import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { segment } from "../kit/form";
 import { PageHeader, Pane, Panel, Table } from "../kit/layout";
-import { type LiveView, liveView } from "../live-view";
+import { finalView, type LiveView, liveView } from "../live-view";
 import { RouteLink } from "../router";
 import {
   commandsTabLabel,
@@ -31,6 +31,8 @@ import {
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
   hqOptionRows,
+  HQ_LAST_TASKS,
+  hqEnded,
   hqSeatParts,
   hqSeatText,
   hqControl,
@@ -421,10 +423,10 @@ function ControlStrip(props: {
           <Cell label={NATIVE_HQ.word}>
             <span title={NATIVE_HQ.text}>
               {summary.mission_ended || !summary.connected ? "Last: " : ""}
-              {hqSeatParts(props.detail.hq).seat}
+              {hqSeatParts(props.detail.hq, !summary.mission_ended && summary.connected).seat}
             </span>
             <span className="block text-xs text-fg-muted">
-              {hqSeatParts(props.detail.hq).tasks}
+              {hqSeatParts(props.detail.hq, !summary.mission_ended && summary.connected).tasks}
             </span>
           </Cell>
         ) : (
@@ -561,6 +563,10 @@ function HqSeat(props: { readonly detail: SessionDetail }) {
           {hqSeatText(hq, !props.detail.summary.mission_ended && props.detail.summary.connected)}
         </p>
         {control.detail === null ? null : <p className="m-0 text-xs text-warn">{control.detail}</p>}
+        {tasks.length === 0 ||
+        (!props.detail.summary.mission_ended && props.detail.summary.connected) ? null : (
+          <p className="m-0 text-xs text-fg-muted">{HQ_LAST_TASKS}</p>
+        )}
         {tasks.length === 0 ? null : (
           <Table>
             <thead>
@@ -655,7 +661,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
   const data = detail.data;
   const { summary, decisions, receipts, unmatched_receipts: unmatched } = data;
   const heldCount = playerHeldCount(data.groups);
-  const live = liveView(
+  const read = liveView(
     {
       updatedAt: detail.updatedAt,
       failures: detail.failures,
@@ -666,6 +672,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
     LIVE_INTERVAL_MS,
     now,
   );
+  const live = hqEnded(summary) ? finalView(read) : read;
   const tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }> = [
     { value: "decisions", label: `Decisions ${decisions.length}` },
     { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },

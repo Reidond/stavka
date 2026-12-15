@@ -7,7 +7,15 @@ import { Button } from "../kit/button";
 import { Badge, Banner, Bar, FailureBanner } from "../kit/feedback";
 import { TextField } from "../kit/form";
 import { ConfirmAction, Modal } from "../kit/overlay";
-import { debriefPlan, hqGrantNote, NATIVE_HQ, pauseNotices, revokeDialog } from "../session-view";
+import {
+  debriefPlan,
+  endMissionText,
+  hqEnded,
+  hqGrantNote,
+  NATIVE_HQ,
+  pauseNotices,
+  revokeDialog,
+} from "../session-view";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
   if (props.mode === "llm") return <Badge tone="accent">LLM</Badge>;
@@ -178,7 +186,7 @@ export function SessionControls(props: {
             />
           </>
         )}
-        {summary.mode === "rule" ? (
+        {hqEnded(summary) ? null : summary.mode === "rule" ? (
           <Button
             size="sm"
             disabled={busy || summary.grant === null}
@@ -296,15 +304,12 @@ export function EndMission(props: {
         open={open}
         onOpenChange={setOpen}
         title="End mission"
-        description={
-          <>
-            Ends mission epoch {summary.mission_epoch} of {summary.session_id}, faction{" "}
-            {summary.faction}, for the Commander. It issues no more orders in this epoch, orders
-            that have not been sent are dropped, and the debrief is written. The game server is not
-            stopped: groups keep their last orders. This cannot be undone for this epoch; the
-            Commander decides again when the mission restarts or the server reconnects.
-          </>
-        }
+        description={endMissionText(
+          summary.session_id,
+          summary.faction,
+          summary.mission_epoch,
+          summary,
+        )}
         actions={
           <>
             <Button onClick={() => setOpen(false)}>Cancel</Button>

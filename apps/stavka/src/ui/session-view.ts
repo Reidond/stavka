@@ -37,6 +37,30 @@ const HQ_GRANT_WINDOW =
 
 const HQ_RETURN_FINAL = "a new grant does not take it back; that needs a new mission.";
 
+/** A native-seat session whose mission has ended: the seat is the game's, LLM mode is refused. */
+export const hqEnded = (
+  summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "mission_ended">>,
+): boolean => summary.hq_mode === true && summary.mission_ended === true;
+
+/** What a grant does once a native-seat mission has ended (the Commander keeps the mode at rule). */
+export const HQ_DEBRIEF_ONLY =
+  "The mission has ended and the commander seat is back with the game: this grant only pays for the debrief. LLM mode is not available, and no task is created.";
+
+/**
+ * The End mission dialog, on the page and in `stavka session end`. A
+ * native-seat session hands the seat back to the game; a squad session
+ * leaves its groups with their last orders.
+ */
+export const endMissionText = (
+  session: string,
+  faction: string,
+  epoch: number,
+  summary: Pick<SessionSummary, "hq_mode">,
+): string =>
+  summary.hq_mode === true
+    ? `Ends mission epoch ${epoch} of ${session}, faction ${faction}, for the Commander. The commander seat goes back to the game's own AI commander, native tasks already created stay, selections not yet sent are dropped, and the debrief is written. The game server keeps running. This cannot be undone for this epoch; Stavka takes the seat again only in a new mission.`
+    : `Ends mission epoch ${epoch} of ${session}, faction ${faction}, for the Commander. It issues no more orders in this epoch, orders that have not been sent are dropped, and the debrief is written. The game server is not stopped: groups keep their last orders. This cannot be undone for this epoch; the Commander decides again when the mission restarts or the server reconnects.`;
+
 export const revokeDialog = (
   session: string,
   faction: string,
@@ -54,25 +78,61 @@ export const revokeDialog = (
  * What a grant authorizes on a native-seat session (`hq_mode`), shown in the
  * grant dialog and by `stavka session grant`; `null` on a squad session.
  */
-export const hqGrantNote = (summary: Pick<SessionSummary, "hq_mode">): string | null =>
-  summary.hq_mode === true
-    ? `This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (seize a base), one at a time. It sends no squad commands. While a player holds the commander seat it selects nothing. ${HQ_GRANT_WINDOW}`
-    : null;
+export const hqGrantNote = (
+  summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "mission_ended">>,
+): string | null =>
+  hqEnded(summary)
+    ? HQ_DEBRIEF_ONLY
+    : summary.hq_mode === true
+      ? `This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (seize a base), one at a time. It sends no squad commands. While a player holds the commander seat it selects nothing. ${HQ_GRANT_WINDOW}`
+      : null;
+
+const COMMANDER_ID = /^([dc])(\d+)-(\d+)$/;
+
+/**
+ * Whether a decision (`d`) or command (`c`) id is the Commander's own for
+ * this mission epoch: exactly `d<epoch>-<seq>` or `c<epoch>-<seq>`. Any other
+ * id, including one from another epoch whose number shares a prefix, is not.
+ */
+export const isEpochId = (kind: "d" | "c", id: string, epoch: number): boolean => {
+  const match = COMMANDER_ID.exec(id);
+  return match !== null && match[1] === kind && match[2] === String(epoch);
+};
+
+/**
+ * Whether this mission epoch has had a grant: one still listed for it, or a
+ * decision or command the Commander made in it. The session keeps earlier
+ * epochs' decisions and commands; they are no evidence about this one.
+ */
+export const hqEpochGranted = (detail: {
+  readonly summary: Pick<SessionSummary, "grant" | "mission_epoch">;
+  readonly decisions: ReadonlyArray<Pick<DecisionEntry, "id">>;
+  readonly receipts: ReadonlyArray<Pick<ReceiptEntry, "command_id">>;
+}): boolean => {
+  const epoch = detail.summary.mission_epoch;
+  return (
+    detail.summary.grant?.mission_epoch === epoch ||
+    detail.decisions.some((decision) => isEpochId("d", decision.id, epoch)) ||
+    detail.receipts.some((receipt) => isEpochId("c", receipt.command_id, epoch))
+  );
+};
 
 /**
  * Who holds control of a native-seat session, from what the Commander knows:
  * the mission state, the seat as last reported, the mode, and whether this
- * epoch had a grant (one still listed, or a decision or command it made). The
- * mode is the owner's authorization; it is shown beside this, never as it.
- * Ended or disconnected sessions never claim live control. A revoke clears the
- * grant, so a seat returned before any decision reads as waiting, with the
- * window that limits it.
+ * epoch had a grant (`hqEpochGranted`). The mode is the owner's
+ * authorization; it is shown beside this, never as it. Ended or disconnected
+ * sessions never claim live control. A revoke clears the grant, so a seat
+ * returned before any decision reads as waiting, with the window that limits it.
  */
 export const hqControl = (detail: {
-  readonly summary: Pick<SessionSummary, "mode" | "grant" | "mission_ended" | "connected">;
+  readonly summary: Pick<
+    SessionSummary,
+    "mode" | "grant" | "mission_ended" | "connected" | "mission_epoch"
+  >;
   readonly hq?: HqState | undefined;
-  readonly decisions: ReadonlyArray<unknown>;
-  readonly receipts: ReadonlyArray<unknown>;
+  readonly decisions: ReadonlyArray<Pick<DecisionEntry, "id">>;
+  readonly receipts: ReadonlyArray<Pick<ReceiptEntry, "command_id">>;
 }): {
   readonly word: string;
   readonly text: string;
@@ -108,7 +168,7 @@ export const hqControl = (detail: {
       detail: null,
       tone: "accent",
     };
-  if (summary.grant !== null || detail.decisions.length > 0 || detail.receipts.length > 0)
+  if (hqEpochGranted(detail))
     return {
       word: "GAME AI",
       text: "The game's AI commander has the seat again.",
@@ -156,17 +216,24 @@ export const groupCountText = (summary: Pick<SessionSummary, "hq_mode" | "group_
 /** The commander seat and Stavka's live tasks in a few words, for the control strip. */
 export const hqSeatParts = (
   hq: HqState | undefined,
+  live = true,
 ): { readonly seat: string; readonly tasks: string } => {
-  if (hq === undefined) return { seat: "Not reported", tasks: "Comes with the next tick" };
-  const live = (hq.tasks ?? []).length;
+  if (hq === undefined)
+    return { seat: "Not reported", tasks: live ? "Comes with the next tick" : "No tasks reported" };
+  const count = (hq.tasks ?? []).length;
+  const plural = count === 1 ? "" : "s";
   return {
     seat: hq.seat === "player" ? "Player seat" : "AI seat",
-    tasks: `${live} live task${live === 1 ? "" : "s"}`,
+    tasks: live ? `${count} live task${plural}` : `${count} task${plural} last reported`,
   };
 };
 
-export const hqSeatShort = (hq: HqState | undefined): string => {
-  const parts = hqSeatParts(hq);
+/** Above a native seat's task table once the session is no longer live. */
+export const HQ_LAST_TASKS =
+  "Tasks as last reported. They stay in the game after the mission end; the game may have changed them since.";
+
+export const hqSeatShort = (hq: HqState | undefined, live = true): string => {
+  const parts = hqSeatParts(hq, live);
   return `${parts.seat}, ${parts.tasks.toLowerCase()}`;
 };
 

@@ -5,10 +5,12 @@ import {
   debriefCauseText,
   debriefPlan,
   debriefWriterText,
+  endMissionText,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
   hqGrantNote,
   hqOptionRows,
+  HQ_LAST_TASKS,
   hqSeatShort,
   hqSeatText,
   hqControl,
@@ -128,7 +130,7 @@ const stripText = (detail: SessionDetail, now: number): string => {
     summary.hq_mode === true
       ? [
           NATIVE_HQ.word,
-          `${summary.mission_ended || !summary.connected ? "last reported: " : ""}${hqSeatShort(detail.hq)}`,
+          `${summary.mission_ended || !summary.connected ? "last reported: " : ""}${hqSeatShort(detail.hq, !summary.mission_ended && summary.connected)}`,
         ]
       : [
           "Manpower",
@@ -193,7 +195,10 @@ const showText = (detail: SessionDetail): string => {
             hqSeatText(detail.hq, !summary.mission_ended && summary.connected),
             detail.hq === undefined || (detail.hq.tasks ?? []).length === 0
               ? null
-              : table(HQ_TASK_COLUMNS, hqTaskRows(detail.hq, objectives)),
+              : blocks(
+                  !summary.mission_ended && summary.connected ? null : HQ_LAST_TASKS,
+                  table(HQ_TASK_COLUMNS, hqTaskRows(detail.hq, objectives)),
+                ),
             detail.hq === undefined
               ? null
               : detail.hq.options.length === 0
@@ -757,6 +762,7 @@ export const sessionMode = define({
   details: [
     'Switching to llm needs an AI grant: without one the answer is GRANT_REQUIRED, as the button is disabled with "Grant AI first".',
     "Only the Commander enters degraded mode; it cannot be chosen.",
+    "On a native HQ session whose mission has ended, llm is refused (BAD_REQUEST): the seat is back with the game, and a grant only pays for the debrief. The war room shows no mode switch then.",
   ],
   config: {
     ...session,
@@ -801,7 +807,7 @@ export const sessionEnd = define({
       yield* confirm({
         title: "End mission",
         description: [
-          `Ends mission epoch ${epoch} of ${input.session}, faction ${input.faction}, for the Commander. It issues no more orders in this epoch, orders that have not been sent are dropped, and the debrief is written. The game server is not stopped: groups keep their last orders. This cannot be undone for this epoch; the Commander decides again when the mission restarts or the server reconnects.`,
+          endMissionText(input.session, input.faction, epoch, summary),
           `${plan.model ? "Debrief by the model" : "Debrief without a model"}. ${plan.text.replace(
             "from the Debrief tab",
             "with `stavka session rewrite`",
