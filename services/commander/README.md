@@ -30,7 +30,8 @@ service binding. It has no route, no `workers.dev` host and no preview URLs.
 - `pnpm --filter @stavka/commander eval:replay`: replays every case in
   `eval/fixtures/replay`, then every engine capture case in
   `eval/fixtures/captures/cases.json`. Run by `pnpm eval -- --replay`.
-- `pnpm --filter @stavka/commander build`: `wrangler deploy --dry-run`.
+- `pnpm --filter @stavka/tasks bundle-workers`: bundles the three Workers,
+  this one into `dist/index.js`, with esbuild.
 - `pnpm --filter @stavka/commander eval:fixtures`: rebuilds the fixtures from
   `eval/scenarios.ts`. The cases are scripted (`"source": "scripted"`): their
   inference answers were written by hand, not captured from a provider. The

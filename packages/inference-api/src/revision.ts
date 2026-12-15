@@ -4,8 +4,8 @@ import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/u
 
 /**
  * Which commit a deployed service was built from. The production task
- * (`tools/tasks/src/deploy.ts`) hands the four values to `wrangler deploy` as
- * variables; nothing is written to a tracked file. A service deployed any
+ * (`tools/tasks/src/deploy.ts`) writes the four values as text variables into
+ * the Build Output that `cf deploy` uploads; nothing is written to a tracked file. A service deployed any
  * other way has none of them and reports `unknown`.
  *
  * The stamp lives in this package because all three services and the tasks

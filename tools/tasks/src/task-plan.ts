@@ -37,13 +37,13 @@ export const TEAR_SEED = "20261211";
 export const TEAR_RUNS = "10";
 
 /**
- * The Tear models in `tear/`, against the Workers as they are built: the app
- * Worker is bundled the way a deploy bundles it (a dry run, nothing uploaded),
- * the host agent the way its image bundles it, then every `*.tear.ts` runs.
- * The service Workers come from `build`.
+ * The Tear models in `tear/`, against the Workers as they are built: the three
+ * Workers are bundled with esbuild exactly as the production task bundles them
+ * (no Cloudflare tool runs), the host agent the way its image bundles it, then
+ * every `*.tear.ts` runs. The app's client assets come from `build`.
  */
 const tearModels: ReadonlyArray<TaskCommand> = [
-  pnpm("Stavka app Worker bundle", "--filter", "@stavka/app", "run", "bundle"),
+  pnpm("Worker bundles", "--filter", "@stavka/tasks", "run", "bundle-workers"),
   pnpm("Host agent bundle", "--filter", "@stavka/host-agent", "run", "bundle"),
   pnpm(
     "Tear models",

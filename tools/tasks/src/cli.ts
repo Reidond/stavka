@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Data, Effect, Schema } from "effect";
 
-import { deployProduction } from "./deploy";
+import { bundleWorkers, deployProduction } from "./deploy";
 import { modCheck, modDeploy, modDoctor, modLogs } from "./mod";
 import { operatorParity } from "./parity";
 import { runReplay } from "./replay";
@@ -26,6 +26,7 @@ const TaskName = Schema.Literals([
   "lint-tailwind",
   "parity",
   "deploy-production",
+  "bundle-workers",
   "mod-check",
   "mod-deploy",
   "mod-logs",
@@ -83,7 +84,9 @@ const program = Effect.gen(function* () {
     case "parity":
       return yield* operatorParity(repositoryRoot);
     case "deploy-production":
-      return yield* deployProduction(repositoryRoot);
+      return yield* deployProduction(repositoryRoot, args);
+    case "bundle-workers":
+      return yield* bundleWorkers(repositoryRoot);
     case "mod-check":
       return yield* modCheck(repositoryRoot, args);
     case "mod-deploy":

@@ -12,8 +12,6 @@
   },
   "scripts": {
     "build": "vp build",
-    "bundle": "wrangler deploy --dry-run --outdir dist/worker",
-    "deploy": "wrangler deploy",
     "lint:tailwind": "oxlint --config tailwind.oxlintrc.json --deny-warnings src",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
@@ -44,7 +42,6 @@
     "oxlint": "1.75.0",
     "tailwindcss": "4.3.3",
     "vite": "npm:@voidzero-dev/vite-plus-core@0.2.7",
-    "vite-plus": "0.2.7",
-    "wrangler": "4.118.0"
+    "vite-plus": "0.2.7"
   }
 }

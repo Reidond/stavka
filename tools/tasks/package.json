@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "bundle-workers": "node --import tsx src/cli.ts bundle-workers",
     "deploy:production": "node --import tsx src/cli.ts deploy-production",
     "eval": "node --import tsx src/cli.ts eval",
     "lint:tailwind": "node --import tsx src/cli.ts lint-tailwind",
@@ -22,6 +23,8 @@
     "@stavka/cli": "workspace:*",
     "@stavka/inference-api": "workspace:*",
     "@stavka/operator-api": "workspace:*",
-    "effect": "4.0.0-beta.102"
+    "cf": "1.1.0",
+    "effect": "4.0.0-beta.102",
+    "esbuild": "0.25.9"
   }
 }

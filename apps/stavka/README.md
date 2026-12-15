@@ -42,8 +42,8 @@ or stores the token. `STAVKA_ORIGIN` names another origin. See `apps/cli/README.
 ## Scripts
 
 - `pnpm build`: build the UI into `dist/client`.
-- `pnpm bundle`: `wrangler deploy --dry-run`; needs `pnpm build` first.
-- `pnpm deploy`: an explicit operator action, run only by the production task.
+- The Worker is bundled into `dist/worker/index.js` by `pnpm --filter @stavka/tasks bundle-workers`,
+  and deployed only by the production task (`pnpm run deploy:production`, `cf deploy --prebuilt`).
 - `pnpm lint:tailwind`: `better-tailwindcss` checks against `src/ui/styles.css`.
 
 ## Configuration

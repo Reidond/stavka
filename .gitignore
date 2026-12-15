@@ -8,6 +8,7 @@ coverage/
 .vite/
 .vite-plus/
 .wrangler/
+.cloudflare/
 .playwright-mcp/
 playwright-report/
 test-results/

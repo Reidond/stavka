@@ -359,7 +359,7 @@ assumptions:
 
 ## Checks
 
-`pnpm verify` runs the Tear models in `tear/inference` and bundles the Worker with
-`wrangler deploy --dry-run`. `pnpm eval -- --replay` runs `eval:replay`, which
+`pnpm verify` bundles the Worker with esbuild (`pnpm --filter @stavka/tasks
+bundle-workers`) and runs the Tear models in `tear/inference` against it. `pnpm eval -- --replay` runs `eval:replay`, which
 sends the cases in `fixtures/replay` through the service over the replay
 backend and requires each recorded result back.

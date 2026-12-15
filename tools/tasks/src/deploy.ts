@@ -1,14 +1,17 @@
 import { REVISION_VARIABLES, SHORT_COMMIT_LENGTH } from "@stavka/inference-api";
 import { Clock, Config, Console, Data, Effect, FileSystem, Option, Path } from "effect";
 
-import { captureOutput, type ProcessCommand, runSequentially } from "./run";
+import { captureOutput, type ProcessCommand, runCommand, runSequentially } from "./run";
+import { bundleWorker, writeBuildOutput } from "./worker-build";
 
 /** One Cloudflare service of the production deployment. */
 export interface DeployTarget {
-  /** The Worker name its Wrangler configuration must declare. */
+  /** The Worker name its `wrangler.jsonc` must declare. */
   readonly worker: string;
   /** Workspace directory, relative to the repository root. */
   readonly directory: string;
+  /** The Worker's bundle, relative to its directory. The Tear stack runs the same file. */
+  readonly bundle: string;
   /** Private services must switch off `workers.dev` and preview URLs. */
   readonly visibility: "private" | "public";
 }
@@ -18,10 +21,40 @@ export interface DeployTarget {
  * service is deployed after everything it binds to.
  */
 export const productionTargets: ReadonlyArray<DeployTarget> = [
-  { worker: "stavka-inference-v2", directory: "services/inference", visibility: "private" },
-  { worker: "stavka-commander-v2", directory: "services/commander", visibility: "private" },
-  { worker: "stavka-app", directory: "apps/stavka", visibility: "public" },
+  {
+    worker: "stavka-inference-v2",
+    directory: "services/inference",
+    bundle: "dist/index.js",
+    visibility: "private",
+  },
+  {
+    worker: "stavka-commander-v2",
+    directory: "services/commander",
+    bundle: "dist/index.js",
+    visibility: "private",
+  },
+  {
+    worker: "stavka-app",
+    directory: "apps/stavka",
+    bundle: "dist/worker/index.js",
+    visibility: "public",
+  },
 ];
+
+/**
+ * `pnpm --filter @stavka/tasks bundle-workers`: bundle the three Workers with
+ * esbuild, each from its `wrangler.jsonc`, into `bundle`. Nothing is uploaded
+ * and no Cloudflare tool runs.
+ */
+export const bundleWorkers = (repositoryRoot: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    for (const target of productionTargets) {
+      const directory = path.join(repositoryRoot, target.directory);
+      yield* Console.error(`\n> Bundle ${target.worker}`);
+      yield* bundleWorker(directory, path.join(directory, target.bundle));
+    }
+  });
 
 const pnpm = (label: string, ...args: ReadonlyArray<string>): ProcessCommand => ({
   label,
@@ -48,53 +81,45 @@ export const deployStamp = (commit: string, dirty: boolean, nowMs: number): Depl
 });
 
 /**
- * The stamp as `wrangler deploy` arguments. Wrangler 4 takes `--var KEY:VALUE`
- * and splits at the first colon, so the colons of the time are part of the
- * value. Variables given this way are bound for this deployment only and are
- * written to no file; the services read them with Effect Config
- * (`revisionConfig` in `@stavka/inference-api`).
+ * The stamp as text variables of every service. They are written into the
+ * Build Output of this run only (`.cloudflare/`, ignored by git), never into a
+ * tracked file; the services read them with Effect Config (`revisionConfig` in
+ * `@stavka/inference-api`).
  */
-export const stampArguments = (stamp: DeployStamp): ReadonlyArray<string> => [
-  "--var",
-  `${REVISION_VARIABLES.commit}:${stamp.commit}`,
-  "--var",
-  `${REVISION_VARIABLES.commitShort}:${stamp.commitShort}`,
-  "--var",
-  `${REVISION_VARIABLES.dirty}:${String(stamp.dirty)}`,
-  "--var",
-  `${REVISION_VARIABLES.deployedAt}:${stamp.deployedAt}`,
-];
+export const stampVariables = (stamp: DeployStamp): Readonly<Record<string, string>> => ({
+  [REVISION_VARIABLES.commit]: stamp.commit,
+  [REVISION_VARIABLES.commitShort]: stamp.commitShort,
+  [REVISION_VARIABLES.dirty]: String(stamp.dirty),
+  [REVISION_VARIABLES.deployedAt]: stamp.deployedAt,
+});
+
+/** The workspace builds (the app's client assets), before any Worker is bundled. */
+export const productionBuildTask: ReadonlyArray<ProcessCommand> = productionTargets.map((target) =>
+  pnpm(
+    `Build ${target.worker}`,
+    "--filter",
+    `./${target.directory}`,
+    "--if-present",
+    "run",
+    "build",
+  ),
+);
 
 /**
- * Every build first, so a broken build stops the run before anything is
- * uploaded; then one `wrangler deploy` per service, in order, each with the
- * same stamp. Wrangler reads the configuration in the service's directory, or
- * the one a build redirected it to (`.wrangler/deploy/config.json`, as the
- * Cloudflare Vite plugin writes).
+ * `cf deploy --prebuilt`, run in the service's directory, uploads the Build
+ * Output written there and nothing else: no build and no automatic
+ * configuration. With `dryRun` it validates that output and sends no request.
  */
-export const productionDeployTask = (stamp: DeployStamp): ReadonlyArray<ProcessCommand> => [
-  ...productionTargets.map((target) =>
-    pnpm(
-      `Build ${target.worker}`,
-      "--filter",
-      `./${target.directory}`,
-      "--if-present",
-      "run",
-      "build",
-    ),
-  ),
-  ...productionTargets.map((target) =>
-    pnpm(
-      `Deploy ${target.worker} (${target.visibility}) at ${stamp.commitShort}`,
-      "--filter",
-      `./${target.directory}`,
-      "exec",
-      "wrangler",
-      "deploy",
-      ...stampArguments(stamp),
-    ),
-  ),
-];
+export const cfDeployCommand = (
+  cf: string,
+  target: DeployTarget,
+  stamp: DeployStamp,
+  dryRun: boolean,
+): ProcessCommand => ({
+  label: `${dryRun ? "Dry run of" : "Deploy"} ${target.worker} (${target.visibility}) at ${stamp.commitShort}`,
+  executable: cf,
+  arguments: ["deploy", "--prebuilt", ...(dryRun ? ["--dry-run"] : [])],
+});
 
 export class DeployNotReady extends Data.TaggedError("DeployNotReady")<{
   readonly problems: ReadonlyArray<string>;
@@ -133,8 +158,8 @@ export const configurationProblems = (
 };
 
 /**
- * Wrangler takes credentials from `CLOUDFLARE_API_TOKEN` and
- * `CLOUDFLARE_ACCOUNT_ID`, or from its own local login when neither is set.
+ * `cf` takes credentials from `CLOUDFLARE_API_TOKEN` and
+ * `CLOUDFLARE_ACCOUNT_ID`, or from its own login when neither is set.
  * One without the other is a mistake; say so before uploading anything.
  */
 export const credentialProblems = (present: {
@@ -217,16 +242,38 @@ const git = (repositoryRoot: string, label: string, ...args: ReadonlyArray<strin
     Effect.map(Option.getOrUndefined),
   );
 
+export class DeployUsageError extends Data.TaggedError("DeployUsageError")<{
+  readonly message: string;
+}> {}
+
+/** `--dry-run` is the one argument; pnpm may pass a leading `--`. */
+export const parseDeployArguments = (
+  args: ReadonlyArray<string>,
+): { readonly dryRun: boolean } | string => {
+  let dryRun = false;
+  for (const argument of args) {
+    if (argument === "--") continue;
+    if (argument === "--dry-run") dryRun = true;
+    else return `unknown deploy argument: ${argument}`;
+  }
+  return { dryRun };
+};
+
 /**
  * `pnpm run deploy:production`: check all three services are present and
- * configured as the contract requires and that the tree is a clean commit,
- * then build and deploy them in order, each stamped with that commit. An
- * explicit operator action; nothing else in the repository calls it.
+ * configured as the contract requires and that the tree is a clean commit;
+ * build, bundle and write each service's Build Output stamped with that
+ * commit; then `cf deploy --prebuilt` them in order. With `--dry-run` the same
+ * Build Output is validated by `cf` and nothing is uploaded. An explicit
+ * operator action; nothing else in the repository calls it.
  */
-export const deployProduction = (repositoryRoot: string) =>
+export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const parsed = parseDeployArguments(args);
+    if (typeof parsed === "string") return yield* new DeployUsageError({ message: parsed });
+    const { dryRun } = parsed;
     const found = yield* settings;
     const problems: Array<string> = [
       ...credentialProblems({
@@ -258,13 +305,33 @@ export const deployProduction = (repositoryRoot: string) =>
         `\nWARNING: DEPLOY_ALLOW_DIRTY is set and the tree is dirty. Production will run code that is not commit ${stamp.commitShort}, and every service will report dirty.\n`,
       );
     }
+    const cf = path.join(repositoryRoot, "tools/tasks/node_modules/.bin/cf");
     yield* Console.error(
-      `Deploying ${productionTargets.map((target) => target.worker).join(" -> ")} at ${stamp.commit}${
-        stamp.dirty ? " (dirty)" : ""
-      } with ${Option.isSome(found.token) ? "CLOUDFLARE_API_TOKEN" : "the local Wrangler login"}.`,
+      `${dryRun ? "Dry run of" : "Deploying"} ${productionTargets
+        .map((target) => target.worker)
+        .join(" -> ")} at ${stamp.commit}${stamp.dirty ? " (dirty)" : ""}${
+        dryRun
+          ? "; nothing is uploaded."
+          : ` with ${Option.isSome(found.token) ? "CLOUDFLARE_API_TOKEN" : "the local cf login"}.`
+      }`,
     );
-    yield* runSequentially(repositoryRoot, productionDeployTask(stamp));
+    // Every build first, so a broken build stops the run before anything is uploaded.
+    yield* runSequentially(repositoryRoot, productionBuildTask);
+    for (const target of productionTargets) {
+      const directory = path.join(repositoryRoot, target.directory);
+      const bundle = path.join(directory, target.bundle);
+      yield* Console.error(`\n> Bundle ${target.worker} and write its Build Output`);
+      const config = yield* bundleWorker(directory, bundle);
+      yield* writeBuildOutput(directory, bundle, config, stampVariables(stamp));
+    }
+    for (const target of productionTargets) {
+      yield* runCommand(path.join(repositoryRoot, target.directory))(
+        cfDeployCommand(cf, target, stamp, dryRun),
+      );
+    }
     yield* Console.error(
-      `\nUploaded ${stamp.commitShort}. This proves upload and configuration only: probe https://stavka.sands.red and the private service path before calling the deployment healthy. The shell shows which commit each service reports.`,
+      dryRun
+        ? `\nDry run of ${stamp.commitShort} passed: cf validated all three Build Outputs and uploaded nothing.`
+        : `\nUploaded ${stamp.commitShort}. This proves upload and configuration only: probe https://stavka.sands.red and the private service path before calling the deployment healthy. The shell shows which commit each service reports.`,
     );
   });

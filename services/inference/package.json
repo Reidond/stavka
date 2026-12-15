@@ -14,7 +14,6 @@
     }
   },
   "scripts": {
-    "build": "wrangler deploy --dry-run --outdir dist",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "eval:replay": "tsx scripts/eval-replay.ts"
   },
@@ -26,7 +25,6 @@
   "devDependencies": {
     "@types/node": "24.3.0",
     "tsx": "4.20.5",
-    "typescript": "7.0.2",
-    "wrangler": "4.118.0"
+    "typescript": "7.0.2"
   }
 }
