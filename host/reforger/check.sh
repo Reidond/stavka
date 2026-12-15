@@ -31,7 +31,10 @@ ADDON_GUID="6A4B4D6187F605E0"
 WORLD='{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent'
 # A build from before that world existed is checked on the Game Master world
 # it shipped, where no bases exist and the smoke runner skips them.
-[ -f "$ADDON/Worlds/StavkaConflict_Arland.ent" ] || WORLD='{EC9A501F17BF46E8}Worlds/StavkaGM_Arland.ent'
+# A packed build (data.pak, from Workbench) has no loose world file, and every
+# packed build is newer than that world.
+[ -f "$ADDON/Worlds/StavkaConflict_Arland.ent" ] || [ -f "$ADDON/data.pak" ] \
+  || WORLD='{EC9A501F17BF46E8}Worlds/StavkaGM_Arland.ent'
 
 now_ms() { date +%s%3N; }
 t_begin="$(now_ms)"

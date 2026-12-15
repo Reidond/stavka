@@ -724,24 +724,43 @@ opening ("What is left for the operator", below).
 
 ### Packing for the Workshop
 
-**Measured.** The dedicated server has no pack mode; only Workbench writes the
-`.pak` and `resourceDatabase.rdb` of a Workshop addon (the layout of the
-game's own `addons/core`). Workbench is Arma Reforger Tools, Steam app
-1874910, which was installed nowhere on the host. The signed-in Steam of the
-game client offers it with an Install dialog (692.57 MB, no purchase step),
-and then Bohemia's Tools EULA, which has to be accepted on the owner's
-account before the download starts. It was not accepted, so the Tools are not
-installed and nothing was packed.
+**Measured.** The dedicated server has no pack mode; Workbench, in Arma
+Reforger Tools (Steam app 1874910), writes a Workshop addon: `addon.gproj`,
+`data.pak` and `resourceDatabase.rdb`, the layout of the game's own
+`addons/core`. On 2026-12-15 the owner accepted Bohemia's Tools EULA, and
+the game client's Steam installed the Tools (build 26634956, about 726 MB, no
+purchase) into its own library. Workbench then packed `mods/Stavka` at
+`f2c24c0` offline under Proton in the game client's container, started
+through Steam with no input on the display:
 
-**Not shown,** in order (spike S1):
+```bash
+steam -applaunch 1874910 -wbModule=ResourceManager \
+  -gproj 'Z:\<writable copy>\Stavka\addon.gproj' \
+  -addonsDir 'Z:\<game library>\common\Arma Reforger\addons' \
+  -packAddon -packAddonDir 'Z:\<output>\Stavka'
+```
 
-1. The owner accepts the Tools EULA; Steam installs app 1874910 into the game
-   client's library.
-2. Workbench under Proton packs `mods/Stavka` offline. Whether its command
-   line runs without a display, and with which arguments, is open.
-3. A throwaway server loads the packed build (the `smoke` scenario on the
-   packed directory): the packed addon on Linux is open (S4).
-4. Publishing is the owner's, from Workbench; nothing here does it.
+Workbench started in about 6 s, logged `Packaging project successful` with
+15 files in one `data.pak` of 52,021 bytes, and exited by itself. It also
+writes `resourceDatabase.rdb` into the source directory, so it packs a
+writable copy, never the repository. The game's own `addons` (game build
+26639613, the same 1.9.0.42 as the server) supplies the base game it
+depends on.
+
+The packed build loads on the dedicated server with the same `-addonsDir`
+and `-addons 6A4B4D6187F605E0` as the loose one: the log names the project
+`(packed)` with `pak count: 1`, and the GUID of the Conflict world resolves
+from the packed database. Through the image's `check` command in a throwaway
+container with no network, `compile` passed, and `smoke` passed on
+`StavkaConflict_Arland.ent` with all 134 assertions, as the loose sources do.
+`check.sh` now treats a directory with `data.pak` as a packed build of today's
+addon, so it runs on the Conflict world rather than the Game Master world it
+keeps for builds older than that world, and the result says
+`"loaded_from": "packed"`.
+
+**Not shown.** A Workshop-installed addon on a `-config` server, BattlEye
+with it, and players who download it (see below). Publishing is the owner's,
+from Workbench; nothing here does it.
 
 ### BattlEye
 
@@ -776,11 +795,11 @@ wants to update its library in the read-only volume.
    published UDP ports are untested on this host (`PRODUCT.md` S14), and a
    server started with `-server <world>` has no server config, so its name,
    password and visibility in the server browser are untested too.
-3. **The Tools EULA.** Workbench (Steam app 1874910) cannot be downloaded
-   anonymously; the game client's Steam is signed in and offers it, and the
-   download waits on the owner accepting Bohemia's Tools EULA ("Packing for
-   the Workshop", above, `PRODUCT.md` S1). Nothing in the check loop or the
-   loose-file server depends on it.
+3. **Publishing.** The Tools are installed and the pack works offline
+   ("Packing for the Workshop", above). Publishing to the Workshop is the
+   owner's, from Workbench, and so is the `-config` server that loads the
+   Workshop addon. Nothing in the check loop or the loose-file server depends
+   on it.
 4. **Tailscale SSH policy.** `mod-check` and the `pnpm mod:*` tasks use SSH in
    batch mode; if the policy asks for a browser check they report `blocked`
    (`host_unreachable`) or fail rather than wait.

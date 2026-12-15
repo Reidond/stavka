@@ -305,7 +305,11 @@ def main(run_dir):
             "steam_build_id": meta.get("build_id"),
             "pinned_build_id": meta.get("pinned_build") or None,
         },
-        "addon": {"guid": "6A4B4D6187F605E0", "loaded_from": "loose_files"},
+        # A Workbench pack is addon.gproj, data.pak and resourceDatabase.rdb.
+        "addon": {
+            "guid": "6A4B4D6187F605E0",
+            "loaded_from": "packed" if os.path.isfile(os.path.join(addon_dir, "data.pak")) else "loose_files",
+        },
         "timings_ms": timings_ms,
         # The same facts in the shape the host agent's contract carries.
         "timings": [{"step": step, "ms": ms} for step, ms in timings_ms.items() if ms is not None],
