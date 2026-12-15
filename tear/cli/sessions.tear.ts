@@ -40,6 +40,11 @@ export default test<Query, undefined, { cli: typeof cli }>({
     expect(rows.sessions.map((row) => row.session_id).sort(), "matching-sessions").toEqual(
       [...results[query]].sort(),
     );
+    if (query === "nowhere") {
+      expect(text.stdout.trim(), "empty-search").toEqual("No matching sessions");
+      return;
+    }
+    expect(text.stdout.includes("No live sessions"), "no-spurious-empty-state").toEqual(false);
     const groups = text.stdout.trim().split("\n\n");
     const ids = [SESSION, "offline", "finished"];
     const headings = ["Live sessions", "Disconnected", "Mission ended"];

@@ -21,7 +21,6 @@ import {
 } from "../components/session-controls";
 import { useOverview } from "../components/status-chips";
 import { ago, count } from "../format";
-import { useNow } from "../hooks";
 import { serverTone } from "../host-view";
 import { Button } from "../kit/button";
 import { cn } from "../kit/cn";
@@ -299,7 +298,7 @@ function History(props: {
         <TextField
           label="Find a session"
           type="search"
-          placeholder="Name, map or faction"
+          placeholder="Session, mission, map or faction"
           value={query}
           onChange={setQuery}
           className="w-full sm:w-64"
@@ -327,8 +326,7 @@ function History(props: {
 
 export function SessionsPage() {
   const overview = useOverview(5000);
-  const now = useNow();
-  const { sessions, groups } = overview;
+  const { sessions, groups, now, sessionsFailed } = overview;
   const history = [...groups.disconnected, ...groups.ended];
   return (
     <Pane>
@@ -339,7 +337,7 @@ export function SessionsPage() {
             {sessions.updatedAt === undefined ? null : (
               <span>Updated {ago(sessions.updatedAt, now)}</span>
             )}
-            <Button onClick={overview.refresh} disabled={sessions.reading}>
+            <Button onClick={overview.refresh}>
               <ArrowClockwiseIcon aria-hidden size={15} /> Refresh
             </Button>
           </div>
@@ -361,7 +359,7 @@ export function SessionsPage() {
           <>
             <section className="flex flex-col gap-3">
               <h2 className="m-0 text-lg font-semibold">
-                {sessions.error === undefined ? "Live now" : "Last known live sessions"}
+                {sessionsFailed ? "Last known live sessions" : "Live now"}
               </h2>
               {groups.live.length === 0 ? (
                 <div className="rounded-lg border border-line bg-panel">

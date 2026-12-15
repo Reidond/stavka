@@ -5,6 +5,7 @@ import { useNow, usePolled } from "../hooks";
 import { serverTone } from "../host-view";
 import { cn, type Tone } from "../kit/cn";
 import { Dot } from "../kit/feedback";
+import { staleAfterMs } from "../live-view";
 import { RouteLink } from "../router";
 import { sessionGroups } from "../session-view";
 
@@ -47,9 +48,11 @@ function Chip(props: {
 
 /** Share the three reads between the dashboard and the compact header. */
 export function useOverview(interval = SESSIONS_MS) {
-  const now = useNow(60_000);
+  const now = useNow();
   const today = utcDay(now);
-  const sessions = usePolled("bar/sessions", (api) => api.sessions.list(), interval);
+  const sessions = usePolled("bar/sessions", (api) => api.sessions.list(), interval, {
+    timeoutMs: 8000,
+  });
   const host = usePolled("bar/host", (api) => api.host.status(), HOST_MS);
   const usage = usePolled(
     `bar/usage/${today}`,
@@ -61,13 +64,18 @@ export function useOverview(interval = SESSIONS_MS) {
   const { live } = groups;
   const llm = live.filter((entry) => entry.mode === "llm").length;
   const degraded = live.filter((entry) => entry.mode === "degraded").length;
-  const sessionsFailed = sessions.data === undefined || sessions.error !== undefined;
+  const sessionsFailed =
+    sessions.data === undefined ||
+    sessions.error !== undefined ||
+    sessions.updatedAt === undefined ||
+    now - sessions.updatedAt > staleAfterMs(interval);
 
   const status = host.error === undefined ? host.data : undefined;
   const rows = usage.error === undefined ? usage.data?.rows : undefined;
   const spend = rows === undefined ? "—" : usd(rows.reduce((sum, row) => sum + row.spend_usd, 0));
   const calls = rows?.reduce((sum, row) => sum + row.calls, 0);
   return {
+    now,
     sessions,
     groups,
     llm,
