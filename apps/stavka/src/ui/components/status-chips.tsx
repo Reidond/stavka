@@ -5,7 +5,9 @@ import { useNow, usePolled } from "../hooks";
 import { serverTone } from "../host-view";
 import { cn, type Tone } from "../kit/cn";
 import { Dot } from "../kit/feedback";
+import { staleAfterMs } from "../live-view";
 import { RouteLink } from "../router";
+import { sessionGroups } from "../session-view";
 
 /** Slower than the pages' own reads: the bar is a glance, not the working view. */
 const SESSIONS_MS = 10_000;
@@ -44,15 +46,13 @@ function Chip(props: {
   );
 }
 
-/**
- * What the operator should see from any page: live sessions and who commands
- * them, the game host, and what the models cost today. Each links to its
- * section. A read that fails shows a dash, never a stale number as if fresh.
- */
-export function StatusChips() {
-  const now = useNow(60_000);
+/** Share the three reads between the dashboard and the compact header. */
+export function useOverview(interval = SESSIONS_MS) {
+  const now = useNow();
   const today = utcDay(now);
-  const sessions = usePolled("bar/sessions", (api) => api.sessions.list(), SESSIONS_MS);
+  const sessions = usePolled("bar/sessions", (api) => api.sessions.list(), interval, {
+    timeoutMs: 8000,
+  });
   const host = usePolled("bar/host", (api) => api.host.status(), HOST_MS);
   const usage = usePolled(
     `bar/usage/${today}`,
@@ -60,16 +60,48 @@ export function StatusChips() {
     SPEND_MS,
   );
 
-  const live = (sessions.data?.sessions ?? []).filter(
-    (entry) => entry.connected && !entry.mission_ended,
-  );
+  const groups = sessionGroups(sessions.data?.sessions ?? []);
+  const { live } = groups;
   const llm = live.filter((entry) => entry.mode === "llm").length;
   const degraded = live.filter((entry) => entry.mode === "degraded").length;
-  const sessionsFailed = sessions.data === undefined || sessions.error !== undefined;
+  const sessionsFailed =
+    sessions.data === undefined ||
+    sessions.error !== undefined ||
+    sessions.updatedAt === undefined ||
+    now - sessions.updatedAt > staleAfterMs(interval);
 
   const status = host.error === undefined ? host.data : undefined;
-  const spend = (usage.data?.rows ?? []).reduce((sum, row) => sum + row.spend_usd, 0);
-  const usageFailed = usage.data === undefined || usage.error !== undefined;
+  const rows = usage.error === undefined ? usage.data?.rows : undefined;
+  const spend = rows === undefined ? "—" : usd(rows.reduce((sum, row) => sum + row.spend_usd, 0));
+  const calls = rows?.reduce((sum, row) => sum + row.calls, 0);
+  return {
+    now,
+    sessions,
+    groups,
+    llm,
+    degraded,
+    sessionsFailed,
+    status,
+    spend,
+    calls,
+    refresh: () => {
+      sessions.refresh();
+      host.refresh();
+      usage.refresh();
+    },
+  };
+}
+
+/** A failed read shows a dash, never a stale number as if fresh. */
+export function StatusChips() {
+  const {
+    groups: { live },
+    llm,
+    degraded,
+    sessionsFailed,
+    status,
+    spend,
+  } = useOverview();
 
   return (
     <>
@@ -105,7 +137,7 @@ export function StatusChips() {
         tone="neutral"
         title="Model spend across all tiers today (UTC)"
       >
-        {usageFailed ? "—" : usd(spend)}
+        {spend}
       </Chip>
     </>
   );

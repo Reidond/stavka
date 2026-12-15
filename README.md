@@ -1,41 +1,59 @@
 # Stavka
 
-Stavka is an AI command-and-control stack for Arma Reforger: a versioned
-battlefield protocol feeds a durable Commander, deterministic Sergeants, and
-bounded LLM seats.
+Stavka connects Arma Reforger to an AI commander. The game addon reports what a faction can see.
+The Commander records decisions, intent and outcomes. The operator can follow a session in the
+war room, control model use and read a debrief when the mission ends.
 
-The workspace was reset on 2026-12-10 to start the implementation from
-scratch. The applications, services, packages, tooling, documentation, CI, and
-deployment workflows were removed. The previous implementation is preserved in
-git history at commit `f4efa4d`.
+## Release 0.1
 
-## What remains
+The rebuild includes the game bridge, host agent, Commander, inference service, operator dashboard
+and CLI. The [release plan](PRODUCT.md#11-release-plan) defines completion by evidence from the
+running system. A successful build alone cannot establish release readiness.
 
-| Path                     | Contents                                                           |
-| ------------------------ | ------------------------------------------------------------------ |
-| `AGENTS.md`              | Engineering contract for the rebuild (`CLAUDE.md` imports it)      |
-| `PRODUCT.md`             | Product specification for the rebuild, service by service          |
-| `ENGINE_RESEARCH.md`     | Enfusion research and the Workbench validation log (historical)    |
-| `.agents/skills/`        | Agent skills for Arma Reforger modding, server hosting, and config |
-| `mods/Stavka`            | Native Arma Reforger protocol-v1 bridge addon                      |
-| `mods/StavkaTools`       | Development-only Workbench plugins for the Stavka addon            |
-| `mods/StavkaTest`        | Historical Workbench research harness                              |
-| `packages/protocol`      | `@stavka/protocol`: Effect Schemas for game protocol v1            |
-| `packages/inference-api` | `@stavka/inference-api`: inference service contract (`HttpApi`)    |
-| `packages/commander-api` | `@stavka/commander-api`: Commander service contract (`HttpApi`)    |
-| `tools/tasks`            | `@stavka/tasks`: `pnpm verify` and `pnpm eval -- --replay`         |
-| `.github/workflows`      | Verification-only CI                                               |
+- [Host and game](host/README.md) records the server build, loose addon checks, captures and a
+  real client joining and releasing a squad. Confirm the [game pin](host/reforger/game.lock)
+  against the public build before repeating those checks.
+- [Model evidence](PRODUCT.md#13-open-questions) includes a granted session and provider timings.
+  Check the end-to-end sergeant deadline and hourly cost on the release build. Verify a complete
+  session through to the debrief and record the deployed revisions and game version.
+- Public release requires a packed Workshop install, a public server with BattlEye, simultaneous
+  players, Host controls through the tunnel and a measured live group limit for the Workshop page.
+  An idle server measurement cannot establish that limit.
 
-## Removed material
+The reset on 2026-12-10 is historical. The earlier implementation is preserved at `f4efa4d`.
 
-The `pnpm mod:*` Workbench commands, the Enfusion MCP server, and everything
-under `docs/` (addon setup and acceptance reports, the Effect v4 guide,
-decision records, Warbench results) no longer exist in this tree. Read them at
-`f4efa4d`:
+## Operator workflow
 
-```bash
-git show f4efa4d:docs/arma/README.md
+The [dashboard](apps/stavka/README.md) and [CLI](apps/cli/README.md) use the same
+[operator API](packages/operator-api/README.md). Run `pnpm stavka --help` for the commands by
+page. Help works offline. Live commands require the owner's Cloudflare Access login.
+
+After signing in, these read-only commands identify the deployment and its current state.
+
+```sh
+pnpm stavka revision --json
+pnpm stavka host status --json
+pnpm stavka sessions list --json
+pnpm stavka sessions list --search arland --json
 ```
 
-The addons in `mods/` open directly in matching Arma Reforger Tools (1.8.0.13
-at the time of the reset) through each `addon.gproj`.
+Use the session ID and faction from that list with `pnpm stavka session show <session> <faction>`.
+The CLI returns structured errors on stderr and stable exit codes for automation. Changing a live
+session, probing a model or deploying is a separate operator action.
+
+## Repository checks
+
+Use the pinned pnpm and Node versions and put Bun on PATH. Install with
+`pnpm install --frozen-lockfile`.
+
+- `pnpm --filter @stavka/tasks run parity` checks the operator contract, command table, command
+  tree and web source references. It does not exercise rendered controls.
+- [Tear](tear/) generates action sequences against built artifacts. Its models cover the app,
+  Commander, inference, host agent and CLI. The [task plan](tools/tasks/src/task-plan.ts) sets
+  the shared seed and run count.
+- `pnpm eval -- --replay` runs recorded cases without live provider calls. A miss fails.
+- [CI](.github/workflows/ci.yml) runs `pnpm verify` and replay. The current Worker bundle scripts
+  used by `verify` and `test:tear` invoke Wrangler in dry-run mode. See [AGENTS.md](AGENTS.md)
+  for tooling and operator constraints.
+
+Native game checks and the manual production workflow are separate from repository verification.

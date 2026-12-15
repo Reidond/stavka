@@ -10,6 +10,7 @@ import {
   PLAYER_HELD,
   playerHeldCount,
   playerHold,
+  revokeDialog,
   triggerText,
   UNMATCHED_EXPLANATION,
   UNMATCHED_TITLE,
@@ -681,13 +682,8 @@ export const sessionRevoke = define({
   run: (input) =>
     Effect.gen(function* () {
       const operator = yield* Operator;
-      yield* confirm({
-        title: `Revoke AI for ${input.session}, faction ${input.faction}`,
-        description: [
-          "The AI grant ends now: the Commander makes no more model requests under it, and a debrief written after this uses no model. Granting again needs a new budget and expiry.",
-        ],
-        action: "Revoke AI",
-      });
+      const dialog = revokeDialog(input.session, input.faction);
+      yield* confirm({ ...dialog, description: [dialog.description] });
       const summary = yield* operator.call((api) =>
         api.sessions.revoke({ params: paramsOf(input) }),
       );

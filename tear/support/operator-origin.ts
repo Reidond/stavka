@@ -289,7 +289,25 @@ const answers = (
         },
       ],
     ],
-    ["GET", "/api/operator/sessions", () => [200, { sessions: [summary()] }]],
+    [
+      "GET",
+      "/api/operator/sessions",
+      () => [
+        200,
+        {
+          sessions: [
+            summary({
+              session_id: "offline",
+              map_name: "Arland",
+              mission_id: "training",
+              connected: false,
+            }),
+            summary({ session_id: "finished", faction: "BLUFOR", mission_ended: true }),
+            summary(),
+          ],
+        },
+      ],
+    ],
     ["GET", session, () => [200, detail]],
     ["PUT", `${session}/grant`, () => [200, summary()]],
     ["DELETE", `${session}/grant`, () => [200, summary({ grant: null, mode: "rule" })]],

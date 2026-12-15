@@ -2,13 +2,14 @@
 
 `stavka`: the operator's command line. Every view and action of the web UI at
 `https://stavka.sands.red`, over the same operator API (`@stavka/operator-api`), as the signed-in
-owner. It exists so that the owner, and Claude operating Stavka for the owner, can read and control
+owner. It exists so that the owner and coding agents acting for the owner can read and control
 the deployment from a terminal.
 
 ```sh
 pnpm stavka --help                      # every command, grouped by the page it stands for
 pnpm stavka session grant --help        # one command: its page and control, its endpoint, its flags
 pnpm stavka sessions list
+pnpm stavka sessions list --search arland --json
 pnpm stavka session show <session> <faction>
 pnpm stavka host logs --level all --contains Stavka --json
 ```
@@ -23,6 +24,11 @@ built from, so it cannot fall behind. The groups are the web UI's pages:
 | `models`             | Models                     | Tiers and mapping, provider state, probe, save mapping and caps, usage.                                                                                                 |
 | `host`               | Host                       | Status, start, stop, restart, builds, install, checks and their results, logs, doctor.                                                                                  |
 | `whoami`, `revision` | The shell around the pages | Who the deployment says you are; which commit each service runs.                                                                                                        |
+
+The dashboard keeps live sessions visible when you search history. The CLI's
+`sessions list --search <text>` filters all sessions, including live ones, in both text and JSON.
+Both match the session ID, mission ID, map or faction without regard to case. A disconnected session
+can resume. An ended mission is final for its epoch.
 
 ## How `pnpm stavka` runs
 
@@ -61,11 +67,10 @@ and 409, anything else), read from the contract itself.
 
 ## Confirmation
 
-Stop, restart, install, end mission, revoke and rewrite print the text of the web UI's dialog and
-ask. `--yes` confirms. Without a terminal and without `--yes` the action is refused and nothing is
-sent, so a script or an agent has to say `--yes` on purpose. Revoke and rewrite have no dialog in
-the web UI; the CLI asks for them as well, because one ends model use and the other authorizes a
-model call outside any grant.
+Stop, restart, install, end mission, revoke and rewrite ask for confirmation. Without a terminal
+and without `--yes`, the CLI refuses the action. The web UI and CLI share the confirmation for
+revoking AI. The CLI also asks before rewriting a debrief because that authorizes a model call
+outside any grant.
 
 ## Authentication
 

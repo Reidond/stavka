@@ -1,4 +1,15 @@
+import {
+  ArrowClockwiseIcon,
+  ArrowRightIcon,
+  ArrowUpRightIcon,
+  BroadcastIcon,
+  CaretDownIcon,
+  CoinsIcon,
+  HardDrivesIcon,
+  MapTrifoldIcon,
+} from "@phosphor-icons/react";
 import type { SessionSummary } from "@stavka/commander-api";
+import { type ReactNode, useState } from "react";
 
 import {
   ConnectionBadge,
@@ -8,131 +19,373 @@ import {
   SessionControls,
   TickAge,
 } from "../components/session-controls";
-import { ago } from "../format";
-import { useNow, usePolled } from "../hooks";
-import { Empty, FailureBanner, LoadingPane } from "../kit/feedback";
-import { PageHeader, Pane, Panel, Table } from "../kit/layout";
+import { useOverview } from "../components/status-chips";
+import { ago, count } from "../format";
+import { serverTone } from "../host-view";
+import { Button } from "../kit/button";
+import { cn } from "../kit/cn";
+import { Dot, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
+import { TextField } from "../kit/form";
+import { Pane } from "../kit/layout";
 import { RouteLink, sessionPath } from "../router";
+import { filterSessions, noLiveSessions, noMatchingSessions } from "../session-view";
 
-function SessionsTable(props: {
-  readonly rows: ReadonlyArray<SessionSummary>;
+type Overview = ReturnType<typeof useOverview>;
+
+function Metric(props: {
+  readonly icon: ReactNode;
+  readonly label: string;
+  readonly value: ReactNode;
+  readonly detail: ReactNode;
+  readonly to?: string;
+}) {
+  const content = (
+    <>
+      <span className="flex items-center gap-2 text-sm text-fg-muted">
+        {props.icon}
+        {props.label}
+        {props.to === undefined ? null : <ArrowUpRightIcon className="sm:ml-auto" aria-hidden />}
+      </span>
+      <strong className="row-span-2 flex items-center gap-2 text-lg font-semibold wrap-anywhere sm:text-2xl">
+        {props.value}
+      </strong>
+      <span className="text-xs wrap-anywhere text-fg-subtle">{props.detail}</span>
+    </>
+  );
+  const style =
+    "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 bg-panel px-4 py-3 sm:flex sm:flex-col sm:items-stretch sm:gap-1.5 sm:px-5 sm:py-4";
+  return props.to === undefined ? (
+    <div className={style}>{content}</div>
+  ) : (
+    <RouteLink to={props.to} className={cn(style, "text-fg no-underline hover:bg-raised")}>
+      {content}
+    </RouteLink>
+  );
+}
+
+function OverviewStrip({ overview }: { readonly overview: Overview }) {
+  const { status, groups, llm, degraded, sessionsFailed, spend, calls } = overview;
+  const server = status?.reachable ? status.server : undefined;
+  const players = server?.player_count;
+  return (
+    <section
+      aria-label="Overview"
+      className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3"
+    >
+      <Metric
+        icon={<BroadcastIcon aria-hidden size={17} />}
+        label="Live sessions"
+        value={sessionsFailed ? "—" : groups.live.length}
+        detail={
+          sessionsFailed ? (
+            "—"
+          ) : (
+            <>
+              {llm} LLM · {groups.live.length - llm - degraded} rules
+              {degraded > 0 ? <span className="text-warn"> · {degraded} degraded</span> : null}
+            </>
+          )
+        }
+      />
+      <Metric
+        icon={<HardDrivesIcon aria-hidden size={17} />}
+        label="Game server"
+        to="/host"
+        value={
+          status === undefined ? (
+            "—"
+          ) : (
+            <>
+              <Dot tone={server === undefined ? "red" : serverTone[server.state]} />
+              <span className="capitalize">{server?.state ?? "unreachable"}</span>
+            </>
+          )
+        }
+        detail={
+          server === undefined ? (
+            status === undefined ? (
+              "—"
+            ) : (
+              "Check host connection"
+            )
+          ) : (
+            <>
+              {players == null
+                ? "Players unknown"
+                : `${players} ${players === 1 ? "player" : "players"}`}
+              {server.game_version === null ? null : ` · v${server.game_version}`}
+            </>
+          )
+        }
+      />
+      <Metric
+        icon={<CoinsIcon aria-hidden size={17} />}
+        label="Spend today"
+        to="/models"
+        value={spend}
+        detail={
+          calls === undefined
+            ? "—"
+            : `${count(calls)} model ${calls === 1 ? "call" : "calls"} · UTC`
+        }
+      />
+    </section>
+  );
+}
+
+interface SessionProps {
+  readonly summary: SessionSummary;
   readonly now: number;
   readonly onChanged: () => void;
-}) {
-  const { now } = props;
+}
+
+/** The lines are decorative, independent of the session's map and positions. */
+function Contours() {
   return (
-    <div className="min-w-0 overflow-x-auto">
-      <Table>
-        <thead>
-          <tr>
-            <th>Session</th>
-            <th>Mission</th>
-            <th>Control</th>
-            <th>Link</th>
-            <th>Last tick</th>
-            <th>Groups</th>
-            <th>AI grant</th>
-            <th className="cell-end">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {props.rows.map((summary) => (
-            <tr key={`${summary.session_id}/${summary.faction}`}>
-              <td>
-                <RouteLink
-                  to={sessionPath(summary.session_id, summary.faction)}
-                  className="font-mono font-medium text-fg underline decoration-line-strong underline-offset-3 hover:decoration-accent"
-                >
-                  {summary.session_id}
-                </RouteLink>
-                <span className="block text-xs text-fg-subtle">{summary.faction}</span>
-              </td>
-              <td>
-                {summary.mission_id}
-                <span className="block text-xs text-fg-subtle">
-                  {summary.map_name}, epoch {summary.mission_epoch}, {summary.doctrine}
-                </span>
-              </td>
-              <td>
-                <ModeBadge mode={summary.mode} />
-                <PauseNotices summary={summary} now={now} compact />
-              </td>
-              <td>
-                <ConnectionBadge summary={summary} />
-              </td>
-              <td className="whitespace-nowrap">
-                <TickAge summary={summary} now={now} />
-              </td>
-              <td className="font-mono">{summary.group_count}</td>
-              <td>
-                <GrantSummary summary={summary} now={now} />
-              </td>
-              <td className="cell-end">
-                <SessionControls summary={summary} onChanged={props.onChanged} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
+    <svg
+      aria-hidden
+      viewBox="0 0 420 120"
+      preserveAspectRatio="none"
+      className="pointer-events-none absolute inset-y-0 right-0 h-full w-2/3 text-accent/15"
+    >
+      {Array.from({ length: 21 }, (_, i) => (
+        <path
+          key={i}
+          d="M0 150 C88 120 50 45 155 76 S255 4 305 32 S385 58 448 -12"
+          transform={`translate(${i * 7 - 34} ${i * 6 - 65})`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="0.85"
+        />
+      ))}
+    </svg>
+  );
+}
+
+function Facts({ summary, now, onChanged }: SessionProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-line p-4 sm:px-5">
+      <dl className="m-0 flex min-w-0 flex-1 basis-104 flex-wrap items-start justify-between gap-x-6 gap-y-3 text-sm lg:max-w-xl">
+        <div>
+          <dt className="mb-1 text-xs text-fg-subtle">In control</dt>
+          <dd className="m-0">
+            <ModeBadge mode={summary.mode} />
+          </dd>
+        </div>
+        <div>
+          <dt className="mb-1 text-xs text-fg-subtle">Groups</dt>
+          <dd className="m-0 font-medium">{summary.group_count}</dd>
+        </div>
+        <div>
+          <dt className="mb-1 text-xs text-fg-subtle">Last tick</dt>
+          <dd className="m-0">
+            <TickAge summary={summary} now={now} />
+          </dd>
+        </div>
+        <div>
+          <dt className="mb-1 text-xs text-fg-subtle">AI grant</dt>
+          <dd className="m-0">
+            <GrantSummary summary={summary} now={now} />
+          </dd>
+        </div>
+      </dl>
+      {summary.mission_ended ? null : (
+        <div className="ml-auto">
+          <SessionControls summary={summary} onChanged={onChanged} />
+        </div>
+      )}
     </div>
   );
 }
 
-/**
- * Sessions with their mode and tick age; grant or revoke AI, switch mode.
- * Sessions whose mission is still running come first; ended ones sit below.
- */
-export function SessionsPage() {
-  const sessions = usePolled("sessions", (api) => api.sessions.list(), 5000);
-  const now = useNow();
-  const header = (
-    <PageHeader
-      title="Sessions"
-      aside={sessions.loading ? undefined : <span>Updated {ago(sessions.updatedAt, now)}</span>}
-    />
-  );
-  if (sessions.loading) {
-    return (
-      <>
-        {header}
-        <LoadingPane />
-      </>
-    );
-  }
-  const rows = sessions.data?.sessions ?? [];
-  const running = rows.filter((summary) => !summary.mission_ended);
-  const ended = rows.filter((summary) => summary.mission_ended);
+function Mission({ summary }: { readonly summary: SessionSummary }) {
   return (
-    <>
-      {header}
-      <Pane className="flex flex-col gap-2.5">
-        {sessions.error === undefined ? null : (
-          <FailureBanner title="Sessions could not be read" error={sessions.error} />
-        )}
-        <Panel
-          title="Sessions"
-          className="shrink-0"
-          aside={rows.length === 0 ? undefined : <span>{running.length} running</span>}
+    <span className="text-xs wrap-anywhere text-fg-muted">
+      {summary.mission_id} · Epoch {summary.mission_epoch} · {summary.doctrine}
+    </span>
+  );
+}
+
+function LiveSession(props: SessionProps) {
+  const { summary, now } = props;
+  return (
+    <article className="overflow-hidden rounded-lg border border-line bg-panel">
+      <div className="relative isolate flex flex-wrap items-center justify-between gap-4 overflow-hidden bg-accent/5 p-4 sm:p-5">
+        <Contours />
+        <div className="pointer-events-none absolute inset-0 bg-linear-to-r from-panel from-35% via-panel/65 via-55% to-transparent" />
+        <div className="relative flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <MapTrifoldIcon size={21} aria-hidden className="text-accent" />
+            <h3 className="m-0 text-xl font-semibold wrap-anywhere">
+              {summary.map_name} · {summary.faction}
+            </h3>
+            <ConnectionBadge summary={summary} />
+          </div>
+          <span className="font-mono text-sm wrap-anywhere">{summary.session_id}</span>
+          <Mission summary={summary} />
+        </div>
+        <RouteLink
+          to={sessionPath(summary.session_id, summary.faction)}
+          className="relative inline-flex items-center gap-2 rounded-md bg-accent px-3.5 py-2 text-sm font-semibold text-accent-ink no-underline hover:bg-accent/90"
         >
-          {running.length === 0 ? (
-            <Empty
-              title={rows.length === 0 ? "No sessions" : "No running sessions"}
-              description="A session appears here when a game server with the Stavka addon connects. AI stays off until you grant it."
+          Open war room <ArrowRightIcon weight="bold" aria-hidden size={16} />
+        </RouteLink>
+      </div>
+      {summary.degraded == null && summary.sergeants_suspended == null ? null : (
+        <div className="px-4 pt-3">
+          <PauseNotices summary={summary} now={now} />
+        </div>
+      )}
+      <Facts {...props} />
+    </article>
+  );
+}
+
+function HistoryRow(props: SessionProps) {
+  const { summary, now } = props;
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="border-b border-line last:border-b-0">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
+        <RouteLink
+          to={sessionPath(summary.session_id, summary.faction)}
+          className="flex min-w-0 basis-full flex-col gap-1 text-fg no-underline hover:text-accent sm:flex-1"
+        >
+          <span className="flex items-center gap-1.5 text-base font-medium wrap-anywhere">
+            {summary.session_id}{" "}
+            <ArrowUpRightIcon className="shrink-0 text-fg-subtle" aria-hidden />
+          </span>
+          <span className="text-xs wrap-anywhere text-fg-subtle">
+            {summary.map_name} · {summary.faction}
+          </span>
+        </RouteLink>
+        <ConnectionBadge summary={summary} />
+        <div className="text-xs text-fg-muted sm:w-32">
+          Last tick {ago(summary.last_tick_at_ms, now)}
+        </div>
+        <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Details <CaretDownIcon aria-hidden className={open ? "rotate-180" : undefined} />
+        </Button>
+      </div>
+      {open ? (
+        <div className="bg-sunken">
+          <div className="flex flex-col gap-2 border-t border-line px-5 py-3">
+            <Mission summary={summary} />
+            <PauseNotices summary={summary} now={now} />
+          </div>
+          <Facts {...props} />
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+const keyOf = (row: SessionSummary) => sessionPath(row.session_id, row.faction);
+
+function History(props: {
+  readonly rows: ReadonlyArray<SessionSummary>;
+  readonly now: number;
+  readonly onChanged: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const matches = filterSessions(props.rows, query);
+  return (
+    <section>
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <h2 className="m-0 text-lg font-semibold">
+          Session history <span className="ml-1 text-sm text-fg-subtle">{matches.length}</span>
+        </h2>
+        <TextField
+          label="Find a session"
+          type="search"
+          placeholder="Session, mission, map or faction"
+          value={query}
+          onChange={setQuery}
+          className="w-full sm:w-64"
+        />
+      </div>
+      <ul className="m-0 list-none overflow-hidden rounded-lg border border-line bg-panel p-0">
+        {matches.length === 0 ? (
+          <li>
+            <Empty title={noMatchingSessions} description="Try another name or clear the search." />
+          </li>
+        ) : (
+          matches.map((summary) => (
+            <HistoryRow
+              key={keyOf(summary)}
+              summary={summary}
+              now={props.now}
+              onChanged={props.onChanged}
             />
-          ) : (
-            <SessionsTable rows={running} now={now} onChanged={sessions.refresh} />
-          )}
-        </Panel>
-        {ended.length === 0 ? null : (
-          <Panel
-            title="Mission ended"
-            className="shrink-0"
-            aside={<span>{ended.length} ended</span>}
-          >
-            <SessionsTable rows={ended} now={now} onChanged={sessions.refresh} />
-          </Panel>
+          ))
         )}
-      </Pane>
-    </>
+      </ul>
+    </section>
+  );
+}
+
+export function SessionsPage() {
+  const overview = useOverview(5000);
+  const { sessions, groups, now, sessionsFailed } = overview;
+  const history = [...groups.disconnected, ...groups.ended];
+  return (
+    <Pane>
+      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-1.5 py-3 sm:px-5 sm:py-6">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="m-0 text-2xl font-semibold">Sessions</h1>
+          <div className="flex items-center gap-3 text-xs text-fg-subtle">
+            {sessions.updatedAt === undefined ? null : (
+              <span>Updated {ago(sessions.updatedAt, now)}</span>
+            )}
+            <Button onClick={overview.refresh}>
+              <ArrowClockwiseIcon aria-hidden size={15} /> Refresh
+            </Button>
+          </div>
+        </header>
+        <OverviewStrip overview={overview} />
+        {sessions.error === undefined ? null : (
+          <FailureBanner
+            title={
+              sessions.data === undefined
+                ? "Sessions could not be read"
+                : "Session data is out of date"
+            }
+            error={sessions.error}
+          />
+        )}
+        {sessions.loading ? (
+          <LoadingPane />
+        ) : sessions.data === undefined ? null : (
+          <>
+            <section className="flex flex-col gap-3">
+              <h2 className="m-0 text-lg font-semibold">
+                {sessionsFailed ? "Last known live sessions" : "Live now"}
+              </h2>
+              {groups.live.length === 0 ? (
+                <div className="rounded-lg border border-line bg-panel">
+                  <Empty title="No live sessions" description={noLiveSessions}>
+                    <RouteLink className="text-accent hover:underline" to="/host">
+                      View game server
+                    </RouteLink>
+                  </Empty>
+                </div>
+              ) : (
+                groups.live.map((summary) => (
+                  <LiveSession
+                    key={keyOf(summary)}
+                    summary={summary}
+                    now={now}
+                    onChanged={sessions.refresh}
+                  />
+                ))
+              )}
+            </section>
+            {history.length === 0 ? null : (
+              <History rows={history} now={now} onChanged={sessions.refresh} />
+            )}
+          </>
+        )}
+      </div>
+    </Pane>
   );
 }

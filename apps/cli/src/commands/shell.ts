@@ -27,7 +27,7 @@ export const whoami = define({
 export const revision = define({
   path: ["revision"],
   page: "Shell",
-  control: "the revision badge at the foot of the navigation rail",
+  control: "the revision badge in the header",
   summary: "Which commit each service of the deployment runs",
   details: [
     "Record this before verifying anything against the deployment: a source change is in it only after an explicit deploy.",

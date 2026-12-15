@@ -12,25 +12,25 @@
   --color-current: currentColor;
 
   /* Grounds, darkest first. */
-  --color-canvas: #0b0d0f;
-  --color-sunken: #0d0f12;
-  --color-panel: #111417;
-  --color-raised: #171b1f;
-  --color-hover: #1c2126;
+  --color-canvas: #101114;
+  --color-sunken: #121317;
+  --color-panel: #191b20;
+  --color-raised: #21242b;
+  --color-hover: #2b2e37;
   --color-scrim: rgb(0 0 0 / 0.6);
 
   /* Hairlines. */
-  --color-line: #232930;
-  --color-line-strong: #343c45;
+  --color-line: #2d3038;
+  --color-line-strong: #404551;
 
   /* Text. */
-  --color-fg: #e8eaed;
-  --color-fg-muted: #a9b0b8;
-  --color-fg-subtle: #808993;
+  --color-fg: #f2f3f6;
+  --color-fg-muted: #b6bac6;
+  --color-fg-subtle: #959baa;
 
   /* The one accent: AI holds control, and the primary action. */
-  --color-accent: #d6f24f;
-  --color-accent-ink: #141a00;
+  --color-accent: #b4b4ff;
+  --color-accent-ink: #191937;
 
   /* Status. */
   --color-ok: #4fd08a;
@@ -48,22 +48,24 @@
   --text-*: initial;
   --text-2xs: 0.65625rem;
   --text-2xs--line-height: 0.875rem;
-  --text-xs: 0.71875rem;
+  --text-xs: 0.75rem;
   --text-xs--line-height: 1rem;
-  --text-sm: 0.78125rem;
+  --text-sm: 0.8125rem;
   --text-sm--line-height: 1.125rem;
-  --text-base: 0.8125rem;
-  --text-base--line-height: 1.125rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
   --text-lg: 0.9375rem;
   --text-lg--line-height: 1.25rem;
   --text-xl: 1.1875rem;
   --text-xl--line-height: 1.375rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.875rem;
 
   --radius-*: initial;
   --radius-xs: 3px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
   --radius-full: 9999px;
 
   --shadow-*: initial;
