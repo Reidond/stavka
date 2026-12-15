@@ -70,6 +70,9 @@ class StavkaGroups
   bool allowAISeizing;
   // Set by the bridge: manpower comes back with ground held (Income).
   bool income;
+  // Set by the bridge in HQ mode (StavkaHq.c): the only command is
+  // `select_hq_task`, and no squad is spawned, adopted or ordered.
+  StavkaHq hq;
   float incomeAt = -1;
   float incomeCarry;
   // Income never lifts manpower above what the mission started with.
@@ -321,6 +324,13 @@ class StavkaGroups
     if (!command.objectiveId.IsEmpty()) order += " objective=" + command.objectiveId;
     if (command.hasPosition) order += " at=" + Math.Round(command.position[0]).ToString() + "," + Math.Round(command.position[2]).ToString();
     Print(order + ".", LogLevel.NORMAL);
+    if (hq)
+    {
+      if (command.kind == "select_hq_task" && command.valid) hq.Select(command);
+      else Result(command.id, "failed", "hq_mode_legacy_disabled");
+      return;
+    }
+    if (command.kind == "select_hq_task") { Result(command.id, "failed", "invalid_or_unsupported_command"); return; }
     if (!command.valid) { Result(command.id, "failed", "invalid_or_unsupported_command"); return; }
     if (!command.behavior.IsEmpty() && command.behavior != "native" && command.behavior != "defend")
     {
@@ -1113,6 +1123,16 @@ class StavkaGroups
       // own radius (`GetRadius`, logged above), wider than the seizing area.
       // It is not a capture, which `progress` reports.
       if (base.AreEnemiesPresent()) objective.status = "contested";
+      // HQ mode gives the Commander what the faction's map shows and no more
+      // (SCR_CampaignMapUIBase: a base's owner, and its capture warning, only
+      // for a headquarters or a base the faction's radio reaches): any other
+      // base reads as the map draws it, neutral, with no progress.
+      if (hq && !base.IsHQ() && !InRadioRange(base))
+      {
+        objective.status = "neutral";
+        objective.progress = 0;
+        objective.capturable = 0;
+      }
       objectives.Set(id, objective);
     }
     array<string> removed = {};

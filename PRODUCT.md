@@ -842,9 +842,51 @@ General Staff does it; that is a design change to the addon, not a tuning
 knob.
 
 **Native commander seat.** Conflict has had an official HQ Commander role with
-logistics and supplies since 1.6. The addon ignores it and uses an abstract
-manpower reserve that refills with held bases. Whether the commander should act through that seat and spend
-real supplies is open (spike S9).
+logistics and supplies since 1.6. The owner's target, as clarified on
+2026-12-15: use the existing game mode, put the model in the place of the
+faction's commander, and have it work only with what the game exposes, adding a
+missing piece only where one is needed. The addon has two paths, and only one
+runs at a time:
+
+- *Direct squads (Arland prototype, the default).* This is the bridge
+  described above, on the addon's Conflict Arland world. It spawns its own
+  squads and gives them waypoints, using an abstract manpower reserve that
+  refills with held bases. To make AI-only play work, it lifts the
+  player-in-area capture rule, places radio antennas and wakes the ambient
+  patrols. It does not use the commander role.
+- *Native HQ seat (opt-in, `hq_mode`).* This path runs on the stock
+  `worlds/MP/CTI_Campaign_HQC_Eden.ent` ("Conflict: HQ Commander – Everon").
+  The world is started with `-server` and with the profile's `hq_mode`, or
+  with the start parameter `-stavkaHqMode 1`. The Commander takes the seat the
+  game already gives an AI while no player holds the faction's commander role
+  (`SCR_Faction.GetCommanderId() == AI_COMMANDER_ID`). That AI seat's one
+  action in stock Conflict is a Seize task on every enemy base the faction's
+  radio reaches (`SCR_CampaignFactionCommanderHandlerComponent.CheckSeizeTasks`).
+  - What changes: the model chooses which of those bases gets the task. The
+    task is made by the game's own call (`CreateSeizeTask`, author
+    `AI_COMMANDER_ID`), so the faction's players see it in their task list
+    and on the map. The game's own conditions are checked again before every
+    selection.
+  - The one adaptation: while the bridge is healthy, the AI seat's automatic
+    fill is paused for that faction.
+  - What does not happen: no squad, waypoint, player or role is created or
+    claimed, and the AI-only capture, antenna, patrol and reserve changes are
+    all off. The model sees only what the faction's map shows: bases outside
+    radio range read as neutral.
+  - Human takeover: a player who volunteers or wins the vote holds the role
+    through the game. The seat then reports `player`, and every selection is
+    refused. A player commander's own tasks never pass through the addon.
+  - The seat goes back to the game when the bridge stops or fails, when a
+    granted Commander leaves mode `llm`, or when no grant arrives within 300 s
+    of the bridge starting. The game's fill then resumes. No task is ever
+    cancelled or deleted.
+  - Limitations: the only task kind is Seize. The AI seat cannot assign
+    player groups or spend supplies; players pick the tasks up themselves.
+  - Contract and acceptance run: `mods/Stavka/README.md`, "The native HQ
+    seat".
+
+Real supplies remain open (spike S9).
+
 
 ## 9. Game host
 
@@ -1102,7 +1144,7 @@ tasks players; a second commander for the opposing faction.
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner. No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
 | S8 | **First measurement 2026-12-10**, `-logStats`, Arland Game Master, no players, no combat, squads spawned by the bridge and sent on a sweep: 72 AI characters (12 squads) run at 1.0 ms per frame, 128 at 1.0–1.1 ms. The server stops at 128–129 AI characters: 25 and 50 requested squads both end at 22–23, and `-aiLimit 400` does not raise it. The ceiling met first is that native limit, not CPU. Still open: where the 128 limit is set, and frame time with players and combat | M4 |
-| S9 | Should the commander act through Conflict's native HQ Commander seat and spend real supplies, as AI Commander does, instead of an abstract reserve | After release |
+| S9 | Should the commander act through Conflict's native HQ Commander seat and spend real supplies, as AI Commander does, instead of an abstract reserve? **Answered in part 2026-12-15** for the seat, on game 1.9.0.42. When no player holds a faction's commander role, stock Conflict runs an AI commander in it. On the HQ Commander worlds its only action is a Seize task on every enemy base the faction's radio reaches. The opt-in `hq_mode` (section 8) lets the model choose those tasks through the game's own call, and hands the seat back to the game or to a player. The acceptance run `-stavkaSmoke 1 -stavkaSmokeHq 1` used no network and no players, on `CTI_Campaign_HQC_Eden.ent`, for USSR and for US. It shows: the fill paused for the held faction only; the options are the bases the game would task (one for USSR and two for US at the start); the selected task is the game's own (`USSR_SeizeCampaignMilitaryBase_47`, Spaniards Bay Pier); a player commander set through `SetFactionCommander` refuses selection and changes no task; and release resumes the game's fill and keeps the task. Still open: a retail client's view of the task, a live Commander run, real supplies, and kinds other than Seize | After release |
 | S10 | Play General Staff and AI Commander on the host: what do they already do well, and where do the three release items visibly differ | M1 |
 | S11 | The sergeant model in practice: latency from a Durable Object, accuracy on recorded squad situations, how many options a `choice` can carry, rate limits, and whether Jev needs a TypeSafe key or bills through Cloudflare. Answered in part: Jev was refused by region (HTTP 451 for the operator in Ukraine, 2026-12-10) on a call started from the operator's request, so the deployment classifies with `anthropic/claude-haiku-5.5` through the decide path. Measured 2026-12-11 with Jev calls started from the service's timer like Anthropic's: TypeSafe answers the Models page probe with HTTP 200 in 143 and 154 ms at the provider (AI Gateway's log), so the refusal was of the caller's location and Jev is served from the timer path. The response comes inside a run object, `{state, result}`, which the service reads since that day; a Jev probe that reads "ok" on the Models page is still to be taken. Not measured for Jev: latency for the caller including the wait for the timer, accuracy, rate limits. Still open, now for Haiku first: latency against the 2 second target, accuracy on recorded squad situations, how far its stated probabilities can be trusted as thresholds, and the hourly cost; for Jev, everything above where it is served | M2 |
 | S12 | Anthropic models through `env.AI.run`: structured output behaviour and where the operator's key is stored. Answered in part: the key is a Secrets Store secret named `<gateway>_anthropic_default` plus a provider entry on the gateway; a call whose chain starts from a caller in Ukraine is refused by Anthropic's edge, so decide calls start from a timer. Structured output behaviour is still open | M2 |

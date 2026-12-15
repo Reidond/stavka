@@ -206,10 +206,18 @@ class StavkaCommand
   vector position;
   bool hasPosition;
   float radius = 30;
+  // `select_hq_task` (StavkaHq.c): the option and the `hq` revision it was seen at.
+  string optionId;
+  int hqRevision;
   bool valid;
 
   bool ReadParams(JsonLoadContext context)
   {
+    if (kind == "select_hq_task")
+    {
+      if (!StavkaWire.ReadText(context, "option_id", optionId)) return false;
+      return context.ReadValue("revision", hqRevision) && hqRevision >= 0;
+    }
     if (kind == "spawn_group")
     {
       if (!StavkaWire.ReadText(context, "template", templateName)) return false;
