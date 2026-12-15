@@ -3,6 +3,7 @@ import {
   CommanderMode,
   Doctrine,
   GroupState,
+  HqState,
   KnownEnemy,
   MissionState,
   ObjectiveState,
@@ -115,6 +116,12 @@ export const SessionSummary = Schema.Struct({
    * general keeps deciding. `null` when sergeants run. Optional as above.
    */
   sergeants_suspended: Schema.optionalKey(Schema.NullOr(ModelPause)),
+  /**
+   * `true` while the epoch plays the game's native commander seat
+   * (`hq_mode`): the model only creates the native HQ tasks the game lists,
+   * never a squad command. Absent otherwise.
+   */
+  hq_mode: Schema.optionalKey(Schema.Literal(true)),
 });
 export type SessionSummary = typeof SessionSummary.Type;
 
@@ -346,6 +353,12 @@ export const SessionDetail = Schema.Struct({
   notes: Schema.optionalKey(
     Schema.Array(SessionNote).check(Schema.isMaxLength(SESSION_NOTE_LIMIT)),
   ),
+  /**
+   * The native commander seat as the game last reported it: who holds it, the
+   * options it allows now and Stavka's live tasks. Only in an `hq_mode` epoch
+   * once a tick has carried it.
+   */
+  hq: Schema.optionalKey(HqState),
 });
 export type SessionDetail = typeof SessionDetail.Type;
 

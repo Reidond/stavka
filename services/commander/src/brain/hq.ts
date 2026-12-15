@@ -1,0 +1,159 @@
+import type { HqState } from "@stavka/protocol";
+import { Schema } from "effect";
+
+import type { CommandRecord, DecisionRecord, OrderDraft, World } from "../session/model";
+import { round } from "../session/world";
+
+/**
+ * The native HQ path (`hq_mode`, `packages/protocol/README.md`): the model
+ * holds the faction's commander seat in the game's own Conflict mode and may
+ * only pick one of the native tasks the game lists as legal now.
+ */
+export const HQ_INSTRUCTIONS = `You hold the faction commander seat in an Arma Reforger Conflict game, in the game's own commander role. You do not command squads: players and the game's own AI do the fighting.
+
+Your only action is to create one native HQ task from "options": each is a task the game itself says the faction may create now (today only "seize": order the faction to seize a campaign base). The game shows the task to the faction's players and AI.
+
+You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. You are told nothing else about the enemy.
+
+Answer with one JSON object that matches the schema:
+- "intent": one line stating what you want the faction to achieve now.
+- "option_id": the "option_id" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).
+- "reason": one line on why this option and not another.
+
+Do not repeat an option the game just refused. Use only ids that appear in "options".`;
+
+/** The JSON Schema sent to inference as `output_schema`. */
+export const HQ_OUTPUT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["intent"],
+  properties: {
+    intent: { type: "string", maxLength: 240 },
+    option_id: { type: "string", maxLength: 128 },
+    reason: { type: "string", maxLength: 240 },
+  },
+} as const;
+
+export const HqOutput = Schema.Struct({
+  intent: Schema.String,
+  option_id: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+});
+export type HqOutput = typeof HqOutput.Type;
+
+export interface HqSituationInput {
+  readonly world: World;
+  readonly hq: HqState;
+  readonly trigger: string;
+  /** Selections not yet terminal. */
+  readonly pending: ReadonlyArray<CommandRecord>;
+  /** Recent HQ decisions, newest first, with their commands. */
+  readonly recent: ReadonlyArray<{
+    readonly decision: DecisionRecord;
+    readonly commands: ReadonlyArray<CommandRecord>;
+  }>;
+}
+
+const optionOf = (command: CommandRecord): string =>
+  command.command.type === "select_hq_task"
+    ? command.command.params.option_id
+    : command.command.type;
+
+/** What the model sees: only what the game showed the faction. */
+export const buildHqSituation = (input: HqSituationInput) => {
+  const { world, hq } = input;
+  return {
+    trigger: input.trigger,
+    mission: {
+      map: world.mission?.map ?? null,
+      elapsed_seconds: round(world.mission?.time_elapsed_seconds ?? 0),
+    },
+    seat: hq.seat,
+    revision: hq.revision,
+    options: hq.options.map((option) => ({
+      option_id: option.option_id,
+      kind: option.kind,
+      label: option.label,
+      ...(option.target_id === undefined ? {} : { target_id: option.target_id }),
+    })),
+    live_tasks: (hq.tasks ?? []).map((task) => ({
+      task_id: task.task_id,
+      kind: task.kind,
+      state: task.state,
+      ...(task.target_id === undefined ? {} : { target_id: task.target_id }),
+    })),
+    pending_selections: input.pending.map(optionOf),
+    recent_decisions: input.recent.map(({ decision, commands }) => ({
+      intent: decision.intent,
+      status: decision.status,
+      selections: commands.map(
+        (command) =>
+          `${optionOf(command)}: ${command.status}${command.reason === null ? "" : ` (${command.reason})`}`,
+      ),
+      rejected: decision.orders
+        .filter((order) => order.rejection !== null)
+        .map((order) => `${order.type}: ${order.rejection}`),
+    })),
+  };
+};
+
+/** Why the Commander itself refuses to send a selection. */
+export type HqRejection =
+  | "hq_option_unknown"
+  | "hq_revision_stale"
+  | "hq_option_unavailable"
+  | "hq_seat_held_by_player"
+  | "hq_selection_pending"
+  | "hq_grant_ended"
+  | "hq_mode_legacy_disabled"
+  | "hq_mode_off";
+
+/**
+ * Whether a selection of `optionId` made at `revision` may be sent now: the
+ * game's `hq` is still at that very revision (any change of seat or options
+ * since, even one that changed back, voids it), the seat is the AI's and the
+ * option is listed.
+ */
+export const checkSelection = (
+  current: HqState | undefined,
+  revision: number,
+  optionId: string,
+): HqRejection | null => {
+  if (current === undefined) return "hq_option_unavailable";
+  if (current.revision !== revision) return "hq_revision_stale";
+  if (current.seat !== "vacant") return "hq_seat_held_by_player";
+  if (!current.options.some((option) => option.option_id === optionId)) {
+    return "hq_option_unavailable";
+  }
+  return null;
+};
+
+export interface HqPlan {
+  readonly draft: OrderDraft | null;
+  readonly rejection: HqRejection | null;
+  readonly reason: string | null;
+}
+
+/** Turns the model's answer into at most one selection draft. */
+export const toHqPlan = (output: HqOutput, seen: HqState, current: HqState | undefined): HqPlan => {
+  const reason = output.reason ?? null;
+  const optionId = output.option_id?.trim();
+  if (optionId === undefined || optionId === "") return { draft: null, rejection: null, reason };
+  const option = seen.options.find((candidate) => candidate.option_id === optionId);
+  if (option === undefined) return { draft: null, rejection: "hq_option_unknown", reason };
+  const rejection = checkSelection(current, seen.revision, optionId);
+  if (rejection !== null) return { draft: null, rejection, reason };
+  return {
+    draft: {
+      body: {
+        type: "select_hq_task",
+        // The revision the model was shown, never a later one.
+        params: { option_id: optionId, revision: seen.revision },
+      },
+      intent: output.intent,
+      objective_id: option?.target_id ?? null,
+    },
+    rejection: null,
+    reason,
+  };
+};

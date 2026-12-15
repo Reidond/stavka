@@ -72,7 +72,63 @@ Every pairing of old and new works, as for `capturable`. The app's game
 ingress decodes the same schemas, so it must carry this version before a
 Commander that asks is deployed behind it.
 
-## Reading an objective
+## The native commander seat
+
+Added 2026-12-15, protocol version unchanged.
+
+An addon can play the faction's own commander seat in the game's Conflict
+mode instead of running squads: the model picks one of the native HQ tasks the
+game itself lists as legal, and nothing else.
+
+| Where                                  | Key                                   | Meaning                                                                                       |
+| -------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `connect`                              | `hq_mode: true` (optional)            | This game process plays the seat. Set by the epoch's first connect; a later one must match    |
+| `snapshot` and `changes` of every tick | `hq` (required in such an epoch only) | The seat, the options the game allows now and the Stavka-made tasks still live, complete      |
+| Command                                | `select_hq_task`                      | `option_id`, `revision`: create that native task. The only command such an epoch is ever sent |
+
+`hq` is `{ revision, seat, options, tasks? }`:
+
+- `seat`: `vacant` while the game's AI commander slot holds the seat
+  (`SCR_Faction.GetCommanderId()` is 0), `player` while a human does. Nothing is
+  selected for a `player` seat.
+- `options` (at most 32): `{ option_id, kind, target_id?, label }`. `kind` is
+  only `seize` today, `option_id` is `seize:<callsign>`, `target_id` the base's
+  objective id. An option passes every check the game makes before its own AI
+  commander creates a seize task, and its base has no seize task yet.
+- `tasks` (optional, at most 32): `{ task_id, kind, target_id?, state }` of
+  the tasks Stavka created that are still live.
+- `revision` grows whenever the seat or the options change.
+
+Fail closed, both ways:
+
+- An older Commander refuses a connect with `hq_mode` (HTTP 400): the addon's
+  bridge stops and the game keeps its stock AI commander.
+- The Commander refuses (400) a tick of an `hq_mode` epoch without `hq`, a tick
+  with `hq` in any other epoch (one a tick started without a connect included),
+  and a connect that changes `hq_mode` within an epoch. A missed delta or a
+  reconnect therefore cannot turn squad commands back on.
+- In such an epoch the Commander runs no rule commander, no sergeant and no
+  squad general, and replies with `config_updates: {}`. It sends
+  `select_hq_task` only under a live grant in `llm` mode, one at a time, for an
+  option the model was shown, at the revision it was shown, and only while the
+  latest `hq` is still at that revision with the seat `vacant` and the option
+  listed; otherwise the order is logged as rejected (`hq_revision_stale`,
+  `hq_option_unavailable`, `hq_option_unknown`, `hq_seat_held_by_player`,
+  `hq_grant_ended`, `hq_selection_pending`) and nothing is sent. A model answer
+  that does not decode selects nothing, and no fallback acts in the seat. A revoke, a
+  replacement grant or a mode switch voids a decision in flight and any
+  selection not yet sent. The budget's last request is not wasted: its
+  selection still goes out while the grant has not expired, though the
+  session turns to `rule` for anything after it.
+- The addon checks the game's eligibility again and answers `completed` with
+  the native task id as `reason`, or `failed` with `hq_revision_stale`,
+  `hq_option_unavailable`, `hq_seat_held_by_player` or `hq_native_refused`;
+  any squad command there fails `hq_mode_legacy_disabled`. An addon without
+  the mode answers `select_hq_task` as an unsupported command.
+
+The model is shown the seat, the options, its live tasks and its recent
+decisions of the same epoch with the game's answers: no enemy positions,
+counts or objective states beyond what the options say.
 
 - `status` `contested`: an enemy of the base's owner stands within the base's
   own radius, the engine's enemy presence. That radius is wider than the 50 m

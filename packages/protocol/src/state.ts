@@ -116,12 +116,65 @@ export const Resources = Schema.Struct({
 });
 export type Resources = typeof Resources.Type;
 
+/** A native HQ task the faction's commander seat may create now (`hq_mode`). */
+export const HqTaskKind = Schema.Literals(["seize"]);
+export type HqTaskKind = typeof HqTaskKind.Type;
+
+export const MAX_HQ_OPTIONS = 32;
+
+/**
+ * One task the game itself says is legal for the faction now: `seize` on a
+ * campaign base that passes the engine's own checks for an AI commander's
+ * seize task and has no seize task yet. `option_id` is `seize:<callsign>`,
+ * `target_id` the base's objective id when the base is one.
+ */
+export const HqOption = Schema.Struct({
+  option_id: Text,
+  kind: HqTaskKind,
+  target_id: Schema.optionalKey(Text),
+  label: Text,
+});
+export type HqOption = typeof HqOption.Type;
+
+/** A Stavka-made native task that is still live. */
+export const HqTask = Schema.Struct({
+  task_id: Text,
+  kind: HqTaskKind,
+  target_id: Schema.optionalKey(Text),
+  state: Schema.Literals(["created", "assigned"]),
+});
+export type HqTask = typeof HqTask.Type;
+
+/**
+ * The faction commander seat as the game shows it, sent complete on every
+ * tick of an epoch whose `connect` set `hq_mode` and on no other.
+ * `seat` `player`: a human holds the faction's commander role; nothing is
+ * selected for it. `revision` grows whenever the seat or the options change.
+ */
+export const HqState = Schema.Struct({
+  revision: Natural,
+  seat: Schema.Literals(["vacant", "player"]),
+  options: Schema.Array(HqOption).check(
+    Schema.isMaxLength(MAX_HQ_OPTIONS),
+    uniqueBy<HqOption>((option) => option.option_id, "hq.options"),
+  ),
+  tasks: Schema.optionalKey(
+    Schema.Array(HqTask).check(
+      Schema.isMaxLength(MAX_HQ_OPTIONS),
+      uniqueBy<HqTask>((task) => task.task_id, "hq.tasks"),
+    ),
+  ),
+});
+export type HqState = typeof HqState.Type;
+
 export const Snapshot = Schema.Struct({
   mission: MissionState,
   objectives: Schema.Array(ObjectiveState).check(byId("objectives")),
   friendly_groups: Schema.Array(GroupState).check(byId("friendly_groups")),
   known_enemies: Schema.Array(KnownEnemy).check(byId("known_enemies")),
   resources: Resources,
+  /** Only in an `hq_mode` epoch, and always there. */
+  hq: Schema.optionalKey(HqState),
 });
 export type Snapshot = typeof Snapshot.Type;
 
@@ -143,5 +196,7 @@ export const Changes = Schema.Struct({
   known_enemies_upserted: Schema.Array(KnownEnemy).check(byId("known_enemies_upserted")),
   known_enemies_expired: Schema.Array(Text).check(byValue("known_enemies_expired")),
   resources: Resources,
+  /** Only in an `hq_mode` epoch, and always there: complete, never a diff. */
+  hq: Schema.optionalKey(HqState),
 });
 export type Changes = typeof Changes.Type;

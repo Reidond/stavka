@@ -9,6 +9,7 @@ export const fromSnapshot = (snapshot: Snapshot): World => ({
   groups: snapshot.friendly_groups,
   objectives: snapshot.objectives,
   contacts: snapshot.known_enemies,
+  ...(snapshot.hq === undefined ? {} : { hq: snapshot.hq }),
 });
 
 const upsert = <A extends { readonly id: string }>(
@@ -39,6 +40,7 @@ export const applyChanges = (world: World, changes: Changes): World => {
     groups,
     objectives: upsert(world.objectives, changes.objectives_upserted, changes.objectives_removed),
     contacts: upsert(world.contacts, changes.known_enemies_upserted, changes.known_enemies_expired),
+    ...(changes.hq === undefined ? {} : { hq: changes.hq }),
   };
 };
 

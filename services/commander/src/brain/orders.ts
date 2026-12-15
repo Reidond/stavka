@@ -62,6 +62,7 @@ export const positionOf = (body: CommandBody): Vector3 | null => {
     case "set_objective":
       return "position" in body.params ? (body.params.position ?? null) : null;
     case "despawn_group":
+    case "select_hq_task":
       return null;
   }
 };

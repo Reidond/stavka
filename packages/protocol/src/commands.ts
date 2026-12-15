@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { PositiveFinite, Text, Vector3 } from "./primitives";
+import { Natural, PositiveFinite, Text, Vector3 } from "./primitives";
 
 /**
  * The addon reads any text as `behavior` but executes only these two; anything
@@ -78,7 +78,17 @@ export const SetObjectiveParams = Schema.Union([
 ]);
 export const SetObjectiveCommand = command("set_objective", SetObjectiveParams);
 
-/** The eight commands the addon executes. */
+/**
+ * The only command of an `hq_mode` epoch: create the native task the addon
+ * listed as `option_id` in `hq.options` at `revision`. The addon checks the
+ * game's eligibility again and fails closed.
+ */
+export const SelectHqTaskCommand = command(
+  "select_hq_task",
+  Schema.Struct({ option_id: Text, revision: Natural }),
+);
+
+/** The commands the addon executes; `select_hq_task` only in an `hq_mode` epoch. */
 export const Command = Schema.Union([
   SpawnGroupCommand,
   DespawnGroupCommand,
@@ -88,6 +98,7 @@ export const Command = Schema.Union([
   DefendGroupCommand,
   PatrolGroupCommand,
   SetObjectiveCommand,
+  SelectHqTaskCommand,
 ]);
 export type Command = typeof Command.Type;
 export type CommandType = Command["type"];
@@ -113,6 +124,11 @@ export type CommandReceipt = typeof CommandReceipt.Type;
  * defend while the squad was still far from where it was sent (a defend only
  * before the squad reached its post), and the addon's one repeat of the order
  * ended the same way. The squad could not walk there.
+ *
+ * `hq_*` reasons answer commands of an `hq_mode` epoch: the selection named
+ * an older `revision`, its option is no longer legal in the game, a human
+ * holds the commander seat, or the game's own task creation refused it;
+ * `hq_mode_legacy_disabled` answers any squad command there.
  */
 export const KNOWN_FAILURE_REASONS = [
   "invalid_or_unsupported_command",
@@ -138,4 +154,9 @@ export const KNOWN_FAILURE_REASONS = [
   "group_destroyed",
   "order_timeout",
   "destination_not_reached",
+  "hq_revision_stale",
+  "hq_option_unavailable",
+  "hq_seat_held_by_player",
+  "hq_native_refused",
+  "hq_mode_legacy_disabled",
 ] as const;

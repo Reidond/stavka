@@ -35,6 +35,7 @@ import {
   type DisconnectRequest,
   type Doctrine,
   type GameEvent,
+  type HqState,
   MAX_COMMANDS_PER_REPLY,
   type MapRequest,
   type TickRequest,
@@ -58,6 +59,14 @@ import {
   toPlan,
 } from "../brain/general";
 import { situationDigest } from "../brain/general-digest";
+import {
+  buildHqSituation,
+  checkSelection,
+  HQ_INSTRUCTIONS,
+  HQ_OUTPUT_SCHEMA,
+  HqOutput,
+  toHqPlan,
+} from "../brain/hq";
 import {
   ATTACK_STALL_MS,
   ATTACK_STALLED,
@@ -97,6 +106,7 @@ import {
   newGroupMemory,
   type OrderDraft,
   SCHEDULED_TRIGGER,
+  shownTrigger,
   type Tactical,
   type UnmatchedReceiptRecord,
   type World,
@@ -161,6 +171,8 @@ const INTERIM_DEBRIEF: ReadonlySet<DebriefCause | undefined> = new Set<DebriefCa
 ]);
 /** Reasons the Commander itself writes on a command it closes without a receipt. */
 const RECEIPT_TIMEOUT = "receipt_timeout";
+/** A selection the owner's grant, revoke or mode switch closed. */
+const HQ_GRANT_ENDED = "hq_grant_ended";
 const EPOCH_ENDED = "epoch_ended";
 
 /** The note `startEpoch` writes first in a new epoch's notes. */
@@ -273,6 +285,8 @@ interface GeneralJob {
   readonly charge: Charge;
   /** `Meta.general_seen` for this call's situation, kept if the decision is applied. */
   readonly seen: string;
+  /** An `hq_mode` call: the `hq` the model was shown. */
+  readonly hq?: HqState;
 }
 
 interface DebriefJob {
@@ -403,6 +417,41 @@ export const makeSessionEngine = Effect.gen(function* () {
     notes: [],
   });
 
+  /** The epoch plays the native commander seat: no squad command, ever. */
+  const isHq = (meta: Meta): boolean => meta.hq_mode === true;
+
+  /**
+   * The grant still covers a selection already paid for: this epoch's, not
+   * expired. A spent budget does not void it: the request that chose it was
+   * the budget's last one and is paid. Revoke, a replacement grant and a
+   * switch to rule void selections themselves (`voidSelections`).
+   */
+  const grantCovers = (meta: Meta, now: number): boolean =>
+    meta.grant !== null &&
+    meta.grant.mission_epoch === meta.mission_epoch &&
+    meta.grant.expires_at_ms > now;
+
+  /**
+   * The owner changed who may decide (grant, replacement grant, revoke, mode
+   * switch): on a native-seat session no selection made before may still go
+   * out, and the decision in flight, if any, is void when it comes back.
+   */
+  const voidSelections = (state: State) =>
+    Effect.gen(function* () {
+      if (!isHq(state.meta)) return;
+      for (const command of yield* repo.listCommands(state.meta.mission_epoch, OPEN)) {
+        if (command.command.type !== "select_hq_task") continue;
+        // A sent one is closed too and never resent; a receipt the addon
+        // still sends for it is kept with the session's unmatched receipts.
+        yield* repo.updateCommand(command.command_id, {
+          status: command.status === "queued" ? "rejected" : "failed",
+          reason: HQ_GRANT_ENDED,
+          updated_at_ms: state.now,
+        });
+      }
+      state.meta = { ...state.meta, general_inflight_id: null };
+    });
+
   const note = (state: State, text: string): void => {
     state.meta = {
       ...state.meta,
@@ -524,6 +573,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     grant: state.meta.grant,
     degraded: pauseOf(state.meta.degraded),
     sergeants_suspended: pauseOf(state.meta.sergeants_suspended),
+    ...(isHq(state.meta) ? { hq_mode: true as const } : {}),
   });
 
   const publish = (state: State) =>
@@ -583,9 +633,20 @@ export const makeSessionEngine = Effect.gen(function* () {
     const candidates: Array<number> = [];
     if (debriefWriting) candidates.push(now + 30_000);
     if (isConnected(meta, now) && !meta.mission_ended) {
+      // A native seat with nothing to choose (a player holds it, no option,
+      // no budget left) waits for the tick that changes that: each tick
+      // schedules again.
+      const hqIdle =
+        isHq(meta) &&
+        (state.world.hq === undefined ||
+          state.world.hq.seat !== "vacant" ||
+          state.world.hq.options.length === 0 ||
+          !grantLive(meta, now));
       if (meta.mode === "llm") {
         if (meta.general_inflight_since_ms !== null) {
           candidates.push(meta.general_inflight_since_ms + settings.generalDeadlineMs + 30_000);
+        } else if (hqIdle) {
+          // Nothing to ask the model now.
         } else if (meta.general_last_at_ms === null) {
           candidates.push(now);
         } else {
@@ -603,7 +664,9 @@ export const makeSessionEngine = Effect.gen(function* () {
           const used = meta.grant?.requests_used ?? 0;
           candidates.push(hard ? at : Math.max(at, pacedBy(meta, used + 1)));
         }
-        if (sergeantsHeld(meta, now)) {
+        if (isHq(meta)) {
+          // No sergeants on a native seat.
+        } else if (sergeantsHeld(meta, now)) {
           // Nothing is asked until the retry; a waiting group or event does not
           // keep the alarm busy.
           if (state.world.contacts.length > 0) {
@@ -628,7 +691,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         if (meta.grant !== null) candidates.push(meta.grant.expires_at_ms);
       } else {
         // Rules need a baseline: the first cycle follows the first full snapshot.
-        if (meta.baseline) {
+        // A native seat has no rules.
+        if (meta.baseline && !isHq(meta)) {
           candidates.push(
             meta.rule_last_at_ms === null ? now : meta.rule_last_at_ms + settings.ruleIntervalMs,
           );
@@ -910,8 +974,8 @@ export const makeSessionEngine = Effect.gen(function* () {
   const runRules = (state: State, trigger: string) =>
     Effect.gen(function* () {
       // A cycle without a baseline is not a cycle: the interval starts with the
-      // first one that could see the world.
-      if (!state.meta.baseline) return;
+      // first one that could see the world. The native HQ path has no rules.
+      if (!state.meta.baseline || isHq(state.meta)) return;
       state.meta = { ...state.meta, rule_last_at_ms: state.now };
       const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
       const drafts = ruleOrders({
@@ -1099,9 +1163,28 @@ export const makeSessionEngine = Effect.gen(function* () {
   };
 
   /** Runs at every alarm and tick: a mode is only as good as its preconditions. */
-  const reviewMode = (state: State): boolean => {
+  /**
+   * A native-seat session whose budget's last request is still deciding, or
+   * whose selection is not answered yet, stays in `llm` until it is: the addon
+   * releases the seat and refuses selections on any reply in another mode.
+   * Only a spent budget waits; a revoke or an expiry does not.
+   */
+  const hqHolds = (state: State) =>
+    Effect.gen(function* () {
+      const { meta, now } = state;
+      if (!isHq(meta) || meta.mode !== "llm" || !grantCovers(meta, now)) return false;
+      if (meta.general_inflight_since_ms !== null && meta.general_inflight_id !== null) return true;
+      const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
+      return open.some((command) => command.command.type === "select_hq_task");
+    });
+
+  const reviewMode = (state: State, hold = false): boolean => {
     const { meta, now } = state;
-    if ((meta.mode === "llm" || meta.mode === "degraded") && !grantLive(meta, now)) {
+    if (
+      (meta.mode === "llm" || meta.mode === "degraded") &&
+      !grantLive(meta, now) &&
+      !(hold && grantCovers(meta, now))
+    ) {
       const why =
         meta.grant === null
           ? "no grant"
@@ -1149,6 +1232,7 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   const startGeneral = (state: State) =>
     Effect.gen(function* () {
+      if (isHq(state.meta)) return yield* startHq(state);
       const { meta, now } = state;
       if (
         meta.mode !== "llm" ||
@@ -1261,6 +1345,240 @@ export const makeSessionEngine = Effect.gen(function* () {
       return job;
     });
 
+  /**
+   * The native HQ path's decision: one model call that may pick one of the
+   * game's own legal options. Only while the seat is the AI's, an option is
+   * listed and no selection is still open.
+   */
+  const startHq = (state: State) =>
+    Effect.gen(function* () {
+      const { meta, now } = state;
+      const hq = state.world.hq;
+      if (
+        meta.mode !== "llm" ||
+        !isConnected(meta, now) ||
+        meta.mission_ended ||
+        !meta.baseline ||
+        meta.general_inflight_since_ms !== null ||
+        !grantLive(meta, now) ||
+        hq === undefined ||
+        hq.seat !== "vacant" ||
+        hq.options.length === 0
+      ) {
+        return null;
+      }
+      const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
+      if (open.length > 0) return null;
+      const since = meta.general_last_at_ms === null ? null : now - meta.general_last_at_ms;
+      const due =
+        since === null ||
+        (meta.general_early !== null
+          ? since >= settings.generalMinSpacingMs
+          : now - (generalLookedAt(meta) ?? now) >= settings.generalIntervalMs);
+      if (!due) return null;
+      if ((meta.grant?.requests_used ?? 0) + 1 > pacedAllowance(meta, now)) return null;
+      const trigger = meta.general_early ?? SCHEDULED_TRIGGER;
+      const seen = yield* sha256(
+        canonicalJson({
+          options: hq.options,
+          tasks: hq.tasks ?? [],
+          recalls: meta.general_recalls ?? 0,
+        }),
+      );
+      if (
+        trigger === SCHEDULED_TRIGGER &&
+        since !== null &&
+        since < settings.generalMaxSilenceMs &&
+        meta.general_seen != null &&
+        meta.general_seen === seen
+      ) {
+        lookedWithoutCall(state);
+        return null;
+      }
+      // Only this epoch's: an earlier game, squads and all, is not this seat's past.
+      const decisions = (yield* repo.listDecisions(MEMORY_DECISIONS * 4, "general"))
+        .filter((decision) => decision.mission_epoch === meta.mission_epoch)
+        .slice(0, MEMORY_DECISIONS);
+      const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
+      const input = buildHqSituation({
+        world: state.world,
+        hq,
+        trigger: shownTrigger(trigger),
+        pending: open,
+        recent: decisions.map((decision) => ({
+          decision,
+          commands: commands.filter((command) => command.decision_id === decision.id),
+        })),
+      });
+      const decision = nextDecision(state);
+      const request: DecideRequest = {
+        request_id: nextRequestId(state, "h"),
+        tier: "stavka/commander",
+        instructions: HQ_INSTRUCTIONS,
+        input: input as unknown as DecideRequest["input"],
+        output_schema: HQ_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
+        deadline_ms: settings.generalDeadlineMs,
+      };
+      const charge = spend(state);
+      state.meta = {
+        ...state.meta,
+        general_inflight_since_ms: now,
+        general_inflight_id: decision.id,
+        general_early: null,
+        general_early_hard: false,
+        general_seen: null,
+        general_quiet: null,
+      };
+      yield* repo.saveDecision({
+        ...decision,
+        mission_epoch: meta.mission_epoch,
+        actor: "general",
+        group_id: null,
+        trigger,
+        status: "pending",
+        intent: "",
+        input,
+        raw_output: null,
+        orders: [],
+        model: null,
+        inference_status: null,
+        request_id: request.request_id,
+        started_at_ms: now,
+        latency_ms: null,
+        input_tokens: null,
+        output_tokens: null,
+        note: null,
+      });
+      const job: GeneralJob = {
+        decisionId: decision.id,
+        epoch: meta.mission_epoch,
+        request,
+        charge,
+        seen,
+        hq,
+      };
+      return job;
+    });
+
+  const decodeHq = Schema.decodeUnknownExit(HqOutput);
+
+  /** Queues the one selection of an HQ decision; the planner knows only squads. */
+  const enqueueSelection = (state: State, draft: OrderDraft, decisionId: string) =>
+    Effect.gen(function* () {
+      const seq = state.meta.next_command;
+      const commandId = `c${state.meta.mission_epoch}-${seq}`;
+      state.meta = { ...state.meta, next_command: seq + 1 };
+      yield* repo.insertCommand({
+        command_id: commandId,
+        mission_epoch: state.meta.mission_epoch,
+        seq,
+        command: { ...draft.body, command_id: commandId } as Command,
+        group_id: null,
+        objective_id: draft.objective_id,
+        intent: draft.intent,
+        decision_id: decisionId,
+        status: "queued",
+        reason: null,
+        sent_tick_id: null,
+        sent_at_ms: null,
+        attempts: 0,
+        created_at_ms: state.now,
+        updated_at_ms: state.now,
+      });
+      const logged: LoggedOrder = {
+        command_id: commandId,
+        type: draft.body.type,
+        group_id: null,
+        intent: draft.intent,
+        rejection: null,
+        params: draft.body.params,
+      };
+      return logged;
+    });
+
+  const finishHq = (
+    state: State,
+    job: GeneralJob & { readonly hq: HqState },
+    base: DecisionRecord,
+    result: DecideResult,
+    stillOwned: boolean,
+  ) =>
+    Effect.gen(function* () {
+      const decoded = result.status === "ok" ? decodeHq(result.output) : null;
+      if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
+        const output = decoded.value;
+        // Not the mode: the budget's last request turns the session to rule
+        // at the next tick, and its answer is still the owner's to have.
+        const sameGrant =
+          job.charge !== null &&
+          state.meta.grant !== null &&
+          state.meta.grant.granted_at_ms === job.charge &&
+          grantCovers(state.meta, state.now);
+        if (state.meta.mission_ended || !sameGrant || !stillOwned) {
+          yield* repo.saveDecision({
+            ...base,
+            status: "discarded",
+            intent: output.intent,
+            note: state.meta.mission_ended
+              ? "the mission ended while the general was deciding"
+              : "the owner changed the grant or the mode, or the grant expired, while the general was deciding",
+          });
+          return;
+        }
+        onModelSuccess(state, "general");
+        const plan = toHqPlan(output, job.hq, state.world.hq);
+        const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
+        const orders: Array<LoggedOrder> = [];
+        if (plan.draft !== null && open.length > 0) {
+          orders.push({
+            command_id: null,
+            type: plan.draft.body.type,
+            group_id: null,
+            intent: plan.draft.intent,
+            rejection: "hq_selection_pending",
+            params: plan.draft.body.params,
+          });
+        } else if (plan.draft !== null) {
+          orders.push(yield* enqueueSelection(state, plan.draft, job.decisionId));
+        } else if (plan.rejection !== null) {
+          orders.push({
+            command_id: null,
+            type: "select_hq_task",
+            group_id: null,
+            intent: output.intent,
+            rejection: plan.rejection,
+            params: { option_id: output.option_id ?? "" },
+          });
+        }
+        state.meta = { ...state.meta, general_seen: job.seen };
+        if (orders.some((order) => order.rejection !== null)) recall(state);
+        yield* repo.saveDecision({
+          ...base,
+          status: "applied",
+          intent: output.intent,
+          orders,
+          note: plan.reason === null ? null : plan.reason.slice(0, 400),
+        });
+        return;
+      }
+      const failure =
+        result.status === "ok"
+          ? {
+              status: "invalid" as const,
+              request_id: result.request_id,
+              message: "the output did not match the HQ schema",
+            }
+          : result;
+      yield* repo.saveDecision({
+        ...base,
+        inference_status: failure.status,
+        status: "failed",
+        note: failure.message.slice(0, 400),
+      });
+      // No fallback acts in the seat: a failed call selects nothing.
+      onModelFailure(state, "general", failure);
+    });
+
   const decodeGeneral = Schema.decodeUnknownExit(GeneralOutput);
 
   const finishGeneral = (job: GeneralJob, result: DecideResult) =>
@@ -1287,12 +1605,19 @@ export const makeSessionEngine = Effect.gen(function* () {
         return;
       }
       settle(state, job.charge, result);
+      const stillOwned = state.meta.general_inflight_id === job.decisionId;
       state.meta = {
         ...state.meta,
         general_inflight_since_ms: null,
         general_inflight_id: null,
         general_last_at_ms: state.now,
       };
+      if (job.hq !== undefined) {
+        yield* finishHq(state, { ...job, hq: job.hq }, base, result, stillOwned);
+        yield* publishIfModeChanged(state, "llm");
+        yield* commit(state);
+        return;
+      }
       const decoded = result.status === "ok" ? decodeGeneral(result.output) : null;
       if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
         const output = decoded.value;
@@ -1396,6 +1721,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const { meta, now } = state;
       if (
         meta.mode !== "llm" ||
+        isHq(meta) ||
         !isConnected(meta, now) ||
         meta.mission_ended ||
         !meta.baseline ||
@@ -1830,6 +2156,23 @@ export const makeSessionEngine = Effect.gen(function* () {
           });
           continue;
         }
+        // A selection the owner closed may still have reached the game: what
+        // the addon says of it is kept, not applied.
+        if (
+          command.status === "failed" &&
+          command.reason === HQ_GRANT_ENDED &&
+          command.command.type === "select_hq_task"
+        ) {
+          unmatched.push({
+            mission_epoch: state.meta.mission_epoch,
+            command_id: receipt.command_id,
+            status: receipt.status,
+            reason: receipt.reason ?? null,
+            tick_id: tickId,
+            received_at_ms: state.now,
+          });
+          continue;
+        }
         // A terminal receipt is final; `accepted` never overwrites anything later.
         if (command.status === "completed" || command.status === "failed") continue;
         if (receipt.status === "accepted" && command.status === "accepted") continue;
@@ -2038,6 +2381,27 @@ export const makeSessionEngine = Effect.gen(function* () {
           // A sent order with no receipt is checked against this tick before
           // it is sent again: its group may be gone or lost by now, and then
           // the order is closed, never repeated.
+          if (command.command.type === "select_hq_task") {
+            // A selection is resent only as it was made: once the game's
+            // options moved on, or the grant ended, it is closed instead.
+            const params = command.command.params;
+            const stale =
+              !isHq(state.meta) || state.meta.mode !== "llm" || !grantCovers(state.meta, state.now)
+                ? HQ_GRANT_ENDED
+                : checkSelection(state.world.hq, params.revision, params.option_id);
+            if (
+              stale !== null &&
+              state.now - (command.sent_at_ms ?? state.now) >= settings.commandResendMs
+            ) {
+              yield* repo.updateCommand(command.command_id, {
+                status: "failed",
+                reason: stale,
+                updated_at_ms: state.now,
+              });
+              recall(state);
+              continue;
+            }
+          }
           const problem = command.group_id === null ? null : checkGroup(context, command.group_id);
           if (problem === "unknown_group" || problem === "group_not_controllable") {
             yield* repo.updateCommand(command.command_id, {
@@ -2059,7 +2423,22 @@ export const makeSessionEngine = Effect.gen(function* () {
             continue;
           }
         } else {
-          const rejection = checkOrder(context, bodyOf(command.command), spawns);
+          const rejection =
+            command.command.type === "select_hq_task"
+              ? isHq(state.meta)
+                ? state.meta.mission_ended ||
+                  state.meta.mode !== "llm" ||
+                  !grantCovers(state.meta, state.now)
+                  ? HQ_GRANT_ENDED
+                  : checkSelection(
+                      state.world.hq,
+                      command.command.params.revision,
+                      command.command.params.option_id,
+                    )
+                : "hq_mode_off"
+              : isHq(state.meta)
+                ? "hq_mode_legacy_disabled"
+                : checkOrder(context, bodyOf(command.command), spawns);
           if (rejection !== null) {
             yield* repo.updateCommand(command.command_id, {
               status: "rejected",
@@ -2079,6 +2458,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           if (command.command.type === "spawn_group") spawns += 1;
         }
         if (commands.length >= MAX_COMMANDS_PER_REPLY) continue;
+        if (isHq(state.meta) && command.command.type !== "select_hq_task") continue;
         commands.push(command.command);
         yield* repo.updateCommand(command.command_id, {
           status: "sent",
@@ -2124,6 +2504,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       if (body.mission_epoch > state.meta.mission_epoch) {
         yield* startEpoch(state, body.mission_epoch);
+        // Only a connect turns the native HQ path on: an epoch a tick starts
+        // is a squad epoch, and an `hq` tick in it is refused.
+        state.meta = { ...state.meta, hq_mode: false };
       }
       const epoch = state.meta.mission_epoch;
       const replay = yield* repo.findTickReply(epoch, body.tick_id);
@@ -2138,6 +2521,16 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: `tick ${body.tick_id} is older than tick ${state.meta.last_tick_id} and its reply is no longer stored`,
         });
       }
+
+      const hq = body.type === "full" ? body.snapshot.hq : body.changes.hq;
+      if (isHq(state.meta) !== (hq !== undefined)) {
+        return yield* new BadRequest({
+          message: isHq(state.meta)
+            ? "this epoch connected with hq_mode: every tick must carry hq"
+            : "hq is sent only in an epoch whose connect set hq_mode",
+        });
+      }
+      const previousHq = state.world.hq;
 
       const before = state.meta.mode;
       const wasConnected = isConnected(state.meta, now);
@@ -2174,7 +2567,15 @@ export const makeSessionEngine = Effect.gen(function* () {
           urgent = true;
         }
       }
-      reviewMode(state);
+      if (
+        hq !== undefined &&
+        !requestFull &&
+        state.meta.mode === "llm" &&
+        previousHq?.revision !== hq.revision
+      ) {
+        wakeGeneral(state, `hq:revision:${hq.revision}`, false);
+      }
+      reviewMode(state, yield* hqHolds(state));
       const commands = requestFull ? [] : yield* dispatch(state, body.tick_id);
 
       // Contact is a known enemy. A group's `engaged` status only says it holds
@@ -2185,7 +2586,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_id: body.tick_id,
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
-        config_updates: { report_capturable: true, report_player_control: true },
+        config_updates: isHq(state.meta)
+          ? {}
+          : { report_capturable: true, report_player_control: true },
         commander_status: {
           mode: state.meta.mode,
           connected: true,
@@ -2227,10 +2630,19 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: `connect is from mission epoch ${body.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
         });
       }
+      const fresh = existing === null || body.mission_epoch > state.meta.mission_epoch;
+      const hqMode = body.hq_mode === true;
+      if (!fresh && isHq(state.meta) !== hqMode) {
+        return yield* new BadRequest({
+          message: `mission epoch ${body.mission_epoch} connected ${isHq(state.meta) ? "with" : "without"} hq_mode; a game process cannot change it`,
+        });
+      }
       if (body.mission_epoch > state.meta.mission_epoch)
         yield* startEpoch(state, body.mission_epoch);
       state.meta = {
         ...state.meta,
+        // Set for the whole epoch by its first connect; a later one must match.
+        ...(fresh ? { hq_mode: hqMode } : {}),
         mission_id: body.mission_id,
         map_name: body.map_name,
         doctrine: body.doctrine,
@@ -2405,6 +2817,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       notes: state.meta.notes
         .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
         .reverse(),
+      ...(isHq(state.meta) && state.world.hq !== undefined ? { hq: state.world.hq } : {}),
     };
     return detail;
   });
@@ -2460,6 +2873,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (request.expires_at_ms <= state.now) {
         return yield* new BadRequest({ message: "the grant has already expired" });
       }
+      yield* voidSelections(state);
       state.meta = {
         ...state.meta,
         grant: { ...request, granted_at_ms: state.now, requests_used: 0 },
@@ -2484,6 +2898,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   const revokeAi = Effect.gen(function* () {
     const state = yield* requireState;
     const had = state.meta.grant !== null;
+    yield* voidSelections(state);
     state.meta = {
       ...state.meta,
       grant: null,
@@ -2512,6 +2927,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.meta.degraded !== null ||
         state.meta.sergeants_suspended != null
       ) {
+        yield* voidSelections(state);
         state.meta = {
           ...state.meta,
           mode,
@@ -2664,7 +3080,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       changed = true;
       if (!state.meta.mission_ended) debriefJob = yield* startDebrief(state, "timed_out");
     }
-    reviewMode(state);
+    reviewMode(state, yield* hqHolds(state));
     const inflight = state.meta.general_inflight_since_ms;
     if (inflight !== null && now - inflight > settings.generalDeadlineMs + 30_000) {
       // The object was evicted or the call never came back.

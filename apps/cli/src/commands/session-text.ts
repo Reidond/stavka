@@ -51,6 +51,7 @@ export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number):
       `${summary.mission_id} (${summary.map_name}, epoch ${summary.mission_epoch}, ${summary.doctrine})`,
       [
         controlText[summary.mode].word,
+        ...(summary.hq_mode === true ? ["native seat"] : []),
         ...pauseNotices(summary, now).map((notice) => notice.title),
       ].join("; "),
       linkText(summary),

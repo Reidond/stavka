@@ -27,6 +27,9 @@ import {
   commandsTabLabel,
   debriefCauseText,
   debriefWriterText,
+  hqOptionRows,
+  hqSeatText,
+  hqTaskRows,
   playerHeldCount,
   playerHold,
   triggerText,
@@ -501,6 +504,69 @@ const LIVE_MAX_BACKOFF_MS = 8000;
  * the background, a dropped connection) brings the whole view up to date; the
  * control strip says when the view is stale or disconnected.
  */
+/** The game's own commander seat on a native-seat session: who holds it, what it allows, what Stavka made. */
+function HqSeat(props: { readonly detail: SessionDetail }) {
+  const hq = props.detail.hq;
+  const tasks = hq === undefined ? [] : hqTaskRows(hq);
+  return (
+    <Panel
+      title="Native commander seat"
+      className="max-h-72 flex-1"
+      aside={hq === undefined ? null : <span>Revision {hq.revision}</span>}
+    >
+      <div className="flex min-h-0 flex-col gap-2 overflow-auto p-3 text-sm">
+        <p className="m-0">{hqSeatText(hq)}</p>
+        {hq === undefined ? null : hq.options.length === 0 ? (
+          <p className="m-0 text-fg-muted">Options: none the game allows now.</p>
+        ) : (
+          <Table>
+            <thead>
+              <tr>
+                <th>Option</th>
+                <th>Kind</th>
+                <th>Target</th>
+                <th>Label</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hqOptionRows(hq).map((row) => (
+                <tr key={row[0]}>
+                  {row.map((cell, index) => (
+                    <td key={index}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+        {tasks.length === 0 ? (
+          <p className="m-0 text-fg-muted">Live Stavka tasks: none.</p>
+        ) : (
+          <Table>
+            <thead>
+              <tr>
+                <th>Task</th>
+                <th>Kind</th>
+                <th>Target</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tasks.map((row) => (
+                <tr key={row[0]}>
+                  {row.map((cell, index) => (
+                    <td key={index}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 export function SessionPage(props: { readonly sessionId: string; readonly faction: string }) {
   const params = { session_id: props.sessionId, faction: props.faction };
   const key = `session/${props.sessionId}/${props.faction}`;
@@ -590,18 +656,22 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
             <Panel title="Map" className="flex-3">
               <TacticalMap detail={data} selection={selection} onSelect={setSelection} />
             </Panel>
-            <Panel
-              title="Groups"
-              className="max-h-64 flex-1"
-              aside={
-                <span>
-                  {data.groups.length} on the roster
-                  {heldCount === null ? "" : `, ${heldCount}`}
-                </span>
-              }
-            >
-              <Roster groups={data.groups} selection={selection} onSelect={setSelection} />
-            </Panel>
+            {data.summary.hq_mode === true ? (
+              <HqSeat detail={data} />
+            ) : (
+              <Panel
+                title="Groups"
+                className="max-h-64 flex-1"
+                aside={
+                  <span>
+                    {data.groups.length} on the roster
+                    {heldCount === null ? "" : `, ${heldCount}`}
+                  </span>
+                }
+              >
+                <Roster groups={data.groups} selection={selection} onSelect={setSelection} />
+              </Panel>
+            )}
           </div>
           <Tabs<Tab>
             value={tab}

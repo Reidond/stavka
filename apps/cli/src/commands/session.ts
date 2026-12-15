@@ -5,6 +5,10 @@ import {
   debriefCauseText,
   debriefPlan,
   debriefWriterText,
+  hqGrantNote,
+  hqOptionRows,
+  hqSeatText,
+  hqTaskRows,
   noAnswerText,
   orderText,
   PLAYER_HELD,
@@ -154,6 +158,22 @@ const showText = (detail: SessionDetail): string => {
             held === null ? null : `${PLAYER_HELD.word}: ${PLAYER_HELD.reason}`,
           ),
     ),
+    summary.hq_mode === true
+      ? section(
+          `Native commander seat${detail.hq === undefined ? "" : ` (revision ${detail.hq.revision})`}`,
+          blocks(
+            hqSeatText(detail.hq),
+            detail.hq === undefined
+              ? null
+              : detail.hq.options.length === 0
+                ? "Options: none the game allows now."
+                : table(["Option", "Kind", "Target", "Label"], hqOptionRows(detail.hq)),
+            detail.hq === undefined || (detail.hq.tasks ?? []).length === 0
+              ? "Live Stavka tasks: none."
+              : table(["Task", "Kind", "Target", "State"], hqTaskRows(detail.hq)),
+          ),
+        )
+      : null,
     section(
       `Objectives (${objectives.length})`,
       objectives.length === 0
@@ -210,6 +230,7 @@ export const sessionShow = define({
   details: [
     "The map is printed as three tables with positions in metres east and north.",
     "A squad a player has taken reads player-held in the Control column, as on the map and the roster; the Commander gives it no orders.",
+    "A native-seat session (hq_mode) also shows the commander seat, the options the game allows now and Stavka's live tasks, as the war room's Native commander seat panel does.",
     "With --json, the whole SessionDetail, including decisions, commands and the log.",
   ],
   config: session,
@@ -631,7 +652,12 @@ const grant = (
     const epoch = epochOf(input.epoch, summary);
     yield* explain(
       renew ? "Renew grant" : "Grant AI",
-      `Authorizes model use for ${input.session}, faction ${input.faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the mission restarts.`,
+      [
+        `Authorizes model use for ${input.session}, faction ${input.faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the mission restarts.`,
+        hqGrantNote(summary),
+      ]
+        .filter((line) => line !== null)
+        .join(" "),
       `Request budget ${input.budget}; expires after ${input.minutes} minutes.`,
     );
     const granted = yield* operator.call((api) =>

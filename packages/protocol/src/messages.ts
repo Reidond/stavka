@@ -26,6 +26,13 @@ export const ConnectRequest = Schema.Struct({
   mission_id: Text,
   map_name: Text,
   doctrine: Doctrine,
+  /**
+   * The addon plays the faction's native commander seat (`hq` state,
+   * `select_hq_task`) and runs no squads. Known before the first tick; an
+   * older Commander refuses the key, so the addon never runs this mode against
+   * one that does not know it.
+   */
+  hq_mode: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ConnectRequest = typeof ConnectRequest.Type;
 

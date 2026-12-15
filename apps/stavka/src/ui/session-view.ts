@@ -8,7 +8,7 @@ import type {
   SessionSummary,
   UnmatchedReceipt,
 } from "@stavka/commander-api";
-import type { Command, GroupState, Vector3 } from "@stavka/protocol";
+import type { Command, GroupState, HqState, Vector3 } from "@stavka/protocol";
 
 import { duration } from "./format";
 
@@ -37,6 +37,31 @@ export const revokeDialog = (session: string, faction: string) => ({
     "The rule commander takes over and the grant ends immediately. Without a new grant, the mission debrief will use no model.",
   action: "Revoke AI",
 });
+
+/**
+ * What a grant authorizes on a native-seat session (`hq_mode`), shown in the
+ * grant dialog and by `stavka session grant`; `null` on a squad session.
+ */
+export const hqGrantNote = (summary: Pick<SessionSummary, "hq_mode">): string | null =>
+  summary.hq_mode === true
+    ? "This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (seize a base), one at a time. It sends no squad commands. While a player holds the commander seat it selects nothing."
+    : null;
+
+/** The commander seat in words. */
+export const hqSeatText = (hq: HqState | undefined): string =>
+  hq === undefined
+    ? "Not reported yet: it comes with the next tick."
+    : hq.seat === "player"
+      ? "A player holds the commander seat: the model selects nothing."
+      : "The game's AI commander slot holds the seat: the model may select under a grant.";
+
+/** The rows of the options table: option, kind, target, label. */
+export const hqOptionRows = (hq: HqState): ReadonlyArray<ReadonlyArray<string>> =>
+  hq.options.map((option) => [option.option_id, option.kind, option.target_id ?? "", option.label]);
+
+/** The rows of the live tasks table: task, kind, target, state. */
+export const hqTaskRows = (hq: HqState): ReadonlyArray<ReadonlyArray<string>> =>
+  (hq.tasks ?? []).map((task) => [task.task_id, task.kind, task.target_id ?? "", task.state]);
 
 export const noLiveSessions =
   "A session appears here when a game server with the Stavka addon connects. AI stays off until you grant it.";
@@ -142,6 +167,8 @@ export const orderText = (command: Command): string => {
       const { group_id: group, position, radius } = command.params;
       return `${group} patrols ${place(position)}, ${radius} m radius`;
     }
+    case "select_hq_task":
+      return `Create native HQ task ${command.params.option_id} (options revision ${command.params.revision})`;
     case "set_objective": {
       const params = command.params;
       switch (params.action) {
@@ -180,6 +207,9 @@ export const answerText = (receipt: ReceiptEntry): string => {
   if (order.answer !== null) {
     const { status, reason } = order.answer;
     if (reason === null) return `Addon answered ${status}`;
+    if (order.command.type === "select_hq_task" && status === "completed") {
+      return `The game created native task ${reason}`;
+    }
     return order.command.type === "spawn_group" && status !== "failed"
       ? `Addon answered ${status}, group ${reason}`
       : `Addon answered ${status}: ${reason}`;
