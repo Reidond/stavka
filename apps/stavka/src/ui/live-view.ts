@@ -42,6 +42,16 @@ export const retryText = (read: Pick<ReadState, "reading" | "nextAt">, now: numb
   return wait <= 500 ? "Trying again now." : `Trying again in ${duration(wait)}.`;
 };
 
+/**
+ * The view of an ended native-seat session: a fresh read shows the final
+ * state, so it reads FINAL, never LIVE. Stale and failed reads keep their
+ * notices.
+ */
+export const finalView = (view: LiveView): LiveView =>
+  view.state === "live"
+    ? { ...view, word: "FINAL", tone: "neutral", text: "Final state of the ended mission." }
+    : view;
+
 export const liveView = (read: ReadState, intervalMs: number, now: number): LiveView => {
   const again = retryText(read, now);
   if (read.updatedAt === undefined) {

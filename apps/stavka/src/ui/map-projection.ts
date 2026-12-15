@@ -61,3 +61,83 @@ export const fitMap = (
     project,
   };
 };
+
+/** A rectangle in drawing units: left, top, width, height. */
+export interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** A marker that wants a text label next to it. Higher `priority` is placed first. */
+export interface LabelRequest {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly text: string;
+  readonly priority: number;
+}
+
+/** Where a label's text goes, relative to its marker, as SVG `x`, `y` and `text-anchor`. */
+export interface LabelSpot {
+  readonly dx: number;
+  readonly dy: number;
+  readonly anchor: "start" | "middle" | "end";
+}
+
+/** Above, below, right, left, then the four corners, around a marker about 26 units across. */
+const SPOTS: ReadonlyArray<LabelSpot> = [
+  { dx: 0, dy: -16, anchor: "middle" },
+  { dx: 0, dy: 26, anchor: "middle" },
+  { dx: 16, dy: 4, anchor: "start" },
+  { dx: -16, dy: 4, anchor: "end" },
+  { dx: 11, dy: -13, anchor: "start" },
+  { dx: -11, dy: -13, anchor: "end" },
+  { dx: 11, dy: 22, anchor: "start" },
+  { dx: -11, dy: 22, anchor: "end" },
+];
+
+const overlaps = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Places marker labels so that no two overlap each other or a marker: the
+ * highest priority first, each at the first free spot around its marker.
+ * A label with no free spot gets `null` and is not drawn; its marker stays,
+ * named by its accessible label and tooltip. Text width is estimated from
+ * `charWidth` per character, which errs wide for the map's 11-unit font.
+ */
+export const placeLabels = (
+  requests: ReadonlyArray<LabelRequest>,
+  obstacles: ReadonlyArray<Box>,
+  width: number,
+  height: number,
+  charWidth = 6.2,
+  lineHeight = 13,
+): ReadonlyMap<string, LabelSpot | null> => {
+  const taken: Array<Box> = [...obstacles];
+  const placed = new Map<string, LabelSpot | null>();
+  const order = requests
+    .map((request, index) => ({ request, index }))
+    .sort((a, b) => b.request.priority - a.request.priority || a.index - b.index);
+  for (const { request } of order) {
+    const w = request.text.length * charWidth;
+    const boxAt = (spot: LabelSpot): Box => ({
+      x: request.x + spot.dx - (spot.anchor === "middle" ? w / 2 : spot.anchor === "start" ? 0 : w),
+      y: request.y + spot.dy - lineHeight + 3,
+      w,
+      h: lineHeight,
+    });
+    const fits = (box: Box) =>
+      box.x >= 0 &&
+      box.y >= 0 &&
+      box.x + box.w <= width &&
+      box.y + box.h <= height &&
+      !taken.some((other) => overlaps(box, other));
+    const spot = SPOTS.find((candidate) => fits(boxAt(candidate))) ?? null;
+    if (spot !== null) taken.push(boxAt(spot));
+    placed.set(request.id, spot);
+  }
+  return placed;
+};

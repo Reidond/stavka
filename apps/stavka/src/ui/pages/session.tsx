@@ -9,6 +9,7 @@ import {
   EndMission,
   GrantSummary,
   ModeBadge,
+  NativeHqBadge,
   PauseNotices,
   SessionControls,
   TickAge,
@@ -21,15 +22,23 @@ import { cn, label, type Tone } from "../kit/cn";
 import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { segment } from "../kit/form";
 import { PageHeader, Pane, Panel, Table } from "../kit/layout";
-import { type LiveView, liveView } from "../live-view";
+import { finalView, type LiveView, liveView } from "../live-view";
 import { RouteLink } from "../router";
 import {
   commandsTabLabel,
   debriefCauseText,
   debriefWriterText,
+  HQ_OPTION_COLUMNS,
+  HQ_TASK_COLUMNS,
   hqOptionRows,
+  HQ_LAST_TASKS,
+  hqEnded,
+  hqSeatParts,
   hqSeatText,
+  hqControl,
   hqTaskRows,
+  modeWord,
+  NATIVE_HQ,
   playerHeldCount,
   playerHold,
   triggerText,
@@ -355,7 +364,24 @@ function ControlStrip(props: {
   readonly onChanged: () => void;
 }) {
   const { summary, mission, resources } = props.detail;
-  const holder = control[summary.mode];
+  const native = summary.hq_mode === true ? hqControl(props.detail) : null;
+  const holder =
+    native === null
+      ? control[summary.mode]
+      : {
+          word: native.word,
+          text:
+            native.word === modeWord[summary.mode].toUpperCase()
+              ? native.text
+              : `${native.text} Mode: ${modeWord[summary.mode]}.`,
+          detail: native.detail,
+          colour:
+            native.tone === "accent"
+              ? "text-accent"
+              : native.tone === "warn"
+                ? "text-warn"
+                : "text-fg-muted",
+        };
   return (
     <section
       aria-label="Control"
@@ -368,7 +394,12 @@ function ControlStrip(props: {
           >
             {holder.word}
           </span>
-          <span className="block text-xs text-fg-muted">{holder.text}</span>
+          <span
+            className="block text-xs text-fg-muted"
+            title={"detail" in holder && holder.detail !== null ? holder.detail : undefined}
+          >
+            {holder.text}
+          </span>
         </Cell>
         <LiveCell view={props.live} onReconnect={props.onChanged} />
         <Cell label="Mission">
@@ -388,12 +419,24 @@ function ControlStrip(props: {
               : `Players: ${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`}
           </span>
         </Cell>
-        <Cell label="Manpower">
-          {resources === null ? "—" : resources.manpower}
-          <span className="block text-xs text-fg-muted">
-            {resources === null ? "Cap unknown" : `Cap ${resources.max_active_units} groups`}
-          </span>
-        </Cell>
+        {summary.hq_mode === true ? (
+          <Cell label={NATIVE_HQ.word}>
+            <span title={NATIVE_HQ.text}>
+              {summary.mission_ended || !summary.connected ? "Last: " : ""}
+              {hqSeatParts(props.detail.hq, !summary.mission_ended && summary.connected).seat}
+            </span>
+            <span className="block text-xs text-fg-muted">
+              {hqSeatParts(props.detail.hq, !summary.mission_ended && summary.connected).tasks}
+            </span>
+          </Cell>
+        ) : (
+          <Cell label="Manpower">
+            {resources === null ? "—" : resources.manpower}
+            <span className="block text-xs text-fg-muted">
+              {resources === null ? "Cap unknown" : `Cap ${resources.max_active_units} groups`}
+            </span>
+          </Cell>
+        )}
         <Cell label="AI grant" className="border-r-0">
           <GrantSummary summary={summary} now={props.now} />
         </Cell>
@@ -507,7 +550,8 @@ const LIVE_MAX_BACKOFF_MS = 8000;
 /** The game's own commander seat on a native-seat session: who holds it, what it allows, what Stavka made. */
 function HqSeat(props: { readonly detail: SessionDetail }) {
   const hq = props.detail.hq;
-  const tasks = hq === undefined ? [] : hqTaskRows(hq);
+  const tasks = hq === undefined ? [] : hqTaskRows(hq, props.detail.objectives);
+  const control = hqControl(props.detail);
   return (
     <Panel
       title="Native commander seat"
@@ -515,22 +559,48 @@ function HqSeat(props: { readonly detail: SessionDetail }) {
       aside={hq === undefined ? null : <span>Revision {hq.revision}</span>}
     >
       <div className="flex min-h-0 flex-col gap-2 overflow-auto p-3 text-sm">
-        <p className="m-0">{hqSeatText(hq)}</p>
+        <p className="m-0">
+          {hqSeatText(hq, !props.detail.summary.mission_ended && props.detail.summary.connected)}
+        </p>
+        {control.detail === null ? null : <p className="m-0 text-xs text-warn">{control.detail}</p>}
+        {tasks.length === 0 ||
+        (!props.detail.summary.mission_ended && props.detail.summary.connected) ? null : (
+          <p className="m-0 text-xs text-fg-muted">{HQ_LAST_TASKS}</p>
+        )}
+        {tasks.length === 0 ? null : (
+          <Table>
+            <thead>
+              <tr>
+                {HQ_TASK_COLUMNS.map((column) => (
+                  <th key={column}>{column}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {tasks.map((row) => (
+                <tr key={row[1]}>
+                  {row.map((cell, index) => (
+                    <td key={index}>{cell}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
         {hq === undefined ? null : hq.options.length === 0 ? (
           <p className="m-0 text-fg-muted">Options: none the game allows now.</p>
         ) : (
           <Table>
             <thead>
               <tr>
-                <th>Option</th>
-                <th>Kind</th>
-                <th>Target</th>
-                <th>Label</th>
+                {HQ_OPTION_COLUMNS.map((column) => (
+                  <th key={column}>{column}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {hqOptionRows(hq).map((row) => (
-                <tr key={row[0]}>
+                <tr key={row[1]}>
                   {row.map((cell, index) => (
                     <td key={index}>{cell}</td>
                   ))}
@@ -539,29 +609,7 @@ function HqSeat(props: { readonly detail: SessionDetail }) {
             </tbody>
           </Table>
         )}
-        {tasks.length === 0 ? (
-          <p className="m-0 text-fg-muted">Live Stavka tasks: none.</p>
-        ) : (
-          <Table>
-            <thead>
-              <tr>
-                <th>Task</th>
-                <th>Kind</th>
-                <th>Target</th>
-                <th>State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tasks.map((row) => (
-                <tr key={row[0]}>
-                  {row.map((cell, index) => (
-                    <td key={index}>{cell}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
+        {tasks.length === 0 ? <p className="m-0 text-fg-muted">Live Stavka tasks: none.</p> : null}
       </div>
     </Panel>
   );
@@ -613,7 +661,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
   const data = detail.data;
   const { summary, decisions, receipts, unmatched_receipts: unmatched } = data;
   const heldCount = playerHeldCount(data.groups);
-  const live = liveView(
+  const read = liveView(
     {
       updatedAt: detail.updatedAt,
       failures: detail.failures,
@@ -624,6 +672,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
     LIVE_INTERVAL_MS,
     now,
   );
+  const live = hqEnded(summary) ? finalView(read) : read;
   const tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }> = [
     { value: "decisions", label: `Decisions ${decisions.length}` },
     { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
@@ -640,6 +689,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
         aside={<span>Updated {ago(detail.updatedAt, now)}</span>}
       >
         <ModeBadge mode={summary.mode} />
+        <NativeHqBadge summary={summary} />
         <ConnectionBadge summary={summary} />
       </PageHeader>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 p-2.5">
