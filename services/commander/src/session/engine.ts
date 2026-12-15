@@ -421,6 +421,14 @@ export const makeSessionEngine = Effect.gen(function* () {
   const isHq = (meta: Meta): boolean => meta.hq_mode === true;
 
   /**
+   * An ended native seat decides nothing more and goes back to the game: it
+   * reads `rule` to the addon and to the owner, whatever a grant or a mode
+   * request did since. The grant itself stays: it still pays for the debrief.
+   */
+  const seatReleased = (meta: Meta): boolean => isHq(meta) && meta.mission_ended;
+  const shownMode = (meta: Meta): Meta["mode"] => (seatReleased(meta) ? "rule" : meta.mode);
+
+  /**
    * The grant still covers a selection already paid for: this epoch's, not
    * expired. A spent budget does not void it: the request that chose it was
    * the budget's last one and is paid. Revoke, a replacement grant and a
@@ -564,7 +572,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     mission_epoch: state.meta.mission_epoch,
     map_name: state.meta.map_name,
     doctrine: state.meta.doctrine,
-    mode: state.meta.mode,
+    mode: shownMode(state.meta),
     connected: isConnected(state.meta, state.now),
     mission_ended: state.meta.mission_ended,
     last_tick_id: state.meta.last_tick_id,
@@ -2590,7 +2598,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           ? {}
           : { report_capturable: true, report_player_control: true },
         commander_status: {
-          mode: state.meta.mode,
+          mode: shownMode(state.meta),
           connected: true,
           decision_pending: state.meta.general_inflight_since_ms !== null,
           active_groups: state.world.groups.length,
@@ -2698,6 +2706,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         ...state.meta,
         connected: false,
         mission_ended: state.meta.mission_ended || ended,
+        ...(ended && isHq(state.meta) ? { mode: "rule" as const, degraded: null } : {}),
       };
       note(state, `disconnected: ${body.reason}`);
       const job = yield* startDebrief(state, ended ? "mission_ended" : "disconnected");
@@ -2877,8 +2886,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       state.meta = {
         ...state.meta,
         grant: { ...request, granted_at_ms: state.now, requests_used: 0 },
-        // The grant is the owner's decision to let the models command.
-        mode: "llm",
+        // The grant is the owner's decision to let the models command; an
+        // ended native seat keeps it only to pay for the debrief.
+        mode: seatReleased(state.meta) ? "rule" : "llm",
         degraded: null,
         sergeants_suspended: null,
         general_failures: 0,
@@ -2888,7 +2898,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       recall(state);
       note(
         state,
-        `llm mode: granted by ${request.granted_by} for ${request.request_budget} request(s)`,
+        seatReleased(state.meta)
+          ? `granted by ${request.granted_by} for ${request.request_budget} request(s); the mission has ended, so the grant only pays for the debrief`
+          : `llm mode: granted by ${request.granted_by} for ${request.request_budget} request(s)`,
       );
       yield* publish(state);
       yield* commit(state);
@@ -2917,6 +2929,11 @@ export const makeSessionEngine = Effect.gen(function* () {
   const setMode = (mode: "rule" | "llm") =>
     Effect.gen(function* () {
       const state = yield* requireState;
+      if (mode === "llm" && seatReleased(state.meta)) {
+        return yield* new BadRequest({
+          message: "the mission has ended: the native commander seat went back to the game",
+        });
+      }
       if (mode === "llm" && !grantLive(state.meta, state.now)) {
         return yield* new GrantRequired({
           message: "llm mode needs a live grant for this session, epoch and faction",
@@ -3049,6 +3066,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.meta = {
           ...state.meta,
           mission_ended: true,
+          ...(isHq(state.meta) ? { mode: "rule" as const, degraded: null } : {}),
           general_early: null,
           alarm_at_ms: null,
         };
