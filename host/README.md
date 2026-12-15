@@ -681,93 +681,82 @@ interval may order nothing: `commands: []` is not a failure.
 
 ## Release readiness on the host
 
-What the host could and could not show for release 0.1 (`PRODUCT.md` M4), on
-2026-12-15, game 1.9.0.42 (server build 26634883), addon at `f2c24c0`.
+What the host showed for release 0.1 (`PRODUCT.md` M4) on 2026-12-15, game
+1.9.0.42 (server build 26634883), addon at `f2c24c0`. **Measured** marks what
+was run and seen; **Not shown** marks what is still assumption or untested.
 
-### Checks run on the host itself
+### Checks
 
-The host has no SSH server of its own (`ssh silverblue` from the host is
-refused), so `pnpm mod:check` cannot run there. On the host, run the host
-side directly against the sources the last sync left in
-`~/stavka/agent/sources`, with the hash computed as `mod-check` does it, under
-`LC_ALL=C` (another locale sorts the file list differently, and the run is
-`blocked` with `sync_mismatch`):
+**Measured.** With the host's addon sources equal to `mods/Stavka` at
+`f2c24c0` and the live server running beside it, the image's `check` command
+passed `compile` in 2.6 s and `smoke` in 97 s with 134 assertions; the live
+server kept running with its bridge `connected`.
 
-```bash
-export LC_ALL=C
-h="sha256:$(cd ~/stavka/agent/sources && find . -type f \
-  \( -name '*.c' -o -name '*.gproj' -o -name '*.conf' -o -name '*.meta' -o -name '*.ent' -o -name '*.layer' \) \
-  | sort | tr '\n' '\0' | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
-bash ~/stavka/bin/run-check --run-id "$(date -u +%Y%m%dT%H%M%SZ)-local" --scenario smoke --timeout 240 --expect-hash "$h"
-```
+**Not shown.** `pnpm mod:check` reaches the host over SSH, and the host runs
+no SSH server of its own, so the task cannot be run from the host itself;
+those two runs used the host side of the same check. Run `pnpm mod:check`
+from a developer machine.
 
-On 2026-12-15, with the sources equal to `mods/Stavka` at `f2c24c0` and the
-live server running beside it: `compile` passed in 2.6 s, `smoke` passed in
-97 s with 134 assertions. The live server kept running, its bridge
-`connected`.
+### A retail client on the live server
 
-### Packing for the Workshop
-
-Not possible on the host yet. Arma Reforger Tools (Steam app 1874910, which
-holds Workbench) is installed nowhere on the host: not in the game volume, not
-in the game client's Steam library (`~/stavka/client/home`, which holds only
-the game, build 26639613, and Proton), and there is no Steam on the host
-itself. The dedicated server cannot pack: its binary has no pack mode. A
-Workshop addon is the Workbench's `addon.gproj`, `data.pak` and
-`resourceDatabase.rdb` (the layout of the game's own `addons/core`), and only
-Workbench writes the `.pak` and the database.
-
-What the pack needs, in order (spike S1):
-
-1. The owner's Steam sign-in, with Steam Guard, inside a container. The game
-   client's container already keeps a Steam session in `~/stavka/client/home`;
-   using it for the Tools is the owner's decision, because starting that
-   container joins the network of `reforger-server` and blocks the server
-   unit's stop and restart while it exists ("The game client", above).
-2. Steam installs app 1874910 into that library. It is free with the game; no
-   purchase.
-3. Workbench under Proton packs `mods/Stavka` offline into a directory on the
-   host. Whether its command line runs without a display, and with which
-   arguments, is the open part of S1.
-4. A throwaway server loads the packed build with `-addonsDir` and `-addons`
-   (the `smoke` scenario with the packed directory in place of the sources):
-   the packed addon on Linux is still open (S4).
-5. Publishing is the owner's, from Workbench, and nothing here does it.
-
-### BattlEye
-
-The live server does not run BattlEye: a server started with `-server <world>`
-has no server config and logs no BattlEye line. BattlEye is a property of the
-server config (`game.gameProperties.battlEye`), and `-config` cannot be
-combined with a loose addon, so BattlEye with Stavka needs the packed addon.
-
-The server's BattlEye library works in the image. A throwaway container on
-2026-12-15 (`--network none`, the volume read-only, `-config` with
-`battlEye: true` and no mods, `-noBackend`) logged `BattlEye Server: Loading
-BattlEye library from path '/reforger/battleye/BEServer_x64.so'` and
-`Initialized (v1.220, Arma Reforger 1.9.0.42)`. The game itself did not start
-(`Backend services are not available`, `Unable to initialize the game`): a
-server with `-config` needs Bohemia's backend, so the next step is a run with
-outbound network, which registers a server with that backend and is a live
-action. Whether BattlEye wants to update its library in the read-only volume
-then is untested.
+**Measured.** The game client (`host/bin/game-client`, Steam already signed
+in) joined a freshly started live server with `-client` and stayed about
+7 minutes: the server logged `Player connected` and then `Player
+disconnected`, its `-logStats` line read `Player: 1` throughout, at 60 FPS
+(frame time 16.7 ms) with `AI` 97–103 and `AIChar` 74–79, and the bridge stayed
+`connected`. The client chose the Commander's side and an empty playable
+group, deployed at the Main Operating Base and stood still; it ordered and
+recruited nothing. As before, the server logged the connection as `possibly
+unauthorized client` (no identity from Bohemia's backend).
 
 ### Players and load
 
-The server's own `-logStats` line every 10 s is the measurement: `Player: N`
-is connected players, and `AI` and `AIChar` are AI agents and AI characters,
-not clients. `host-agent status` reports the same `player_count`. On
-2026-12-15, after 74 hours: `Player: 0`, `AI: 81`, `AIChar: 40`, 60 FPS
-(frame time 16.7 ms), 230 MB, the container at about half a core of 24 and
-1.8 GB. The `stats` scenario spawns squads on a throwaway server and reports
-the same figures.
+`Player: N` in the server's `-logStats` line (every 10 s) and `player_count`
+from `host-agent status` count connected clients. `AI` and `AIChar` count AI
+agents and AI characters, not clients. The `stats` scenario reports the same
+figures for squads spawned on a throwaway server.
 
-Several simultaneous clients cannot be shown from the host: it has one game
-client and one Steam account, and a client reaches the server only with
-`-client` over the shared loopback, which the server logs as a `possibly
-unauthorized client` ("The game client", above). Real clients join a listed
-server, which needs the packed addon, a server config, published UDP ports
-and a firewall and router opening (below).
+**Not shown.** Several simultaneous clients: the host has one game client and
+one Steam account. Real clients reach only a listed server, which needs the
+packed addon, a server config, published UDP ports and a firewall and router
+opening ("What is left for the operator", below).
+
+### Packing for the Workshop
+
+**Measured.** The dedicated server has no pack mode; only Workbench writes the
+`.pak` and `resourceDatabase.rdb` of a Workshop addon (the layout of the
+game's own `addons/core`). Workbench is Arma Reforger Tools, Steam app
+1874910, which was installed nowhere on the host. The signed-in Steam of the
+game client offers it with an Install dialog (692.57 MB, no purchase step),
+and then Bohemia's Tools EULA, which has to be accepted on the owner's
+account before the download starts. It was not accepted, so the Tools are not
+installed and nothing was packed.
+
+**Not shown,** in order (spike S1):
+
+1. The owner accepts the Tools EULA; Steam installs app 1874910 into the game
+   client's library.
+2. Workbench under Proton packs `mods/Stavka` offline. Whether its command
+   line runs without a display, and with which arguments, is open.
+3. A throwaway server loads the packed build (the `smoke` scenario on the
+   packed directory): the packed addon on Linux is open (S4).
+4. Publishing is the owner's, from Workbench; nothing here does it.
+
+### BattlEye
+
+**Measured.** The live server does not run BattlEye: a server started with
+`-server <world>` has no server config and logs no BattlEye line. BattlEye is
+a property of the server config (`game.gameProperties.battlEye`), and
+`-config` cannot be combined with a loose addon, so BattlEye with Stavka needs
+the packed addon. In a throwaway container (no network, the volume read-only,
+`-config` with `battlEye: true` and no mods, `-noBackend`) the server logged
+`BattlEye Server: Initialized (v1.220, Arma Reforger 1.9.0.42)`, and the game
+then stopped with `Backend services are not available` and `Unable to
+initialize the game`: a `-config` server needs Bohemia's backend.
+
+**Not shown.** A `-config` server with outbound network, which registers a
+server with Bohemia's backend and is a live action; and whether BattlEye then
+wants to update its library in the read-only volume.
 
 ## What is left for the operator
 
@@ -786,11 +775,11 @@ and a firewall and router opening (below).
    published UDP ports are untested on this host (`PRODUCT.md` S14), and a
    server started with `-server <world>` has no server config, so its name,
    password and visibility in the server browser are untested too.
-3. **Steam sign-in for the Tools.** Workbench (Steam app 1874910) cannot be
-   downloaded anonymously. Packing the addon for the Workshop needs one Steam
-   sign-in with Steam Guard inside a container (`PRODUCT.md` S1). Nothing in
-   the check loop or the loose-file server depends on it. "Packing for the
-   Workshop", above, has the order.
+3. **The Tools EULA.** Workbench (Steam app 1874910) cannot be downloaded
+   anonymously; the game client's Steam is signed in and offers it, and the
+   download waits on the owner accepting Bohemia's Tools EULA ("Packing for
+   the Workshop", above, `PRODUCT.md` S1). Nothing in the check loop or the
+   loose-file server depends on it.
 4. **Tailscale SSH policy.** `mod-check` and the `pnpm mod:*` tasks use SSH in
    batch mode; if the policy asks for a browser check they report `blocked`
    (`host_unreachable`) or fail rather than wait.
