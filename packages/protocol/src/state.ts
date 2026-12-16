@@ -160,7 +160,11 @@ export const Resources = Schema.Struct({
 export type Resources = typeof Resources.Type;
 
 /** A native HQ task the faction's commander seat may create now (`hq_mode`). */
-export const HqTaskKind = Schema.Literals(["seize"]);
+/**
+ * `seize`: take a campaign base. `establish`: build a new base at a site the
+ * game lists, only in an epoch whose connect set `hq_construction`.
+ */
+export const HqTaskKind = Schema.Literals(["seize", "establish"]);
 export type HqTaskKind = typeof HqTaskKind.Type;
 
 export const MAX_HQ_OPTIONS = 32;
@@ -179,11 +183,52 @@ export const MAX_HQ_OPTIONS = 32;
 export const HqSquadReach = Schema.Literals(["can_capture", "cannot_capture"]);
 export type HqSquadReach = typeof HqSquadReach.Type;
 
+/**
+ * What the addon is doing for one Stavka task now, as the game counts it:
+ * `groups` the AI groups Stavka orders for it, `members_alive` their living
+ * soldiers, `stage` the addon's own step (not a claim about the game:
+ * `capturing` only while the engine's seizing timer runs for the faction with
+ * a squad there, `holding` a squad in the area with no timer running,
+ * `awaiting_supplies` a recruitment the game refused for supplies,
+ * `awaiting_capacity` the game's active-AI budget is full), and on
+ * an `establish` task the supplies the engineer truck at the site holds
+ * against the composition's catalog cost, the vehicles on it and, once placed,
+ * the build progress. Sent
+ * complete on every tick; a key absent is not reported, never 0.
+ */
+export const HqTaskActivity = Schema.Struct({
+  groups: Natural,
+  members_alive: Natural,
+  stage: Schema.optionalKey(
+    Schema.Literals([
+      "moving",
+      "capturing",
+      "holding",
+      "building",
+      "awaiting_supplies",
+      "awaiting_capacity",
+      "idle",
+    ]),
+  ),
+  supplies: Schema.optionalKey(
+    Schema.Struct({ delivered: Natural, required: Schema.optionalKey(Natural) }),
+  ),
+  vehicles: Schema.optionalKey(Natural),
+  /**
+   * An `establish` task's placed composition: the build value it has and the
+   * value it needs (`SCR_CampaignBuildingLayoutComponent`); only once placed.
+   */
+  build: Schema.optionalKey(Schema.Struct({ value: Natural, required: Natural })),
+});
+export type HqTaskActivity = typeof HqTaskActivity.Type;
+
 export const HqOption = Schema.Struct({
   option_id: Text,
   kind: HqTaskKind,
   target_id: Schema.optionalKey(Text),
   label: Text,
+  /** The game's site of an `establish` option. */
+  position: Schema.optionalKey(Vector3),
   /** Only in an epoch whose connect set `hq_squads`. */
   squads: Schema.optionalKey(HqSquadReach),
 });
@@ -197,6 +242,8 @@ export const HqTask = Schema.Struct({
   state: Schema.Literals(["created", "assigned"]),
   /** Only in an epoch whose connect set `hq_squads`. */
   squads: Schema.optionalKey(HqSquadReach),
+  /** What the addon is doing for this task now (`hq_squads` epochs); absent: not reported. */
+  activity: Schema.optionalKey(HqTaskActivity),
 });
 export type HqTask = typeof HqTask.Type;
 

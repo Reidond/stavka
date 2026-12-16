@@ -11,9 +11,9 @@ import { round } from "../session/world";
  */
 export const HQ_INSTRUCTIONS = `You hold the faction commander seat in an Arma Reforger Conflict game, in the game's own commander role. You do not command squads: players and the game's own AI do the fighting.
 
-Your only action is to create one native HQ task from "options": each is a task the game itself says the faction may create now (today only "seize": order the faction to seize a campaign base). The game shows the task to the faction's players and AI.
+Your only action is to create one native HQ task from "options": each is a task the game itself says the faction may create now ("seize": order the faction to seize a campaign base; "establish", when offered: build a new base at the site the game lists, which takes supplies the game must deliver there). The game shows the task to the faction's players and AI.
 
-You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. "targets" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: "friendly" (yours), "enemy", "neutral" (which may also mean out of your radio range, so unknown) or "contested" (enemies near the base's owner), and "capture_progress" (1 on a base you hold; between 0 and 1 while your capture runs). "bases_held" counts the bases your map shows as yours. A task that is no longer live was not necessarily carried out: only a target that reads "friendly" was taken. When an option or task has "squads", the game's AI squads carry out your tasks: "can_capture" means they can take that base, "cannot_capture" means only players can, so AI squads will not take it. You are told nothing else about the enemy.
+You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. "targets" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: "friendly" (yours), "enemy", "neutral" (which may also mean out of your radio range, so unknown) or "contested" (enemies near the base's owner), and "capture_progress" (1 on a base you hold; between 0 and 1 while your capture runs). "bases_held" counts the bases your map shows as yours. A task that is no longer live was not necessarily carried out: only a target that reads "friendly" was taken. When an option or task has "squads", the game's AI squads carry out your tasks: "can_capture" means they can take that base, "cannot_capture" means only players can, so AI squads will not take it. When a live task has "activity", it is what the addon reports doing for it now: "groups" and "members_alive" count the AI squads on it, "stage" is the addon's own step ("capturing" only while the game's capture timer runs), and on an establish task "supplies" ("delivered" against "required"), "vehicles" and, once placed, "build" ("value" against "required"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.
 
 Answer with one JSON object that matches the schema:
 - "intent": one line stating what you want the faction to achieve now.
@@ -75,6 +75,17 @@ const targetsOf = (world: World, ids: ReadonlyArray<string | null | undefined>) 
     }));
 };
 
+/**
+ * The options the model may choose from now: every listed option, except
+ * that a side builds one base at a time, so no Establish option is offered
+ * while one of its Establish tasks is still live. That bounds the sites a
+ * side can post to the one its squads are working on.
+ */
+export const selectableOptions = (hq: HqState): HqState["options"] =>
+  (hq.tasks ?? []).some((task) => task.kind === "establish")
+    ? hq.options.filter((option) => option.kind !== "establish")
+    : hq.options;
+
 /** What the model sees: only what the game showed the faction. */
 export const buildHqSituation = (input: HqSituationInput) => {
   const { world, hq } = input;
@@ -86,11 +97,14 @@ export const buildHqSituation = (input: HqSituationInput) => {
     },
     seat: hq.seat,
     revision: hq.revision,
-    options: hq.options.map((option) => ({
+    options: selectableOptions(hq).map((option) => ({
       option_id: option.option_id,
       kind: option.kind,
       label: option.label,
       ...(option.target_id === undefined ? {} : { target_id: option.target_id }),
+      ...(option.position === undefined
+        ? {}
+        : { position: option.position.map((value) => round(value)) }),
       ...(option.squads === undefined ? {} : { squads: option.squads }),
     })),
     live_tasks: (hq.tasks ?? []).map((task) => ({
@@ -99,6 +113,7 @@ export const buildHqSituation = (input: HqSituationInput) => {
       state: task.state,
       ...(task.target_id === undefined ? {} : { target_id: task.target_id }),
       ...(task.squads === undefined ? {} : { squads: task.squads }),
+      ...(task.activity === undefined ? {} : { activity: task.activity }),
     })),
     targets: targetsOf(world, [
       ...(hq.tasks ?? []).map((task) => task.target_id),
@@ -126,6 +141,7 @@ export type HqRejection =
   | "hq_option_unknown"
   | "hq_revision_stale"
   | "hq_option_unavailable"
+  | "hq_establish_open"
   | "hq_seat_held_by_player"
   | "hq_selection_pending"
   | "hq_grant_ended"
@@ -149,6 +165,9 @@ export const checkSelection = (
   if (!current.options.some((option) => option.option_id === optionId)) {
     return "hq_option_unavailable";
   }
+  if (!selectableOptions(current).some((option) => option.option_id === optionId)) {
+    return "hq_establish_open";
+  }
   return null;
 };
 
@@ -163,7 +182,9 @@ export const toHqPlan = (output: HqOutput, seen: HqState, current: HqState | und
   const reason = output.reason ?? null;
   const optionId = output.option_id?.trim();
   if (optionId === undefined || optionId === "") return { draft: null, rejection: null, reason };
-  const option = seen.options.find((candidate) => candidate.option_id === optionId);
+  // Only an option the model was shown: not one hidden from it, even when
+  // the same revision would list it as selectable by now.
+  const option = selectableOptions(seen).find((candidate) => candidate.option_id === optionId);
   if (option === undefined) return { draft: null, rejection: "hq_option_unknown", reason };
   const rejection = checkSelection(current, seen.revision, optionId);
   if (rejection !== null) return { draft: null, rejection, reason };

@@ -12,6 +12,7 @@ import {
   endMissionText,
   grantAcknowledgesSquads,
   hqEnded,
+  hqConstructionGrant,
   hqGrantNote,
   hqSquadsGrant,
   nativeHqOf,
@@ -72,7 +73,7 @@ export function PauseNotices(props: {
 
 /** Marks a native-seat session (`hq_mode`), and one whose tasks squads carry out; nothing on a squad session. */
 export function NativeHqBadge(props: {
-  readonly summary: Pick<SessionSummary, "hq_mode" | "hq_squads">;
+  readonly summary: Pick<SessionSummary, "hq_mode" | "hq_squads" | "hq_construction">;
 }) {
   const native = nativeHqOf(props.summary);
   return native === null ? null : (
@@ -153,6 +154,7 @@ export function SessionControls(props: {
   const { summary, onChanged } = props;
   const params = { session_id: summary.session_id, faction: summary.faction };
   const squads = hqSquadsGrant(summary);
+  const construction = hqConstructionGrant(summary);
   const [open, setOpen] = useState(false);
   const [budget, setBudget] = useState("500");
   const [minutes, setMinutes] = useState("120");
@@ -247,6 +249,14 @@ export function SessionControls(props: {
                 {squads.text}
               </span>
             )}
+            {construction === null ? null : (
+              <span className="mt-3 block">
+                <strong className="block text-sm font-semibold text-fg">
+                  {construction.title}
+                </strong>
+                {construction.text}
+              </span>
+            )}
           </>
         }
         actions={
@@ -262,9 +272,11 @@ export function SessionControls(props: {
                 }
               }}
             >
-              {summary.hq_squads === true && summary.hq_mode === true
-                ? "Grant AI and squads"
-                : "Grant"}
+              {construction !== null
+                ? "Grant AI, squads and construction"
+                : summary.hq_squads === true && summary.hq_mode === true
+                  ? "Grant AI and squads"
+                  : "Grant"}
             </Button>
           </>
         }

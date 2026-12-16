@@ -159,4 +159,5 @@ export const KNOWN_FAILURE_REASONS = [
   "hq_seat_held_by_player",
   "hq_native_refused",
   "hq_mode_legacy_disabled",
+  "hq_construction_disabled",
 ] as const;

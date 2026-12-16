@@ -247,6 +247,11 @@ export const Meta = Schema.Struct({
    */
   hq_squads: Schema.optionalKey(Schema.Boolean),
   /**
+   * The epoch's `connect` set `hq_construction` (only with `hq_squads`): the
+   * seat may create Establish tasks. A grant needs its own acknowledgement.
+   */
+  hq_construction: Schema.optionalKey(Schema.Boolean),
+  /**
    * How the game itself ended this epoch: the first outcome the addon reported
    * (`mission.outcome` on a tick after the end, or the `mission_ended`
    * disconnect), kept as it was first seen. Absent until then and on sessions

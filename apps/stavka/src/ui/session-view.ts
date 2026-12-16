@@ -94,6 +94,18 @@ export const hqGrantNote = (
  * The grant dialog's own section on a native seat with squads (`hq_squads`),
  * and what `stavka session grant` prints before it asks; `null` otherwise.
  */
+/**
+ * The grant dialog's construction section (`hq_construction`), and what
+ * `stavka session grant` prints before it asks; `null` otherwise.
+ */
+export const hqConstructionGrant = (
+  summary: Pick<SessionSummary, "hq_mode"> &
+    Partial<Pick<SessionSummary, "mission_ended" | "hq_construction">>,
+): { readonly title: string; readonly text: string } | null =>
+  summary.hq_mode === true && summary.hq_construction === true && !hqEnded(summary)
+    ? { title: "Construction and logistics", text: HQ_CONSTRUCTION_GRANT }
+    : null;
+
 export const hqSquadsGrant = (
   summary: Pick<SessionSummary, "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads">>,
@@ -102,15 +114,22 @@ export const hqSquadsGrant = (
     ? { title: "AI squads", text: HQ_SQUADS_GRANT }
     : null;
 
+/** What Establish tasks spend and build on a native seat with construction (`hq_construction`). */
+export const HQ_CONSTRUCTION_GRANT =
+  "For each Establish task the model chooses, Stavka's AI squads use the engineer truck the game gives your faction at its headquarters at the start of the match, and only while no player is in it or owns it; Stavka never buys a vehicle. If the truck holds fewer than the 500 supplies a base costs, a squad loads it at a friendly base with the game's own AI load action, taking the shortfall from that base's supplies; if no friendly base can cover it, nothing is offered. At the site the squad places the game's HQ composition, paid 500 supplies from the truck at the catalog price, and its soldiers build it at the game's normal tool rate; the game creates the new base when it is complete. Nothing is built for free or instantly, and one base is built at a time. When you take the commander seat, revoke, or the mission ends, Stavka stops at once; the truck, its supplies and placed or finished buildings stay, and supplies spent or moved are not refunded.";
+
 /** What the game's AI squads do on a native seat with squads (`hq_squads`). */
 export const HQ_SQUADS_GRANT =
   "Stavka recruits AI squads at catalog prices from the base's real supplies: at the HQ only while the faction holds no barracks, then only at barracks it holds. Squads follow Stavka's seize tasks under the game's capture rules; a base marked players only gets no squads and nothing is spent on it. A human commander or an ended grant stops their orders at once; they resume only if the seat returns to the AI under a live grant. Recruited squads remain; nothing is refunded.";
 
 /** Whether a grant on this session must acknowledge squads (`GrantRequest.hq_squads`). */
 export const grantAcknowledgesSquads = (
-  summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "hq_squads">>,
-): { readonly hq_squads?: true } =>
-  summary.hq_mode === true && summary.hq_squads === true ? { hq_squads: true } : {};
+  summary: Pick<SessionSummary, "hq_mode"> &
+    Partial<Pick<SessionSummary, "hq_squads" | "hq_construction">>,
+): { readonly hq_squads?: true; readonly hq_construction?: true } =>
+  summary.hq_mode === true && summary.hq_squads === true
+    ? { hq_squads: true, ...(summary.hq_construction === true ? { hq_construction: true } : {}) }
+    : {};
 
 /**
  * How the game itself ended the epoch, from its own end data, or that it has
@@ -130,7 +149,7 @@ export const outcomeText = (
 
 /** Above the native task table: a created task is not evidence that anyone carried it out. */
 export const HQ_EXECUTION_NOT_REPORTED =
-  "A task here says only that the game created it. Who carries it out is not reported; a base is taken only when its objective reads friendly.";
+  "A task here says only that the game created it, and Activity only what the addon reports doing for it. A base is taken only when its objective reads friendly, and built only when the game reports the new base.";
 
 const COMMANDER_ID = /^([dc])(\d+)-(\d+)$/;
 
@@ -261,11 +280,25 @@ export const NATIVE_HQ_SQUADS = {
   groups: "Not reported",
 } as const;
 
+/** A native seat that may also create Establish tasks (`hq_construction`). */
+export const NATIVE_HQ_CONSTRUCTION = {
+  word: "Native HQ + squads + construction",
+  text: "This session plays the game's own commander seat; under a grant the game's AI squads carry out its tasks, and it may create Establish tasks that squads build with an engineer truck and the game's own supplies.",
+  groups: "Not reported",
+} as const;
+
 /** The native-seat name and text for a session, or `null` on a squad session. */
 export const nativeHqOf = (
-  summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "hq_squads">>,
-): typeof NATIVE_HQ | typeof NATIVE_HQ_SQUADS | null =>
-  summary.hq_mode !== true ? null : summary.hq_squads === true ? NATIVE_HQ_SQUADS : NATIVE_HQ;
+  summary: Pick<SessionSummary, "hq_mode"> &
+    Partial<Pick<SessionSummary, "hq_squads" | "hq_construction">>,
+): typeof NATIVE_HQ | typeof NATIVE_HQ_SQUADS | typeof NATIVE_HQ_CONSTRUCTION | null =>
+  summary.hq_mode !== true
+    ? null
+    : summary.hq_squads !== true
+      ? NATIVE_HQ
+      : summary.hq_construction === true
+        ? NATIVE_HQ_CONSTRUCTION
+        : NATIVE_HQ_SQUADS;
 
 /** What a session card and the CLI show under Groups: the count, or that a native-seat session has none. */
 export const groupCountText = (
@@ -303,7 +336,10 @@ export const hqTargetIds = (hq: HqState | undefined): ReadonlySet<string> =>
     (hq?.tasks ?? []).flatMap((task) => (task.target_id === undefined ? [] : [task.target_id])),
   );
 
-const kindWord: Record<HqState["options"][number]["kind"], string> = { seize: "Seize" };
+const kindWord: Record<HqState["options"][number]["kind"], string> = {
+  seize: "Seize",
+  establish: "Establish base toward",
+};
 
 /**
  * A native task by the game's own name for its objective ("Seize Halcyon
@@ -321,18 +357,50 @@ export const hqTaskName = (
 const squadsText = (reach: "can_capture" | "cannot_capture" | undefined): string =>
   reach === undefined ? "" : reach === "can_capture" ? "Can capture" : "Players only";
 
-export const HQ_OPTION_COLUMNS = ["Option", "Id", "Target", "AI squads"] as const;
+export const HQ_OPTION_COLUMNS = ["Option", "Id", "Target", "Site", "AI squads"] as const;
 
-/** The rows of the options table: the game's label, the option id, the target objective id. */
+/** Where an Establish option builds, as world x and z in metres; empty when the option has no site. */
+export const siteText = (position: HqState["options"][number]["position"]): string =>
+  position === undefined ? "" : `${Math.round(position[0])}, ${Math.round(position[2])}`;
+
+/**
+ * The rows of the options table: the game's label, the option id, the target
+ * objective id, the site of an Establish option and whether squads can take it.
+ */
 export const hqOptionRows = (hq: HqState): ReadonlyArray<ReadonlyArray<string>> =>
   hq.options.map((option) => [
     option.label,
     option.option_id,
     option.target_id ?? "",
+    siteText(option.position),
     squadsText(option.squads),
   ]);
 
-export const HQ_TASK_COLUMNS = ["Task", "Id", "Target", "State", "AI squads"] as const;
+export const HQ_TASK_COLUMNS = ["Task", "Id", "Target", "State", "AI squads", "Activity"] as const;
+
+/**
+ * What the addon reports doing for a task now, in a few words; "Not
+ * reported" when it sends nothing. Never a claim that the task succeeded.
+ */
+export const activityText = (activity: NonNullable<HqState["tasks"]>[number]["activity"]) => {
+  if (activity === undefined) return "Not reported";
+  const parts = [
+    `${activity.groups} squad${activity.groups === 1 ? "" : "s"}, ${activity.members_alive} alive`,
+    ...(activity.stage === undefined ? [] : [activity.stage.replace("_", " ")]),
+    ...(activity.supplies === undefined
+      ? []
+      : [
+          `supplies ${activity.supplies.delivered}${activity.supplies.required === undefined ? "" : ` / ${activity.supplies.required}`}`,
+        ]),
+    ...(activity.vehicles === undefined
+      ? []
+      : [`${activity.vehicles} vehicle${activity.vehicles === 1 ? "" : "s"}`]),
+    ...(activity.build === undefined
+      ? []
+      : [`build ${activity.build.value} / ${activity.build.required}`]),
+  ];
+  return parts.join(" · ");
+};
 
 /** The rows of the live tasks table: the task by name, the game's task id, the target objective id, the state. */
 export const hqTaskRows = (
@@ -345,6 +413,7 @@ export const hqTaskRows = (
     task.target_id ?? "",
     task.state,
     squadsText(task.squads),
+    activityText(task.activity),
   ]);
 
 export const noLiveSessions =

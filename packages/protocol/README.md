@@ -218,6 +218,48 @@ Added 2026-12-16, protocol version unchanged.
   epoch does not run is refused, so no grant made without seeing them lets
   squads act.
 
+## Establish and logistics
+
+Added 2026-12-16, protocol version unchanged.
+
+| Where          | Key                                | Meaning                                                                       |
+| -------------- | ---------------------------------- | ----------------------------------------------------------------------------- |
+| `connect`      | `hq_construction: true` (optional) | Only with `hq_mode` and `hq_squads`: the seat may create Establish tasks      |
+| `hq.options[]` | `kind: "establish"`, `position`    | A site the game's own Establish task offers; `target_id` is the base it faces |
+| `hq.tasks[]`   | `activity` (optional)              | What the addon reports doing for a task now, in any `hq_squads` epoch         |
+
+- Set by the epoch's first connect and fixed for it, like `hq_squads`; refused
+  (400) without both `hq_mode` and `hq_squads`. A tick with an `establish`
+  option or task in any other epoch, and one with `activity` outside an
+  `hq_squads` epoch, is refused (400).
+- `hq.revision` covers the seat and the options only, and only goes forward
+  within an epoch: an applied tick with an older revision, or one that
+  repeats a revision with a different seat or different options, is refused
+  (400); an exact replay is answered as before, and a delta the Commander
+  cannot apply still only asks for a full snapshot. An
+  option's id never changes meaning under one revision, and a selection is
+  bound to the revision the model saw. Activity, task state and supplies
+  never bump the revision, and a change of `activity` alone neither wakes the
+  model nor changes what it last saw.
+- One Establish at a time per side: while a task of kind `establish` is
+  live, the Commander shows the model no `establish` option and refuses a
+  selection of one (`hq_establish_open`), and a model's answer naming an
+  option it was not shown is `hq_option_unknown` even if the same revision
+  lists it by now; with only such options it does not call the model at all. The addon lists an `establish` option only while it
+  can serve it (the game's starter engineer truck is free of players, and a
+  worker squad is alive or may be recruited under the `hq_squads` rule), and
+  cancels a live Establish task through the game when it no longer can.
+- `activity` is a closed object of at most 256 bytes: `groups` and
+  `members_alive` (the AI squads on the task), `stage` (`moving`,
+  `capturing`, `holding`, `building`, `awaiting_supplies`,
+  `awaiting_capacity`, `idle`), and on an Establish task `supplies`
+  (`delivered`, `required?`), `vehicles` and `build` (`value`, `required`).
+  It is never success: only the game's objectives say a base was taken or
+  built.
+- A grant on such an epoch must acknowledge the construction
+  (`GrantRequest.hq_construction: true`) after the owner has seen what it
+  spends (`HQ_CONSTRUCTION_GRANT` in `apps/stavka/src/ui/session-view.ts`).
+
 ## Reading a contact
 
 One contact is one enemy soldier or vehicle that a commanded squad perceives:

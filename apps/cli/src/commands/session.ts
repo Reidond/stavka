@@ -11,6 +11,7 @@ import {
   grantAcknowledgesSquads,
   HQ_EXECUTION_NOT_REPORTED,
   hqGrantNote,
+  hqConstructionGrant,
   hqSquadsGrant,
   hqOptionRows,
   HQ_LAST_TASKS,
@@ -704,13 +705,21 @@ const grant = (
     ];
     const squads = grantAcknowledgesSquads(summary);
     const squadsNote = hqSquadsGrant(summary);
+    const constructionNote = hqConstructionGrant(summary);
     // Squads act on the model's choices: the owner confirms that knowingly,
     // as in the page's dialog, unless --yes.
     if (squads.hq_squads === true && squadsNote !== null) {
       yield* confirm({
         title,
-        description: [...description, `${squadsNote.title}: ${squadsNote.text}`],
-        action: "Grant AI and squads",
+        description: [
+          ...description,
+          `${squadsNote.title}: ${squadsNote.text}`,
+          ...(constructionNote === null
+            ? []
+            : [`${constructionNote.title}: ${constructionNote.text}`]),
+        ],
+        action:
+          constructionNote === null ? "Grant AI and squads" : "Grant AI, squads and construction",
       });
     } else {
       yield* explain(title, ...description);

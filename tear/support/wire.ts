@@ -184,6 +184,7 @@ export interface Detail {
     } | null;
     readonly hq_mode?: true;
     readonly hq_squads?: true;
+    readonly hq_construction?: true;
     /** How the game ended the epoch, as it first reported it. */
     readonly outcome?: {
       readonly winner_factions: ReadonlyArray<string>;
