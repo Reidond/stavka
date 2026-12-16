@@ -363,6 +363,60 @@ isolated server can use the operator's profile read-only: `-stavkaHqMode 1`,
 `-stavkaEngineFaction US|USSR`. A bad value refuses the profile, and the log names
 only the parameter.
 
+**Both seats.** `"hq_dual": true` in the profile or `-stavkaHqDual 1`, with
+HQ mode, runs two bridges in one process: the US seat as `BLUFOR` and the
+USSR seat as `OPFOR`, on the same session, mission, epoch and credentials.
+The Commander keeps each (session, faction) apart. Each bridge has its own
+registry, snapshot, receipts, request generation, grant, 300 s window,
+failure count and stop; one that stops, is revoked or is refused gives back
+its own seat only, and the other keeps running. The seize fill is paused per
+held faction, and a selection passes the hold only for its own faction. The
+map header bit is per faction. A player who takes one role stops that seat
+only. In dual mode every bridge line of the log names its seat:
+`[Stavka] US: Commander connected.` `-stavkaEngineFaction` and
+`-stavkaFaction` do not apply.
+
+**Squad execution.** `"hq_squads": true` or `-stavkaHqSquads 1`, with HQ
+mode, adds `"hq_squads":true` to each bridge's connect, so the Commander shows
+it before a grant. An older Commander refuses the key with a 400, which stops
+that bridge and gives its seat back. `StavkaHq.SquadsAccepted()` is true only
+after a connect that declared it got a 200; squad code (its own section) acts
+only then and only while `InControl()`. Without the flag HQ mode spawns and
+orders nothing, as above. **Pending:** this addon has no squad execution yet;
+it arrives with the squad execution section. Until then the flag only declares
+the capability, nothing acts on it, and operators should not set it. In
+such an epoch every option and task whose base has a seizing component
+carries `"squads":"can_capture"` or `"cannot_capture"`: the engine's own
+`m_bCapturingRequiresPlayer` on that base as the world sets it
+(`SCR_CampaignSeizingComponent.StavkaRequiresPlayer()`). A headquarters has
+no seizing component and no key.
+
+**For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the held,
+unreleased seat or null. `GetOnTaskMade()` is invoked (faction, task id, base)
+after a Stavka selection is read back, never for the game's own fill.
+`GetOnSeatChanged()` (faction, `vacant`|`player`) fires on every change of
+the role. `GetOnReleased()` (faction, why) fires once per seat.
+
+**Mission end.** At `OnGameModeEnd` (the stock end screen; the world still
+runs) every bridge logs the game's own result and gives its seat back:
+
+```text
+[Stavka] US: Mission ended: winner US (FACTION_VICTORY_SCORE); US won.
+```
+
+A Commander that sent `config_updates.report_outcome` then gets the result on
+`mission.outcome` of every tick until one is acknowledged (at most 30 s), and
+on the disconnect:
+
+```json
+{"winner_factions":["BLUFOR"],"end_reason":"FACTION_VICTORY_SCORE","own_result":"won"}
+```
+
+It comes only from `SCR_GameModeEndData`: the winning faction indices
+(`GetFactionWinnerIds`) and `EGameOverTypes` (`GetEndReason`). A winner the
+process cannot resolve, or no end data, sends no outcome. Without
+`report_outcome` the bridge disconnects at once, as before.
+
 **Log.** These lines are what the film shows:
 
 ```text
@@ -386,6 +440,12 @@ podman run --rm --network none -v stavka-reforger-server:/reforger:ro \
    -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -noBackend \
    -stavkaSmoke 1 -stavkaSmokeHq 1 [-stavkaSmokeHqFaction US]'
 ```
+
+Add `-stavkaSmokeHqDual 1` for both seats: `StavkaHqDualSmoke.c` holds the
+US and USSR seats as two dual-mode bridges would, and after 60 s writes
+`stavka-hq-dual-smoke-result.json` with grants, selections, receipts, a player
+in one role, release of one seat and the outcome of a native end data, each
+checked against the other side.
 
 After 60 s of world time, `StavkaHqSmoke.c` writes
 `<profile>/profile/stavka-hq-smoke-result.json` with 27 assertions, six of
