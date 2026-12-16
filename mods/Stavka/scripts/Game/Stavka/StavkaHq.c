@@ -25,12 +25,16 @@
 // size, never its fields.
 class StavkaHqProvider
 {
-  // The kind's options now, one JSON object each, option_id "<kind>:<id>".
+  // The kind's options now, one JSON object each, with `"kind":"<kind>"` and
+  // option_id "<kind>:<id>". Asked while the seat is vacant, before any grant:
+  // the Commander and the operator see options before they grant.
   void Options(SCR_CampaignFaction faction, notnull array<string> optionJson) {}
   // Make the game's task for an option this provider listed. Empty on
   // success with the game's task id, read back; otherwise a refusal reason.
   string Select(SCR_CampaignFaction faction, string optionId, out string taskId) { return "hq_native_refused"; }
-  // The kind's live tasks, one JSON object each, activity included.
+  // The kind's live tasks, one JSON object each, with `"kind":"<kind>"`, a
+  // task_id and activity. Asked whatever the seat and grant, to report only:
+  // a player in the role still sees the faction's tasks. Never makes a task.
   void Tasks(SCR_CampaignFaction faction, notnull array<string> taskJson) {}
   // The `activity` object of a task of another kind (squads on a Seize
   // task), or empty.
@@ -148,6 +152,26 @@ class StavkaHq
     JsonLoadContext context = new JsonLoadContext();
     if (!context.LoadFromString(json)) return false;
     if (context.DoesKeyExist("option_id")) context.ReadValue("option_id", optionId);
+    return true;
+  }
+
+  // A provider's fragment of one kind: Fragment, plus `"kind"` equal to
+  // `kind` and a nonempty `idKey`. An option's id must also read
+  // "<kind>:<suffix>" with a nonempty suffix, so that the kind the Commander
+  // shows and the kind a select runs cannot differ.
+  static bool KindFragment(string json, int limit, string kind, string idKey, out string id)
+  {
+    id = "";
+    string unused;
+    if (!Fragment(json, limit, unused)) return false;
+    JsonLoadContext context = new JsonLoadContext();
+    if (!context.LoadFromString(json)) return false;
+    string named;
+    if (!context.DoesKeyExist("kind") || !context.ReadValue("kind", named) || named != kind) return false;
+    string read;
+    if (!context.DoesKeyExist(idKey) || !context.ReadValue(idKey, read) || read.IsEmpty()) return false;
+    if (idKey == "option_id" && (KindOf(read) != kind || read.Length() <= kind.Length() + 1)) return false;
+    id = read;
     return true;
   }
 
@@ -371,6 +395,8 @@ class StavkaHq
       options.Insert(option);
     }
     // Tasks first: the live establish count below is this refresh's.
+    // Options need the seat vacant but no grant: they are what the Commander
+    // and the operator look at before granting. Only Select needs the grant.
     RefreshTasks();
     StavkaHqProvider establish = Provider("establish");
     if (faction && nextSeat == "vacant" && !released && establish && ConstructionAccepted() && establishLive < MAX_LIVE_ESTABLISH)
@@ -382,9 +408,9 @@ class StavkaHq
       {
         if (options.Count() >= MAX_OPTIONS) break;
         string optionId;
-        if (!Fragment(fragment, MAX_OPTION_BYTES, optionId) || KindOf(optionId) != "establish" || seen.Contains(optionId))
+        if (!KindFragment(fragment, MAX_OPTION_BYTES, "establish", "option_id", optionId) || seen.Contains(optionId))
         {
-          Print("[Stavka] HQ " + config.engineFaction + ": an establish option was not a single JSON object with a new establish option_id within " + MAX_OPTION_BYTES.ToString() + " bytes; not offered.", LogLevel.WARNING);
+          Print("[Stavka] HQ " + config.engineFaction + ": an establish option was not a single JSON object of kind establish with a new establish:<id> option_id within " + MAX_OPTION_BYTES.ToString() + " bytes; not offered.", LogLevel.WARNING);
           continue;
         }
         seen.Set(optionId, true);
@@ -459,20 +485,27 @@ class StavkaHq
     StavkaHqProvider establish = Provider("establish");
     SCR_CampaignFaction faction = OwnFaction();
     establishLive = 0;
+    // Reported whatever the seat and grant, read only: while a player holds
+    // the role the faction's live tasks stay visible. Making a task is
+    // Select's, which needs a vacant seat and a grant.
     if (establish && faction && !released && ConstructionAccepted())
     {
       array<string> provided = {};
       establish.Tasks(faction, provided);
+      // Conservative: every fragment the provider gives counts toward the
+      // live cap, also one dropped below as malformed or a duplicate.
       establishLive = provided.Count();
+      map<string, bool> reported = new map<string, bool>();
       foreach (string fragment : provided)
       {
         if (taskJson.Count() >= MAX_TASKS) break;
-        string unused;
-        if (!Fragment(fragment, MAX_TASK_BYTES, unused))
+        string taskId;
+        if (!KindFragment(fragment, MAX_TASK_BYTES, "establish", "task_id", taskId) || reported.Contains(taskId))
         {
-          Print("[Stavka] HQ " + config.engineFaction + ": an establish task was not a single JSON object within " + MAX_TASK_BYTES.ToString() + " bytes; not reported.", LogLevel.WARNING);
+          Print("[Stavka] HQ " + config.engineFaction + ": an establish task was not a single JSON object of kind establish with a new task_id within " + MAX_TASK_BYTES.ToString() + " bytes; not reported.", LogLevel.WARNING);
           continue;
         }
+        reported.Set(taskId, true);
         taskJson.Insert(fragment);
       }
     }

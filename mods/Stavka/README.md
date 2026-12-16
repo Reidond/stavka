@@ -401,8 +401,14 @@ select of an `establish:` option in any other epoch fails
 the option is listed before the provider is asked, and accepts from it only
 `hq_option_unavailable` or `hq_native_refused` (any other reason reads
 `hq_native_refused`). A provider hands over complete JSON objects in the
-Commander's schema: an option of at most 512 bytes with a new `establish:`
-id, a task of at most 1024; anything else is dropped and logged. The
+Commander's schema, each with `"kind":"establish"`: an option of at most
+512 bytes with a new `establish:<id>` option id (nonempty suffix), a task of
+at most 1024 with a new nonempty `task_id`; anything else is dropped and
+logged, so an option shown as one kind never runs as another. Options are
+listed while the seat is vacant, before any grant; tasks are reported read
+only whatever the seat, so a player in the role still sees them; only a
+select, which needs the grant, makes one. Every task fragment counts toward
+the live cap, a dropped one too. The
 revision covers the seat and every byte of every option, so a moved site
 moves it; tasks and their `activity` never do. A provider registered for
 `seize` may add an `activity` object of at most 256 bytes to Stavka's Seize
