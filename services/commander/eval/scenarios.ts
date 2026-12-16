@@ -1,5 +1,12 @@
 import type { ClassifyResult, DecideResult } from "@stavka/inference-api";
-import type { GameEvent, Vector3 } from "@stavka/protocol";
+import type {
+  DeltaTickRequest,
+  FullTickRequest,
+  GameEvent,
+  HqState,
+  MissionOutcome,
+  Vector3,
+} from "@stavka/protocol";
 
 import type { Script, Scripted } from "../src/inference/inference";
 import type { Step } from "./session-case";
@@ -791,10 +798,124 @@ const underFire: Scenario = {
   steps: underFireSteps(),
 };
 
+/** A tick of a native-seat epoch: the `hq` the game lists, and its end once it reports one. */
+const hqTick = <T extends FullTickRequest | DeltaTickRequest>(
+  tick: T,
+  hq: HqState,
+  outcome?: MissionOutcome,
+): T => {
+  if (tick.type === "full") {
+    const mission =
+      outcome === undefined ? tick.snapshot.mission : { ...tick.snapshot.mission, outcome };
+    return { ...tick, snapshot: { ...tick.snapshot, mission, hq } };
+  }
+  const mission =
+    outcome === undefined ? tick.changes.mission : { ...tick.changes.mission, outcome };
+  return { ...tick, changes: { ...tick.changes, mission, hq } } as T;
+};
+
+const seizeFarm = {
+  option_id: "seize:farm",
+  kind: "seize" as const,
+  target_id: "obj-farm",
+  label: "Farm",
+};
+const seat = (
+  revision: number,
+  options: HqState["options"],
+  tasks: HqState["tasks"] = [],
+): HqState => ({ revision, seat: "vacant", options, tasks });
+
+const hqSeatToVictory: Scenario = {
+  name: "hq-seat-to-victory",
+  description:
+    "A native commander seat (hq_mode) under a grant: the model creates the one seize task the game lists, the game completes it, the base turns friendly and the options empty out with no model call, and the game's own outcome on a tick ends the mission at once (no disconnect follows) with one final debrief that states the result.",
+  startMs: START,
+  script: sequence({
+    general: [
+      decided({
+        intent: "Take the farm.",
+        option_id: "seize:farm",
+        reason: "The only base the game lists.",
+      }),
+    ],
+    debrief: decided(
+      {
+        markdown:
+          "# Debrief\n\n## What the commander believed\nThe farm was the one base the game offered.\n\n## What it ordered and why\nOne seize task on the farm.\n\n## Where it was wrong\nNothing in the log shows a mistake.\n\n## How the fight turned\nThe farm turned friendly and the game reported the faction won.\n",
+      },
+      "scripted/heavy",
+    ),
+  }),
+  steps: [
+    { do: "connect", body: connectBody({ hq_mode: true }) },
+    {
+      do: "tick",
+      body: hqTick(fullTick({ tickId: 1, objectives: objectives() }), seat(1, [seizeFarm])),
+    },
+    { do: "grant", request: grantRequest(START, { request_budget: 3 }) },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: hqTick(
+        deltaTick({ tickId: 2, sinceTick: 1, objectives: objectives() }),
+        seat(1, [seizeFarm]),
+      ),
+    },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: hqTick(
+        deltaTick({
+          tickId: 3,
+          sinceTick: 2,
+          objectives: objectives("contested"),
+          receipts: [
+            { command_id: "c7-1", status: "completed", reason: "USSR_SeizeCampaignMilitaryBase_3" },
+          ],
+        }),
+        seat(
+          2,
+          [],
+          [
+            {
+              task_id: "USSR_SeizeCampaignMilitaryBase_3",
+              kind: "seize",
+              target_id: "obj-farm",
+              state: "assigned",
+            },
+          ],
+        ),
+      ),
+    },
+    { do: "advance", ms: 60_000 },
+    { do: "alarm" },
+    {
+      do: "tick",
+      body: hqTick(
+        deltaTick({ tickId: 4, sinceTick: 3, objectives: objectives("friendly") }),
+        seat(2, []),
+      ),
+    },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: hqTick(
+        deltaTick({ tickId: 5, sinceTick: 4, objectives: objectives("friendly") }),
+        seat(2, []),
+        { winner_factions: ["USSR"], end_reason: "FACTION_VICTORY_SCORE", own_result: "won" },
+      ),
+    },
+    { do: "alarm" },
+  ],
+};
+
 export const scenarios: ReadonlyArray<Scenario> = [
   generalTakesOver,
   sergeantsReact,
   degradedAndBack,
   playerTakesASquad,
   underFire,
+  hqSeatToVictory,
 ];

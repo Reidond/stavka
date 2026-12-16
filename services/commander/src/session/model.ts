@@ -9,6 +9,7 @@ import {
   HqState,
   KnownEnemy,
   MapBriefing,
+  MissionOutcome,
   MissionState,
   ObjectiveState,
   type ReceiptStatus,
@@ -239,6 +240,21 @@ export const Meta = Schema.Struct({
    * tasks and sends no squad command. Absent on sessions stored before it.
    */
   hq_mode: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The epoch's `connect` set `hq_squads` (only with `hq_mode`): the game's
+   * own AI squads carry out the tasks Stavka creates. A grant needs the
+   * owner's explicit acknowledgement. Absent on sessions stored before it.
+   */
+  hq_squads: Schema.optionalKey(Schema.Boolean),
+  /**
+   * How the game itself ended this epoch: the first outcome the addon reported
+   * (`mission.outcome` on a tick after the end, or the `mission_ended`
+   * disconnect), kept as it was first seen. Absent until then and on sessions
+   * stored before the key.
+   */
+  outcome: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ ...MissionOutcome.fields, reported_at_ms: Nat })),
+  ),
 });
 export type Meta = typeof Meta.Type;
 

@@ -18,7 +18,7 @@ import {
   Text,
   uniqueBy,
 } from "./primitives";
-import { Changes, Snapshot } from "./state";
+import { Changes, MissionOutcome, outcomeMatchesFaction, Snapshot } from "./state";
 
 /** `StavkaConfig.ConnectJson`. */
 export const ConnectRequest = Schema.Struct({
@@ -33,7 +33,21 @@ export const ConnectRequest = Schema.Struct({
    * one that does not know it.
    */
   hq_mode: Schema.optionalKey(Schema.Literal(true)),
-});
+  /**
+   * Only with `hq_mode`: the game's own AI squads carry out the native tasks
+   * Stavka creates (`packages/protocol/README.md`, "Squads on the seat's
+   * tasks"). Set by the epoch's first connect; a later one must match. An
+   * older Commander refuses the key, so the addon never runs squads against
+   * one that does not know it.
+   */
+  hq_squads: Schema.optionalKey(Schema.Literal(true)),
+}).check(
+  Schema.makeFilter((body) =>
+    body.hq_squads === true && body.hq_mode !== true
+      ? "hq_squads is sent only together with hq_mode"
+      : undefined,
+  ),
+);
 export type ConnectRequest = typeof ConnectRequest.Type;
 
 /**
@@ -57,8 +71,22 @@ export const MapRequest = Schema.Struct({
 });
 export type MapRequest = typeof MapRequest.Type;
 
-/** `StavkaRuntime.Stop` sends `reason: "mission_ended"`, best effort. */
-export const DisconnectRequest = Schema.Struct({ ...Envelope, reason: Text });
+/**
+ * `StavkaRuntime.Stop` sends `reason: "mission_ended"`, best effort. An addon
+ * asked with `report_outcome` adds the game's own `outcome` to a
+ * `mission_ended` disconnect when the engine gave end data.
+ */
+export const DisconnectRequest = Schema.Struct({
+  ...Envelope,
+  reason: Text,
+  outcome: Schema.optionalKey(MissionOutcome),
+}).check(
+  Schema.makeFilter((body) =>
+    body.outcome !== undefined && body.reason !== "mission_ended"
+      ? "outcome is sent only with reason mission_ended"
+      : outcomeMatchesFaction(body.faction, body.outcome),
+  ),
+);
 export type DisconnectRequest = typeof DisconnectRequest.Type;
 
 /**
@@ -93,7 +121,9 @@ export const FullTickRequest = Schema.Struct({
   ...TickBase,
   type: Schema.Literal("full"),
   snapshot: Snapshot,
-});
+}).check(
+  Schema.makeFilter((tick) => outcomeMatchesFaction(tick.faction, tick.snapshot.mission.outcome)),
+);
 export type FullTickRequest = typeof FullTickRequest.Type;
 
 export const DeltaTickRequest = Schema.Struct({
@@ -106,6 +136,7 @@ export const DeltaTickRequest = Schema.Struct({
   Schema.makeFilter((tick) =>
     tick.since_tick < tick.tick_id ? undefined : "since_tick must precede tick_id",
   ),
+  Schema.makeFilter((tick) => outcomeMatchesFaction(tick.faction, tick.changes.mission.outcome)),
 );
 export type DeltaTickRequest = typeof DeltaTickRequest.Type;
 
@@ -133,6 +164,13 @@ export const ConfigUpdates = Schema.Struct({
    * this update ignores it.
    */
   report_player_control: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `true` asks the addon to report how the game ended (`mission.outcome` on
+   * every tick after the end, `outcome` on the `mission_ended` disconnect),
+   * for the rest of the game process. An addon that does not know this
+   * update ignores it and never sends the key.
+   */
+  report_outcome: Schema.optionalKey(Schema.Boolean),
 });
 export type ConfigUpdates = typeof ConfigUpdates.Type;
 

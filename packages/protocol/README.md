@@ -108,7 +108,7 @@ Fail closed, both ways:
   and a connect that changes `hq_mode` within an epoch. A missed delta or a
   reconnect therefore cannot turn squad commands back on.
 - In such an epoch the Commander runs no rule commander, no sergeant and no
-  squad general, and replies with `config_updates: {}`. It sends
+  squad general, and replies with `config_updates: { report_outcome: true }`. It sends
   `select_hq_task` only under a live grant in `llm` mode, one at a time, for an
   option the model was shown, at the revision it was shown, and only while the
   latest `hq` is still at that revision with the seat `vacant` and the option
@@ -143,6 +143,80 @@ counts or objective states beyond what the options say.
   outnumber the defenders there; whenever they do not, it is interrupted and
   reads 0 again, and the engine credits the time already run when it resumes.
   A base takes about 30 to 100 s of running capture.
+
+## Two commanders in one game
+
+Added 2026-12-16, protocol version unchanged, no new key.
+
+One game process may play both sides: it connects twice with the same
+`session_id`, `mission_epoch` and `mission_id` and the same credentials, once
+per `faction` (e.g. `BLUFOR` and `OPFOR`), and sends each side's own ticks
+and disconnect. The Commander keeps every side apart by `session_id` and
+`faction`: commands (`c<epoch>-<seq>` are numbered per side and repeat
+across sides), receipts, events, grants, decisions, debriefs and model
+request ids. The addon keeps its own registries per side and never matches a
+receipt or event of one side against the other's.
+
+## How the game ended
+
+Added 2026-12-16, protocol version unchanged.
+
+| Where                                       | Key                               | Meaning                                                                                                                      |
+| ------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Tick reply, `config_updates`                | `report_outcome: true` (optional) | The Commander reads `outcome`; it asks in a native-seat (`hq_mode`) epoch. An addon that does not know the update ignores it |
+| `mission`, in `snapshot` and `changes`      | `outcome` (optional)              | On every tick after the game ended, complete                                                                                 |
+| `disconnect` with `reason: "mission_ended"` | `outcome` (optional)              | The same, once more, best effort                                                                                             |
+
+`outcome` is `{ winner_factions, end_reason, own_result }`, taken only from the
+engine's own end data (`SCR_GameModeEndData` given to `OnGameModeEnd`):
+
+- `winner_factions` (at most 8, unique): the winners as protocol faction names,
+  `[]` when the game named none.
+- `end_reason`: the engine's `EGameOverTypes` name, verbatim.
+- `own_result`: for the envelope's `faction`: `won` when it is a winner, `none`
+  when there is none, `lost` otherwise. A body whose `own_result` does not fit
+  is refused (400), and so is an `outcome` on a disconnect of any other reason.
+
+An addon sends no `outcome` when the engine gave no end data, and never makes
+one up. The Commander:
+
+- takes an outcome only from a tick it applied: a delta it answers with
+  `request_full_snapshot: true` is not taken, so the addon keeps its bridge
+  until a tick at or after the end is answered without it;
+- keeps the first outcome of the epoch; a later different one is noted and
+  never shown;
+- ends the side's mission with the first one, in that tick, as a
+  `mission_ended` disconnect would: no command in that reply or after, a
+  native seat reads `rule`, and the final debrief is written once.
+
+Every pairing of old and new works: an old Commander never asks, so the addon
+never sends the key; an old addon ignores the request.
+
+## Squads on the seat's tasks
+
+Added 2026-12-16, protocol version unchanged.
+
+| Where     | Key                          | Meaning                                                                                 |
+| --------- | ---------------------------- | --------------------------------------------------------------------------------------- |
+| `connect` | `hq_squads: true` (optional) | Only with `hq_mode`: the game's own AI squads carry out the native tasks Stavka creates |
+
+- Set by the epoch's first connect; a later connect that changes it, and one
+  with `hq_squads` without `hq_mode`, are refused (400). An older Commander
+  refuses the key: the bridge stops and the game keeps its stock AI.
+- The addon runs squads only in an epoch whose `hq_squads` connect was
+  accepted. The Commander still sends only `select_hq_task`; what squads do
+  is the addon's, with the game's own catalog, supplies and limits
+  (`mods/Stavka/README.md`).
+- In such an epoch only, `hq.options[]` and `hq.tasks[]` may carry
+  `squads`: `can_capture` or `cannot_capture`, from the base's own
+  `SCR_CampaignSeizingComponent` (`cannot_capture` when its capture requires
+  a player, the field `EvaluatePrevailingFaction` reads). Absent: unknown. A
+  tick with `squads` in any other epoch is refused (400). The model and the
+  owner are told that a `cannot_capture` base needs players.
+- A grant on such an epoch must acknowledge the squads
+  (`GrantRequest.hq_squads: true`), and a grant that acknowledges squads an
+  epoch does not run is refused, so no grant made without seeing them lets
+  squads act.
 
 ## Reading a contact
 

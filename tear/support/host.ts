@@ -23,6 +23,8 @@ export type Call =
       readonly as: "game";
       readonly call: "connect" | "map" | "tick" | "disconnect";
       readonly body: Readonly<Record<string, unknown>>;
+      /** The side that sends it, in a host of several factions; the body's `faction` is replaced. */
+      readonly faction?: string;
       readonly identity?: Identity;
       readonly bearer?: Bearer;
     }
@@ -31,6 +33,8 @@ export type Call =
       readonly method: "GET" | "PUT" | "POST" | "DELETE";
       readonly path: string;
       readonly body?: Readonly<Record<string, unknown>>;
+      /** The side whose `{session}` the path names, in a host of several factions. */
+      readonly faction?: string;
       readonly identity?: Identity;
       readonly bearer?: Bearer;
     }
@@ -40,6 +44,8 @@ export type Call =
 export interface Trial {
   readonly stack: Stack;
   readonly session: string;
+  /** The factions of the session this trial plays: one, or both sides of one game. */
+  readonly factions: ReadonlyArray<string>;
   /** What the last settle ended on; `null` once something was sent since. */
   settled: string | null;
   readonly openedAt: number;
@@ -55,9 +61,12 @@ export interface Snap {
    * receipt again. No command of the trial can be due for that before.
    */
   readonly resendDue: boolean;
+  /** Every faction's view, by faction, in a host of several factions; the first is also above. */
+  readonly sides: Readonly<Record<string, { readonly detail: unknown; readonly debrief: unknown }>>;
 }
 
-const sessionPath = (trial: Trial): string => `/sessions/${trial.session}/factions/${FACTION}`;
+const sessionPath = (trial: Trial, faction = trial.factions[0] ?? FACTION): string =>
+  `/sessions/${trial.session}/factions/${faction}`;
 
 /** `commandResendMs` of the Commander: a command with no receipt is sent again after this long. */
 const RESEND_MS = 15_000;
@@ -76,7 +85,15 @@ const request = (trial: Trial, call: Call): Promise<HttpReply> => {
     ...(call.bearer === undefined ? {} : { bearer: call.bearer }),
   };
   if (call.as === "game") {
-    return trial.stack.game(call.call, { ...call.body, session_id: trial.session }, auth);
+    return trial.stack.game(
+      call.call,
+      {
+        ...call.body,
+        session_id: trial.session,
+        ...(call.faction === undefined ? {} : { faction: call.faction }),
+      },
+      auth,
+    );
   }
   let body: Record<string, unknown> | undefined;
   if (call.body !== undefined) {
@@ -86,30 +103,47 @@ const request = (trial: Trial, call: Call): Promise<HttpReply> => {
   }
   return trial.stack.operator(
     call.method,
-    call.path.replace("{session}", sessionPath(trial)),
+    call.path.replace("{session}", sessionPath(trial, call.faction)),
     body,
     auth,
   );
 };
 
-const observe = async (trial: Trial): Promise<Snap> => {
+const observeSide = async (trial: Trial, faction: string) => {
   const [detail, debrief] = await Promise.all([
-    trial.stack.operator("GET", sessionPath(trial)),
-    trial.stack.operator("GET", `${sessionPath(trial)}/debrief`),
+    trial.stack.operator("GET", sessionPath(trial, faction)),
+    trial.stack.operator("GET", `${sessionPath(trial, faction)}/debrief`),
   ]);
   return {
     status: detail.status,
     detail: detail.status === 200 ? withoutClock(detail.body) : null,
     debrief: debrief.status === 200 ? withoutClock(debrief.body) : null,
+  };
+};
+
+const observe = async (trial: Trial): Promise<Snap> => {
+  const views = await Promise.all(trial.factions.map((faction) => observeSide(trial, faction)));
+  const first = views[0]!;
+  return {
+    ...first,
     resendDue: Date.now() - trial.openedAt >= RESEND_MS,
+    sides: Object.fromEntries(
+      trial.factions.map((faction, index) => [
+        faction,
+        { detail: views[index]!.detail, debrief: views[index]!.debrief },
+      ]),
+    ),
   };
 };
 
 /** The session's own log is rewritten by looks that change nothing; it is not progress. */
 const progress = async (trial: Trial): Promise<string> => {
   const [snap, calls] = await Promise.all([observe(trial), trial.stack.modelCalls()]);
-  const detail = snap.detail as { notes?: unknown } | null;
-  return JSON.stringify([{ ...detail, notes: undefined }, snap.debrief, calls]);
+  const sides = Object.values(snap.sides).map((side) => {
+    const detail = side.detail as { notes?: unknown } | null;
+    return [{ ...detail, notes: undefined }, side.debrief];
+  });
+  return JSON.stringify([sides, calls]);
 };
 
 /**
@@ -117,12 +151,21 @@ const progress = async (trial: Trial): Promise<string> => {
  * variables for this test's stack. A test that declares the fake service
  * `llm` gets every model call of the trial as an open call on it.
  */
-export const stavkaHost = (commanderVars: Readonly<Record<string, string>> = {}) =>
+export const stavkaHost = (
+  commanderVars: Readonly<Record<string, string>> = {},
+  factions: ReadonlyArray<string> = [FACTION],
+) =>
   host<Trial, Call, HttpReply, Snap>({
     async open(ctx) {
       const stack = await stavka(commanderVars);
       await stack.modelCallsTo(ctx.services["llm"] ?? null);
-      return { stack, session: stack.nextSession(), settled: null, openedAt: Date.now() };
+      return {
+        stack,
+        session: stack.nextSession(),
+        factions,
+        settled: null,
+        openedAt: Date.now(),
+      };
     },
     act: (trial, call) => send(trial, call),
     // Requests of one round are on the wire together, as a tick and an owner's click can be.
@@ -134,15 +177,17 @@ export const stavkaHost = (commanderVars: Readonly<Record<string, string>> = {})
     async close(trial) {
       await trial.stack.modelCallsTo(null);
       // A disconnect stops the session's alarms; the next trial has its own session.
-      const detail = await trial.stack.operator("GET", sessionPath(trial));
-      const summary = (detail.body as { summary?: { mission_epoch?: unknown } } | null)?.summary;
-      if (detail.status !== 200 || typeof summary?.mission_epoch !== "number") return;
-      await trial.stack.game("disconnect", {
-        protocol_version: 1,
-        session_id: trial.session,
-        faction: FACTION,
-        mission_epoch: summary.mission_epoch,
-        reason: "trial_over",
-      });
+      for (const faction of trial.factions) {
+        const detail = await trial.stack.operator("GET", sessionPath(trial, faction));
+        const summary = (detail.body as { summary?: { mission_epoch?: unknown } } | null)?.summary;
+        if (detail.status !== 200 || typeof summary?.mission_epoch !== "number") continue;
+        await trial.stack.game("disconnect", {
+          protocol_version: 1,
+          session_id: trial.session,
+          faction,
+          mission_epoch: summary.mission_epoch,
+          reason: "trial_over",
+        });
+      }
     },
   });

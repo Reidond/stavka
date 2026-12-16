@@ -5,6 +5,7 @@ import {
   GroupState,
   HqState,
   KnownEnemy,
+  MissionOutcome,
   MissionState,
   ObjectiveState,
   ReceiptStatus,
@@ -32,6 +33,12 @@ export const GrantRequest = Schema.Struct({
   request_budget: PositiveInteger,
   expires_at_ms: EpochMs,
   granted_by: Text,
+  /**
+   * The owner acknowledges that the game's AI squads carry out the native
+   * tasks the model creates. Required, and only allowed, on a session whose
+   * epoch connected with `hq_squads`.
+   */
+  hq_squads: Schema.optionalKey(Schema.Literal(true)),
 });
 export type GrantRequest = typeof GrantRequest.Type;
 
@@ -122,6 +129,20 @@ export const SessionSummary = Schema.Struct({
    * never a squad command. Absent otherwise.
    */
   hq_mode: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * `true` while the native seat's tasks are carried out by the game's own AI
+   * squads (`hq_squads`, only with `hq_mode`): a grant then also lets those
+   * squads act on what the model chooses, and needs the owner's explicit
+   * acknowledgement (`AiGrantRequest.hq_squads`). Absent otherwise.
+   */
+  hq_squads: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * How the game itself ended the epoch, as the addon first reported it from
+   * the engine's own end data, with when the Commander learnt it. Absent
+   * until the game reports an end, from an addon that cannot, and from a
+   * Commander that predates the key. Never inferred.
+   */
+  outcome: Schema.optionalKey(Schema.Struct({ ...MissionOutcome.fields, reported_at_ms: EpochMs })),
 });
 export type SessionSummary = typeof SessionSummary.Type;
 

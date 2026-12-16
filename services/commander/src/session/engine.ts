@@ -36,6 +36,7 @@ import {
   type Doctrine,
   type GameEvent,
   type HqState,
+  type MissionOutcome,
   MAX_COMMANDS_PER_REPLY,
   type MapRequest,
   type TickRequest,
@@ -49,6 +50,7 @@ import {
   type DebriefInput,
   DEBRIEF_OUTPUT_SCHEMA,
   DebriefOutput,
+  HQ_DEBRIEF_INSTRUCTIONS,
   ruleDebrief,
 } from "../brain/debrief";
 import {
@@ -248,6 +250,13 @@ const sessionKey = (meta: Pick<Meta, "session_id" | "faction">): string => {
   return `${fnv(name, 0x811c_9dc5)}${fnv(name, 0x9e37_79b9)}`;
 };
 
+/** The game's outcome without when the Commander learnt it. */
+const gameOutcomeOf = (outcome: MissionOutcome): MissionOutcome => ({
+  winner_factions: outcome.winner_factions,
+  end_reason: outcome.end_reason,
+  own_result: outcome.own_result,
+});
+
 const sha256 = (text: string): Effect.Effect<string> =>
   Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).pipe(
     Effect.map((digest) =>
@@ -419,6 +428,8 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /** The epoch plays the native commander seat: no squad command, ever. */
   const isHq = (meta: Meta): boolean => meta.hq_mode === true;
+  /** The native seat's tasks are carried out by the game's AI squads (`hq_squads`). */
+  const hqSquads = (meta: Meta): boolean => isHq(meta) && meta.hq_squads === true;
 
   /**
    * An ended native seat decides nothing more and goes back to the game: it
@@ -582,7 +593,68 @@ export const makeSessionEngine = Effect.gen(function* () {
     degraded: pauseOf(state.meta.degraded),
     sergeants_suspended: pauseOf(state.meta.sergeants_suspended),
     ...(isHq(state.meta) ? { hq_mode: true as const } : {}),
+    ...(hqSquads(state.meta) ? { hq_squads: true as const } : {}),
+    ...(state.meta.outcome == null ? {} : { outcome: state.meta.outcome }),
   });
+
+  /**
+   * Keeps the game's own outcome the first time the addon reports one in this
+   * epoch. A later, different one changes nothing and is noted: the end is a
+   * single event of the game, never revised by the Commander.
+   */
+  const adoptOutcome = (state: State, outcome: MissionOutcome | undefined, from: string): void => {
+    if (outcome === undefined) return;
+    const kept = state.meta.outcome;
+    if (kept != null) {
+      if (canonicalJson(gameOutcomeOf(kept)) !== canonicalJson(gameOutcomeOf(outcome))) {
+        note(state, `the game reported a different outcome on ${from}; the first one is kept`);
+      }
+      return;
+    }
+    state.meta = {
+      ...state.meta,
+      outcome: { ...gameOutcomeOf(outcome), reported_at_ms: state.now },
+    };
+    note(
+      state,
+      `the game ended the mission (${from}): ${outcome.own_result}; winners ${
+        outcome.winner_factions.length === 0 ? "none" : outcome.winner_factions.join(", ")
+      }; ${outcome.end_reason}`,
+    );
+  };
+
+  /**
+   * The game's own end, reported on a tick (`mission.outcome`): the first one
+   * ends the mission for the Commander in that very tick, as a `mission_ended`
+   * disconnect would, so a lost disconnect cannot leave the seat deciding
+   * after the end. Orders not yet sent are dropped, the native seat reads
+   * `rule`, and the final debrief is started once (a later disconnect or end
+   * finds it written).
+   */
+  const endedByGame = (state: State, outcome: MissionOutcome, from: string) =>
+    Effect.gen(function* () {
+      const first = state.meta.outcome == null;
+      adoptOutcome(state, outcome, from);
+      if (!first) return null;
+      if (!state.meta.mission_ended) {
+        for (const command of yield* repo.listCommands(state.meta.mission_epoch, ["queued"])) {
+          yield* repo.updateCommand(command.command_id, {
+            status: "rejected",
+            reason: MISSION_ENDED,
+            updated_at_ms: state.now,
+          });
+        }
+        state.meta = {
+          ...state.meta,
+          mission_ended: true,
+          ...(isHq(state.meta) ? { mode: "rule" as const, degraded: null } : {}),
+          general_early: null,
+          alarm_at_ms: null,
+        };
+        state.tactical = { ...state.tactical, untriaged: [] };
+      }
+      return yield* startDebrief(state, "mission_ended");
+    });
 
   const publish = (state: State) =>
     Effect.gen(function* () {
@@ -626,6 +698,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         sergeant_failures: 0,
         rule_last_at_ms: null,
         notes: [],
+        outcome: null,
       };
       state.world = emptyWorld;
       state.tactical = emptyTactical;
@@ -2082,7 +2155,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   const debriefRequest = (state: State, input: DebriefInput): DecideRequest => ({
     request_id: nextRequestId(state, "h"),
     tier: "stavka/heavy",
-    instructions: DEBRIEF_INSTRUCTIONS,
+    instructions: isHq(state.meta) ? HQ_DEBRIEF_INSTRUCTIONS : DEBRIEF_INSTRUCTIONS,
     input: buildDebriefInput(input) as unknown as DecideRequest["input"],
     output_schema: DEBRIEF_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
     deadline_ms: settings.debriefDeadlineMs,
@@ -2514,12 +2587,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         yield* startEpoch(state, body.mission_epoch);
         // Only a connect turns the native HQ path on: an epoch a tick starts
         // is a squad epoch, and an `hq` tick in it is refused.
-        state.meta = { ...state.meta, hq_mode: false };
+        state.meta = { ...state.meta, hq_mode: false, hq_squads: false };
       }
       const epoch = state.meta.mission_epoch;
       const replay = yield* repo.findTickReply(epoch, body.tick_id);
       if (replay !== null) {
-        if (replay.body_hash === bodyHash) return replay.reply;
+        if (replay.body_hash === bodyHash) return { reply: replay.reply, job: null };
         return yield* new TickReplayed({
           message: `tick ${body.tick_id} was already answered for a different body in epoch ${epoch}`,
         });
@@ -2538,6 +2611,15 @@ export const makeSessionEngine = Effect.gen(function* () {
             : "hq is sent only in an epoch whose connect set hq_mode",
         });
       }
+      if (
+        hq !== undefined &&
+        !hqSquads(state.meta) &&
+        [...hq.options, ...(hq.tasks ?? [])].some((item) => item.squads !== undefined)
+      ) {
+        return yield* new BadRequest({
+          message: "hq squads is sent only in an epoch whose connect set hq_squads",
+        });
+      }
       const previousHq = state.world.hq;
 
       const before = state.meta.mode;
@@ -2553,6 +2635,12 @@ export const makeSessionEngine = Effect.gen(function* () {
       } else {
         requestFull = true;
         state.meta = { ...state.meta, baseline: false };
+      }
+      // The world never carries an outcome: the session's own, first one is
+      // the only one shown (`summary.outcome`), whatever later ticks say.
+      if (state.world.mission?.outcome !== undefined) {
+        const { outcome: _outcome, ...mission } = state.world.mission;
+        state.world = { ...state.world, mission };
       }
       const lost = requestFull ? [] : rememberGround(state);
       state.meta = {
@@ -2575,6 +2663,17 @@ export const makeSessionEngine = Effect.gen(function* () {
           urgent = true;
         }
       }
+      // Only a tick the Commander applied may end the mission: an outcome on
+      // a delta it could not apply comes again with the full snapshot asked for.
+      // It ends after this tick's receipts and events, so the debrief reads them.
+      const reported =
+        body.type === "full" ? body.snapshot.mission.outcome : body.changes.mission.outcome;
+      const unended = state.meta.outcome == null;
+      const endJob =
+        requestFull || reported === undefined
+          ? null
+          : yield* endedByGame(state, reported, `tick ${body.tick_id}`);
+      const endedNow = unended && state.meta.outcome != null;
       if (
         hq !== undefined &&
         !requestFull &&
@@ -2584,7 +2683,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         wakeGeneral(state, `hq:revision:${hq.revision}`, false);
       }
       reviewMode(state, yield* hqHolds(state));
-      const commands = requestFull ? [] : yield* dispatch(state, body.tick_id);
+      // After the game's own end nothing more goes to the game.
+      const commands =
+        requestFull || state.meta.outcome != null ? [] : yield* dispatch(state, body.tick_id);
 
       // Contact is a known enemy. A group's `engaged` status only says it holds
       // an attack or sweep order (`StavkaGroups.c`), enemy in sight or not.
@@ -2595,7 +2696,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
         config_updates: isHq(state.meta)
-          ? {}
+          ? { report_outcome: true }
           : { report_capturable: true, report_player_control: true },
         commander_status: {
           mode: shownMode(state.meta),
@@ -2616,9 +2717,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       const stale =
         state.meta.published_at_ms === null ||
         now - state.meta.published_at_ms >= settings.registryPublishMs;
-      if (stale || !wasConnected || state.meta.mode !== before) yield* publish(state);
+      if (stale || !wasConnected || state.meta.mode !== before || endedNow) {
+        yield* publish(state);
+      }
       yield* commit(state);
-      return reply;
+      return { reply, job: endJob };
     });
 
   // --- the other game calls ---------------------------------------------------
@@ -2640,9 +2743,15 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       const fresh = existing === null || body.mission_epoch > state.meta.mission_epoch;
       const hqMode = body.hq_mode === true;
+      const squads = body.hq_squads === true;
       if (!fresh && isHq(state.meta) !== hqMode) {
         return yield* new BadRequest({
           message: `mission epoch ${body.mission_epoch} connected ${isHq(state.meta) ? "with" : "without"} hq_mode; a game process cannot change it`,
+        });
+      }
+      if (!fresh && hqSquads(state.meta) !== squads) {
+        return yield* new BadRequest({
+          message: `mission epoch ${body.mission_epoch} connected ${hqSquads(state.meta) ? "with" : "without"} hq_squads; a game process cannot change it`,
         });
       }
       if (body.mission_epoch > state.meta.mission_epoch)
@@ -2650,7 +2759,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       state.meta = {
         ...state.meta,
         // Set for the whole epoch by its first connect; a later one must match.
-        ...(fresh ? { hq_mode: hqMode } : {}),
+        ...(fresh ? { hq_mode: hqMode, hq_squads: hqMode && squads } : {}),
         mission_id: body.mission_id,
         map_name: body.map_name,
         doctrine: body.doctrine,
@@ -2709,6 +2818,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         ...(ended && isHq(state.meta) ? { mode: "rule" as const, degraded: null } : {}),
       };
       note(state, `disconnected: ${body.reason}`);
+      // The schema admits an outcome only on a `mission_ended` disconnect.
+      if (ended) adoptOutcome(state, body.outcome, "disconnect");
       const job = yield* startDebrief(state, ended ? "mission_ended" : "disconnected");
       yield* publish(state);
       yield* commit(state);
@@ -2882,6 +2993,17 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (request.expires_at_ms <= state.now) {
         return yield* new BadRequest({ message: "the grant has already expired" });
       }
+      // Squads act on the model's choices only when the owner said so knowingly:
+      // a grant that does not acknowledge them, from a page or CLI that did not
+      // show them, is refused, and so is one acknowledging squads the epoch
+      // does not run.
+      if (hqSquads(state.meta) !== (request.hq_squads === true)) {
+        return yield* new BadRequest({
+          message: hqSquads(state.meta)
+            ? "this epoch's native tasks are carried out by the game's AI squads; the grant must acknowledge it (hq_squads: true)"
+            : "this epoch runs no squads on the native seat's tasks; the grant must not carry hq_squads",
+        });
+      }
       yield* voidSelections(state);
       state.meta = {
         ...state.meta,
@@ -2900,7 +3022,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         state,
         seatReleased(state.meta)
           ? `granted by ${request.granted_by} for ${request.request_budget} request(s); the mission has ended, so the grant only pays for the debrief`
-          : `llm mode: granted by ${request.granted_by} for ${request.request_budget} request(s)`,
+          : `llm mode: granted by ${request.granted_by} for ${request.request_budget} request(s)${
+              hqSquads(state.meta) ? ", squads on the seat's tasks acknowledged" : ""
+            }`,
       );
       yield* publish(state);
       yield* commit(state);
@@ -3219,7 +3343,12 @@ export const makeSessionEngine = Effect.gen(function* () {
   const shape: SessionEngineShape = {
     connect: (body) => locked(connect(body)),
     map: (body) => locked(map(body)),
-    tick: (body) => locked(tick(body)),
+    tick: (body) =>
+      Effect.gen(function* () {
+        const { reply, job } = yield* locked(tick(body));
+        yield* writeDebrief(job);
+        return reply;
+      }),
     disconnect: (body) =>
       Effect.gen(function* () {
         const { ack, job } = yield* locked(disconnect(body));

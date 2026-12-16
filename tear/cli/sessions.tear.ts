@@ -1,5 +1,6 @@
 // Pass 1. An ended mission can still have a connection. A disconnected mission
-// can resume. The CLI must keep both out of the live group, even after a search.
+// can resume. The CLI must keep both out of the live group, even after a search,
+// and shows how the game itself ended a mission that reported it.
 import { assert, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { SESSION } from "../support/operator-origin.ts";
@@ -45,6 +46,11 @@ export default test<Query, undefined, { cli: typeof cli }>({
       return;
     }
     expect(text.stdout.includes("No live sessions"), "no-spurious-empty-state").toEqual(false);
+    // The game's own result, as the Commander reported it, only on the session that has one.
+    expect(
+      text.stdout.includes("Won · winner BLUFOR · FACTION_VICTORY_SCORE"),
+      "game-result-shown",
+    ).toEqual(results[query].includes("finished"));
     const groups = text.stdout.trim().split("\n\n");
     const ids = [SESSION, "offline", "finished"];
     const headings = ["Live sessions", "Disconnected", "Mission ended"];

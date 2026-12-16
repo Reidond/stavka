@@ -1,0 +1,787 @@
+{
+  "version": 1,
+  "name": "hq-seat-to-victory",
+  "description": "A native commander seat (hq_mode) under a grant: the model creates the one seize task the game lists, the game completes it, the base turns friendly and the options empty out with no model call, and the game's own outcome on a tick ends the mission at once (no disconnect follows) with one final debrief that states the result.",
+  "source": "scripted",
+  "start_ms": 1800000000000,
+  "steps": [
+    {
+      "do": "connect",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "mission_id": "conflict-arland",
+        "map_name": "Arland",
+        "doctrine": "balanced",
+        "hq_mode": true
+      }
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 1,
+        "timestamp": 1800000002,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "full",
+        "snapshot": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 2,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "objectives": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "friendly_groups": [],
+          "known_enemies": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 1,
+            "seat": "vacant",
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "target_id": "obj-farm",
+                "label": "Farm"
+              }
+            ],
+            "tasks": []
+          }
+        }
+      }
+    },
+    {
+      "do": "grant",
+      "request": {
+        "mission_epoch": 7,
+        "request_budget": 3,
+        "expires_at_ms": 1800003600000,
+        "granted_by": "owner@example.com"
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 2,
+        "timestamp": 1800000004,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 1,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 4,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 1,
+            "seat": "vacant",
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "target_id": "obj-farm",
+                "label": "Farm"
+              }
+            ],
+            "tasks": []
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 3,
+        "timestamp": 1800000006,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [
+          {
+            "command_id": "c7-1",
+            "status": "completed",
+            "reason": "USSR_SeizeCampaignMilitaryBase_3"
+          }
+        ],
+        "type": "delta",
+        "since_tick": 2,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 6,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "contested",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 2,
+            "seat": "vacant",
+            "options": [],
+            "tasks": [
+              {
+                "task_id": "USSR_SeizeCampaignMilitaryBase_3",
+                "kind": "seize",
+                "target_id": "obj-farm",
+                "state": "assigned"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 60000
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 4,
+        "timestamp": 1800000008,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 3,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 8,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 2,
+            "seat": "vacant",
+            "options": [],
+            "tasks": []
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 5,
+        "timestamp": 1800000010,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 4,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 10,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            },
+            "outcome": {
+              "winner_factions": [
+                "USSR"
+              ],
+              "end_reason": "FACTION_VICTORY_SCORE",
+              "own_result": "won"
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 2,
+            "seat": "vacant",
+            "options": [],
+            "tasks": []
+          }
+        }
+      }
+    },
+    {
+      "do": "alarm"
+    }
+  ],
+  "inference": {
+    "version": 1,
+    "name": "hq-seat-to-victory",
+    "requests": [
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:h1",
+          "tier": "stavka/commander",
+          "instructions": "You hold the faction commander seat in an Arma Reforger Conflict game, in the game's own commander role. You do not command squads: players and the game's own AI do the fighting.\n\nYour only action is to create one native HQ task from \"options\": each is a task the game itself says the faction may create now (today only \"seize\": order the faction to seize a campaign base). The game shows the task to the faction's players and AI.\n\nYou receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. \"targets\" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: \"friendly\" (yours), \"enemy\", \"neutral\" (which may also mean out of your radio range, so unknown) or \"contested\" (enemies near the base's owner), and \"capture_progress\" (1 on a base you hold; between 0 and 1 while your capture runs). \"bases_held\" counts the bases your map shows as yours. A task that is no longer live was not necessarily carried out: only a target that reads \"friendly\" was taken. When an option or task has \"squads\", the game's AI squads carry out your tasks: \"can_capture\" means they can take that base, \"cannot_capture\" means only players can, so AI squads will not take it. You are told nothing else about the enemy.\n\nAnswer with one JSON object that matches the schema:\n- \"intent\": one line stating what you want the faction to achieve now.\n- \"option_id\": the \"option_id\" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).\n- \"reason\": one line on why this option and not another.\n\nDo not repeat an option the game just refused. Use only ids that appear in \"options\".",
+          "input": {
+            "trigger": "scheduled",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 2
+            },
+            "seat": "vacant",
+            "revision": 1,
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "label": "Farm",
+                "target_id": "obj-farm"
+              }
+            ],
+            "live_tasks": [],
+            "targets": [],
+            "bases_held": 1,
+            "bases_total": 3,
+            "pending_selections": [],
+            "recent_decisions": []
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "option_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 240
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      },
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:h2",
+          "tier": "stavka/heavy",
+          "instructions": "You are writing the after-action debrief of an AI commander for the operator who ran the mission.\nYou receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, and how its mode changed.\n\nWrite Markdown with these sections: \"What the commander believed\", \"What it ordered and why\", \"Where it was wrong\", \"How the fight turned\".\nBe specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {\"markdown\": \"...\"}.\n\"game_outcome\" is the game's own end result; state it as given. When it is \"not reported\", say the result is unknown and claim no victory or defeat. On this native commander seat a created task says only that the game made it: never present it as carried out, or a base as taken, unless the final objectives show it. Squad, manpower and resource figures are not part of this log.",
+          "input": {
+            "mission": {
+              "hq_mode": true,
+              "id": "conflict-arland",
+              "map": "Arland",
+              "faction": "USSR",
+              "doctrine": "balanced",
+              "elapsed_seconds": 10
+            },
+            "game_outcome": {
+              "own_result": "won",
+              "winner_factions": [
+                "USSR"
+              ],
+              "end_reason": "FACTION_VICTORY_SCORE"
+            },
+            "final_state": {
+              "objectives": [
+                {
+                  "id": "obj-hq",
+                  "name": "HQ",
+                  "status": "friendly"
+                },
+                {
+                  "id": "obj-farm",
+                  "name": "Farm",
+                  "status": "friendly"
+                },
+                {
+                  "id": "obj-town",
+                  "name": "Town",
+                  "status": "enemy"
+                }
+              ],
+              "native_tasks_live": [],
+              "execution": "not reported"
+            },
+            "mode_changes": [
+              "llm mode: granted by owner@example.com for 3 request(s)",
+              "the game ended the mission (tick 5): won; winners USSR; FACTION_VICTORY_SCORE"
+            ],
+            "decisions": [
+              {
+                "actor": "general",
+                "trigger": "scheduled",
+                "status": "applied",
+                "intent": "Take the farm.",
+                "note": "The only base the game lists.",
+                "orders": [
+                  {
+                    "type": "select_hq_task",
+                    "group_id": null,
+                    "objective_id": "obj-farm",
+                    "intent": "Take the farm.",
+                    "outcome": "completed",
+                    "reason": "USSR_SeizeCampaignMilitaryBase_3"
+                  }
+                ],
+                "rejected": []
+              }
+            ],
+            "sergeants": {
+              "decisions": 0,
+              "actions": {}
+            },
+            "order_outcomes": {
+              "completed": 1
+            }
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "markdown"
+            ],
+            "properties": {
+              "markdown": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "deadline_ms": 120000
+        }
+      }
+    ],
+    "recordings": {
+      "0cbad874ebfe39896708104f31d9270a9d66f1be638b947a0c37cd2c76e47c04": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/general",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "intent": "Take the farm.",
+            "option_id": "seize:farm",
+            "reason": "The only base the game lists."
+          },
+          "request_id": "60eabe85074d22c1:7:h1"
+        }
+      },
+      "89cef02b6df597c223e26b489656b631b1071dfad491c3ee7e9023883c7a2bcc": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/heavy",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "markdown": "# Debrief\n\n## What the commander believed\nThe farm was the one base the game offered.\n\n## What it ordered and why\nOne seize task on the farm.\n\n## Where it was wrong\nNothing in the log shows a mistake.\n\n## How the fight turned\nThe farm turned friendly and the game reported the faction won.\n"
+          },
+          "request_id": "60eabe85074d22c1:7:h2"
+        }
+      }
+    }
+  },
+  "expect": {
+    "debrief": {
+      "cause": "mission_ended",
+      "markdown": "# Debrief\n\n## What the commander believed\nThe farm was the one base the game offered.\n\n## What it ordered and why\nOne seize task on the farm.\n\n## Where it was wrong\nNothing in the log shows a mistake.\n\n## How the fight turned\nThe farm turned friendly and the game reported the faction won.\n",
+      "model": "scripted/heavy",
+      "rewritable": false,
+      "status": "ready",
+      "written_at_ms": 1800000066000
+    },
+    "errors": [],
+    "final": {
+      "decisions": [
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-1",
+          "inference_status": "ok",
+          "intent": "Take the farm.",
+          "model": "scripted/general",
+          "orders": [
+            {
+              "command_id": "c7-1",
+              "group_id": null,
+              "intent": "Take the farm.",
+              "outcome": "completed",
+              "reason": "USSR_SeizeCampaignMilitaryBase_3",
+              "type": "select_hq_task"
+            }
+          ],
+          "status": "applied",
+          "trigger": "alarm"
+        }
+      ],
+      "mission_ended": true,
+      "mode": "rule",
+      "outcome": {
+        "end_reason": "FACTION_VICTORY_SCORE",
+        "own_result": "won",
+        "reported_at_ms": 1800000066000,
+        "winner_factions": [
+          "USSR"
+        ]
+      },
+      "receipts": [
+        {
+          "command_id": "c7-1",
+          "decision_id": "d7-1",
+          "reason": "USSR_SeizeCampaignMilitaryBase_3",
+          "status": "completed",
+          "type": "select_hq_task"
+        }
+      ],
+      "requests_used": 2
+    },
+    "ticks": [
+      {
+        "commands": [],
+        "mode": "rule",
+        "request_full_snapshot": false,
+        "tick_id": 1,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-1",
+            "params": {
+              "option_id": "seize:farm",
+              "revision": 1
+            },
+            "type": "select_hq_task"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 2,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 3,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 4,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [],
+        "mode": "rule",
+        "request_full_snapshot": false,
+        "tick_id": 5,
+        "tick_rate_hint": 2000
+      }
+    ]
+  }
+}
