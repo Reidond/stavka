@@ -391,6 +391,43 @@ carries `"squads":"can_capture"` or `"cannot_capture"`: the engine's own
 (`SCR_CampaignSeizingComponent.StavkaRequiresPlayer()`). A headquarters has
 no seizing component and no key.
 
+**Construction.** `"hq_construction": true` or `-stavkaHqConstruction 1`,
+with HQ mode and `hq_squads`, adds `"hq_construction":true` to each connect.
+`StavkaHq.ConstructionAccepted()` is true only after a 200. Only then does the
+seat ask the provider registered for `establish`
+(`StavkaHq.RegisterProvider`, a `StavkaHqProvider`) for options and tasks; a
+select of an `establish:` option in any other epoch fails
+`hq_construction_disabled`. The bridge checks seat, grant, revision and that
+the option is listed before the provider is asked, and accepts from it only
+`hq_option_unavailable` or `hq_native_refused` (any other reason reads
+`hq_native_refused`). A provider hands over complete JSON objects in the
+Commander's schema, each with `"kind":"establish"`: an option of at most
+512 bytes with a new `establish:<id>` option id (nonempty suffix), a task of
+at most 1024 with a new nonempty `task_id`; anything else is dropped and
+logged, so an option shown as one kind never runs as another. Options are
+listed while the seat is vacant, before any grant; tasks are reported read
+only whatever the seat, so a player in the role still sees them; only a
+select, which needs the grant, makes one. Every task fragment counts toward
+the live cap, a dropped one too. The
+revision covers the seat and every byte of every option, so a moved site
+moves it; tasks and their `activity` never do. A provider registered for
+`seize` may add an `activity` object of at most 256 bytes to Stavka's Seize
+tasks in an accepted hq_squads epoch. One establish task per side: while the
+faction has a live one no establish option is offered and an establish select
+fails `hq_option_unavailable` before the provider is asked. Whether a site can
+be worked at all is the provider's to say by not listing it. A provider's task
+reaches other code through `GetOnProvidedTaskMade()` (faction, kind, task id);
+`GetOnTaskMade()` stays Seize only. Seats, holds and providers belong to one
+world: every game mode start clears them, so a provider registers after
+`super.OnGameModeStart()`. Selection, task and receipt lines name the seat
+(`[Stavka] HQ US select …`, `[Stavka] Receipt US c1-7: …`). **Pending:** no provider ships in
+this addon yet. `-stavkaSmoke 1 -stavkaSmokeHq 1 -stavkaSmokeHqProvider 1`
+checks the seam on real US bridges behind `StavkaFixtureTransport`, with a
+stand-in provider: never asked without a 200 to a connect that declared
+`hq_construction` (undeclared, refused), the revision, refusals, the one live
+establish task, a player in the role and the handback. It writes
+`stavka-hq-provider-smoke-result.json`.
+
 **For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the held,
 unreleased seat or null. `GetOnTaskMade()` is invoked (faction, task id, base)
 after a Stavka selection is read back, never for the game's own fill.
@@ -421,11 +458,11 @@ process cannot resolve, or no end data, sends no outcome. Without
 
 ```text
 [Stavka] HQ: Stavka holds the USSR AI commander seat while the bridge runs; the game's own seize tasks for it are paused. No squads are spawned or ordered in this mode.
-[Stavka] HQ r1: seat vacant; eligible seize:47 base-SP_T3H_SpaniardsBay; tasks 0.
+[Stavka] HQ USSR r1: seat vacant; eligible seize:47 base-SP_T3H_SpaniardsBay; tasks 0.
 [Stavka] HQ: Commander mode llm; the model may select.
-[Stavka] HQ select c1-7: seize:47 at r1 (current r1, seat vacant).
-[Stavka] HQ select c1-7: native task USSR_SeizeCampaignMilitaryBase_47 (Seize base-SP_T3H_SpaniardsBay) made by the USSR AI commander seat; visible to the faction's players.
-[Stavka] Receipt c1-7: completed (USSR_SeizeCampaignMilitaryBase_47).
+[Stavka] HQ USSR select c1-7: seize:47 at r1 (current r1, seat vacant).
+[Stavka] HQ USSR select c1-7: native task USSR_SeizeCampaignMilitaryBase_47 (Seize base-SP_T3H_SpaniardsBay) made by the USSR AI commander seat; visible to the faction's players.
+[Stavka] Receipt USSR c1-7: completed (USSR_SeizeCampaignMilitaryBase_47).
 [Stavka] HQ: a player took the USSR commander role; Stavka selects nothing while a player holds it.
 [Stavka] HQ: seat returned to the game's AI commander (grant ended, Commander mode rule); its own seize tasks resume. Existing tasks are kept.
 ```
