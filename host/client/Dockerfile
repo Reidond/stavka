@@ -13,13 +13,14 @@ FROM registry.fedoraproject.org/fedora:${FEDORA}
 RUN dnf -y install \
       "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm" \
       "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm" \
- && dnf -y install --setopt=install_weak_deps=False \
+ && dnf -y install --allowerasing --setopt=install_weak_deps=False \
       steam \
       mesa-vulkan-drivers mesa-vulkan-drivers.i686 mesa-dri-drivers mesa-dri-drivers.i686 \
       mesa-libGL mesa-libGL.i686 vulkan-loader vulkan-loader.i686 vulkan-tools glx-utils \
       tigervnc-server-minimal novnc python3-websockify \
       openbox xdotool xwd xprop xrandr xset xterm ImageMagick \
       pipewire pipewire-pulseaudio wireplumber dbus-daemon dbus-x11 \
+      pulseaudio-utils ffmpeg mesa-va-drivers-freeworld libva-utils \
       bubblewrap procps-ng iproute psmisc tini which file xz tar bc \
       util-linux zenity xdg-utils xdg-user-dirs pciutils hostname findutils diffutils \
       glibc-langpack-en dejavu-sans-fonts dejavu-sans-mono-fonts liberation-fonts \
@@ -46,8 +47,11 @@ COPY session.sh /usr/local/bin/client-session
 COPY view.sh /usr/local/bin/client-view
 COPY shot.sh /usr/local/bin/client-shot
 COPY gpu-check.sh /usr/local/bin/client-gpu-check
+COPY capture.sh /usr/local/bin/client-capture
+COPY audio-route.sh /usr/local/bin/client-audio-route
 RUN chmod 0755 /usr/local/bin/client-session /usr/local/bin/client-view \
-      /usr/local/bin/client-shot /usr/local/bin/client-gpu-check \
+      /usr/local/bin/client-shot /usr/local/bin/client-gpu-check /usr/local/bin/client-capture \
+      /usr/local/bin/client-audio-route \
  && mkdir -p /home/player /run/stavka-client /evidence /addons
 
 WORKDIR /home/player

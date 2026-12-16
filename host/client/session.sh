@@ -27,13 +27,41 @@ done
 xset s off -dpms >/dev/null 2>&1 || true
 
 # A session bus and a sound server with no device: Steam and the game expect
-# both, and nothing is played anywhere.
+# both, and nothing is played anywhere. Two null sinks: "discard", the
+# default, where every stream starts, and "game", whose monitor client-capture
+# records. client-audio-route moves the game's own streams to "game" and
+# everything else (Steam, its notifications) to "discard", so a recording
+# holds the game's sound only.
 eval "$(dbus-launch --sh-syntax 2>/dev/null || true)"
 printf 'export DBUS_SESSION_BUS_ADDRESS=%q\n' "${DBUS_SESSION_BUS_ADDRESS:-}" > "$run/session.env"
 (pipewire >"$run/pipewire.log" 2>&1 &)
 sleep 0.3
 (wireplumber >>"$run/pipewire.log" 2>&1 &)
 (pipewire-pulse >>"$run/pipewire.log" 2>&1 &)
+export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+for _ in $(seq 1 50); do pactl info >/dev/null 2>&1 && break; sleep 0.2; done
+# PipeWire answers `pactl info` before its null-sink module is ready, and a
+# load can fail while it starts: retry until both sinks exist and "discard" is
+# the default. A failed attempt is not an error (set -e) but a retry.
+sinks=""
+for _ in $(seq 1 25); do
+  for s in discard game; do
+    pactl list short sinks 2>/dev/null | awk -F'\t' '{print $2}' | grep -qx "$s" \
+      || pactl load-module module-null-sink "sink_name=$s" "sink_properties=device.description=$s" >/dev/null 2>&1 \
+      || true
+  done
+  if pactl set-default-sink discard >/dev/null 2>&1 \
+    && [ "$(pactl get-default-sink 2>/dev/null || true)" = discard ] \
+    && pactl list short sinks 2>/dev/null | awk -F'\t' '{print $2}' | grep -qx game; then
+    sinks=ok; break
+  fi
+  sleep 0.2
+done
+if [ -n "$sinks" ]; then
+  (client-audio-route >"$run/audio-route.err" 2>&1 &)
+else
+  echo "client-session: no game and discard sinks; client-capture will refuse to record" >&2
+fi
 
 openbox >"$run/openbox.log" 2>&1 &
 echo "client-session: display $DISPLAY ($geometry) on $node; VNC on $run/vnc.sock"

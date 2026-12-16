@@ -507,6 +507,62 @@ with `xdo`.
   centre and press grave again.
 - **The pause menu** is Escape; "Exit to main menu" and its confirmation
   leave the server and keep the game open.
+- **One action per look.** Take a screenshot, check it shows the screen the
+  action is meant for, act once, look again. Never send several clicks in one
+  command across a change of screen: when the host stalls, the game falls back
+  to the server browser and a queued click lands on a public server's row.
+  Join only by Direct Join code, from the empty Favorite tab.
+
+### Recording
+
+`client-capture` records the display and the game's own sound in the client
+container, so nothing is installed on the host. `client-session` makes two
+PipeWire null sinks: `discard`, the default, where every new stream starts
+and plays into nothing, and `game`, whose monitor the capture records.
+`client-audio-route` moves, once a second, every stream whose application
+name or binary contains `ArmaReforger` (`STAVKA_CLIENT_GAME_AUDIO`) to `game`
+and every other stream (Steam, its notifications) to `discard`, and logs each
+move to `~/stavka/client/run/audio-route.log`. So the sound is the game's
+only: no microphone, no voice chat input, no other application.
+`client-capture start` refuses to record unless `discard` is the default and
+the router runs. Before a long take, check `audio-route.log` names the game's
+stream and that the recording is not silent.
+
+```bash
+host/bin/game-client capture start battle-1 observer   # stream id, role
+host/bin/game-client capture status battle-1
+host/bin/game-client capture privacy battle-1 2026-12-16T09:03:00Z 2026-12-16T09:03:40Z 80x20+1460+215 "account name in menu"
+host/bin/game-client capture stop battle-1
+host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
+```
+
+- **Picture.** The whole 1920x1080 display, no pointer, H.264 at a constant
+  30 frames a second, a keyframe every 2 s, no B-frames: `h264_vaapi` at
+  constant QP 20 on the GPU, or `CAPTURE_ENCODER=x264` (libx264, CRF) when
+  VAAPI is not available. `CAPTURE_FPS`, `CAPTURE_SIZE`, `CAPTURE_QP` and
+  `CAPTURE_SEGMENT` change the defaults.
+- **Sound.** FLAC, 48 kHz stereo.
+- **Files**, in `~/stavka/client/evidence/capture/<stream-id>/`: Matroska
+  segments of 600 s from ffmpeg's segment muxer with timestamps that run on
+  across segments, `segments.csv` (the closed ones), `capture.json` (encoding,
+  and at the stop `pts0_host_utc_ns`: the host UTC of timestamp 0),
+  `clock.csv` (host UTC ns, frame and output time every 10 s), `privacy.json`
+  (spans to hide: UTC from and to, `full` or a `WxH+X+Y` rectangle), the
+  encoder's log, and `SHA256SUMS` over all of them, written at the stop.
+- **Staging.** `stage` copies the closed segments and the metadata to the
+  checkout's ignored `output/battle-capture/<stream-id>/`, or to a directory
+  given after the id, and checks every file `SHA256SUMS` lists; during a
+  recording it copies what is closed so far. The destination is created
+  owner-only; an existing one must already be the caller's with mode 700.
+- **Encoder ends.** `stop` signals only a process whose command line writes
+  this stream's segments; when the encoder has already exited it closes the
+  stream as it is. A new recording takes a new stream id with the same role.
+- **Image.** `STAVKA_CLIENT_IMAGE=localhost/stavka/game-client:<tag>` (or a
+  full image id) starts another build of the image; `start` prints the id it
+  runs. `CAPTURE_*` variables set for `capture` reach `client-capture`.
+- **Privacy.** The game's menus show the Steam account name at the top right.
+  Record every span where it, or anything else of the account, is on screen
+  with `capture privacy`; Steam's own window stays minimized while recording.
 
 ### The player-takeover test
 
