@@ -306,6 +306,11 @@ class StavkaRuntime
         hq.squadsAccepted = true;
         Print(Tag() + "HQ: the Commander accepted squad execution (hq_squads) for this epoch.", LogLevel.NORMAL);
       }
+      if (hq && config.hqSquads && config.hqConstruction)
+      {
+        hq.constructionAccepted = true;
+        Print(Tag() + "HQ: the Commander accepted construction (hq_construction) for this epoch.", LogLevel.NORMAL);
+      }
     }
     else if (pendingPath == "/api/tick")
     {
@@ -509,6 +514,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaTrials m_StavkaTrials;
   protected ref StavkaHqSmoke m_StavkaHqSmoke;
   protected ref StavkaHqDualSmoke m_StavkaHqDualSmoke;
+  protected ref StavkaHqProviderSmoke m_StavkaHqProviderSmoke;
   protected bool m_StavkaSmokeChecked;
 
   // Smoke mode replaces the bridge for the whole process: the runtime is never
@@ -523,12 +529,16 @@ modded class SCR_BaseGameMode
   {
     super.OnGameModeStart();
     if (!Replication.IsServer()) return;
+    // Seats, holds and providers are per world. Other modded game modes that
+    // register a provider do it after super.OnGameModeStart, so after this.
+    StavkaHq.ResetWorld();
     // `-stavkaSmoke 1 -stavkaSmokeHqSquads 1`: the squad execution run owns
     // the process (StavkaHqSquadsSmoke.c); nothing here starts.
     string squadsSmoke;
     if (StavkaSmokeRequested() && System.GetCLIParam("stavkaSmokeHqSquads", squadsSmoke) && squadsSmoke == "1") { m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
     // the seat here, before the game's first seize-task fill.
+    if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
     if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqDualSmoke.Requested()) { m_StavkaHqDualSmoke = new StavkaHqDualSmoke(); m_StavkaSmokeChecked = true; return; }
     if (StavkaSmokeRequested() && StavkaHqSmoke.Requested()) { m_StavkaHqSmoke = new StavkaHqSmoke(); m_StavkaSmokeChecked = true; return; }
     if (StavkaSmokeRequested()) return;
@@ -549,6 +559,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
     if (m_StavkaHqSmoke) m_StavkaHqSmoke.Update(timeSlice);
     if (m_StavkaHqDualSmoke) m_StavkaHqDualSmoke.Update(timeSlice);
+    if (m_StavkaHqProviderSmoke) m_StavkaHqProviderSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     foreach (StavkaRuntime runtime : m_aStavkaRuntimes) runtime.Update(timeSlice);
   }

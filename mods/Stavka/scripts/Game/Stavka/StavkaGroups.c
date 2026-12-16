@@ -134,8 +134,11 @@ class StavkaGroups
     dirtyReceipts.Set(id, receipt.ToJson());
     // The server log is the operator's record of what the commander ordered
     // and how it ended. Ids, statuses and reasons only.
-    if (reason.IsEmpty()) Print("[Stavka] Receipt " + id + ": " + status + ".", LogLevel.NORMAL);
-    else Print("[Stavka] Receipt " + id + ": " + status + " (" + reason + ").", LogLevel.NORMAL);
+    // In HQ mode both seats may hold the same command id: name the seat.
+    string who = "";
+    if (hq) who = config.engineFaction + " ";
+    if (reason.IsEmpty()) Print("[Stavka] Receipt " + who + id + ": " + status + ".", LogLevel.NORMAL);
+    else Print("[Stavka] Receipt " + who + id + ": " + status + " (" + reason + ").", LogLevel.NORMAL);
   }
 
   void Event(string kind, string groupId, vector position, string significance = "notable")
