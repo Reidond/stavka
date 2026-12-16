@@ -21,8 +21,10 @@
 #   privacy.json       spans to hide: UTC from/to, the whole frame or a rect
 #   ffmpeg.log         the encoder's own log
 #   stop.txt           host UTC ns of the stop
-#   SHA256SUMS         checksums of every file above, written at stop and
-#                      again after a later privacy entry
+#   SHA256SUMS         checksums of the closed segments (segments.csv) and
+#                      every sidecar, written at stop and again after a later
+#                      privacy entry; a segment left open by an encoder crash
+#                      is not in it and is never staged
 #
 # Encoding for distribution happens elsewhere; this is the master.
 set -eu
@@ -51,17 +53,41 @@ ours() {
   [ -r "/proc/$pid/cmdline" ] && tr '\0' ' ' < "/proc/$pid/cmdline" | grep -qF -- "$dir/seg-%05d.mkv"
 }
 recording() { ours; }
-# SHA256SUMS over every file of a stopped stream; fails, and leaves no
-# SHA256SUMS, when one is missing or cannot be read.
+# The closed segments, from the muxer's segments.csv: one name per line,
+# seg-00000.mkv, seg-00001.mkv, ... in order with none missing or repeated,
+# each a nonempty file here. Fails on anything else. A segment the encoder was
+# still writing when it ended is not in the list: it stays on disk, outside
+# SHA256SUMS and staging, and is named in a warning.
+closed_segments() {
+  local name i=0 f
+  [ -s "$dir/segments.csv" ] || { echo "client-capture: $id has no closed segment (segments.csv is empty or missing)" >&2; return 70; }
+  while IFS=, read -r name _; do
+    [ "$name" = "$(printf 'seg-%05d.mkv' "$i")" ] \
+      || { echo "client-capture: segments.csv of $id line $((i + 1)) names '$name', expected $(printf 'seg-%05d.mkv' "$i")" >&2; return 70; }
+    [ -f "$dir/$name" ] && [ ! -L "$dir/$name" ] && [ -s "$dir/$name" ] \
+      || { echo "client-capture: $name of $id is listed as closed but is missing or empty" >&2; return 70; }
+    echo "$name"; i=$((i + 1))
+  done < "$dir/segments.csv"
+  for f in "$dir"/seg-*.mkv; do
+    [ -e "$f" ] || continue
+    name=$(basename "$f")
+    [[ "$name" =~ ^seg-([0-9]{5})\.mkv$ ]] && [ $((10#${BASH_REMATCH[1]})) -lt "$i" ] \
+      || echo "client-capture: warning: $name of $id is not a closed segment (the encoder ended while writing it); it is left in place, outside SHA256SUMS and staging" >&2
+  done
+}
+# SHA256SUMS over the closed segments and every sidecar of a stopped stream;
+# fails, and leaves no SHA256SUMS (a stale one is removed first), when one is
+# missing, empty or cannot be read.
 sums() {
-  local f missing=""
-  compgen -G "$dir/seg-*.mkv" >/dev/null || missing="seg-*.mkv"
+  local f missing="" segs
+  rm -f "$dir/SHA256SUMS" "$dir/SHA256SUMS.tmp"
+  segs=$(closed_segments) || { echo "client-capture: no SHA256SUMS for $id" >&2; return 70; }
   for f in segments.csv capture.json clock.csv privacy.json ffmpeg.log stop.txt; do
     [ -s "$dir/$f" ] || missing="$missing $f"
   done
-  rm -f "$dir/SHA256SUMS"
-  [ -z "$missing" ] || { echo "client-capture: $id lacks${missing:+ }${missing# }; no SHA256SUMS" >&2; return 70; }
-  ( cd "$dir" && sha256sum seg-*.mkv segments.csv capture.json clock.csv privacy.json ffmpeg.log stop.txt > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS ) \
+  [ -z "$missing" ] || { echo "client-capture: $id lacks$missing; no SHA256SUMS" >&2; return 70; }
+  # shellcheck disable=SC2086 # the names are checked: seg-NNNNN.mkv only
+  ( cd "$dir" && sha256sum $segs segments.csv capture.json clock.csv privacy.json ffmpeg.log stop.txt > SHA256SUMS.tmp && mv SHA256SUMS.tmp SHA256SUMS ) \
     || { echo "client-capture: checksums of $id failed; no SHA256SUMS" >&2; rm -f "$dir/SHA256SUMS.tmp"; return 70; }
 }
 # privacy.json from privacy.tsv (from_utc, to_utc, area, reason; already checked).
@@ -167,7 +193,7 @@ JSON
     done < "$dir/clock.csv"
     sed -i "s/^  \"pts0_method\"/  \"pts0_host_utc_ns\": ${pts0:-null},\n  \"stop_host_utc_ns\": $stop_ns,\n  \"pts0_method\"/" "$dir/capture.json"
     sums || exit 70
-    echo "client-capture: stopped $id; $(ls "$dir"/seg-*.mkv | wc -l) segment(s); pts0_host_utc_ns ${pts0:-unknown}"
+    echo "client-capture: stopped $id; $(closed_segments 2>/dev/null | wc -l) closed segment(s); pts0_host_utc_ns ${pts0:-unknown}"
     ;;
   status)
     if recording; then echo "recording"; tail -n 1 "$dir/clock.csv"; else echo "stopped"; fi

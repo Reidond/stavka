@@ -520,7 +520,9 @@ container, so nothing is installed on the host. `client-session` makes two
 PipeWire null sinks: `discard`, the default, where every new stream starts
 and plays into nothing, and `game`, whose monitor the capture records.
 `client-audio-route` moves, once a second, every stream whose application
-name or binary contains `ArmaReforger` (`STAVKA_CLIENT_GAME_AUDIO`) to `game`
+name or binary, lower-cased and without spaces, starts with `armareforger`
+(`STAVKA_CLIENT_GAME_AUDIO`; under Proton the game's stream is `Arma Reforger`
+from `wine64-preloader`) to `game`
 and every other stream (Steam, its notifications) to `discard`, and logs each
 move to `~/stavka/client/run/audio-route.log`. So the sound is the game's
 only: no microphone, no voice chat input, no other application.
@@ -556,7 +558,11 @@ host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
   owner-only; an existing one must already be the caller's with mode 700.
 - **Encoder ends.** `stop` signals only a process whose command line writes
   this stream's segments; when the encoder has already exited it closes the
-  stream as it is. A new recording takes a new stream id with the same role.
+  stream as it is. `SHA256SUMS` and `stage` cover exactly the closed segments
+  `segments.csv` lists (`seg-00000.mkv` on, in order, none missing, none
+  empty); a segment the encoder was still writing stays on disk, outside both,
+  and `stop` names it in a warning. A new recording takes a new stream id with
+  the same role.
 - **Image.** `STAVKA_CLIENT_IMAGE=localhost/stavka/game-client:<tag>` (or a
   full image id) starts another build of the image; `start` prints the id it
   runs. `CAPTURE_*` variables set for `capture` reach `client-capture`.

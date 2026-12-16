@@ -199,10 +199,27 @@ fi"
       ( umask 077 && mkdir -p "$dest" )
     fi
     # Closed segments only: the muxer lists a segment once it is closed, so the
-    # open one of a running capture is never copied.
-    { on_host "cut -d, -f1 ~/$src/segments.csv 2>/dev/null"
-      printf '%s\n' segments.csv capture.json clock.csv privacy.json ffmpeg.log stop.txt SHA256SUMS
-    } | rsync -a --chmod=D700,F600 --files-from=- --ignore-missing-args -e "$ssh_cmd" "$host:$src/" "$dest/"
+    # open one of a running capture, or one an encoder crash left behind, is
+    # never copied. The list must be seg-00000.mkv, seg-00001.mkv, ... in
+    # order; any other name (a path, a repeat, a gap) stops the copy.
+    segs="$(on_host "cut -d, -f1 ~/$src/segments.csv 2>/dev/null" || true)"
+    i=0; names=""
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      [ "$name" = "$(printf 'seg-%05d.mkv' "$i")" ] \
+        || { echo "game-client: segments.csv of $id names '$name' where seg-$(printf '%05d' "$i").mkv belongs; nothing staged" >&2; exit 70; }
+      names+="$name"$'\n'; i=$((i + 1))
+    done <<< "$segs"
+    # A closed segment never changes, so the usual size-and-time check skips
+    # one already here. The sidecars change (a privacy entry rewrites
+    # privacy.json and SHA256SUMS, possibly within the second and at the same
+    # size), so they are always copied again.
+    printf '%s' "$names" \
+      | rsync -a --chmod=D700,F600 --files-from=- -e "$ssh_cmd" "$host:$src/" "$dest/"
+    # A SHA256SUMS staged earlier is never checked against newer files.
+    rm -f "$dest/SHA256SUMS"
+    printf '%s\n' segments.csv capture.json clock.csv privacy.json ffmpeg.log stop.txt SHA256SUMS \
+      | rsync -a --ignore-times --chmod=D700,F600 --files-from=- --ignore-missing-args -e "$ssh_cmd" "$host:$src/" "$dest/"
     if [ -f "$dest/stop.txt" ] && [ ! -f "$dest/SHA256SUMS" ]; then
       echo "game-client: $id was stopped but has no SHA256SUMS; its stop failed, see ffmpeg.log and client-capture's message" >&2
       exit 70
