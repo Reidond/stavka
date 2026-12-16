@@ -16,8 +16,32 @@
 // faction's bases by itself (StavkaHqSeat below); when the bridge stops, the
 // addon calls CheckSeizeTasks again and the AI commander is the game's.
 // No task is ever cancelled or deleted.
+// Another part of the addon that offers the HQ seat options of its own kind
+// (construction: "establish"), registered at run time with
+// StavkaHq.RegisterProvider, so this file never names it. It is asked only in
+// an epoch whose connect declared the kind's capability and got a 200, and
+// never while a player holds the role. Every fragment is a complete JSON
+// object in the Commander's closed schema; the bridge checks its shape and
+// size, never its fields.
+class StavkaHqProvider
+{
+  // The kind's options now, one JSON object each, option_id "<kind>:<id>".
+  void Options(SCR_CampaignFaction faction, notnull array<string> optionJson) {}
+  // Make the game's task for an option this provider listed. Empty on
+  // success with the game's task id, read back; otherwise a refusal reason.
+  string Select(SCR_CampaignFaction faction, string optionId, out string taskId) { return "hq_native_refused"; }
+  // The kind's live tasks, one JSON object each, activity included.
+  void Tasks(SCR_CampaignFaction faction, notnull array<string> taskJson) {}
+  // The `activity` object of a task of another kind (squads on a Seize
+  // task), or empty.
+  string Activity(SCR_CampaignFaction faction, string taskId) { return ""; }
+}
+
 class StavkaHqOption
 {
+  string kind = "seize";
+  // A provider's option as it sent it.
+  string json;
   string id;
   string targetId;
   string label;
@@ -29,6 +53,22 @@ class StavkaHq
   static const ResourceName SEIZE_PREFAB = "{1CE0D63C852E747B}Prefabs/Tasks/SeizeCampaignMilitaryBaseTaskEntity.et";
   static const int MAX_OPTIONS = 32;
   static const int MAX_TASKS = 32;
+  // The Commander's budgets for what a provider hands over.
+  static const int MAX_OPTION_BYTES = 512;
+  static const int MAX_TASK_BYTES = 1024;
+  static const int MAX_ACTIVITY_BYTES = 256;
+  // One live establish task per side, as the Commander holds it: no establish
+  // option is offered, and none is selected, while the faction has one. Whether a
+  // site can be worked at all is the provider's to say, by not listing it.
+  static const int MAX_LIVE_ESTABLISH = 1;
+  // Live establish tasks at the last refresh.
+  int establishLive;
+  // The refusals an establish selection may answer with; any other a
+  // provider gives is reported as hq_native_refused.
+  static bool ProviderRefusal(string reason)
+  {
+    return reason == "hq_option_unavailable" || reason == "hq_native_refused";
+  }
 
   StavkaConfig config;
   StavkaGroups registry;
@@ -53,6 +93,63 @@ class StavkaHq
   protected static ref ScriptInvoker s_OnTaskMade;
   protected static ref ScriptInvoker s_OnReleased;
   protected static ref ScriptInvoker s_OnSeatChanged;
+  protected static ref map<string, ref StavkaHqProvider> s_Providers;
+  // The world the providers were registered in: a provider belongs to one
+  // world, and a new one starts with none.
+  protected static BaseWorld s_ProvidersWorld;
+
+  // One provider per kind; "seize" is the bridge's own and only takes
+  // Activity. Called from the provider's own start, behind its own gate.
+  static bool RegisterProvider(string kind, StavkaHqProvider provider)
+  {
+    if (kind.IsEmpty() || !provider) return false;
+    if (!s_Providers || s_ProvidersWorld != GetGame().GetWorld()) ResetProviders();
+    if (s_Providers.Contains(kind)) return false;
+    s_Providers.Set(kind, provider);
+    Print("[Stavka] HQ: provider registered for " + kind + ".", LogLevel.NORMAL);
+    return true;
+  }
+
+  static void ResetProviders()
+  {
+    s_Providers = new map<string, ref StavkaHqProvider>();
+    s_ProvidersWorld = GetGame().GetWorld();
+  }
+
+  // Every seat, hold and provider of a previous world goes; called at the
+  // start of every game mode on the authority, before anything registers.
+  static void ResetWorld()
+  {
+    s_Live = null;
+    SCR_CampaignFactionCommanderHandlerComponent.StavkaUnholdAll();
+    ResetProviders();
+  }
+
+  static StavkaHqProvider Provider(string kind)
+  {
+    if (!s_Providers || s_ProvidersWorld != GetGame().GetWorld()) return null;
+    return s_Providers.Get(kind);
+  }
+
+  // The kind an option id names: the text before ':'.
+  static string KindOf(string optionId)
+  {
+    int colon = optionId.IndexOf(":");
+    if (colon <= 0) return "";
+    return optionId.Substring(0, colon);
+  }
+
+  // One JSON object of at most `limit` bytes; `optionId` read from it when
+  // asked. The fields are the Commander's to check.
+  static bool Fragment(string json, int limit, out string optionId)
+  {
+    optionId = "";
+    if (json.IsEmpty() || json.Length() > limit || json.Get(0) != "{" || json.Get(json.Length() - 1) != "}") return false;
+    JsonLoadContext context = new JsonLoadContext();
+    if (!context.LoadFromString(json)) return false;
+    if (context.DoesKeyExist("option_id")) context.ReadValue("option_id", optionId);
+    return true;
+  }
 
   // Invoked (string engineFaction, string seat) on every change of the seat
   // between "vacant" and "player", before any later selection is answered.
@@ -74,6 +171,11 @@ class StavkaHq
   // Squad code acts only when this is true and InControl().
   bool SquadsAccepted() { return config.hqMode && config.hqSquads && squadsAccepted; }
 
+  // The same for construction (`hq_construction`, which needs hq_squads).
+  // Set only by StavkaRuntime.Response, from the connect answer.
+  bool constructionAccepted;
+  bool ConstructionAccepted() { return SquadsAccepted() && config.hqConstruction && constructionAccepted; }
+
   // The held, unreleased seat of this engine faction, or null.
   static StavkaHq ForFaction(string engineFaction)
   {
@@ -87,6 +189,16 @@ class StavkaHq
   {
     if (!s_OnTaskMade) s_OnTaskMade = new ScriptInvoker();
     return s_OnTaskMade;
+  }
+
+  // Invoked (string engineFaction, string kind, string taskId) after a
+  // provider's selection (kind "establish") made a task. GetOnTaskMade is
+  // for Seize tasks only.
+  protected static ref ScriptInvoker s_OnProvidedTaskMade;
+  static ScriptInvoker GetOnProvidedTaskMade()
+  {
+    if (!s_OnProvidedTaskMade) s_OnProvidedTaskMade = new ScriptInvoker();
+    return s_OnProvidedTaskMade;
   }
 
   // Invoked (string engineFaction, string why) once, when that faction's seat
@@ -237,7 +349,7 @@ class StavkaHq
         if (!base || !Refusal(base, faction).IsEmpty()) continue;
         if (uses.Get(base.GetCallsign()) != 1)
         {
-          if (!ambiguous.Contains(id)) Print("[Stavka] HQ: " + id + " shares callsign " + base.GetCallsign().ToString() + " with another base; not offered.", LogLevel.WARNING);
+          if (!ambiguous.Contains(id)) Print("[Stavka] HQ " + config.engineFaction + ": " + id + " shares callsign " + base.GetCallsign().ToString() + " with another base; not offered.", LogLevel.WARNING);
           ambiguous.Set(id, true);
           continue;
         }
@@ -258,9 +370,36 @@ class StavkaHq
       if (option.label.Length() > 128) option.label = option.label.Substring(0, 128);
       options.Insert(option);
     }
+    // Tasks first: the live establish count below is this refresh's.
     RefreshTasks();
+    StavkaHqProvider establish = Provider("establish");
+    if (faction && nextSeat == "vacant" && !released && establish && ConstructionAccepted() && establishLive < MAX_LIVE_ESTABLISH)
+    {
+      array<string> offered = {};
+      establish.Options(faction, offered);
+      map<string, bool> seen = new map<string, bool>();
+      foreach (string fragment : offered)
+      {
+        if (options.Count() >= MAX_OPTIONS) break;
+        string optionId;
+        if (!Fragment(fragment, MAX_OPTION_BYTES, optionId) || KindOf(optionId) != "establish" || seen.Contains(optionId))
+        {
+          Print("[Stavka] HQ " + config.engineFaction + ": an establish option was not a single JSON object with a new establish option_id within " + MAX_OPTION_BYTES.ToString() + " bytes; not offered.", LogLevel.WARNING);
+          continue;
+        }
+        seen.Set(optionId, true);
+        StavkaHqOption provided = new StavkaHqOption();
+        provided.kind = "establish";
+        provided.id = optionId;
+        provided.json = fragment;
+        options.Insert(provided);
+      }
+    }
     string next = nextSeat;
-    foreach (StavkaHqOption listed : options) next += "|" + listed.id;
+    // The revision covers the seat and every field of every option, exactly
+    // as sent: the Commander refuses a revision it saw with other content.
+    // Tasks, their state and activity never move it.
+    foreach (StavkaHqOption listed : options) next += "|" + OptionJson(listed);
     bool seatChanged = nextSeat != seat;
     seat = nextSeat;
     Publish();
@@ -275,7 +414,7 @@ class StavkaHq
       eligible += logged.id + " " + logged.targetId;
     }
     if (eligible.IsEmpty()) eligible = "none";
-    Print("[Stavka] HQ r" + revision.ToString() + ": seat " + seat + "; eligible " + eligible + "; tasks " + taskJson.Count().ToString() + ".", LogLevel.NORMAL);
+    Print("[Stavka] HQ " + config.engineFaction + " r" + revision.ToString() + ": seat " + seat + "; eligible " + eligible + "; tasks " + taskJson.Count().ToString() + ".", LogLevel.NORMAL);
   }
 
   void RefreshTasks()
@@ -298,7 +437,7 @@ class StavkaHq
       }
       if (state != last)
       {
-        Print("[Stavka] HQ task " + taskId + ": " + last + " -> " + state + ".", LogLevel.NORMAL);
+        Print("[Stavka] HQ " + config.engineFaction + " task " + taskId + ": " + last + " -> " + state + ".", LogLevel.NORMAL);
         made.Set(taskId, state);
       }
       if (state != "created" && state != "assigned") { gone.Insert(taskId); continue; }
@@ -314,9 +453,42 @@ class StavkaHq
           if (base == baseTask.GetMilitaryBase()) { json += ",\"target_id\":" + StavkaWire.Quote(id); break; }
         }
       }
-      taskJson.Insert(json + ",\"state\":" + StavkaWire.Quote(state) + squads + "}");
+      taskJson.Insert(json + ",\"state\":" + StavkaWire.Quote(state) + squads + SeizeActivity(taskId) + "}");
     }
     foreach (string ended : gone) made.Remove(ended);
+    StavkaHqProvider establish = Provider("establish");
+    SCR_CampaignFaction faction = OwnFaction();
+    establishLive = 0;
+    if (establish && faction && !released && ConstructionAccepted())
+    {
+      array<string> provided = {};
+      establish.Tasks(faction, provided);
+      establishLive = provided.Count();
+      foreach (string fragment : provided)
+      {
+        if (taskJson.Count() >= MAX_TASKS) break;
+        string unused;
+        if (!Fragment(fragment, MAX_TASK_BYTES, unused))
+        {
+          Print("[Stavka] HQ " + config.engineFaction + ": an establish task was not a single JSON object within " + MAX_TASK_BYTES.ToString() + " bytes; not reported.", LogLevel.WARNING);
+          continue;
+        }
+        taskJson.Insert(fragment);
+      }
+    }
+  }
+
+  // `,"activity":{...}` of a Seize task, from the "seize" provider (squad
+  // execution), only in an accepted hq_squads epoch. Never moves the revision.
+  string SeizeActivity(string taskId)
+  {
+    StavkaHqProvider squads = Provider("seize");
+    SCR_CampaignFaction faction = OwnFaction();
+    if (!squads || !faction || released || !SquadsAccepted()) return "";
+    string activity = squads.Activity(faction, taskId);
+    string unused;
+    if (activity.IsEmpty() || !Fragment(activity, MAX_ACTIVITY_BYTES, unused)) return "";
+    return ",\"activity\":" + activity;
   }
 
   // The task the game holds under that id is a live Seize task of this
@@ -345,14 +517,17 @@ class StavkaHq
     return ",\"squads\":\"can_capture\"";
   }
 
+  string OptionJson(StavkaHqOption option)
+  {
+    if (!option.json.IsEmpty()) return option.json;
+    return "{\"option_id\":" + StavkaWire.Quote(option.id) + ",\"kind\":\"seize\",\"target_id\":" + StavkaWire.Quote(option.targetId)
+      + ",\"label\":" + StavkaWire.Quote(option.label) + SquadsJson(registry.bases.Get(option.targetId)) + "}";
+  }
+
   string ToJson()
   {
     array<string> optionJson = {};
-    foreach (StavkaHqOption option : options)
-    {
-      optionJson.Insert("{\"option_id\":" + StavkaWire.Quote(option.id) + ",\"kind\":\"seize\",\"target_id\":" + StavkaWire.Quote(option.targetId)
-        + ",\"label\":" + StavkaWire.Quote(option.label) + SquadsJson(registry.bases.Get(option.targetId)) + "}");
-    }
+    foreach (StavkaHqOption option : options) optionJson.Insert(OptionJson(option));
     return "{\"revision\":" + revision.ToString() + ",\"seat\":" + StavkaWire.Quote(seat) + ",\"options\":" + StavkaSnapshot.Join(optionJson)
       + ",\"tasks\":" + StavkaSnapshot.Join(taskJson) + "}";
   }
@@ -362,8 +537,10 @@ class StavkaHq
   void Select(StavkaCommand command)
   {
     Refresh();
-    Print("[Stavka] HQ select " + command.id + ": " + command.optionId + " at r" + command.hqRevision.ToString() + " (current r" + revision.ToString() + ", seat " + seat + ").", LogLevel.NORMAL);
+    Print("[Stavka] HQ " + config.engineFaction + " select " + command.id + ": " + command.optionId + " at r" + command.hqRevision.ToString() + " (current r" + revision.ToString() + ", seat " + seat + ").", LogLevel.NORMAL);
     if (seat != "vacant") { registry.Result(command.id, "failed", "hq_seat_held_by_player"); return; }
+    bool establishing = KindOf(command.optionId) == "establish";
+    if (establishing && !ConstructionAccepted()) { registry.Result(command.id, "failed", "hq_construction_disabled"); return; }
     if (released || !granted) { registry.Result(command.id, "failed", "hq_option_unavailable"); return; }
     if (command.hqRevision != revision) { registry.Result(command.id, "failed", "hq_revision_stale"); return; }
     StavkaHqOption chosen;
@@ -373,6 +550,7 @@ class StavkaHq
     }
     if (!chosen) { registry.Result(command.id, "failed", "hq_option_unavailable"); return; }
     SCR_CampaignFaction faction = OwnFaction();
+    if (chosen.kind != "seize") { SelectProvided(command, chosen, faction); return; }
     SCR_CampaignMilitaryBaseComponent base = registry.bases.Get(chosen.targetId);
     string refusal = Refusal(base, faction);
     if (!refusal.IsEmpty()) { registry.Result(command.id, "failed", refusal); return; }
@@ -386,14 +564,38 @@ class StavkaHq
     SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
     if (!Made(task, faction, base))
     {
-      Print("[Stavka] HQ select " + command.id + ": the game made no task for " + chosen.targetId + ".", LogLevel.WARNING);
+      Print("[Stavka] HQ " + config.engineFaction + " select " + command.id + ": the game made no task for " + chosen.targetId + ".", LogLevel.WARNING);
       registry.Result(command.id, "failed", "hq_native_refused");
       return;
     }
     made.Set(taskId, "created");
-    Print("[Stavka] HQ select " + command.id + ": native task " + taskId + " (Seize " + chosen.targetId + ") made by the " + faction.GetFactionKey() + " AI commander seat; visible to the faction's players.", LogLevel.NORMAL);
+    Print("[Stavka] HQ " + config.engineFaction + " select " + command.id + ": native task " + taskId + " (Seize " + chosen.targetId + ") made by the " + faction.GetFactionKey() + " AI commander seat; visible to the faction's players.", LogLevel.NORMAL);
     registry.Result(command.id, "completed", taskId);
     if (s_OnTaskMade) s_OnTaskMade.Invoke(faction.GetFactionKey(), taskId, base);
+    Refresh();
+  }
+
+  // An option of a provider's kind: the provider makes and reads back the
+  // game's task. Seat, grant, revision and listing were checked above.
+  void SelectProvided(StavkaCommand command, StavkaHqOption chosen, SCR_CampaignFaction faction)
+  {
+    StavkaHqProvider provider = Provider(chosen.kind);
+    if (!provider || !faction) { registry.Result(command.id, "failed", "hq_native_refused"); return; }
+    // The backstop again, now: Select refreshed the tasks, and a select
+    // earlier in the same reply made one.
+    if (chosen.kind == "establish" && establishLive >= MAX_LIVE_ESTABLISH) { registry.Result(command.id, "failed", "hq_option_unavailable"); return; }
+    string taskId;
+    string refusal = provider.Select(faction, chosen.id, taskId);
+    if (!refusal.IsEmpty() || taskId.IsEmpty())
+    {
+      if (refusal.IsEmpty() || !ProviderRefusal(refusal)) refusal = "hq_native_refused";
+      Print("[Stavka] HQ " + config.engineFaction + " select " + command.id + ": " + chosen.id + " refused (" + refusal + ").", LogLevel.WARNING);
+      registry.Result(command.id, "failed", refusal);
+      return;
+    }
+    Print("[Stavka] HQ " + config.engineFaction + " select " + command.id + ": native task " + taskId + " (" + chosen.id + ") made by the " + faction.GetFactionKey() + " AI commander seat.", LogLevel.NORMAL);
+    registry.Result(command.id, "completed", taskId);
+    if (s_OnProvidedTaskMade) s_OnProvidedTaskMade.Invoke(faction.GetFactionKey(), chosen.kind, taskId);
     Refresh();
   }
 }
@@ -425,6 +627,12 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
   static void StavkaUnhold(string factionKey)
   {
     if (s_aStavkaHqFactions) s_aStavkaHqFactions.RemoveItem(factionKey);
+  }
+
+  static void StavkaUnholdAll()
+  {
+    s_aStavkaHqFactions = null;
+    s_sStavkaHqCreating = "";
   }
 
   override void CreateSeizeTask(notnull SCR_CampaignFaction faction, SCR_CampaignMilitaryBaseComponent targetBase, int playerid)

@@ -49,6 +49,10 @@ class StavkaConfig
   // Pending: nothing in this addon executes squads yet (README, "Squad
   // execution"); the flag only declares the capability.
   bool hqSquads;
+  // Native Establish and logistics (`hq_construction`): declared at connect
+  // like hq_squads, which it needs. Profile `"hq_construction": true` or
+  // `-stavkaHqConstruction 1`.
+  bool hqConstruction;
   ref map<string, ResourceName> templates = new map<string, ResourceName>();
 
   // Why a profile that exists was refused: a field name, never a value.
@@ -113,6 +117,12 @@ class StavkaConfig
       if (value != "1") return false;
       hqSquads = true;
     }
+    if (System.GetCLIParam("stavkaHqConstruction", value))
+    {
+      rejected = "stavkaHqConstruction";
+      if (value != "1") return false;
+      hqConstruction = true;
+    }
     if (!StartParameter("stavkaSessionId", sessionId)) return false;
     if (!StartParameter("stavkaMissionId", missionId)) return false;
     if (!StartParameter("stavkaMapName", mapName)) return false;
@@ -128,6 +138,7 @@ class StavkaConfig
     if (!StartParameter("stavkaFaction", faction)) return false;
     if (hqDual && !hqMode) { rejected = "stavkaHqDual"; return false; }
     if (hqSquads && !hqMode) { rejected = "stavkaHqSquads"; return false; }
+    if (hqConstruction && (!hqMode || !hqSquads)) { rejected = "stavkaHqConstruction"; return false; }
     rejected = "";
     return true;
   }
@@ -186,6 +197,7 @@ class StavkaConfig
     if (context.DoesKeyExist("upload_terrain") && !context.ReadValue("upload_terrain", uploadTerrain)) return false;
     if (context.DoesKeyExist("opposition") && !context.ReadValue("opposition", opposition)) { rejected = "opposition"; return false; }
     if (context.DoesKeyExist("hq_mode") && !context.ReadValue("hq_mode", hqMode)) { rejected = "hq_mode"; return false; }
+    if (context.DoesKeyExist("hq_construction") && !context.ReadValue("hq_construction", hqConstruction)) { rejected = "hq_construction"; return false; }
     if (context.DoesKeyExist("hq_squads") && !context.ReadValue("hq_squads", hqSquads)) { rejected = "hq_squads"; return false; }
     if (context.DoesKeyExist("hq_dual") && !context.ReadValue("hq_dual", hqDual)) { rejected = "hq_dual"; return false; }
     if (context.DoesKeyExist("map_resolution_meters") && !context.ReadValue("map_resolution_meters", mapResolution)) return false;
@@ -237,6 +249,7 @@ class StavkaConfig
     side.hqMode = true;
     side.hqDual = true;
     side.hqSquads = hqSquads;
+    side.hqConstruction = hqConstruction;
     side.engineFaction = engine;
     side.faction = DualFaction(engine);
     side.ConfigureTemplates();
@@ -280,6 +293,7 @@ class StavkaConfig
     string hq;
     if (hqMode) hq = ",\"hq_mode\":true";
     if (hqMode && hqSquads) hq += ",\"hq_squads\":true";
+    if (hqMode && hqSquads && hqConstruction) hq += ",\"hq_construction\":true";
     return "{" + IdentityJson() + ",\"mission_id\":" + StavkaWire.Quote(missionId)
       + ",\"map_name\":" + StavkaWire.Quote(mapName) + ",\"doctrine\":" + StavkaWire.Quote(doctrine) + hq + "}";
   }
