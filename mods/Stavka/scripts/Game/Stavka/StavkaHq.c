@@ -66,24 +66,13 @@ class StavkaHq
   string GetFaction() { return config.engineFaction; }
   string GetSessionId() { return config.sessionId; }
   int GetEpoch() { return config.epoch; }
-  // The Commander answered 200 to a connect that declared `hq_squads` (set by
-  // StavkaRuntime). An older Commander refuses the key with a 400, so this
+  // The Commander answered 200 to a connect that declared `hq_squads`. Set
+  // only by StavkaRuntime.Response, from the connect answer. An older Commander refuses the key with a 400, so this
   // stays false and the bridge stops.
   bool squadsAccepted;
   // Whether this epoch's connect declared squad execution and was accepted.
   // Squad code acts only when this is true and InControl().
   bool SquadsAccepted() { return config.hqMode && config.hqSquads && squadsAccepted; }
-
-  // The acceptance runs (`-stavkaSmoke 1`) have no Commander: they stand in
-  // for its 200. Refused in any other process.
-  bool SetSquadsAcceptedForSmoke()
-  {
-    if (!SCR_BaseGameMode.StavkaSmokeRequested()) return false;
-    config.hqMode = true;
-    config.hqSquads = true;
-    squadsAccepted = true;
-    return true;
-  }
 
   // The held, unreleased seat of this engine faction, or null.
   static StavkaHq ForFaction(string engineFaction)

@@ -1,25 +1,39 @@
 // The acceptance run of both native HQ seats in one match (StavkaHq.c,
 // mods/Stavka/README.md "Both seats"), enabled only by the authority's start
 // parameters `-stavkaSmoke 1 -stavkaSmokeHq 1 -stavkaSmokeHqDual 1` on a
-// Conflict world with the commander role. No bridge, network, credentials,
-// model or players: it holds both seats as two dual-mode bridges would, stands
-// in for each grant, and calls the game's own commander-role entry point for a
-// player. The result is $profile:stavka-hq-dual-smoke-result.json.
+// Conflict world with the commander role. No network, credentials, model or
+// players. Two real bridges (StavkaRuntime) start from a dual-mode config and
+// talk to StavkaFixtureTransport in place of the Commander: connect, grants,
+// selections, receipts, handback, refused and invalid connects, outcome and
+// disconnect all go through the bridge's own code. A player is stood in for
+// through the game's own commander-role entry point. The result is
+// $profile:stavka-hq-dual-smoke-result.json.
 class StavkaHqDualSmoke
 {
   static const float SETTLE_SECONDS = 60;
+  static const float STEP_SECONDS = 1.5;
   static const int FAKE_PLAYER_ID = 4243;
 
   ref StavkaConfig shared;
-  ref map<string, ref StavkaGroups> registries = new map<string, ref StavkaGroups>();
-  ref map<string, ref StavkaHq> seats = new map<string, ref StavkaHq>();
+  ref StavkaRuntime us;
+  ref StavkaRuntime ussr;
+  ref StavkaFixtureTransport usWire;
+  ref StavkaFixtureTransport ussrWire;
+  // The later USSR bridges: a refused connect, then an invalid one.
+  ref StavkaRuntime refused;
+  ref StavkaFixtureTransport refusedWire;
+  ref StavkaRuntime invalid;
+  ref StavkaFixtureTransport invalidWire;
   ref array<string> results = {};
   ref array<string> unproven = {};
   ref array<string> released = {};
   bool failed;
   bool done;
-  bool held = true;
-  int sequence;
+  int phase;
+  float nextAt;
+  string usTask;
+  string ussrOption;
+  int ussrRevision;
 
   static bool Requested()
   {
@@ -29,24 +43,42 @@ class StavkaHqDualSmoke
 
   void StavkaHqDualSmoke()
   {
+    // A dual-mode config as a profile would give it; no credentials, no
+    // terrain upload. US declares hq_squads, USSR does not.
     shared = new StavkaConfig();
+    shared.enabled = true;
     shared.hqMode = true;
     shared.hqDual = true;
     shared.sessionId = "everon-hq-dual-smoke";
     shared.missionId = "everon-hq-dual-smoke";
+    shared.mapName = "Everon";
     shared.epoch = 1;
+    shared.uploadTerrain = false;
     StavkaHq.GetOnReleased().Insert(OnReleased);
-    array<string> engines = {"US", "USSR"};
-    foreach (string engine : engines)
-    {
-      StavkaConfig side = shared.Side(engine);
-      StavkaGroups registry = new StavkaGroups(side);
-      StavkaHq hq = new StavkaHq(side, registry);
-      registry.hq = hq;
-      if (!hq.Hold()) held = false;
-      registries.Set(engine, registry);
-      seats.Set(engine, hq);
-    }
+    StavkaConfig usSide = shared.Side("US");
+    usSide.hqSquads = true;
+    usWire = new StavkaFixtureTransport();
+    us = Bridge(usSide, usWire);
+    ussrWire = new StavkaFixtureTransport();
+    ussr = Bridge(shared.Side("USSR"), ussrWire);
+  }
+
+  static StavkaRuntime Bridge(StavkaConfig side, StavkaFixtureTransport wire)
+  {
+    StavkaRuntime runtime = new StavkaRuntime();
+    runtime.transport = wire;
+    if (!runtime.Start(side)) return null;
+    return runtime;
+  }
+
+  array<StavkaRuntime> Bridges()
+  {
+    array<StavkaRuntime> all = {};
+    if (us) all.Insert(us);
+    if (ussr) all.Insert(ussr);
+    if (refused) all.Insert(refused);
+    if (invalid) all.Insert(invalid);
+    return all;
   }
 
   void OnReleased(string engineFaction, string why)
@@ -78,124 +110,193 @@ class StavkaHqDualSmoke
     return tasks.Count();
   }
 
-  string Run(string engine, string optionId, int revision)
+  static Faction FactionOf(string key)
   {
-    sequence++;
-    StavkaCommand command = new StavkaCommand();
-    command.id = "hq-dual-smoke-" + sequence.ToString();
-    command.kind = "select_hq_task";
-    command.optionId = optionId;
-    command.hqRevision = revision;
-    command.valid = true;
-    StavkaGroups registry = registries.Get(engine);
-    registry.Execute(command);
-    StavkaCommandReceipt receipt = registry.receipts.Get(command.id);
-    if (!receipt) return "none";
-    return receipt.status + ":" + receipt.reason;
+    return GetGame().GetFactionManager().GetFactionByKey(key);
+  }
+
+  static string Head(string text, int limit)
+  {
+    if (text.Length() <= limit) return text;
+    return text.Substring(0, limit);
+  }
+
+  static string Receipt(string id, string status, string reason)
+  {
+    return "{\"command_id\":" + StavkaWire.Quote(id) + ",\"status\":" + StavkaWire.Quote(status) + ",\"reason\":" + StavkaWire.Quote(reason) + "}";
   }
 
   void Update(float timeSlice)
   {
     if (done) return;
-    StavkaGroups first = registries.Get("US");
-    if (!first || first.Now() < SETTLE_SECONDS) return;
-    done = true;
-    StavkaHq us = seats.Get("US");
-    StavkaHq ussr = seats.Get("USSR");
-    SCR_CampaignFaction usFaction = us.OwnFaction();
-    SCR_CampaignFaction ussrFaction = ussr.OwnFaction();
-    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
-    Check(held, "both AI commander seats are held");
-    Check(StavkaHq.ForFaction("US") == us && StavkaHq.ForFaction("USSR") == ussr, "each faction has its own seat");
-    if (!usFaction || !ussrFaction || !handler) { Finish(); return; }
-
-    // The wire of each side: one session, mission and epoch, its own faction.
-    StavkaConfig usSide = us.config;
-    StavkaConfig ussrSide = ussr.config;
-    Check(usSide.faction == "BLUFOR" && ussrSide.faction == "OPFOR" && usSide.sessionId == ussrSide.sessionId && usSide.epoch == ussrSide.epoch && usSide.missionId == ussrSide.missionId,
-      "both bridges share session, mission and epoch, BLUFOR and OPFOR");
-    Check(usSide.ConnectJson().Contains("\"faction\":\"BLUFOR\"") && usSide.ConnectJson().Contains("\"hq_mode\":true") && !usSide.ConnectJson().Contains("hq_squads"),
-      "connect: hq_mode, no hq_squads unless asked", usSide.ConnectJson());
-
-    foreach (string engine, StavkaGroups registry : registries) registry.Refresh();
-    us.Refresh();
-    ussr.Refresh();
-    Check(SeizeTasks("US") == 0 && SeizeTasks("USSR") == 0, "the game's own fill is paused for both", SeizeTasks("US").ToString() + " US, " + SeizeTasks("USSR").ToString() + " USSR");
-    Check(!StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "no grant: both map headers are the game's own");
-
-    // The squads key: only in an accepted hq_squads epoch, only on that side.
-    Check(!us.ToJson().Contains("\"squads\"") && !ussr.ToJson().Contains("\"squads\""), "no hq_squads: no squads key");
-    if (!us.options.IsEmpty())
+    foreach (StavkaRuntime runtime : Bridges()) runtime.Update(timeSlice);
+    float now = GetGame().GetWorld().GetWorldTime() * 0.001;
+    if (now < SETTLE_SECONDS || now < nextAt) return;
+    nextAt = now + STEP_SECONDS;
+    if (!us || !ussr)
     {
-      Check(us.SetSquadsAcceptedForSmoke() && us.SquadsAccepted() && !ussr.SquadsAccepted(), "hq_squads accepted for US only");
-      string usJson = us.ToJson();
-      Check(usJson.Contains("\"squads\":\"can_capture\"") || usJson.Contains("\"squads\":\"cannot_capture\""), "an accepted US epoch: US options say whether AI can take the base", usJson);
-      Check(!ussr.ToJson().Contains("\"squads\""), "an accepted US epoch: no squads key on OPFOR");
+      Check(false, "both bridges start from a dual-mode config");
+      Finish();
+      return;
     }
-
-    // A grant for one side is that side's only.
-    us.granted = true;
-    us.Publish();
-    Check(StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "a US grant: only the US header reads AI (Stavka)");
-    if (!ussr.options.IsEmpty())
-    {
-      string receipt = Run("USSR", ussr.options[0].id, ussr.revision);
-      Check(receipt == "failed:hq_option_unavailable" && SeizeTasks("USSR") == 0, "a US grant does not let OPFOR select", receipt);
-    }
-    ussr.granted = true;
-    ussr.Publish();
-    Check(StavkaHqSeatComponent.Controls(usFaction) && StavkaHqSeatComponent.Controls(ussrFaction), "both grants: both headers read AI (Stavka)");
-
-    // Each side selects through its own registry; the other is untouched.
-    string usTask;
-    if (!us.options.IsEmpty())
-    {
-      StavkaHqOption option = us.options[0];
-      int ussrBefore = SeizeTasks("USSR");
-      string receipt = Run("US", option.id, us.revision);
-      usTask = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, "US", option.callsign);
-      Check(receipt == "completed:" + usTask && SeizeTasks("US") == 1 && SeizeTasks("USSR") == ussrBefore, "US selects the game's own Seize task; OPFOR unchanged", receipt);
-      Check(registries.Get("USSR").receipts.Get("hq-dual-smoke-" + sequence.ToString()) == null, "the receipt is on the US bridge only");
-    }
-    else Unproven("US selection", "the game offered US no base this match");
-    if (!ussr.options.IsEmpty())
-    {
-      StavkaHqOption option = ussr.options[0];
-      string receipt = Run("USSR", option.id, ussr.revision);
-      string expected = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, "USSR", option.callsign);
-      Check(receipt == "completed:" + expected && SeizeTasks("USSR") == 1, "OPFOR selects the game's own Seize task", receipt);
-    }
-    else Unproven("OPFOR selection", "the game offered USSR no base this match");
-
-    // A player takes the USSR role: only that seat stops.
-    handler.SetFactionCommander(ussrFaction, FAKE_PLAYER_ID);
-    us.Refresh();
-    ussr.Refresh();
-    Check(ussr.seat == "player" && us.seat == "vacant", "a USSR player commander: only the USSR seat is the player's");
-    Check(StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "a USSR player commander: only the US header still reads AI (Stavka)");
-    string refused = Run("USSR", "seize:1", ussr.revision);
-    Check(refused == "failed:hq_seat_held_by_player", "a USSR player commander: OPFOR selection refused", refused);
-    handler.SetFactionCommander(ussrFaction, SCR_Faction.AI_COMMANDER_ID);
-    ussr.Refresh();
-    Check(ussr.seat == "vacant" && StavkaHqSeatComponent.Controls(ussrFaction), "the USSR role vacant again: the seat is Stavka's again");
-
-    // One side's bridge stops: only that seat goes back to the game.
-    int ussrBeforeRelease = SeizeTasks("USSR");
-    us.Release("smoke: US bridge stopped");
-    Check(released.Count() == 1 && released[0] == "US" && StavkaHq.ForFaction("US") == null && StavkaHq.ForFaction("USSR") == ussr, "releasing US releases US only");
-    Check(!StavkaHqSeatComponent.Controls(usFaction) && StavkaHqSeatComponent.Controls(ussrFaction), "after the US release only the OPFOR header reads AI (Stavka)");
-    Check(SeizeTasks("USSR") == ussrBeforeRelease, "after the US release the USSR fill stays paused", ussrBeforeRelease.ToString() + " -> " + SeizeTasks("USSR").ToString());
-    if (!usTask.IsEmpty()) Check(SCR_TaskSystem.GetTaskFromTaskID(usTask, false) != null, "the US release keeps the US task");
-    ussr.Release("smoke: mission ended");
-    Check(released.Count() == 2 && StavkaHq.ForFaction("USSR") == null && !StavkaHqSeatComponent.Controls(ussrFaction), "releasing USSR releases the last seat");
-
-    CheckOutcome(usFaction, ussrFaction, usSide, ussrSide);
-    Finish();
+    Step();
+    phase++;
   }
 
-  // The outcome each side would report, from a native end data the game's
-  // own constructor builds, as Conflict's victory does.
-  void CheckOutcome(Faction usFaction, Faction ussrFaction, StavkaConfig usSide, StavkaConfig ussrSide)
+  void Step()
+  {
+    StavkaHq usHq = us.hq;
+    StavkaHq ussrHq = ussr.hq;
+    Faction usFaction = FactionOf("US");
+    Faction ussrFaction = FactionOf("USSR");
+    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
+    if (phase == 0)
+    {
+      Check(StavkaHq.ForFaction("US") == usHq && StavkaHq.ForFaction("USSR") == ussrHq && usHq != ussrHq, "each faction has its own seat");
+      Check(us.connected && ussr.connected && usWire.Count("/api/tick") > 0 && ussrWire.Count("/api/tick") > 0, "both bridges connected and tick");
+      string usConnect = usWire.Last("/api/connect");
+      string ussrConnect = ussrWire.Last("/api/connect");
+      Check(usConnect.Contains("\"faction\":\"BLUFOR\"") && ussrConnect.Contains("\"faction\":\"OPFOR\"") && usConnect.Contains("\"session_id\":\"everon-hq-dual-smoke\"") && ussrConnect.Contains("\"session_id\":\"everon-hq-dual-smoke\"")
+        && usConnect.Contains("\"mission_epoch\":1") && ussrConnect.Contains("\"mission_epoch\":1"), "one session and epoch, BLUFOR and OPFOR", usConnect);
+      Check(usConnect.Contains("\"hq_mode\":true,\"hq_squads\":true") && ussrConnect.Contains("\"hq_mode\":true") && !ussrConnect.Contains("hq_squads"), "connect declares hq_squads only where configured", ussrConnect);
+      Check(usHq.SquadsAccepted() && !ussrHq.SquadsAccepted(), "a 200 to a connect with hq_squads accepts it; an undeclared one stays off");
+      Check(SeizeTasks("US") == 0 && SeizeTasks("USSR") == 0, "the game's own fill is paused for both", SeizeTasks("US").ToString() + " US, " + SeizeTasks("USSR").ToString() + " USSR");
+      Check(!StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction) && !usHq.InControl() && !ussrHq.InControl(), "no grant: neither seat in control, both headers the game's own");
+      if (!usHq.options.IsEmpty())
+      {
+        string usTick = usWire.Last("/api/tick");
+        Check(usTick.Contains("\"squads\":\"can_capture\"") || usTick.Contains("\"squads\":\"cannot_capture\""), "accepted hq_squads: BLUFOR options on the wire carry squads", Head(usTick, 400));
+      }
+      Check(!ussrWire.Saw("/api/tick", "\"squads\":"), "no hq_squads: no squads key on OPFOR's wire");
+      // An OPFOR select without its grant, and the US grant.
+      if (!ussrHq.options.IsEmpty())
+      {
+        ussrOption = ussrHq.options[0].id;
+        ussrRevision = ussrHq.revision;
+        ussrWire.Queue("dual-ussr-1", ussrOption, ussrRevision);
+      }
+      usWire.mode = "llm";
+      usWire.reportOutcome = true;
+      return;
+    }
+    if (phase == 1)
+    {
+      Check(usHq.InControl() && !ussrHq.InControl(), "a US grant by tick reply: only the US seat is in control");
+      Check(StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "a US grant: only the US header reads AI (Stavka)");
+      if (!ussrOption.IsEmpty())
+        Check(ussrWire.Saw("/api/tick", Receipt("dual-ussr-1", "failed", "hq_option_unavailable")) && SeizeTasks("USSR") == 0, "a US grant does not let OPFOR select", Head(ussrWire.Last("/api/tick"), 200));
+      if (!usHq.options.IsEmpty())
+      {
+        StavkaHqOption option = usHq.options[0];
+        usTask = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, "US", option.callsign);
+        usWire.Queue("c1-1", option.id, usHq.revision);
+      }
+      else Unproven("US selection", "the game offered US no base this match");
+      ussrWire.mode = "llm";
+      return;
+    }
+    if (phase == 2)
+    {
+      Check(usHq.InControl() && ussrHq.InControl() && StavkaHqSeatComponent.Controls(usFaction) && StavkaHqSeatComponent.Controls(ussrFaction), "both grants: both seats in control, both headers AI (Stavka)");
+      if (!usTask.IsEmpty())
+      {
+        Check(usWire.Saw("/api/tick", Receipt("c1-1", "completed", usTask)) && SeizeTasks("US") == 1, "BLUFOR's select makes the game's own Seize task; the receipt is on BLUFOR's wire", usTask);
+        Check(!ussrWire.Saw("/api/tick", "\"command_id\":\"c1-1\""), "the same command id is not on OPFOR's wire");
+      }
+      if (!ussrHq.options.IsEmpty())
+      {
+        StavkaHqOption ussrFirst = ussrHq.options[0];
+        string expected = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, "USSR", ussrFirst.callsign);
+        ussrWire.Queue("c1-1", ussrFirst.id, ussrHq.revision);
+        ussrOption = expected;
+      }
+      else { ussrOption = ""; Unproven("OPFOR selection", "the game offered USSR no base this match"); }
+      return;
+    }
+    if (phase == 3)
+    {
+      if (!ussrOption.IsEmpty())
+        Check(ussrWire.Saw("/api/tick", Receipt("c1-1", "completed", ussrOption)) && SeizeTasks("USSR") == 1, "OPFOR's select with the same command id makes its own task", ussrOption);
+      // A player takes the USSR role through the game's own entry point.
+      if (handler && ussrFaction) handler.SetFactionCommander(SCR_CampaignFaction.Cast(ussrFaction), FAKE_PLAYER_ID);
+      return;
+    }
+    if (phase == 4)
+    {
+      Check(ussrHq.seat == "player" && usHq.seat == "vacant" && usHq.InControl(), "a USSR player commander: only the USSR seat is the player's");
+      Check(StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "a USSR player commander: only the US header still reads AI (Stavka)");
+      Check(ussrWire.Last("/api/tick").Contains("\"seat\":\"player\""), "a USSR player commander: OPFOR's wire says seat player");
+      ussrWire.Queue("dual-ussr-2", "seize:1", ussrHq.revision);
+      return;
+    }
+    if (phase == 5)
+    {
+      Check(ussrWire.Saw("/api/tick", Receipt("dual-ussr-2", "failed", "hq_seat_held_by_player")), "a USSR player commander: OPFOR selection refused");
+      if (handler && ussrFaction) handler.SetFactionCommander(SCR_CampaignFaction.Cast(ussrFaction), SCR_Faction.AI_COMMANDER_ID);
+      return;
+    }
+    if (phase == 6)
+    {
+      Check(ussrHq.seat == "vacant" && ussrHq.InControl() && StavkaHqSeatComponent.Controls(ussrFaction), "the USSR role vacant again: the seat is Stavka's again");
+      // OPFOR's grant ends: its bridge hands back and stops; BLUFOR runs on.
+      ussrWire.mode = "rule";
+      return;
+    }
+    if (phase == 7)
+    {
+      Check(!ussr.active && released.Contains("USSR") && !released.Contains("US") && StavkaHq.ForFaction("USSR") == null, "OPFOR's grant ends: only its bridge stops and only its seat is released");
+      Check(us.active && usHq.InControl() && StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "BLUFOR keeps control after OPFOR's handback");
+      if (!usTask.IsEmpty()) Check(SCR_TaskSystem.GetTaskFromTaskID(usTask, false) != null, "OPFOR's handback keeps BLUFOR's task");
+      // A new OPFOR bridge whose connect with hq_squads is refused.
+      StavkaConfig squads = shared.Side("USSR");
+      squads.hqSquads = true;
+      refusedWire = new StavkaFixtureTransport();
+      refusedWire.connectStatus = 400;
+      refusedWire.connectBody = "{\"error\":\"unknown key hq_squads\"}";
+      refused = Bridge(squads, refusedWire);
+      Check(refused != null && StavkaHq.ForFaction("USSR") != null, "a new OPFOR bridge holds the released seat");
+      // Its first request goes 2 s after start.
+      nextAt += 3;
+      return;
+    }
+    if (phase == 8)
+    {
+      Check(refusedWire.Saw("/api/connect", "\"hq_squads\":true") && refused && !refused.active && !refused.hq.SquadsAccepted() && StavkaHq.ForFaction("USSR") == null,
+        "a 400 to a connect with hq_squads: the bridge stops, squads stay off, the seat goes back");
+      Check(refusedWire.Count("/api/tick") == 0 && us.active && usHq.InControl(), "a refused OPFOR connect sends no tick and leaves BLUFOR running");
+      // A new OPFOR bridge whose connect answer is not the protocol's.
+      StavkaConfig squadsAgain = shared.Side("USSR");
+      squadsAgain.hqSquads = true;
+      invalidWire = new StavkaFixtureTransport();
+      invalidWire.connectBody = "not json";
+      invalid = Bridge(squadsAgain, invalidWire);
+      nextAt += 8;
+      return;
+    }
+    if (phase == 9)
+    {
+      Check(invalid && !invalid.active && !invalid.hq.SquadsAccepted() && StavkaHq.ForFaction("USSR") == null && invalidWire.Count("/api/connect") == 3,
+        "an invalid connect answer: three tries, the bridge stops, squads stay off, the seat goes back", invalidWire.Count("/api/connect").ToString() + " connects");
+      Check(us.active && usHq.InControl(), "BLUFOR runs on through OPFOR's failures");
+      // The game ends with a US victory, as SCR_GameModeEndData says it.
+      array<int> winners = {};
+      winners.Insert(GetGame().GetFactionManager().GetFactionIndex(usFaction));
+      us.End(SCR_GameModeEndData.Create(EGameOverTypes.FACTION_VICTORY_SCORE, null, winners));
+      return;
+    }
+    if (phase == 10)
+    {
+      string outcome = "{\"winner_factions\":[\"BLUFOR\"],\"end_reason\":\"FACTION_VICTORY_SCORE\",\"own_result\":\"won\"}";
+      Check(usWire.Saw("/api/tick", "\"outcome\":" + outcome), "mission end: BLUFOR's ticks carry the outcome", outcome);
+      Check(usWire.Saw("/api/disconnect", "\"reason\":\"mission_ended\",\"outcome\":" + outcome) && !us.active, "mission end: the outcome is acknowledged, then the disconnect carries it");
+      Check(released.Contains("US") && StavkaHq.ForFaction("US") == null && !StavkaHqSeatComponent.Controls(usFaction), "mission end: the US seat goes back to the game");
+      CheckOutcome(usFaction);
+      Finish();
+    }
+  }
+
+  // The outcome other sides and other ends would report, from native end data.
+  void CheckOutcome(Faction usFaction)
   {
     FactionManager factions = GetGame().GetFactionManager();
     array<int> winners = {};
@@ -203,22 +304,20 @@ class StavkaHqDualSmoke
     array<int> none = {};
     array<int> unresolved = {};
     unresolved.Insert(99);
-    SCR_GameModeEndData endData = SCR_GameModeEndData.Create(EGameOverTypes.FACTION_VICTORY_SCORE, null, winners);
+    StavkaConfig ussrSide = shared.Side("USSR");
     string summary;
-    string usOutcome = StavkaRuntime.Outcome(endData, usSide, summary);
-    string ussrOutcome = StavkaRuntime.Outcome(endData, ussrSide, summary);
-    Check(usOutcome == "{\"winner_factions\":[\"BLUFOR\"],\"end_reason\":\"FACTION_VICTORY_SCORE\",\"own_result\":\"won\"}", "a US victory: BLUFOR reports won", usOutcome);
-    Check(ussrOutcome == "{\"winner_factions\":[\"BLUFOR\"],\"end_reason\":\"FACTION_VICTORY_SCORE\",\"own_result\":\"lost\"}", "a US victory: OPFOR reports lost", ussrOutcome);
-    SCR_GameModeEndData draw = SCR_GameModeEndData.Create(EGameOverTypes.FACTION_DRAW, null, none);
-    string drawOutcome = StavkaRuntime.Outcome(draw, ussrSide, summary);
-    Check(drawOutcome == "{\"winner_factions\":[],\"end_reason\":\"FACTION_DRAW\",\"own_result\":\"none\"}", "a draw: no winner, none", drawOutcome);
-    SCR_GameModeEndData unknown = SCR_GameModeEndData.Create(EGameOverTypes.FACTION_VICTORY_SCORE, null, unresolved);
-    Check(StavkaRuntime.Outcome(unknown, usSide, summary).IsEmpty(), "an unresolved winner: no outcome", summary);
-    Check(StavkaRuntime.Outcome(null, usSide, summary).IsEmpty(), "no end data: no outcome");
+    string lost = StavkaRuntime.Outcome(SCR_GameModeEndData.Create(EGameOverTypes.FACTION_VICTORY_SCORE, null, winners), ussrSide, summary);
+    Check(lost == "{\"winner_factions\":[\"BLUFOR\"],\"end_reason\":\"FACTION_VICTORY_SCORE\",\"own_result\":\"lost\"}", "a US victory: OPFOR reports lost", lost);
+    string draw = StavkaRuntime.Outcome(SCR_GameModeEndData.Create(EGameOverTypes.FACTION_DRAW, null, none), ussrSide, summary);
+    Check(draw == "{\"winner_factions\":[],\"end_reason\":\"FACTION_DRAW\",\"own_result\":\"none\"}", "a draw: no winner, none", draw);
+    Check(StavkaRuntime.Outcome(SCR_GameModeEndData.Create(EGameOverTypes.FACTION_VICTORY_SCORE, null, unresolved), ussrSide, summary).IsEmpty(), "an unresolved winner: no outcome", summary);
+    Check(StavkaRuntime.Outcome(null, ussrSide, summary).IsEmpty(), "no end data: no outcome");
   }
 
   void Finish()
   {
+    done = true;
+    foreach (StavkaRuntime runtime : Bridges()) runtime.Stop();
     string status = "passed";
     if (failed) status = "failed";
     else if (!unproven.IsEmpty()) status = "inconclusive";

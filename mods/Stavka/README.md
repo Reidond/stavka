@@ -441,11 +441,20 @@ podman run --rm --network none -v stavka-reforger-server:/reforger:ro \
    -stavkaSmoke 1 -stavkaSmokeHq 1 [-stavkaSmokeHqFaction US]'
 ```
 
-Add `-stavkaSmokeHqDual 1` for both seats: `StavkaHqDualSmoke.c` holds the
-US and USSR seats as two dual-mode bridges would, and after 60 s writes
-`stavka-hq-dual-smoke-result.json` with grants, selections, receipts, a player
-in one role, release of one seat and the outcome of a native end data, each
-checked against the other side.
+Add `-stavkaSmokeHqDual 1` for both seats: `StavkaHqDualSmoke.c` starts two
+real bridges from a dual-mode config and puts `StavkaFixtureTransport.c` where
+the network would be. The fixture answers as the Commander would; the
+bridges' own connect, tick, receipt, grant, handback, outcome and disconnect
+code runs unchanged, and `StavkaRuntime.Start` refuses a fixture outside an
+acceptance run. After 60 s it checks, on what each bridge sent: one session
+and epoch as BLUFOR and OPFOR; `hq_squads` accepted where a connect declared
+it and got a 200, off where it was not declared; a grant by tick reply for
+one side only; selections and receipts per side with the same command id; a
+player in one role; one side's handback; a later bridge whose `hq_squads`
+connect gets a 400, and one whose connect answer is invalid, each stopping and
+giving its seat back with squads off while the other side runs on; and the
+outcome of a native end data on ticks and the disconnect. It writes
+`stavka-hq-dual-smoke-result.json`. No acceptance flag is ever set by hand.
 
 After 60 s of world time, `StavkaHqSmoke.c` writes
 `<profile>/profile/stavka-hq-smoke-result.json` with 27 assertions, six of

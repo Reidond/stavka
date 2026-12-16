@@ -27,6 +27,57 @@ class StavkaHttpCallback : RestCallback
   }
 }
 
+// Where a bridge's requests go. The game's REST client in production
+// (StavkaRestTransport); an acceptance run may give a runtime a stand-in
+// before Start, and Start refuses one in any other process. Everything above
+// the transport, connect, tick, receipts and stop, is the same either way.
+class StavkaTransport
+{
+  static const int SENT = 0;
+  static const int NO_CONTEXT = 1;
+  static const int HEADERS_REJECTED = 2;
+
+  // Send one request; its answer comes to owner.Response(generation, ...).
+  int Post(StavkaRuntime owner, int generation, StavkaConfig config, string path, string body) { return NO_CONTEXT; }
+  // Forget the answer of the request in flight.
+  void Abandon() {}
+  // Best effort, no answer awaited.
+  void Disconnect(StavkaConfig config, string body) {}
+  bool IsProduction() { return false; }
+}
+
+class StavkaRestTransport : StavkaTransport
+{
+  ref StavkaHttpCallback callback;
+  RestContext context;
+
+  override int Post(StavkaRuntime owner, int generation, StavkaConfig config, string path, string body)
+  {
+    context = GetGame().GetRestApi().GetContext(config.origin);
+    if (!context) return NO_CONTEXT;
+    if (!context.SetHeaders(config.HeaderDefinition())) return HEADERS_REJECTED;
+    context.SetTimeout(20);
+    callback = new StavkaHttpCallback(owner, generation);
+    context.POST(callback, path, body);
+    return SENT;
+  }
+
+  override void Abandon()
+  {
+    if (callback) callback.owner = null;
+  }
+
+  override void Disconnect(StavkaConfig config, string body)
+  {
+    if (!context) return;
+    // No callbacks into world state that may be gone.
+    callback = new StavkaHttpCallback(null, 0);
+    context.POST(callback, "/api/disconnect", body);
+  }
+
+  override bool IsProduction() { return true; }
+}
+
 class StavkaRuntime
 {
   ref StavkaConfig config;
@@ -52,8 +103,7 @@ class StavkaRuntime
   // How long the seat waits for a first grant before the game's AI commander
   // has it back: time for players to join before the Commander is granted.
   static const float HQ_GRANT_WINDOW_SECONDS = 300;
-  ref StavkaHttpCallback callback;
-  RestContext context;
+  ref StavkaTransport transport = new StavkaRestTransport();
   bool active;
   bool connected;
   bool busy;
@@ -114,6 +164,11 @@ class StavkaRuntime
   bool Start(notnull StavkaConfig loaded)
   {
     if (!Replication.IsServer()) return false;
+    if (!transport || (!transport.IsProduction() && !SCR_BaseGameMode.StavkaSmokeRequested()))
+    {
+      Print("[Stavka] A bridge outside an acceptance run talks only to the Commander; bridge disabled.", LogLevel.ERROR);
+      return false;
+    }
     config = loaded;
     registry = new StavkaGroups(config);
     snapshot = new StavkaSnapshot(registry);
@@ -212,16 +267,13 @@ class StavkaRuntime
       Print("[Stavka] Protocol envelope exceeds native REST limit; bridge stopped.", LogLevel.ERROR);
       return;
     }
-    context = GetGame().GetRestApi().GetContext(config.origin);
-    if (!context) { Fail(0); return; }
-    if (!context.SetHeaders(config.HeaderDefinition()))
-    { active = false; Print("[Stavka] REST headers rejected.", LogLevel.ERROR); return; }
-    context.SetTimeout(20);
     generation++;
-    callback = new StavkaHttpCallback(this, generation);
     busy = true;
     watchdog = registry.Now() + 25;
-    context.POST(callback, pendingPath, pendingBody);
+    int sent = transport.Post(this, generation, config, pendingPath, pendingBody);
+    if (sent == StavkaTransport.NO_CONTEXT) { Fail(0); return; }
+    if (sent == StavkaTransport.HEADERS_REJECTED)
+    { busy = false; active = false; Print("[Stavka] REST headers rejected.", LogLevel.ERROR); return; }
   }
 
   void Response(int requestGeneration, int status, string body)
@@ -334,7 +386,7 @@ class StavkaRuntime
   {
     busy = false;
     generation++;
-    if (callback) callback.owner = null;
+    transport.Abandon();
     // RestContext.reset is unsupported in 1.8. The native timeout bounds the
     // request; invalidate its callback generation instead of pretending to cancel.
     // Auth, stale epoch and semantic errors require operator correction. Never
@@ -440,13 +492,11 @@ class StavkaRuntime
     if (opposition) { opposition.Stop(); opposition = null; }
     if (hq) hq.Release("mission ended");
     generation++;
-    if (callback) callback.owner = null;
-    if (!connected || !context) return;
+    transport.Abandon();
+    if (!connected) return;
     string outcome;
     if (snapshot && !snapshot.outcomeJson.IsEmpty()) outcome = ",\"outcome\":" + snapshot.outcomeJson;
-    // Best effort; no callbacks into world state that may be gone.
-    callback = new StavkaHttpCallback(null, generation);
-    context.POST(callback, "/api/disconnect", "{" + config.IdentityJson() + ",\"reason\":\"mission_ended\"" + outcome + "}");
+    transport.Disconnect(config, "{" + config.IdentityJson() + ",\"reason\":\"mission_ended\"" + outcome + "}");
     connected = false;
     ended = false;
   }
