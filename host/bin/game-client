@@ -20,6 +20,14 @@
 #                                       screenshot into ~/stavka/client/evidence on the
 #                                       host; with a file, also copy the PNG there
 #   host/bin/game-client xdo <args>     xdotool on the display (clicks, keys)
+#   host/bin/game-client capture <start|stop|status|privacy> <stream-id> [args]
+#                                       client-capture in the container: a continuous
+#                                       recording of the display and the game's sound
+#                                       into ~/stavka/client/evidence/capture/<stream-id>
+#   host/bin/game-client stage <stream-id> [dir]
+#                                       copy the closed segments and the stream's
+#                                       metadata to dir (default output/battle-capture/
+#                                       <stream-id> in this checkout) and check them
 #   host/bin/game-client exec <cmd>     a command inside the client container
 #   host/bin/game-client logs           the display's and Steam's recent output
 #
@@ -34,7 +42,11 @@ set -eu
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 host="${STAVKA_HOST:-silverblue}"
-image="localhost/stavka/game-client:latest"
+# STAVKA_CLIENT_IMAGE: the image to start, localhost/stavka/game-client:<tag>
+# or a full image id (64 hex); default :latest. start prints the image id.
+image="${STAVKA_CLIENT_IMAGE:-localhost/stavka/game-client:latest}"
+[[ "$image" =~ ^localhost/stavka/game-client:[A-Za-z0-9_.-]+$ || "$image" =~ ^(sha256:)?[0-9a-f]{64}$ ]] \
+  || { echo "game-client: STAVKA_CLIENT_IMAGE takes localhost/stavka/game-client:<tag> or a full image id" >&2; exit 64; }
 client="stavka-game-client"
 view="stavka-game-client-view"
 # STAVKA_CLIENT_SERVER: the game server container whose network the client
@@ -113,6 +125,7 @@ if ! podman container exists $view; then
     -v ~/$state/run:/run/stavka-client \
     $image /usr/local/bin/client-view >/dev/null
 fi
+echo \"game-client: $client runs image \$(podman inspect $client --format '{{.Image}}')\"
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
   [ -S ~/$state/run/vnc.sock ] && break
   sleep 0.5
@@ -161,10 +174,76 @@ fi"
     if [ -n "$file" ]; then on_host "cat ~/$state/evidence/$(printf '%q' "${path#/evidence/}")" > "$file"; fi
     ;;
   xdo) in_client "xdotool $(quote "$@")" ;;
+  capture)
+    # CAPTURE_FPS, CAPTURE_SIZE, CAPTURE_QP, CAPTURE_SEGMENT and CAPTURE_ENCODER
+    # set here reach client-capture, which checks them.
+    env=""
+    for v in CAPTURE_FPS CAPTURE_SIZE CAPTURE_QP CAPTURE_SEGMENT CAPTURE_ENCODER; do
+      [ -z "${!v:-}" ] || env+="$v=$(printf '%q' "${!v}") "
+    done
+    in_client "${env}client-capture $(quote "$@")"
+    ;;
+  stage)
+    id="${1:-}"
+    [[ "$id" =~ ^[A-Za-z0-9._-]+$ && "$id" != . && "$id" != .. ]] \
+      || { echo "game-client: stage takes a stream id" >&2; exit 64; }
+    dest="${2:-$repo/output/battle-capture/$id}"
+    src="$state/evidence/capture/$id"
+    # Raw footage and its metadata are the owner's only: a new destination is
+    # made owner-only; an existing one must already be the caller's and closed
+    # to everyone else (mode 700), and is never re-permissioned here.
+    if [ -e "$dest" ]; then
+      [ -d "$dest" ] && [ -O "$dest" ] && [ "$(stat -c %a "$dest")" = 700 ] \
+        || { echo "game-client: $dest exists and is not a private directory of yours (mode 700); give a new path, or one you made with mkdir -m 700" >&2; exit 64; }
+    else
+      ( umask 077 && mkdir -p "$dest" )
+    fi
+    # Closed segments only: the muxer lists a segment once it is closed, so the
+    # open one of a running capture, or one an encoder crash left behind, is
+    # never copied. Read by client-capture's rule: every row complete
+    # ("seg-NNNNN.mkv,%f,%f"), the last one with or without its newline, the
+    # names seg-00000.mkv, seg-00001.mkv, ... in order. A truncated or
+    # malformed row, a path, a repeat or a gap stops the copy. No list at all
+    # is a running capture before its first segment closed: metadata only.
+    csv="$(on_host "cat ~/$src/segments.csv 2>/dev/null" || true)"
+    row='^(seg-[0-9]{5}\.mkv),-?[0-9]+\.[0-9]{6},-?[0-9]+\.[0-9]{6}$'
+    i=0; names=""
+    if [ -n "$csv" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        [[ "$line" =~ $row && "${BASH_REMATCH[1]}" = "$(printf 'seg-%05d.mkv' "$i")" ]] \
+          || { echo "game-client: segments.csv of $id line $((i + 1)) is '$line' where a complete row for seg-$(printf '%05d' "$i").mkv belongs; nothing staged" >&2; exit 70; }
+        names+="${BASH_REMATCH[1]}"$'\n'; i=$((i + 1))
+      done <<< "$csv"
+    fi
+    # A closed segment never changes, so the usual size-and-time check skips
+    # one already here. The sidecars change (a privacy entry rewrites
+    # privacy.json and SHA256SUMS, possibly within the second and at the same
+    # size), so they are always copied again.
+    printf '%s' "$names" \
+      | rsync -a --chmod=D700,F600 --files-from=- -e "$ssh_cmd" "$host:$src/" "$dest/"
+    # A SHA256SUMS staged earlier is never checked against newer files.
+    rm -f "$dest/SHA256SUMS"
+    printf '%s\n' segments.csv capture.json clock.csv privacy.json ffmpeg.log stop.txt SHA256SUMS \
+      | rsync -a --ignore-times --chmod=D700,F600 --files-from=- --ignore-missing-args -e "$ssh_cmd" "$host:$src/" "$dest/"
+    if [ -f "$dest/stop.txt" ] && [ "$i" -eq 0 ]; then
+      echo "game-client: $id was stopped with no closed segment; nothing to stage" >&2
+      exit 70
+    elif [ -f "$dest/stop.txt" ] && [ ! -f "$dest/SHA256SUMS" ]; then
+      echo "game-client: $id was stopped but has no SHA256SUMS; its stop failed, see ffmpeg.log and client-capture's message" >&2
+      exit 70
+    elif [ -f "$dest/stop.txt" ]; then
+      # Every file SHA256SUMS lists must be here and match: an incomplete copy fails.
+      ( cd "$dest" && sha256sum --check --quiet --strict SHA256SUMS ) \
+        || { echo "game-client: staged $id in $dest does not match its SHA256SUMS" >&2; exit 70; }
+      echo "game-client: staged $id in $dest, checksums match"
+    else
+      echo "game-client: $id has not been stopped; staged its closed segments so far in $dest, without checksums"
+    fi
+    ;;
   exec) in_client "$(quote "$@")" ;;
   logs)
     on_host "podman logs --tail 20 $client; tail -n 40 ~/$state/run/xvnc.log ~/$state/run/steam.log 2>/dev/null"
     ;;
-  -h|--help|help|'') sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help|'') sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "game-client: unknown command $cmd" >&2; exit 64 ;;
 esac
