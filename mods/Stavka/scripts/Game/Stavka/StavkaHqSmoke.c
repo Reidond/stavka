@@ -198,7 +198,7 @@ class StavkaHqSmoke
     string receipt = Run("select_hq_task", "seize:1", hq.revision);
     Check(receipt == "failed:hq_option_unavailable" && SeizeTasks(config.engineFaction) == own, "no action: a selection with nothing offered is refused and adds no task", receipt);
     hq.Refresh();
-    Check(hq.seat == "vacant" && SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction == config.engineFaction && hq.options.IsEmpty(), "no action: the seat stays Stavka's with nothing offered", hq.ToJson());
+    Check(hq.seat == "vacant" && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds(config.engineFaction) && hq.options.IsEmpty(), "no action: the seat stays Stavka's with nothing offered", hq.ToJson());
     hq.Release("smoke");
     int after = SeizeTasks(config.engineFaction);
     Check(after == own, "no action: the game's own fill also finds nothing to task", own.ToString() + " before, " + after.ToString() + " after release");

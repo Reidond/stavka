@@ -47,6 +47,57 @@ class StavkaHq
   StavkaHqSeatComponent seatView;
   bool shown;
 
+  // The seats held now, by engine faction: two in dual mode, one otherwise.
+  // Weak: a seat leaves the map when it is released.
+  protected static ref map<string, StavkaHq> s_Live;
+  protected static ref ScriptInvoker s_OnTaskMade;
+  protected static ref ScriptInvoker s_OnReleased;
+  protected static ref ScriptInvoker s_OnSeatChanged;
+
+  // Invoked (string engineFaction, string seat) on every change of the seat
+  // between "vacant" and "player", before any later selection is answered.
+  static ScriptInvoker GetOnSeatChanged()
+  {
+    if (!s_OnSeatChanged) s_OnSeatChanged = new ScriptInvoker();
+    return s_OnSeatChanged;
+  }
+
+  // Which seat and which bridge: the engine faction, the session and epoch.
+  string GetFaction() { return config.engineFaction; }
+  string GetSessionId() { return config.sessionId; }
+  int GetEpoch() { return config.epoch; }
+  // The Commander answered 200 to a connect that declared `hq_squads`. Set
+  // only by StavkaRuntime.Response, from the connect answer. An older Commander refuses the key with a 400, so this
+  // stays false and the bridge stops.
+  bool squadsAccepted;
+  // Whether this epoch's connect declared squad execution and was accepted.
+  // Squad code acts only when this is true and InControl().
+  bool SquadsAccepted() { return config.hqMode && config.hqSquads && squadsAccepted; }
+
+  // The held, unreleased seat of this engine faction, or null.
+  static StavkaHq ForFaction(string engineFaction)
+  {
+    if (!s_Live) return null;
+    return s_Live.Get(engineFaction);
+  }
+
+  // Invoked (string engineFaction, string taskId, SCR_CampaignMilitaryBaseComponent base)
+  // after a selection made the game's own Seize task and it was read back.
+  static ScriptInvoker GetOnTaskMade()
+  {
+    if (!s_OnTaskMade) s_OnTaskMade = new ScriptInvoker();
+    return s_OnTaskMade;
+  }
+
+  // Invoked (string engineFaction, string why) once, when that faction's seat
+  // goes back to the game. A player taking the role is not a release: read
+  // `seat` and InControl().
+  static ScriptInvoker GetOnReleased()
+  {
+    if (!s_OnReleased) s_OnReleased = new ScriptInvoker();
+    return s_OnReleased;
+  }
+
   void StavkaHq(StavkaConfig settings, StavkaGroups groups)
   {
     config = settings;
@@ -76,10 +127,19 @@ class StavkaHq
       Print("[Stavka] HQ: no Conflict faction commander for " + config.engineFaction + " in this world; HQ mode needs a Conflict world.", LogLevel.ERROR);
       return false;
     }
-    SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction = config.engineFaction;
+    if (ForFaction(config.engineFaction))
+    {
+      Print("[Stavka] HQ: the " + config.engineFaction + " AI commander seat is already held by another bridge.", LogLevel.ERROR);
+      return false;
+    }
+    SCR_CampaignFactionCommanderHandlerComponent.StavkaHold(config.engineFaction);
+    if (!s_Live) s_Live = new map<string, StavkaHq>();
+    s_Live.Set(config.engineFaction, this);
     seatView = StavkaHqSeatComponent.Spawn();
     if (!seatView) Print("[Stavka] HQ: the map header flag could not be spawned; the map shows the game's own AI header.", LogLevel.WARNING);
-    Print("[Stavka] HQ: Stavka holds the " + config.engineFaction + " AI commander seat while the bridge runs; the game's own seize tasks for it are paused. No squads are spawned or ordered in this mode.", LogLevel.NORMAL);
+    string squads = " No squads are spawned or ordered in this mode.";
+    if (config.hqSquads) squads = " AI squads work Stavka's tasks only if the Commander accepts hq_squads for this epoch.";
+    Print("[Stavka] HQ: Stavka holds the " + config.engineFaction + " AI commander seat while the bridge runs; the game's own seize tasks for it are paused." + squads, LogLevel.NORMAL);
     return true;
   }
 
@@ -89,12 +149,14 @@ class StavkaHq
     if (released) return;
     released = true;
     Publish();
-    if (SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction != config.engineFaction) return;
-    SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction = "";
+    if (s_Live && s_Live.Get(config.engineFaction) == this) s_Live.Remove(config.engineFaction);
+    if (!SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds(config.engineFaction)) return;
+    SCR_CampaignFactionCommanderHandlerComponent.StavkaUnhold(config.engineFaction);
     SCR_CampaignFactionCommanderHandlerComponent handler = Handler();
     SCR_CampaignFaction faction = OwnFaction();
     if (handler && faction) handler.StavkaCheckSeizeTasks(faction);
-    Print("[Stavka] HQ: seat returned to the game's AI commander (" + why + "); its own seize tasks resume. Existing tasks are kept.", LogLevel.NORMAL);
+    Print("[Stavka] HQ: " + config.engineFaction + " seat returned to the game's AI commander (" + why + "); its own seize tasks resume. Existing tasks are kept.", LogLevel.NORMAL);
+    if (s_OnReleased) s_OnReleased.Invoke(config.engineFaction, why);
   }
 
   // Stavka is in control: seat held, a live grant, not released, no player
@@ -102,7 +164,7 @@ class StavkaHq
   bool InControl()
   {
     SCR_CampaignFaction faction = OwnFaction();
-    return !released && granted && faction && faction.IsAICommander() && SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqFaction == config.engineFaction;
+    return !released && granted && faction && faction.IsAICommander() && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds(config.engineFaction);
   }
 
   void Publish()
@@ -199,8 +261,10 @@ class StavkaHq
     RefreshTasks();
     string next = nextSeat;
     foreach (StavkaHqOption listed : options) next += "|" + listed.id;
+    bool seatChanged = nextSeat != seat;
     seat = nextSeat;
     Publish();
+    if (seatChanged && s_OnSeatChanged) s_OnSeatChanged.Invoke(config.engineFaction, seat);
     if (next == signature) return;
     if (!signature.IsEmpty()) revision++;
     signature = next;
@@ -241,6 +305,8 @@ class StavkaHq
       if (taskJson.Count() >= MAX_TASKS) continue;
       string json = "{\"task_id\":" + StavkaWire.Quote(taskId) + ",\"kind\":\"seize\"";
       SCR_CampaignMilitaryBaseTaskEntity baseTask = SCR_CampaignMilitaryBaseTaskEntity.Cast(task);
+      string squads;
+      if (baseTask) squads = SquadsJson(baseTask.GetMilitaryBase());
       if (baseTask && baseTask.GetMilitaryBase())
       {
         foreach (string id, SCR_CampaignMilitaryBaseComponent base : registry.bases)
@@ -248,7 +314,7 @@ class StavkaHq
           if (base == baseTask.GetMilitaryBase()) { json += ",\"target_id\":" + StavkaWire.Quote(id); break; }
         }
       }
-      taskJson.Insert(json + ",\"state\":" + StavkaWire.Quote(state) + "}");
+      taskJson.Insert(json + ",\"state\":" + StavkaWire.Quote(state) + squads + "}");
     }
     foreach (string ended : gone) made.Remove(ended);
   }
@@ -265,13 +331,27 @@ class StavkaHq
     return owners && owners.Contains(faction.GetFactionKey());
   }
 
+  // `,"squads":"can_capture"|"cannot_capture"` on an option or task, only in
+  // an epoch whose connect declared hq_squads and was accepted: whether the
+  // engine lets AI alone take the base (its seizing component's
+  // m_bCapturingRequiresPlayer, as the world sets it). No key on a base with
+  // no seizing component, or in any other epoch.
+  string SquadsJson(SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!SquadsAccepted() || !base) return "";
+    SCR_CampaignSeizingComponent seizing = StavkaGroups.Seizing(base);
+    if (!seizing) return "";
+    if (seizing.StavkaRequiresPlayer()) return ",\"squads\":\"cannot_capture\"";
+    return ",\"squads\":\"can_capture\"";
+  }
+
   string ToJson()
   {
     array<string> optionJson = {};
     foreach (StavkaHqOption option : options)
     {
       optionJson.Insert("{\"option_id\":" + StavkaWire.Quote(option.id) + ",\"kind\":\"seize\",\"target_id\":" + StavkaWire.Quote(option.targetId)
-        + ",\"label\":" + StavkaWire.Quote(option.label) + "}");
+        + ",\"label\":" + StavkaWire.Quote(option.label) + SquadsJson(registry.bases.Get(option.targetId)) + "}");
     }
     return "{\"revision\":" + revision.ToString() + ",\"seat\":" + StavkaWire.Quote(seat) + ",\"options\":" + StavkaSnapshot.Join(optionJson)
       + ",\"tasks\":" + StavkaSnapshot.Join(taskJson) + "}";
@@ -299,9 +379,9 @@ class StavkaHq
     SCR_CampaignFactionCommanderHandlerComponent handler = Handler();
     if (!handler) { registry.Result(command.id, "failed", "hq_native_refused"); return; }
     // The vanilla AI commander's own call; the task id is the game's.
-    SCR_CampaignFactionCommanderHandlerComponent.s_bStavkaHqCreating = true;
+    SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqCreating = faction.GetFactionKey();
     handler.CreateSeizeTask(faction, base, -1);
-    SCR_CampaignFactionCommanderHandlerComponent.s_bStavkaHqCreating = false;
+    SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqCreating = "";
     string taskId = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, faction.GetFactionKey(), base.GetCallsign());
     SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
     if (!Made(task, faction, base))
@@ -313,6 +393,7 @@ class StavkaHq
     made.Set(taskId, "created");
     Print("[Stavka] HQ select " + command.id + ": native task " + taskId + " (Seize " + chosen.targetId + ") made by the " + faction.GetFactionKey() + " AI commander seat; visible to the faction's players.", LogLevel.NORMAL);
     registry.Result(command.id, "completed", taskId);
+    if (s_OnTaskMade) s_OnTaskMade.Invoke(faction.GetFactionKey(), taskId, base);
     Refresh();
   }
 }
@@ -324,15 +405,35 @@ class StavkaHq
 // own selection goes through the same call.
 modded class SCR_CampaignFactionCommanderHandlerComponent
 {
-  static FactionKey s_sStavkaHqFaction;
-  static bool s_bStavkaHqCreating;
+  // The factions whose AI seat Stavka holds: one, or US and USSR in dual mode.
+  protected static ref array<string> s_aStavkaHqFactions;
+  // The faction a Stavka selection is being made for right now, else empty:
+  // only that faction's call passes the hold.
+  static string s_sStavkaHqCreating;
+
+  static bool StavkaHolds(string factionKey)
+  {
+    return s_aStavkaHqFactions && !factionKey.IsEmpty() && s_aStavkaHqFactions.Contains(factionKey);
+  }
+
+  static void StavkaHold(string factionKey)
+  {
+    if (!s_aStavkaHqFactions) s_aStavkaHqFactions = {};
+    if (!s_aStavkaHqFactions.Contains(factionKey)) s_aStavkaHqFactions.Insert(factionKey);
+  }
+
+  static void StavkaUnhold(string factionKey)
+  {
+    if (s_aStavkaHqFactions) s_aStavkaHqFactions.RemoveItem(factionKey);
+  }
 
   override void CreateSeizeTask(notnull SCR_CampaignFaction faction, SCR_CampaignMilitaryBaseComponent targetBase, int playerid)
   {
     // Only the AI commander's fill comes here (CheckSeizeTasks, which itself
     // skips a faction a player commands); a player commander's tasks go
     // through SCR_CampaignFactionCommanderPlayerComponent and are never held.
-    if (!s_bStavkaHqCreating && !s_sStavkaHqFaction.IsEmpty() && faction.GetFactionKey() == s_sStavkaHqFaction && faction.IsAICommander()) return;
+    string key = faction.GetFactionKey();
+    if (key != s_sStavkaHqCreating && StavkaHolds(key) && faction.IsAICommander()) return;
     super.CreateSeizeTask(faction, targetBase, playerid);
   }
 

@@ -14,6 +14,10 @@ class StavkaSnapshot
   ref array<string> pendingContacts = {};
   int pendingEventCount;
   int acknowledgedTick = -1;
+  // The stock mission's result (StavkaRuntime.Outcome), set once the game
+  // mode ended and only for a Commander that asked for it: every tick's
+  // mission carries it whole from then on.
+  string outcomeJson;
 
   void StavkaSnapshot(StavkaGroups groups) { registry = groups; }
 
@@ -44,10 +48,12 @@ class StavkaSnapshot
       if (affiliation.GetAffiliatedFaction().GetFactionKey() == config.engineFaction) friendly++;
       else enemy++;
     }
+    string outcome;
+    if (!outcomeJson.IsEmpty()) outcome = ",\"outcome\":" + outcomeJson;
     return "{\"id\":" + StavkaWire.Quote(config.missionId) + ",\"epoch\":" + config.epoch.ToString()
       + ",\"name\":" + StavkaWire.Quote(config.missionId) + ",\"map\":" + StavkaWire.Quote(config.mapName)
       + ",\"time_elapsed_seconds\":" + StavkaWire.Number(registry.Now())
-      + ",\"player_count\":{\"friendly\":" + friendly.ToString() + ",\"enemy\":" + enemy.ToString() + "}}";
+      + ",\"player_count\":{\"friendly\":" + friendly.ToString() + ",\"enemy\":" + enemy.ToString() + "}" + outcome + "}";
   }
 
   string Build(int tick, bool forceFull)

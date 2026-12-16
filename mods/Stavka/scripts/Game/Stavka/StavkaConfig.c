@@ -38,6 +38,17 @@ class StavkaConfig
   // commander seat in Conflict and nothing else. Profile `"hq_mode": true` or
   // start parameter `-stavkaHqMode 1`.
   bool hqMode;
+  // Both native HQ seats in one match (StavkaHq.c, "Both seats"): two bridges,
+  // US as BLUFOR and USSR as OPFOR, on the same session, mission, epoch and
+  // credentials. Profile `"hq_dual": true` or `-stavkaHqDual 1`; needs HQ mode.
+  bool hqDual;
+  // HQ mode with squad execution (StavkaHqSquads*.c): declared to the
+  // Commander once, at connect (`"hq_squads":true`), so the grant says so
+  // before it is given. Profile `"hq_squads": true` or `-stavkaHqSquads 1`;
+  // needs HQ mode. Without it no squad is spawned or ordered in HQ mode.
+  // Pending: nothing in this addon executes squads yet (README, "Squad
+  // execution"); the flag only declares the capability.
+  bool hqSquads;
   ref map<string, ResourceName> templates = new map<string, ResourceName>();
 
   // Why a profile that exists was refused: a field name, never a value.
@@ -90,6 +101,18 @@ class StavkaConfig
       if (value != "1") return false;
       hqMode = true;
     }
+    if (System.GetCLIParam("stavkaHqDual", value))
+    {
+      rejected = "stavkaHqDual";
+      if (value != "1") return false;
+      hqDual = true;
+    }
+    if (System.GetCLIParam("stavkaHqSquads", value))
+    {
+      rejected = "stavkaHqSquads";
+      if (value != "1") return false;
+      hqSquads = true;
+    }
     if (!StartParameter("stavkaSessionId", sessionId)) return false;
     if (!StartParameter("stavkaMissionId", missionId)) return false;
     if (!StartParameter("stavkaMapName", mapName)) return false;
@@ -103,6 +126,8 @@ class StavkaConfig
       ConfigureTemplates();
     }
     if (!StartParameter("stavkaFaction", faction)) return false;
+    if (hqDual && !hqMode) { rejected = "stavkaHqDual"; return false; }
+    if (hqSquads && !hqMode) { rejected = "stavkaHqSquads"; return false; }
     rejected = "";
     return true;
   }
@@ -161,6 +186,8 @@ class StavkaConfig
     if (context.DoesKeyExist("upload_terrain") && !context.ReadValue("upload_terrain", uploadTerrain)) return false;
     if (context.DoesKeyExist("opposition") && !context.ReadValue("opposition", opposition)) { rejected = "opposition"; return false; }
     if (context.DoesKeyExist("hq_mode") && !context.ReadValue("hq_mode", hqMode)) { rejected = "hq_mode"; return false; }
+    if (context.DoesKeyExist("hq_squads") && !context.ReadValue("hq_squads", hqSquads)) { rejected = "hq_squads"; return false; }
+    if (context.DoesKeyExist("hq_dual") && !context.ReadValue("hq_dual", hqDual)) { rejected = "hq_dual"; return false; }
     if (context.DoesKeyExist("map_resolution_meters") && !context.ReadValue("map_resolution_meters", mapResolution)) return false;
     if (maxGroups < 1 || maxGroups > MAX_GROUPS_CEILING) { rejected = "max_groups"; return false; }
     if (manpower < 0 || manpower > 10000) { rejected = "manpower"; return false; }
@@ -172,6 +199,48 @@ class StavkaConfig
     }
     ConfigureTemplates();
     return templates.Count() > 0;
+  }
+
+  // The protocol faction each engine faction is known by in dual mode.
+  static string DualFaction(string engine)
+  {
+    if (engine == "US") return "BLUFOR";
+    if (engine == "USSR") return "OPFOR";
+    return "";
+  }
+
+  // One side's settings in dual mode: everything is shared but the faction.
+  StavkaConfig Side(string engine)
+  {
+    StavkaConfig side = new StavkaConfig();
+    side.enabled = enabled;
+    side.origin = origin;
+    side.apiKey = apiKey;
+    side.accessClientId = accessClientId;
+    side.accessClientSecret = accessClientSecret;
+    side.sessionId = sessionId;
+    side.missionId = missionId;
+    side.epoch = epoch;
+    side.mapName = mapName;
+    side.doctrine = doctrine;
+    side.maxGroups = maxGroups;
+    side.manpower = manpower;
+    side.fullInterval = fullInterval;
+    side.interval = interval;
+    side.movementThreshold = movementThreshold;
+    side.contactExpiry = contactExpiry;
+    side.detectionRange = detectionRange;
+    side.mapResolution = mapResolution;
+    side.adoptExistingGroups = adoptExistingGroups;
+    side.uploadTerrain = uploadTerrain;
+    side.opposition = opposition;
+    side.hqMode = true;
+    side.hqDual = true;
+    side.hqSquads = hqSquads;
+    side.engineFaction = engine;
+    side.faction = DualFaction(engine);
+    side.ConfigureTemplates();
+    return side;
   }
 
   void ConfigureTemplates()
@@ -210,6 +279,7 @@ class StavkaConfig
   {
     string hq;
     if (hqMode) hq = ",\"hq_mode\":true";
+    if (hqMode && hqSquads) hq += ",\"hq_squads\":true";
     return "{" + IdentityJson() + ",\"mission_id\":" + StavkaWire.Quote(missionId)
       + ",\"map_name\":" + StavkaWire.Quote(mapName) + ",\"doctrine\":" + StavkaWire.Quote(doctrine) + hq + "}";
   }

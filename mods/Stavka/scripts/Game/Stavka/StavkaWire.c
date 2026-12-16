@@ -142,6 +142,10 @@ class StavkaWire
     {
       if (!context.ReadValue("report_player_control", reply.reportPlayerControl)) return null;
     }
+    if (context.DoesKeyExist("report_outcome"))
+    {
+      if (!context.ReadValue("report_outcome", reply.reportOutcome)) return null;
+    }
     if (!context.EndObject() || !context.StartObject("commander_status")) return null;
     if (!ReadText(context, "mode", reply.mode)) return null;
     if (reply.mode != "rule" && reply.mode != "llm" && reply.mode != "degraded") return null;
@@ -187,6 +191,9 @@ class StavkaTickReply
   // `group_control_returned` event. One that never says so sees a squad a
   // player took leave the snapshot, as it always did.
   bool reportPlayerControl;
+  // The Commander reads `mission.outcome` and the disconnect's `outcome`, the
+  // stock mission's own result. One that never says so refuses the key.
+  bool reportOutcome;
   string mode;
   ref array<ref StavkaCommand> commands = {};
 }
