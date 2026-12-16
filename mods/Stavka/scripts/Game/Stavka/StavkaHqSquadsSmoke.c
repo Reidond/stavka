@@ -385,14 +385,20 @@ class StavkaHqSquadsSmoke
     }
     if (endStep == 4)
     {
-      // The bridge's first request goes out about 2 s after its start.
-      if (refused && refused.active && now - refusedAt < 30) return;
+      // The 400 answers synchronously and stops the bridge; the seat is given
+      // back on the bridge's next Update. Wait, at most 30 s, for both.
+      bool settled = refused && !refused.active && StavkaHq.ForFaction(refusedEngine) == null;
+      if (!settled && now - refusedAt < 30) return;
+      Print("[StavkaHqSquadsSmoke] the refused bridge settled " + Math.Round(now - refusedAt).ToString() + " s after its start (settled " + settled.ToString() + ").", LogLevel.NORMAL);
       SCR_CampaignMilitaryBaseComponent again = Home(refusedEngine);
       float supplies = -1;
       if (again) supplies = again.GetSupplies();
-      bool noExecutor = !StavkaHqSquads.ForFaction(refusedEngine) || StavkaHqSquads.ForFaction(refusedEngine).stopped;
-      Check(refused && refusedWire.Saw("/api/connect", "\"hq_squads\":true") && !refused.active && refused.hq && !refused.hq.SquadsAccepted() && StavkaHq.ForFaction(refusedEngine) == null && noExecutor
-        && Math.AbsFloat(supplies - refusedSupplies) < 0.5,
+      // No executor ran, so nothing could be recruited; supplies may only
+      // have risen by themselves, never fallen.
+      StavkaHqSquads latest = StavkaHqSquads.Last(refusedEngine);
+      bool noNewExecutor = !StavkaHqSquads.ForFaction(refusedEngine) && (!latest || latest.stopped);
+      Check(refused && refusedWire.Saw("/api/connect", "\"hq_squads\":true") && refusedWire.Count("/api/tick") == 0 && !refused.active && refused.hq && !refused.hq.SquadsAccepted()
+        && StavkaHq.ForFaction(refusedEngine) == null && noNewExecutor && supplies >= refusedSupplies - 0.5,
         refusedEngine + ": a connect the Commander refuses (400) stops the bridge, gives the seat back, runs no squads and spends nothing",
         "supplies " + Math.Round(refusedSupplies).ToString() + " -> " + Math.Round(supplies).ToString());
       endStep = 5;
