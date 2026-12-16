@@ -55,19 +55,27 @@ ours() {
 recording() { ours; }
 # The closed segments, from the muxer's segments.csv: one name per line,
 # seg-00000.mkv, seg-00001.mkv, ... in order with none missing or repeated,
-# each a nonempty file here. Fails on anything else. A segment the encoder was
-# still writing when it ended is not in the list: it stays on disk, outside
+# each a nonempty file here. Every row must be complete, as the muxer writes it
+# ("seg-NNNNN.mkv,%f,%f"), the last one too, with or without its final newline;
+# a truncated or malformed row fails, as does a list with no row. game-client
+# stage reads the list by the same rule. A segment the encoder was still
+# writing when it ended is not in the list: it stays on disk, outside
 # SHA256SUMS and staging, and is named in a warning.
+row='^(seg-[0-9]{5}\.mkv),-?[0-9]+\.[0-9]{6},-?[0-9]+\.[0-9]{6}$'
 closed_segments() {
-  local name i=0 f
+  local line name i=0 f
   [ -s "$dir/segments.csv" ] || { echo "client-capture: $id has no closed segment (segments.csv is empty or missing)" >&2; return 70; }
-  while IFS=, read -r name _; do
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ $row ]] \
+      || { echo "client-capture: segments.csv of $id line $((i + 1)) is not a complete row 'seg-NNNNN.mkv,start,end': '$line'" >&2; return 70; }
+    name="${BASH_REMATCH[1]}"
     [ "$name" = "$(printf 'seg-%05d.mkv' "$i")" ] \
       || { echo "client-capture: segments.csv of $id line $((i + 1)) names '$name', expected $(printf 'seg-%05d.mkv' "$i")" >&2; return 70; }
     [ -f "$dir/$name" ] && [ ! -L "$dir/$name" ] && [ -s "$dir/$name" ] \
       || { echo "client-capture: $name of $id is listed as closed but is missing or empty" >&2; return 70; }
     echo "$name"; i=$((i + 1))
   done < "$dir/segments.csv"
+  [ "$i" -gt 0 ] || { echo "client-capture: $id has no closed segment" >&2; return 70; }
   for f in "$dir"/seg-*.mkv; do
     [ -e "$f" ] || continue
     name=$(basename "$f")

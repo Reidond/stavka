@@ -560,8 +560,10 @@ host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
   this stream's segments; when the encoder has already exited it closes the
   stream as it is. `SHA256SUMS` and `stage` cover exactly the closed segments
   `segments.csv` lists (`seg-00000.mkv` on, in order, none missing, none
-  empty); a segment the encoder was still writing stays on disk, outside both,
-  and `stop` names it in a warning. A new recording takes a new stream id with
+  empty), read by one rule: every row complete as the muxer writes it, the
+  last one with or without its newline. A truncated or malformed row, or a
+  stopped stream with no closed segment, fails both. A segment the encoder was
+  still writing stays on disk, outside both, and `stop` names it in a warning. A new recording takes a new stream id with
   the same role.
 - **Image.** `STAVKA_CLIENT_IMAGE=localhost/stavka/game-client:<tag>` (or a
   full image id) starts another build of the image; `start` prints the id it

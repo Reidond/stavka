@@ -200,16 +200,21 @@ fi"
     fi
     # Closed segments only: the muxer lists a segment once it is closed, so the
     # open one of a running capture, or one an encoder crash left behind, is
-    # never copied. The list must be seg-00000.mkv, seg-00001.mkv, ... in
-    # order; any other name (a path, a repeat, a gap) stops the copy.
-    segs="$(on_host "cut -d, -f1 ~/$src/segments.csv 2>/dev/null" || true)"
+    # never copied. Read by client-capture's rule: every row complete
+    # ("seg-NNNNN.mkv,%f,%f"), the last one with or without its newline, the
+    # names seg-00000.mkv, seg-00001.mkv, ... in order. A truncated or
+    # malformed row, a path, a repeat or a gap stops the copy. No list at all
+    # is a running capture before its first segment closed: metadata only.
+    csv="$(on_host "cat ~/$src/segments.csv 2>/dev/null" || true)"
+    row='^(seg-[0-9]{5}\.mkv),-?[0-9]+\.[0-9]{6},-?[0-9]+\.[0-9]{6}$'
     i=0; names=""
-    while IFS= read -r name; do
-      [ -n "$name" ] || continue
-      [ "$name" = "$(printf 'seg-%05d.mkv' "$i")" ] \
-        || { echo "game-client: segments.csv of $id names '$name' where seg-$(printf '%05d' "$i").mkv belongs; nothing staged" >&2; exit 70; }
-      names+="$name"$'\n'; i=$((i + 1))
-    done <<< "$segs"
+    if [ -n "$csv" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        [[ "$line" =~ $row && "${BASH_REMATCH[1]}" = "$(printf 'seg-%05d.mkv' "$i")" ]] \
+          || { echo "game-client: segments.csv of $id line $((i + 1)) is '$line' where a complete row for seg-$(printf '%05d' "$i").mkv belongs; nothing staged" >&2; exit 70; }
+        names+="${BASH_REMATCH[1]}"$'\n'; i=$((i + 1))
+      done <<< "$csv"
+    fi
     # A closed segment never changes, so the usual size-and-time check skips
     # one already here. The sidecars change (a privacy entry rewrites
     # privacy.json and SHA256SUMS, possibly within the second and at the same
@@ -220,7 +225,10 @@ fi"
     rm -f "$dest/SHA256SUMS"
     printf '%s\n' segments.csv capture.json clock.csv privacy.json ffmpeg.log stop.txt SHA256SUMS \
       | rsync -a --ignore-times --chmod=D700,F600 --files-from=- --ignore-missing-args -e "$ssh_cmd" "$host:$src/" "$dest/"
-    if [ -f "$dest/stop.txt" ] && [ ! -f "$dest/SHA256SUMS" ]; then
+    if [ -f "$dest/stop.txt" ] && [ "$i" -eq 0 ]; then
+      echo "game-client: $id was stopped with no closed segment; nothing to stage" >&2
+      exit 70
+    elif [ -f "$dest/stop.txt" ] && [ ! -f "$dest/SHA256SUMS" ]; then
       echo "game-client: $id was stopped but has no SHA256SUMS; its stop failed, see ffmpeg.log and client-capture's message" >&2
       exit 70
     elif [ -f "$dest/stop.txt" ]; then
