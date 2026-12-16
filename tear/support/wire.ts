@@ -182,6 +182,14 @@ export interface Detail {
       readonly request_budget: number;
       readonly requests_used: number;
     } | null;
+    readonly hq_mode?: true;
+    readonly hq_squads?: true;
+    /** How the game ended the epoch, as it first reported it. */
+    readonly outcome?: {
+      readonly winner_factions: ReadonlyArray<string>;
+      readonly end_reason: string;
+      readonly own_result: "won" | "lost" | "none";
+    };
   };
   readonly decisions: ReadonlyArray<{
     readonly id: string;

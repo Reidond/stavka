@@ -1,5 +1,5 @@
 import { ago, dateTime } from "@stavka/app/view/format";
-import { groupCountText, NATIVE_HQ, pauseNotices } from "@stavka/app/view/session";
+import { groupCountText, nativeHqOf, outcomeText, pauseNotices } from "@stavka/app/view/session";
 import type { SessionSummary } from "@stavka/commander-api";
 
 import { table } from "../text";
@@ -44,20 +44,31 @@ export const noticeLines = (summary: SessionSummary, now: number): ReadonlyArray
 /** The table of the Sessions page. */
 export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number): string =>
   table(
-    ["Session", "Faction", "Mission", "Control", "Link", "Last tick", "Groups", "AI grant"],
+    [
+      "Session",
+      "Faction",
+      "Mission",
+      "Control",
+      "Link",
+      "Last tick",
+      "Groups",
+      "AI grant",
+      "Result",
+    ],
     rows.map((summary) => [
       summary.session_id,
       summary.faction,
       `${summary.mission_id} (${summary.map_name}, epoch ${summary.mission_epoch}, ${summary.doctrine})`,
       [
         controlText[summary.mode].word,
-        ...(summary.hq_mode === true ? [NATIVE_HQ.word] : []),
+        ...(nativeHqOf(summary) === null ? [] : [nativeHqOf(summary)!.word]),
         ...pauseNotices(summary, now).map((notice) => notice.title),
       ].join("; "),
       linkText(summary),
       tickText(summary, now),
       groupCountText(summary),
       grantText(summary, now),
+      outcomeText(summary) ?? "",
     ]),
   );
 

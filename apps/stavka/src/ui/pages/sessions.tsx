@@ -16,6 +16,7 @@ import {
   GrantSummary,
   ModeBadge,
   NativeHqBadge,
+  OutcomeBadge,
   PauseNotices,
   SessionControls,
   TickAge,
@@ -229,6 +230,7 @@ function LiveSession(props: SessionProps) {
               {summary.map_name} · {summary.faction}
             </h3>
             <ConnectionBadge summary={summary} />
+            <OutcomeBadge summary={summary} />
           </div>
           <span className="font-mono text-sm wrap-anywhere">{summary.session_id}</span>
           <Mission summary={summary} />
@@ -269,6 +271,7 @@ function HistoryRow(props: SessionProps) {
           </span>
         </RouteLink>
         <ConnectionBadge summary={summary} />
+        <OutcomeBadge summary={summary} />
         <div className="text-xs text-fg-muted sm:w-32">
           Last tick {ago(summary.last_tick_at_ms, now)}
         </div>

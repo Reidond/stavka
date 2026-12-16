@@ -13,7 +13,7 @@ export const HQ_INSTRUCTIONS = `You hold the faction commander seat in an Arma R
 
 Your only action is to create one native HQ task from "options": each is a task the game itself says the faction may create now (today only "seize": order the faction to seize a campaign base). The game shows the task to the faction's players and AI.
 
-You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. You are told nothing else about the enemy.
+You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. "targets" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: "friendly" (yours), "enemy", "neutral" (which may also mean out of your radio range, so unknown) or "contested" (enemies near the base's owner), and "capture_progress" (1 on a base you hold; between 0 and 1 while your capture runs). "bases_held" counts the bases your map shows as yours. A task that is no longer live was not necessarily carried out: only a target that reads "friendly" was taken. When an option or task has "squads", the game's AI squads carry out your tasks: "can_capture" means they can take that base, "cannot_capture" means only players can, so AI squads will not take it. You are told nothing else about the enemy.
 
 Answer with one JSON object that matches the schema:
 - "intent": one line stating what you want the faction to achieve now.
@@ -59,6 +59,22 @@ const optionOf = (command: CommandRecord): string =>
     ? command.command.params.option_id
     : command.command.type;
 
+/**
+ * The faction's own view of the bases it targeted, as its snapshot shows
+ * them: nothing the faction's map does not show.
+ */
+const targetsOf = (world: World, ids: ReadonlyArray<string | null | undefined>) => {
+  const wanted = new Set(ids.filter((id): id is string => typeof id === "string" && id !== ""));
+  return world.objectives
+    .filter((objective) => wanted.has(objective.id))
+    .map((objective) => ({
+      target_id: objective.id,
+      name: objective.name,
+      status: objective.status,
+      capture_progress: round(objective.capture_progress, 2),
+    }));
+};
+
 /** What the model sees: only what the game showed the faction. */
 export const buildHqSituation = (input: HqSituationInput) => {
   const { world, hq } = input;
@@ -75,13 +91,21 @@ export const buildHqSituation = (input: HqSituationInput) => {
       kind: option.kind,
       label: option.label,
       ...(option.target_id === undefined ? {} : { target_id: option.target_id }),
+      ...(option.squads === undefined ? {} : { squads: option.squads }),
     })),
     live_tasks: (hq.tasks ?? []).map((task) => ({
       task_id: task.task_id,
       kind: task.kind,
       state: task.state,
       ...(task.target_id === undefined ? {} : { target_id: task.target_id }),
+      ...(task.squads === undefined ? {} : { squads: task.squads }),
     })),
+    targets: targetsOf(world, [
+      ...(hq.tasks ?? []).map((task) => task.target_id),
+      ...input.recent.flatMap(({ commands }) => commands.map((command) => command.objective_id)),
+    ]),
+    bases_held: world.objectives.filter((objective) => objective.status === "friendly").length,
+    bases_total: world.objectives.length,
     pending_selections: input.pending.map(optionOf),
     recent_decisions: input.recent.map(({ decision, commands }) => ({
       intent: decision.intent,

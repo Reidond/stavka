@@ -115,6 +115,7 @@ export const observe = async (
             readonly mode: string;
             readonly mission_ended: boolean;
             readonly grant: { readonly requests_used: number } | null;
+            readonly outcome?: unknown;
           };
           readonly decisions: ReadonlyArray<Record<string, unknown>>;
           readonly receipts: ReadonlyArray<Record<string, unknown>>;
@@ -131,6 +132,10 @@ export const observe = async (
                 mode: session.summary.mode,
                 mission_ended: session.summary.mission_ended,
                 requests_used: session.summary.grant?.requests_used ?? null,
+                // Only a session the game reported an end to has one; older cases read as before.
+                ...(session.summary.outcome === undefined
+                  ? {}
+                  : { outcome: session.summary.outcome }),
                 // Oldest first, without wall-clock noise.
                 decisions: session.decisions
                   .map((decision) => ({

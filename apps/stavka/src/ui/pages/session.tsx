@@ -10,6 +10,7 @@ import {
   GrantSummary,
   ModeBadge,
   NativeHqBadge,
+  OutcomeBadge,
   PauseNotices,
   SessionControls,
   TickAge,
@@ -38,7 +39,8 @@ import {
   hqControl,
   hqTaskRows,
   modeWord,
-  NATIVE_HQ,
+  HQ_EXECUTION_NOT_REPORTED,
+  nativeHqOf,
   playerHeldCount,
   playerHold,
   triggerText,
@@ -420,8 +422,8 @@ function ControlStrip(props: {
           </span>
         </Cell>
         {summary.hq_mode === true ? (
-          <Cell label={NATIVE_HQ.word}>
-            <span title={NATIVE_HQ.text}>
+          <Cell label={nativeHqOf(summary)!.word}>
+            <span title={nativeHqOf(summary)!.text}>
               {summary.mission_ended || !summary.connected ? "Last: " : ""}
               {hqSeatParts(props.detail.hq, !summary.mission_ended && summary.connected).seat}
             </span>
@@ -568,6 +570,9 @@ function HqSeat(props: { readonly detail: SessionDetail }) {
           <p className="m-0 text-xs text-fg-muted">{HQ_LAST_TASKS}</p>
         )}
         {tasks.length === 0 ? null : (
+          <p className="m-0 text-xs text-fg-muted">{HQ_EXECUTION_NOT_REPORTED}</p>
+        )}
+        {tasks.length === 0 ? null : (
           <Table>
             <thead>
               <tr>
@@ -691,6 +696,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
         <ModeBadge mode={summary.mode} />
         <NativeHqBadge summary={summary} />
         <ConnectionBadge summary={summary} />
+        <OutcomeBadge summary={summary} />
       </PageHeader>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 p-2.5">
         {detail.error === undefined ? null : (

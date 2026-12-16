@@ -8,7 +8,10 @@ import {
   endMissionText,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
+  grantAcknowledgesSquads,
+  HQ_EXECUTION_NOT_REPORTED,
   hqGrantNote,
+  hqSquadsGrant,
   hqOptionRows,
   HQ_LAST_TASKS,
   hqSeatShort,
@@ -16,8 +19,9 @@ import {
   hqControl,
   hqTaskRows,
   modeWord,
-  NATIVE_HQ,
+  nativeHqOf,
   noAnswerText,
+  outcomeText,
   orderText,
   PLAYER_HELD,
   playerHeldCount,
@@ -127,9 +131,10 @@ const stripText = (detail: SessionDetail, now: number): string => {
         ? "unknown"
         : `${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`,
     ],
+    ["Result", outcomeText(summary)],
     summary.hq_mode === true
       ? [
-          NATIVE_HQ.word,
+          nativeHqOf(summary)!.word,
           `${summary.mission_ended || !summary.connected ? "last reported: " : ""}${hqSeatShort(detail.hq, !summary.mission_ended && summary.connected)}`,
         ]
       : [
@@ -191,12 +196,13 @@ const showText = (detail: SessionDetail): string => {
       ? section(
           `Native commander seat${detail.hq === undefined ? "" : ` (revision ${detail.hq.revision})`}`,
           blocks(
-            NATIVE_HQ.text,
+            nativeHqOf(summary)!.text,
             hqSeatText(detail.hq, !summary.mission_ended && summary.connected),
             detail.hq === undefined || (detail.hq.tasks ?? []).length === 0
               ? null
               : blocks(
                   !summary.mission_ended && summary.connected ? null : HQ_LAST_TASKS,
+                  HQ_EXECUTION_NOT_REPORTED,
                   table(HQ_TASK_COLUMNS, hqTaskRows(detail.hq, objectives)),
                 ),
             detail.hq === undefined
@@ -686,8 +692,8 @@ const grant = (
       );
     }
     const epoch = epochOf(input.epoch, summary);
-    yield* explain(
-      renew ? "Renew grant" : "Grant AI",
+    const title = renew ? "Renew grant" : "Grant AI";
+    const description = [
       [
         `Authorizes model use for ${input.session}, faction ${input.faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the mission restarts.`,
         hqGrantNote(summary),
@@ -695,7 +701,20 @@ const grant = (
         .filter((line) => line !== null)
         .join(" "),
       `Request budget ${input.budget}; expires after ${input.minutes} minutes.`,
-    );
+    ];
+    const squads = grantAcknowledgesSquads(summary);
+    const squadsNote = hqSquadsGrant(summary);
+    // Squads act on the model's choices: the owner confirms that knowingly,
+    // as in the page's dialog, unless --yes.
+    if (squads.hq_squads === true && squadsNote !== null) {
+      yield* confirm({
+        title,
+        description: [...description, `${squadsNote.title}: ${squadsNote.text}`],
+        action: "Grant AI and squads",
+      });
+    } else {
+      yield* explain(title, ...description);
+    }
     const granted = yield* operator.call((api) =>
       api.sessions.grant({
         params: paramsOf(input),
@@ -703,6 +722,7 @@ const grant = (
           mission_epoch: epoch,
           request_budget: input.budget,
           expires_at_ms: Date.now() + input.minutes * 60_000,
+          ...squads,
         },
       }),
     );
@@ -717,6 +737,7 @@ export const sessionGrant = define({
   details: [
     "The dialog's fields are --budget (default 500) and --minutes (default 120).",
     "The grantor is the Access identity the deployment verified; the CLI cannot choose it.",
+    "On a native seat with squads it prints what the squads do and asks for confirmation unless --yes; the grant then acknowledges them.",
   ],
   config: grantConfig,
   run: (input) => grant(input, false),

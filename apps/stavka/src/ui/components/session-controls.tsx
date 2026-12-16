@@ -10,9 +10,12 @@ import { ConfirmAction, Modal } from "../kit/overlay";
 import {
   debriefPlan,
   endMissionText,
+  grantAcknowledgesSquads,
   hqEnded,
   hqGrantNote,
-  NATIVE_HQ,
+  hqSquadsGrant,
+  nativeHqOf,
+  outcomeText,
   pauseNotices,
   revokeDialog,
 } from "../session-view";
@@ -67,13 +70,28 @@ export function PauseNotices(props: {
   );
 }
 
-/** Marks a native-seat session (`hq_mode`); nothing on a squad session. */
-export function NativeHqBadge(props: { readonly summary: Pick<SessionSummary, "hq_mode"> }) {
-  return props.summary.hq_mode === true ? (
-    <span title={NATIVE_HQ.text}>
-      <Badge tone="blue">{NATIVE_HQ.word}</Badge>
+/** Marks a native-seat session (`hq_mode`), and one whose tasks squads carry out; nothing on a squad session. */
+export function NativeHqBadge(props: {
+  readonly summary: Pick<SessionSummary, "hq_mode" | "hq_squads">;
+}) {
+  const native = nativeHqOf(props.summary);
+  return native === null ? null : (
+    <span title={native.text}>
+      <Badge tone="blue">{native.word}</Badge>
     </span>
-  ) : null;
+  );
+}
+
+/** How the game itself ended the mission; nothing while it runs and nothing was reported. */
+export function OutcomeBadge(props: {
+  readonly summary: Pick<SessionSummary, "mission_ended" | "outcome">;
+}) {
+  const text = outcomeText(props.summary);
+  if (text === null) return null;
+  const result = props.summary.outcome?.own_result;
+  return (
+    <Badge tone={result === "won" ? "green" : result === "lost" ? "red" : "neutral"}>{text}</Badge>
+  );
 }
 
 export function ConnectionBadge(props: { readonly summary: SessionSummary }) {
@@ -134,6 +152,7 @@ export function SessionControls(props: {
 }) {
   const { summary, onChanged } = props;
   const params = { session_id: summary.session_id, faction: summary.faction };
+  const squads = hqSquadsGrant(summary);
   const [open, setOpen] = useState(false);
   const [budget, setBudget] = useState("500");
   const [minutes, setMinutes] = useState("120");
@@ -145,6 +164,7 @@ export function SessionControls(props: {
           mission_epoch: summary.mission_epoch,
           request_budget: input.budget,
           expires_at_ms: Date.now() + input.minutes * 60_000,
+          ...grantAcknowledgesSquads(summary),
         },
       }),
     () => {
@@ -221,6 +241,12 @@ export function SessionControls(props: {
             Authorizes model use for {summary.session_id}, faction {summary.faction}, mission epoch{" "}
             {summary.mission_epoch} only. The grant ends when the budget is spent, at the expiry, or
             when the mission restarts. {hqGrantNote(summary)}
+            {squads === null ? null : (
+              <span className="mt-3 block">
+                <strong className="block text-sm font-semibold text-fg">{squads.title}</strong>
+                {squads.text}
+              </span>
+            )}
           </>
         }
         actions={
@@ -236,7 +262,9 @@ export function SessionControls(props: {
                 }
               }}
             >
-              Grant
+              {summary.hq_squads === true && summary.hq_mode === true
+                ? "Grant AI and squads"
+                : "Grant"}
             </Button>
           </>
         }

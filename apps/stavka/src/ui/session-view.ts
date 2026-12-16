@@ -79,13 +79,58 @@ export const revokeDialog = (
  * grant dialog and by `stavka session grant`; `null` on a squad session.
  */
 export const hqGrantNote = (
-  summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "mission_ended">>,
+  summary: Pick<SessionSummary, "hq_mode"> &
+    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads">>,
 ): string | null =>
   hqEnded(summary)
     ? HQ_DEBRIEF_ONLY
     : summary.hq_mode === true
-      ? `This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (seize a base), one at a time. It sends no squad commands. While a player holds the commander seat it selects nothing. ${HQ_GRANT_WINDOW}`
+      ? `This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (seize a base), one at a time.${
+          summary.hq_squads === true ? "" : " It sends no squad commands."
+        } While a player holds the commander seat it selects nothing. ${HQ_GRANT_WINDOW}`
       : null;
+
+/**
+ * The grant dialog's own section on a native seat with squads (`hq_squads`),
+ * and what `stavka session grant` prints before it asks; `null` otherwise.
+ */
+export const hqSquadsGrant = (
+  summary: Pick<SessionSummary, "hq_mode"> &
+    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads">>,
+): { readonly title: string; readonly text: string } | null =>
+  summary.hq_mode === true && summary.hq_squads === true && !hqEnded(summary)
+    ? { title: "AI squads", text: HQ_SQUADS_GRANT }
+    : null;
+
+/** What the game's AI squads do on a native seat with squads (`hq_squads`). */
+export const HQ_SQUADS_GRANT =
+  "Stavka recruits AI squads at catalog prices from the base's real supplies: at the HQ only while the faction holds no barracks, then only at barracks it holds. Squads follow Stavka's seize tasks under the game's capture rules; a base marked players only gets no squads and nothing is spent on it. A human commander or an ended grant stops their orders at once; they resume only if the seat returns to the AI under a live grant. Recruited squads remain; nothing is refunded.";
+
+/** Whether a grant on this session must acknowledge squads (`GrantRequest.hq_squads`). */
+export const grantAcknowledgesSquads = (
+  summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "hq_squads">>,
+): { readonly hq_squads?: true } =>
+  summary.hq_mode === true && summary.hq_squads === true ? { hq_squads: true } : {};
+
+/**
+ * How the game itself ended the epoch, from its own end data, or that it has
+ * not said; `null` while the mission runs and nothing was reported.
+ */
+export const outcomeText = (
+  summary: Pick<SessionSummary, "mission_ended"> & Partial<Pick<SessionSummary, "outcome">>,
+): string | null => {
+  const outcome = summary.outcome;
+  if (outcome === undefined) return summary.mission_ended ? "Not reported by the game" : null;
+  const result =
+    outcome.own_result === "won" ? "Won" : outcome.own_result === "lost" ? "Lost" : "No winner";
+  return outcome.winner_factions.length === 0
+    ? `${result} · ${outcome.end_reason}`
+    : `${result} · winner ${outcome.winner_factions.join(", ")} · ${outcome.end_reason}`;
+};
+
+/** Above the native task table: a created task is not evidence that anyone carried it out. */
+export const HQ_EXECUTION_NOT_REPORTED =
+  "A task here says only that the game created it. Who carries it out is not reported; a base is taken only when its objective reads friendly.";
 
 const COMMANDER_ID = /^([dc])(\d+)-(\d+)$/;
 
@@ -209,9 +254,24 @@ export const NATIVE_HQ = {
   groups: "None: native HQ",
 } as const;
 
+/** A native seat whose tasks the game's AI squads carry out (`hq_squads`). */
+export const NATIVE_HQ_SQUADS = {
+  word: "Native HQ + squads",
+  text: "This session plays the game's own commander seat, and under a grant the game's AI squads carry out the seize tasks it creates. Stavka sends only task choices; the addon raises and moves squads with the game's own catalog, supplies and limits. Manpower and the group cap shown elsewhere are not game state here.",
+  groups: "Not reported",
+} as const;
+
+/** The native-seat name and text for a session, or `null` on a squad session. */
+export const nativeHqOf = (
+  summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "hq_squads">>,
+): typeof NATIVE_HQ | typeof NATIVE_HQ_SQUADS | null =>
+  summary.hq_mode !== true ? null : summary.hq_squads === true ? NATIVE_HQ_SQUADS : NATIVE_HQ;
+
 /** What a session card and the CLI show under Groups: the count, or that a native-seat session has none. */
-export const groupCountText = (summary: Pick<SessionSummary, "hq_mode" | "group_count">): string =>
-  summary.hq_mode === true ? NATIVE_HQ.groups : String(summary.group_count);
+export const groupCountText = (
+  summary: Pick<SessionSummary, "hq_mode" | "group_count"> &
+    Partial<Pick<SessionSummary, "hq_squads">>,
+): string => nativeHqOf(summary)?.groups ?? String(summary.group_count);
 
 /** The commander seat and Stavka's live tasks in a few words, for the control strip. */
 export const hqSeatParts = (
@@ -257,13 +317,22 @@ export const hqTaskName = (
   return `${kindWord[task.kind]} ${objective?.name ?? task.target_id ?? "an unnamed target"}`;
 };
 
-export const HQ_OPTION_COLUMNS = ["Option", "Id", "Target"] as const;
+/** Whether the game's AI squads can take a task's base (`hq_squads` epochs); empty when unknown. */
+const squadsText = (reach: "can_capture" | "cannot_capture" | undefined): string =>
+  reach === undefined ? "" : reach === "can_capture" ? "Can capture" : "Players only";
+
+export const HQ_OPTION_COLUMNS = ["Option", "Id", "Target", "AI squads"] as const;
 
 /** The rows of the options table: the game's label, the option id, the target objective id. */
 export const hqOptionRows = (hq: HqState): ReadonlyArray<ReadonlyArray<string>> =>
-  hq.options.map((option) => [option.label, option.option_id, option.target_id ?? ""]);
+  hq.options.map((option) => [
+    option.label,
+    option.option_id,
+    option.target_id ?? "",
+    squadsText(option.squads),
+  ]);
 
-export const HQ_TASK_COLUMNS = ["Task", "Id", "Target", "State"] as const;
+export const HQ_TASK_COLUMNS = ["Task", "Id", "Target", "State", "AI squads"] as const;
 
 /** The rows of the live tasks table: the task by name, the game's task id, the target objective id, the state. */
 export const hqTaskRows = (
@@ -275,6 +344,7 @@ export const hqTaskRows = (
     task.task_id,
     task.target_id ?? "",
     task.state,
+    squadsText(task.squads),
   ]);
 
 export const noLiveSessions =

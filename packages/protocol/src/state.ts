@@ -6,6 +6,47 @@ import { Natural, NonNegativeFinite, Text, uniqueBy, Vector3 } from "./primitive
 const byId = (label: string) => uniqueBy<{ readonly id: string }>((item) => item.id, label);
 const byValue = (label: string) => uniqueBy<string>((id) => id, label);
 
+export const MAX_OUTCOME_WINNERS = 8;
+
+/**
+ * How the game itself ended the mission, from the engine's own end data
+ * (`SCR_GameModeEndData` passed to `OnGameModeEnd`), never made up. Sent only
+ * by an addon that was asked (`config_updates.report_outcome`), on every tick
+ * after the end and on the `mission_ended` disconnect.
+ *
+ * - `winner_factions`: the winners as protocol faction names (the envelope's
+ *   `faction` values), `[]` when the game named no winner.
+ * - `end_reason`: the engine's `EGameOverTypes` name, verbatim.
+ * - `own_result`: for the envelope's faction: `won` when it is a winner,
+ *   `none` when there is none, `lost` otherwise (`outcomeMatchesFaction`).
+ */
+export const MissionOutcome = Schema.Struct({
+  winner_factions: Schema.Array(Text).check(
+    Schema.isMaxLength(MAX_OUTCOME_WINNERS),
+    byValue("outcome.winner_factions"),
+  ),
+  end_reason: Text,
+  own_result: Schema.Literals(["won", "lost", "none"]),
+});
+export type MissionOutcome = typeof MissionOutcome.Type;
+
+/** Why an outcome does not fit the faction that sent it, or `undefined` when it does. */
+export const outcomeMatchesFaction = (
+  faction: string,
+  outcome: MissionOutcome | undefined,
+): string | undefined => {
+  if (outcome === undefined) return undefined;
+  const expected =
+    outcome.winner_factions.length === 0
+      ? "none"
+      : outcome.winner_factions.includes(faction)
+        ? "won"
+        : "lost";
+  return outcome.own_result === expected
+    ? undefined
+    : `outcome.own_result must be "${expected}" for faction ${faction}`;
+};
+
 export const MissionState = Schema.Struct({
   id: Text,
   epoch: Natural,
@@ -13,6 +54,8 @@ export const MissionState = Schema.Struct({
   map: Text,
   time_elapsed_seconds: NonNegativeFinite,
   player_count: Schema.Struct({ friendly: Natural, enemy: Natural }),
+  /** Only from an addon asked with `report_outcome`, and only once the game has ended. */
+  outcome: Schema.optionalKey(MissionOutcome),
 });
 export type MissionState = typeof MissionState.Type;
 
@@ -128,11 +171,21 @@ export const MAX_HQ_OPTIONS = 32;
  * seize task and has no seize task yet. `option_id` is `seize:<callsign>`,
  * `target_id` the base's objective id when the base is one.
  */
+/**
+ * Whether the game's AI squads can take a task's base (`hq_squads` epochs
+ * only): `cannot_capture` when the engine's own seizing rules need players
+ * there. Absent: unknown.
+ */
+export const HqSquadReach = Schema.Literals(["can_capture", "cannot_capture"]);
+export type HqSquadReach = typeof HqSquadReach.Type;
+
 export const HqOption = Schema.Struct({
   option_id: Text,
   kind: HqTaskKind,
   target_id: Schema.optionalKey(Text),
   label: Text,
+  /** Only in an epoch whose connect set `hq_squads`. */
+  squads: Schema.optionalKey(HqSquadReach),
 });
 export type HqOption = typeof HqOption.Type;
 
@@ -142,6 +195,8 @@ export const HqTask = Schema.Struct({
   kind: HqTaskKind,
   target_id: Schema.optionalKey(Text),
   state: Schema.Literals(["created", "assigned"]),
+  /** Only in an epoch whose connect set `hq_squads`. */
+  squads: Schema.optionalKey(HqSquadReach),
 });
 export type HqTask = typeof HqTask.Type;
 
