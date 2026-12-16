@@ -13,7 +13,7 @@ class StavkaHqSmokeProvider : StavkaHqProvider
   ref array<string> offered = {};
   ref array<string> live = {};
   string refusal;
-  string taskId = "US_EstablishBase_smoke";
+  string madeId = TASK_ID;
   int options;
   int selects;
   int tasks;
@@ -26,12 +26,12 @@ class StavkaHqSmokeProvider : StavkaHqProvider
     foreach (string fragment : offered) optionJson.Insert(fragment);
   }
 
-  override string Select(SCR_CampaignFaction faction, string optionId, out string made)
+  override string Select(SCR_CampaignFaction faction, string optionId, out string taskId)
   {
     selects++;
-    made = "";
+    taskId = "";
     if (!refusal.IsEmpty()) return refusal;
-    made = taskId;
+    taskId = madeId;
     live.Insert(TASK);
     return "";
   }
@@ -245,7 +245,7 @@ class StavkaHqProviderSmoke
     }
     if (phase == 11)
     {
-      Check(wire.Saw("/api/tick", Receipt("p-6", "completed", provider.taskId)), "the provider's read-back task id is the receipt");
+      Check(wire.Saw("/api/tick", Receipt("p-6", "completed", provider.madeId)), "the provider's read-back task id is the receipt");
       Check(wire.Last("/api/tick").Contains(StavkaHqSmokeProvider.TASK) && !Offers("establish:1"), "a live establish task is sent as given, and no new site is offered");
       revisionMark = hq.revision;
       mark = provider.selects;
@@ -257,7 +257,7 @@ class StavkaHqProviderSmoke
     }
     if (phase == 12)
     {
-      Check(wire.Saw("/api/tick", "\"command_id\":\"p-7\"") && !wire.Saw("/api/tick", Receipt("p-7", "completed", provider.taskId)) && provider.selects == mark, "a live establish task: a second site is refused before the provider");
+      Check(wire.Saw("/api/tick", "\"command_id\":\"p-7\"") && !wire.Saw("/api/tick", Receipt("p-7", "completed", provider.madeId)) && provider.selects == mark, "a live establish task: a second site is refused before the provider");
       Check(wire.Last("/api/tick").Contains(TASK_LATER) && hq.revision == revisionMark, "activity churn keeps the revision");
       string tick = wire.Last("/api/tick");
       // The task_id field only: a completed receipt carries the same bare id.
@@ -285,7 +285,7 @@ class StavkaHqProviderSmoke
     }
     if (phase == 15)
     {
-      Check(wire.Saw("/api/tick", Receipt("p-8", "completed", provider.taskId)) && wire.Saw("/api/tick", "\"command_id\":\"p-9\"") && !wire.Saw("/api/tick", Receipt("p-9", "completed", provider.taskId)) && provider.selects == mark + 1,
+      Check(wire.Saw("/api/tick", Receipt("p-8", "completed", provider.madeId)) && wire.Saw("/api/tick", "\"command_id\":\"p-9\"") && !wire.Saw("/api/tick", Receipt("p-9", "completed", provider.madeId)) && provider.selects == mark + 1,
         "two selects in one reply: only the first site is made");
       provider.live.Clear();
       SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
