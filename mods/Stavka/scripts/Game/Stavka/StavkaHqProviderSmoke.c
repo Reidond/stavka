@@ -260,8 +260,10 @@ class StavkaHqProviderSmoke
       Check(wire.Saw("/api/tick", "\"command_id\":\"p-7\"") && !wire.Saw("/api/tick", Receipt("p-7", "completed", provider.taskId)) && provider.selects == mark, "a live establish task: a second site is refused before the provider");
       Check(wire.Last("/api/tick").Contains(TASK_LATER) && hq.revision == revisionMark, "activity churn keeps the revision");
       string tick = wire.Last("/api/tick");
-      int first = tick.IndexOf(StavkaHqSmokeProvider.TASK_ID);
-      Check(first >= 0 && tick.IndexOfFrom(first + 1, StavkaHqSmokeProvider.TASK_ID) < 0 && !tick.Contains("task-without-id"), "a duplicate task id or a task without one is not reported");
+      // The task_id field only: a completed receipt carries the same bare id.
+      string field = "\"task_id\":\"" + StavkaHqSmokeProvider.TASK_ID + "\"";
+      int first = tick.IndexOf(field);
+      Check(first >= 0 && tick.IndexOfFrom(first + 1, field) < 0 && !tick.Contains("task-without-id"), "a duplicate task id or a task without one is not reported");
       provider.offered.Insert(SITE_B);
       provider.live.Clear();
       provider.live.Insert(TASK_WRONG_KIND);

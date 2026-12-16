@@ -19,10 +19,12 @@
 // Another part of the addon that offers the HQ seat options of its own kind
 // (construction: "establish"), registered at run time with
 // StavkaHq.RegisterProvider, so this file never names it. It is asked only in
-// an epoch whose connect declared the kind's capability and got a 200, and
-// never while a player holds the role. Every fragment is a complete JSON
-// object in the Commander's closed schema; the bridge checks its shape and
-// size, never its fields.
+// an epoch whose connect declared the kind's capability and got a 200. Its
+// options are listed, and a select reaches it, only while the seat is vacant
+// (a select also needs the grant); its tasks are reported read only whatever
+// the seat, so a player in the role still sees them. Every fragment is a
+// complete JSON object in the Commander's closed schema; the bridge checks
+// its shape, size, kind and id (KindFragment) and passes the rest as given.
 class StavkaHqProvider
 {
   // The kind's options now, one JSON object each, with `"kind":"<kind>"` and
