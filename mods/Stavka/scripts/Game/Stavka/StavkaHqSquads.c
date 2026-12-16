@@ -1,0 +1,1008 @@
+// AI squads for the native HQ seat (StavkaHq.c), opt-in: only in an epoch
+// whose connect carried `hq_squads` and was accepted (StavkaHq.SquadsAccepted).
+//
+// The Commander picks a Seize task with `select_hq_task`; the game makes the
+// task. Stock Conflict has no AI that works a Seize task (the only task solver
+// in 1.9.0.42 is SCR_ResupplyTaskSolver), so this file is the disclosed
+// adaptation that does: it recruits the faction's own catalog groups at the
+// faction's barracks, charges the catalog price to that base's real supplies,
+// and walks them to the task's base. Everything after that is the game's: the
+// seizing area, timer, majority and radio rules, the owner change, the task's
+// completion and the victory.
+//
+// Rules this file keeps (README, "AI squads for the HQ seat"):
+// - It gives orders only while Stavka is in control of the seat
+//   (StavkaHq.InControl) and no player holds the commander role, and only for
+//   a task that is live at that moment. A player commander, a revoke or a
+//   release stops every order; the groups stay in the world as ordinary AI of
+//   their faction and nothing is refunded.
+// - Each second it first observes (members, distances, waypoints the engine
+//   finished or dropped, owners, task states) and only then, if in control,
+//   issues orders from what it saw.
+// - It removes only waypoints it issued itself. A squad a player takes (joins,
+//   controls or recruits from) gets no further order from Stavka.
+// - Recruitment is at a held base with a BARRACKS service. Only while the
+//   faction holds none (a Conflict HQ has none) is a group recruited at the
+//   faction's own HQ, at the same price, from the HQ's supplies. Once it holds
+//   a barracks, a shortfall there never falls back to the HQ.
+// - Every price is the faction's GROUP entity catalog value
+//   (SCR_EntityCatalogSpawnerData.GetSupplyCost); the debit is the base's
+//   SCR_ResourceConsumer, once, after the group exists, as the barracks'
+//   SCR_CatalogEntitySpawnerComponent.PerformSpawn charges. No supplies are
+//   made and none are refunded.
+// - The engine's active-AI budget is asked before every recruitment.
+// - A base AI alone cannot seize (its seizing component requires a player)
+//   gets no squad and no spending: only players can take it.
+
+class StavkaHqSquad
+{
+  string id;
+  SCR_AIGroup group;
+  string prefab;
+  int cost;
+  string source;
+  float recruitedAt;
+  // The task this squad works, "" when it holds a taken base or waits.
+  string taskId;
+  SCR_CampaignMilitaryBaseComponent target;
+  // The only waypoint Stavka gave it, or null.
+  AIWaypoint waypoint;
+  // moving | holding | idle | player | suspended | lost
+  string phase = "idle";
+  float lastDistance = -1;
+  float lastProgressAt;
+  bool stuck;
+  bool reissued;
+  // Seen this tick, acted on when orders may be given.
+  bool arrived;
+  bool dropped;
+  float dropDistance;
+  string dropReason;
+  // A task this squad gave up on, and until when.
+  string bannedTask;
+  float bannedUntil;
+  ref array<IEntity> members = {};
+  int alive;
+  bool everAlive;
+}
+
+class StavkaHqTask
+{
+  string id;
+  SCR_CampaignMilitaryBaseComponent base;
+  // can_capture | cannot_capture | "" (the engine's seizing rule)
+  string verdict;
+  // created | assigned while live; the engine's end state after.
+  string state = "created";
+  bool live = true;
+  string owner;
+}
+
+class StavkaHqSquads
+{
+  static const float TICK_SECONDS = 1;
+  static const float CAPACITY_SECONDS = 5;
+  // One recruitment per faction at most this often, so the AI spawn queue
+  // (SCR_SpawnerAIGroupManagerComponent, 1.5 s per member) keeps up; after a
+  // refusal, the next try waits longer.
+  static const float RECRUIT_SECONDS = 15;
+  static const float REFUSED_SECONDS = 60;
+  static const int SQUADS_PER_TASK = 2;
+  static const float MOVE_PROGRESS_SECONDS = 30;
+  static const float STUCK_SECONDS = 120;
+  // A squad that lost its way to a task leaves it alone this long.
+  static const float BAN_SECONDS = 300;
+  // A group whose members never appear is a failed spawn after this long.
+  static const float MEMBERS_SECONDS = 60;
+  static const float SPAWN_SEARCH = 40;
+  static const float SPAWN_CLEAR = 4;
+  // The approach is a plain move into the seizing area; the squad then
+  // defends the base, where the engine's seizing counts it. A search and
+  // destroy waypoint completes on its own timer (m_holdingTime 600).
+  static const ResourceName WP_SEIZE = "{FFF9518F73279473}PrefabsEditable/Auto/AI/Waypoints/E_AIWaypoint_Move.et";
+  static const ResourceName WP_HOLD = "{93291E72AC23930F}Prefabs/AI/Waypoints/AIWaypoint_Defend.et";
+
+  protected static ref map<string, ref StavkaHqSquads> s_Executors;
+  protected static bool s_Subscribed;
+
+  string faction;
+  ref array<ref StavkaHqSquad> squads = {};
+  ref map<string, ref StavkaHqTask> tasks = new map<string, ref StavkaHqTask>();
+  bool suspended;
+  bool stopped;
+  int sequence;
+  float nextRecruit;
+  string lastRefusal;
+  float lastCapacity;
+  float lastTick;
+  int lagMs;
+
+  // Cumulative counters (Capacity v1).
+  int reached;
+  int captures;
+  int spawnFail;
+  int refusedRes;
+  int refusedCap;
+  int lost;
+  int wpDrop;
+  int orders;
+  // Recruitment and its charges, as the engine reported the base's supplies
+  // before and after (the smoke checks them).
+  int recruits;
+  int bootstrapRecruits;
+  int spent;
+  int lastCost;
+  float lastBefore;
+  float lastAfter;
+  bool lastBootstrap;
+  // A debit that was refused or did not move the consumer's supplies by
+  // exactly the price: the group was removed and recruitment stopped for
+  // this executor (no retry that could spend again).
+  int chargeFaults;
+  bool recruitHalted;
+
+  // Subscribes once per process. Nothing acts until a task is made for a
+  // seat whose connect accepted hq_squads.
+  static void Subscribe()
+  {
+    if (s_Subscribed) return;
+    s_Subscribed = true;
+    StavkaHq.GetOnTaskMade().Insert(OnTaskMade);
+    StavkaHq.GetOnReleased().Insert(OnReleased);
+    StavkaHq.GetOnSeatChanged().Insert(OnSeatChanged);
+  }
+
+  // The faction's running executor, or null (none yet, or stopped).
+  static StavkaHqSquads ForFaction(string engineFaction)
+  {
+    StavkaHqSquads executor = Last(engineFaction);
+    if (!executor || executor.stopped) return null;
+    return executor;
+  }
+
+  // The faction's latest executor, stopped or not (its counters stay).
+  static StavkaHqSquads Last(string engineFaction)
+  {
+    if (!s_Executors) return null;
+    return s_Executors.Get(engineFaction);
+  }
+
+  static void OnTaskMade(string engineFaction, string taskId, SCR_CampaignMilitaryBaseComponent base)
+  {
+    StavkaHq hq = StavkaHq.ForFaction(engineFaction);
+    if (!hq || !hq.SquadsAccepted() || !base) return;
+    if (!s_Executors) s_Executors = new map<string, ref StavkaHqSquads>();
+    StavkaHqSquads executor = s_Executors.Get(engineFaction);
+    if (!executor || executor.stopped)
+    {
+      executor = new StavkaHqSquads(engineFaction);
+      s_Executors.Set(engineFaction, executor);
+    }
+    executor.AddTask(taskId, base);
+  }
+
+  static void OnReleased(string engineFaction, string why)
+  {
+    StavkaHqSquads executor = ForFaction(engineFaction);
+    if (executor) executor.Stop(why);
+  }
+
+  // A player took the commander role: act at once, not at the next tick.
+  static void OnSeatChanged(string engineFaction, string seat)
+  {
+    StavkaHqSquads executor = ForFaction(engineFaction);
+    if (!executor || executor.stopped) return;
+    if (seat == "player") executor.Suspend("a player took the " + engineFaction + " commander role");
+  }
+
+  void StavkaHqSquads(string engineFaction)
+  {
+    faction = engineFaction;
+    lastTick = Now();
+    GetGame().GetCallqueue().CallLater(Tick, TICK_SECONDS * 1000, true);
+    Print("[Stavka] HQ squads " + faction + ": on. Stavka-made Seize tasks are worked by AI squads recruited at the faction's barracks at catalog prices.", LogLevel.NORMAL);
+  }
+
+  static float Now()
+  {
+    if (!GetGame().GetWorld()) return 0;
+    return GetGame().GetWorld().GetWorldTime() / 1000.0;
+  }
+
+  SCR_CampaignFaction OwnFaction()
+  {
+    if (!GetGame().GetFactionManager()) return null;
+    return SCR_CampaignFaction.Cast(GetGame().GetFactionManager().GetFactionByKey(faction));
+  }
+
+  static string BaseLabel(SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!base) return "(none)";
+    return base.GetBaseName();
+  }
+
+  static string OwnerOf(SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!base || !base.GetFaction()) return "none";
+    return base.GetFaction().GetFactionKey();
+  }
+
+  static SCR_CampaignSeizingComponent Seizing(SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!base || !base.GetOwner()) return null;
+    return SCR_CampaignSeizingComponent.Cast(base.GetOwner().FindComponent(SCR_CampaignSeizingComponent));
+  }
+
+  // "can_capture" | "cannot_capture" | "" (no seizing component), from the
+  // field SCR_CampaignSeizingComponent.EvaluatePrevailingFaction reads.
+  static string CaptureVerdict(SCR_CampaignMilitaryBaseComponent base)
+  {
+    SCR_CampaignSeizingComponent seizing = Seizing(base);
+    if (!seizing) return "";
+    if (seizing.StavkaRequiresPlayer()) return "cannot_capture";
+    return "can_capture";
+  }
+
+  static float SeizeRadius(SCR_CampaignMilitaryBaseComponent base)
+  {
+    SCR_CampaignSeizingComponent seizing = Seizing(base);
+    if (seizing && seizing.GetRadius() > 0) return seizing.GetRadius();
+    return 50;
+  }
+
+  void Log(string line, LogLevel level = LogLevel.NORMAL)
+  {
+    Print("[Stavka] HQ squads " + faction + ": " + line, level);
+  }
+
+  void AddTask(string taskId, SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (stopped || tasks.Contains(taskId)) return;
+    StavkaHqTask task = new StavkaHqTask();
+    task.id = taskId;
+    task.base = base;
+    task.verdict = CaptureVerdict(base);
+    task.owner = OwnerOf(base);
+    tasks.Set(taskId, task);
+    if (task.verdict == "can_capture") Log("task " + taskId + " on " + BaseLabel(base) + " (can_capture).");
+    else Log("task " + taskId + " on " + BaseLabel(base) + " (" + task.verdict + "): the game requires a player in this base's area to seize it; AI squads alone will not take it, so no squad is sent and nothing is spent.");
+  }
+
+  // Control is the seat's: held, granted, not released, no player commander.
+  bool InControl(StavkaHq hq)
+  {
+    return hq && hq.SquadsAccepted() && hq.InControl() && hq.seat == "vacant";
+  }
+
+  void Tick()
+  {
+    if (stopped) return;
+    float now = Now();
+    lagMs = Math.Max(0, Math.Round((now - lastTick - TICK_SECONDS) * 1000));
+    lastTick = now;
+    StavkaHq hq = StavkaHq.ForFaction(faction);
+    if (!hq || !hq.SquadsAccepted()) { Stop("the seat was given back"); return; }
+    // Facts first, no orders.
+    ObserveTasks();
+    ObserveSquads(now);
+    if (!InControl(hq))
+    {
+      string why = "Stavka is not in control of the seat";
+      if (hq.seat == "player") why = "a player holds the " + faction + " commander role";
+      Suspend(why);
+    }
+    else
+    {
+      if (suspended) Resume();
+      Issue(hq, now);
+      Recruit(hq, now);
+    }
+    if (now - lastCapacity >= CAPACITY_SECONDS) { lastCapacity = now; Capacity(); }
+  }
+
+  // ---------------------------------------------------------------- observe
+
+  void ObserveTasks()
+  {
+    array<string> forget = {};
+    foreach (string taskId, StavkaHqTask task : tasks)
+    {
+      string owner = OwnerOf(task.base);
+      if (owner != task.owner)
+      {
+        // A capture is the engine's owner change, never a task leaving.
+        if (owner == faction) captures++;
+        Log(BaseLabel(task.base) + " owner " + task.owner + " -> " + owner + " (task " + taskId + ").");
+        task.owner = owner;
+      }
+      if (!task.live) { forget.Insert(taskId); continue; }
+      SCR_Task nativeTask = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
+      if (nativeTask && (nativeTask.GetTaskState() == SCR_ETaskState.CREATED || nativeTask.GetTaskState() == SCR_ETaskState.ASSIGNED)) continue;
+      task.live = false;
+      task.state = "gone";
+      if (nativeTask) task.state = typename.EnumToString(SCR_ETaskState, nativeTask.GetTaskState());
+      Log("task " + taskId + " ended (" + task.state + "); " + BaseLabel(task.base) + " is held by " + owner + ".");
+    }
+    // An ended task stays one tick, so Issue can act on it; then it goes,
+    // unless a squad still names it.
+    foreach (string id : forget)
+    {
+      bool named;
+      foreach (StavkaHqSquad squad : squads) { if (squad.taskId == id) named = true; }
+      if (!named) tasks.Remove(id);
+    }
+  }
+
+  static bool Alive(IEntity entity)
+  {
+    if (!entity) return false;
+    SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(entity);
+    if (!character) return false;
+    CharacterControllerComponent controller = character.GetCharacterController();
+    return controller && !controller.IsDead();
+  }
+
+  vector Position(StavkaHqSquad squad)
+  {
+    foreach (IEntity member : squad.members)
+    {
+      if (Alive(member)) return member.GetOrigin();
+    }
+    if (squad.group) return squad.group.GetOrigin();
+    return vector.Zero;
+  }
+
+  // Why a player has the squad, in the engine's terms, or "".
+  string PlayerHold(StavkaHqSquad squad)
+  {
+    if (!squad.group) return "";
+    if (squad.group.GetPlayerCount(true) > 0) return "player_in_group";
+    PlayerManager players = GetGame().GetPlayerManager();
+    foreach (IEntity member : squad.members)
+    {
+      if (!Alive(member)) continue;
+      if (players && players.GetPlayerIdFromControlledEntity(member) > 0) return "player_controls_member";
+      AIControlComponent control = AIControlComponent.Cast(member.FindComponent(AIControlComponent));
+      if (!control || !control.GetControlAIAgent()) continue;
+      SCR_AIGroup parent = SCR_AIGroup.Cast(control.GetControlAIAgent().GetParentGroup());
+      if (parent && parent != squad.group)
+      {
+        SCR_AIGroup master = parent.GetMaster();
+        if (master && master.GetPlayerCount() > 0) return "player_recruited_member";
+      }
+    }
+    return "";
+  }
+
+  void Track(StavkaHqSquad squad)
+  {
+    if (squad.group)
+    {
+      array<AIAgent> agents = {};
+      squad.group.GetAgents(agents);
+      foreach (AIAgent agent : agents)
+      {
+        if (!agent || !agent.GetControlledEntity()) continue;
+        if (squad.members.Find(agent.GetControlledEntity()) < 0 && squad.members.Count() < 32) squad.members.Insert(agent.GetControlledEntity());
+      }
+    }
+    for (int i = squad.members.Count() - 1; i >= 0; i--)
+    {
+      if (!Alive(squad.members[i])) squad.members.Remove(i);
+    }
+    squad.alive = squad.members.Count();
+    if (squad.alive > 0) squad.everAlive = true;
+  }
+
+  // The engine's reason for the last failed move of the group, kept by
+  // SCR_AIGroupUtilityComponent.OnMoveFailed (StavkaSeizing.c), or "no move
+  // error" when the waypoint simply completed out of the area.
+  string MoveError(StavkaHqSquad squad)
+  {
+    if (!squad.group) return "no group";
+    SCR_AIGroupUtilityComponent utility = SCR_AIGroupUtilityComponent.Cast(squad.group.FindComponent(SCR_AIGroupUtilityComponent));
+    if (!utility || utility.m_iStavkaMoveError < 0) return "no move error";
+    string reason = "move error " + typename.EnumToString(EMoveError, utility.m_iStavkaMoveError);
+    utility.m_iStavkaMoveError = -1;
+    return reason;
+  }
+
+  bool HasOwnWaypoint(StavkaHqSquad squad)
+  {
+    if (!squad.waypoint || !squad.group) return false;
+    array<AIWaypoint> waypoints = {};
+    squad.group.GetWaypoints(waypoints);
+    return waypoints.Find(squad.waypoint) >= 0;
+  }
+
+  // Remove the waypoint Stavka gave, and only that one. Removing is never an
+  // order, so it is allowed at any time.
+  void ClearOwn(StavkaHqSquad squad)
+  {
+    if (!squad.waypoint) return;
+    if (squad.group)
+    {
+      array<AIWaypoint> waypoints = {};
+      squad.group.GetWaypoints(waypoints);
+      if (waypoints.Find(squad.waypoint) >= 0) squad.group.RemoveWaypoint(squad.waypoint);
+    }
+    SCR_EntityHelper.DeleteEntityAndChildren(squad.waypoint);
+    squad.waypoint = null;
+  }
+
+  void ObserveSquads(float now)
+  {
+    foreach (StavkaHqSquad squad : squads)
+    {
+      squad.arrived = false;
+      squad.dropped = false;
+      if (squad.phase == "lost") continue;
+      Track(squad);
+      if (squad.alive == 0)
+      {
+        // Members come from the engine's spawn queue; a group may have none
+        // for a while after it was recruited.
+        if (squad.everAlive || !squad.group || now - squad.recruitedAt > MEMBERS_SECONDS)
+        {
+          if (!squad.everAlive)
+          {
+            spawnFail++;
+            Log(squad.id + ": the engine spawned no soldier within " + MEMBERS_SECONDS.ToString() + " s; its price " + squad.cost.ToString() + " was charged at " + squad.source + " as the barracks charges, on the group.", LogLevel.WARNING);
+          }
+          else
+          {
+            lost++;
+            Log(squad.id + " has no soldier alive.");
+          }
+          squad.phase = "lost";
+          ClearOwn(squad);
+        }
+        continue;
+      }
+      string hold = PlayerHold(squad);
+      if (!hold.IsEmpty())
+      {
+        if (squad.phase != "player")
+        {
+          ClearOwn(squad);
+          squad.phase = "player";
+          squad.taskId = "";
+          Log("a player has " + squad.id + " (" + hold + "); Stavka gives it no order while a player has it.");
+        }
+        continue;
+      }
+      if (squad.phase == "player")
+      {
+        squad.phase = "idle";
+        Log("no player has " + squad.id + " any more.");
+        continue;
+      }
+      if (squad.phase != "moving" || !squad.target) continue;
+      float distance = vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin());
+      if (squad.lastDistance < 0 || distance < squad.lastDistance - 5)
+      {
+        squad.lastDistance = distance;
+        squad.lastProgressAt = now;
+        squad.stuck = false;
+      }
+      else if (!squad.stuck && now - squad.lastProgressAt > STUCK_SECONDS)
+      {
+        squad.stuck = true;
+        Log(squad.id + " made no progress for " + STUCK_SECONDS.ToString() + " s, " + Math.Round(distance).ToString() + " m from " + BaseLabel(squad.target) + ".", LogLevel.WARNING);
+      }
+      if (HasOwnWaypoint(squad)) continue;
+      // The engine completed or dropped the waypoint.
+      squad.waypoint = null;
+      if (distance <= SeizeRadius(squad.target))
+      {
+        squad.arrived = true;
+        reached++;
+        Log(squad.id + " is in " + BaseLabel(squad.target) + "'s seizing area (" + Math.Round(distance).ToString() + " m).");
+      }
+      else
+      {
+        squad.dropped = true;
+        squad.dropDistance = distance;
+        squad.dropReason = MoveError(squad);
+        wpDrop++;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- issue
+
+  StavkaHqTask LiveTask(string taskId)
+  {
+    StavkaHqTask task = tasks.Get(taskId);
+    if (!task || !task.live) return null;
+    return task;
+  }
+
+  StavkaHqSquad Holder(SCR_CampaignMilitaryBaseComponent base)
+  {
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.phase == "holding" && squad.target == base) return squad;
+    }
+    return null;
+  }
+
+  int SquadsOn(string taskId)
+  {
+    int count;
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.taskId == taskId && (squad.phase == "moving" || squad.phase == "holding")) count++;
+    }
+    return count;
+  }
+
+  // The live task AI can take with the fewest squads, nearest first among
+  // equals, never one this squad gave up on lately.
+  string NeediestTask(StavkaHqSquad squad, float now)
+  {
+    string best;
+    int bestCount = SQUADS_PER_TASK;
+    float bestDistance = float.MAX;
+    vector from = Position(squad);
+    foreach (string taskId, StavkaHqTask task : tasks)
+    {
+      if (!task.live || task.verdict != "can_capture") continue;
+      if (taskId == squad.bannedTask && now < squad.bannedUntil) continue;
+      int count = SquadsOn(taskId);
+      if (count >= SQUADS_PER_TASK) continue;
+      float distance = vector.DistanceXZ(from, task.base.GetOwner().GetOrigin());
+      if (count < bestCount || (count == bestCount && distance < bestDistance))
+      {
+        best = taskId;
+        bestCount = count;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  // Orders, from what was observed, only in control and only for a task that
+  // is live now.
+  void Issue(StavkaHq hq, float now)
+  {
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (!InControl(hq)) return;
+      if (squad.phase == "player" || squad.phase == "lost" || squad.phase == "suspended") continue;
+      // The task ended: the first squad there holds a base its faction took,
+      // the rest wait.
+      if (!squad.taskId.IsEmpty() && !LiveTask(squad.taskId))
+      {
+        StavkaHqTask ended = tasks.Get(squad.taskId);
+        squad.taskId = "";
+        if (ended && ended.owner == faction && !Holder(ended.base)) Hold(squad, ended.base);
+        else Idle(squad, "its task ended");
+        continue;
+      }
+      if (squad.phase == "moving" && squad.arrived)
+      {
+        string taskId = squad.taskId;
+        Hold(squad, squad.target);
+        squad.taskId = taskId;
+        continue;
+      }
+      if (squad.phase == "moving" && squad.dropped)
+      {
+        if (!squad.reissued)
+        {
+          Log("the engine dropped " + squad.id + "'s waypoint " + Math.Round(squad.dropDistance).ToString() + " m from " + BaseLabel(squad.target) + " (" + squad.dropReason + "); given again once.");
+          Seize(squad, squad.taskId, now, true);
+        }
+        else
+        {
+          squad.bannedTask = squad.taskId;
+          squad.bannedUntil = now + BAN_SECONDS;
+          Idle(squad, "the engine dropped its waypoint twice, " + Math.Round(squad.dropDistance).ToString() + " m out (" + squad.dropReason + "); it leaves this task for " + BAN_SECONDS.ToString() + " s");
+        }
+        continue;
+      }
+      if (squad.phase == "idle" && squad.alive > 0)
+      {
+        string next = NeediestTask(squad, now);
+        if (!next.IsEmpty()) Seize(squad, next, now, false);
+      }
+    }
+  }
+
+  // A waypoint on open ground near the point, as the Conflict base places
+  // its vehicles (SCR_WorldTools.FindEmptyTerrainPosition).
+  static vector OpenGround(vector asked, float search, float clear)
+  {
+    vector place;
+    if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, search, clear, 2)) return place;
+    if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, search, clear * 0.5, 2)) return place;
+    return asked;
+  }
+
+  // The point a squad is sent to near a base, on the soldiers' navmesh as
+  // the engine places group members (SCR_AIGroup.SpawnGroupMember): open
+  // ground first; a reissue after a drop takes the base's own position
+  // instead, searched wider. A navmesh tile not yet streamed in is asked for.
+  vector Approach(StavkaHqSquad squad, SCR_CampaignMilitaryBaseComponent base, bool again, out string note)
+  {
+    vector asked = base.GetOwner().GetOrigin();
+    vector extents = "30 30 30";
+    if (!again)
+    {
+      asked = OpenGround(asked, SeizeRadius(base) * 0.5, SPAWN_CLEAR);
+      extents = "10 10 10";
+    }
+    note = "off navmesh";
+    if (!squad.group) return asked;
+    AIPathfindingComponent pathfinding = AIPathfindingComponent.Cast(squad.group.FindComponent(AIPathfindingComponent));
+    if (!pathfinding) return asked;
+    NavmeshWorldComponent navmesh = pathfinding.GetNavmeshComponent();
+    if (navmesh && !navmesh.IsTileLoaded(asked))
+    {
+      navmesh.LoadTileIn(asked);
+      note = "navmesh tile requested";
+    }
+    vector snapped;
+    if (!pathfinding.GetClosestPositionOnNavmesh(asked, extents, snapped)) return asked;
+    note = "on navmesh";
+    return snapped;
+  }
+
+  bool Give(StavkaHqSquad squad, ResourceName prefab, vector position, float radius)
+  {
+    ClearOwn(squad);
+    if (!squad.group) return false;
+    Resource resource = Resource.Load(prefab);
+    if (!resource || !resource.IsValid()) return false;
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = position;
+    AIWaypoint waypoint = AIWaypoint.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
+    if (!waypoint) return false;
+    waypoint.SetCompletionRadius(radius);
+    squad.group.AddWaypoint(waypoint);
+    squad.waypoint = waypoint;
+    orders++;
+    return true;
+  }
+
+  void Seize(StavkaHqSquad squad, string taskId, float now, bool again)
+  {
+    StavkaHqTask task = LiveTask(taskId);
+    if (!task || task.verdict != "can_capture") return;
+    SCR_CampaignMilitaryBaseComponent base = task.base;
+    string note;
+    vector point = Approach(squad, base, again, note);
+    if (!Give(squad, WP_SEIZE, point, SeizeRadius(base) * 0.4)) { Log(squad.id + " could not be given its waypoint.", LogLevel.WARNING); return; }
+    squad.taskId = taskId;
+    squad.target = base;
+    squad.phase = "moving";
+    squad.lastDistance = -1;
+    squad.lastProgressAt = now;
+    squad.stuck = false;
+    squad.reissued = again;
+    string route = Math.Round(vector.DistanceXZ(Position(squad), point)).ToString() + " m away (from " + Position(squad).ToString() + " to " + point.ToString() + ", " + note + ")";
+    if (again) Log(squad.id + " is sent again to " + BaseLabel(base) + ", " + route + ".");
+    else Log(squad.id + " moves on " + BaseLabel(base) + " for task " + taskId + ", " + route + ".");
+  }
+
+  void Hold(StavkaHqSquad squad, SCR_CampaignMilitaryBaseComponent base)
+  {
+    string note;
+    vector point = Approach(squad, base, false, note);
+    if (!Give(squad, WP_HOLD, point, SeizeRadius(base) * 0.6)) return;
+    squad.target = base;
+    squad.phase = "holding";
+    Log(squad.id + " holds " + BaseLabel(base) + ".");
+  }
+
+  void Idle(StavkaHqSquad squad, string why)
+  {
+    ClearOwn(squad);
+    squad.phase = "idle";
+    squad.taskId = "";
+    Log(squad.id + " waits (" + why + ").");
+  }
+
+  // ---------------------------------------------------------------- recruitment
+
+  // The faction's catalog GROUP entry for this file's squad, with its price.
+  SCR_EntityCatalogEntry SquadEntry(out int cost)
+  {
+    SCR_Faction own = OwnFaction();
+    if (!own) return null;
+    SCR_EntityCatalog catalog = own.GetFactionEntityCatalogOfType(EEntityCatalogType.GROUP);
+    if (!catalog) return null;
+    array<SCR_EntityCatalogEntry> entries = {};
+    catalog.GetEntityListWithData(SCR_EntityCatalogSpawnerData, entries);
+    string wanted = "Group_US_FireTeam.et";
+    if (faction == "USSR") wanted = "Group_USSR_FireGroup.et";
+    foreach (SCR_EntityCatalogEntry entry : entries)
+    {
+      string prefab = entry.GetPrefab();
+      if (!prefab.EndsWith("/" + wanted)) continue;
+      SCR_EntityCatalogSpawnerData data = SCR_EntityCatalogSpawnerData.Cast(entry.GetEntityDataOfType(SCR_EntityCatalogSpawnerData));
+      if (!data) return null;
+      cost = data.GetSupplyCost();
+      return entry;
+    }
+    return null;
+  }
+
+  // The barracks' catalog spawner that offers this entry: the
+  // SCR_CatalogEntitySpawnerComponent in the barracks composition whose
+  // current faction asset list holds it.
+  static SCR_CatalogEntitySpawnerComponent Spawner(IEntity root, SCR_EntityCatalogEntry entry, int depth = 0)
+  {
+    if (!root || depth > 4) return null;
+    SCR_CatalogEntitySpawnerComponent spawner = SCR_CatalogEntitySpawnerComponent.Cast(root.FindComponent(SCR_CatalogEntitySpawnerComponent));
+    if (spawner)
+    {
+      for (int i = 0; i < 256; i++)
+      {
+        SCR_EntityCatalogEntry offered = spawner.GetEntryAtIndex(i);
+        if (!offered) break;
+        if (offered == entry) return spawner;
+      }
+    }
+    IEntity child = root.GetChildren();
+    while (child)
+    {
+      SCR_CatalogEntitySpawnerComponent found = Spawner(child, entry, depth + 1);
+      if (found) return found;
+      child = child.GetSibling();
+    }
+    return null;
+  }
+
+  // Where this faction recruits now, with the stock barracks gates that do
+  // not need a requesting player (SCR_CatalogEntitySpawnerComponent
+  // GetRequestState and PerformSpawn): the entry is in the barracks'
+  // asset list, supplies consumption is on, the base pays the price, and a
+  // spawn slot for it is free; the squad appears on that slot. Only while
+  // the faction holds no barracks at all, its own HQ, at its players'
+  // respawn point.
+  SCR_CampaignMilitaryBaseComponent Source(vector target, SCR_EntityCatalogEntry entry, int cost, out string reason, out bool bootstrap, out vector at)
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    SCR_CampaignFaction own = OwnFaction();
+    if (!campaign || !campaign.GetBaseManager() || !own) { reason = "no Conflict game mode"; return null; }
+    SCR_EntityCatalogSpawnerData spawnerData = SCR_EntityCatalogSpawnerData.Cast(entry.GetEntityDataOfType(SCR_EntityCatalogSpawnerData));
+    if (!spawnerData) { reason = "the catalog squad has no spawner data"; return null; }
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases, own);
+    SCR_CampaignMilitaryBaseComponent best;
+    SCR_CampaignMilitaryBaseComponent home;
+    float bestDistance = float.MAX;
+    bool anyBarracks;
+    string barracksReason = "no held barracks has supplies for the price " + cost.ToString();
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || base.GetFaction() != own) continue;
+      if (base.IsHQ()) home = base;
+      SCR_ServicePointComponent barracks = base.GetServiceByType(SCR_EServicePointType.BARRACKS);
+      if (!barracks) continue;
+      anyBarracks = true;
+      if (base.GetSupplies() < cost) continue;
+      IEntity composition = barracks.GetOwner();
+      if (composition && composition.GetRootParent()) composition = composition.GetRootParent();
+      SCR_CatalogEntitySpawnerComponent spawner = Spawner(composition, entry);
+      if (!spawner) { barracksReason = "no held barracks offers " + entry.GetPrefab(); continue; }
+      if (!spawner.IsSuppliesConsumptionEnabled()) { barracksReason = "the barracks at " + BaseLabel(base) + " does not charge supplies"; continue; }
+      SCR_EntitySpawnerSlotComponent slot = spawner.GetFreeSlot(spawnerData);
+      if (!slot) { barracksReason = "no free spawn slot at the barracks of " + BaseLabel(base); continue; }
+      float distance = vector.DistanceXZ(base.GetOwner().GetOrigin(), target);
+      if (distance < bestDistance) { bestDistance = distance; best = base; at = slot.GetOwner().GetOrigin(); }
+    }
+    if (best) { bootstrap = false; return best; }
+    if (anyBarracks) { reason = barracksReason; return null; }
+    // No held barracks: the faction's own HQ, at the same price.
+    if (!home) { reason = "the faction holds no barracks and no HQ"; return null; }
+    if (home.GetSupplies() < cost) { reason = "the HQ, with no held barracks, has " + Math.Round(home.GetSupplies()).ToString() + " supplies, below the price " + cost.ToString(); return null; }
+    SCR_SpawnPoint respawn = home.GetSpawnPoint();
+    if (!respawn) { reason = "the HQ has no respawn point to recruit at"; return null; }
+    bootstrap = true;
+    vector angles;
+    respawn.GetPositionAndRotation(at, angles);
+    return home;
+  }
+
+  // A refusal is counted every time, logged when its reason changes, and
+  // the next try waits REFUSED_SECONDS.
+  void Refuse(string why, bool capacity, float now)
+  {
+    if (capacity) refusedCap++;
+    else refusedRes++;
+    nextRecruit = now + REFUSED_SECONDS;
+    if (why == lastRefusal) return;
+    lastRefusal = why;
+    Log("no recruitment: " + why + ".");
+  }
+
+  int Waiting()
+  {
+    int count;
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.phase == "idle" && squad.alive > 0) count++;
+    }
+    return count;
+  }
+
+  void Recruit(StavkaHq hq, float now)
+  {
+    if (recruitHalted || now < nextRecruit) return;
+    StavkaHqTask wanted;
+    int waiting = Waiting();
+    foreach (string id, StavkaHqTask task : tasks)
+    {
+      if (!task.live || task.verdict != "can_capture") continue;
+      if (SquadsOn(id) + waiting >= SQUADS_PER_TASK) continue;
+      wanted = task;
+      break;
+    }
+    if (!wanted) return;
+    nextRecruit = now + RECRUIT_SECONDS;
+    // The flag, the seat and the task, again, at the moment of recruitment.
+    if (!InControl(hq) || !LiveTask(wanted.id)) return;
+    SCR_Task nativeTask = SCR_TaskSystem.GetTaskFromTaskID(wanted.id, false);
+    if (!nativeTask || (nativeTask.GetTaskState() != SCR_ETaskState.CREATED && nativeTask.GetTaskState() != SCR_ETaskState.ASSIGNED)) return;
+    int cost;
+    SCR_EntityCatalogEntry entry = SquadEntry(cost);
+    if (!entry || cost <= 0) { Refuse("the faction's catalog has no priced squad", false, now); return; }
+    Resource resource = Resource.Load(entry.GetPrefab());
+    if (!resource || !resource.IsValid()) { Refuse("the catalog squad's prefab does not load", false, now); return; }
+    // The barracks' own AI limit (SCR_CatalogEntitySpawnerComponent's
+    // AI_LIMIT_REACHED: the game mode's SCR_SpawnerAIGroupManagerComponent,
+    // AIWorld.CanActivateGroup), and room for the fire team's four soldiers.
+    AIWorld aiWorld = GetGame().GetAIWorld();
+    SCR_SpawnerAIGroupManagerComponent groupManager;
+    if (GetGame().GetGameMode()) groupManager = SCR_SpawnerAIGroupManagerComponent.Cast(GetGame().GetGameMode().FindComponent(SCR_SpawnerAIGroupManagerComponent));
+    if (!aiWorld || !groupManager || groupManager.IsAtAILimit() || aiWorld.GetCurrentNumOfActiveAIs() + 4 > aiWorld.GetLimitOfActiveAIs())
+    {
+      string budget = "no AI world";
+      if (aiWorld) budget = aiWorld.GetCurrentNumOfActiveAIs().ToString() + " of " + aiWorld.GetLimitOfActiveAIs().ToString() + " active AI";
+      Refuse("the engine's active-AI budget, " + budget, true, now);
+      return;
+    }
+    string reason;
+    bool bootstrap;
+    vector at;
+    SCR_CampaignMilitaryBaseComponent source = Source(wanted.base.GetOwner().GetOrigin(), entry, cost, reason, bootstrap, at);
+    if (!source) { Refuse(reason, false, now); return; }
+    SCR_ResourceComponent resources = source.GetResourceComponent();
+    SCR_ResourceConsumer consumer;
+    if (resources) consumer = resources.GetConsumer(EResourceGeneratorID.DEFAULT, EResourceType.SUPPLIES);
+    if (!consumer) { Refuse("no supply consumer at " + BaseLabel(source), false, now); return; }
+    // A consumer that is not consuming answers every request SUFFICIENT and
+    // takes nothing (SCR_ResourceConsumer.RequestConsumtion): never recruit
+    // there.
+    if (!consumer.IsConsuming()) { Refuse("the supplies at " + BaseLabel(source) + " cannot be consumed now", false, now); return; }
+    SCR_ResourceConsumtionResponse available = consumer.RequestAvailability(cost);
+    if (available.GetReason() != EResourceReason.SUFFICIENT) { Refuse("supplies at " + BaseLabel(source) + " are below the price " + cost.ToString(), false, now); return; }
+    vector position = OpenGround(at, SPAWN_SEARCH, SPAWN_CLEAR);
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = position;
+    SCR_AIGroup group = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
+    if (!group || !group.GetFaction() || group.GetFaction().GetFactionKey() != faction)
+    {
+      if (group) SCR_EntityHelper.DeleteEntityAndChildren(group);
+      spawnFail++;
+      nextRecruit = now + REFUSED_SECONDS;
+      Log("the squad could not be spawned at " + BaseLabel(source) + "; nothing was charged.", LogLevel.WARNING);
+      return;
+    }
+    // Charged once, now that the group exists, as the barracks charges. The
+    // consumer's own aggregate, read on the server right around the
+    // synchronous debit, is the amount paid; only exactly the price keeps the
+    // group.
+    float before = consumer.GetAggregatedResourceValue();
+    SCR_ResourceConsumtionResponse charged = consumer.RequestConsumtion(cost);
+    float after = consumer.GetAggregatedResourceValue();
+    float paid = before - after;
+    if (charged.GetReason() != EResourceReason.SUFFICIENT || Math.AbsFloat(paid - cost) >= 0.5)
+    {
+      SCR_EntityHelper.DeleteEntityAndChildren(group);
+      chargeFaults++;
+      recruitHalted = true;
+      Log("RUN INVALID FOR VICTORY PROOF: recruitment stopped: the charge at " + BaseLabel(source) + " answered " + typename.EnumToString(EResourceReason, charged.GetReason())
+        + " and moved its supplies " + before.ToString() + " -> " + after.ToString() + " (paid " + paid.ToString() + ", price " + cost.ToString()
+        + "); the unpaid group was removed, is not counted, and no further recruitment is tried this epoch. Nothing is refunded.", LogLevel.WARNING);
+      return;
+    }
+    recruits++;
+    if (bootstrap) bootstrapRecruits++;
+    spent += cost;
+    lastCost = cost;
+    lastBefore = before;
+    lastAfter = after;
+    lastBootstrap = bootstrap;
+    lastRefusal = "";
+    StavkaHqSquad squad = new StavkaHqSquad();
+    sequence++;
+    squad.id = "sq-" + faction + "-" + sequence.ToString();
+    squad.group = group;
+    squad.prefab = entry.GetPrefab();
+    squad.cost = cost;
+    squad.source = BaseLabel(source);
+    squad.recruitedAt = now;
+    squad.lastProgressAt = now;
+    squads.Insert(squad);
+    string where = "the barracks of " + BaseLabel(source);
+    if (bootstrap) where = "its HQ " + BaseLabel(source) + " (the faction holds no base with barracks)";
+    Log("recruited " + squad.id + " (" + entry.GetPrefab() + ") at " + where + " for task " + wanted.id
+      + "; catalog price " + cost.ToString() + ", supplies " + Math.Round(before).ToString() + " -> " + Math.Round(after).ToString() + ".");
+    Seize(squad, wanted.id, now, false);
+  }
+
+  // ---------------------------------------------------------------- control
+
+  void Suspend(string why)
+  {
+    if (suspended || stopped) return;
+    suspended = true;
+    int cleared;
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.waypoint) cleared++;
+      ClearOwn(squad);
+      if (squad.phase != "player" && squad.phase != "lost") squad.phase = "suspended";
+    }
+    Log("suspended (" + why + "); " + cleared.ToString() + " Stavka waypoints removed, " + squads.Count().ToString() + " squads stay in the world.");
+  }
+
+  void Resume()
+  {
+    suspended = false;
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.phase == "suspended") { squad.phase = "idle"; squad.taskId = ""; }
+    }
+    Log("Stavka is in control again; waiting squads take tasks.");
+  }
+
+  void Stop(string why)
+  {
+    if (stopped) return;
+    stopped = true;
+    GetGame().GetCallqueue().Remove(Tick);
+    int cleared;
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.waypoint) cleared++;
+      ClearOwn(squad);
+    }
+    Capacity();
+    Log("off (" + why + "); " + cleared.ToString() + " Stavka waypoints removed. " + squads.Count().ToString() + " squads stay in the world as the faction's AI; " + spent.ToString() + " supplies were spent and nothing is refunded.");
+  }
+
+  // ---------------------------------------------------------------- telemetry
+
+  void Capacity()
+  {
+    int live, chars, assigned, moving, stuck, liveTasks;
+    float now = Now();
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.alive > 0) live++;
+      chars += squad.alive;
+      if (!squad.taskId.IsEmpty() && (squad.phase == "moving" || squad.phase == "holding")) assigned++;
+      if (squad.phase == "moving" && now - squad.lastProgressAt <= MOVE_PROGRESS_SECONDS) moving++;
+      if (squad.phase == "moving" && squad.stuck) stuck++;
+    }
+    foreach (string taskId, StavkaHqTask task : tasks) { if (task.live) liveTasks++; }
+    string line = "[Stavka] Capacity v1 f=" + faction + " live=" + live.ToString() + " chars=" + chars.ToString() + " tasks=" + liveTasks.ToString();
+    line += " assigned=" + assigned.ToString() + " moving=" + moving.ToString() + " stuck=" + stuck.ToString() + " reached=" + reached.ToString();
+    line += " captures=" + captures.ToString() + " spawn_fail=" + spawnFail.ToString() + " refused_res=" + refusedRes.ToString() + " refused_cap=" + refusedCap.ToString();
+    line += " lost=" + lost.ToString() + " wp_drop=" + wpDrop.ToString() + " orders=" + orders.ToString() + " lag_ms=" + lagMs.ToString();
+    PrintFormat("%1", line, level: LogLevel.NORMAL);
+    // The process-wide line once per interval, from the first faction.
+    if (s_Executors && s_Executors.Count() > 0 && s_Executors.GetKey(0) == faction)
+    {
+      AIWorld aiWorld = GetGame().GetAIWorld();
+      if (aiWorld) PrintFormat("[Stavka] Capacity v1 f=* active_ai=%1 ai_limit=%2", aiWorld.GetCurrentNumOfActiveAIs(), aiWorld.GetLimitOfActiveAIs(), level: LogLevel.NORMAL);
+    }
+  }
+}
