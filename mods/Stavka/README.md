@@ -303,7 +303,14 @@ A base outside the faction's radio range, other than a headquarters, reads as
   `CanCreateNewTaskWithResourceName`. The faction must also be playable, have
   tasks enabled and have the AI commander. Options are ordered by callsign; a
   callsign two bases share is offered for neither.
-- `revision` goes up when the seat or the options change.
+- `revision` goes up when the seat or the options change, and never goes
+  back within an epoch: the Commander refuses an applied tick with an older
+  revision (400). A restart needs a new epoch; a reconnect of the same process
+  continues its revisions. A new process (a restarted server or a reloaded
+  world) starts again at 1 and its tick ids from the start, so it must connect
+  with a greater `mission_epoch` (`-stavkaEpoch`, which the host image stamps
+  at every start). One that reuses the epoch fails safely: a lower revision
+  gets 400, and a stale tick id may also get 409; the bridge stops.
 - `tasks` lists the live Seize tasks this seat made.
 - The only command is
   `{"type":"select_hq_task","params":{"option_id":…,"revision":…}}`. The
@@ -382,9 +389,8 @@ it before a grant. An older Commander refuses the key with a 400, which stops
 that bridge and gives its seat back. `StavkaHq.SquadsAccepted()` is true only
 after a connect that declared it got a 200; squad code (its own section) acts
 only then and only while `InControl()`. Without the flag HQ mode spawns and
-orders nothing, as above. **Pending:** this addon has no squad execution yet;
-it arrives with the squad execution section. Until then the flag only declares
-the capability, nothing acts on it, and operators should not set it. In
+orders nothing, as above. With it, AI squads work the Seize tasks Stavka
+selects, as "AI squads for the HQ seat" below describes. In
 such an epoch every option and task whose base has a seizing component
 carries `"squads":"can_capture"` or `"cannot_capture"`: the engine's own
 `m_bCapturingRequiresPlayer` on that base as the world sets it
@@ -530,3 +536,198 @@ With the map header (27 assertions), on 1.9.0.42:
 - A copy that offers no option fails "no action: the game's own fill also
   finds nothing to task". A genuine no-base start has not come up in these
   runs; the earlier packed US run that met one predates this check.
+
+## AI squads for the HQ seat
+
+`StavkaHqSquads.c` gives the native HQ seat AI squads. It acts only in an epoch
+whose connect carried `hq_squads` and got a 200 (`StavkaHq.SquadsAccepted()`),
+and only while `StavkaHq.InControl()`. Without that it does nothing.
+
+Stock Conflict 1.9.0.42 has no AI that works a Seize task: the only task
+solver is `SCR_ResupplyTaskSolver`, and barracks recruitment
+(`SCR_CatalogEntitySpawnerComponent`) is a player action. This file is the
+disclosed adaptation that fills that gap. Everything after a squad arrives is
+the game's own: the seizing area, timer, majority and radio rules, the owner
+change, the task's completion and the victory.
+
+**What it does.** For each Seize task Stavka made (`StavkaHq.GetOnTaskMade()`),
+at most two squads:
+
+- It recruits the faction's own catalog group (`Group_US_FireTeam`,
+  `Group_USSR_FireGroup`) at the nearest held base with a BARRACKS service.
+- It walks the squad to open ground on the soldiers' navmesh at the task's base
+  with a Move waypoint. On arrival it switches to a Defend waypoint, so the
+  squad stays in the seizing area while the game's timer runs.
+- A squad whose task ended holds a base its faction took, or waits for the
+  next task.
+
+**Rules it keeps.**
+
+- **Real price.** The price is the faction's GROUP catalog value
+  (`SCR_EntityCatalogSpawnerData.GetSupplyCost`): US 300, USSR 300 on 1.9.0.42.
+  It is checked with `RequestAvailability` before the spawn and debited once
+  after the group exists, from that base's own `SCR_ResourceConsumer`, as the
+  barracks spawner charges.
+- **A failed debit.** A consumer that is not consuming is refused, because
+  it would answer SUFFICIENT and take nothing. The amount paid is the
+  consumer's own aggregate, read just before and just after the synchronous
+  debit. If the debit is refused, or does not move the supplies by exactly the
+  price:
+  - the unpaid group is removed and not counted;
+  - recruitment stops for the rest of the epoch, so an error cannot spend
+    twice;
+  - the WARNING line starts with `RUN INVALID FOR VICTORY PROOF` and keeps the
+    before and after amounts.
+  An ordinary refusal for too few supplies is normal and carries no such
+  marker.
+  No supplies are made and none are refunded. If a check before the spawn
+  fails, nothing is spawned or charged.
+- **Recruitment at the HQ.** This is an exception approved for the cold start.
+  A Conflict HQ has no barracks, so while the faction holds no base with
+  barracks, a squad is recruited at its own HQ at the same price, from the
+  HQ's supplies, at the HQ's player respawn point (`SCR_SpawnPoint`). An HQ
+  without one recruits nothing. Once it holds a barracks, a shortfall there
+  never falls back to the HQ.
+- **AI cap.** Before every recruitment it checks the barracks' own AI
+  limit (`SCR_SpawnerAIGroupManagerComponent.IsAtAILimit`, which is
+  `AIWorld.CanActivateGroup`), plus room for the fire team's four soldiers
+  under the active-AI limit (128).
+- **Barracks gates.** At a barracks it applies every gate of the stock
+  barracks request (`SCR_CatalogEntitySpawnerComponent.GetRequestState` and
+  `PerformSpawn`) that does not need a requesting player:
+  - the barracks' current asset list offers the catalog squad;
+  - supplies consumption is on;
+  - the base can pay;
+  - `GetFreeSlot` returns a free spawn slot.
+  The squad appears on that slot. If no held barracks passes, there is no
+  recruitment and no fallback to the HQ.
+- **Gates it cannot apply.** These read a human requester's player
+  controller, so they are not applied, and no player is faked for them:
+  - `RankCheck`, the requester's rank;
+  - `CooldownCheck`, the requester's last request;
+  - group leader (`REQUESTER_NOT_GROUPLEADER`);
+  - `CanRequestAI`, the size of the requester's group.
+  In their place: at most one recruitment per faction every 15 s (60 s after
+  a refusal), and at most two squads per task.
+- **Bases AI cannot take.** A base whose seizing component requires a player
+  (`m_bCapturingRequiresPlayer`; on Everon HQC only Saules) gets no squad and
+  no spending. Its options carry `"squads":"cannot_capture"`.
+- **Orders only while in control, for live tasks.** Each second it first
+  observes members, waypoints, owners and tasks, then, only if in control,
+  gives orders.
+- **It removes only waypoints it gave.**
+- **Strength is the group's membership.** A squad's soldiers are the live
+  agents of its group (`AIGroup.GetAgents`), so its orders reach every one it
+  counts.
+  - A soldier who leaves the group, for example recruited by a player or moved
+    by the game, is not counted, gives no position and takes no task. Stavka
+    never pulls them back.
+  - While a player holds such a soldier, the whole squad stays under player
+    precedence.
+  - A squad with no live soldier left in its group is lost: it takes no task
+    and holds no capacity. If the game puts a soldier back in the group, the
+    squad works again.
+- **Dropped waypoints.** A waypoint the engine drops (the `EMoveError` is
+  logged) is given again once from the base's own position. After a second
+  drop the squad leaves that task for 300 s.
+- **A human always wins.**
+  - A player who takes the commander role suspends every order in the same
+    tick.
+  - A revoke or release stops the executor.
+  - In both cases the squads stay in the world as ordinary AI of their
+    faction, and nothing is refunded.
+  - A squad a player gives orders to gets none from Stavka again.
+
+**Log.**
+
+```text
+[Stavka] HQ squads US: recruited sq-US-1 ({84E5BBAB25EA23E5}Prefabs/Groups/BLUFOR/Group_US_FireTeam.et) at its HQ #AR-Campaign_MapLocation_MOB (the faction holds no base with barracks) for task US_SeizeCampaignMilitaryBase_54; catalog price 300, supplies 1000 -> 700.
+[Stavka] HQ squads US: sq-US-1 moves on #AR-Campaign_MapLocation_Pier_Laruns for task US_SeizeCampaignMilitaryBase_54, 313 m away (from <...> to <...>, on navmesh).
+[Stavka] HQ squads US: sq-US-1 holds #AR-Campaign_MapLocation_Pier_Laruns.
+[Stavka] HQ squads USSR: no recruitment: the HQ, with no held barracks, has 100 supplies, below the price 300.
+[Stavka] Capacity v1 f=US live=2 chars=8 tasks=1 assigned=2 moving=2 stuck=0 reached=0 captures=0 spawn_fail=0 refused_res=0 refused_cap=0 lost=0 wp_drop=0 orders=2 lag_ms=0
+```
+
+A `Capacity v1` line per faction, and one `f=*` line with `active_ai` and
+`ai_limit`, come every 5 s.
+
+**Stock header flags.** `-server` with a world and no mission header leaves
+the game flags at 0, so SpawnAI and SpawnVehicles are off, unlike the stock
+"Conflict HQ Commander – Everon" header. `-stavkaHqStockFlags 1`
+(`StavkaHqStockHeader.c`) is an explicit opt-in. It acts only when there is no
+mission header and the world is `worlds/MP/CTI_Campaign_HQC_Eden.ent`. It then
+ORs in exactly those two bits of `{0220741028718E7F}Missions/23_Campaign_HQC_Everon.conf`
+and keeps every other flag. It logs the before and after values, and every
+header value that differs from the running game:
+
+```text
+[Stavka] Stock header: game flags 0 -> 6 (the stock header's m_eDefaultGameFlags 6; SpawnAI true, SpawnVehicles true). No observer is added.
+```
+
+**Acceptance run.** It needs no network, no credentials and no player.
+Use the HQ acceptance command above with these arguments:
+
+```text
+-stavkaSmoke 1 -stavkaSmokeHqSquads 1 [-stavkaSmokeHqFaction US|USSR|both]
+  [-stavkaSmokeUntil capture|victory] [-stavkaSmokeMinutes N] [-stavkaHqStockFlags 1]
+```
+
+`StavkaHqSquadsSmoke.c` does the following:
+
+1. For each seat it starts a real bridge (`StavkaRuntime`) from an HQ config
+   that declares `hq_squads`. Only the transport is the acceptance fixture
+   (`StavkaFixtureTransport`), which answers as the Commander would; `Start`
+   refuses that fixture without `-stavkaSmoke 1`. The connect's 200 is what
+   accepts `hq_squads`. Nothing sets the acceptance directly.
+2. After 60 s it logs the effective settings and each control point's owner,
+   verdict and supplies. Its tick replies then switch to mode `llm`, which is
+   the grant.
+3. Every 10 s, while fewer than two tasks are live, it queues a
+   `select_hq_task` for the nearest `can_capture` option (control points
+   first). The bridge reads the command from the next tick reply. This is a
+   grant-free test policy, not a model.
+4. It asserts that:
+   - after the game mode's start each seat is still its bridge's and Stavka
+     holds the role (the run starts in `StavkaRuntime` after the world's
+     seat reset, so it does not depend on the order of modded game modes);
+   - the connect carried `hq_squads:true` and its 200 accepted it;
+   - the grant put each side in control within 20 s, options or none; a
+     side never in control fails the run;
+   - the first recruitment charged the catalog price once, at the HQ, while
+     no barracks was held;
+   - every charge moved the supplies by exactly the price;
+   - after a capture, a player in the commander role (the fake id 4244 used
+     by `SetFactionCommander`, so no client is involved) suspends every order
+     and keeps the squads, and giving the seat back resumes the orders;
+   - squad strength follows the engine's group membership, by real
+     `AddAgent` moves to another AI group of the same faction: one soldier
+     leaves (counted one fewer, not pulled back, the other group gets no
+     order); it is put back (counted again); all leave (the squad is lost and
+     takes no task); the engine deletes the emptied group, and the squad
+     stays lost (were the group kept, one put back would make it work
+     again). A player's group cannot be made without a
+     client, so the player cases rest on the takeover checks and a real
+     client test;
+   - the grant's end (mode `rule`) releases the seat, stops the squads and
+     keeps the groups;
+   - a new bridge whose connect the Commander refuses (400) stops, gives the
+     seat back, runs no squads and spends nothing.
+5. It writes `<profile>/profile/stavka-hq-squads-smoke-result.json`.
+
+The player takeover in this run is simulated. A real client takeover is a
+separate test.
+
+**What runs on 1.9.0.42 show** (offline `-server`, no network):
+
+- Both sides recruit at their HQ at 300 each until the HQ is below the price,
+  then stop.
+- Squads reach and take nearby Source bases (harbours, piers, docks). In one
+  run US took Harbour Meaux and USSR took Pier Laruns and Fisherman's Bay; each
+  owner change was the game's own.
+- Harbour Meaux and Dock LeBosc are not control points. The 7 control points
+  (5 to win, a 900 s victory timer) are out of radio range from the start.
+- Source bases have a radio range of 1 m, so taking them never extends the
+  network. Reaching a control point needs the native Establish Base path,
+  which squads alone do not provide.
+- Some runs had host load from other workloads, so their timings are not
+  isolated measurements.

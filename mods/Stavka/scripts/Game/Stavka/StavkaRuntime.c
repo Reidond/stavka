@@ -515,6 +515,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqSmoke m_StavkaHqSmoke;
   protected ref StavkaHqDualSmoke m_StavkaHqDualSmoke;
   protected ref StavkaHqProviderSmoke m_StavkaHqProviderSmoke;
+  protected ref StavkaHqSquadsSmoke m_StavkaHqSquadsSmoke;
   protected bool m_StavkaSmokeChecked;
 
   // Smoke mode replaces the bridge for the whole process: the runtime is never
@@ -532,10 +533,13 @@ modded class SCR_BaseGameMode
     // Seats, holds and providers are per world. Other modded game modes that
     // register a provider do it after super.OnGameModeStart, so after this.
     StavkaHq.ResetWorld();
+    // Squad execution follows the seats' events; it keeps no state across
+    // worlds that the reset above would need to clear.
+    StavkaHqSquads.Subscribe();
     // `-stavkaSmoke 1 -stavkaSmokeHqSquads 1`: the squad execution run owns
-    // the process (StavkaHqSquadsSmoke.c); nothing here starts.
-    string squadsSmoke;
-    if (StavkaSmokeRequested() && System.GetCLIParam("stavkaSmokeHqSquads", squadsSmoke) && squadsSmoke == "1") { m_StavkaSmokeChecked = true; return; }
+    // the process (StavkaHqSquadsSmoke.c). It starts here, after the reset,
+    // so its seats do not depend on the order of modded game modes.
+    if (StavkaSmokeRequested() && StavkaHqSquadsSmoke.Requested()) { m_StavkaHqSquadsSmoke = new StavkaHqSquadsSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
     // the seat here, before the game's first seize-task fill.
     if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -560,6 +564,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqSmoke) m_StavkaHqSmoke.Update(timeSlice);
     if (m_StavkaHqDualSmoke) m_StavkaHqDualSmoke.Update(timeSlice);
     if (m_StavkaHqProviderSmoke) m_StavkaHqProviderSmoke.Update(timeSlice);
+    if (m_StavkaHqSquadsSmoke) m_StavkaHqSquadsSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     foreach (StavkaRuntime runtime : m_aStavkaRuntimes) runtime.Update(timeSlice);
   }
@@ -569,6 +574,7 @@ modded class SCR_BaseGameMode
     // Each bridge ends on its own; one that has an outcome to deliver keeps
     // running until it is acknowledged (StavkaRuntime.End).
     foreach (StavkaRuntime runtime : m_aStavkaRuntimes) runtime.End(endData);
+    if (m_StavkaHqSquadsSmoke) { m_StavkaHqSquadsSmoke.OnGameEnd(endData); m_StavkaHqSquadsSmoke.Finish("the game ended the match"); }
     super.OnGameModeEnd(endData);
   }
 }

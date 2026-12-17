@@ -46,8 +46,9 @@ class StavkaConfig
   // Commander once, at connect (`"hq_squads":true`), so the grant says so
   // before it is given. Profile `"hq_squads": true` or `-stavkaHqSquads 1`;
   // needs HQ mode. Without it no squad is spawned or ordered in HQ mode.
-  // Pending: nothing in this addon executes squads yet (README, "Squad
-  // execution"); the flag only declares the capability.
+  // With it, once the connect's 200 accepts it, StavkaHqSquads.c recruits AI
+  // squads at catalog prices for Stavka's Seize tasks (README, "AI squads for
+  // the HQ seat").
   bool hqSquads;
   // Native Establish and logistics (`hq_construction`): declared at connect
   // like hq_squads, which it needs. Profile `"hq_construction": true` or
