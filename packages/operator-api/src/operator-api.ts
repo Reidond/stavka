@@ -98,6 +98,7 @@ export const OperatorGrant = Schema.Struct({
   request_budget: GrantRequest.fields.request_budget,
   expires_at_ms: GrantRequest.fields.expires_at_ms,
   hq_squads: GrantRequest.fields.hq_squads,
+  hq_construction: GrantRequest.fields.hq_construction,
 });
 export type OperatorGrant = typeof OperatorGrant.Type;
 

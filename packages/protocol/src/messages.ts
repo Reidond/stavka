@@ -41,11 +41,21 @@ export const ConnectRequest = Schema.Struct({
    * one that does not know it.
    */
   hq_squads: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * Only with `hq_mode` and `hq_squads`: the seat may also create the game's
+   * own Establish tasks, which the addon's AI members build and supply with
+   * the game's own resources (`packages/protocol/README.md`, "Establish and
+   * logistics"). Set by the epoch's first connect; a later one must match.
+   * An older Commander refuses the key.
+   */
+  hq_construction: Schema.optionalKey(Schema.Literal(true)),
 }).check(
   Schema.makeFilter((body) =>
     body.hq_squads === true && body.hq_mode !== true
       ? "hq_squads is sent only together with hq_mode"
-      : undefined,
+      : body.hq_construction === true && (body.hq_mode !== true || body.hq_squads !== true)
+        ? "hq_construction is sent only together with hq_mode and hq_squads"
+        : undefined,
   ),
 );
 export type ConnectRequest = typeof ConnectRequest.Type;

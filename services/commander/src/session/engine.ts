@@ -64,6 +64,7 @@ import { situationDigest } from "../brain/general-digest";
 import {
   buildHqSituation,
   checkSelection,
+  selectableOptions,
   HQ_INSTRUCTIONS,
   HQ_OUTPUT_SCHEMA,
   HqOutput,
@@ -430,6 +431,8 @@ export const makeSessionEngine = Effect.gen(function* () {
   const isHq = (meta: Meta): boolean => meta.hq_mode === true;
   /** The native seat's tasks are carried out by the game's AI squads (`hq_squads`). */
   const hqSquads = (meta: Meta): boolean => isHq(meta) && meta.hq_squads === true;
+  /** The seat may also create Establish tasks (`hq_construction`). */
+  const hqConstruction = (meta: Meta): boolean => hqSquads(meta) && meta.hq_construction === true;
 
   /**
    * An ended native seat decides nothing more and goes back to the game: it
@@ -594,6 +597,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     sergeants_suspended: pauseOf(state.meta.sergeants_suspended),
     ...(isHq(state.meta) ? { hq_mode: true as const } : {}),
     ...(hqSquads(state.meta) ? { hq_squads: true as const } : {}),
+    ...(hqConstruction(state.meta) ? { hq_construction: true as const } : {}),
     ...(state.meta.outcome == null ? {} : { outcome: state.meta.outcome }),
   });
 
@@ -721,7 +725,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         isHq(meta) &&
         (state.world.hq === undefined ||
           state.world.hq.seat !== "vacant" ||
-          state.world.hq.options.length === 0 ||
+          selectableOptions(state.world.hq).length === 0 ||
           !grantLive(meta, now));
       if (meta.mode === "llm") {
         if (meta.general_inflight_since_ms !== null) {
@@ -1444,7 +1448,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         !grantLive(meta, now) ||
         hq === undefined ||
         hq.seat !== "vacant" ||
-        hq.options.length === 0
+        selectableOptions(hq).length === 0
       ) {
         return null;
       }
@@ -1462,7 +1466,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       const seen = yield* sha256(
         canonicalJson({
           options: hq.options,
-          tasks: hq.tasks ?? [],
+          // What a task is, not what its squads are doing this second: a
+          // change of activity alone does not call the model again.
+          tasks: (hq.tasks ?? []).map(({ activity: _activity, ...task }) => task),
           recalls: meta.general_recalls ?? 0,
         }),
       );
@@ -2587,7 +2593,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         yield* startEpoch(state, body.mission_epoch);
         // Only a connect turns the native HQ path on: an epoch a tick starts
         // is a squad epoch, and an `hq` tick in it is refused.
-        state.meta = { ...state.meta, hq_mode: false, hq_squads: false };
+        state.meta = { ...state.meta, hq_mode: false, hq_squads: false, hq_construction: false };
       }
       const epoch = state.meta.mission_epoch;
       const replay = yield* repo.findTickReply(epoch, body.tick_id);
@@ -2620,7 +2626,57 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: "hq squads is sent only in an epoch whose connect set hq_squads",
         });
       }
+      if (
+        hq !== undefined &&
+        !hqSquads(state.meta) &&
+        (hq.tasks ?? []).some((task) => task.activity !== undefined)
+      ) {
+        return yield* new BadRequest({
+          message: "hq task activity is sent only in an epoch whose connect set hq_squads",
+        });
+      }
+      if (
+        hq !== undefined &&
+        !hqConstruction(state.meta) &&
+        [...hq.options, ...(hq.tasks ?? [])].some((item) => item.kind === "establish")
+      ) {
+        return yield* new BadRequest({
+          message: "establish is sent only in an epoch whose connect set hq_construction",
+        });
+      }
       const previousHq = state.world.hq;
+      // Only a tick the Commander will apply is held to the revision rules: a
+      // delta it cannot apply is answered with a request for a full snapshot.
+      const applies =
+        body.type === "full" ||
+        (state.meta.baseline && body.since_tick === state.meta.last_tick_id);
+      // Revisions only go forward within an epoch: an earlier one coming back
+      // (with an option id now naming another site) would revive a selection
+      // made against what it named before.
+      if (
+        applies &&
+        hq !== undefined &&
+        previousHq !== undefined &&
+        hq.revision < previousHq.revision
+      ) {
+        return yield* new BadRequest({
+          message: `hq revision ${hq.revision} is older than revision ${previousHq.revision} of this epoch; revisions only go forward`,
+        });
+      }
+      // The revision names the seat and the options: the same revision with
+      // other options would let a selection mean something it did not.
+      if (
+        applies &&
+        hq !== undefined &&
+        previousHq !== undefined &&
+        hq.revision === previousHq.revision &&
+        (hq.seat !== previousHq.seat ||
+          canonicalJson(hq.options) !== canonicalJson(previousHq.options))
+      ) {
+        return yield* new BadRequest({
+          message: `hq revision ${hq.revision} was resent with another seat or other options; any change needs a new revision`,
+        });
+      }
 
       const before = state.meta.mode;
       const wasConnected = isConnected(state.meta, now);
@@ -2744,9 +2800,15 @@ export const makeSessionEngine = Effect.gen(function* () {
       const fresh = existing === null || body.mission_epoch > state.meta.mission_epoch;
       const hqMode = body.hq_mode === true;
       const squads = body.hq_squads === true;
+      const construction = body.hq_construction === true;
       if (!fresh && isHq(state.meta) !== hqMode) {
         return yield* new BadRequest({
           message: `mission epoch ${body.mission_epoch} connected ${isHq(state.meta) ? "with" : "without"} hq_mode; a game process cannot change it`,
+        });
+      }
+      if (!fresh && hqConstruction(state.meta) !== construction) {
+        return yield* new BadRequest({
+          message: `mission epoch ${body.mission_epoch} connected ${hqConstruction(state.meta) ? "with" : "without"} hq_construction; a game process cannot change it`,
         });
       }
       if (!fresh && hqSquads(state.meta) !== squads) {
@@ -2759,7 +2821,13 @@ export const makeSessionEngine = Effect.gen(function* () {
       state.meta = {
         ...state.meta,
         // Set for the whole epoch by its first connect; a later one must match.
-        ...(fresh ? { hq_mode: hqMode, hq_squads: hqMode && squads } : {}),
+        ...(fresh
+          ? {
+              hq_mode: hqMode,
+              hq_squads: hqMode && squads,
+              hq_construction: hqMode && squads && construction,
+            }
+          : {}),
         mission_id: body.mission_id,
         map_name: body.map_name,
         doctrine: body.doctrine,
@@ -3002,6 +3070,15 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: hqSquads(state.meta)
             ? "this epoch's native tasks are carried out by the game's AI squads; the grant must acknowledge it (hq_squads: true)"
             : "this epoch runs no squads on the native seat's tasks; the grant must not carry hq_squads",
+        });
+      }
+      // Establish and logistics spend the game's resources on the model's
+      // choice: a separate acknowledgement, as for squads.
+      if (hqConstruction(state.meta) !== (request.hq_construction === true)) {
+        return yield* new BadRequest({
+          message: hqConstruction(state.meta)
+            ? "this epoch's seat may create Establish tasks that AI squads build with the game's supplies; the grant must acknowledge it (hq_construction: true)"
+            : "this epoch has no Establish tasks; the grant must not carry hq_construction",
         });
       }
       yield* voidSelections(state);

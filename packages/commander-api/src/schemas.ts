@@ -39,6 +39,12 @@ export const GrantRequest = Schema.Struct({
    * epoch connected with `hq_squads`.
    */
   hq_squads: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * The owner acknowledges that the seat may create Establish tasks, built
+   * and supplied by AI members with the game's resources. Required, and only
+   * allowed, on a session whose epoch connected with `hq_construction`.
+   */
+  hq_construction: Schema.optionalKey(Schema.Literal(true)),
 });
 export type GrantRequest = typeof GrantRequest.Type;
 
@@ -136,6 +142,11 @@ export const SessionSummary = Schema.Struct({
    * acknowledgement (`AiGrantRequest.hq_squads`). Absent otherwise.
    */
   hq_squads: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * `true` while the seat may also create Establish tasks (`hq_construction`):
+   * a grant needs its own acknowledgement (`GrantRequest.hq_construction`).
+   */
+  hq_construction: Schema.optionalKey(Schema.Literal(true)),
   /**
    * How the game itself ended the epoch, as the addon first reported it from
    * the engine's own end data, with when the Commander learnt it. Absent
