@@ -80,20 +80,20 @@ export const revokeDialog = (
  */
 export const hqGrantNote = (
   summary: Pick<SessionSummary, "hq_mode"> &
-    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads">>,
+    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
 ): string | null =>
   hqEnded(summary)
     ? HQ_DEBRIEF_ONLY
     : summary.hq_mode === true
-      ? `This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (seize a base), one at a time.${
+      ? `This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (${
+          summary.hq_squads === true && summary.hq_construction === true
+            ? "seize a base, or establish a new one"
+            : "seize a base"
+        }), one at a time.${
           summary.hq_squads === true ? "" : " It sends no squad commands."
         } While a player holds the commander seat it selects nothing. ${HQ_GRANT_WINDOW}`
       : null;
 
-/**
- * The grant dialog's own section on a native seat with squads (`hq_squads`),
- * and what `stavka session grant` prints before it asks; `null` otherwise.
- */
 /**
  * The grant dialog's construction section (`hq_construction`), and what
  * `stavka session grant` prints before it asks; `null` otherwise.
@@ -106,6 +106,10 @@ export const hqConstructionGrant = (
     ? { title: "Construction and logistics", text: HQ_CONSTRUCTION_GRANT }
     : null;
 
+/**
+ * The grant dialog's own section on a native seat with squads (`hq_squads`),
+ * and what `stavka session grant` prints before it asks; `null` otherwise.
+ */
 export const hqSquadsGrant = (
   summary: Pick<SessionSummary, "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads">>,
@@ -116,11 +120,27 @@ export const hqSquadsGrant = (
 
 /** What Establish tasks spend and build on a native seat with construction (`hq_construction`). */
 export const HQ_CONSTRUCTION_GRANT =
-  "For each Establish task the model chooses, Stavka's AI squads use the engineer truck the game gives your faction at its headquarters at the start of the match, and only while no player is in it or owns it; Stavka never buys a vehicle. If the truck holds fewer than the 500 supplies a base costs, a squad loads it at a friendly base with the game's own AI load action, taking the shortfall from that base's supplies; if no friendly base can cover it, nothing is offered. At the site the squad places the game's HQ composition, paid 500 supplies from the truck at the catalog price, and its soldiers build it at the game's normal tool rate; the game creates the new base when it is complete. Nothing is built for free or instantly, and one base is built at a time. When you take the commander seat, revoke, or the mission ends, Stavka stops at once; the truck, its supplies and placed or finished buildings stay, and supplies spent or moved are not refunded.";
+  "Establish tasks use only the engineer truck the game gives your faction at the start, while no player is in it or owns it; Stavka never buys a vehicle. When it holds under 500 supplies, a squad loads it at a friendly base with the game's AI load action, which fills it up to its capacity from that base's supplies; with no base able to cover the shortfall, no site is offered. Each base costs 500 supplies from the truck at the catalog price and is built by the squad at the game's normal rate, one at a time. Taking the seat, revoking or the mission ending stops Stavka at once; the truck, its supplies and the buildings stay, and nothing spent or moved is refunded.";
 
 /** What the game's AI squads do on a native seat with squads (`hq_squads`). */
 export const HQ_SQUADS_GRANT =
   "Stavka recruits AI squads at catalog prices from the base's real supplies: at the HQ only while the faction holds no barracks, then only at barracks it holds. Squads follow Stavka's seize tasks under the game's capture rules; a base marked players only gets no squads and nothing is spent on it. A human commander or an ended grant stops their orders at once; they resume only if the seat returns to the AI under a live grant. Recruited squads remain; nothing is refunded.";
+
+/**
+ * The grant button's label, and the CLI confirmation's: what the grant lets
+ * act. On an ended native seat only the debrief is left to pay for.
+ */
+export const grantActionLabel = (
+  summary: Pick<SessionSummary, "hq_mode"> &
+    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
+): string =>
+  hqEnded(summary)
+    ? "Grant for the debrief"
+    : hqConstructionGrant(summary) !== null
+      ? "Grant AI, squads and construction"
+      : hqSquadsGrant(summary) !== null
+        ? "Grant AI and squads"
+        : "Grant";
 
 /** Whether a grant on this session must acknowledge squads (`GrantRequest.hq_squads`). */
 export const grantAcknowledgesSquads = (

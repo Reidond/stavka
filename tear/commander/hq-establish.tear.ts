@@ -4,8 +4,9 @@
 // build: that churn must neither wake the model nor stop a selection already
 // chosen from going out. A side builds one base at a time: while an Establish
 // task is live the model is shown no Establish option and none is sent, even
-// one it guessed. Revisions only go forward: an earlier one coming back is
-// refused, so an option id cannot come back meaning another site.
+// one it guessed. Revisions only go forward for the whole epoch, across a
+// reconnect too: an earlier one coming back is refused, so an option id
+// cannot come back meaning another site.
 import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -26,6 +27,7 @@ type Act =
   | { readonly op: "options"; readonly options: Options }
   | { readonly op: "task" }
   | { readonly op: "regress" }
+  | { readonly op: "reconnect" }
   | { readonly op: "answer"; readonly call: string; readonly option: OptionId | null };
 
 interface Shown {
@@ -225,6 +227,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "options", options: "seize:2+site" }, 1),
       choice<Act>({ op: "options", options: "site" }, 1),
       choice<Act>({ op: "regress" }, 1),
+      choice<Act>({ op: "reconnect" }, 1),
     );
     return out;
   },
@@ -308,7 +311,17 @@ export default test<Act, State, { stavka: typeof stack }>({
       });
       return;
     }
-    if (action.op === "regress" && (state.revision < 2 || state.acked === null)) return;
+    if (action.op === "reconnect") {
+      // The same game process connects again after a lost connection: the
+      // epoch and its revisions go on, from a full snapshot.
+      send({
+        as: "game",
+        call: "connect",
+        body: { ...connect(EPOCH), hq_mode: true, hq_squads: true, hq_construction: true },
+      });
+      return;
+    }
+    if (action.op === "regress" && state.revision < 2) return;
     const tickId = state.next;
     state.next += 1;
     let revision = state.revision;
@@ -366,6 +379,17 @@ export default test<Act, State, { stavka: typeof stack }>({
         state.granted = true;
         state.wakes += 1;
       }
+      return;
+    }
+    if (call.as === "game" && call.call === "connect") {
+      assert(
+        got.status === 200,
+        "same-epoch-connect-accepted",
+        `a connect in the session's own epoch was answered ${got.status}`,
+      );
+      // The Commander asks for a full snapshot, and looks at the seat anew.
+      state.acked = null;
+      if (state.granted) state.wakes += 1;
       return;
     }
     if (call.as !== "game" || call.call !== "tick") return;

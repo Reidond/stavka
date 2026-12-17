@@ -11,6 +11,7 @@ import {
   debriefPlan,
   endMissionText,
   grantAcknowledgesSquads,
+  grantActionLabel,
   hqEnded,
   hqConstructionGrant,
   hqGrantNote,
@@ -272,11 +273,7 @@ export function SessionControls(props: {
                 }
               }}
             >
-              {construction !== null
-                ? "Grant AI, squads and construction"
-                : summary.hq_squads === true && summary.hq_mode === true
-                  ? "Grant AI and squads"
-                  : "Grant"}
+              {grantActionLabel(summary)}
             </Button>
           </>
         }

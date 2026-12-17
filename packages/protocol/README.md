@@ -238,7 +238,10 @@ Added 2026-12-16, protocol version unchanged.
   (400); an exact replay is answered as before, and a delta the Commander
   cannot apply still only asks for a full snapshot. An
   option's id never changes meaning under one revision, and a selection is
-  bound to the revision the model saw. Activity, task state and supplies
+  bound to the revision the model saw. A connect in the same epoch (after a
+  lost connection) keeps that floor: a restarted game process or reloaded
+  world must connect with a new, greater `mission_epoch`, as its tick ids,
+  receipts and grant are the old epoch's too. Activity, task state and supplies
   never bump the revision, and a change of `activity` alone neither wakes the
   model nor changes what it last saw.
 - One Establish at a time per side: while a task of kind `establish` is

@@ -9,6 +9,7 @@ import {
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
   grantAcknowledgesSquads,
+  grantActionLabel,
   HQ_EXECUTION_NOT_REPORTED,
   hqGrantNote,
   hqConstructionGrant,
@@ -718,8 +719,7 @@ const grant = (
             ? []
             : [`${constructionNote.title}: ${constructionNote.text}`]),
         ],
-        action:
-          constructionNote === null ? "Grant AI and squads" : "Grant AI, squads and construction",
+        action: grantActionLabel(summary),
       });
     } else {
       yield* explain(title, ...description);
@@ -746,7 +746,8 @@ export const sessionGrant = define({
   details: [
     "The dialog's fields are --budget (default 500) and --minutes (default 120).",
     "The grantor is the Access identity the deployment verified; the CLI cannot choose it.",
-    "On a native seat with squads it prints what the squads do and asks for confirmation unless --yes; the grant then acknowledges them.",
+    "On a native seat with squads it prints what the squads do (and, with construction, what Establish tasks spend) and asks for confirmation unless --yes; the grant then acknowledges them.",
+    "On an ended native seat the grant only pays for the debrief.",
   ],
   config: grantConfig,
   run: (input) => grant(input, false),
