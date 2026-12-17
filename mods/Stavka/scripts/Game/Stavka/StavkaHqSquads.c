@@ -48,6 +48,8 @@ class StavkaHqSquad
   // The only waypoint Stavka gave it, or null.
   AIWaypoint waypoint;
   // moving | holding | idle | player | suspended | lost
+  // (lost: no live soldier in its group; it takes no task, and becomes idle
+  // again if the game puts a soldier back in the group)
   string phase = "idle";
   float lastDistance = -1;
   float lastProgressAt;
@@ -61,7 +63,13 @@ class StavkaHqSquad
   // A task this squad gave up on, and until when.
   string bannedTask;
   float bannedUntil;
+  // Live soldiers in the group now: the engine's membership is the truth.
   ref array<IEntity> members = {};
+  // Live soldiers that were in it and left (a player recruited them, the game
+  // moved them). Never ordered, counted or pulled back; watched only so a
+  // player who holds them keeps precedence. One the game puts back is a
+  // member again.
+  ref array<IEntity> detached = {};
   int alive;
   bool everAlive;
 }
@@ -358,7 +366,10 @@ class StavkaHqSquads
     if (!squad.group) return "";
     if (squad.group.GetPlayerCount(true) > 0) return "player_in_group";
     PlayerManager players = GetGame().GetPlayerManager();
-    foreach (IEntity member : squad.members)
+    array<IEntity> watched = {};
+    watched.InsertAll(squad.members);
+    watched.InsertAll(squad.detached);
+    foreach (IEntity member : watched)
     {
       if (!Alive(member)) continue;
       if (players && players.GetPlayerIdFromControlledEntity(member) > 0) return "player_controls_member";
@@ -376,21 +387,26 @@ class StavkaHqSquads
 
   void Track(StavkaHqSquad squad)
   {
+    array<IEntity> current = {};
     if (squad.group)
     {
       array<AIAgent> agents = {};
       squad.group.GetAgents(agents);
       foreach (AIAgent agent : agents)
       {
-        if (!agent || !agent.GetControlledEntity()) continue;
-        if (squad.members.Find(agent.GetControlledEntity()) < 0 && squad.members.Count() < 32) squad.members.Insert(agent.GetControlledEntity());
+        if (agent && Alive(agent.GetControlledEntity()) && current.Count() < 32) current.Insert(agent.GetControlledEntity());
       }
     }
-    for (int i = squad.members.Count() - 1; i >= 0; i--)
+    foreach (IEntity member : squad.members)
     {
-      if (!Alive(squad.members[i])) squad.members.Remove(i);
+      if (Alive(member) && current.Find(member) < 0 && squad.detached.Find(member) < 0 && squad.detached.Count() < 32) squad.detached.Insert(member);
     }
-    squad.alive = squad.members.Count();
+    for (int i = squad.detached.Count() - 1; i >= 0; i--)
+    {
+      if (!Alive(squad.detached[i]) || current.Find(squad.detached[i]) >= 0) squad.detached.Remove(i);
+    }
+    squad.members = current;
+    squad.alive = current.Count();
     if (squad.alive > 0) squad.everAlive = true;
   }
 
@@ -436,8 +452,29 @@ class StavkaHqSquads
     {
       squad.arrived = false;
       squad.dropped = false;
-      if (squad.phase == "lost") continue;
+      if (squad.phase == "lost" && !squad.group) continue;
       Track(squad);
+      if (squad.phase == "lost")
+      {
+        // The game may put soldiers back in the group; then it works again,
+        // after the same player checks as every other squad.
+        if (squad.alive == 0) continue;
+        squad.phase = "idle";
+        squad.taskId = "";
+        Log(squad.id + " has " + squad.alive.ToString() + " soldiers in its group again.");
+      }
+      string hold = PlayerHold(squad);
+      if (!hold.IsEmpty())
+      {
+        if (squad.phase != "player")
+        {
+          ClearOwn(squad);
+          squad.phase = "player";
+          squad.taskId = "";
+          Log("a player has " + squad.id + " (" + hold + "); Stavka gives it no order while a player has it.");
+        }
+        continue;
+      }
       if (squad.alive == 0)
       {
         // Members come from the engine's spawn queue; a group may have none
@@ -449,25 +486,19 @@ class StavkaHqSquads
             spawnFail++;
             Log(squad.id + ": the engine spawned no soldier within " + MEMBERS_SECONDS.ToString() + " s; its price " + squad.cost.ToString() + " was charged at " + squad.source + " as the barracks charges, on the group.", LogLevel.WARNING);
           }
-          else
+          else if (squad.detached.IsEmpty())
           {
             lost++;
             Log(squad.id + " has no soldier alive.");
           }
+          else
+          {
+            lost++;
+            Log(squad.id + " has no soldier left in its group; " + squad.detached.Count().ToString() + " live soldiers left it and are not Stavka's to order.");
+          }
           squad.phase = "lost";
-          ClearOwn(squad);
-        }
-        continue;
-      }
-      string hold = PlayerHold(squad);
-      if (!hold.IsEmpty())
-      {
-        if (squad.phase != "player")
-        {
-          ClearOwn(squad);
-          squad.phase = "player";
           squad.taskId = "";
-          Log("a player has " + squad.id + " (" + hold + "); Stavka gives it no order while a player has it.");
+          ClearOwn(squad);
         }
         continue;
       }

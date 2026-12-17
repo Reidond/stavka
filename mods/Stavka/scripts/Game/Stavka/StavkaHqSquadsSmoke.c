@@ -25,6 +25,8 @@
 class StavkaHqSquadsSmoke
 {
   static const float SETTLE_SECONDS = 60;
+  // A side the fixture granted must be in control of its seat by then.
+  static const float CONTROL_SECONDS = 20;
   static const float POLICY_SECONDS = 10;
   static const int LIVE_TASKS = 2;
   static const int FAKE_PLAYER_ID = 4244;
@@ -43,6 +45,17 @@ class StavkaHqSquadsSmoke
   float nextStep;
   string endWhy;
   ref map<string, int> kept = new map<string, int>();
+  // Squads with a group just before the grant ends; the membership steps and
+  // the engine change counts after the takeover checks.
+  ref map<string, int> atRelease = new map<string, int>();
+  // The membership checks: one squad, a foreign AI group of its faction, the
+  // soldier moved first and the squad's strength before.
+  StavkaHqSquad moved;
+  StavkaHqSquads movedOwner;
+  SCR_AIGroup foreign;
+  IEntity first;
+  int strength;
+  static const ResourceName FOREIGN_GROUP = "{000CD338713F2B5A}Prefabs/AI/Groups/Group_Base.et";
   ref array<string> engines = {};
   ref array<string> results = {};
   ref array<string> unproven = {};
@@ -58,6 +71,9 @@ class StavkaHqSquadsSmoke
   float startedAt = -1;
   int sequence;
   ref map<string, bool> controlled = new map<string, bool>();
+  bool startupChecked;
+  bool controlChecked;
+  float grantedAt;
   string winner = "";
 
   static bool Requested()
@@ -170,7 +186,17 @@ class StavkaHqSquadsSmoke
     if (refused) refused.Update(timeSlice);
     if (done) return;
     float now = Now();
-    if (startedAt < 0) startedAt = now;
+    if (startedAt < 0)
+    {
+      startedAt = now;
+      // The first frame runs after every modded OnGameModeStart: the seats
+      // made in this smoke's start must still be the bridges' (a world reset
+      // after them would leave them vacant and silently unheld).
+      startupChecked = true;
+      foreach (string held, StavkaRuntime holder : bridges)
+        Check(holder.hq != null && StavkaHq.ForFaction(held) == holder.hq && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds(held),
+          held + ": after the game mode's start the seat is still this bridge's and Stavka holds the faction's commander role");
+    }
     if (now - startedAt < SETTLE_SECONDS) return;
     if (endStep > 0) { EndSteps(now); return; }
     if (!granted)
@@ -184,8 +210,16 @@ class StavkaHqSquadsSmoke
         wire.mode = "llm";
       }
       nextPolicy = now + STEP_SECONDS;
+      grantedAt = now;
       return;
     }
+    foreach (string seatSide, StavkaRuntime seatHolder : bridges)
+    {
+      if (controlled.Contains(seatSide) || !seatHolder.hq || !seatHolder.hq.InControl()) continue;
+      controlled.Set(seatSide, true);
+      Check(true, seatSide + ": a tick reply in mode llm grants and puts Stavka in control of the seat");
+    }
+    if (!controlChecked && now - grantedAt > CONTROL_SECONDS) ControlChecks();
     if (now >= nextPolicy)
     {
       nextPolicy = now + POLICY_SECONDS;
@@ -202,13 +236,7 @@ class StavkaHqSquadsSmoke
   void Policy(string engine, StavkaHq hq)
   {
     if (!hq) return;
-    if (!controlled.Contains(engine))
-    {
-      if (!hq.InControl()) return;
-      controlled.Set(engine, true);
-      Check(true, engine + ": a tick reply in mode llm grants and puts Stavka in control of the seat");
-    }
-    if (!hq.InControl()) return;
+    if (!controlled.Contains(engine) || !hq.InControl()) return;
     StavkaHqSquads executor = StavkaHqSquads.ForFaction(engine);
     int live = 0;
     if (executor)
@@ -351,11 +379,18 @@ class StavkaHqSquadsSmoke
         executor.Tick();
         Check(!executor.suspended, engine + ": the AI seat back with the grant live resumes the squads");
       }
-      endStep = 2;
+      endStep = 10;
       return;
     }
+    if (endStep >= 10 && endStep <= 14) { Membership(); return; }
     if (endStep == 2)
     {
+      foreach (string keptEngine, int keptCount : kept)
+      {
+        StavkaHqSquads live = Executor(keptEngine);
+        Check(live != null, keptEngine + ": the squads' executor exists when the grant ends");
+        if (live) atRelease.Set(keptEngine, Squads(live));
+      }
       foreach (string wireSide, StavkaFixtureTransport endWire : wires) endWire.mode = "rule";
       endStep = 3;
       return;
@@ -364,10 +399,12 @@ class StavkaHqSquadsSmoke
     {
       foreach (string engineKey, StavkaRuntime bridge : bridges)
       {
-        if (!kept.Contains(engineKey)) continue;
+        if (!atRelease.Contains(engineKey)) continue;
         StavkaHqSquads stopped = Executor(engineKey);
-        Check(StavkaHq.ForFaction(engineKey) == null && stopped && stopped.stopped && StavkaWaypoints(stopped) == 0 && Squads(stopped) == kept.Get(engineKey),
-          engineKey + ": the grant's end releases the seat, stops the squads, removes Stavka's waypoints and keeps the groups");
+        if (!stopped) { Check(false, engineKey + ": the grant's end releases the seat, stops the squads, removes Stavka's waypoints and keeps the groups", "no executor"); continue; }
+        Check(StavkaHq.ForFaction(engineKey) == null && stopped && stopped.stopped && StavkaWaypoints(stopped) == 0 && Squads(stopped) == atRelease.Get(engineKey),
+          engineKey + ": the grant's end releases the seat, stops the squads, removes Stavka's waypoints and keeps the groups",
+          Squads(stopped).ToString() + " of " + atRelease.Get(engineKey).ToString() + " groups");
       }
       refusedEngine = engines[0];
       SCR_CampaignMilitaryBaseComponent home = Home(refusedEngine);
@@ -406,6 +443,123 @@ class StavkaHqSquadsSmoke
     }
   }
 
+  static AIAgent AgentOf(IEntity entity)
+  {
+    if (!entity) return null;
+    AIControlComponent control = AIControlComponent.Cast(entity.FindComponent(AIControlComponent));
+    if (!control) return null;
+    return control.GetControlAIAgent();
+  }
+
+  static int Count(SCR_AIGroup group)
+  {
+    if (!group) return -1;
+    return group.GetAgentsCount();
+  }
+
+  // An AI group of the squad's faction that is not Stavka's, made as the
+  // game makes one; the engine deletes it again once it is empty.
+  SCR_AIGroup Foreign()
+  {
+    if (!moved || !moved.group) return null;
+    Resource resource = Resource.Load(FOREIGN_GROUP);
+    if (!resource || !resource.IsValid()) return null;
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = movedOwner.Position(moved);
+    SCR_AIGroup made = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
+    if (made) made.SetFaction(moved.group.GetFaction());
+    return made;
+  }
+
+  static int Waypoints(SCR_AIGroup group)
+  {
+    if (!group) return -1;
+    array<AIWaypoint> waypoints = {};
+    group.GetWaypoints(waypoints);
+    return waypoints.Count();
+  }
+
+  // Squad strength is the engine's group membership. Real membership changes,
+  // made here with AIGroup.AddAgent as the game's own recruiting does, to an
+  // AI group of the same faction that is not Stavka's:
+  // 10. one soldier leaves: the squad counts one fewer, the soldier is not
+  //     pulled back and the other group gets no Stavka order;
+  // 11. the game puts that soldier back: counted again, no longer detached;
+  // 12. all leave: the squad is lost, takes no task and holds no waypoint,
+  //     and the other group keeps them all;
+  // 13. if the engine deleted the emptied group (SCR_AIGroup deletes empty
+  //     groups) the squad stays lost; if the group is still there, one put
+  //     back makes the squad work again.
+  // A player's group cannot be made without a client; the player cases are
+  // the takeover checks above and a real client test.
+  void Membership()
+  {
+    if (endStep == 10)
+    {
+      foreach (string engine, StavkaRuntime runtime : bridges)
+      {
+        StavkaHqSquads executor = StavkaHqSquads.ForFaction(engine);
+        if (!executor) continue;
+        foreach (StavkaHqSquad candidate : executor.squads)
+        {
+          if (candidate.alive >= 2 && candidate.group && candidate.phase != "player" && candidate.phase != "lost") { moved = candidate; movedOwner = executor; break; }
+        }
+        if (moved) break;
+      }
+      if (!moved) { Unproven("squad strength follows group membership", "no squad with two live soldiers"); endStep = 2; return; }
+      foreign = Foreign();
+      if (!foreign) { Unproven("squad strength follows group membership", "no AI group could be made"); endStep = 2; return; }
+      strength = moved.alive;
+      first = moved.members[0];
+      foreign.AddAgent(AgentOf(first));
+      endStep = 11;
+      return;
+    }
+    if (endStep == 11)
+    {
+      AIAgent firstAgent = AgentOf(first);
+      Check(moved.alive == strength - 1 && moved.detached.Find(first) >= 0 && firstAgent && firstAgent.GetParentGroup() == foreign && Waypoints(foreign) == 0,
+        movedOwner.faction + ": a soldier who leaves the squad's group is not counted, not pulled back and gets no Stavka order",
+        moved.id + " " + strength.ToString() + " -> " + moved.alive.ToString() + ", other group " + foreign.GetAgentsCount().ToString() + " soldiers, " + Waypoints(foreign).ToString() + " waypoints");
+      if (firstAgent && moved.group) moved.group.AddAgent(firstAgent);
+      endStep = 12;
+      return;
+    }
+    if (endStep == 12)
+    {
+      // The engine deletes the other group once it is empty.
+      Check(moved.alive == strength && moved.detached.IsEmpty() && moved.phase != "lost" && (!foreign || foreign.GetAgentsCount() == 0),
+        movedOwner.faction + ": a soldier the game puts back in the group is counted again",
+        moved.id + " " + moved.alive.ToString() + " of " + strength.ToString() + ", " + moved.detached.Count().ToString() + " detached");
+      foreign = Foreign();
+      if (!foreign) { Unproven(movedOwner.faction + ": a squad whose soldiers all left its group", "no AI group could be made"); endStep = 2; return; }
+      array<IEntity> rest = {};
+      rest.InsertAll(moved.members);
+      foreach (IEntity member : rest) foreign.AddAgent(AgentOf(member));
+      endStep = 13;
+      return;
+    }
+    if (endStep == 13)
+    {
+      Check(moved.phase == "lost" && moved.alive == 0 && moved.taskId.IsEmpty() && !movedOwner.HasOwnWaypoint(moved) && foreign && foreign.GetAgentsCount() == strength && Waypoints(foreign) == 0,
+        movedOwner.faction + ": a squad whose soldiers all left its group is lost, takes no task and holds no waypoint; the other group keeps them",
+        moved.id + " phase " + moved.phase + ", other group " + Count(foreign).ToString() + " of " + strength.ToString());
+      if (moved.group) moved.group.AddAgent(AgentOf(first));
+      endStep = 14;
+      return;
+    }
+    if (!moved.group)
+      Check(moved.phase == "lost" && moved.alive == 0 && moved.taskId.IsEmpty() && Count(foreign) == strength,
+        movedOwner.faction + ": a squad whose emptied group the engine deleted stays lost and takes no task",
+        moved.id + " phase " + moved.phase);
+    else
+      Check(moved.phase != "lost" && moved.alive == 1 && Count(foreign) == strength - 1 && Waypoints(foreign) == 0,
+        movedOwner.faction + ": a soldier the game puts back in an emptied group makes the squad work again; the others stay where they are",
+        moved.id + " phase " + moved.phase + ", " + moved.alive.ToString() + " soldiers, other group " + Count(foreign).ToString());
+    endStep = 2;
+  }
+
   StavkaHqSquads Executor(string engine)
   {
     return StavkaHqSquads.Last(engine);
@@ -426,10 +580,26 @@ class StavkaHqSquadsSmoke
     }
   }
 
+  // Every side the fixture granted is in control within CONTROL_SECONDS,
+  // options or none; a side never in control is a failure, not a quiet start.
+  void ControlChecks()
+  {
+    controlChecked = true;
+    foreach (string side, StavkaRuntime bridge : bridges)
+    {
+      string seat = "no seat";
+      if (bridge.hq) seat = bridge.hq.seat;
+      Check(controlled.Contains(side), side + ": Stavka is in control of the seat within " + CONTROL_SECONDS.ToString() + " s of the grant", seat);
+    }
+  }
+
   void Finish(string why)
   {
     if (done) return;
     done = true;
+    if (!startupChecked) Check(false, "the smoke ran past the game mode's start");
+    if (granted && !controlChecked) ControlChecks();
+    if (!granted) Check(false, "the fixture granted the seats", why);
     string totals = "";
     foreach (string engine : engines)
     {
@@ -456,30 +626,5 @@ class StavkaHqSquadsSmoke
       file.Close();
     }
     Print("[StavkaHqSquadsSmoke] DONE " + status + " (" + why + "); " + totals, LogLevel.NORMAL);
-  }
-}
-
-modded class SCR_BaseGameMode
-{
-  protected ref StavkaHqSquadsSmoke m_StavkaHqSquadsSmoke;
-
-  override protected void OnGameModeStart()
-  {
-    super.OnGameModeStart();
-    if (!Replication.IsServer()) return;
-    if (StavkaHqSquadsSmoke.Requested()) m_StavkaHqSquadsSmoke = new StavkaHqSquadsSmoke();
-    else StavkaHqSquads.Subscribe();
-  }
-
-  override protected void EOnFrame(IEntity owner, float timeSlice)
-  {
-    super.EOnFrame(owner, timeSlice);
-    if (m_StavkaHqSquadsSmoke) m_StavkaHqSquadsSmoke.Update(timeSlice);
-  }
-
-  override protected void OnGameModeEnd(SCR_GameModeEndData endData)
-  {
-    if (m_StavkaHqSquadsSmoke) { m_StavkaHqSquadsSmoke.OnGameEnd(endData); m_StavkaHqSquadsSmoke.Finish("the game ended the match"); }
-    super.OnGameModeEnd(endData);
   }
 }

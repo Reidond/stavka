@@ -303,7 +303,14 @@ A base outside the faction's radio range, other than a headquarters, reads as
   `CanCreateNewTaskWithResourceName`. The faction must also be playable, have
   tasks enabled and have the AI commander. Options are ordered by callsign; a
   callsign two bases share is offered for neither.
-- `revision` goes up when the seat or the options change.
+- `revision` goes up when the seat or the options change, and never goes
+  back within an epoch: the Commander refuses an applied tick with an older
+  revision (400). A restart needs a new epoch; a reconnect of the same process
+  continues its revisions. A new process (a restarted server or a reloaded
+  world) starts again at 1 and its tick ids from the start, so it must connect
+  with a greater `mission_epoch` (`-stavkaEpoch`, which the host image stamps
+  at every start). One that reuses the epoch fails safely: a lower revision
+  gets 400, and a stale tick id may also get 409; the bridge stops.
 - `tasks` lists the live Seize tasks this seat made.
 - The only command is
   `{"type":"select_hq_task","params":{"option_id":…,"revision":…}}`. The
@@ -609,6 +616,17 @@ at most two squads:
   observes members, waypoints, owners and tasks, then, only if in control,
   gives orders.
 - **It removes only waypoints it gave.**
+- **Strength is the group's membership.** A squad's soldiers are the live
+  agents of its group (`AIGroup.GetAgents`), so its orders reach every one it
+  counts.
+  - A soldier who leaves the group, for example recruited by a player or moved
+    by the game, is not counted, gives no position and takes no task. Stavka
+    never pulls them back.
+  - While a player holds such a soldier, the whole squad stays under player
+    precedence.
+  - A squad with no live soldier left in its group is lost: it takes no task
+    and holds no capacity. If the game puts a soldier back in the group, the
+    squad works again.
 - **Dropped waypoints.** A waypoint the engine drops (the `EMoveError` is
   logged) is given again once from the base's own position. After a second
   drop the squad leaves that task for 300 s.
@@ -669,14 +687,27 @@ Use the HQ acceptance command above with these arguments:
    first). The bridge reads the command from the next tick reply. This is a
    grant-free test policy, not a model.
 4. It asserts that:
+   - after the game mode's start each seat is still its bridge's and Stavka
+     holds the role (the run starts in `StavkaRuntime` after the world's
+     seat reset, so it does not depend on the order of modded game modes);
    - the connect carried `hq_squads:true` and its 200 accepted it;
-   - the grant put Stavka in control;
+   - the grant put each side in control within 20 s, options or none; a
+     side never in control fails the run;
    - the first recruitment charged the catalog price once, at the HQ, while
      no barracks was held;
    - every charge moved the supplies by exactly the price;
    - after a capture, a player in the commander role (the fake id 4244 used
      by `SetFactionCommander`, so no client is involved) suspends every order
      and keeps the squads, and giving the seat back resumes the orders;
+   - squad strength follows the engine's group membership, by real
+     `AddAgent` moves to another AI group of the same faction: one soldier
+     leaves (counted one fewer, not pulled back, the other group gets no
+     order); it is put back (counted again); all leave (the squad is lost and
+     takes no task); the engine deletes the emptied group, and the squad
+     stays lost (were the group kept, one put back would make it work
+     again). A player's group cannot be made without a
+     client, so the player cases rest on the takeover checks and a real
+     client test;
    - the grant's end (mode `rule`) releases the seat, stops the squads and
      keeps the groups;
    - a new bridge whose connect the Commander refuses (400) stops, gives the
