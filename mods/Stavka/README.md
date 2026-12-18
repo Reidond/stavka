@@ -426,8 +426,19 @@ reaches other code through `GetOnProvidedTaskMade()` (faction, kind, task id);
 `GetOnTaskMade()` stays Seize only. Seats, holds and providers belong to one
 world: every game mode start clears them, so a provider registers after
 `super.OnGameModeStart()`. Selection, task and receipt lines name the seat
-(`[Stavka] HQ US select …`, `[Stavka] Receipt US c1-7: …`). **Pending:** no provider ships in
-this addon yet. `-stavkaSmoke 1 -stavkaSmokeHq 1 -stavkaSmokeHqProvider 1`
+(`[Stavka] HQ US select …`, `[Stavka] Receipt US c1-7: …`). The addon's
+construction (`StavkaHqConstruction`) registers for `establish`. On release
+(the grant's end, the bridge stopping, the mission's end) the seat's state is
+rebuilt at once, before the next tick is built: no options (the revision moves
+if they were listed), Seize tasks without activity, and each establish task
+the provider last reported that the game still holds live, with its id, kind,
+target and the game's own state and an idle activity (`groups` 0,
+`members_alive` 0, `stage` `idle`, no vehicles or supplies). From then on no
+provider is asked; a later refresh only reads the game, so the final ack
+tick and an outcome tick never carry the last moving activity, and an ended
+task drops out. After the release no seat-change event fires and nothing
+claims the seat back; the release event alone ends Stavka's work. A player
+in the role is not a release: tasks stay the provider's. `-stavkaSmoke 1 -stavkaSmokeHq 1 -stavkaSmokeHqProvider 1`
 checks the seam on real US bridges behind `StavkaFixtureTransport`, with a
 stand-in provider: never asked without a 200 to a connect that declared
 `hq_construction` (undeclared, refused), the revision, refusals, the one live
