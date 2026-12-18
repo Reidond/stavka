@@ -10,6 +10,8 @@ ContainerName=stavka-cloudflared
 Image=localhost/stavka/cloudflared:latest
 # Same private network as the host agent; no published port.
 Network=stavka.network
+# The Workers VPC service targets the agent at 10.89.87.2, even if the tunnel starts first.
+IP=10.89.87.3
 # The tunnel token, from a Podman secret mounted as a file at
 # /run/secrets/stavka-tunnel-token; never in this file, the environment or a
 # command line.
