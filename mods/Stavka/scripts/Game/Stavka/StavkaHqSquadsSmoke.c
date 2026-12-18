@@ -75,6 +75,11 @@ class StavkaHqSquadsSmoke
   // a Seize task's activity (the fixture keeps only the last 64 ticks).
   ref map<string, bool> hadTask = new map<string, bool>();
   ref map<string, bool> sawActivity = new map<string, bool>();
+  // Stage checks against the engine's seizing timer, per side: observations
+  // with a running timer for the side and the stage capturing, and the first
+  // mismatches.
+  ref map<string, int> capturingSeen = new map<string, int>();
+  ref array<string> stageFaults = {};
   bool startupChecked;
   bool controlChecked;
   float grantedAt;
@@ -283,8 +288,50 @@ class StavkaHqSquadsSmoke
   }
 
   // Checks made as the run goes: every charge is the catalog price.
+  // A Move waypoint on a group, as other code would give it.
+  static AIWaypoint ForeignWaypoint(SCR_AIGroup group, vector at)
+  {
+    if (!group) return null;
+    Resource resource = Resource.Load(StavkaHqSquads.WP_SEIZE);
+    if (!resource || !resource.IsValid()) return null;
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = at;
+    AIWaypoint waypoint = AIWaypoint.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
+    if (waypoint) group.AddWaypoint(waypoint);
+    return waypoint;
+  }
+
+  // Each task's stage against the engine's own seizing timer: capturing only
+  // with the timer running for this faction and a squad soldier in the area;
+  // never capturing while the timer runs for another faction or not at all;
+  // holding never while it runs for this faction with a soldier there.
+  void Stages()
+  {
+    foreach (string engine : engines)
+    {
+      StavkaHqSquads executor = StavkaHqSquads.Running(engine);
+      if (!executor) continue;
+      foreach (string taskId, StavkaHqTask task : executor.tasks)
+      {
+        string timerFaction;
+        bool known = StavkaHqSquads.TimerFaction(task.base, timerFaction);
+        bool inArea = executor.SquadInArea(taskId, task.base);
+        string stage = executor.StageOf(task);
+        // capturing: timer for this side; holding: no timer at all; in the
+        // area with the other side's timer or no seizing data: no stage.
+        bool fault = (stage == "capturing" && (!known || timerFaction != engine || !inArea)) || (stage == "holding" && (!known || !timerFaction.IsEmpty() || !inArea));
+        if (inArea && !executor.suspended && (!known || (!timerFaction.IsEmpty() && timerFaction != engine)) && !stage.IsEmpty()) fault = true;
+        if (inArea && known && timerFaction == engine && !executor.suspended && stage != "capturing") fault = true;
+        if (stage == "capturing") capturingSeen.Set(engine, capturingSeen.Get(engine) + 1);
+        if (fault && stageFaults.Count() < 3) stageFaults.Insert(engine + " " + taskId + " stage " + stage + ", timer for '" + timerFaction + "', in area " + inArea.ToString());
+      }
+    }
+  }
+
   void Observe()
   {
+    Stages();
     foreach (string engine : engines)
     {
       StavkaHqSquads executor = StavkaHqSquads.Last(engine);
@@ -380,10 +427,30 @@ class StavkaHqSquadsSmoke
         Check(Squads(executor) == before, engine + ": the squads stay in the world", before.ToString() + " squads");
         executor.Tick();
         Check(executor.orders == orders, engine + ": no order is given while a player commands");
+        // An outside order (a waypoint Stavka did not give) added while the
+        // squads are suspended stands alone after the AI seat is back.
+        StavkaHqSquad outside;
+        foreach (StavkaHqSquad candidate : executor.squads)
+        {
+          if (candidate.group && candidate.alive > 0 && candidate.phase == "suspended") { outside = candidate; break; }
+        }
+        AIWaypoint foreignOrder;
+        if (outside) foreignOrder = ForeignWaypoint(outside.group, executor.Position(outside));
         handler.SetFactionCommander(faction, SCR_Faction.AI_COMMANDER_ID);
         hq.Refresh();
         executor.Tick();
         Check(!executor.suspended, engine + ": the AI seat back with the grant live resumes the squads");
+        if (!foreignOrder) { Unproven(engine + ": an outside order stands alone after the resume", "no suspended squad or no waypoint could be made"); continue; }
+        executor.Tick();
+        array<AIWaypoint> standing = {};
+        outside.group.GetWaypoints(standing);
+        Check(outside.phase == "outside" && standing.Count() == 1 && standing[0] == foreignOrder && !outside.waypoint && outside.taskId.IsEmpty() && executor.IdleNear(executor.Position(outside)) != outside,
+          engine + ": an outside waypoint added during the suspension stands alone after the resume; the squad gets no Stavka order, task or lease",
+          outside.id + " phase " + outside.phase + ", " + standing.Count().ToString() + " waypoints");
+        outside.group.RemoveWaypoint(foreignOrder);
+        SCR_EntityHelper.DeleteEntityAndChildren(foreignOrder);
+        executor.Tick();
+        Check(outside.phase != "outside" && outside.phase != "lost", engine + ": once the outside order is gone the squad works for Stavka again", outside.id + " phase " + outside.phase);
       }
       endStep = 10;
       return;
@@ -649,6 +716,12 @@ class StavkaHqSquadsSmoke
       Check(executor.ledger.Count() == executor.recruits && ledgered == executor.spent, engine + ": the spend ledger holds every recruitment and its price", executor.ledger.Count().ToString() + " entries, " + ledgered.ToString() + " supplies");
     }
     Activity();
+    Check(stageFaults.IsEmpty(), "every observed Seize stage matches the engine's seizing timer and the squads in the area", stageFaults.Count().ToString() + " mismatches: " + StavkaSnapshot.Join(stageFaults));
+    foreach (string stageSide : engines)
+    {
+      if (!capturingSeen.Contains(stageSide)) Unproven(stageSide + ": a capturing stage with the engine's timer running for the faction", "not observed in this run");
+      else Check(true, stageSide + ": a capturing stage was observed only with the engine's timer running for the faction", capturingSeen.Get(stageSide).ToString() + " observations");
+    }
     foreach (string activeSide, StavkaFixtureTransport activeWire : wires)
     {
       if (!hadTask.Contains(activeSide)) Unproven(activeSide + ": a Seize task's squads activity reached the Commander", "Stavka's squads had no Seize task");

@@ -636,7 +636,15 @@ at most two squads:
   - A revoke or release stops the executor.
   - In both cases the squads stay in the world as ordinary AI of their
     faction, and nothing is refunded.
-  - A squad a player gives orders to gets none from Stavka again.
+  - A squad a player joins, controls a soldier of, or recruits from gets no
+    order from Stavka while that lasts.
+  - **Outside orders.** A squad that is not leased and whose group holds a
+    waypoint Stavka did not give gets no order, task or lease while that
+    waypoint stands. Stavka removes only its own, so the outside waypoint
+    stays alone. Who added it (a player commander, another addon, the game)
+    cannot be told, so every waypoint Stavka did not give counts. Once it is
+    gone, the squad waits for a task again. A leased group's waypoints are the
+    lessee's and are left alone.
 
 **For other addon code (lease v1).** `StavkaHqSquads.ForFaction("US"|"USSR")`
 is the faction's executor once the connect accepted `hq_squads` and Stavka is
@@ -678,11 +686,25 @@ stopped one, with its counters.
   `price`, `before`, `after`, `bootstrap`, and `forTask` (the Seize or
   Establish task).
 - **Activity:** each Seize task Stavka made carries
-  `"activity":{"groups":N,"members_alive":N,"stage":"…"}` in the tick, with
-  stage `moving`, `capturing`, `holding`, `awaiting_supplies`,
-  `awaiting_capacity` or `idle`. It is registered as the `seize` provider after
-  each world reset and never moves the revision. `building` belongs to the
-  Establish provider.
+  `"activity":{"groups":N,"members_alive":N,"stage":"…"}` in the tick.
+  `groups` and `members_alive` count the squads working that task. The stage
+  is one of:
+  - `capturing`: a live soldier of those squads is in the base's seizing area
+    and the engine's seizing timer runs for this faction;
+  - `holding`: a soldier is in the area and no seizing timer runs at all;
+  - `moving`: the squads are on the way;
+  - `awaiting_supplies` or `awaiting_capacity`: the game refused this task's
+    last recruitment, within 120 s, because the payer could not pay or the
+    engine's active-AI budget was full. Other refusals, and lease attempts,
+    are not reported as a wait;
+  - `idle`: no squad and no such refusal.
+
+  The stage is left out while Stavka is not in control, and when it cannot
+  be said: the timer runs for the other side while our soldiers are in the
+  area, the base has no seizing data, or the task ended with no squad in the
+  area. The activity is
+  registered as the `seize` provider after each world reset and never moves
+  the revision. `building` belongs to the Establish provider.
 
 **Log.**
 
@@ -743,6 +765,16 @@ Use the HQ acceptance command above with these arguments:
      task and spends nothing; a task event without a base changes nothing; a
      lease for a task that is not a live Stavka Establish is refused with
      nothing spent; a Return of a squad nobody leased is refused;
+   - an outside waypoint added to a suspended squad stays the group's only
+     waypoint after the AI seat is back, and that squad gets no order, task
+     or lease; once it is removed, the squad works again;
+   - at every observation, each task's stage is compared with the engine's
+     seizing timer, read once through `StavkaProgress`: `capturing` only with
+     the timer running for that faction and a squad soldier in the area,
+     `holding` only with no timer at all, and no stage with the other side's
+     timer or no seizing data. A side
+     where `capturing` was never observed is unproven. The waiting stages
+     are not compared;
    - a side whose squads had a Seize task sent that task's `activity` in a
      tick (recorded as seen, since the fixture keeps only the last 64 ticks; a
      side with no Seize task is unproven, not failed); the spend ledger holds
