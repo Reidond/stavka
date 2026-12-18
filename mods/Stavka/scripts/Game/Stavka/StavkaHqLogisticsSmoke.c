@@ -920,32 +920,38 @@ class StavkaHqLogisticsSmoke
     Finish("case release");
   }
 
-  // How the truck parked, as observed: the offer came after at least
-  // STOPPED_SECONDS of continuous crewed standstill inside the parking band,
+  // How the truck parked, as observed: the offer came after unbroken
+  // standstill samples spanning at least STOPPED_SECONDS of game time (first
+  // and offer timestamps, sample count, widest gap) inside the parking band,
   // the truck is in the band now, and a near-site alternative approach, if
-  // one was taken, kept its point inside the band clear of the failed target.
+  // one was taken, kept its point inside the band clear of the failed
+  // order's issued point.
   void ParkChecks(StavkaHqBuild build)
   {
-    vector placePos, altPoint;
-    bool adapted;
-    string altWhy;
-    float parkedAtOffer, offerFromPoint;
-    if (!StavkaHqLogistics.Park(engine, taskId, placePos, adapted, altPoint, altWhy, parkedAtOffer, offerFromPoint))
+    StavkaHqParkEvidence park = StavkaHqLogistics.Park(engine, taskId);
+    if (!park)
     {
       Check(false, engine + ": the parking evidence of " + taskId + " is readable");
       return;
     }
     float nowFrom = -1;
-    if (build.truck) nowFrom = vector.DistanceXZ(build.truck.GetOrigin(), placePos);
-    Check(parkedAtOffer >= StavkaHqLogistics.STOPPED_SECONDS && offerFromPoint >= StavkaHqLogistics.PARK_MIN && offerFromPoint <= StavkaHqLogistics.PARK_RADIUS, engine + ": the offer followed a continuous crewed standstill inside the parking band", parkedAtOffer.ToString() + " s at " + offerFromPoint.ToString() + " m from the HQ point; now " + nowFrom.ToString() + " m");
-    if (!adapted)
+    if (build.truck) nowFrom = vector.DistanceXZ(build.truck.GetOrigin(), park.placePos);
+    float span = park.offerAt - park.firstAt;
+    string timing = string.Format("first sample at %1 s, offer at %2 s (%3 s), %4 samples, widest gap %5 s, %6 m from the HQ point; now %7 m", park.firstAt, park.offerAt, span, park.samples, park.maxGap, park.fromPoint, nowFrom);
+    Print("[StavkaHqLogisticsSmoke] " + taskId + " parking: " + timing + ".", LogLevel.NORMAL);
+    bool timed = park.firstAt >= 0 && park.offerAt >= 0 && span >= StavkaHqLogistics.STOPPED_SECONDS && park.samples >= 2 && park.maxGap <= StavkaHqLogistics.PARK_SAMPLE_GAP;
+    bool inBand = park.fromPoint >= StavkaHqLogistics.PARK_MIN && park.fromPoint <= StavkaHqLogistics.PARK_RADIUS;
+    Check(timed && inBand, engine + ": the offer followed an unbroken crewed standstill of at least 3 s of game time inside the parking band", timing);
+    if (!park.adapted)
     {
       Unproven(engine + ": a near-site alternative parking approach (round " + round.ToString() + ")", "not needed in this delivery");
       return;
     }
-    float altFrom = vector.DistanceXZ(altPoint, placePos);
-    Print("[StavkaHqLogisticsSmoke] " + taskId + " took another parking approach: " + altWhy + ", " + altFrom.ToString() + " m from the HQ point.", LogLevel.NORMAL);
-    Check(altFrom >= StavkaHqLogistics.PARK_MIN + StavkaHqLogistics.ALT_COMPLETION && altFrom <= StavkaHqLogistics.PARK_RADIUS - StavkaHqLogistics.ALT_COMPLETION, engine + ": the alternative parking point keeps its completion circle inside the parking band", altWhy + ", " + altFrom.ToString() + " m");
+    float altFrom = vector.DistanceXZ(park.altPoint, park.placePos);
+    float apart = vector.DistanceXZ(park.altPoint, park.altFailed);
+    string alt = string.Format("%1; %2 m from the HQ point, %3 m from the failed issued point", park.altWhy, altFrom, apart);
+    Print("[StavkaHqLogisticsSmoke] " + taskId + " took another parking approach: " + alt + ".", LogLevel.NORMAL);
+    Check(altFrom >= StavkaHqLogistics.PARK_MIN + StavkaHqLogistics.ALT_COMPLETION && altFrom <= StavkaHqLogistics.PARK_RADIUS - StavkaHqLogistics.ALT_COMPLETION && apart >= StavkaHqLogistics.ALT_DISTINCT, engine + ": the alternative parking point keeps its completion circle inside the parking band, clear of the failed issued point", alt);
   }
 
   void Unpaid()

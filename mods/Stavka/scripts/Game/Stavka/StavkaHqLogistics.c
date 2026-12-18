@@ -79,6 +79,23 @@ class StavkaHqMoveFailedWatch
   }
 }
 
+// How the truck parked for a task, read-only evidence (StavkaHqLogistics.Park).
+class StavkaHqParkEvidence
+{
+  vector placePos;
+  bool adapted;
+  vector altPoint;
+  vector altFailed;
+  string altWhy;
+  // At the offer (offerAt -1: none yet): game time of the first and last
+  // valid standstill sample, their count, widest gap, distance from the point.
+  float firstAt = -1;
+  float offerAt = -1;
+  int samples;
+  float maxGap;
+  float fromPoint = -1;
+}
+
 class StavkaHqDelivery
 {
   string faction;
@@ -133,17 +150,34 @@ class StavkaHqDelivery
   int reboards;
   // Moves clear of the HQ point after stopping on top of it.
   int reparks;
-  // Seconds of continuous crewed standstill inside the parking band around
-  // the HQ point (PARK_MIN..PARK_RADIUS), and what it was at the offer.
-  float parked;
-  float parkedAtOffer = -1;
-  float offerFromPoint = -1;
-  // A near-site stall's one new move took another parking approach: the
-  // point, how it was chosen, and its distance from the HQ point. From then
-  // on progress toward the point no longer renews the drive's new move.
+  // Continuous crewed standstill inside the parking band around the HQ
+  // point (PARK_MIN..PARK_RADIUS), measured in game time from the first
+  // valid observation (no credit for it): the drive order it belongs to,
+  // the first and last valid sample, their count and the widest gap. Any
+  // invalid or missing sample, new order, stage change or loss of control
+  // starts it again.
+  int orders;
+  int parkOrder = -1;
+  float parkFirstAt = -1;
+  float parkLastAt = -1;
+  int parkSamples;
+  float parkMaxGap;
+  // The issued drive point (after any road snap) of the current order, kept
+  // after the waypoint is removed.
+  vector issuedPoint;
+  // The site leg's own stall budget, apart from the boarding and load
+  // counters: the one new move and the detour allowance survive reboarding,
+  // resume and retargets.
+  int siteRetries;
+  float siteDetour;
+  // A near-site stall's one new move took another parking approach, at most
+  // once per delivery: the point, the failed issued point it avoids, how it
+  // was chosen. From then on progress no longer renews the site's new move.
   bool altPark;
   vector altPoint;
+  vector altFailed;
   string altWhy;
+  ref StavkaHqParkEvidence offerPark;
   // The current boarding waypoint and how it left the group's list:
   // completed, removed, or "" while pending.
   AIWaypoint boardWaypoint;
@@ -221,6 +255,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   static const float DETOUR_SECONDS = 360;
   static const float STOPPED_SPEED = 0.5;
   static const float STOPPED_SECONDS = 3;
+  // Standstill samples further apart than this are a missing sample.
+  static const float PARK_SAMPLE_GAP = 1.5;
   // A boarding waypoint still pending after this counts as a failed try.
   static const float BOARD_SECONDS = 180;
   // Boarding tries before the delivery is given up as stuck.
@@ -553,28 +589,27 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return true;
   }
 
-  // Read-only evidence: how the truck parked for this task. The HQ point,
-  // whether a near-site stall took another parking approach (its point and
-  // how it was chosen), and at the offer the seconds of continuous crewed
-  // standstill in the band and the distance from the HQ point (-1: no offer).
-  static bool Park(string faction, string taskId, out vector placePos, out bool adapted, out vector altPoint, out string altWhy, out float parkedAtOffer, out float offerFromPoint)
+  // Read-only evidence: how the truck parked for this task (a copy), or null.
+  static StavkaHqParkEvidence Park(string faction, string taskId)
   {
-    placePos = vector.Zero;
-    adapted = false;
-    altPoint = vector.Zero;
-    altWhy = "";
-    parkedAtOffer = -1;
-    offerFromPoint = -1;
-    if (!s_Instance) return false;
+    if (!s_Instance) return null;
     StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
-    if (!delivery) return false;
-    placePos = delivery.placePos;
-    adapted = delivery.altPark;
-    altPoint = delivery.altPoint;
-    altWhy = delivery.altWhy;
-    parkedAtOffer = delivery.parkedAtOffer;
-    offerFromPoint = delivery.offerFromPoint;
-    return true;
+    if (!delivery) return null;
+    StavkaHqParkEvidence park = new StavkaHqParkEvidence();
+    park.placePos = delivery.placePos;
+    park.adapted = delivery.altPark;
+    park.altPoint = delivery.altPoint;
+    park.altFailed = delivery.altFailed;
+    park.altWhy = delivery.altWhy;
+    if (delivery.offerPark)
+    {
+      park.firstAt = delivery.offerPark.firstAt;
+      park.offerAt = delivery.offerPark.offerAt;
+      park.samples = delivery.offerPark.samples;
+      park.maxGap = delivery.offerPark.maxGap;
+      park.fromPoint = delivery.offerPark.fromPoint;
+    }
+    return park;
   }
 
   //------------------------------------------------------------------------------------------------
@@ -830,14 +865,30 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (delivery.stage == "to_site")
     {
       float fromPoint = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos);
-      // The offer needs STOPPED_SECONDS of continuous crewed standstill
-      // inside the parking band itself, whatever the drive's target; the
+      // The offer needs STOPPED_SECONDS of game time between the first and
+      // the latest of unbroken valid samples (crewed, standing, inside the
+      // parking band itself, same order), whatever the drive's target; the
       // too-close repark keeps its own standstill count (Arrived).
       bool inBand = fromPoint <= PARK_RADIUS && fromPoint >= PARK_MIN;
-      if (inBand && Speed(delivery.truck) <= STOPPED_SPEED && Crewed(delivery)) delivery.parked += TICK_SECONDS;
-      else delivery.parked = 0;
+      float sampleAt = StavkaHqSquads.Now();
+      if (!inBand || Speed(delivery.truck) > STOPPED_SPEED || !Crewed(delivery) || (delivery.parkOrder >= 0 && delivery.parkOrder != delivery.orders))
+        ResetParked(delivery);
+      else if (delivery.parkFirstAt < 0 || sampleAt - delivery.parkLastAt > PARK_SAMPLE_GAP)
+      {
+        delivery.parkOrder = delivery.orders;
+        delivery.parkFirstAt = sampleAt;
+        delivery.parkLastAt = sampleAt;
+        delivery.parkSamples = 1;
+        delivery.parkMaxGap = 0;
+      }
+      else
+      {
+        delivery.parkMaxGap = Math.Max(delivery.parkMaxGap, sampleAt - delivery.parkLastAt);
+        delivery.parkLastAt = sampleAt;
+        delivery.parkSamples++;
+      }
       Arrived(delivery, PARK_RADIUS * 2);
-      if (delivery.parked >= STOPPED_SECONDS) Offer(delivery);
+      if (delivery.parkFirstAt >= 0 && delivery.parkLastAt - delivery.parkFirstAt >= STOPPED_SECONDS) Offer(delivery);
       else if (delivery.stopped >= STOPPED_SECONDS && fromPoint < PARK_MIN) Repark(delivery, fromPoint);
       else Watch(delivery);
     }
@@ -858,6 +909,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       }
       delivery.resume = delivery.stage;
       delivery.stage = "paused";
+      ResetParked(delivery);
       delivery.idle = 0;
       Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + " paused at " + delivery.resume + ": Stavka is not in control of " + delivery.faction + ".", LogLevel.NORMAL);
       return;
@@ -1046,8 +1098,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
       if (delivery.why == "no_progress") delivery.why = "-";
       // Real progress toward the goal (never a re-issued move: goalBest is
       // kept) renews the drive's one new move.
-      // After another parking approach was taken, never: the target changed.
-      if ((delivery.stage == "to_site" || delivery.stage == "to_load") && !delivery.altPark) delivery.retries = 0;
+      // The site's own move only before another parking approach was taken.
+      if (delivery.stage == "to_load") delivery.retries = 0;
+      if (delivery.stage == "to_site" && !delivery.altPark) delivery.siteRetries = 0;
     }
     Capacity(delivery);
   }
@@ -1099,6 +1152,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   protected void Board(StavkaHqDelivery delivery)
   {
     delivery.stage = "board";
+    ResetParked(delivery);
     // As the game's own get-in command (SCR_ContextGetInGroupCommand in
     // Configs/Commanding/Commands.conf): at the truck's position, with that
     // command's completion radius. The prefab's 5 m can leave the group's
@@ -1512,8 +1566,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
     {
       delivery.driveLogBest = float.MAX;
       delivery.driveLogAt = -1;
+      // The load leg's allowance is per goal; the site's (siteDetour) is
+      // kept across retargets.
       delivery.detourSpent = 0;
     }
+    ResetParked(delivery);
     delivery.stallAnchor = delivery.truck.GetOrigin();
     delivery.windowAt = StavkaHqSquads.Now();
     delivery.stage = stage;
@@ -1531,6 +1588,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
       if (aiWorld.GetRoadNetworkManager().GetReachableWaypointInRoad(delivery.truck.GetOrigin(), goal, radius, road) && vector.DistanceXZ(road, goal) <= radius)
         point = road;
     }
+    delivery.issuedPoint = point;
+    delivery.orders++;
     AIWaypoint waypoint = SpawnWaypoint(MOVE_WAYPOINT, point);
     if (!waypoint)
     {
@@ -1621,6 +1680,16 @@ class StavkaHqLogistics : StavkaHqTruckSource
     DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
   }
 
+  // The parking standstill starts again from nothing.
+  protected static void ResetParked(StavkaHqDelivery delivery)
+  {
+    delivery.parkOrder = -1;
+    delivery.parkFirstAt = -1;
+    delivery.parkLastAt = -1;
+    delivery.parkSamples = 0;
+    delivery.parkMaxGap = 0;
+  }
+
   // A squad driver and the real leader in this truck.
   protected static bool Crewed(StavkaHqDelivery delivery)
   {
@@ -1702,17 +1771,25 @@ class StavkaHqLogistics : StavkaHqTruckSource
     float window = now - delivery.windowAt;
     if (delivery.windowAt < 0) window = 0;
     // Another detour only when this whole window still fits the allowance.
-    if (moved >= DETOUR_METRES && delivery.detourSpent + window <= DETOUR_SECONDS)
+    bool site = delivery.stage == "to_site";
+    float spent = delivery.detourSpent;
+    if (site) spent = delivery.siteDetour;
+    if (moved >= DETOUR_METRES && spent + window <= DETOUR_SECONDS)
     {
-      delivery.detourSpent += window;
-      Print(string.Format("[Stavka] Logistics: %1 task %2: detour, the truck moved %3 m in %4 s without getting closer (%5 m from the goal, best %6 m); %7 of %8 s of detour used.", delivery.faction, delivery.taskId, Math.Round(moved), Math.Round(window), Math.Round(distance), Math.Round(delivery.bestDistance), Math.Round(delivery.detourSpent), DETOUR_SECONDS), LogLevel.NORMAL);
+      spent += window;
+      if (site) delivery.siteDetour = spent;
+      else delivery.detourSpent = spent;
+      Print(string.Format("[Stavka] Logistics: %1 task %2: detour, the truck moved %3 m in %4 s without getting closer (%5 m from the goal, best %6 m); %7 of %8 s of detour used.", delivery.faction, delivery.taskId, Math.Round(moved), Math.Round(window), Math.Round(distance), Math.Round(delivery.bestDistance), Math.Round(spent), DETOUR_SECONDS), LogLevel.NORMAL);
       delivery.sinceProgress = 0;
       delivery.stallAnchor = delivery.truck.GetOrigin();
       delivery.windowAt = now;
       return;
     }
     Print(string.Format("[Stavka] Logistics: %1 task %2: stall, the truck moved %3 m in %4 s, %5 m from the goal (best %6 m), %7 m/s.", delivery.faction, delivery.taskId, Math.Round(moved), Math.Round(window), Math.Round(distance), Math.Round(delivery.bestDistance), Math.Round(Speed(delivery.truck) * 10) / 10), LogLevel.WARNING);
-    if (++delivery.retries > 1)
+    int tries;
+    if (site) tries = ++delivery.siteRetries;
+    else tries = ++delivery.retries;
+    if (tries > 1)
     {
       string why = string.Format("navigation: the truck stopped getting closer with a squad driver at the wheel, %1 m from the goal", Math.Round(distance));
       Halt(delivery, why);
@@ -1722,17 +1799,17 @@ class StavkaHqLogistics : StavkaHqTruckSource
     float nearSite = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos);
     vector other;
     string how;
-    if (delivery.stage == "to_site" && nearSite <= NEAR_SITE && AltParkPoint(delivery, other, how))
+    if (site && !delivery.altPark && nearSite <= NEAR_SITE && AltParkPoint(delivery, other, how))
     {
-      // The same one new move, to another legal parking point: no new
-      // budget, the detour allowance kept, the retry not renewed later.
+      // The same one new move (siteRetries), to another legal parking point,
+      // once per delivery: no new budget, the site's detour allowance kept,
+      // the move not renewed by later progress.
       delivery.altPark = true;
       delivery.altPoint = other;
+      delivery.altFailed = delivery.issuedPoint;
       delivery.altWhy = how;
-      Print(string.Format("[Stavka] Logistics: %1 task %2: adaptation: no progress at %3 m from the goal, %4 m from the HQ point; the one new move takes another parking approach: %5, %6 m from the HQ point, %7 m from the failed target.", delivery.faction, delivery.taskId, Math.Round(distance), Math.Round(nearSite), how, Math.Round(vector.DistanceXZ(other, delivery.placePos) * 10) / 10, Math.Round(vector.DistanceXZ(other, delivery.target))), LogLevel.WARNING);
-      float detourKept = delivery.detourSpent;
+      Print(string.Format("[Stavka] Logistics: %1 task %2: adaptation: no progress at %3 m from the goal, %4 m from the HQ point; the one new move takes another parking approach: %5, %6 m from the HQ point, %7 m from the failed issued point.", delivery.faction, delivery.taskId, Math.Round(distance), Math.Round(nearSite), how, Math.Round(vector.DistanceXZ(other, delivery.placePos) * 10) / 10, Math.Round(vector.DistanceXZ(other, delivery.altFailed) * 10) / 10), LogLevel.WARNING);
       DriveTo(delivery, delivery.stage, other, ALT_COMPLETION, true);
-      delivery.detourSpent = detourKept;
       return;
     }
     Print(string.Format("[Stavka] Logistics: %1 task %2: no progress at %3 m with a squad driver at the wheel; one new move.", delivery.faction, delivery.taskId, Math.Round(distance)), LogLevel.WARNING);
@@ -1741,17 +1818,19 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   // Another legal parking point for a near-site stall, or false. Candidates
   // lie at PARK_OFFSET from the HQ point at bearings 45..180 degrees either
-  // side of the failed approach (nearest first), each clear of the failed
-  // target by ALT_DISTINCT. A stock road point reachable from the truck
-  // (RoadNetworkManager.GetReachableWaypointInRoad) is preferred; otherwise
-  // the candidate itself on dry land no steeper than ALT_SLOPE. Either must
-  // keep its completion circle inside the parking band. Terrain and road
+  // side of the failed approach (nearest first). A stock road point reachable
+  // from the truck (RoadNetworkManager.GetReachableWaypointInRoad) near a
+  // candidate is preferred; otherwise the candidate itself on dry land no
+  // steeper than ALT_SLOPE. The point used must lie PARK_MIN + ALT_COMPLETION
+  // .. PARK_RADIUS - ALT_COMPLETION from the HQ point (so its whole
+  // completion circle stays in the band) and ALT_DISTINCT clear of the
+  // failed order's issued point (after its road snap). Terrain and road
   // queries only: no entity lookups.
   protected static bool AltParkPoint(StavkaHqDelivery delivery, out vector point, out string how)
   {
     point = vector.Zero;
     how = "";
-    vector away = delivery.target - delivery.placePos;
+    vector away = delivery.issuedPoint - delivery.placePos;
     away[1] = 0;
     if (away.Length() < 1) away = delivery.truck.GetOrigin() - delivery.placePos;
     away[1] = 0;
@@ -1775,7 +1854,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
         if (!aiWorld.GetRoadNetworkManager().GetReachableWaypointInRoad(delivery.truck.GetOrigin(), near, PARK_OFFSET, road)) continue;
         if (!ParkLegal(delivery, road)) continue;
         point = road;
-        how = string.Format("stock road point, bearing %1 deg from the failed approach", turns[i]);
+        how = string.Format("stock road point near the candidate at %1 deg from the failed approach", turns[i]);
         return true;
       }
     }
@@ -1783,17 +1862,18 @@ class StavkaHqLogistics : StavkaHqTruckSource
     {
       if (!ParkLegal(delivery, land) || !Land(land)) continue;
       point = land;
-      how = string.Format("dry land at most %1 rise per metre, bearing %2 deg from the failed approach (no road point fits)", ALT_SLOPE, turns[j]);
+      how = string.Format("the candidate at %2 deg from the failed approach, dry land at most %1 rise per metre (no road point fits)", ALT_SLOPE, turns[j]);
       return true;
     }
     return false;
   }
 
-  // Inside the band with the completion circle, and clear of the failed target.
+  // Inside the band with the completion circle, and clear of both the failed
+  // order's issued point and its nominal goal.
   protected static bool ParkLegal(StavkaHqDelivery delivery, vector point)
   {
     float fromPoint = vector.DistanceXZ(point, delivery.placePos);
-    return fromPoint >= PARK_MIN + ALT_COMPLETION && fromPoint <= PARK_RADIUS - ALT_COMPLETION && vector.DistanceXZ(point, delivery.target) >= ALT_DISTINCT;
+    return fromPoint >= PARK_MIN + ALT_COMPLETION && fromPoint <= PARK_RADIUS - ALT_COMPLETION && vector.DistanceXZ(point, delivery.issuedPoint) >= ALT_DISTINCT && vector.DistanceXZ(point, delivery.target) >= ALT_DISTINCT;
   }
 
   // Dry and no steeper than ALT_SLOPE between samples 3 m apart.
@@ -1930,8 +2010,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
   {
     RemoveMine(delivery);
     float distance = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos);
-    delivery.parkedAtOffer = delivery.parked;
-    delivery.offerFromPoint = distance;
+    delivery.offerPark = new StavkaHqParkEvidence();
+    delivery.offerPark.firstAt = delivery.parkFirstAt;
+    delivery.offerPark.offerAt = delivery.parkLastAt;
+    delivery.offerPark.samples = delivery.parkSamples;
+    delivery.offerPark.maxGap = delivery.parkMaxGap;
+    delivery.offerPark.fromPoint = distance;
     // The receipt, before construction can place or charge anything.
     delivery.offeredTruck = delivery.truck;
     delivery.offeredBox = StavkaHqConstruction.Supplies(delivery.truck);

@@ -1050,18 +1050,24 @@ Everything comes from the game:
   reach. It aims 20 m from the HQ point on its own side, since the truck would
   obstruct the HQ; standing still between 12 and 30 m from the point, with all
   of this file's waypoints removed, the truck and its crew are offered to
-  construction; the offer needs 3 s of continuous standstill with the squad
-  driver and leader aboard inside that band. A truck that stops closer than
+  construction; the offer needs unbroken samples, with the squad driver and
+  leader aboard and the truck standing inside that band under the same
+  order, spanning 3 s of game time from the first one (which earns
+  nothing). A bad or missing sample, a new order, a stage change or a lapse
+  of control starts it again. A truck that stops closer than
   12 m to the point is moved clear of it up to twice. A stall within 60 m of
   the point spends its one new move (below) on another parking approach
-  instead of the same target: a stock road point reachable from the truck at
-  20 m from the point, 45 to 180 degrees round from the failed approach and
-  at least 8 m from the failed target, or failing that the candidate itself
-  on dry land rising at most 0.25 m per metre; the waypoint completes within
-  4 m, so its whole circle stays 16 to 26 m from the point. The detour
-  allowance is kept and, from then on, progress toward the point no longer
-  renews the new move. The choice is logged as an adaptation; with no such
-  point the same target is tried again, as before. Construction moves the squad's lease to itself
+  instead of the same target, at most once per delivery. Candidates lie
+  20 m from the point, 45 to 180 degrees round from the failed approach; a
+  stock road point reachable from the truck near a candidate is preferred,
+  or failing that the candidate itself on dry land rising at most 0.25 m per
+  metre. The point used lies 16 to 26 m from the HQ point, so the whole 4 m
+  completion circle of its waypoint stays within 12 to 30 m, and at least
+  8 m from the failed order's issued point (after its road snap). The site
+  leg keeps its own new move and detour allowance across reboarding, resume
+  and retargets; after the alternative, progress no longer renews the move.
+  The choice is logged as an adaptation; with no such point the same target
+  is tried again, as before. Construction moves the squad's lease to itself
   inside that call (`StavkaHqSquads.Transfer`) before it orders the crew; a
   refused offer leaves the lease here, and a delivery stopped before acceptance
   returns it once.
