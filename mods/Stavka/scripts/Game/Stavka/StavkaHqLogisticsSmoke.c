@@ -970,14 +970,20 @@ class StavkaHqLogisticsSmoke
     string evidence;
     float firstAt, span, gap, stuckAt;
     if (!StavkaHqLogistics.BoardIdleEvidence(engine, taskId, ends, evidence, firstAt, span, samples, gap, stuckAt)) return;
-    if (taskId == idleTask && ends <= idleTaskEnds) return;
-    if (taskId != idleTask) idleTaskEnds = 0;
-    idleTask = taskId;
+    if (taskId != idleTask)
+    {
+      idleTask = taskId;
+      idleTaskEnds = 0;
+    }
     if (ends <= idleTaskEnds) return;
+    // Early ends are at least 30 s apart and this reads every step: more
+    // than one new end means some were never checked on their own.
+    int unseen = ends - idleTaskEnds - 1;
     idleTaskEnds = ends;
     idleSeen++;
-    string detail = string.Format("%1; STUCK recorded at %2 s, idle from %3 s for %4 s, %5 samples, widest gap %6 s", evidence, stuckAt, firstAt, span, samples, gap);
+    string detail = string.Format("%1; the STUCK it followed at %2 s, idle from %3 s for %4 s, %5 samples, widest gap %6 s", evidence, stuckAt, firstAt, span, samples, gap);
     Print("[StavkaHqLogisticsSmoke] " + taskId + " recovery boarding ended early: " + detail + ".", LogLevel.NORMAL);
+    Check(unseen == 0, engine + ": every early end of a recovery boarding try was observed and checked on its own", unseen.ToString() + " ends not observed individually");
     Check(stuckAt >= 0 && firstAt >= stuckAt && span >= StavkaHqLogistics.IDLE_SECONDS && samples >= 2 && gap <= StavkaHqLogistics.PARK_SAMPLE_GAP, engine + ": a recovery boarding try ended early only after a recorded STUCK and at least 30 s of unbroken idle evidence", detail);
   }
 
