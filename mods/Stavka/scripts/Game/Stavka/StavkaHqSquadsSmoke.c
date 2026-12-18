@@ -395,6 +395,39 @@ class StavkaHqSquadsSmoke
     return count;
   }
 
+  // Whether an hq JSON shows Stavka's squads at work on any task: a group
+  // count above 0 or a working stage.
+  static bool CrewsAtWork(string json)
+  {
+    if (json.Contains("\"stage\":\"moving\"") || json.Contains("\"stage\":\"holding\"") || json.Contains("\"stage\":\"capturing\"")) return true;
+    string key = "\"activity\":{\"groups\":";
+    int at = json.IndexOf(key);
+    while (at >= 0)
+    {
+      int digit = at + key.Length();
+      if (digit < json.Length() && json.Get(digit) != "0") return true;
+      at = json.IndexOfFrom(digit, key);
+    }
+    return false;
+  }
+
+  // The task ids of an hq JSON, in order.
+  static string TaskIds(string json)
+  {
+    string ids;
+    string key = "\"task_id\":";
+    int at = json.IndexOf(key);
+    while (at >= 0)
+    {
+      int start = at + key.Length();
+      int end = json.IndexOfFrom(start + 1, "\"");
+      if (end < 0) break;
+      ids += json.Substring(start, end - start + 1) + ";";
+      at = json.IndexOfFrom(end, key);
+    }
+    return ids;
+  }
+
   // After the first capture, one step every STEP_SECONDS:
   // 1. a player in the commander role (simulated: SetFactionCommander with a
   //    player id no client holds) suspends every Stavka order at once, keeps
@@ -420,8 +453,16 @@ class StavkaHqSquadsSmoke
         int before = Squads(executor);
         kept.Set(engine, before);
         int orders = executor.orders;
+        // The serialization the next tick would carry, before and right after
+        // the seat changes (the first Refresh that sees the player).
+        hq.Refresh();
+        string atWork = hq.ToJson();
         handler.SetFactionCommander(faction, FAKE_PLAYER_ID);
         hq.Refresh();
+        string firstPlayer = hq.ToJson();
+        if (!CrewsAtWork(atWork)) Unproven(engine + ": the first snapshot with a player in the seat carries no crew at work", "no Seize task had a squad at work just before the takeover");
+        else Check(firstPlayer.Contains("\"seat\":\"player\"") && !CrewsAtWork(firstPlayer) && TaskIds(firstPlayer) == TaskIds(atWork),
+          engine + ": the first snapshot with a player in the seat carries no crew at work, and the same tasks", StavkaHqDualSmoke.Head(firstPlayer, 400));
         executor.Tick();
         Check(executor.suspended && StavkaWaypoints(executor) == 0, engine + ": a player commander (simulated) suspends the squads and removes every Stavka waypoint", StavkaWaypoints(executor).ToString() + " left");
         Check(Squads(executor) == before, engine + ": the squads stay in the world", before.ToString() + " squads");

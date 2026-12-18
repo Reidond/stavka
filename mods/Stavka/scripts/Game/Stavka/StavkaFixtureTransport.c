@@ -108,6 +108,21 @@ class StavkaFixtureTransport : StavkaTransport
     return "";
   }
 
+  // The first kept request body on this path that carries this text, or
+  // empty: the first serialization of a state, not the last.
+  string First(string path, string text)
+  {
+    foreach (int i, string seen : paths)
+    {
+      if (seen == path && bodies[i].Contains(text)) return bodies[i];
+    }
+    foreach (int j, string other : otherPaths)
+    {
+      if (other == path && otherBodies[j].Contains(text)) return otherBodies[j];
+    }
+    return "";
+  }
+
   int Count(string path)
   {
     return counts.Get(path);

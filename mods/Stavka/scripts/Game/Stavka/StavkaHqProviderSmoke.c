@@ -9,6 +9,9 @@
 class StavkaHqSmokeProvider : StavkaHqProvider
 {
   static const string TASK_ID = "US_EstablishBase_smoke";
+  // What a real provider (construction) reports once a player takes the
+  // seat: the same task, read only, no crew.
+  static const string TASK_IDLE = "{\"task_id\":\"US_EstablishBase_smoke\",\"kind\":\"establish\",\"state\":\"created\",\"activity\":{\"groups\":0,\"members_alive\":0,\"stage\":\"idle\"}}";
   static const string TASK = "{\"task_id\":\"US_EstablishBase_smoke\",\"kind\":\"establish\",\"state\":\"created\",\"activity\":{\"groups\":1,\"members_alive\":4,\"stage\":\"moving\"}}";
   ref array<string> offered = {};
   ref array<string> live = {};
@@ -19,6 +22,17 @@ class StavkaHqSmokeProvider : StavkaHqProvider
   int tasks;
 
   int Calls() { return options + selects + tasks; }
+
+  // Like construction: a player in the seat stops the crew at once, and the
+  // live task is reported read only from then on.
+  void OnSeatChanged(string engineFaction, string seat)
+  {
+    if (engineFaction != "US" || seat != "player") return;
+    foreach (int i, string fragment : live)
+    {
+      if (fragment == TASK) live.Set(i, TASK_IDLE);
+    }
+  }
 
   override void Options(SCR_CampaignFaction faction, notnull array<string> optionJson)
   {
@@ -87,6 +101,7 @@ class StavkaHqProviderSmoke
     // A second establish:1, later in the list: the first one wins.
     provider.offered.Insert(SITE_A);
     StavkaHq.RegisterProvider("establish", provider);
+    StavkaHq.GetOnSeatChanged().Insert(provider.OnSeatChanged);
     // First a US bridge with hq_squads but no hq_construction.
     Begin(false, 200);
   }
@@ -287,7 +302,9 @@ class StavkaHqProviderSmoke
     {
       Check(wire.Saw("/api/tick", Receipt("p-8", "completed", provider.madeId)) && wire.Saw("/api/tick", "\"command_id\":\"p-9\"") && !wire.Saw("/api/tick", Receipt("p-9", "completed", provider.madeId)) && provider.selects == mark + 1,
         "two selects in one reply: only the first site is made");
+      // A live establish task with its crew at work when the player comes.
       provider.live.Clear();
+      provider.live.Insert(StavkaHqSmokeProvider.TASK);
       SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
       SCR_CampaignFaction faction = hq.OwnFaction();
       if (handler && faction) handler.SetFactionCommander(faction, 4244);
@@ -297,6 +314,13 @@ class StavkaHqProviderSmoke
     {
       mark = provider.selects;
       Check(hq.seat == "player" && !Offers("establish:1") && wire.Last("/api/tick").Contains("\"seat\":\"player\""), "a player commander: no establish option");
+      // The first tick that says a player holds the seat, not the last one.
+      string firstSeat = wire.First("/api/tick", "\"seat\":\"player\"");
+      string shown = firstSeat;
+      int seatAt = firstSeat.IndexOf("\"seat\":");
+      if (seatAt >= 0) shown = firstSeat.Substring(seatAt, firstSeat.Length() - seatAt);
+      Check(!firstSeat.IsEmpty() && firstSeat.Contains(StavkaHqSmokeProvider.TASK_IDLE) && !firstSeat.Contains("\"stage\":\"moving\""),
+        "the first snapshot with a player in the seat reads the task as the stopped provider does (read only, no crew), never the crew at work", StavkaHqDualSmoke.Head(shown, 400));
       wire.Queue("p-10", "establish:1", hq.revision);
       return;
     }
@@ -325,6 +349,7 @@ class StavkaHqProviderSmoke
   void Finish()
   {
     done = true;
+    StavkaHq.GetOnSeatChanged().Remove(provider.OnSeatChanged);
     if (bridge) bridge.Stop();
     string status = "passed";
     if (failed) status = "failed";
