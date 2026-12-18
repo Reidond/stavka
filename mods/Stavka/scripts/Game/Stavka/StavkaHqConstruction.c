@@ -285,10 +285,11 @@ class StavkaHqConstruction
   static void StartWorld()
   {
     ResetWorld();
-    // The bridge's own provider smoke registers its fixture provider instead.
-    string smoke;
-    if (System.GetCLIParam("stavkaSmokeHqProvider", smoke) && smoke == "1") return;
-    StavkaHq.RegisterProvider("establish", new StavkaHqEstablishProvider());
+    // First registration per world wins (StavkaHq.RegisterProvider): if
+    // "establish" is already registered this world, that provider stays and
+    // this one is not added. The lifecycle below runs either way.
+    if (!StavkaHq.RegisterProvider("establish", new StavkaHqEstablishProvider()))
+      Print("[Stavka] build: another \"establish\" provider is already registered this world; it stays.", LogLevel.NORMAL);
     StavkaHq.GetOnSeatChanged().Remove(OnSeatChanged);
     StavkaHq.GetOnSeatChanged().Insert(OnSeatChanged);
     StavkaHq.GetOnReleased().Remove(OnReleased);
