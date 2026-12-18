@@ -203,6 +203,22 @@ class StavkaHqConstructionChecks
     return "";
   }
 
+  // Every credited build action was within the live build context's
+  // radius (true 3D distance), by an able, on-foot, non-fleeing member of
+  // the leased crew (the loop credits no one else); the per-action log
+  // lines carry each distance.
+  static string ActionsInReach(string engineFaction, string taskId)
+  {
+    StavkaHqBuild build = Build(engineFaction, taskId);
+    if (!build) return "no build " + taskId;
+    if (build.actions <= 0) return taskId + " has no credited action";
+    if (build.contextRadius <= 0 || build.contextRadius > StavkaHqConstruction.STOCK_CONTEXT_RADIUS) return "context radius " + build.contextRadius.ToString();
+    if (build.actionsBeyond > 0) return build.actionsBeyond.ToString() + " action(s) beyond the context radius";
+    if (build.maxActionDistance < 0 || build.maxActionDistance > build.contextRadius) return "max action distance " + build.maxActionDistance.ToString() + " of " + build.contextRadius.ToString();
+    if (!build.workPosLive) return taskId + " work spot never validated against the live context";
+    return "";
+  }
+
   // A player took the role mid-build: Stavka stopped, the lease returned, its
   // own waypoints gone, the layout (if placed) left where it is.
   static string Takeover(string engineFaction, string taskId)

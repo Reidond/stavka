@@ -205,6 +205,24 @@ class StavkaHqBuild
   // Bounded re-approach once the crew's own Move is done and they drifted.
   int reapproaches;
   float reapproachAt = -1;
+  // Build value when the last post-half return was sent: another one only
+  // after real progress since.
+  float lastReturnValue = -1;
+  // Where the crew works from: a navigable spot on the truck side, within
+  // the build action's context radius and clear of the HQ point. Chosen
+  // before spending from the prefab's stock constraints, revalidated
+  // against the live layout's context before any order or labour.
+  vector workPos;
+  bool workPosSet;
+  bool workPosLive;
+  // The live layout's build action context (UserActionContext "userAction"
+  // of the action really used): world position and radius.
+  vector contextPos;
+  float contextRadius;
+  // Per-action evidence for the checks: every credited action's 3D
+  // distance to the context, against the radius allowed.
+  int actionsBeyond;
+  float maxActionDistance = -1;
 }
 
 class StavkaHqConstruction
@@ -223,7 +241,6 @@ class StavkaHqConstruction
   static const float BACKOFF_SECONDS = 300;
   // How far a soldier may stand from the layout's footprint to be working on
   // it (the client action is used at arm's length around the outline).
-  static const float WORK_REACH = 2.5;
   // How long a placement or work block may last before the task is given up.
   static const float STALL_SECONDS = 240;
   // How long after placement the game's charge may still arrive.
@@ -239,6 +256,20 @@ class StavkaHqConstruction
   // How long a base the game made may wait for the game's own task end
   // (stock event ordering) before the build stops as unconfirmed.
   static const float CONFIRM_SECONDS = 30;
+  // The stock build action's context radius (CompositionLayoutBase.et:
+  // UserActionContext "userAction" Radius 10, at the layout origin). Used
+  // before placement only; the live context is read and used after.
+  static const float STOCK_CONTEXT_RADIUS = 10;
+  // A work spot stays this far inside the context radius (the Move
+  // waypoint's completion radius plus a margin).
+  static const float WORK_MARGIN = 2.5;
+  static const float WORK_WAYPOINT_RADIUS = 1.5;
+  // ...and at least this far from the HQ point (the 5 m obstruction trace
+  // plus 1.5 m; the protection radius is an obstruction value, not the
+  // final footprint).
+  static const float WORK_CLEAR = 6.5;
+  // Clear ground around the spot itself, both sides.
+  static const float WORK_SPOT_CLEAR = 1;
   static const float LAPSE_SECONDS = 10;
   static const string LESSEE = "construction";
 
@@ -962,6 +993,12 @@ class StavkaHqConstruction
     if (vector.DistanceXZ(build.placePos, task.GetOrigin()) > handler.GetBaseEstablishingRadius()) return "outside_establish_radius";
     if (vector.DistanceXZ(build.placePos, provider.GetOwner().GetOrigin()) > provider.GetBuildingRadius()) return "outside_provider_radius";
     if (!CrewAtProvider(build, provider)) return "no_crew_at_truck";
+    // Somewhere to work from, before anything is spent.
+    vector spot;
+    string spotNote;
+    if (!WorkSpot(build, build.placePos, STOCK_CONTEXT_RADIUS, build.truck.GetOrigin(), spot, spotNote)) return "no_work_position";
+    build.workPos = spot;
+    build.workPosSet = true;
     array<ref SCR_EntityBudgetValue> costs = Costs(HqPrefab());
     if (costs.IsEmpty()) return "no_catalog_cost";
     if (!provider.IsThereEnoughBudgetToSpawn(costs)) return "not_enough_budget";
@@ -1389,19 +1426,104 @@ class StavkaHqConstruction
     return placed.GetCompositionLayout();
   }
 
-  static SCR_CampaignBuildingBuildUserAction BuildAction(SCR_CampaignBuildingLayoutComponent layout)
+  // The live layout's "userAction" context and the stock build action in
+  // it; false (with why) if either cannot be established: no labour then.
+  static bool BuildContext(SCR_CampaignBuildingLayoutComponent layout, out SCR_CampaignBuildingBuildUserAction action, out vector position, out float radius, out string why)
   {
-    if (!layout) return null;
+    why = "";
+    if (!layout) { why = "no_layout"; return false; }
     ActionsManagerComponent actions = ActionsManagerComponent.Cast(layout.GetOwner().FindComponent(ActionsManagerComponent));
-    if (!actions) return null;
+    if (!actions) { why = "no_actions_manager"; return false; }
+    UserActionContext context = actions.GetContext("userAction");
+    if (!context) { why = "no_user_action_context"; return false; }
     array<BaseUserAction> list = {};
-    actions.GetActionsList(list);
-    foreach (BaseUserAction action : list)
+    context.GetActionsList(list);
+    foreach (BaseUserAction candidate : list)
     {
-      SCR_CampaignBuildingBuildUserAction build = SCR_CampaignBuildingBuildUserAction.Cast(action);
-      if (build) return build;
+      action = SCR_CampaignBuildingBuildUserAction.Cast(candidate);
+      if (action) break;
     }
-    return null;
+    if (!action) { why = "no_build_action_in_context"; return false; }
+    if (context.IsCapsule()) { why = "capsule_context"; return false; }
+    radius = context.GetRadius();
+    if (radius <= 0) { why = "no_context_radius"; return false; }
+    // Never beyond the stock limit.
+    if (radius > STOCK_CONTEXT_RADIUS) radius = STOCK_CONTEXT_RADIUS;
+    vector world[4];
+    if (!context.GetTransformationWorld(world)) { why = "no_context_transform"; return false; }
+    position = world[3];
+    return true;
+  }
+
+  // A navigable spot to work from: on the truck side of `centre`, between
+  // WORK_CLEAR and radius - WORK_MARGIN of it (3D), on the crew's navmesh
+  // within 1 m of the point asked, with clear ground around it. Tries the
+  // truck's bearing, then nearby angles either side.
+  bool WorkSpot(StavkaHqBuild build, vector centre, float radius, vector truckAt, out vector spot, out string note)
+  {
+    note = "no_spot";
+    BaseWorld world = GetGame().GetWorld();
+    if (!world || !build.crew) return false;
+    float far = radius - WORK_MARGIN;
+    if (far < WORK_CLEAR) { note = "radius_too_small"; return false; }
+    vector toward = truckAt - centre;
+    toward[1] = 0;
+    if (toward.Length() < 0.1) toward = "1 0 0";
+    toward.Normalize();
+    float base = Math.Atan2(toward[2], toward[0]);
+    array<float> angles = {0, 20, -20, 40, -40, 60, -60};
+    array<float> distances = {};
+    distances.Insert((WORK_CLEAR + far) * 0.5);
+    distances.Insert(WORK_CLEAR + 0.25);
+    distances.Insert(far - 0.25);
+    foreach (float angle : angles)
+    {
+      float turn = base + angle * Math.DEG2RAD;
+      foreach (float distance : distances)
+      {
+        vector asked = centre + Vector(Math.Cos(turn) * distance, 0, Math.Sin(turn) * distance);
+        asked[1] = world.GetSurfaceY(asked[0], asked[2]);
+        string snapNote;
+        vector snapped = StavkaHqSquads.NavPoint(build.crew, asked, "1 3 1", snapNote);
+        if (snapNote != "on navmesh") { note = snapNote; continue; }
+        if (vector.DistanceXZ(snapped, asked) > 1) { note = "snap_far"; continue; }
+        if (vector.Distance(snapped, centre) > far) { note = "spot_out_of_reach"; continue; }
+        if (vector.DistanceXZ(snapped, centre) < WORK_CLEAR) { note = "spot_too_close"; continue; }
+        if (!SpotClear(snapped)) { note = "spot_obstructed"; continue; }
+        spot = snapped;
+        note = "angle " + angle.ToString() + ", " + Math.Round(distance * 10).ToString() + " dm";
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Clear ground for a soldier at `position`: two crossing traces through
+  // a cylinder WORK_SPOT_CLEAR wide either side, just above the ground.
+  bool SpotClear(vector position)
+  {
+    BaseWorld world = GetGame().GetWorld();
+    position[1] = world.GetSurfaceY(position[0], position[2]) + 0.5;
+    array<vector> directions = { Vector(WORK_SPOT_CLEAR, 0.5, WORK_SPOT_CLEAR), Vector(WORK_SPOT_CLEAR, 0.5, -WORK_SPOT_CLEAR) };
+    foreach (vector direction : directions)
+    {
+      TraceParam trace = new TraceParam();
+      trace.Flags = TraceFlags.ENTS;
+      trace.Start = position + direction;
+      trace.End = position - direction;
+      if (world.TraceMove(trace, Blocking) < 1) return false;
+    }
+    return true;
+  }
+
+  // Is this soldier running from a danger (the stock layout's unsafe-area
+  // event past half built, among others)? No labour while so.
+  static bool Fleeing(AIAgent agent)
+  {
+    if (!agent) return false;
+    SCR_AIUtilityComponent utility = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+    if (!utility) return false;
+    return SCR_AIMoveFromDangerBehavior.Cast(utility.GetCurrentAction()) != null;
   }
 
   // The construction value of the building tool a soldier carries, else 0.
@@ -1451,13 +1573,6 @@ class StavkaHqConstruction
   static bool Qualified(SCR_ChimeraCharacter character)
   {
     return character.HasRole({SCR_EGroupRole.ENGINEER}) || character.HasLabel({EEditableEntityLabel.ROLE_SAPPER});
-  }
-
-  static float Reach(IEntity layoutOwner)
-  {
-    vector mins, maxs;
-    layoutOwner.GetWorldBounds(mins, maxs);
-    return vector.DistanceXZ(mins, maxs) * 0.5 + WORK_REACH;
   }
 
   void Work(StavkaHqBuild build, float elapsed)
@@ -1514,8 +1629,41 @@ class StavkaHqConstruction
     }
     // No order and no build value while the live seat is not Stavka's.
     if (!SeatInControl()) { build.contributors = 0; Paused(build); return; }
-    SCR_CampaignBuildingBuildUserAction action = BuildAction(layout);
-    if (!action) { Block(build, "no_build_action"); return; }
+    // The live build context; without it, no orders and no labour.
+    SCR_CampaignBuildingBuildUserAction action;
+    vector contextPos;
+    float contextRadius;
+    string contextWhy;
+    if (!BuildContext(layout, action, contextPos, contextRadius, contextWhy))
+    {
+      build.contributors = 0;
+      Finish(build, "unserviceable", "no stock build context on the layout (" + contextWhy + "); the layout stays");
+      return;
+    }
+    build.contextPos = contextPos;
+    build.contextRadius = contextRadius;
+    if (!build.workPosLive)
+    {
+      // Revalidate the pre-spend spot against the live context, once.
+      string spotNote = "kept";
+      if (!build.workPosSet || vector.Distance(build.workPos, contextPos) > contextRadius - WORK_MARGIN || vector.DistanceXZ(build.workPos, contextPos) < WORK_CLEAR)
+      {
+        vector truckNow = build.placePos;
+        if (build.truck) truckNow = build.truck.GetOrigin();
+        vector liveSpot;
+        if (!WorkSpot(build, contextPos, contextRadius, truckNow, liveSpot, spotNote))
+        {
+          build.contributors = 0;
+          Finish(build, "unserviceable", "no work position within the live build context (" + spotNote + "); the layout stays");
+          return;
+        }
+        build.workPos = liveSpot;
+        build.workPosSet = true;
+        spotNote = "re-chosen, " + spotNote;
+      }
+      build.workPosLive = true;
+      Measure(build, layout, action, spotNote);
+    }
     float duration = Math.AbsFloat(action.GetActionDuration());
     if (duration <= 0) { Block(build, "no_action_duration"); return; }
     if (!build.crew || !build.leaseHeld) { build.contributors = 0; Block(build, "no_crew"); return; }
@@ -1531,12 +1679,11 @@ class StavkaHqConstruction
     {
       vector truckAt = build.placePos;
       if (build.truck) truckAt = build.truck.GetOrigin();
-      build.moved = Order(build, truckAt, build.placePos);
+      build.moved = Order(build, truckAt, build.workPos);
       if (build.moved) Print("[Stavka] build " + faction + ": crew sent to the HQ layout for " + build.taskId + "; action duration " + duration.ToString() + " s, build value " + layout.GetToBuildValue().ToString() + ".", LogLevel.NORMAL);
       else Print("[Stavka] build " + faction + ": could not make the crew's waypoints for " + build.taskId + ".", LogLevel.WARNING);
     }
     IEntity site = layout.GetOwner();
-    float reach = Reach(site);
     float now = Now();
     // Time counts only between two consecutive labour ticks a normal tick
     // apart: never time before arrival, while paused or blocked, or across
@@ -1547,17 +1694,22 @@ class StavkaHqConstruction
     build.crew.GetAgents(agents);
     int present;
     int able;
+    int fleeing;
     float nearest = -1;
     ref map<IEntity, bool> nowPresent = new map<IEntity, bool>();
+    int index;
     foreach (AIAgent agent : agents)
     {
+      index++;
       SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
       // Only conscious AI soldiers on their feet work; never one a player controls.
       if (!Able(character) || PlayerControlled(character)) continue;
       able++;
-      float distance = vector.DistanceXZ(character.GetOrigin(), site.GetOrigin());
+      // The stock reach: true 3D distance to the action context, within its radius.
+      float distance = vector.Distance(character.GetOrigin(), contextPos);
       if (nearest < 0 || distance < nearest) nearest = distance;
-      if (character.IsInVehicle() || distance > reach) continue;
+      if (Fleeing(agent)) { fleeing++; continue; }
+      if (character.IsInVehicle() || distance > contextRadius) continue;
       int toolValue = ToolValue(character);
       if (toolValue <= 0) continue;
       present++;
@@ -1571,8 +1723,12 @@ class StavkaHqConstruction
       while (done >= duration)
       {
         done -= duration;
+        if (distance > contextRadius) build.actionsBeyond++;
+        if (distance > build.maxActionDistance) build.maxActionDistance = distance;
         layout.AddBuildingValue(toolValue);
         build.actions++;
+        // Per-action evidence (no personal data: the member's index only).
+        Print("[Stavka] build " + faction + ": action " + build.actions.ToString() + " for " + build.taskId + " by m" + index.ToString() + ": dist_m=" + (Math.Round(distance * 10) / 10).ToString() + " allowed_m=" + contextRadius.ToString() + " tool=" + toolValue.ToString() + " factor=" + factor.ToString() + " member=1 able=1 on_foot=1 fleeing=0.", LogLevel.NORMAL);
         // The last action may spawn the composition there and then, and the
         // layout with it: no further call or read on it.
         if (LayoutGone(build)) { finished = true; break; }
@@ -1610,15 +1766,25 @@ class StavkaHqConstruction
     // REAPPROACH_SECONDS; one Move to the layout, bounded and spaced, so it
     // never disturbs a soldier at work. Only here, so only in control and
     // with no foreign orders.
-    if (present == 0 && able > 0 && OwnWaypointsLeft(build) == 0 && now - build.lastProgressAt >= REAPPROACH_SECONDS && build.reapproaches < REAPPROACH_LIMIT && (build.reapproachAt < 0 || now - build.reapproachAt >= REAPPROACH_SECONDS))
+    // Before half built: after REAPPROACH_SECONDS with no real progress.
+    // Past half (the stock layout's unsafe-area event sends AI away on each
+    // action): only after real progress since the last return and once no
+    // one is still running from the danger. Both share the cap and spacing;
+    // a return is never progress.
+    bool pastHalf = buildValue > layout.GetToBuildValue() * 0.5;
+    bool due;
+    if (pastHalf) due = fleeing == 0 && buildValue > build.lastReturnValue;
+    else due = now - build.lastProgressAt >= REAPPROACH_SECONDS;
+    if (due && present == 0 && able > 0 && OwnWaypointsLeft(build) == 0 && build.reapproaches < REAPPROACH_LIMIT && (build.reapproachAt < 0 || now - build.reapproachAt >= REAPPROACH_SECONDS))
     {
-      AIWaypoint move = Waypoint(MOVE_WAYPOINT, build.placePos, 3);
+      AIWaypoint move = Waypoint(MOVE_WAYPOINT, build.workPos, WORK_WAYPOINT_RADIUS);
       if (move)
       {
         build.waypoints.Insert(move);
         build.crew.AddWaypoint(move);
         build.reapproaches++;
         build.reapproachAt = now;
+        if (pastHalf) build.lastReturnValue = buildValue;
         Print("[Stavka] build " + faction + ": crew back to the HQ layout for " + build.taskId + " (" + build.reapproaches.ToString() + "/" + REAPPROACH_LIMIT.ToString() + "); " + present.ToString() + " of " + able.ToString() + " able at work.", LogLevel.NORMAL);
       }
     }
@@ -1628,7 +1794,7 @@ class StavkaHqConstruction
       Block(build, "no_one_working");
       // Walking in is not a stall: the stall clock restarts on real progress.
       if (progressed) build.blockedSince = now;
-      Diagnose(build, site, reach);
+      Diagnose(build, site, contextPos, contextRadius);
     }
   }
 
@@ -1676,9 +1842,22 @@ class StavkaHqConstruction
     return left;
   }
 
+  // One line per build, once the live context is read: the measurements
+  // behind reach and the work spot. Log only.
+  void Measure(StavkaHqBuild build, SCR_CampaignBuildingLayoutComponent layout, SCR_CampaignBuildingBuildUserAction action, string spotNote)
+  {
+    IEntity site = layout.GetOwner();
+    vector mins, maxs;
+    site.GetWorldBounds(mins, maxs);
+    float diagonal = vector.DistanceXZ(mins, maxs);
+    float truckDistance = -1;
+    if (build.truck) truckDistance = vector.DistanceXZ(build.truck.GetOrigin(), site.GetOrigin());
+    Print("[Stavka] build " + faction + ": measure " + build.taskId + ": context_radius_m=" + build.contextRadius.ToString() + " context_offset_m=" + (Math.Round(vector.Distance(build.contextPos, site.GetOrigin()) * 100) / 100).ToString() + " action_visibility_m=" + action.GetVisibilityRange().ToString() + " action_duration_s=" + Math.AbsFloat(action.GetActionDuration()).ToString() + " layout_diagonal_m=" + (Math.Round(diagonal * 10) / 10).ToString() + " unsafe_radius_m=" + (Math.Round(diagonal * 12.5) / 10).ToString() + " protection_radius_m=" + ProtectionRadius(HqPrefab()).ToString() + " work_spot_m=" + (Math.Round(vector.Distance(build.workPos, build.contextPos) * 10) / 10).ToString() + " work_spot_xz_m=" + (Math.Round(vector.DistanceXZ(build.workPos, build.contextPos) * 10) / 10).ToString() + " truck_m=" + Math.Round(truckDistance).ToString() + " spot=" + spotNote + ".", LogLevel.NORMAL);
+  }
+
   // Bounded diagnostics while nobody can work: every DIAG_SECONDS, at most
   // DIAG_LIMIT times per build. Log only.
-  void Diagnose(StavkaHqBuild build, IEntity site, float reach)
+  void Diagnose(StavkaHqBuild build, IEntity site, vector contextPos, float contextRadius)
   {
     float now = Now();
     if (build.diagCount >= DIAG_LIMIT || (build.diagAt >= 0 && now - build.diagAt < DIAG_SECONDS)) return;
@@ -1695,7 +1874,7 @@ class StavkaHqConstruction
     }
     float truckDistance = -1;
     if (build.truck) truckDistance = vector.DistanceXZ(build.truck.GetOrigin(), site.GetOrigin());
-    Print("[Stavka] build " + faction + ": diag " + build.diagCount.ToString() + "/" + DIAG_LIMIT.ToString() + " " + build.taskId + " no one working: waypoints " + current.Count().ToString() + " (own left " + OwnWaypointsLeft(build).ToString() + ", current " + currentKind + "), moved " + build.moved.ToString() + ", reapproaches " + build.reapproaches.ToString() + ", reach " + Math.Round(reach).ToString() + " m, truck " + Math.Round(truckDistance).ToString() + " m from the layout.", LogLevel.NORMAL);
+    Print("[Stavka] build " + faction + ": diag " + build.diagCount.ToString() + "/" + DIAG_LIMIT.ToString() + " " + build.taskId + " no one working: waypoints " + current.Count().ToString() + " (own left " + OwnWaypointsLeft(build).ToString() + ", current " + currentKind + "), moved " + build.moved.ToString() + ", reapproaches " + build.reapproaches.ToString() + ", allowed " + contextRadius.ToString() + " m of the build context, work spot " + (Math.Round(vector.Distance(build.workPos, contextPos) * 10) / 10).ToString() + " m from it, truck " + Math.Round(truckDistance).ToString() + " m from the layout.", LogLevel.NORMAL);
     array<AIAgent> agents = {};
     build.crew.GetAgents(agents);
     int index;
@@ -1714,7 +1893,7 @@ class StavkaHqConstruction
       string held = "none";
       SCR_GadgetManagerComponent gadgets = SCR_GadgetManagerComponent.GetGadgetManager(character);
       if (gadgets && gadgets.GetHeldGadget()) held = gadgets.GetHeldGadget().GetPrefabData().GetPrefabName();
-      Print("[Stavka] build " + faction + ": diag   m" + index.ToString() + " " + life + ", player " + PlayerControlled(character).ToString() + ", in vehicle " + character.IsInVehicle().ToString() + ", " + Math.Round(vector.DistanceXZ(character.GetOrigin(), site.GetOrigin())).ToString() + " m (reach " + Math.Round(reach).ToString() + "), tool " + where + " value " + toolValue.ToString() + ", held " + held + ".", LogLevel.NORMAL);
+      Print("[Stavka] build " + faction + ": diag   m" + index.ToString() + " " + life + ", player " + PlayerControlled(character).ToString() + ", in vehicle " + character.IsInVehicle().ToString() + ", fleeing " + Fleeing(agent).ToString() + ", " + (Math.Round(vector.Distance(character.GetOrigin(), contextPos) * 10) / 10).ToString() + " m of " + contextRadius.ToString() + " allowed, tool " + where + " value " + toolValue.ToString() + ", held " + held + ".", LogLevel.NORMAL);
     }
   }
 
@@ -1772,7 +1951,7 @@ class StavkaHqConstruction
   bool Order(StavkaHqBuild build, vector truckAt, vector position)
   {
     AIWaypoint getOut = Waypoint(GET_OUT_WAYPOINT, truckAt, 10);
-    AIWaypoint move = Waypoint(MOVE_WAYPOINT, position, 3);
+    AIWaypoint move = Waypoint(MOVE_WAYPOINT, position, WORK_WAYPOINT_RADIUS);
     if (!getOut || !move)
     {
       if (getOut) SCR_EntityHelper.DeleteEntityAndChildren(getOut);

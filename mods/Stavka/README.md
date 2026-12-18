@@ -872,18 +872,35 @@ file is the disclosed adaptation, and the only one:
    on another entity, nothing within 5 s, or leaving before it was verified)
    marks the run `RUN INVALID FOR VICTORY PROOF`, places nothing more for
    that faction and leaves the layout alone (no delete, so no refund).
-5. **Work.** Conscious AI soldiers of the leased squad who stand at the layout
-   and carry an entrenching tool (carried anywhere on them: unlike the
-   player's action, an AI job does not put it in hand or play its animation)
-   each add, per completed action duration, the
-   tool's construction value through `SCR_CampaignBuildingLayoutComponent
-   .AddBuildingValue`, as the client action's RPC does (x2 only for the stock
-   qualified role and label). Time counts only between consecutive ticks a
-   soldier is there, never from before arrival, while paused or across a
+5. **Work.** Reach is the stock build action's: the true 3D distance to
+   the live layout's `userAction` context (the context holding the stock
+   build action) within its radius (10 m in the prefab, never more). If
+   that context or action cannot be read, there is no labour and
+   construction stops on the build, leaving the layout. Conscious, on-foot
+   AI soldiers of the leased squad within that reach who carry an
+   entrenching tool (carried anywhere on them: unlike the player's action,
+   an AI job does not put it in hand or play its animation) each add, per
+   completed action duration, the tool's construction value through
+   `SCR_CampaignBuildingLayoutComponent.AddBuildingValue`, as the client
+   action's RPC does (x2 only for the stock qualified role and label). Each
+   credited action is logged with its distance and the radius allowed. Time
+   counts only between consecutive ticks a soldier is there, never from
+   before arrival, while paused, while running from a danger, or across a
    gap. No soldier there, no progress; never `SetBuildingValue`, never
-   instant. If nobody is working, construction's own orders are done, and
-   there was no progress for 20 s, the crew gets one Move back to the
-   layout (at most 8 per build).
+   instant.
+
+   The crew works from a spot on the truck side: on its navmesh, with clear
+   ground around it, at least 6.5 m from the HQ point and at least 2.5 m
+   inside the reach. The spot is chosen before anything is spent, from the
+   prefab's stock radius (no spot: no placement), and checked again against
+   the live context before any order or labour. Past half built, the stock
+   layout sends nearby AI away after each action (its unsafe-area danger
+   event); construction keeps that. Before half, if nobody is working,
+   construction's own orders are done and there was no progress for 20 s,
+   the crew gets one Move back to the spot. Past half, a Move back follows
+   only real progress since the last one, and only once nobody is still
+   running from the danger. Both share a cap of 8 and 20 s spacing; a
+   Move is never progress.
 6. **Done.** Only the game's evidence counts. A new base of the faction,
    within 100 m of the point, that did not exist at placement, is a physical
    observation only; construction waits (up to 30 s, for the stock event
