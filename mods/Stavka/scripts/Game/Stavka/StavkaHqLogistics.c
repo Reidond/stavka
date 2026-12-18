@@ -501,6 +501,35 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return true;
   }
 
+  // Read-only evidence: the delivery for this task as it is now, its stage,
+  // truck, group, the waypoint it is following, whether the squad drives the
+  // truck, whether an offer was made, and the waypoints it owns (copied into
+  // `held`). False when there is no such delivery.
+  static bool Drive(string faction, string taskId, out string stage, out IEntity truck, out SCR_AIGroup group, out AIWaypoint current, out bool crewed, out bool offered, notnull array<AIWaypoint> held)
+  {
+    stage = "";
+    truck = null;
+    group = null;
+    current = null;
+    crewed = false;
+    offered = false;
+    held.Clear();
+    if (!s_Instance) return false;
+    StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
+    if (!delivery) return false;
+    stage = delivery.stage;
+    truck = delivery.truck;
+    group = delivery.group;
+    current = delivery.current;
+    crewed = delivery.truck && delivery.group && Crewed(delivery);
+    offered = delivery.offeredTruck != null;
+    foreach (AIWaypoint waypoint : delivery.mine)
+    {
+      if (waypoint) held.Insert(waypoint);
+    }
+    return true;
+  }
+
   //------------------------------------------------------------------------------------------------
   // Events.
 
@@ -1637,6 +1666,20 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   protected void Load(StavkaHqDelivery delivery)
   {
+    // Recheck before the receipt opens or the stock waypoint is issued: the
+    // game's load path and both opening amounts must be readable now, so an
+    // "unverified" receipt can only come from a load interrupted later (the
+    // truck or its box gone mid-load), never from a load that started blind.
+    string refused = BoxFault(delivery.truck, true);
+    if (refused == "" && BoxLedger(delivery.truck) < 0) refused = "the truck's box supplies cannot be read";
+    if (refused == "" && BaseLedger(delivery.loadBase) < 0) refused = "the load base's supplies cannot be read";
+    if (refused != "")
+    {
+      refused = "load refused before it started: " + refused;
+      Halt(delivery, refused);
+      Unavailable(delivery, "no_supplies", refused);
+      return;
+    }
     delivery.stage = "loading";
     delivery.loadedFrom = Supplies(delivery.truck);
     delivery.loadBaseName = BaseName(delivery.loadBase);
@@ -1680,20 +1723,21 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (boxRead) gained = delivery.boxAfter - delivery.boxBefore;
     float debited;
     if (baseRead) debited = delivery.baseBefore - delivery.baseAfter;
-    // Only a real positive truck gain needs a payer. A base that rose during
-    // the load (the game's regular HQ supply income can land in it) with no
-    // truck gain is no refill. A gain larger than the base's measured loss,
-    // or with the base unreadable, is unexplained. Stock income landing in
-    // the base during the load lowers its measured loss and can only make
-    // this stricter (a false invalid, never a false ok).
+    // No gain (<= 0) needs no payer: a base that rose during the load (the
+    // game's regular HQ supply income can land in it) with no truck gain is
+    // no refill. Any positive gain needs a readable, positive base loss, and
+    // may exceed it by less than half a unit (float noise, as the squads'
+    // debit check), so not even the last whole unit comes free. Stock income
+    // landing in the base during the load lowers its measured loss and can
+    // only make this stricter (a false invalid, never a false ok).
     if (!boxRead) delivery.loadVerdict = "unverified";
-    else if (gained <= 1) delivery.loadVerdict = "ok";
-    else if (!baseRead)
+    else if (gained <= 0) delivery.loadVerdict = "ok";
+    else if (!baseRead || debited <= 0)
     {
       delivery.loadVerdict = "invalid";
-      MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4's supplies could not be read", delivery.faction, delivery.taskId, gained, delivery.loadBaseName));
+      MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4 lost no readable supplies (%5 -> %6)", delivery.faction, delivery.taskId, gained, delivery.loadBaseName, delivery.baseBefore, delivery.baseAfter));
     }
-    else if (gained > debited + 1)
+    else if (gained - debited >= 0.5)
     {
       delivery.loadVerdict = "invalid";
       MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4 lost %5", delivery.faction, delivery.taskId, gained, delivery.loadBaseName, debited));

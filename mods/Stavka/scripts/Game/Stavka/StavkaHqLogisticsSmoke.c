@@ -4,6 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
+//   [-stavkaSmokeHqLogisticsCase cancel|release]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -49,6 +50,25 @@
 // squad, a paid build losing its truck, the game ending the task after
 // placement (StoppedOnTaskEnd), the full release by the wire reply, and the
 // >10 s pause without a seat event (no normal path reaches it).
+//
+// A case run (-stavkaSmokeHqLogisticsCase) runs round 1 only and adds one
+// case, its assertions named "case <name>:", apart from the planned list:
+//   cancel   on a live, paid, partly built layout (a credited action, a
+//            readable 0 < value < the layout's required value) the smoke ends
+//            the task through the game's own task system (CANCELLED); the
+//            game's CANCELLED must be seen for that id, the same layout stay
+//            readable and unchanged over at least two construction ticks and
+//            a full action duration, and no action, charge, box change,
+//            recruitment, new build or lease path may follow but one Return.
+//            A layout completed before the trigger leaves the case unproven.
+//   release  during a real crewed drive (stage to_site or to_load, a live
+//            waypoint logistics owns on the group, before any offer) the tick
+//            replies say mode "rule"; from the reply's receipt (the seat's
+//            release event) the bridge stops after at most its final ack
+//            tick, the task stays live and read only, the truck stays with
+//            the same box, none of logistics' waypoints stay on the group, no
+//            spend, load or placement follows, and the lease ends exactly one
+//            way (one Return, or one EndLease and no Return).
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -119,6 +139,46 @@ class StavkaHqLogisticsSmoke
   // Control points in reach when this round's site was selected.
   ref array<string> coveredAtSelect = {};
 
+  // A case run: "", "cancel" or "release".
+  string caseName = "";
+  bool caseTriggered;
+  bool caseClosed;
+  float caseAt = -1;
+  // What held when the case was triggered.
+  int caseActions;
+  float caseCharged;
+  int caseCharges;
+  string casePayment;
+  float caseBox = -1;
+  int caseLedger;
+  int caseSpent;
+  int caseBuilds;
+  int caseTicks;
+  IEntity caseTruck;
+  RplId caseTruckId = RplId.Invalid();
+  vector caseTruckPos;
+  SCR_AIGroup caseGroup;
+  ref array<AIWaypoint> caseOwned = {};
+  // cancel: the layout and its value at the trigger, what it needs, the
+  // game's action duration, and every reading after.
+  IEntity caseLayout;
+  float caseValue = -1;
+  float caseRequired = -1;
+  float caseDuration = -1;
+  int caseSamples;
+  int caseChanged;
+  int caseUnreadable;
+  float caseFirstSample = -1;
+  float caseLastSample = -1;
+  // release: the release event, when the bridge went inactive, and the
+  // squads' lease ends seen for the squad after the trigger.
+  float releasedAt = -1;
+  string releasedWhy;
+  float inactiveAt = -1;
+  int ticksAtRelease = -1;
+  int leaseEnds;
+  string leaseEndWhy;
+
   static bool Requested()
   {
     string value;
@@ -132,6 +192,11 @@ class StavkaHqLogisticsSmoke
     if (System.GetCLIParam("stavkaSmokeHqFaction", which) && which == "US") { engine = "US"; other = "USSR"; }
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
+    string named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release")) caseName = named;
+    // Observers only: the game's own events, read for the case's evidence.
+    StavkaHqSquads.GetOnLeaseEnded().Insert(OnLeaseEnded);
+    StavkaHq.GetOnReleased().Insert(OnReleased);
     shared = new StavkaConfig();
     shared.enabled = true;
     shared.hqMode = true;
@@ -151,7 +216,7 @@ class StavkaHqLogisticsSmoke
     bridge.transport = wire;
     if (!bridge.Start(side)) bridge = null;
     Check(bridge != null && bridge.hq != null, engine + ": a real bridge holds the seat");
-    Print("[StavkaHqLogisticsSmoke] faction " + engine + ", wall " + wall.ToString() + " s.", LogLevel.NORMAL);
+    Print("[StavkaHqLogisticsSmoke] faction " + engine + ", wall " + wall.ToString() + " s, case " + caseName + ".", LogLevel.NORMAL);
   }
 
   bool Check(bool condition, string label, string detail = "")
@@ -202,6 +267,8 @@ class StavkaHqLogisticsSmoke
     if (bridge) bridge.Update(timeSlice);
     if (done) return;
     float now = Now();
+    // The bridge's stop after a release, at frame resolution.
+    if (releasedAt >= 0 && inactiveAt < 0 && bridge && !bridge.active) inactiveAt = now;
     if (startedAt < 0)
     {
       startedAt = now;
@@ -213,9 +280,16 @@ class StavkaHqLogisticsSmoke
     // One step a second, after the bridge and construction ran theirs.
     if (now - lastStep < 1) return;
     lastStep = now;
+    HqSupplies();
+    // A triggered case watches its own evidence until it closes.
+    if (caseTriggered)
+    {
+      if (caseName == "cancel") CancelStep(now);
+      else ReleaseStep(now);
+      return;
+    }
     if (!bridge || !bridge.hq) { Check(false, engine + ": the bridge keeps its seat"); Finish("no seat"); return; }
     StavkaHq hq = bridge.hq;
-    HqSupplies();
 
     if (phase == "settle")
     {
@@ -340,12 +414,19 @@ class StavkaHqLogisticsSmoke
         }
       }
       WireCheck(now);
+      if (caseName == "release" && !build.truck && ReleaseTrigger(build, now)) return;
       if (!build.truck)
       {
         Late(now, MOVING_SECONDS, engine + ": the truck reaches the site and construction takes it");
         return;
       }
       if (!movingChecked) Unproven(engine + ": the moving activity", "the truck was taken before a member was seen alive with stage moving");
+      if (caseName == "release")
+      {
+        Unproven("case release: the full release by the wire reply", "the truck was taken before a crewed drive with a live owned waypoint was seen");
+        Finish("case release not triggered");
+        return;
+      }
       if (!wireChecked && !movingJson.IsEmpty()) Check(false, engine + ": the moving activity reached the wire", movingJson);
       Check(starters.Contains(build.truck), engine + ": the truck construction took is a starting vehicle the game gave this HQ");
       if (round == 1)
@@ -386,6 +467,7 @@ class StavkaHqLogisticsSmoke
       float value = StavkaHqConstructionChecks.BuildValue(engine, taskId);
       if (valueSeen >= 0 && value > valueSeen) grew = true;
       if (value >= 0) valueSeen = value;
+      if (caseName == "cancel" && CancelTrigger(build, value, now)) return;
       if (!buildingChecked && build.crew)
       {
         int working = AliveIn(build.crew);
@@ -432,6 +514,11 @@ class StavkaHqLogisticsSmoke
       Check(!unpaidFailed && unpaidChecks > 0, engine + ": no build work before the charge for " + taskId, unpaidChecks.ToString() + " checks");
       Expansion();
       float left = wall - (now - startedAt);
+      if (round == 1 && caseName != "")
+      {
+        Finish("case " + caseName + " ended with round 1 built");
+        return;
+      }
       if (round == 1 && left >= ROUND_SECONDS)
       {
         NextRound();
@@ -441,6 +528,299 @@ class StavkaHqLogisticsSmoke
       if (round == 1) Unproven("the second Establish with a reload of the same truck", Math.Round(left).ToString() + " s of the wall left, a round needs " + ROUND_SECONDS.ToString());
       Finish("built round " + round.ToString());
     }
+  }
+
+  // ---------------------------------------------------------------- cases
+
+  // After the release event: the final ack tick, then the bridge stops; a
+  // step is 1 s, so the allowance covers the step as well.
+  static const float ACK_SECONDS = 5;
+  // How long the released world is watched before the case's verdict.
+  static const float RELEASE_WATCH_SECONDS = 30;
+  // Until the release event, after the tick replies turned to "rule".
+  static const float RELEASE_EVENT_SECONDS = 10;
+
+  bool CaseCheck(bool condition, string label, string detail = "")
+  {
+    return Check(condition, "case " + caseName + ": " + label, detail);
+  }
+
+  bool CaseUnprovenListed()
+  {
+    foreach (string entry : unproven)
+    {
+      if (entry.Contains("\"case " + caseName)) return true;
+    }
+    return false;
+  }
+
+  static float Speed(IEntity truck)
+  {
+    if (!truck || !truck.GetPhysics()) return 0;
+    return truck.GetPhysics().GetVelocity().Length();
+  }
+
+  static bool Wrecked(IEntity truck)
+  {
+    if (!truck) return true;
+    SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(truck.FindComponent(SCR_DamageManagerComponent));
+    return damage && damage.GetState() == EDamageState.DESTROYED;
+  }
+
+  // The squads' lease ends, observed (the game's event): counted for the
+  // case's squad once the case is triggered.
+  void OnLeaseEnded(string faction, string squad, string lessee, string why)
+  {
+    if (faction != engine || squad != squadId || !caseTriggered) return;
+    leaseEnds++;
+    leaseEndWhy = lessee + " " + why;
+    Print("[StavkaHqLogisticsSmoke] case " + caseName + ": the squads ended the lease of " + squad + " to " + lessee + " (" + why + ") at " + Math.Round(Now()).ToString() + " s.", LogLevel.NORMAL);
+  }
+
+  // The seat's release, observed: inside the bridge's handling of the tick
+  // reply that ended the grant, so this is the reply's receipt.
+  void OnReleased(string faction, string why)
+  {
+    if (faction != engine || releasedAt >= 0) return;
+    releasedAt = Now();
+    releasedWhy = why;
+    ticksAtRelease = wire.Count("/api/tick");
+    Print("[StavkaHqLogisticsSmoke] the seat of " + faction + " was released (" + why + ") at " + Math.Round(releasedAt).ToString() + " s, after " + ticksAtRelease.ToString() + " ticks.", LogLevel.NORMAL);
+  }
+
+  // What holds at the trigger, compared when the case closes.
+  void CaseSnapshot(StavkaHqBuild build)
+  {
+    caseActions = build.actions;
+    caseCharged = build.charged;
+    caseCharges = build.charges;
+    casePayment = build.payment;
+    StavkaHqSquads executor = StavkaHqSquads.Last(engine);
+    if (executor)
+    {
+      caseLedger = executor.ledger.Count();
+      caseSpent = executor.spent;
+    }
+    StavkaHqConstruction live = StavkaHqConstruction.Peek(engine);
+    if (live) caseBuilds = live.builds.Count();
+    caseTicks = wire.Count("/api/tick");
+  }
+
+  // The squads' ledger did not move since the trigger.
+  void CaseNoSpend()
+  {
+    StavkaHqSquads executor = StavkaHqSquads.Last(engine);
+    bool same = executor && executor.ledger.Count() == caseLedger && executor.spent == caseSpent;
+    string detail = "no squads executor";
+    if (executor) detail = caseLedger.ToString() + " -> " + executor.ledger.Count().ToString() + " recruitments, " + caseSpent.ToString() + " -> " + executor.spent.ToString() + " spent";
+    CaseCheck(same, "no recruitment or squad spend after the trigger", detail);
+  }
+
+  // The truck the case started with: the same entity and replication id,
+  // not wrecked, its box unchanged. Coasting under physics is fine.
+  void CaseTruck(string label)
+  {
+    if (!caseTruck)
+    {
+      Unproven("case " + caseName + ": " + label, "the truck entity was gone when the case closed");
+      return;
+    }
+    float box = StavkaHqConstruction.Supplies(caseTruck);
+    bool same = Replication.FindId(caseTruck) == caseTruckId && caseTruckId != RplId.Invalid();
+    CaseCheck(same && !Wrecked(caseTruck) && caseBox >= 0 && box >= 0 && Math.AbsFloat(box - caseBox) < 0.5, label, "box " + caseBox.ToString() + " -> " + box.ToString() + ", moved " + Math.Round(vector.Distance(caseTruckPos, caseTruck.GetOrigin())).ToString() + " m, " + (Math.Round(Speed(caseTruck) * 10) / 10).ToString() + " m/s now, wrecked " + Wrecked(caseTruck).ToString());
+  }
+
+  // cancel: a live, paid, partly built layout with a credited action; the
+  // game's task system then sets CANCELLED on the task, as a commander's
+  // cancel does.
+  bool CancelTrigger(StavkaHqBuild build, float value, float now)
+  {
+    if (caseTriggered || round != 1 || build.done || build.payment != "paid" || build.actions < 1 || !build.composition) return false;
+    SCR_CampaignBuildingLayoutComponent layout = StavkaHqConstruction.Layout(build.composition);
+    if (!layout) return false;
+    float required = layout.GetToBuildValue();
+    if (value <= 0 || required <= 0 || value >= required) return false;
+    SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
+    SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
+    if (!system || !StavkaHqConstruction.Live(task)) return false;
+    SCR_CampaignBuildingBuildUserAction action;
+    vector contextAt;
+    float contextRadius;
+    string contextWhy;
+    if (!StavkaHqConstruction.BuildContext(layout, action, contextAt, contextRadius, contextWhy) || !action) return false;
+    float duration = Math.AbsFloat(action.GetActionDuration());
+    if (duration <= 0) return false;
+    caseTriggered = true;
+    caseAt = now;
+    CaseSnapshot(build);
+    caseLayout = build.composition;
+    caseRequired = required;
+    caseDuration = duration;
+    caseTruck = build.truck;
+    if (caseTruck)
+    {
+      caseTruckId = Replication.FindId(caseTruck);
+      caseTruckPos = caseTruck.GetOrigin();
+      caseBox = StavkaHqConstruction.Supplies(caseTruck);
+    }
+    Print("[StavkaHqLogisticsSmoke] case cancel: " + taskId + " is live, paid, value " + value.ToString() + " of " + required.ToString() + " after " + build.actions.ToString() + " credited actions (action duration " + duration.ToString() + " s); the game's task system sets CANCELLED.", LogLevel.NORMAL);
+    system.SetTaskState(task, SCR_ETaskState.CANCELLED);
+    // The baseline is the value right after the game's state change.
+    caseValue = StavkaHqConstructionChecks.BuildValue(engine, taskId);
+    CaseCheck(caseValue > 0 && caseValue < required, "at the trigger the layout was readable and partly built", caseValue.ToString() + " of " + required.ToString());
+    return true;
+  }
+
+  void CancelStep(float now)
+  {
+    StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+    float value = StavkaHqConstructionChecks.BuildValue(engine, taskId);
+    if (!build || build.composition != caseLayout || value < 0) caseUnreadable++;
+    else
+    {
+      caseSamples++;
+      if (caseFirstSample < 0) caseFirstSample = now;
+      caseLastSample = now;
+      if (Math.AbsFloat(value - caseValue) > 0.001) caseChanged++;
+    }
+    // Two construction ticks and a full action duration, with margin.
+    float span = Math.Max(2 * StavkaHqConstruction.TICK_SECONDS, caseDuration);
+    if (now - caseAt < span + 5) return;
+    caseClosed = true;
+    if (!build) { CaseCheck(false, "construction keeps the build " + taskId); Finish("case cancel: build gone"); return; }
+    string state = "none";
+    if (build.endState != -1) state = typename.EnumToString(SCR_ETaskState, build.endState);
+    CaseCheck(build.endState == SCR_ETaskState.CANCELLED, "the game's CANCELLED was observed for " + taskId, state + " at +" + (Math.Round((build.endStateAt - caseAt) * 10) / 10).ToString() + " s");
+    CaseCheck(build.done && build.doneWhy == "cancelled", "construction stopped on the game's CANCELLED", build.doneWhy + " (" + build.doneDetail + ")");
+    Holds(StavkaHqConstructionChecks.StoppedOnTaskEnd(engine, taskId, caseValue), "case cancel: StoppedOnTaskEnd: work stopped, lease and own waypoints gone, layout left");
+    CaseCheck(caseUnreadable == 0 && caseSamples >= 2 && caseLastSample - caseFirstSample >= span && caseChanged == 0, "the same layout stayed readable and unchanged over two construction ticks and a full action duration", caseSamples.ToString() + " readings over " + (caseLastSample - caseFirstSample).ToString() + " s (need " + span.ToString() + "), " + caseChanged.ToString() + " changed, " + caseUnreadable.ToString() + " unreadable, value " + caseValue.ToString() + " of " + caseRequired.ToString());
+    CaseCheck(build.actions == caseActions, "no build action was credited after the task ended", caseActions.ToString() + " -> " + build.actions.ToString());
+    CaseCheck(build.payment == casePayment && build.charges == caseCharges && Math.AbsFloat(build.charged - caseCharged) < 0.5, "no further charge", build.charges.ToString() + " charges, " + build.charged.ToString() + " charged");
+    CaseTruck("the truck and its box are unchanged");
+    CaseNoSpend();
+    StavkaHqConstruction live = StavkaHqConstruction.Peek(engine);
+    int builds = -1;
+    if (live) builds = live.builds.Count();
+    CaseCheck(builds == caseBuilds && !Open(), "no new build or re-offer followed", caseBuilds.ToString() + " -> " + builds.ToString() + " builds");
+    string stage;
+    IEntity truck;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    StavkaHqLogistics.Drive(engine, taskId, stage, truck, group, current, crewed, offered, held);
+    CaseCheck(stage == "done" && held.IsEmpty(), "logistics is done with the task and owns no waypoint", "stage " + stage + ", " + held.Count().ToString() + " held");
+    StavkaHqSquads executor = StavkaHqSquads.Last(engine);
+    string lessee = "no executor";
+    if (executor) lessee = executor.Lessee(squadId);
+    CaseCheck(executor && lessee.IsEmpty() && leaseEnds == 0, "the lease of " + squadId + " came back by one Return, no EndLease", "lessee '" + lessee + "', " + leaseEnds.ToString() + " lease ends " + leaseEndWhy);
+    Holds(StavkaHqConstructionChecks.RunValid(), "case cancel: no build marked the run invalid");
+    Finish("case cancel");
+  }
+
+  // release: a real crewed drive (to_site or to_load), the squad's driver
+  // and leader in the truck, which is moving, a waypoint logistics owns live
+  // on the group, no offer yet. The tick replies then say "rule".
+  bool ReleaseTrigger(StavkaHqBuild build, float now)
+  {
+    if (caseTriggered || round != 1 || build.done || build.truck) return false;
+    string stage;
+    IEntity truck;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    if (!StavkaHqLogistics.Drive(engine, taskId, stage, truck, group, current, crewed, offered, held)) return false;
+    if ((stage != "to_site" && stage != "to_load") || !crewed || offered || !truck || !group || !current || !held.Contains(current)) return false;
+    if (Speed(truck) < 1) return false;
+    array<AIWaypoint> onGroup = {};
+    group.GetWaypoints(onGroup);
+    if (!onGroup.Contains(current)) return false;
+    caseTriggered = true;
+    caseAt = now;
+    CaseSnapshot(build);
+    caseTruck = truck;
+    caseTruckId = Replication.FindId(truck);
+    caseTruckPos = truck.GetOrigin();
+    caseBox = StavkaHqConstruction.Supplies(truck);
+    caseGroup = group;
+    caseOwned.Clear();
+    foreach (AIWaypoint waypoint : held)
+    {
+      caseOwned.Insert(waypoint);
+    }
+    Print("[StavkaHqLogisticsSmoke] case release: " + taskId + " stage " + stage + ", crewed, " + (Math.Round(Speed(truck) * 10) / 10).ToString() + " m/s, box " + caseBox.ToString() + ", " + held.Count().ToString() + " held waypoints (current " + current.GetPrefabData().GetPrefabName() + "), " + onGroup.Count().ToString() + " on the group; tick replies now say rule.", LogLevel.NORMAL);
+    wire.mode = "rule";
+    return true;
+  }
+
+  void ReleaseStep(float now)
+  {
+    if (releasedAt < 0)
+    {
+      if (now - caseAt <= RELEASE_EVENT_SECONDS) return;
+      caseClosed = true;
+      CaseCheck(false, "the rule reply reached the bridge and released the seat", "no release within " + RELEASE_EVENT_SECONDS.ToString() + " s of mode rule");
+      Finish("case release: no release");
+      return;
+    }
+    if (now - releasedAt < RELEASE_WATCH_SECONDS) return;
+    caseClosed = true;
+    CaseCheck(releasedWhy.Contains("mode rule"), "the rule reply ended the grant and released the seat", releasedWhy + ", " + (Math.Round((releasedAt - caseAt) * 10) / 10).ToString() + " s after mode rule");
+    int ticksAfter = wire.Count("/api/tick") - ticksAtRelease;
+    string inactive = "still active";
+    if (inactiveAt >= 0) inactive = "inactive " + (Math.Round((inactiveAt - releasedAt) * 100) / 100).ToString() + " s after the receipt";
+    CaseCheck(bridge && !bridge.active && inactiveAt >= 0 && inactiveAt - releasedAt <= ACK_SECONDS && ticksAfter <= 1 && StavkaHq.ForFaction(engine) == null, "from the reply's receipt the bridge sent at most its final ack tick and stopped", inactive + ", " + ticksAfter.ToString() + " ticks after the receipt");
+    // The final tick, as the bridge sent it (Last: nothing came after).
+    string last = wire.Last("/api/tick");
+    string taskObject = "not in the final tick";
+    int at = last.IndexOf("\"task_id\":\"" + taskId + "\"");
+    if (at >= 0) taskObject = last.Substring(at, Math.Min(400, last.Length() - at));
+    Print("[StavkaHqLogisticsSmoke] case release: final tick (" + last.Length().ToString() + " bytes): " + taskObject, LogLevel.NORMAL);
+    StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+    if (!build) { CaseCheck(false, "construction keeps the build " + taskId); Finish("case release: build gone"); return; }
+    SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
+    string state = "removed";
+    if (task) state = typename.EnumToString(SCR_ETaskState, task.GetTaskState());
+    CaseCheck(StavkaHqConstruction.Live(task), "the game's task " + taskId + " stays live", state);
+    CaseCheck(build.done && build.doneWhy == "released", "construction stopped on it and keeps it read only", build.doneWhy + " (" + build.doneDetail + ")");
+    CaseCheck(!build.composition && build.payment != "paid" && build.charges == caseCharges && build.actions == caseActions && !build.truck, "no placement, charge, work or truck acceptance followed", build.payment + ", " + build.charges.ToString() + " charges, " + build.actions.ToString() + " actions");
+    CaseNoSpend();
+    string baseName, verdict;
+    float baseBefore, baseAfter, boxBefore, boxAfter;
+    RplId loadTruck;
+    CaseCheck(!StavkaHqLogistics.LoadReceipt(engine, taskId, baseName, baseBefore, baseAfter, boxBefore, boxAfter, verdict, loadTruck), "no load followed");
+    string stage;
+    IEntity truck;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    StavkaHqLogistics.Drive(engine, taskId, stage, truck, group, current, crewed, offered, held);
+    CaseCheck((stage == "halted" || stage == "done") && held.IsEmpty() && !current && !offered, "logistics stopped, owns no waypoint and offered nothing", "stage " + stage + ", " + held.Count().ToString() + " held, offered " + offered.ToString());
+    // The waypoints on the group now: none of those logistics owned.
+    array<AIWaypoint> onGroup = {};
+    if (caseGroup) caseGroup.GetWaypoints(onGroup);
+    int kept;
+    string names = "";
+    foreach (AIWaypoint waypoint : onGroup)
+    {
+      if (!waypoint) continue;
+      names += waypoint.GetPrefabData().GetPrefabName() + " ";
+      if (caseOwned.Contains(waypoint)) kept++;
+    }
+    CaseCheck(caseGroup && kept == 0, "none of logistics' waypoints stay on the group", onGroup.Count().ToString() + " on the group now: " + names);
+    StavkaHqSquads live = StavkaHqSquads.ForFaction(engine);
+    StavkaHqSquads executor = StavkaHqSquads.Last(engine);
+    bool running = live && !live.stopped;
+    CaseCheck(!running, "the squads executor stopped ordering", "running " + running.ToString());
+    CaseTruck("the same truck exists with the same box, not despawned or moved by force");
+    string lessee = "no executor";
+    if (executor) lessee = executor.Lessee(squadId);
+    string path = "one Return";
+    if (leaseEnds == 1) path = "one EndLease (" + leaseEndWhy + ") and no Return";
+    CaseCheck(executor && lessee.IsEmpty() && leaseEnds <= 1, "the lease of " + squadId + " ended exactly one way", path + "; lessee '" + lessee + "', " + leaseEnds.ToString() + " lease ends");
+    Finish("case release");
   }
 
   void Unpaid()
@@ -512,7 +892,9 @@ class StavkaHqLogisticsSmoke
     bool readable = baseBefore >= 0 && baseAfter >= 0 && boxBefore >= 0 && boxAfter >= 0;
     bool receiptOk = Check(verdict == "ok" && readable, engine + ": the load receipt is verified (truck and base read before and after)", detail);
     bool covered = Check(readable && boxBefore < CATALOG && gained > 0 && boxAfter >= CATALOG, engine + ": the short truck was loaded to cover the price", detail);
-    bool equal = Check(readable && Math.AbsFloat(gained - debited) <= 1, engine + ": the base lost exactly what the same truck gained", detail);
+    // The receipt's own rule: a positive base loss, and gain and loss apart
+    // by less than half a unit.
+    bool equal = Check(readable && debited > 0 && Math.AbsFloat(gained - debited) < 0.5, engine + ": the base lost exactly what the same truck gained", detail);
     reloadProven = receiptOk && covered && equal && same;
   }
 
@@ -538,6 +920,7 @@ class StavkaHqLogisticsSmoke
 
   void FinishBuilding(float now)
   {
+    if (caseName == "cancel" && !caseTriggered) Unproven("case cancel: the game ending the task after placement (StoppedOnTaskEnd)", "the layout was completed before a credited action left it readable and partly built");
     if (!buildingChecked) Unproven(engine + ": the building activity", "no living crew member was seen while building");
     Check(grew, engine + ": the build value grew by the soldiers' work", "last " + valueSeen.ToString());
     StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
@@ -705,11 +1088,16 @@ class StavkaHqLogisticsSmoke
   {
     if (done) return;
     done = true;
+    StavkaHqSquads.GetOnLeaseEnded().Remove(OnLeaseEnded);
+    StavkaHq.GetOnReleased().Remove(OnReleased);
+    if (caseTriggered && !caseClosed) Check(false, "case " + caseName + ": the case closed with its verdict", "the run ended first: " + why);
     Charges();
     // The marker appears only on a failure, so the guards never match a pass.
     string invalid = StavkaHqLogistics.Invalid();
     if (!invalid.IsEmpty()) invalid = StavkaHqLogistics.INVALID_MARKER + ": " + invalid;
     Check(invalid.IsEmpty(), "no load gave a truck more than its base lost", invalid);
+    // The planned cases this run did not run; a case run's own case is
+    // reported by its "case" assertions (or its own UNPROVEN) instead.
     foreach (string planned : {
       "a transfer construction refuses (FailedTransfer)",
       "a player in the truck before placement (lost)",
@@ -719,7 +1107,12 @@ class StavkaHqLogisticsSmoke
       "the game ending the task after placement (StoppedOnTaskEnd)",
       "the full release by the wire reply",
       "a pause over 10 s without a seat event" })
+    {
+      if (caseName == "cancel" && planned.Contains("StoppedOnTaskEnd")) continue;
+      if (caseName == "release" && planned.Contains("full release")) continue;
       Unproven(planned, "not run in this pass");
+    }
+    if (caseName != "" && !caseTriggered && !CaseUnprovenListed()) Unproven("case " + caseName + ": not triggered", "the run ended before the case's trigger held: " + why);
     if (round == 2 && !reloadChecked && !taskId.IsEmpty()) Reload(true);
     if (!reloadProven) Unproven("the reload trip (a truck short of the price loads at a friendly base)", "round " + round.ToString() + " ended without a verified reload receipt");
     string status = "passed";
@@ -728,7 +1121,7 @@ class StavkaHqLogisticsSmoke
     FileHandle file = FileIO.OpenFile("$profile:stavka-hq-logistics-smoke-result.json", FileMode.WRITE);
     if (file)
     {
-      file.Write("{\"status\":\"" + status + "\",\"why\":" + StavkaWire.Quote(why) + ",\"faction\":" + StavkaWire.Quote(engine) + ",\"task_id\":" + StavkaWire.Quote(taskId)
+      file.Write("{\"status\":\"" + status + "\",\"why\":" + StavkaWire.Quote(why) + ",\"faction\":" + StavkaWire.Quote(engine) + ",\"case\":" + StavkaWire.Quote(caseName) + ",\"task_id\":" + StavkaWire.Quote(taskId)
         + ",\"world_seconds\":" + Math.Round(Now()).ToString() + ",\"assertions\":" + StavkaSnapshot.Join(results) + ",\"unproven\":" + StavkaSnapshot.Join(unproven) + "}");
       file.Close();
     }

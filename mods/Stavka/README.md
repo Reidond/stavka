@@ -990,11 +990,17 @@ Everything comes from the game:
   the faction's and holds what the truck lacks); a base that fails is replaced
   once by another. A load starts only with the group leader in this truck
   (the game fills the leader's vehicle), the truck inside the base's radius
-  and the base's default consumer consuming. It stops at once if its base
+  and the base's default consumer consuming, and only when the game's load
+  path into the truck's box and both opening amounts (box and base) read
+  right then; otherwise the load is refused before its receipt opens or the
+  game's waypoint is issued, so an `unverified` receipt only ever comes from
+  a load cut short later (the truck or its box gone mid-load). It stops at once if its base
   changes hands or vanishes, and ends when 30 s pass with nothing loaded. Its
   receipt logs the truck's box and the base's supplies before and after; a
-  truck that gained more than its base lost (or gained with the base
-  unreadable) marks the match invalid, refuses every later delivery
+  truck that gained anything without a readable, positive loss of its base,
+  or half a unit or more beyond that loss, marks the match invalid (so a box
+  499 -> 500 with the base 1 -> 1 is invalid, 300 -> 800 against 1000 -> 500
+  is ok), refuses every later delivery
   (`no_supplies`, checked again right before a truck or squad is taken) and is
   never counted as delivered. Only a positive truck gain needs a payer: a base
   that rose during the load with no truck gain is no refill. The game credits
@@ -1002,8 +1008,8 @@ Everything comes from the game:
   storage (`SCR_CampaignMilitaryBaseComponent.AddRegularSupplyPackage`), even
   with base regeneration off; such a package landing in the base during a
   load lowers its measured loss and can only make the check stricter. Between
-  two receipts it is a possible explanation of an HQ that rose (seen once:
-  700 to 1000 at a 1000-storage MOB), not an observed deposit; the smoke logs
+  two receipts it is a possible explanation of an HQ that rose (seen in two
+  offline runs: 700 to 1000 at a 1000-storage MOB), not an observed deposit; the smoke logs
   every HQ supply change with the game's income figures to tell.
 - A squad leased from the squad executor (`StavkaHqSquads`) boards, drives and
   parks with the waypoints of the game's own resupply solver
