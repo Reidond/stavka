@@ -71,6 +71,10 @@ class StavkaHqSquadsSmoke
   float startedAt = -1;
   int sequence;
   ref map<string, bool> controlled = new map<string, bool>();
+  // Sticky, per side: Stavka's squads had a Seize task, and a tick carried
+  // a Seize task's activity (the fixture keeps only the last 64 ticks).
+  ref map<string, bool> hadTask = new map<string, bool>();
+  ref map<string, bool> sawActivity = new map<string, bool>();
   bool startupChecked;
   bool controlChecked;
   float grantedAt;
@@ -218,12 +222,14 @@ class StavkaHqSquadsSmoke
       if (controlled.Contains(seatSide) || !seatHolder.hq || !seatHolder.hq.InControl()) continue;
       controlled.Set(seatSide, true);
       Check(true, seatSide + ": a tick reply in mode llm grants and puts Stavka in control of the seat");
+      Idle(seatSide);
     }
     if (!controlChecked && now - grantedAt > CONTROL_SECONDS) ControlChecks();
     if (now >= nextPolicy)
     {
       nextPolicy = now + POLICY_SECONDS;
       foreach (string engineKey, StavkaRuntime seatBridge : bridges) Policy(engineKey, seatBridge.hq);
+      Activity();
       Observe();
     }
     if (now >= nextCensus) { nextCensus = now + 60; Census(); }
@@ -580,6 +586,36 @@ class StavkaHqSquadsSmoke
     }
   }
 
+  // In control and before any selection: the executor exists, with no task
+  // it spends nothing, a task event without a base changes nothing, and a
+  // lease for a task that is not a live Establish Stavka selected is refused
+  // with nothing spent; so is a Return of a squad nobody leased.
+  void Idle(string side)
+  {
+    StavkaHqSquads executor = StavkaHqSquads.ForFaction(side);
+    Check(executor != null && executor.tasks.IsEmpty() && executor.recruits == 0 && executor.spent == 0, side + ": in control with no task the squads run and spend nothing");
+    if (!executor) return;
+    StavkaHqSquads.OnTaskMade(side, "smoke-no-base", null);
+    Check(executor.tasks.IsEmpty() && executor.recruits == 0, side + ": a task event without a base changes nothing");
+    string why;
+    vector near;
+    SCR_CampaignMilitaryBaseComponent home = Home(side);
+    if (home) near = home.GetOwner().GetOrigin();
+    string squadId = executor.Lease("smoke", near, "smoke-no-establish", why);
+    Check(squadId.IsEmpty() && executor.spent == 0 && executor.squads.IsEmpty(), side + ": a lease without a live Establish task Stavka selected is refused and spends nothing", why);
+    Check(!executor.Return("sq-none", "smoke"), side + ": a Return of a squad nobody leased is refused");
+  }
+
+  void Activity()
+  {
+    foreach (string side, StavkaFixtureTransport wire : wires)
+    {
+      StavkaHqSquads executor = StavkaHqSquads.Running(side);
+      if (executor && !executor.tasks.IsEmpty()) hadTask.Set(side, true);
+      if (wire.Saw("/api/tick", "\"activity\":{\"groups\":")) sawActivity.Set(side, true);
+    }
+  }
+
   // Every side the fixture granted is in control within CONTROL_SECONDS,
   // options or none; a side never in control is a failure, not a quiet start.
   void ControlChecks()
@@ -608,6 +644,15 @@ class StavkaHqSquadsSmoke
       executor.Capacity();
       totals += engine + ": " + executor.recruits.ToString() + " recruited (" + executor.bootstrapRecruits.ToString() + " at HQ), " + executor.spent.ToString() + " supplies spent, " + executor.captures.ToString() + " captures, " + executor.lost.ToString() + " lost; ";
       Check(executor.chargeFaults == 0, engine + ": every charge moved its base's supplies by exactly the price", executor.chargeFaults.ToString() + " faults in " + executor.recruits.ToString() + " charges");
+      int ledgered;
+      foreach (StavkaHqRecruit paid : executor.ledger) ledgered += paid.price;
+      Check(executor.ledger.Count() == executor.recruits && ledgered == executor.spent, engine + ": the spend ledger holds every recruitment and its price", executor.ledger.Count().ToString() + " entries, " + ledgered.ToString() + " supplies");
+    }
+    Activity();
+    foreach (string activeSide, StavkaFixtureTransport activeWire : wires)
+    {
+      if (!hadTask.Contains(activeSide)) Unproven(activeSide + ": a Seize task's squads activity reached the Commander", "Stavka's squads had no Seize task");
+      else Check(sawActivity.Contains(activeSide), activeSide + ": a Seize task's squads activity reached the Commander in a tick");
     }
     if (until == "capture" && !Captured()) Unproven("a base taken by AI squads", "no capture before " + why);
     if (until == "victory")

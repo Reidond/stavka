@@ -638,6 +638,52 @@ at most two squads:
     faction, and nothing is refunded.
   - A squad a player gives orders to gets none from Stavka again.
 
+**For other addon code (lease v1).** `StavkaHqSquads.ForFaction("US"|"USSR")`
+is the faction's executor once the connect accepted `hq_squads` and Stavka is
+in control, even before any task; it spends nothing until a live Seize task
+or a lease asks it to. `Running()` never starts one; `Last()` also returns a
+stopped one, with its counters.
+
+- `WorkerAvailable(near, out why, out payer, out price)` (alias `Leasable`):
+  whether a worker can be had now, with nothing spent. An idle squad answers
+  with payer `null` and price 0; otherwise every recruitment gate above is
+  asked, and `payer` is the `SCR_CampaignMilitaryBaseComponent` that would pay
+  the catalog `price`. Idle squads are read again at the call, membership and
+  player precedence included, so a squad a player took since the last tick is
+  never offered or lent. The ledger's `payer` is the base's name, for display.
+- `Lease(lessee, near, establishTaskId, out why)` returns a squad id or `""`.
+  It needs Stavka in control and a live (`CREATED`/`ASSIGNED`)
+  `SCR_EstablishBaseTaskEntity` that Stavka selected for this faction
+  (`StavkaHq.GetOnProvidedTaskMade()` with kind `establish`). It takes the idle
+  squad nearest `near`, or recruits one for that task through the same gates,
+  price and debit. There is one lease per Establish task.
+- `LeasedGroup(squadId)` is the group for the lessee to order, and
+  `Lessee(squadId)` is who holds it. Stavka gives a leased squad no order,
+  counts it for no Seize task, and still watches it for player precedence.
+- `Transfer(squadId, from, to)` hands a lease on in one step, with no callback
+  in between.
+- `Return(squadId, lessee)` gives the squad back exactly once, and it waits
+  for a task. A second Return, or one by anyone else, changes nothing and logs
+  `[Stavka] HQ squads <F>: Return of <squadId> by <lessee> refused: …`
+  (a WARNING).
+- `GetOnLeaseEnded()` is invoked with (faction, squad id, lessee, why) when the
+  game ends a lease. `why` is `player` (a player holds the squad or a
+  soldier), `suspended` (a player commander or the grant paused),
+  `released` (the seat was given back) or `lost` (no live soldier in its
+  group). After it, a Return is refused.
+- `MembersNear(squadId, point, radius)` counts the live soldiers of the group
+  near a point. `StavkaHqSquads.NavPoint(group, asked, halfExtents, out note)`
+  is the soldier-navmesh point the squads use.
+- `ledger` holds one `StavkaHqRecruit` per recruitment: `squadId`, `payer`,
+  `price`, `before`, `after`, `bootstrap`, and `forTask` (the Seize or
+  Establish task).
+- **Activity:** each Seize task Stavka made carries
+  `"activity":{"groups":N,"members_alive":N,"stage":"…"}` in the tick, with
+  stage `moving`, `capturing`, `holding`, `awaiting_supplies`,
+  `awaiting_capacity` or `idle`. It is registered as the `seize` provider after
+  each world reset and never moves the revision. `building` belongs to the
+  Establish provider.
+
 **Log.**
 
 ```text
@@ -693,6 +739,14 @@ Use the HQ acceptance command above with these arguments:
    - the connect carried `hq_squads:true` and its 200 accepted it;
    - the grant put each side in control within 20 s, options or none; a
      side never in control fails the run;
+   - at that first control, before any selection, the executor runs with no
+     task and spends nothing; a task event without a base changes nothing; a
+     lease for a task that is not a live Stavka Establish is refused with
+     nothing spent; a Return of a squad nobody leased is refused;
+   - a side whose squads had a Seize task sent that task's `activity` in a
+     tick (recorded as seen, since the fixture keeps only the last 64 ticks; a
+     side with no Seize task is unproven, not failed); the spend ledger holds
+     every recruitment and its price;
    - the first recruitment charged the catalog price once, at the HQ, while
      no barracks was held;
    - every charge moved the supplies by exactly the price;
