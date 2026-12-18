@@ -467,6 +467,7 @@ class StavkaHqLogisticsSmoke
       float receiptPool;
       bool receipt = StavkaHqLogistics.Receipt(engine, taskId, offered, boxAtAccept, receiptPool);
       Check(receipt && offered == build.truck && boxAtAccept >= CATALOG, engine + ": the offer receipt: this truck arrived with the supplies the HQ costs", "box " + boxAtAccept.ToString() + ", pool " + receiptPool.ToString());
+      ParkChecks(build);
       if (round == 2) Reload();
       Enter("paid", now);
       return;
@@ -917,6 +918,34 @@ class StavkaHqLogisticsSmoke
     // event. Return and EndLease lines are counted from the log.
     CaseCheck(executor && lessee.IsEmpty() && leaseEnds <= 1, "at 30 s: " + squadId + " has no lessee and the game's lease-ended event fired at most once for it", "lessee '" + lessee + "', " + leaseEnds.ToString() + " lease-ended events " + leaseEndWhy + "; Return/EndLease counts are in the log");
     Finish("case release");
+  }
+
+  // How the truck parked, as observed: the offer came after at least
+  // STOPPED_SECONDS of continuous crewed standstill inside the parking band,
+  // the truck is in the band now, and a near-site alternative approach, if
+  // one was taken, kept its point inside the band clear of the failed target.
+  void ParkChecks(StavkaHqBuild build)
+  {
+    vector placePos, altPoint;
+    bool adapted;
+    string altWhy;
+    float parkedAtOffer, offerFromPoint;
+    if (!StavkaHqLogistics.Park(engine, taskId, placePos, adapted, altPoint, altWhy, parkedAtOffer, offerFromPoint))
+    {
+      Check(false, engine + ": the parking evidence of " + taskId + " is readable");
+      return;
+    }
+    float nowFrom = -1;
+    if (build.truck) nowFrom = vector.DistanceXZ(build.truck.GetOrigin(), placePos);
+    Check(parkedAtOffer >= StavkaHqLogistics.STOPPED_SECONDS && offerFromPoint >= StavkaHqLogistics.PARK_MIN && offerFromPoint <= StavkaHqLogistics.PARK_RADIUS, engine + ": the offer followed a continuous crewed standstill inside the parking band", parkedAtOffer.ToString() + " s at " + offerFromPoint.ToString() + " m from the HQ point; now " + nowFrom.ToString() + " m");
+    if (!adapted)
+    {
+      Unproven(engine + ": a near-site alternative parking approach (round " + round.ToString() + ")", "not needed in this delivery");
+      return;
+    }
+    float altFrom = vector.DistanceXZ(altPoint, placePos);
+    Print("[StavkaHqLogisticsSmoke] " + taskId + " took another parking approach: " + altWhy + ", " + altFrom.ToString() + " m from the HQ point.", LogLevel.NORMAL);
+    Check(altFrom >= StavkaHqLogistics.PARK_MIN + StavkaHqLogistics.ALT_COMPLETION && altFrom <= StavkaHqLogistics.PARK_RADIUS - StavkaHqLogistics.ALT_COMPLETION, engine + ": the alternative parking point keeps its completion circle inside the parking band", altWhy + ", " + altFrom.ToString() + " m");
   }
 
   void Unpaid()
