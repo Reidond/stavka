@@ -874,9 +874,16 @@ file is the disclosed adaptation, and the only one:
    that faction and leaves the layout alone (no delete, so no refund).
 5. **Work.** Reach is the stock build action's: the true 3D distance to
    the live layout's `userAction` context (the context holding the stock
-   build action) within its radius (10 m in the prefab, never more). If
-   that context or action cannot be read, there is no labour and
-   construction stops on the build, leaving the layout. Conscious, on-foot
+   build action) within its radius. Both Conflict HQs have no entry of
+   their own in the game's `CampaignBuildingCompositionOutline.conf`, so
+   the game builds them on its small flat slot layout,
+   `FRB_SlotFLatSmall.et`, whose context radius is 7.5 m (its base
+   prefab's 10 m is overridden). Before anything is spent, construction
+   reads that prefab and refuses if it is not as verified. Before any
+   order or labour, it checks that the live layout is that prefab, with
+   the same radius, at its origin. If not, it logs the live context in
+   full, does no labour, places nothing more for the faction this match
+   (no second spend), and leaves the paid layout, with no refund. Conscious, on-foot
    AI soldiers of the leased squad within that reach who carry an
    entrenching tool (carried anywhere on them: unlike the player's action,
    an AI job does not put it in hand or play its animation) each add, per
@@ -889,9 +896,10 @@ file is the disclosed adaptation, and the only one:
    gap. No soldier there, no progress; never `SetBuildingValue`, never
    instant.
 
-   The crew works from a spot on the truck side: on its navmesh, with clear
-   ground around it, at least 6.5 m from the HQ point and at least 2.5 m
-   inside the reach. The spot is chosen before anything is spent, from the
+   The crew works from a spot on the truck side: on its navmesh (snapped
+   within 0.5 m), with clear ground around it, 6.5 m or more from the HQ
+   point (clear of the finished HQ's objects) and at least 0.5 m inside
+   the reach in 3D, so 6.5 to 7.0 m. The spot is chosen before anything is spent, from the
    prefab's stock radius (no spot: no placement), and checked again against
    the live context before any order or labour. Past half built, the stock
    layout sends nearby AI away after each action (its unsafe-area danger

@@ -212,7 +212,7 @@ class StavkaHqConstructionChecks
     StavkaHqBuild build = Build(engineFaction, taskId);
     if (!build) return "no build " + taskId;
     if (build.actions <= 0) return taskId + " has no credited action";
-    if (build.contextRadius <= 0 || build.contextRadius > StavkaHqConstruction.STOCK_CONTEXT_RADIUS) return "context radius " + build.contextRadius.ToString();
+    if (build.contextRadius <= 0 || build.contextRadius > StavkaHqConstruction.STOCK_CONTEXT_RADIUS + StavkaHqConstruction.CONTEXT_TOLERANCE) return "context radius " + build.contextRadius.ToString();
     if (build.actionsBeyond > 0) return build.actionsBeyond.ToString() + " action(s) beyond the context radius";
     if (build.maxActionDistance < 0 || build.maxActionDistance > build.contextRadius) return "max action distance " + build.maxActionDistance.ToString() + " of " + build.contextRadius.ToString();
     if (!build.workPosLive) return taskId + " work spot never validated against the live context";

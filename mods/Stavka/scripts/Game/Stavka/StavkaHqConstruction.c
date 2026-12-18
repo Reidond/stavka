@@ -256,18 +256,23 @@ class StavkaHqConstruction
   // How long a base the game made may wait for the game's own task end
   // (stock event ordering) before the build stops as unconfirmed.
   static const float CONFIRM_SECONDS = 30;
-  // The stock build action's context radius (CompositionLayoutBase.et:
-  // UserActionContext "userAction" Radius 10, at the layout origin). Used
-  // before placement only; the live context is read and used after.
-  static const float STOCK_CONTEXT_RADIUS = 10;
-  // A work spot stays this far inside the context radius (the Move
-  // waypoint's completion radius plus a margin).
-  static const float WORK_MARGIN = 2.5;
-  static const float WORK_WAYPOINT_RADIUS = 1.5;
-  // ...and at least this far from the HQ point (the 5 m obstruction trace
-  // plus 1.5 m; the protection radius is an obstruction value, not the
-  // final footprint).
+  // The stock layout both Conflict HQs (HQ_US, HQ_USSR) are built on:
+  // CampaignBuildingCompositionOutline.conf has no Headquarters entry, so
+  // SCR_CampaignBuildingCompositionOutlineManager falls back by the
+  // SLOT_FLAT_SMALL label to this layout. Its "userAction" context
+  // overrides CompositionLayoutBase's Radius 10 with 7.5 (metres).
+  static const ResourceName STOCK_LAYOUT = "{7FD4E6A668B4537A}Prefabs/Compositions/Misc/FreeRoamBuilding/Layouts/FRB_SlotFLatSmall.et";
+  static const float STOCK_CONTEXT_RADIUS = 7.5;
+  // The live context must match it: same radius, at the layout origin.
+  static const float CONTEXT_TOLERANCE = 0.05;
+  static const float CONTEXT_OFFSET_LIMIT = 0.5;
+  // The work target: 6.5 to 7.0 m from the HQ point (horizontal, clear of
+  // the finished HQ's objects), and 3D at most the radius minus 0.5 m. The
+  // 3D distance of each worker is what counts for labour, whatever the
+  // Move tolerance.
   static const float WORK_CLEAR = 6.5;
+  static const float WORK_MARGIN = 0.5;
+  static const float WORK_WAYPOINT_RADIUS = 1;
   // Clear ground around the spot itself, both sides.
   static const float WORK_SPOT_CLEAR = 1;
   static const float LAPSE_SECONDS = 10;
@@ -993,10 +998,22 @@ class StavkaHqConstruction
     if (vector.DistanceXZ(build.placePos, task.GetOrigin()) > handler.GetBaseEstablishingRadius()) return "outside_establish_radius";
     if (vector.DistanceXZ(build.placePos, provider.GetOwner().GetOrigin()) > provider.GetBuildingRadius()) return "outside_provider_radius";
     if (!CrewAtProvider(build, provider)) return "no_crew_at_truck";
-    // Somewhere to work from, before anything is spent.
+    // The verified stock layout, and somewhere to work from, before anything
+    // is spent.
+    float stockRadius;
+    string stockWhy;
+    if (!StockContext(stockRadius, stockWhy))
+    {
+      Print("[Stavka] build " + faction + ": no placement for " + build.taskId + ": stock layout " + STOCK_LAYOUT + " not as verified (" + stockWhy + ").", LogLevel.WARNING);
+      return "no_stock_context";
+    }
     vector spot;
     string spotNote;
-    if (!WorkSpot(build, build.placePos, STOCK_CONTEXT_RADIUS, build.truck.GetOrigin(), spot, spotNote)) return "no_work_position";
+    if (!WorkSpot(build, build.placePos, stockRadius, build.truck.GetOrigin(), spot, spotNote))
+    {
+      Print("[Stavka] build " + faction + ": no work position for " + build.taskId + " before placement (" + spotNote + "; radius " + stockRadius.ToString() + ").", LogLevel.NORMAL);
+      return "no_work_position";
+    }
     build.workPos = spot;
     build.workPosSet = true;
     array<ref SCR_EntityBudgetValue> costs = Costs(HqPrefab());
@@ -1447,11 +1464,49 @@ class StavkaHqConstruction
     if (context.IsCapsule()) { why = "capsule_context"; return false; }
     radius = context.GetRadius();
     if (radius <= 0) { why = "no_context_radius"; return false; }
-    // Never beyond the stock limit.
-    if (radius > STOCK_CONTEXT_RADIUS) radius = STOCK_CONTEXT_RADIUS;
     vector world[4];
     if (!context.GetTransformationWorld(world)) { why = "no_context_transform"; return false; }
     position = world[3];
+    return true;
+  }
+
+  // The "userAction" radius of the stock layout prefab, read from its
+  // source (inheritance resolved), and whether that context holds the stock
+  // build action; false with why if it cannot be read or is not the
+  // verified value.
+  static bool StockContext(out float radius, out string why)
+  {
+    radius = 0;
+    Resource resource = Resource.Load(STOCK_LAYOUT);
+    if (!resource || !resource.IsValid()) { why = "no_stock_layout"; return false; }
+    IEntityComponentSource actions = SCR_BaseContainerTools.FindComponentSource(resource, ActionsManagerComponent);
+    if (!actions) { why = "no_stock_actions_manager"; return false; }
+    BaseContainerList contexts = actions.GetObjectArray("ActionContexts");
+    if (!contexts) { why = "no_stock_contexts"; return false; }
+    bool found;
+    for (int i = 0; i < contexts.Count(); i++)
+    {
+      BaseContainer context = contexts.Get(i);
+      string name;
+      if (!context || !context.Get("ContextName", name) || name != "userAction") continue;
+      if (!context.Get("Radius", radius)) { why = "no_stock_radius"; return false; }
+      found = true;
+      break;
+    }
+    if (!found) { why = "no_stock_user_action_context"; return false; }
+    BaseContainerList additional = actions.GetObjectArray("additionalActions");
+    bool hasBuild;
+    if (additional)
+    {
+      for (int j = 0; j < additional.Count(); j++)
+      {
+        BaseContainer entry = additional.Get(j);
+        if (entry && entry.GetClassName() == "SCR_CampaignBuildingBuildUserAction") hasBuild = true;
+      }
+    }
+    if (!hasBuild) { why = "no_stock_build_action"; return false; }
+    if (Math.AbsFloat(radius - STOCK_CONTEXT_RADIUS) > CONTEXT_TOLERANCE) { why = "stock_radius_" + radius.ToString(); return false; }
+    why = "";
     return true;
   }
 
@@ -1474,8 +1529,8 @@ class StavkaHqConstruction
     array<float> angles = {0, 20, -20, 40, -40, 60, -60};
     array<float> distances = {};
     distances.Insert((WORK_CLEAR + far) * 0.5);
-    distances.Insert(WORK_CLEAR + 0.25);
-    distances.Insert(far - 0.25);
+    distances.Insert(WORK_CLEAR + 0.1);
+    distances.Insert(far - 0.1);
     foreach (float angle : angles)
     {
       float turn = base + angle * Math.DEG2RAD;
@@ -1484,9 +1539,9 @@ class StavkaHqConstruction
         vector asked = centre + Vector(Math.Cos(turn) * distance, 0, Math.Sin(turn) * distance);
         asked[1] = world.GetSurfaceY(asked[0], asked[2]);
         string snapNote;
-        vector snapped = StavkaHqSquads.NavPoint(build.crew, asked, "1 3 1", snapNote);
+        vector snapped = StavkaHqSquads.NavPoint(build.crew, asked, "0.5 3 0.5", snapNote);
         if (snapNote != "on navmesh") { note = snapNote; continue; }
-        if (vector.DistanceXZ(snapped, asked) > 1) { note = "snap_far"; continue; }
+        if (vector.DistanceXZ(snapped, asked) > 0.5) { note = "snap_far"; continue; }
         if (vector.Distance(snapped, centre) > far) { note = "spot_out_of_reach"; continue; }
         if (vector.DistanceXZ(snapped, centre) < WORK_CLEAR) { note = "spot_too_close"; continue; }
         if (!SpotClear(snapped)) { note = "spot_obstructed"; continue; }
@@ -1634,10 +1689,18 @@ class StavkaHqConstruction
     vector contextPos;
     float contextRadius;
     string contextWhy;
-    if (!BuildContext(layout, action, contextPos, contextRadius, contextWhy))
+    bool contextRead = BuildContext(layout, action, contextPos, contextRadius, contextWhy);
+    if (contextRead && !build.workPosLive)
+    {
+      // Layout identity and live geometry, once, before any order or labour.
+      if (layout.GetOwner().GetPrefabData().GetPrefabName() != STOCK_LAYOUT) { contextRead = false; contextWhy = "layout_not_stock"; }
+      else if (Math.AbsFloat(contextRadius - STOCK_CONTEXT_RADIUS) > CONTEXT_TOLERANCE) { contextRead = false; contextWhy = "radius_mismatch"; }
+      else if (vector.DistanceXZ(contextPos, layout.GetOwner().GetOrigin()) > CONTEXT_OFFSET_LIMIT) { contextRead = false; contextWhy = "context_offset"; }
+    }
+    if (!contextRead)
     {
       build.contributors = 0;
-      Finish(build, "unserviceable", "no stock build context on the layout (" + contextWhy + "); the layout stays");
+      LiveMismatch(build, layout, contextWhy);
       return;
     }
     build.contextPos = contextPos;
@@ -1654,7 +1717,7 @@ class StavkaHqConstruction
         if (!WorkSpot(build, contextPos, contextRadius, truckNow, liveSpot, spotNote))
         {
           build.contributors = 0;
-          Finish(build, "unserviceable", "no work position within the live build context (" + spotNote + "); the layout stays");
+          LiveMismatch(build, layout, "no_live_work_position: " + spotNote);
           return;
         }
         build.workPos = liveSpot;
@@ -1842,6 +1905,62 @@ class StavkaHqConstruction
     return left;
   }
 
+  // The live layout is not what preflight verified, or has no work spot:
+  // full context diagnostics, no orders or labour, no further placement for
+  // the faction this match (no second spend), the paid layout left, no
+  // refund.
+  void LiveMismatch(StavkaHqBuild build, SCR_CampaignBuildingLayoutComponent layout, string why)
+  {
+    ContextDiag(build, layout, why);
+    placementDisabled = true;
+    disabledWhy = "live_layout_mismatch";
+    Finish(build, "unserviceable", "live build context not as verified (" + why + "); the paid layout stays, nothing more is placed");
+  }
+
+  // Everything the live layout shows about its build context. Log only.
+  void ContextDiag(StavkaHqBuild build, SCR_CampaignBuildingLayoutComponent layout, string why)
+  {
+    string prefab = "none";
+    string contextName = "none";
+    string radius = "-";
+    string capsule = "-";
+    string offset = "-";
+    string transform = "-";
+    string actionClass = "none";
+    string visibility = "-";
+    string duration = "-";
+    if (layout && layout.GetOwner())
+    {
+      IEntity site = layout.GetOwner();
+      if (site.GetPrefabData()) prefab = site.GetPrefabData().GetPrefabName();
+      ActionsManagerComponent actions = ActionsManagerComponent.Cast(site.FindComponent(ActionsManagerComponent));
+      UserActionContext context;
+      if (actions) context = actions.GetContext("userAction");
+      if (context)
+      {
+        contextName = context.GetContextName();
+        radius = context.GetRadius().ToString();
+        capsule = context.IsCapsule().ToString();
+        vector world[4];
+        bool hasTransform = context.GetTransformationWorld(world);
+        transform = hasTransform.ToString();
+        if (hasTransform) offset = (Math.Round(vector.Distance(world[3], site.GetOrigin()) * 100) / 100).ToString();
+        array<BaseUserAction> list = {};
+        context.GetActionsList(list);
+        foreach (BaseUserAction candidate : list)
+        {
+          SCR_CampaignBuildingBuildUserAction found = SCR_CampaignBuildingBuildUserAction.Cast(candidate);
+          if (!found) continue;
+          actionClass = found.ClassName();
+          visibility = found.GetVisibilityRange().ToString();
+          duration = Math.AbsFloat(found.GetActionDuration()).ToString();
+          break;
+        }
+      }
+    }
+    Print("[Stavka] build " + faction + ": context " + build.taskId + ": why=" + why + " layout=" + prefab + " expected=" + STOCK_LAYOUT + " context=" + contextName + " radius_m=" + radius + " expected_radius_m=" + STOCK_CONTEXT_RADIUS.ToString() + " capsule=" + capsule + " transform=" + transform + " offset_m=" + offset + " action=" + actionClass + " visibility_m=" + visibility + " duration_s=" + duration + ".", LogLevel.WARNING);
+  }
+
   // One line per build, once the live context is read: the measurements
   // behind reach and the work spot. Log only.
   void Measure(StavkaHqBuild build, SCR_CampaignBuildingLayoutComponent layout, SCR_CampaignBuildingBuildUserAction action, string spotNote)
@@ -1852,7 +1971,7 @@ class StavkaHqConstruction
     float diagonal = vector.DistanceXZ(mins, maxs);
     float truckDistance = -1;
     if (build.truck) truckDistance = vector.DistanceXZ(build.truck.GetOrigin(), site.GetOrigin());
-    Print("[Stavka] build " + faction + ": measure " + build.taskId + ": context_radius_m=" + build.contextRadius.ToString() + " context_offset_m=" + (Math.Round(vector.Distance(build.contextPos, site.GetOrigin()) * 100) / 100).ToString() + " action_visibility_m=" + action.GetVisibilityRange().ToString() + " action_duration_s=" + Math.AbsFloat(action.GetActionDuration()).ToString() + " layout_diagonal_m=" + (Math.Round(diagonal * 10) / 10).ToString() + " unsafe_radius_m=" + (Math.Round(diagonal * 12.5) / 10).ToString() + " protection_radius_m=" + ProtectionRadius(HqPrefab()).ToString() + " work_spot_m=" + (Math.Round(vector.Distance(build.workPos, build.contextPos) * 10) / 10).ToString() + " work_spot_xz_m=" + (Math.Round(vector.DistanceXZ(build.workPos, build.contextPos) * 10) / 10).ToString() + " truck_m=" + Math.Round(truckDistance).ToString() + " spot=" + spotNote + ".", LogLevel.NORMAL);
+    Print("[Stavka] build " + faction + ": measure " + build.taskId + ": layout=" + site.GetPrefabData().GetPrefabName() + " context_radius_m=" + build.contextRadius.ToString() + " context_offset_m=" + (Math.Round(vector.Distance(build.contextPos, site.GetOrigin()) * 100) / 100).ToString() + " action_visibility_m=" + action.GetVisibilityRange().ToString() + " action_duration_s=" + Math.AbsFloat(action.GetActionDuration()).ToString() + " layout_diagonal_m=" + (Math.Round(diagonal * 10) / 10).ToString() + " unsafe_radius_m=" + (Math.Round(diagonal * 12.5) / 10).ToString() + " protection_radius_m=" + ProtectionRadius(HqPrefab()).ToString() + " work_spot_m=" + (Math.Round(vector.Distance(build.workPos, build.contextPos) * 10) / 10).ToString() + " work_spot_xz_m=" + (Math.Round(vector.DistanceXZ(build.workPos, build.contextPos) * 10) / 10).ToString() + " truck_m=" + Math.Round(truckDistance).ToString() + " spot=" + spotNote + ".", LogLevel.NORMAL);
   }
 
   // Bounded diagnostics while nobody can work: every DIAG_SECONDS, at most
