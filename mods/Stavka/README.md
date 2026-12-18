@@ -1076,7 +1076,8 @@ A delivery that cannot happen is reported once per task
 (`StavkaHqConstruction.TruckUnavailable`) with one of `no_truck`, `no_squad`,
 `no_supplies`, `stuck` (one new move after 120 s without 10 m of progress,
 renewed only by real progress toward the goal, then given up; three boarding
-tries of at most 180 s each) or `lost` (destroyed, gone, a player got in or owns it, or the game's
+tries of at most 180 s each, a recovery try after a stock `STUCK` ending
+early on 30 s of idle evidence, below) or `lost` (destroyed, gone, a player got in or owns it, or the game's
 transport groups selected it; checked every second and, through `Usable()`, by
 construction right before it places the HQ). Construction cancels
 that task with the game's own cancel and lists no Establish option until
@@ -1108,6 +1109,35 @@ reaction or more than 20 m from the truck, completes on the leader instead
 `SCR_AIDecoTestIsInVehicleCondition` reads as "the leader sits in a vehicle"),
 asks for the wheel and cargo, and logs who was apart and where. No member is
 detached, moved, or left out of the lease.
+
+When the game reports a stock `STUCK` for the squad's move on this truck's
+current drive order (the group utility's move-failed event: the truck as the
+vehicle used, that order's waypoint still the group's current one, the move
+location its issued point, the order issued at an earlier game time), the
+callback logs the event and records it; it gives no order and adds or
+removes no waypoint. The event names no waypoint, so a late `STUCK` of an
+earlier order to the same point cannot be told from one of a newer order;
+its effect is bounded to marking the next boarding tries as recovery tries.
+Boarding tries made while that order is still the last one issued (no new
+drive, no pause since) are logged as following the `STUCK`, which describes
+the sequence without naming a cause. Only such a try may end before its
+180 s, and never on the tick the 180 s run out: after 30 s of game time of
+unbroken once-a-second samples in which the group's current action is the
+stock `SCR_AIGetInActivity` with our boarding waypoint its current, pending
+one, the group knows no target, every member is a readable `ALIVE`
+character either on foot or in a slot of this truck, the real leader is
+among them and on foot, every truck slot is empty or held by a member, no
+member holds two slots, a member holds a slot exactly when its own read
+puts it in the truck, and
+every member on foot runs exactly `SCR_AIIdleBehavior` in a `SAFE` threat
+state. Against the first sample, by identity, the leader, the members and
+their order, the vehicle each is in and each slot's occupant stay the same,
+the truck stays within 0.3 m, and each member on foot stays within 0.3 m of
+its last place and 0.5 m of its first and never gets 0.1 m nearer the truck
+than it was then. An invalid sample drops the evidence; a gap over 1.5 s or
+any change starts it again; so do a new try and a pause. The try then ends
+exactly as a timed-out one: the same retry, the same three tries, the same
+checks for a squad driver and the leader in the truck. First and ordinary boardings keep the full 180 s.
 
 Every new drive order (after boarding, a load, a replan, a stall's new move or
 a repark) needs a squad member at the wheel and the real group leader in this
