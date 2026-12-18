@@ -205,6 +205,9 @@ class StavkaHqBuild
   // Bounded re-approach once the crew's own Move is done and they drifted.
   int reapproaches;
   float reapproachAt = -1;
+  // Obstruction evidence: the last blocker logged, and how many lines.
+  string blockerKey;
+  int blockerLogs;
   // Build value when the last post-half return was sent: another one only
   // after real progress since.
   float lastReturnValue = -1;
@@ -256,6 +259,7 @@ class StavkaHqConstruction
   // How long a base the game made may wait for the game's own task end
   // (stock event ordering) before the build stops as unconfirmed.
   static const float CONFIRM_SECONDS = 30;
+  static const int OBSTRUCTION_LOG_LIMIT = 4;
   // The stock layout both Conflict HQs (HQ_US, HQ_USSR) are built on:
   // CampaignBuildingCompositionOutline.conf has no Headquarters entry, so
   // SCR_CampaignBuildingCompositionOutlineManager falls back by the
@@ -988,7 +992,7 @@ class StavkaHqConstruction
     if (HasPlayer(build.truck)) return "player_in_truck";
     string land = LandRefusal(build.placePos);
     if (!land.IsEmpty()) return land;
-    if (Obstructed(build.placePos)) return "obstructed";
+    if (Obstructed(build.placePos, build)) return "obstructed";
     // The same live Establish task of this faction, right before spending.
     string taskRefusal = TaskRefusal(build);
     if (!taskRefusal.IsEmpty()) return taskRefusal;
@@ -1081,22 +1085,62 @@ class StavkaHqConstruction
   // .TraceEntityOnPosition / TraceCilinderUtil): four diagonal traces through
   // a 0.5 m cylinder just above the ground; characters and bushes a hand can
   // clear do not block.
-  bool Obstructed(vector position)
+  //
+  // An approximation, not the editor's own per-entity check: one cylinder
+  // at the HQ point with the composition's protection radius (5 m when the
+  // prefab sets none). With a build, a refusal is logged (see
+  // ObstructionLog); the check itself is the same either way.
+  bool Obstructed(vector position, StavkaHqBuild build = null)
   {
     BaseWorld world = GetGame().GetWorld();
     float radius = ProtectionRadius(HqPrefab());
     if (radius <= 0) radius = 5;
     position[1] = world.GetSurfaceY(position[0], position[2]) + 0.3 + 0.25;
     array<vector> directions = { Vector(radius, 0.25, 0), Vector(-radius, 0.25, 0), Vector(0, 0.25, radius), Vector(0, 0.25, -radius) };
-    foreach (vector direction : directions)
+    foreach (int index, vector direction : directions)
     {
       TraceParam trace = new TraceParam();
       trace.Flags = TraceFlags.ENTS;
       trace.Start = position + direction;
       trace.End = position - direction;
-      if (world.TraceMove(trace, Blocking) < 1) return true;
+      float hit = world.TraceMove(trace, Blocking);
+      if (hit < 1)
+      {
+        if (build) ObstructionLog(build, index, hit, radius, trace.TraceEnt);
+        return true;
+      }
     }
     return false;
+  }
+
+  // Server console only, never options or the wire: which trace hit, where
+  // along it, and what the engine says about the entity hit (class, prefab,
+  // map-loaded, the STATIC scene flag). No ids, owner, controller or
+  // faction, and no object position. Logged on the first refusal of a
+  // build and when the blocker changes, at most OBSTRUCTION_LOG_LIMIT lines.
+  void ObstructionLog(StavkaHqBuild build, int index, float hit, float radius, IEntity entity)
+  {
+    array<string> traces = {"east to west", "west to east", "north to south", "south to north"};
+    string traceName = "trace " + index.ToString();
+    if (index >= 0 && index < traces.Count()) traceName = traces[index];
+    string className = "none";
+    string prefab = "none";
+    string loaded = "unknown";
+    string sceneStatic = "unknown";
+    if (entity)
+    {
+      className = entity.ClassName();
+      EntityPrefabData data = entity.GetPrefabData();
+      if (data && !data.GetPrefabName().IsEmpty()) prefab = data.GetPrefabName();
+      loaded = entity.IsLoaded().ToString();
+      sceneStatic = ((entity.GetFlags() & EntityFlags.STATIC) != 0).ToString();
+    }
+    string key = traceName + "|" + className + "|" + prefab;
+    if (key == build.blockerKey || build.blockerLogs >= OBSTRUCTION_LOG_LIMIT) return;
+    build.blockerKey = key;
+    build.blockerLogs++;
+    float along = hit * radius * 2;
+    Print("[Stavka] build " + faction + ": obstruction " + build.blockerLogs.ToString() + "/" + OBSTRUCTION_LOG_LIMIT.ToString() + " " + build.taskId + ": " + traceName + " trace of " + (Math.Round(radius * 20) / 10).ToString() + " m hit at " + (Math.Round(along * 10) / 10).ToString() + " m; class=" + className + " prefab=" + prefab + " map_loaded=" + loaded + " scene_static=" + sceneStatic + ".", LogLevel.NORMAL);
   }
 
   static bool Blocking(notnull IEntity entity)
