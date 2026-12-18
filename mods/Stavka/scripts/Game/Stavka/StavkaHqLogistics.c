@@ -1,0 +1,2079 @@
+// Supply logistics for the native Establish task (`hq_construction`,
+// mods/Stavka/README.md "Logistics").
+//
+// Conflict establishes a new base from an engineer truck: its EngineerBox
+// carries a SCR_CampaignBuildingProviderComponent (SERVICE_HQ, 35 m), and placing the
+// faction's HQ composition takes 500 supplies from that box's own
+// SCR_ResourceComponent. In the stock game a player brings the truck and loads
+// it. Here an AI squad leased from the squad executor (StavkaHqSquads) does it,
+// with only what the game already provides:
+//
+// - The truck is the one the game itself gives the faction at its
+//   headquarters at match start (SCR_CampaignMilitaryBaseComponent
+//   SpawnStartingVehicles: Ural4320_engineer_filled / M923A1_engineer_MERDC_filled,
+//   800 supplies in the box). It is taken only while it is intact, empty, owned
+//   by no player (SCR_VehicleSpawnProtectionComponent) and not selected by the
+//   game's own transport groups (SCR_SuppliesTransportSystem). Nothing is
+//   bought: the depot (SCR_CatalogEntitySpawnerComponent.GetRequestState, its
+//   RankCheck and CooldownCheck) refuses a requester that is not a player, so an
+//   AI commander has no request to make. Losing the truck ends Establish.
+// - Supplies are what the box holds. A short truck is driven to a friendly base
+//   and loaded with the game's AI load waypoint (SCR_LoadSuppliesWaypoint), which
+//   takes the supplies from that base.
+// - The squad boards and drives with the waypoints the game's own resupply
+//   solver uses (SCR_ResupplyTaskSolver: GetInSelected, then Move to a road
+//   point from RoadNetworkManager.GetReachableWaypointInRoad). No teleport.
+//
+// The seam is construction's (StavkaHqConstruction.c): this file registers a
+// StavkaHqTruckSource; construction asks Ready() before it lists an Establish
+// option, Want() when the task exists, and Done() when it is finished with the
+// task. Parked within reach of the placement point, the truck is offered with
+// its crew (OfferTruck); construction moves the squad's lease to itself inside
+// that call (StavkaHqSquads.Transfer) before it orders the crew, so whoever
+// orders the crew holds the lease, and true means the move happened. A delivery stopped before that returns the lease exactly
+// once (none if the squad executor already ended it). Any
+// reason a delivery cannot happen is reported once per task
+// (TruckUnavailable); construction cancels that task and lists nothing until
+// Ready() is true again.
+//
+// A player always wins: a player in the commander seat, the seat's release, a
+// player in the truck, or the squad executor ending the lease stop the delivery
+// at once. Only this file's waypoints are removed; the truck and whatever
+// supplies it carries stay where they are. Nothing is despawned or refunded.
+// The game's group move-failed event (SCR_AIProcessFailedMovementResult
+// -> SCR_AIGroupUtilityComponent.OnMoveFailed) for one leased group, as
+// SCR_ResupplyTaskSolver observes it: logged only, never consumed. Only this
+// listener is added or removed.
+class StavkaHqMoveFailedWatch
+{
+  StavkaHqDelivery delivery;
+  SCR_AIGroupUtilityComponent utility;
+
+  void Watch(StavkaHqDelivery owner, SCR_AIGroup group)
+  {
+    Unwatch();
+    delivery = owner;
+    if (!group) return;
+    utility = SCR_AIGroupUtilityComponent.Cast(group.FindComponent(SCR_AIGroupUtilityComponent));
+    if (utility) utility.GetOnMoveFailed().Insert(OnMoveFailed);
+  }
+
+  void Unwatch()
+  {
+    if (utility) utility.GetOnMoveFailed().Remove(OnMoveFailed);
+    utility = null;
+  }
+
+  void OnMoveFailed(int moveResult, IEntity vehicleUsed, bool isWaypointRelated, vector moveLocation)
+  {
+    if (!delivery) return;
+    IEntity truck = delivery.truck;
+    string at = "gone";
+    if (truck) at = string.Format("%1 bearing %2", truck.GetOrigin(), Math.Round(truck.GetYawPitchRoll()[0]));
+    Print(string.Format("[Stavka] Logistics: %1 task %2: the game's group move failed (%3), stage %4, vehicle is the truck %5, waypoint related %6, move location %7, truck %8, goal %9.", delivery.faction, delivery.taskId, typename.EnumToString(EMoveError, moveResult), delivery.stage, truck && vehicleUsed == truck, isWaypointRelated, moveLocation, at, delivery.target), LogLevel.WARNING);
+  }
+
+  void ~StavkaHqMoveFailedWatch()
+  {
+    Unwatch();
+  }
+}
+
+class StavkaHqDelivery
+{
+  string faction;
+  string taskId;
+  vector sitePos;
+  vector placePos;
+  float needed;
+  Vehicle truck;
+  string squadId;
+  SCR_AIGroup group;
+  // The lease is ours until Return or until the squad executor ends it.
+  bool leased;
+  // crew (leased, waiting for a living member), board, to_load, loading,
+  // to_site, offered, paused (control lapsed, may
+  // resume), halted (ordering stopped, awaiting Done), done
+  string stage = "board";
+  ref array<AIWaypoint> mine = {};
+  AIWaypoint current;
+  SCR_CampaignMilitaryBaseComponent loadBase;
+  vector target;
+  float targetRadius;
+  float bestDistance = float.MAX;
+  float sinceProgress;
+  float stopped;
+  int retries;
+  float loadedFrom;
+  // Seconds a boarding or load waypoint has been pending without progress.
+  float waited;
+  float loadedLast;
+  // A load base that stops serving is replaced once, then given up.
+  int replans;
+  // paused: the stage to pick up again when Stavka is back in control.
+  string resume;
+  // Seconds spent paused, or halted while Stavka is in control.
+  float idle;
+  // Exactly the agents this delivery kept off the AI's maximum LOD, once each.
+  ref array<AIAgent> lodAgents = {};
+  // Real progress for the capacity line, from the lease on: the truck at
+  // least 10 m closer to the current goal than ever (the best is reset only
+  // when the goal changes, never by a re-issued move), a boarding with a
+  // squad driver, or supplies loaded.
+  float leasedAt = -1;
+  float progressAt = -1;
+  vector goal;
+  float goalBest = float.MAX;
+  float capacityAt = -1;
+  string why = "-";
+  // Sparse driving evidence and the driver's presence en route.
+  float driveLogBest = float.MAX;
+  float driveLogAt = -1;
+  float noDriver;
+  int reboards;
+  // Moves clear of the HQ point after stopping on top of it.
+  int reparks;
+  // The current boarding waypoint and how it left the group's list:
+  // completed, removed, or "" while pending.
+  AIWaypoint boardWaypoint;
+  string boardEnd;
+  // The AI actions last logged while boarding (diagnostics, logged on change).
+  string boardActions;
+  float actionsAt = -1;
+  // A failed boarding try waits this long (from settleAt) for a stock
+  // unsafe-area reaction of a member to end before the next try.
+  float settleAt = -1;
+  // Detour evidence for one drive goal: where the truck stood when the
+  // stall window last began, and detour time already granted.
+  vector stallAnchor;
+  float windowAt = -1;
+  float detourSpent;
+  ref StavkaHqMoveFailedWatch moveFailed = new StavkaHqMoveFailedWatch();
+  // The next or current boarding try completes on the leader (stock
+  // EAIWaypointCompletionType.Leader) instead of All: a disclosed
+  // adaptation, only after All failed with the real leader at the truck and
+  // a non-leader member held by the stock unsafe-area reaction or apart from
+  // it. The leader must then be in this truck for any leg.
+  bool leaderGate;
+  // The receipt of the offer: the truck and its box, read right before
+  // OfferTruck (before construction places anything).
+  IEntity offeredTruck;
+  float offeredBox = -1;
+  float offeredPool = -1;
+  // The load's receipt: the base and the box before and after.
+  string loadBaseName;
+  // The truck the load filled (the receipt is about this truck).
+  IEntity loadTruck;
+  float baseBefore = -1;
+  float baseAfter = -1;
+  float boxBefore = -1;
+  float boxAfter = -1;
+  // A load is open from Load until its receipt; -1 amounts mean unreadable,
+  // never open. The receipt's verdict: ok, unverified (the truck or its box
+  // could not be read) or invalid (supply from nowhere).
+  bool loadOpen;
+  string loadVerdict;
+}
+
+class StavkaHqLogistics : StavkaHqTruckSource
+{
+  static const ResourceName GET_IN_WAYPOINT = "{A201D854142CB8F0}PrefabsEditable/Auto/AI/Waypoints/E_AIWaypoint_GetInSelected.et";
+  static const ResourceName MOVE_WAYPOINT = "{FFF9518F73279473}PrefabsEditable/Auto/AI/Waypoints/E_AIWaypoint_Move.et";
+  static const ResourceName LOAD_WAYPOINT = "{B55B4BB9A24B63AF}PrefabsEditable/Auto/AI/Waypoints/E_AIWaypoint_LoadSupplies.et";
+  static const string LESSEE = "logistics";
+  // The provider reaches 35 m; construction asks for 30.
+  static const float PARK_RADIUS = 30;
+  // The truck counts as an obstruction to the HQ: it parks clear of the point,
+  // aiming for PARK_OFFSET from it on the side it comes from.
+  static const float PARK_MIN = 12;
+  static const float PARK_OFFSET = 20;
+  static const float PARK_TOLERANCE = 8;
+  static const float TICK_SECONDS = 1;
+  // A drive that gets no closer by 10 m in this time gets one new move, then is given up.
+  static const float STALL_SECONDS = 120;
+  static const float STALL_PROGRESS = 10;
+  // A stall window in which the truck moved at least this far without
+  // getting closer is a detour, granted up to DETOUR_SECONDS per goal.
+  static const float DETOUR_METRES = 50;
+  static const float DETOUR_SECONDS = 360;
+  static const float STOPPED_SPEED = 0.5;
+  static const float STOPPED_SECONDS = 3;
+  // A boarding waypoint still pending after this counts as a failed try.
+  static const float BOARD_SECONDS = 180;
+  // Boarding tries before the delivery is given up as stuck.
+  static const int BOARD_TRIES = 3;
+  // The game's get-in command's completion radius (Commands.conf).
+  static const float BOARD_RADIUS = 20;
+  // How long a failed boarding try waits for a member's stock unsafe-area
+  // reaction (SCR_CampaignBuildingLayoutComponent) to settle.
+  static const float SETTLE_SECONDS = 45;
+  // The stock load waypoint moves supplies every 2 s; no gain for this long
+  // ends the load.
+  static const float LOAD_SECONDS = 30;
+  // Control lapsed this long: the lease goes back, nothing is left working.
+  static const float PAUSE_SECONDS = 10;
+  // Halted while Stavka is in control this long without construction's Done:
+  // the lease goes back and the task is reported, so no build waits forever.
+  static const float HALT_GRACE_SECONDS = 5;
+  static const float CAPACITY_SECONDS = 30;
+  // En route: a line per 200 m gained or 30 s; a wheel empty of the squad
+  // for 10 s gets one new boarding, then the delivery is stuck.
+  static const float DRIVE_LOG_METRES = 200;
+  static const float DRIVE_LOG_SECONDS = 30;
+  // The per-member AI action trace is printed on change, at most this often.
+  static const float ACTIONS_LOG_SECONDS = 30;
+  static const float NO_DRIVER_SECONDS = 10;
+
+  protected static ref StavkaHqLogistics s_Instance;
+  // Set once when a load gave the truck more than its base lost, or a gain
+  // could not be matched to a base debit: no further delivery is offered
+  // (Ready refuses) and the run is not evidence. Scoped to the match: kept
+  // with the world it happened in, never cleared while that world lives, and
+  // dropped (with a log line) only when a new world starts the file again.
+  protected static string s_Invalid;
+  protected static IEntity s_InvalidMatch;
+  // The game mode entity of the match this file runs in; a deleted entity
+  // reads null, so a new world never matches an old one.
+  protected static IEntity s_Match;
+  static const string INVALID_MARKER = "RUN INVALID FOR VICTORY PROOF";
+  protected ref map<string, ref StavkaHqDelivery> m_Deliveries = new map<string, ref StavkaHqDelivery>();
+  // Task ids already answered with a reason: reported once, never retried.
+  protected ref map<string, string> m_Refused = new map<string, string>();
+
+  //------------------------------------------------------------------------------------------------
+  // Life cycle: the game mode starts and stops it on the server (bottom of this file).
+
+  static void Start(IEntity gameMode)
+  {
+    // An instance left by a world that ended without its game mode's end.
+    if (s_Instance && s_Match != gameMode) Stop("a new match started");
+    if (s_Instance) return;
+    s_Match = gameMode;
+    // A previous match's verdict is never inherited by a new world.
+    if (!s_Invalid.IsEmpty() && (!s_InvalidMatch || s_InvalidMatch != s_Match))
+    {
+      Print("[Stavka] Logistics: a new match starts; the previous match's invalid state (" + s_Invalid + ") is not carried over.", LogLevel.NORMAL);
+      s_Invalid = "";
+      s_InvalidMatch = null;
+    }
+    s_Instance = new StavkaHqLogistics();
+    StavkaHq.GetOnSeatChanged().Insert(s_Instance.OnSeatChanged);
+    StavkaHq.GetOnReleased().Insert(s_Instance.OnReleased);
+    StavkaHqSquads.GetOnLeaseEnded().Insert(s_Instance.OnLeaseEnded);
+    GetGame().GetCallqueue().CallLater(s_Instance.Tick, TICK_SECONDS * 1000, true);
+    StavkaHqConstruction.RegisterTruckSource(s_Instance);
+  }
+
+  static void Stop(string why)
+  {
+    if (!s_Instance) return;
+    StavkaHqConstruction.RegisterTruckSource(null);
+    GetGame().GetCallqueue().Remove(s_Instance.Tick);
+    StavkaHq.GetOnSeatChanged().Remove(s_Instance.OnSeatChanged);
+    StavkaHq.GetOnReleased().Remove(s_Instance.OnReleased);
+    StavkaHqSquads.GetOnLeaseEnded().Remove(s_Instance.OnLeaseEnded);
+    foreach (string key, StavkaHqDelivery delivery : s_Instance.m_Deliveries)
+    {
+      s_Instance.Halt(delivery, why);
+      s_Instance.ReturnLease(delivery);
+    }
+    s_Instance = null;
+  }
+
+  //------------------------------------------------------------------------------------------------
+  // StavkaHqTruckSource: called by construction.
+
+  // Cheap and side-effect free: a free starter truck, a squad the executor
+  // would lease now, and enough supplies in the truck or at a friendly base.
+  // When the squad would be recruited, its price is counted against the base
+  // that pays it, so the same supplies are never promised twice.
+  override bool Ready(string faction, vector placePos, int supplies, out string why)
+  {
+    why = "";
+    if (!Invalid().IsEmpty())
+    {
+      why = "no_supplies";
+      return false;
+    }
+    Vehicle truck = FindTruck(faction);
+    if (!truck)
+    {
+      why = "no_truck";
+      return false;
+    }
+    StavkaHqSquads squads = StavkaHqSquads.ForFaction(faction);
+    string squadWhy;
+    SCR_CampaignMilitaryBaseComponent payer;
+    int price;
+    if (!squads || !squads.WorkerAvailable(truck.GetOrigin(), squadWhy, payer, price))
+    {
+      why = "no_squad";
+      return false;
+    }
+    float have = Supplies(truck);
+    if (have < supplies && (BoxFault(truck, true) != "" || !FindLoadBase(faction, truck.GetOrigin(), supplies - have, payer, price)))
+    {
+      why = "no_supplies";
+      return false;
+    }
+    return true;
+  }
+
+  override void Want(string faction, string taskId, vector sitePos, vector placePos, int supplies)
+  {
+    string key = Key(faction, taskId);
+    if (m_Deliveries.Contains(key) || m_Refused.Contains(key)) return;
+
+    StavkaHqDelivery delivery = new StavkaHqDelivery();
+    delivery.faction = faction;
+    delivery.taskId = taskId;
+    delivery.sitePos = sitePos;
+    delivery.placePos = placePos;
+    delivery.needed = supplies;
+    delivery.stage = "halted";
+    m_Deliveries.Set(key, delivery);
+
+    // Not in control: nothing is reported now (a player may hold the task);
+    // Settle reports it once Stavka is back, unless construction's Done comes.
+    if (!Allowed(faction)) return;
+
+    delivery.truck = FindTruck(faction);
+    if (!delivery.truck)
+    {
+      Unavailable(delivery, "no_truck", "no engineer truck the game gave " + faction + " at its headquarters is free (intact, empty, owned by no player, not used by a transport group)");
+      return;
+    }
+
+    // A short truck must be loadable by the game's own path before anything
+    // is borrowed or spent for it.
+    float boxed = Supplies(delivery.truck);
+    if (boxed < delivery.needed)
+    {
+      string boxWhy = BoxFault(delivery.truck, true);
+      if (boxWhy != "")
+      {
+        Unavailable(delivery, "no_supplies", boxWhy);
+        return;
+      }
+    }
+
+    // Lease first: a squad recruited for the task is paid before the load base
+    // is chosen, so the base is judged on what it holds after that.
+    StavkaHqSquads squads = StavkaHqSquads.ForFaction(faction);
+    string leaseWhy = "squad execution is not running for " + faction;
+    if (squads) delivery.squadId = squads.Lease(LESSEE, delivery.truck.GetOrigin(), taskId, leaseWhy);
+    if (delivery.squadId != "")
+    {
+      delivery.leased = true;
+      delivery.leasedAt = StavkaHqSquads.Now();
+      delivery.progressAt = delivery.leasedAt;
+      delivery.group = squads.LeasedGroup(delivery.squadId);
+    }
+    if (!delivery.group)
+    {
+      Unavailable(delivery, "no_squad", "no " + faction + " squad is free to drive the truck (" + leaseWhy + ")");
+      return;
+    }
+
+    float have = Supplies(delivery.truck);
+    if (have < delivery.needed)
+    {
+      delivery.loadBase = FindLoadBase(faction, delivery.truck.GetOrigin(), delivery.needed - have, null, 0);
+      if (!delivery.loadBase)
+      {
+        Unavailable(delivery, "no_supplies", string.Format("the truck holds %1 of %2 supplies and no %3 base can cover the rest", have, delivery.needed, faction));
+        return;
+      }
+    }
+
+    Print(string.Format("[Stavka] Logistics: %1 task %2: starter truck %3 with %4 supplies, %5 m from the placement point; squad %6 boards it once a member of it is alive.", faction, taskId, delivery.truck.GetPrefabData().GetPrefabName(), Amounts(delivery.truck), vector.DistanceXZ(delivery.truck.GetOrigin(), placePos), delivery.squadId), LogLevel.NORMAL);
+    // No order yet: the first one goes out from Step once the squad has a
+    // living member (a recruit may still be in the engine's spawn queue).
+    delivery.stage = "crew";
+  }
+
+  // Per-task numbers for hq.tasks activity while the truck is on its way
+  // (before an accepted offer): trucks held for the task (0 or 1), the supplies
+  // in its box once parked in reach, and the leased squad with its living
+  // members as the engine reports them. Halted, offered or done: all 0.
+  override void Activity(string faction, string taskId, out int vehicles, out float delivered, out int groups, out int membersAlive)
+  {
+    vehicles = 0;
+    delivered = 0;
+    groups = 0;
+    membersAlive = 0;
+    StavkaHqDelivery delivery = m_Deliveries.Get(Key(faction, taskId));
+    if (!delivery || !delivery.truck || delivery.stage == "done" || delivery.stage == "halted" || delivery.stage == "offered" || delivery.stage == "paused") return;
+    vehicles = 1;
+    if (vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos) <= PARK_RADIUS) delivered = Supplies(delivery.truck);
+    if (!delivery.leased || !delivery.group) return;
+    groups = 1;
+    membersAlive = AliveMembers(delivery.group);
+  }
+
+  // Construction asks this right before placing the HQ from the truck.
+  override bool Usable(IEntity truck, out string why)
+  {
+    why = "the truck is gone";
+    Vehicle vehicle = Vehicle.Cast(truck);
+    if (!vehicle) return false;
+    why = "the truck was destroyed";
+    if (Destroyed(vehicle)) return false;
+    why = Unusable(vehicle);
+    if (why == "") why = BoxFault(vehicle, false);
+    return why == "";
+  }
+
+  // Construction is finished with the task. Before an accepted offer the lease
+  // is still ours and this is its one Return; after it, construction returns it.
+  override void Done(string faction, string taskId, string why)
+  {
+    StavkaHqDelivery delivery = m_Deliveries.Get(Key(faction, taskId));
+    if (!delivery || delivery.stage == "done") return;
+    Halt(delivery, "construction is done (" + why + ")");
+    ReturnLease(delivery);
+    delivery.stage = "done";
+  }
+
+  // Read-only evidence: the load for this task, base and box before and after.
+  static bool LoadReceipt(string faction, string taskId, out string baseName, out float baseBefore, out float baseAfter, out float boxBefore, out float boxAfter, out string verdict, out IEntity loadTruck)
+  {
+    loadTruck = null;
+    baseName = "";
+    verdict = "";
+    baseBefore = -1;
+    baseAfter = -1;
+    boxBefore = -1;
+    boxAfter = -1;
+    if (!s_Instance) return false;
+    StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
+    if (!delivery || delivery.loadOpen || delivery.loadVerdict.IsEmpty()) return false;
+    verdict = delivery.loadVerdict;
+    baseName = delivery.loadBaseName;
+    baseBefore = delivery.baseBefore;
+    baseAfter = delivery.baseAfter;
+    boxBefore = delivery.boxBefore;
+    boxAfter = delivery.boxAfter;
+    loadTruck = delivery.loadTruck;
+    return true;
+  }
+
+  // Why the run is not evidence (an unexplained refill), or "".
+  static string Invalid()
+  {
+    if (!s_InvalidMatch || s_InvalidMatch != s_Match) return "";
+    return s_Invalid;
+  }
+
+  // Marks the match invalid as evidence, once; the first reason stays.
+  protected static void MarkInvalid(string reason)
+  {
+    if (Invalid().IsEmpty())
+    {
+      s_Invalid = reason;
+      s_InvalidMatch = s_Match;
+    }
+    Print("[Stavka] Logistics: " + INVALID_MARKER + ": unexplained refill, " + reason + "; no further delivery is offered.", LogLevel.ERROR);
+  }
+
+  // Read-only evidence: the box of the truck offered for this task, read
+  // right before the offer. False if no offer was made.
+  static bool Receipt(string faction, string taskId, out IEntity truck, out float box, out float pool)
+  {
+    truck = null;
+    box = -1;
+    pool = -1;
+    if (!s_Instance) return false;
+    StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
+    if (!delivery || !delivery.offeredTruck) return false;
+    truck = delivery.offeredTruck;
+    box = delivery.offeredBox;
+    pool = delivery.offeredPool;
+    return true;
+  }
+
+  //------------------------------------------------------------------------------------------------
+  // Events.
+
+  protected void OnSeatChanged(string faction, string seat)
+  {
+    if (seat != "player") return;
+    HaltFaction(faction, "a player took the commander seat");
+  }
+
+  protected void OnReleased(string faction, string why)
+  {
+    HaltFaction(faction, "the seat was released (" + why + ")");
+  }
+
+  // The executor took the squad back ("player" when a player took the squad):
+  // it is no longer ours to order or return. Only this file's waypoints come
+  // off the group, so whatever a player ordered stays. While Stavka still
+  // commands the faction, construction is told once and cancels the task.
+  // When the seat was taken or released, in either order with this event,
+  // construction has stopped by itself, keeps the task live and calls Done.
+  protected void OnLeaseEnded(string faction, string squadId, string lessee, string why)
+  {
+    if (lessee != LESSEE) return;
+    foreach (string key, StavkaHqDelivery delivery : m_Deliveries)
+    {
+      if (delivery.faction != faction || delivery.squadId != squadId || !delivery.leased) continue;
+      delivery.leased = false;
+      AllowMaxLOD(delivery);
+      Halt(delivery, "the squad's lease ended (" + why + ")");
+      UnwatchWaypoints(delivery.group);
+      delivery.moveFailed.Unwatch();
+      delivery.group = null;
+      if (delivery.stage != "done" && Allowed(faction)) Unavailable(delivery, "no_squad", "the squad's lease ended (" + why + ")");
+    }
+  }
+
+  //------------------------------------------------------------------------------------------------
+  // The delivery, one step a second.
+
+  protected void Tick()
+  {
+    array<string> keys = {};
+    foreach (string key, StavkaHqDelivery delivery : m_Deliveries) keys.Insert(key);
+    foreach (string key : keys)
+    {
+      StavkaHqDelivery delivery = m_Deliveries.Get(key);
+      if (delivery) Step(delivery);
+    }
+  }
+
+  protected void Step(StavkaHqDelivery delivery)
+  {
+    if (delivery.stage == "done") return;
+    if (delivery.stage == "halted")
+    {
+      Settle(delivery);
+      return;
+    }
+
+    string lost;
+    // Offered: construction orders the crew; only the truck is still watched.
+    if (delivery.stage == "offered")
+    {
+      lost = Lost(delivery);
+      if (lost != "")
+      {
+        Halt(delivery, lost);
+        Unavailable(delivery, "lost", lost);
+      }
+      return;
+    }
+
+    // Nothing is reported while Stavka does not command the faction: a task a
+    // player holds is never cancelled from here.
+    if (!Allowed(delivery.faction))
+    {
+      Pause(delivery);
+      return;
+    }
+    // The truck first, also when resuming: gone, destroyed or claimed by a
+    // player during a pause gets no new order.
+    lost = Lost(delivery);
+    if (lost != "")
+    {
+      Halt(delivery, lost);
+      Unavailable(delivery, "lost", lost);
+      return;
+    }
+    // The squad every second, before any order: still ours by the executor's
+    // book, no player in or over it, no orders but ours.
+    string crew = CrewFault(delivery);
+    if (crew != "")
+    {
+      Halt(delivery, crew);
+      Unavailable(delivery, "no_squad", crew);
+      return;
+    }
+    Progress(delivery);
+    // A squad just recruited may have no member yet (the engine's spawn
+    // queue): wait, ordering nothing and counting no timeout. The executor
+    // ends the lease ("lost") if none appear.
+    if (AliveMembers(delivery.group) == 0)
+    {
+      delivery.why = "crew_spawning";
+      return;
+    }
+    // Members are here: the spawn wait is over (progressAt untouched).
+    if (delivery.why == "crew_spawning") delivery.why = "-";
+    if (delivery.stage == "paused")
+    {
+      Resume(delivery);
+      return;
+    }
+    // Members spawned late are kept active too, once each.
+    if (delivery.stage != "crew") PreventMaxLOD(delivery);
+    // Members are here: boarding starts, once; waiting was no attempt.
+    if (delivery.stage == "crew")
+    {
+      Board(delivery);
+      return;
+    }
+
+    if (delivery.stage == "board")
+    {
+      if (!Driving(delivery)) return;
+      // The stock load fills the group leader's vehicle: for a reload the
+      // leader rides in this truck. Another bounded boarding try, no mount.
+      // Every leg leaves with the real leader in this truck: the drive's
+      // waypoint completes on the leader (below), and the stock load fills
+      // the leader's vehicle.
+      if (LeaderVehicle(delivery) != delivery.truck)
+      {
+        Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the group leader is not aboard the truck (" + Seats(delivery) + " | " + Access(delivery) + ").", LogLevel.WARNING);
+        if (++delivery.retries >= BOARD_TRIES)
+        {
+          string aboard = "the group leader could not board the truck for the reload";
+          Halt(delivery, aboard);
+          Unavailable(delivery, "stuck", aboard);
+          return;
+        }
+        Board(delivery);
+        return;
+      }
+      delivery.retries = 0;
+      delivery.progressAt = StavkaHqSquads.Now();
+      delivery.why = "-";
+      // Judged on the box now: the base chosen at Want may be gone by now.
+      if (Supplies(delivery.truck) < delivery.needed)
+      {
+        if (KeepLoadBase(delivery)) DriveToLoad(delivery);
+      }
+      else
+      {
+        delivery.loadBase = null;
+        DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+      }
+      return;
+    }
+
+    if (delivery.stage == "to_load")
+    {
+      // Captured, emptied or gone on the way: another base once, or give up.
+      if (!KeepLoadBase(delivery)) return;
+      if (Arrived(delivery, delivery.loadBase.GetRadius()))
+      {
+        // The game's load fills the group leader's current vehicle
+        // (SCR_SuppliesTransferWaypointState.GetVehicleFromGroupLeader) from
+        // the base the waypoint names: the leader must sit in this truck, and
+        // the truck must be inside that base.
+        if (LeaderVehicle(delivery) != delivery.truck)
+        {
+          if (++delivery.reboards > 1)
+          {
+            string away = "the group leader is not in the truck at the load base";
+            Halt(delivery, away);
+            Unavailable(delivery, "stuck", away);
+            return;
+          }
+          Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the group leader is not in the truck at the load base (" + Seats(delivery) + "); boarding again.", LogLevel.WARNING);
+          delivery.retries = 0;
+          Board(delivery);
+          return;
+        }
+        float inside = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.loadBase.GetOwner().GetOrigin());
+        if (inside > delivery.loadBase.GetRadius())
+        {
+          Watch(delivery);
+          return;
+        }
+        Load(delivery);
+      }
+      else Watch(delivery);
+      return;
+    }
+
+    if (delivery.stage == "loading")
+    {
+      // Never keep loading from a base that changed hands or vanished mid-load.
+      string fault = LoadBaseFault(delivery, false);
+      if (fault != "")
+      {
+        Halt(delivery, fault);
+        Unavailable(delivery, "no_supplies", fault);
+        return;
+      }
+      if (delivery.current && Pending(delivery, delivery.current) && LeaderVehicle(delivery) != delivery.truck)
+      {
+        Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the group leader left the truck while loading; the load ends.", LogLevel.WARNING);
+        RemoveMine(delivery);
+      }
+      if (delivery.current && Pending(delivery, delivery.current))
+      {
+        float now = Supplies(delivery.truck);
+        delivery.why = "loading";
+        if (now > delivery.loadedLast)
+        {
+          delivery.loadedLast = now;
+          delivery.waited = 0;
+          delivery.progressAt = StavkaHqSquads.Now();
+          return;
+        }
+        delivery.waited += TICK_SECONDS;
+        if (delivery.waited < LOAD_SECONDS) return;
+        Print(string.Format("[Stavka] Logistics: %1 task %2: no supplies loaded for %3 s; the load ends.", delivery.faction, delivery.taskId, LOAD_SECONDS), LogLevel.WARNING);
+        RemoveMine(delivery);
+      }
+      float have = Supplies(delivery.truck);
+      // More in the truck than the base lost is supply from nowhere: stop.
+      if (!CloseLoad(delivery, "ended"))
+      {
+        Halt(delivery, "unexplained refill");
+        Unavailable(delivery, "no_supplies", "unexplained refill");
+        return;
+      }
+      if (have < delivery.needed)
+      {
+        string shortWhy = string.Format("the truck holds %1 of %2 after loading", have, delivery.needed);
+        delivery.why = "no_supplies";
+        Halt(delivery, shortWhy);
+        Unavailable(delivery, "no_supplies", shortWhy);
+        return;
+      }
+      delivery.loadBase = null;
+      delivery.retries = 0;
+      // The load is over: the reason ends with it (progressAt untouched).
+      if (delivery.why == "loading") delivery.why = "-";
+      DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+      return;
+    }
+
+    if (delivery.stage == "to_site")
+    {
+      float fromPoint = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos);
+      if (Arrived(delivery, PARK_RADIUS * 2) && fromPoint <= PARK_RADIUS && fromPoint >= PARK_MIN) Offer(delivery);
+      else if (delivery.stopped >= STOPPED_SECONDS && fromPoint < PARK_MIN) Repark(delivery, fromPoint);
+      else Watch(delivery);
+    }
+  }
+
+  // Control lapsed (seat poll pending, capability withdrawn): this file's
+  // waypoints come off at once; after PAUSE_SECONDS the lease goes back too.
+  protected void Pause(StavkaHqDelivery delivery)
+  {
+    if (delivery.stage != "paused")
+    {
+      RemoveMine(delivery);
+      if (delivery.stage == "loading" && !CloseLoad(delivery, "paused"))
+      {
+        Halt(delivery, "unexplained refill");
+        Unavailable(delivery, "no_supplies", "unexplained refill");
+        return;
+      }
+      delivery.resume = delivery.stage;
+      delivery.stage = "paused";
+      delivery.idle = 0;
+      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + " paused at " + delivery.resume + ": Stavka is not in control of " + delivery.faction + ".", LogLevel.NORMAL);
+      return;
+    }
+    delivery.idle += TICK_SECONDS;
+    if (delivery.idle >= PAUSE_SECONDS) ReturnLease(delivery);
+    Capacity(delivery);
+  }
+
+  // Control is back before construction's Done: pick up the stage again, or,
+  // with the squad already returned, report the task once.
+  // Called only after Lost() found the truck usable and CrewFault() the
+  // squad still ours, with a member alive.
+  protected void Resume(StavkaHqDelivery delivery)
+  {
+    string stage = delivery.resume;
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + " resumes at " + stage + ".", LogLevel.NORMAL);
+    if (stage == "board" || stage == "crew")
+    {
+      Board(delivery);
+      return;
+    }
+    // A lapse can change who drives or leads: a drive leg resumes only with
+    // a squad driver, and, after a Leader gate or for a reload, with the
+    // leader in this truck; otherwise a bounded boarding first (every leg
+    // needs both).
+    if (!SquadDriver(delivery) || LeaderVehicle(delivery) != delivery.truck)
+    {
+      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": on resume the truck lacks a squad driver or the leader (" + Seats(delivery) + "); boarding first.", LogLevel.WARNING);
+      delivery.retries = 0;
+      Board(delivery);
+      return;
+    }
+    // A load leg is judged on the box now: a truck loaded enough before the
+    // pause goes to the site.
+    if ((stage == "to_load" || stage == "loading") && Supplies(delivery.truck) < delivery.needed)
+    {
+      delivery.stage = "to_load";
+      if (KeepLoadBase(delivery)) DriveToLoad(delivery);
+      return;
+    }
+    delivery.loadBase = null;
+    DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+  }
+
+  // Why the squad may not be given an order now, or "": the lease is still
+  // ours by the executor's own book and its group is the one we hold; no
+  // player is in the group or controls a member (checked here as well, not
+  // only at the executor's next poll); the group holds no order but ours, so
+  // nothing is ever appended behind someone else's.
+  protected static string CrewFault(StavkaHqDelivery delivery)
+  {
+    if (!delivery.leased || !delivery.group) return "the squad is no longer leased to logistics";
+    StavkaHqSquads squads = StavkaHqSquads.ForFaction(delivery.faction);
+    if (!squads || squads.Lessee(delivery.squadId) != LESSEE || squads.LeasedGroup(delivery.squadId) != delivery.group) return "the squad is no longer leased to logistics";
+    if (delivery.group.GetPlayerCount(true) > 0) return "a player is in the squad";
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    PlayerManager players = GetGame().GetPlayerManager();
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent || !players) continue;
+      IEntity controlled = agent.GetControlledEntity();
+      if (controlled && players.GetPlayerIdFromControlledEntity(controlled) > 0) return "a player controls a member of the squad";
+    }
+    array<AIWaypoint> orders = {};
+    delivery.group.GetWaypoints(orders);
+    foreach (AIWaypoint order : orders)
+    {
+      if (!delivery.mine.Contains(order)) return "the squad holds an order that is not logistics'";
+    }
+    return "";
+  }
+
+  protected static int AliveMembers(SCR_AIGroup group)
+  {
+    int alive;
+    if (!group) return 0;
+    array<AIAgent> agents = {};
+    group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (agent && Alive(agent.GetControlledEntity())) alive++;
+    }
+    return alive;
+  }
+
+  // Halted and waiting for construction's Done. While a player holds the
+  // seat nothing happens here (construction's Stop sends Done). With Stavka in
+  // control and no Done after HALT_GRACE_SECONDS, the lease goes back and
+  // the task is reported once, so the only build cannot hang.
+  protected void Settle(StavkaHqDelivery delivery)
+  {
+    if (!Allowed(delivery.faction))
+    {
+      delivery.idle = 0;
+      return;
+    }
+    delivery.idle += TICK_SECONDS;
+    if (delivery.idle < HALT_GRACE_SECONDS) return;
+    ReturnLease(delivery);
+    Unavailable(delivery, "no_squad", "the delivery stopped and construction did not finish the task");
+  }
+
+  // As the game's own resupply solver does before it boards a group
+  // (SCR_ResupplyTaskSolver.PreventMaxLOD): with no player near, agents at the
+  // maximum LOD are disabled and neither board nor drive. Each agent is
+  // prevented once and remembered, so a retry never stacks a second call and a
+  // member spawned late is added when first seen. AIAgent.PreventMaxLOD /
+  // AllowMaxLOD are a per-agent switch (the stock SCR_AIToggleMaxLOD node
+  // flips them), and nothing else in Stavka uses them on a leased squad.
+  protected static void PreventMaxLOD(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group) return;
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    int nextToLast = AIAgent.GetMaxLOD() - 1;
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent || delivery.lodAgents.Contains(agent)) continue;
+      if (agent.GetLOD() == AIAgent.GetMaxLOD()) agent.SetLOD(nextToLast);
+      agent.PreventMaxLOD();
+      delivery.lodAgents.Insert(agent);
+    }
+  }
+
+  // Every agent this delivery prevented gets AllowMaxLOD once, whether it is
+  // still in the group, the lease ended or the crew was handed over; no other
+  // agent is touched. Called at Halt, OnLeaseEnded and ReturnLease (so at
+  // Done and Stop): after an accepted offer the crew keeps it while
+  // construction works, until construction's Done.
+  protected static void AllowMaxLOD(StavkaHqDelivery delivery)
+  {
+    foreach (AIAgent agent : delivery.lodAgents)
+    {
+      if (agent) agent.AllowMaxLOD();
+    }
+    delivery.lodAgents.Clear();
+  }
+
+  // The vehicle the group leader sits in now, as the game's load reads it.
+  protected static IEntity LeaderVehicle(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group) return null;
+    AIAgent leader = delivery.group.GetLeaderAgent();
+    if (!leader) return null;
+    ChimeraCharacter character = ChimeraCharacter.Cast(leader.GetControlledEntity());
+    if (!character) return null;
+    CompartmentAccessComponent access = character.GetCompartmentAccessComponent();
+    if (!access) return null;
+    return access.GetVehicleIn(character);
+  }
+
+  protected static bool SquadDriver(StavkaHqDelivery delivery)
+  {
+    if (!delivery.truck) return false;
+    BaseCompartmentSlot pilot = delivery.truck.GetPilotCompartmentSlot();
+    if (!pilot) return false;
+    IEntity driver = pilot.GetOccupant();
+    return driver && Member(delivery.group, driver);
+  }
+
+  // The goal the truck is going to now: the load base while a load is
+  // pending, otherwise the placement point.
+  protected static vector Goal(StavkaHqDelivery delivery)
+  {
+    if (delivery.loadBase && delivery.loadBase.GetOwner()) return delivery.loadBase.GetOwner().GetOrigin();
+    return delivery.placePos;
+  }
+
+  protected static void Progress(StavkaHqDelivery delivery)
+  {
+    if (!delivery.truck) return;
+    vector goal = Goal(delivery);
+    float distance = vector.DistanceXZ(delivery.truck.GetOrigin(), goal);
+    if (vector.DistanceXZ(goal, delivery.goal) > 1)
+    {
+      delivery.goal = goal;
+      delivery.goalBest = distance;
+    }
+    else if (distance <= delivery.goalBest - STALL_PROGRESS)
+    {
+      delivery.goalBest = distance;
+      delivery.progressAt = StavkaHqSquads.Now();
+      // Measured progress resumed: no longer stalled, moving or not.
+      if (delivery.why == "no_progress") delivery.why = "-";
+      // Real progress toward the goal (never a re-issued move: goalBest is
+      // kept) renews the drive's one new move.
+      if (delivery.stage == "to_site" || delivery.stage == "to_load") delivery.retries = 0;
+    }
+    Capacity(delivery);
+  }
+
+  // The capacity line, every CAPACITY_SECONDS while the lease is ours.
+  protected static void Capacity(StavkaHqDelivery delivery)
+  {
+    if (!delivery.leased) return;
+    float now = StavkaHqSquads.Now();
+    if (delivery.capacityAt >= 0 && now - delivery.capacityAt < CAPACITY_SECONDS) return;
+    delivery.capacityAt = now;
+    string stage = "waiting";
+    if (delivery.stage == "paused") stage = "paused";
+    else if (delivery.current && Pending(delivery, delivery.current)) stage = "moving";
+    int distance = -1;
+    if (delivery.truck) distance = Math.Round(vector.DistanceXZ(delivery.truck.GetOrigin(), Goal(delivery)));
+    float since = now - delivery.progressAt;
+    if (delivery.progressAt < 0) since = 0;
+    Print(string.Format("[Stavka] Capacity v1 lease f=%1 squad=%2 lessee=%3 task=%4 stage=%5 dist_m=%6 build=-1/-1 workers=0 since_progress_s=%7 why=%8", delivery.faction, delivery.squadId, LESSEE, delivery.taskId, stage, distance, Math.Round(since), delivery.why), LogLevel.NORMAL);
+  }
+
+  // Who sits where, for the log when boarding did not give us a driver.
+  protected static string Seats(StavkaHqDelivery delivery)
+  {
+    BaseCompartmentManagerComponent compartments = BaseCompartmentManagerComponent.Cast(delivery.truck.FindComponent(BaseCompartmentManagerComponent));
+    if (!compartments) return "no compartments";
+    array<BaseCompartmentSlot> slots = {};
+    compartments.GetCompartments(slots);
+    string seats = "";
+    foreach (BaseCompartmentSlot slot : slots)
+    {
+      IEntity occupant = slot.GetOccupant();
+      string who = "empty";
+      if (occupant && Member(delivery.group, occupant)) who = "squad";
+      else if (occupant) who = "other";
+      seats += slot.Type().ToString() + ":" + who + " ";
+    }
+    int inside;
+    array<AIAgent> agents = {};
+    if (delivery.group) delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      ChimeraCharacter character = ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (character && character.IsInVehicle()) inside++;
+    }
+    return seats + string.Format("| %1 of %2 members in a vehicle, %3 m from the truck", inside, agents.Count(), vector.Distance(delivery.group.GetOrigin(), delivery.truck.GetOrigin()));
+  }
+
+  protected void Board(StavkaHqDelivery delivery)
+  {
+    delivery.stage = "board";
+    // As the game's own get-in command (SCR_ContextGetInGroupCommand in
+    // Configs/Commanding/Commands.conf): at the truck's position, with that
+    // command's completion radius. The prefab's 5 m can leave the group's
+    // move to the truck failing or pending (seen: SCR_AIMoveActivity failed,
+    // the waypoint completed and get-in never started). No player priority.
+    vector gather = delivery.truck.GetOrigin();
+    SCR_BoardingEntityWaypoint waypoint = SCR_BoardingEntityWaypoint.Cast(SpawnWaypoint(GET_IN_WAYPOINT, gather));
+    if (!waypoint)
+    {
+      Halt(delivery, "the boarding waypoint could not be made");
+      Unavailable(delivery, "stuck", "the boarding waypoint could not be made");
+      return;
+    }
+    waypoint.SetCompletionRadius(BOARD_RADIUS);
+    waypoint.SetEntity(delivery.truck);
+    // Driver and cargo seats; the engineer truck has no turret. The stock
+    // get-in activity fails as a whole (OnActionFailed completes the waypoint
+    // and drops the truck from the group's vehicles) when a member cannot
+    // take the seat given to it: after a failed try, only the wheel is asked
+    // for while nobody of ours holds it, so one member boards, the others
+    // keep their stock orders. Cargo follows once the wheel is ours.
+    BaseCompartmentSlot wheel = delivery.truck.GetPilotCompartmentSlot();
+    bool driverHeld;
+    if (wheel && wheel.GetOccupant()) driverHeld = Member(delivery.group, wheel.GetOccupant());
+    // The first try is the stock All gate. After a failed try with the
+    // leader at the truck and a non-leader held by the unsafe-area reaction
+    // or apart from the truck, the stock Leader gate: the try completes once
+    // the leader sits in a vehicle. Driver and cargo are asked for then, so
+    // the leader can board; the leg still needs a squad driver and the
+    // leader in this truck.
+    delivery.leaderGate = false;
+    string apart = Stragglers(delivery);
+    if (delivery.retries > 0 && apart != "" && LeaderNear(delivery))
+    {
+      delivery.leaderGate = true;
+      waypoint.SetCompletionType(EAIWaypointCompletionType.Leader);
+      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": adaptation: this boarding try completes on the leader (stock Leader gate) after the All gate failed; apart: " + apart + ".", LogLevel.WARNING);
+    }
+    if (delivery.retries > 0 && !driverHeld && !delivery.leaderGate) waypoint.SetAllowance(true, false, false);
+    else waypoint.SetAllowance(true, false, true);
+    PreventMaxLOD(delivery);
+    WatchWaypoints(delivery.group);
+    delivery.moveFailed.Watch(delivery, delivery.group);
+    delivery.boardWaypoint = waypoint;
+    delivery.boardEnd = "";
+    if (!Give(delivery, waypoint)) return;
+    delivery.waited = 0;
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": boarding try " + (delivery.retries + 1).ToString() + " of " + BOARD_TRIES.ToString() + string.Format(", waypoint at the truck, radius %1, gate %2: ", waypoint.GetCompletionRadius(), typename.EnumToString(EAIWaypointCompletionType, waypoint.GetCompletionType())) + Access(delivery) + ".", LogLevel.NORMAL);
+  }
+
+  // A member's stable identity within the squad for the log: its index in
+  // the group and its replication id (no player or user id).
+  protected static string MemberId(SCR_AIGroup group, IEntity character)
+  {
+    if (!character) return "none";
+    int index = -1;
+    if (group)
+    {
+      array<AIAgent> agents = {};
+      group.GetAgents(agents);
+      foreach (int i, AIAgent agent : agents)
+        if (agent.GetControlledEntity() == character) index = i;
+    }
+    return string.Format("m%1/rpl%2", index, Replication.FindId(character));
+  }
+
+  // Non-leader members running the stock unsafe-area reaction, "" if none.
+  protected static string Unsafe(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group || !delivery.truck) return "";
+    string text;
+    IEntity leader = delivery.group.GetLeaderEntity();
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      IEntity body = agent.GetControlledEntity();
+      if (!body || body == leader) continue;
+      SCR_AIUtilityComponent member = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      if (!member || !SCR_AIMoveFromUnsafeAreaBehavior.Cast(member.GetCurrentAction())) continue;
+      if (text != "") text += ", ";
+      text += string.Format("%1 at %2, %3 m from the truck", MemberId(delivery.group, body), body.GetOrigin(), Math.Round(vector.Distance(body.GetOrigin(), delivery.truck.GetOrigin()) * 10) / 10);
+    }
+    return text;
+  }
+
+  // Non-leader members outside a vehicle and held by the unsafe-area
+  // reaction or farther than BOARD_RADIUS from the truck, "" if none.
+  protected static string Stragglers(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group || !delivery.truck) return "";
+    string text;
+    IEntity leader = delivery.group.GetLeaderEntity();
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      ChimeraCharacter body = ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!body || body == leader || body.IsInVehicle()) continue;
+      float distance = vector.Distance(body.GetOrigin(), delivery.truck.GetOrigin());
+      SCR_AIUtilityComponent member = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      bool reacting = member && SCR_AIMoveFromUnsafeAreaBehavior.Cast(member.GetCurrentAction()) != null;
+      if (!reacting && distance <= BOARD_RADIUS) continue;
+      if (text != "") text += ", ";
+      string held = "apart";
+      if (reacting) held = "unsafe-area reaction";
+      text += string.Format("%1 (%2) at %3, %4 m from the truck", MemberId(delivery.group, body), held, body.GetOrigin(), Math.Round(distance * 10) / 10);
+    }
+    return text;
+  }
+
+  // Every member not in this truck: id, where, how far, and whether in
+  // another vehicle; "none" when all ride in it.
+  protected static string NotAboard(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group || !delivery.truck) return "unknown";
+    string text;
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      ChimeraCharacter body = ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!body) continue;
+      IEntity vehicle;
+      CompartmentAccessComponent access = body.GetCompartmentAccessComponent();
+      if (access) vehicle = access.GetVehicleIn(body);
+      if (vehicle == delivery.truck) continue;
+      string where = "on foot";
+      if (vehicle) where = "in another vehicle";
+      if (text != "") text += ", ";
+      text += string.Format("%1 (%2) at %3, %4 m from the truck", MemberId(delivery.group, body), where, body.GetOrigin(), Math.Round(vector.Distance(body.GetOrigin(), delivery.truck.GetOrigin()) * 10) / 10);
+    }
+    if (text == "") return "none";
+    return text;
+  }
+
+  // The real leader stands within BOARD_RADIUS of the truck.
+  protected static bool LeaderNear(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group || !delivery.truck) return false;
+    IEntity leader = delivery.group.GetLeaderEntity();
+    return leader && vector.Distance(leader.GetOrigin(), delivery.truck.GetOrigin()) <= BOARD_RADIUS;
+  }
+
+  // The current AI action of the group and of each member, by class name
+  // (diagnostics only).
+  protected static string Actions(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group) return "no group";
+    string text = "group ";
+    SCR_AIGroupUtilityComponent utility = delivery.group.GetGroupUtilityComponent();
+    AIActionBase action;
+    if (utility) action = utility.GetCurrentAction();
+    if (action) text += action.Type().ToString();
+    else text += "none";
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (int i, AIAgent agent : agents)
+    {
+      string name = "none";
+      SCR_AIUtilityComponent member = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      if (member)
+      {
+        AIActionBase own = member.GetCurrentAction();
+        if (own) name = own.Type().ToString();
+      }
+      else name = "no utility";
+      text += string.Format(", m%1 %2 lod %3", i, name, agent.GetLOD());
+    }
+    return text;
+  }
+
+  // What the group and each member are doing, logged when it changed, at most
+  // once in ACTIONS_LOG_SECONDS (diagnostics only).
+  protected static void TraceActions(StavkaHqDelivery delivery, string label)
+  {
+    float now = StavkaHqSquads.Now();
+    if (delivery.actionsAt >= 0 && now - delivery.actionsAt < ACTIONS_LOG_SECONDS) return;
+    string actions = Actions(delivery);
+    if (actions == delivery.boardActions) return;
+    delivery.boardActions = actions;
+    delivery.actionsAt = now;
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": " + label + ": " + actions + ".", LogLevel.NORMAL);
+  }
+
+  // How a boarding waypoint left the group: diagnostics only.
+  protected void WatchWaypoints(SCR_AIGroup group)
+  {
+    if (!group) return;
+    group.GetOnWaypointCompleted().Remove(OnWaypointCompleted);
+    group.GetOnWaypointCompleted().Insert(OnWaypointCompleted);
+    group.GetOnWaypointRemoved().Remove(OnWaypointRemoved);
+    group.GetOnWaypointRemoved().Insert(OnWaypointRemoved);
+  }
+
+  protected void UnwatchWaypoints(SCR_AIGroup group)
+  {
+    if (!group) return;
+    group.GetOnWaypointCompleted().Remove(OnWaypointCompleted);
+    group.GetOnWaypointRemoved().Remove(OnWaypointRemoved);
+  }
+
+  protected void OnWaypointCompleted(AIWaypoint waypoint)
+  {
+    foreach (string key, StavkaHqDelivery delivery : m_Deliveries)
+    {
+      if (waypoint && delivery.boardWaypoint == waypoint && delivery.boardEnd == "") delivery.boardEnd = "completed";
+      DriveEnd(delivery, waypoint, "completed");
+    }
+  }
+
+  protected void OnWaypointRemoved(AIWaypoint waypoint)
+  {
+    foreach (string key, StavkaHqDelivery delivery : m_Deliveries)
+    {
+      if (waypoint && delivery.boardWaypoint == waypoint && delivery.boardEnd == "") delivery.boardEnd = "removed";
+      DriveEnd(delivery, waypoint, "removed");
+    }
+  }
+
+  // How the truck's drive waypoint left the group: driver, leader, and every
+  // member's distance to the waypoint (evidence only; arrival is judged on
+  // the truck).
+  protected static void DriveEnd(StavkaHqDelivery delivery, AIWaypoint waypoint, string how)
+  {
+    if (!waypoint || delivery.current != waypoint || !delivery.truck) return;
+    if (delivery.stage != "to_site" && delivery.stage != "to_load") return;
+    vector at = waypoint.GetOrigin();
+    string members;
+    if (delivery.group)
+    {
+      array<AIAgent> agents = {};
+      delivery.group.GetAgents(agents);
+      foreach (AIAgent agent : agents)
+      {
+        IEntity body = agent.GetControlledEntity();
+        if (!body) continue;
+        members += string.Format(" %1 %2 m", MemberId(delivery.group, body), Math.Round(vector.DistanceXZ(body.GetOrigin(), at)));
+      }
+    }
+    BaseCompartmentSlot pilot = delivery.truck.GetPilotCompartmentSlot();
+    IEntity driver;
+    if (pilot) driver = pilot.GetOccupant();
+    Print(string.Format("[Stavka] Logistics: %1 task %2: drive waypoint %3 (%4): truck %5 m from it, driver %6, leader in the truck %7; members to it:%8.", delivery.faction, delivery.taskId, how, delivery.stage, Math.Round(vector.DistanceXZ(delivery.truck.GetOrigin(), at)), MemberId(delivery.group, driver), LeaderVehicle(delivery) == delivery.truck, members), LogLevel.NORMAL);
+  }
+
+  // What the game reads when the squad boards: the waypoint's allowance, the
+  // pilot seat's locks, reservation and doors, whether the AI may drive the
+  // truck, the vehicles the group knows, and where the leader is.
+  protected static string Access(StavkaHqDelivery delivery)
+  {
+    string text;
+    SCR_BoardingWaypoint boarding = SCR_BoardingWaypoint.Cast(delivery.boardWaypoint);
+    SCR_AIBoardingParameters allowance;
+    if (boarding) allowance = boarding.GetAllowance();
+    if (allowance) text = string.Format("allowance driver=%1 gunner=%2 cargo=%3", allowance.m_bIsDriverAllowed, allowance.m_bIsGunnerAllowed, allowance.m_bIsCargoAllowed);
+    else text = "allowance none";
+    IEntity leader;
+    if (delivery.group) leader = delivery.group.GetLeaderEntity();
+    BaseCompartmentSlot pilot = delivery.truck.GetPilotCompartmentSlot();
+    if (pilot)
+    {
+      array<int> doors = {};
+      pilot.GetAvailableDoorIndices(doors);
+      int open;
+      foreach (int door : doors)
+      {
+        if (pilot.IsAvailableFromDoor(door)) open++;
+      }
+      bool lockedForLeader;
+      bool reservedByLeader;
+      if (leader)
+      {
+        lockedForLeader = pilot.IsGetInLockedFor(leader);
+        reservedByLeader = pilot.IsReservedBy(leader);
+      }
+      text += string.Format(", pilot locked=%1 locked_for_leader=%2 reserved=%3 reserved_by_leader=%4 doors=%5/%6", pilot.IsGetInLocked(), lockedForLeader, pilot.IsReserved(), reservedByLeader, open, doors.Count());
+      // Where the AI enters the wheel's door, against the ground and the leader.
+      BaseCompartmentManagerComponent manager = pilot.GetManager();
+      foreach (int doorIndex : doors)
+      {
+        CompartmentDoorInfo door;
+        if (manager) door = manager.GetDoorInfo(doorIndex);
+        PointInfo entry;
+        if (door) entry = door.GetAIEntryPointInfo();
+        if (!entry)
+        {
+          text += string.Format(", door %1 no AI entry point", doorIndex);
+          continue;
+        }
+        vector mat[4];
+        entry.GetWorldTransform(mat);
+        vector at = mat[3];
+        float ground = GetGame().GetWorld().GetSurfaceY(at[0], at[2]);
+        float fromLeader = -1;
+        if (leader) fromLeader = vector.Distance(leader.GetOrigin(), at);
+        text += string.Format(", door %1 AI entry %2 ground %3 leader %4 m", doorIndex, at, ground, fromLeader);
+      }
+    }
+    else text += ", no pilot seat";
+    IEntity usageOwner;
+    SCR_AIVehicleUsageComponent usage = SCR_AIVehicleUsageComponent.FindOnNearestParent(delivery.truck, usageOwner);
+    if (usage) text += string.Format(", can_be_piloted=%1", usage.CanBePiloted());
+    else text += ", no vehicle usage";
+    int known = -1;
+    if (delivery.group && delivery.group.GetGroupUtilityComponent() && delivery.group.GetGroupUtilityComponent().m_VehicleMgr)
+    {
+      array<IEntity> vehicles = {};
+      delivery.group.GetGroupUtilityComponent().m_VehicleMgr.GetAllVehicleEntities(vehicles);
+      known = vehicles.Count();
+    }
+    text += string.Format(", group vehicles=%1", known);
+    float leaderDistance = -1;
+    if (leader) leaderDistance = vector.Distance(leader.GetOrigin(), delivery.truck.GetOrigin());
+    text += string.Format(", leader aboard=%1 at %2 m", LeaderVehicle(delivery) == delivery.truck, leaderDistance);
+    string end = delivery.boardEnd;
+    if (end == "") end = "pending";
+    AIWaypoint gate = delivery.boardWaypoint;
+    if (gate && delivery.group)
+    {
+      text += string.Format(", gate type=%1 radius=%2 within=%3", typename.EnumToString(EAIWaypointCompletionType, gate.GetCompletionType()), gate.GetCompletionRadius(), gate.IsWithinCompletionRadius(delivery.group));
+      array<AIAgent> agents = {};
+      delivery.group.GetAgents(agents);
+      foreach (int i, AIAgent agent : agents)
+      {
+        IEntity body = agent.GetControlledEntity();
+        if (body) text += string.Format(" m%1 %2/%3 m", i, Math.Round(vector.Distance(body.GetOrigin(), gate.GetOrigin()) * 10) / 10, Math.Round(vector.Distance(body.GetOrigin(), delivery.truck.GetOrigin()) * 10) / 10);
+      }
+    }
+    return text + ", waypoint " + end;
+  }
+
+  // A member of the squad sits at the wheel and the boarding waypoint is done,
+  // or BOARD_SECONDS passed.
+  protected bool Driving(StavkaHqDelivery delivery)
+  {
+    TraceActions(delivery, "boarding actions");
+    if (delivery.current && Pending(delivery, delivery.current))
+    {
+      delivery.waited += TICK_SECONDS;
+      if (delivery.waited < BOARD_SECONDS) return false;
+    }
+    BaseCompartmentSlot pilot = delivery.truck.GetPilotCompartmentSlot();
+    IEntity driver;
+    if (pilot) driver = pilot.GetOccupant();
+    if (driver && Member(delivery.group, driver))
+    {
+      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": a squad member is at the wheel (" + Seats(delivery) + " | " + Access(delivery) + ").", LogLevel.NORMAL);
+      if (delivery.leaderGate)
+        Print(string.Format("[Stavka] Logistics: %1 task %2: Leader gate outcome after %3 s: driver %4, leader in this truck %5; not aboard: %6.", delivery.faction, delivery.taskId, delivery.waited, MemberId(delivery.group, driver), LeaderVehicle(delivery) == delivery.truck, NotAboard(delivery)), LogLevel.NORMAL);
+      delivery.settleAt = -1;
+      return true;
+    }
+    // A member still runs the stock unsafe-area reaction: give it a bounded
+    // time to end before the next try (no try counted, every other check of
+    // the tick still runs).
+    string reacting = Unsafe(delivery);
+    float now = StavkaHqSquads.Now();
+    if (reacting != "" && (delivery.settleAt < 0 || now - delivery.settleAt < SETTLE_SECONDS))
+    {
+      if (delivery.settleAt < 0)
+      {
+        delivery.settleAt = now;
+        Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + string.Format(": boarding try %1 ended without a squad driver; waiting up to %2 s for the stock unsafe-area reaction of: ", delivery.retries + 1, SETTLE_SECONDS) + reacting + ".", LogLevel.WARNING);
+      }
+      return false;
+    }
+    if (delivery.settleAt >= 0)
+    {
+      string settled = "ended";
+      if (reacting != "") settled = "still active: " + reacting;
+      Print(string.Format("[Stavka] Logistics: %1 task %2: unsafe-area reaction after %3 s: %4.", delivery.faction, delivery.taskId, Math.Round(now - delivery.settleAt), settled), LogLevel.NORMAL);
+      delivery.settleAt = -1;
+    }
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": boarding ended without a squad driver (try " + (delivery.retries + 1).ToString() + ", " + delivery.waited.ToString() + " s): " + Seats(delivery) + " | " + Access(delivery) + ".", LogLevel.WARNING);
+    delivery.why = "boarding_no_driver";
+    // Boarding finished or timed out without our driver: another bounded try.
+    if (++delivery.retries >= BOARD_TRIES)
+    {
+      string why = string.Format("the squad could not take the wheel (%1 boarding tries, at most %2 s each)", BOARD_TRIES, BOARD_SECONDS);
+      Halt(delivery, why);
+      Unavailable(delivery, "stuck", why);
+      return false;
+    }
+    Board(delivery);
+    return false;
+  }
+
+  protected void DriveTo(StavkaHqDelivery delivery, string stage, vector goal, float radius)
+  {
+    // Every new drive order (after boarding, a load, a replan, a stall's
+    // new move or a repark) needs a squad driver and the real leader in this
+    // truck; otherwise one bounded boarding, which picks the leg again.
+    if (!Crewed(delivery))
+    {
+      if (++delivery.reboards > 1)
+      {
+        string none = "no squad driver with the leader in the truck for a new drive";
+        Halt(delivery, none);
+        Unavailable(delivery, "stuck", none);
+        return;
+      }
+      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": no squad driver with the leader in the truck for the drive (" + stage + "; not aboard: " + NotAboard(delivery) + "); boarding first.", LogLevel.WARNING);
+      delivery.retries = 0;
+      Board(delivery);
+      return;
+    }
+    if (vector.DistanceXZ(goal, delivery.target) > 1)
+    {
+      delivery.driveLogBest = float.MAX;
+      delivery.driveLogAt = -1;
+      delivery.detourSpent = 0;
+    }
+    delivery.stallAnchor = delivery.truck.GetOrigin();
+    delivery.windowAt = StavkaHqSquads.Now();
+    delivery.stage = stage;
+    delivery.target = goal;
+    delivery.targetRadius = radius;
+    delivery.bestDistance = float.MAX;
+    delivery.sinceProgress = 0;
+    delivery.stopped = 0;
+    vector point = goal;
+    SCR_AIWorld aiWorld = SCR_AIWorld.Cast(GetGame().GetAIWorld());
+    if (aiWorld && aiWorld.GetRoadNetworkManager())
+    {
+      vector road;
+      // A road point is used only when the drive still ends within reach of the goal.
+      if (aiWorld.GetRoadNetworkManager().GetReachableWaypointInRoad(delivery.truck.GetOrigin(), goal, radius, road) && vector.DistanceXZ(road, goal) <= radius)
+        point = road;
+    }
+    AIWaypoint waypoint = SpawnWaypoint(MOVE_WAYPOINT, point);
+    if (!waypoint)
+    {
+      Halt(delivery, "the move waypoint could not be made");
+      Unavailable(delivery, "stuck", "the move waypoint could not be made");
+      return;
+    }
+    waypoint.SetCompletionRadius(Math.Max(5, radius - vector.DistanceXZ(point, goal)));
+    // The stock move waypoint completes on Any member (AIWaypoint_Move.et):
+    // a member on foot could end the truck's drive. Leader ties it to the
+    // leader, who rides in this truck; arrival is still judged on the truck.
+    waypoint.SetCompletionType(EAIWaypointCompletionType.Leader);
+    if (!Give(delivery, waypoint)) return;
+    Print(string.Format("[Stavka] Logistics: %1 task %2: driving (%3), %4 m to go.", delivery.faction, delivery.taskId, stage, vector.DistanceXZ(delivery.truck.GetOrigin(), goal)), LogLevel.NORMAL);
+  }
+
+  protected void DriveToLoad(StavkaHqDelivery delivery)
+  {
+    DriveTo(delivery, "to_load", delivery.loadBase.GetOwner().GetOrigin(), Math.Max(10, delivery.loadBase.GetRadius() * 0.5));
+  }
+
+  // Why the load base can no longer serve this delivery, or "": gone, not
+  // initialized, no longer the faction's, or (when `enough`) holding less
+  // than the truck still lacks.
+  protected static string LoadBaseFault(StavkaHqDelivery delivery, bool enough)
+  {
+    SCR_CampaignMilitaryBaseComponent base = delivery.loadBase;
+    if (!base || !base.GetOwner()) return "the load base is gone";
+    if (!base.IsInitialized()) return "the load base " + BaseName(base) + " is not initialized";
+    if (!base.GetFaction() || base.GetFaction().GetFactionKey() != delivery.faction) return "the load base " + BaseName(base) + " is no longer held by " + delivery.faction;
+    SCR_ResourceConsumer consumer;
+    if (base.GetResourceComponent()) consumer = base.GetResourceComponent().GetConsumer(EResourceGeneratorID.DEFAULT, EResourceType.SUPPLIES);
+    if (!consumer || !consumer.IsConsuming()) return "the load base " + BaseName(base) + " has no consuming supply consumer";
+    if (!enough) return "";
+    float shortfall = delivery.needed - Supplies(delivery.truck);
+    float held = BaseSupplies(base);
+    if (held < shortfall) return string.Format("the load base %1 holds %2 supplies, %3 short of what the truck lacks", BaseName(base), held, shortfall - held);
+    return "";
+  }
+
+  // Before moving to load and on the way: the base still serves, or another
+  // one is chosen once (the drive is restarted toward it). False: given up.
+  protected bool KeepLoadBase(StavkaHqDelivery delivery)
+  {
+    string fault = LoadBaseFault(delivery, true);
+    if (fault == "") return true;
+    SCR_CampaignMilitaryBaseComponent other;
+    if (++delivery.replans <= 1) other = FindLoadBase(delivery.faction, delivery.truck.GetOrigin(), delivery.needed - Supplies(delivery.truck), null, 0);
+    if (!other)
+    {
+      Halt(delivery, fault);
+      Unavailable(delivery, "no_supplies", fault);
+      return false;
+    }
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": " + fault + "; loading at " + BaseName(other) + " instead.", LogLevel.WARNING);
+    delivery.loadBase = other;
+    delivery.retries = 0;
+    DriveToLoad(delivery);
+    return false;
+  }
+
+  // Where the truck parks: PARK_OFFSET from the HQ point, toward the truck.
+  protected static vector ParkPoint(StavkaHqDelivery delivery)
+  {
+    vector away = delivery.truck.GetOrigin() - delivery.placePos;
+    away[1] = 0;
+    if (away.Length() < 1) away = "1 0 0";
+    away.Normalize();
+    vector point = delivery.placePos + away * PARK_OFFSET;
+    point[1] = GetGame().GetWorld().GetSurfaceY(point[0], point[2]);
+    return point;
+  }
+
+  // Stopped on top of the HQ point: up to two moves clear of it, then given
+  // up. Counted apart from the stall's new move, which uses retries.
+  protected void Repark(StavkaHqDelivery delivery, float fromPoint)
+  {
+    if (++delivery.reparks > 2)
+    {
+      string why = string.Format("the truck stopped %1 m from the HQ point, where it would obstruct it", fromPoint);
+      Halt(delivery, why);
+      Unavailable(delivery, "stuck", why);
+      return;
+    }
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + string.Format(": the truck stopped %1 m from the HQ point; move %2 of 2 clear of it.", fromPoint, delivery.reparks), LogLevel.WARNING);
+    DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+  }
+
+  // A squad driver and the real leader in this truck.
+  protected static bool Crewed(StavkaHqDelivery delivery)
+  {
+    return delivery.truck && SquadDriver(delivery) && LeaderVehicle(delivery) == delivery.truck;
+  }
+
+  // Within the radius of the goal, crewed and standing still for
+  // STOPPED_SECONDS without a break: any tick outside the radius, moving or
+  // without the driver and leader starts the count again.
+  protected bool Arrived(StavkaHqDelivery delivery, float radius)
+  {
+    if (vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.target) > radius || Speed(delivery.truck) > STOPPED_SPEED || !Crewed(delivery))
+    {
+      delivery.stopped = 0;
+      return false;
+    }
+    delivery.stopped += TICK_SECONDS;
+    return delivery.stopped >= STOPPED_SECONDS;
+  }
+
+  // A drive that stops getting closer gets one new move, then is given up.
+  protected void Watch(StavkaHqDelivery delivery)
+  {
+    TraceActions(delivery, "actions (" + delivery.stage + ")");
+    float distance = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.target);
+    // A drive goes on with a squad driver and the real leader in this truck.
+    bool driver = SquadDriver(delivery) && LeaderVehicle(delivery) == delivery.truck;
+    float now = StavkaHqSquads.Now();
+    if (distance <= delivery.driveLogBest - DRIVE_LOG_METRES || delivery.driveLogAt < 0 || now - delivery.driveLogAt >= DRIVE_LOG_SECONDS)
+    {
+      string at = "none";
+      if (driver) at = "squad";
+      Print(string.Format("[Stavka] Logistics: %1 task %2: en route (%3), %4 m to the goal, driver %5, %6 m/s, %7 s since progress.", delivery.faction, delivery.taskId, delivery.stage, Math.Round(distance), at, Math.Round(Speed(delivery.truck) * 10) / 10, Math.Round(now - delivery.progressAt)), LogLevel.NORMAL);
+      delivery.driveLogAt = now;
+      if (distance < delivery.driveLogBest) delivery.driveLogBest = distance;
+    }
+    // No squad member at the wheel: not a navigation problem. One new
+    // boarding after NO_DRIVER_SECONDS, then stuck.
+    if (!driver)
+    {
+      delivery.noDriver += TICK_SECONDS;
+      delivery.why = "no_driver";
+      if (delivery.noDriver < NO_DRIVER_SECONDS) return;
+      delivery.noDriver = 0;
+      if (++delivery.reboards > 1)
+      {
+        string gone = string.Format("no squad driver with the leader stayed in the truck, %1 m from the goal", Math.Round(distance));
+        Halt(delivery, gone);
+        Unavailable(delivery, "stuck", gone);
+        return;
+      }
+      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the squad driver or the leader left the truck en route (" + Seats(delivery) + "; not aboard: " + NotAboard(delivery) + "); boarding again.", LogLevel.WARNING);
+      delivery.retries = 0;
+      Board(delivery);
+      return;
+    }
+    delivery.noDriver = 0;
+    if (delivery.why == "no_driver" || delivery.why == "boarding_no_driver") delivery.why = "-";
+    if (distance < delivery.bestDistance - STALL_PROGRESS)
+    {
+      delivery.bestDistance = distance;
+      delivery.sinceProgress = 0;
+      delivery.stallAnchor = delivery.truck.GetOrigin();
+      delivery.windowAt = now;
+      return;
+    }
+    delivery.sinceProgress += TICK_SECONDS;
+    // The move finished short of the goal: no reason to wait.
+    if (delivery.current && !Pending(delivery, delivery.current) && delivery.stopped == 0 && Speed(delivery.truck) <= STOPPED_SPEED)
+      delivery.sinceProgress = STALL_SECONDS;
+    if (delivery.sinceProgress >= 60) delivery.why = "no_progress";
+    if (delivery.sinceProgress < STALL_SECONDS) return;
+    // Moving without getting closer (a turn or a detour on the road) is not
+    // a stationary stall: granted while the truck covers real ground, up to
+    // DETOUR_SECONDS for this goal.
+    // Elapsed time is measured by the clock from the window's start, never
+    // by sinceProgress (a finished move jumps it to STALL_SECONDS).
+    float moved = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.stallAnchor);
+    float window = now - delivery.windowAt;
+    if (delivery.windowAt < 0) window = 0;
+    if (moved >= DETOUR_METRES && delivery.detourSpent < DETOUR_SECONDS)
+    {
+      delivery.detourSpent += window;
+      Print(string.Format("[Stavka] Logistics: %1 task %2: detour, the truck moved %3 m in %4 s without getting closer (%5 m from the goal, best %6 m); %7 of %8 s of detour used.", delivery.faction, delivery.taskId, Math.Round(moved), Math.Round(window), Math.Round(distance), Math.Round(delivery.bestDistance), Math.Round(delivery.detourSpent), DETOUR_SECONDS), LogLevel.NORMAL);
+      delivery.sinceProgress = 0;
+      delivery.stallAnchor = delivery.truck.GetOrigin();
+      delivery.windowAt = now;
+      return;
+    }
+    Print(string.Format("[Stavka] Logistics: %1 task %2: stall, the truck moved %3 m in %4 s, %5 m from the goal (best %6 m), %7 m/s.", delivery.faction, delivery.taskId, Math.Round(moved), Math.Round(window), Math.Round(distance), Math.Round(delivery.bestDistance), Math.Round(Speed(delivery.truck) * 10) / 10), LogLevel.WARNING);
+    if (++delivery.retries > 1)
+    {
+      string why = string.Format("navigation: the truck stopped getting closer with a squad driver at the wheel, %1 m from the goal", Math.Round(distance));
+      Halt(delivery, why);
+      Unavailable(delivery, "stuck", why);
+      return;
+    }
+    Print(string.Format("[Stavka] Logistics: %1 task %2: no progress at %3 m with a squad driver at the wheel; one new move.", delivery.faction, delivery.taskId, Math.Round(distance)), LogLevel.WARNING);
+    DriveTo(delivery, delivery.stage, delivery.target, delivery.targetRadius);
+  }
+
+  protected void Load(StavkaHqDelivery delivery)
+  {
+    delivery.stage = "loading";
+    delivery.loadedFrom = Supplies(delivery.truck);
+    delivery.loadBaseName = BaseName(delivery.loadBase);
+    delivery.loadTruck = delivery.truck;
+    delivery.boxBefore = BoxLedger(delivery.truck);
+    delivery.baseBefore = BaseLedger(delivery.loadBase);
+    delivery.boxAfter = -1;
+    delivery.baseAfter = -1;
+    delivery.loadOpen = true;
+    delivery.loadVerdict = "";
+    delivery.loadedLast = delivery.loadedFrom;
+    delivery.waited = 0;
+    SCR_LoadSuppliesWaypoint waypoint = SCR_LoadSuppliesWaypoint.Cast(SpawnWaypoint(LOAD_WAYPOINT, delivery.truck.GetOrigin()));
+    if (!waypoint)
+    {
+      Halt(delivery, "the load waypoint could not be made");
+      Unavailable(delivery, "no_supplies", "the load waypoint could not be made");
+      return;
+    }
+    waypoint.SetBase(delivery.loadBase);
+    if (!Give(delivery, waypoint)) return;
+    Print(string.Format("[Stavka] Logistics: %1 task %2: loading at %3, which holds %4.", delivery.faction, delivery.taskId, BaseName(delivery.loadBase), BaseSupplies(delivery.loadBase)), LogLevel.NORMAL);
+  }
+
+  // The load's receipt, taken once per load however it ends: finished, timed
+  // out, or cut short (halt, pause, takeover, lost truck or base, mission
+  // end), so a transfer already made is always accounted for. False when the
+  // truck gained more than the base lost, or gained while the base's ledger
+  // could not be read: the match is then marked invalid.
+  protected bool CloseLoad(StavkaHqDelivery delivery, string how)
+  {
+    if (!delivery.loadOpen) return delivery.loadVerdict != "invalid";
+    delivery.loadOpen = false;
+    delivery.boxAfter = BoxLedger(delivery.truck);
+    delivery.baseAfter = BaseLedger(delivery.loadBase);
+    float gained = -1;
+    if (delivery.boxBefore >= 0 && delivery.boxAfter >= 0) gained = delivery.boxAfter - delivery.boxBefore;
+    float debited = -1;
+    if (delivery.baseBefore >= 0 && delivery.baseAfter >= 0) debited = delivery.baseBefore - delivery.baseAfter;
+    if (gained < 0 && (delivery.boxBefore < 0 || delivery.boxAfter < 0)) delivery.loadVerdict = "unverified";
+    else if (gained > 1 && debited < 0)
+    {
+      delivery.loadVerdict = "invalid";
+      MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4's supplies could not be read", delivery.faction, delivery.taskId, gained, delivery.loadBaseName));
+    }
+    else if (gained > debited + 1)
+    {
+      delivery.loadVerdict = "invalid";
+      MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4 lost %5", delivery.faction, delivery.taskId, gained, delivery.loadBaseName, debited));
+    }
+    else delivery.loadVerdict = "ok";
+    // One line, parsed by the capacity analyzer: how is one token (ended,
+    // cut_short, paused) and receipt is the last word.
+    Print(string.Format("[Stavka] Logistics: %1 task %2: load %3 at %4: truck box %5 -> %6 (+%7)", delivery.faction, delivery.taskId, how, delivery.loadBaseName, delivery.boxBefore, delivery.boxAfter, gained) + string.Format(", base %1 -> %2 (-%3); receipt %4.", delivery.baseBefore, delivery.baseAfter, debited, delivery.loadVerdict), LogLevel.NORMAL);
+    return delivery.loadVerdict != "invalid";
+  }
+
+  // The truck's box for a receipt: -1 when the truck or its box is gone or
+  // unreadable, never 0.
+  protected static float BoxLedger(IEntity truck)
+  {
+    if (!truck) return -1;
+    return StavkaHqConstruction.Supplies(truck);
+  }
+
+  // The base's supplies for a receipt: -1 when the base or its default
+  // consumer is gone, so a vanished base never reads as a debit.
+  protected static float BaseLedger(SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!base || !base.GetResourceComponent()) return -1;
+    SCR_ResourceConsumer consumer = base.GetResourceComponent().GetConsumer(EResourceGeneratorID.DEFAULT, EResourceType.SUPPLIES);
+    if (!consumer) return -1;
+    return consumer.GetAggregatedResourceValue();
+  }
+
+  // Parked: offer the truck and its crew to construction. On acceptance
+  // construction has already moved the squad's lease to itself
+  // (StavkaHqSquads.Transfer inside OfferTruck); a refused offer leaves the
+  // lease here, returned once at Done.
+  protected void Offer(StavkaHqDelivery delivery)
+  {
+    RemoveMine(delivery);
+    float distance = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos);
+    // The receipt, before construction can place or charge anything.
+    delivery.offeredTruck = delivery.truck;
+    delivery.offeredBox = StavkaHqConstruction.Supplies(delivery.truck);
+    SCR_ResourceConsumer pool = StavkaHqConstruction.Pool(StavkaHqConstruction.Provider(delivery.truck));
+    if (pool) delivery.offeredPool = pool.GetAggregatedResourceValue();
+    Print(string.Format("[Stavka] Logistics: %1 task %2: offering the truck with box %3, pool %4, %5 m from the placement point.", delivery.faction, delivery.taskId, delivery.offeredBox, delivery.offeredPool, Math.Round(distance)), LogLevel.NORMAL);
+    if (!StavkaHqConstruction.OfferTruck(delivery.faction, delivery.taskId, delivery.truck, delivery.group, delivery.squadId, LESSEE))
+    {
+      Halt(delivery, "construction refused the truck");
+      Unavailable(delivery, "stuck", string.Format("construction refused the truck parked %1 m from the placement point", distance));
+      return;
+    }
+    // Construction made the transfer inside OfferTruck: from here the lease is
+    // construction's, and this file never returns it.
+    delivery.stage = "offered";
+    delivery.leased = false;
+    Print(string.Format("[Stavka] Logistics: %1 task %2: truck parked %3 m from the placement point with %4 supplies; construction took it and its crew (squad %5).", delivery.faction, delivery.taskId, distance, Amounts(delivery.truck), delivery.squadId), LogLevel.NORMAL);
+  }
+
+  //------------------------------------------------------------------------------------------------
+  // Stopping.
+
+  protected void HaltFaction(string faction, string why)
+  {
+    foreach (string key, StavkaHqDelivery delivery : m_Deliveries)
+    {
+      if (delivery.faction == faction) Halt(delivery, why);
+    }
+  }
+
+  // Stop ordering: remove this file's waypoints. The truck and its supplies
+  // stay. The lease is kept until construction's Done.
+  protected void Halt(StavkaHqDelivery delivery, string why)
+  {
+    AllowMaxLOD(delivery);
+    if (delivery.stage == "done" || delivery.stage == "halted") return;
+    string was = delivery.stage;
+    // A load cut short still gets its receipt; an invalid one marks the
+    // match (Ready refuses from then on). Nothing is reported from here, so
+    // a player's takeover stays the player's.
+    if (was == "loading") CloseLoad(delivery, "cut_short");
+    delivery.stage = "halted";
+    delivery.idle = 0;
+    RemoveMine(delivery);
+    string where = "";
+    if (delivery.truck) where = string.Format(" The truck stays at %1 with %2 supplies.", delivery.truck.GetOrigin(), Supplies(delivery.truck));
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + " stopped at " + was + ": " + why + "." + where, LogLevel.NORMAL);
+  }
+
+  protected void ReturnLease(StavkaHqDelivery delivery)
+  {
+    AllowMaxLOD(delivery);
+    UnwatchWaypoints(delivery.group);
+    delivery.moveFailed.Unwatch();
+    if (!delivery.leased) return;
+    delivery.leased = false;
+    StavkaHqSquads squads = StavkaHqSquads.ForFaction(delivery.faction);
+    if (squads) squads.Return(delivery.squadId, LESSEE);
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": squad " + delivery.squadId + " returned.", LogLevel.NORMAL);
+  }
+
+  // Once per task: construction cancels the task and calls Done.
+  protected void Unavailable(StavkaHqDelivery delivery, string code, string why)
+  {
+    string key = Key(delivery.faction, delivery.taskId);
+    if (m_Refused.Contains(key)) return;
+    m_Refused.Set(key, code);
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": no delivery (" + code + "): " + why + ".", LogLevel.NORMAL);
+    StavkaHqConstruction.TruckUnavailable(delivery.faction, delivery.taskId, code);
+  }
+
+  //------------------------------------------------------------------------------------------------
+  // Checks.
+
+  protected static string Key(string faction, string taskId)
+  {
+    return faction + "|" + taskId;
+  }
+
+  protected static bool Allowed(string faction)
+  {
+    StavkaHq hq = StavkaHq.ForFaction(faction);
+    return hq && hq.ConstructionAccepted() && hq.InControl();
+  }
+
+  // Why the truck can no longer be used, or "".
+  protected static string Lost(StavkaHqDelivery delivery)
+  {
+    Vehicle truck = delivery.truck;
+    if (!truck) return "the truck is gone";
+    if (Destroyed(truck)) return "the truck was destroyed";
+    return Unusable(truck);
+  }
+
+  // Why the game no longer lets Stavka use this truck, or "": a player is in
+  // it or owns it, or the game's own transport groups selected it.
+  protected static string Unusable(Vehicle truck)
+  {
+    if (PlayerAboard(truck)) return "a player got into the truck";
+    SCR_VehicleSpawnProtectionComponent protection = SCR_VehicleSpawnProtectionComponent.Cast(truck.FindComponent(SCR_VehicleSpawnProtectionComponent));
+    if (protection && protection.GetVehicleOwner() > 0) return "a player owns the truck";
+    SCR_SuppliesTransportSystem transport = SCR_SuppliesTransportSystem.GetInstance();
+    if (transport && transport.IsVehicleSelected(truck)) return "a transport group of the game selected the truck";
+    return "";
+  }
+
+  protected static bool Destroyed(Vehicle truck)
+  {
+    SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(truck.FindComponent(SCR_DamageManagerComponent));
+    return damage && damage.GetState() == EDamageState.DESTROYED;
+  }
+
+  protected static bool PlayerAboard(Vehicle truck)
+  {
+    array<IEntity> occupants = {};
+    Occupants(truck, occupants);
+    foreach (IEntity occupant : occupants)
+    {
+      if (GetGame().GetPlayerManager().GetPlayerIdFromControlledEntity(occupant) != 0) return true;
+    }
+    return false;
+  }
+
+  protected static void Occupants(Vehicle truck, notnull array<IEntity> into)
+  {
+    BaseCompartmentManagerComponent compartments = BaseCompartmentManagerComponent.Cast(truck.FindComponent(BaseCompartmentManagerComponent));
+    if (!compartments) return;
+    array<BaseCompartmentSlot> slots = {};
+    compartments.GetCompartments(slots);
+    foreach (BaseCompartmentSlot slot : slots)
+    {
+      IEntity occupant = slot.GetOccupant();
+      if (occupant) into.Insert(occupant);
+    }
+  }
+
+  protected static bool Alive(IEntity entity)
+  {
+    SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(entity);
+    if (!character) return false;
+    CharacterControllerComponent controller = character.GetCharacterController();
+    return controller && controller.GetLifeState() != ECharacterLifeState.DEAD;
+  }
+
+  protected static bool Member(SCR_AIGroup group, IEntity character)
+  {
+    if (!group || !character) return false;
+    array<AIAgent> agents = {};
+    group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (agent && agent.GetControlledEntity() == character) return true;
+    }
+    return false;
+  }
+
+  protected bool Claimed(Vehicle truck)
+  {
+    foreach (string key, StavkaHqDelivery delivery : m_Deliveries)
+    {
+      if (delivery.truck == truck && delivery.stage != "done") return true;
+    }
+    return false;
+  }
+
+  // The faction's own free starter engineer truck.
+  protected Vehicle FindTruck(string faction)
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    if (!campaign || !campaign.GetBaseManager()) return null;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    SCR_SuppliesTransportSystem transport = SCR_SuppliesTransportSystem.GetInstance();
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.IsHQ() || !base.GetFaction() || base.GetFaction().GetFactionKey() != faction) continue;
+      array<IEntity> vehicles = {};
+      base.StavkaStartingVehicles(vehicles);
+      foreach (IEntity entity : vehicles)
+      {
+        Vehicle truck = Vehicle.Cast(entity);
+        if (!truck || BoxFault(truck, false) != "" || Claimed(truck) || Destroyed(truck)) continue;
+        array<IEntity> occupants = {};
+        Occupants(truck, occupants);
+        if (!occupants.IsEmpty()) continue;
+        SCR_VehicleSpawnProtectionComponent protection = SCR_VehicleSpawnProtectionComponent.Cast(truck.FindComponent(SCR_VehicleSpawnProtectionComponent));
+        if (protection && protection.GetVehicleOwner() > 0) continue;
+        if (transport && transport.IsVehicleSelected(truck)) continue;
+        return truck;
+      }
+    }
+    return null;
+  }
+
+  // Why the truck's box cannot serve the HQ, or "". The box is the provider
+  // construction places from (StavkaHqConstruction.Provider) with the
+  // SERVICE_HQ trait; its supplies and the pool the game's budget charges
+  // must both read (StavkaHqConstruction.Supplies / Pool). With `reload`, the
+  // game's load path must fill that same box: SCR_LoadSuppliesWaypoint
+  // generates into SCR_ResourceComponent.FindResourceComponent(truck)
+  // (VEHICLE_LOAD), which must be the provider's own resource component.
+  protected static string BoxFault(IEntity truck, bool reload)
+  {
+    SCR_CampaignBuildingProviderComponent provider = StavkaHqConstruction.Provider(truck);
+    if (!provider) return "the truck carries no building provider";
+    array<EEditableEntityLabel> traits = provider.GetAvailableTraits();
+    if (!traits || !traits.Contains(EEditableEntityLabel.SERVICE_HQ)) return "the truck's building provider cannot place an HQ";
+    float boxed = StavkaHqConstruction.Supplies(truck);
+    if (boxed < 0) return "the truck's box supplies cannot be read";
+    SCR_ResourceConsumer pool = StavkaHqConstruction.Pool(provider);
+    if (!pool) return "the pool the game charges for the truck's box cannot be read";
+    if (!reload) return "";
+    SCR_ResourceComponent loaded = SCR_ResourceComponent.FindResourceComponent(truck);
+    SCR_ResourceComponent box = SCR_ResourceComponent.FindResourceComponent(provider.GetOwner());
+    if (!loaded || loaded != box) return "the game's load path does not fill the truck's box";
+    if (!loaded.GetGenerator(EResourceGeneratorID.VEHICLE_LOAD, EResourceType.SUPPLIES)) return "the truck's box has no load generator";
+    return "";
+  }
+
+  // Supplies in the truck's box, as construction reads them (0 if unreadable;
+  // BoxFault refuses such a truck).
+  protected static float Supplies(IEntity truck)
+  {
+    if (!truck) return 0;
+    return Math.Max(0, StavkaHqConstruction.Supplies(truck));
+  }
+
+  // Both amounts, for the log: the box and the pool the game charges.
+  protected static string Amounts(IEntity truck)
+  {
+    SCR_ResourceConsumer pool = StavkaHqConstruction.Pool(StavkaHqConstruction.Provider(truck));
+    float pooled = -1;
+    if (pool) pooled = pool.GetAggregatedResourceValue();
+    return string.Format("box %1, pool %2", StavkaHqConstruction.Supplies(truck), pooled);
+  }
+
+  protected static float BaseSupplies(SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!base || !base.GetResourceComponent()) return 0;
+    SCR_ResourceConsumer consumer = base.GetResourceComponent().GetConsumer(EResourceGeneratorID.DEFAULT, EResourceType.SUPPLIES);
+    // The stock load takes from this consumer without reading its answer:
+    // a base whose consumer is missing or not consuming gives nothing.
+    if (!consumer || !consumer.IsConsuming()) return 0;
+    return consumer.GetAggregatedResourceValue();
+  }
+
+  protected static string BaseName(SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!base) return "?";
+    return base.GetBaseName();
+  }
+
+  // The nearest base of the faction whose supplies cover the shortfall.
+  // `reserved` of `reservedAt`'s supplies are already promised elsewhere.
+  protected static SCR_CampaignMilitaryBaseComponent FindLoadBase(string faction, vector from, float shortfall, SCR_CampaignMilitaryBaseComponent reservedAt, float reserved)
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    if (!campaign || !campaign.GetBaseManager()) return null;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    SCR_CampaignMilitaryBaseComponent best;
+    float bestDistance = float.MAX;
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.GetOwner() || !base.IsInitialized() || !base.GetFaction() || base.GetFaction().GetFactionKey() != faction) continue;
+      float free = BaseSupplies(base);
+      if (base == reservedAt) free -= reserved;
+      if (free < shortfall) continue;
+      float distance = vector.DistanceXZ(from, base.GetOwner().GetOrigin());
+      if (distance < bestDistance)
+      {
+        bestDistance = distance;
+        best = base;
+      }
+    }
+    return best;
+  }
+
+  protected static float Speed(Vehicle truck)
+  {
+    Physics physics = truck.GetPhysics();
+    if (!physics) return 0;
+    return physics.GetVelocity().Length();
+  }
+
+  //------------------------------------------------------------------------------------------------
+  // Waypoints: only this file's own are ever removed.
+
+  protected static AIWaypoint SpawnWaypoint(ResourceName prefab, vector origin)
+  {
+    Resource resource = Resource.Load(prefab);
+    if (!resource || !resource.IsValid()) return null;
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    origin[1] = GetGame().GetWorld().GetSurfaceY(origin[0], origin[2]);
+    parameters.Transform[3] = origin;
+    return AIWaypoint.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
+  }
+
+  // Every new order passes CrewFault first (after this file's own previous
+  // waypoints are taken off); a refused one is deleted and the delivery stops.
+  protected bool Give(StavkaHqDelivery delivery, AIWaypoint waypoint)
+  {
+    RemoveMine(delivery);
+    string why = CrewFault(delivery);
+    if (why != "")
+    {
+      SCR_EntityHelper.DeleteEntityAndChildren(waypoint);
+      Halt(delivery, why);
+      Unavailable(delivery, "no_squad", why);
+      return false;
+    }
+    delivery.mine.Insert(waypoint);
+    delivery.current = waypoint;
+    delivery.group.AddWaypoint(waypoint);
+    return true;
+  }
+
+  protected static bool Pending(StavkaHqDelivery delivery, AIWaypoint waypoint)
+  {
+    if (!delivery.group || !waypoint) return false;
+    array<AIWaypoint> waypoints = {};
+    delivery.group.GetWaypoints(waypoints);
+    return waypoints.Contains(waypoint);
+  }
+
+  protected void RemoveMine(StavkaHqDelivery delivery)
+  {
+    array<AIWaypoint> waypoints = {};
+    if (delivery.group) delivery.group.GetWaypoints(waypoints);
+    foreach (AIWaypoint waypoint : delivery.mine)
+    {
+      if (!waypoint) continue;
+      if (waypoints.Contains(waypoint)) delivery.group.RemoveWaypoint(waypoint);
+      SCR_EntityHelper.DeleteEntityAndChildren(waypoint);
+    }
+    delivery.mine.Clear();
+    delivery.current = null;
+  }
+}
+
+// The game's own starting vehicles of a headquarters, read only.
+modded class SCR_CampaignMilitaryBaseComponent
+{
+  void StavkaStartingVehicles(notnull array<IEntity> into)
+  {
+    foreach (IEntity vehicle : m_aStartingVehicles)
+    {
+      if (vehicle) into.Insert(vehicle);
+    }
+  }
+}
+
+modded class SCR_BaseGameMode
+{
+  override protected void OnGameModeStart()
+  {
+    super.OnGameModeStart();
+    if (Replication.IsServer()) StavkaHqLogistics.Start(this);
+  }
+
+  override protected void OnGameModeEnd(SCR_GameModeEndData endData)
+  {
+    StavkaHqLogistics.Stop("the mission ended");
+    super.OnGameModeEnd(endData);
+  }
+}
