@@ -162,8 +162,8 @@ class StavkaHqDelivery
   float offeredPool = -1;
   // The load's receipt: the base and the box before and after.
   string loadBaseName;
-  // The truck the load filled (the receipt is about this truck).
-  IEntity loadTruck;
+  // The replication id of the truck the load filled, taken at the load.
+  RplId loadTruckId = RplId.Invalid();
   float baseBefore = -1;
   float baseAfter = -1;
   float boxBefore = -1;
@@ -337,6 +337,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // Settle reports it once Stavka is back, unless construction's Done comes.
     if (!Allowed(faction)) return;
 
+    // The match may have been marked invalid since Ready() (another
+    // delivery's load): refused once, before any truck, lease or spend.
+    string invalid = Invalid();
+    if (!invalid.IsEmpty())
+    {
+      Unavailable(delivery, "no_supplies", "the match is marked invalid for victory proof (" + invalid + ")");
+      return;
+    }
+
     delivery.truck = FindTruck(faction);
     if (!delivery.truck)
     {
@@ -436,9 +445,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   }
 
   // Read-only evidence: the load for this task, base and box before and after.
-  static bool LoadReceipt(string faction, string taskId, out string baseName, out float baseBefore, out float baseAfter, out float boxBefore, out float boxAfter, out string verdict, out IEntity loadTruck)
+  static bool LoadReceipt(string faction, string taskId, out string baseName, out float baseBefore, out float baseAfter, out float boxBefore, out float boxAfter, out string verdict, out RplId loadTruck)
   {
-    loadTruck = null;
+    loadTruck = RplId.Invalid();
     baseName = "";
     verdict = "";
     baseBefore = -1;
@@ -454,7 +463,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     baseAfter = delivery.baseAfter;
     boxBefore = delivery.boxBefore;
     boxAfter = delivery.boxAfter;
-    loadTruck = delivery.loadTruck;
+    loadTruck = delivery.loadTruckId;
     return true;
   }
 
@@ -1604,7 +1613,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     float moved = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.stallAnchor);
     float window = now - delivery.windowAt;
     if (delivery.windowAt < 0) window = 0;
-    if (moved >= DETOUR_METRES && delivery.detourSpent < DETOUR_SECONDS)
+    // Another detour only when this whole window still fits the allowance.
+    if (moved >= DETOUR_METRES && delivery.detourSpent + window <= DETOUR_SECONDS)
     {
       delivery.detourSpent += window;
       Print(string.Format("[Stavka] Logistics: %1 task %2: detour, the truck moved %3 m in %4 s without getting closer (%5 m from the goal, best %6 m); %7 of %8 s of detour used.", delivery.faction, delivery.taskId, Math.Round(moved), Math.Round(window), Math.Round(distance), Math.Round(delivery.bestDistance), Math.Round(delivery.detourSpent), DETOUR_SECONDS), LogLevel.NORMAL);
@@ -1630,7 +1640,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.stage = "loading";
     delivery.loadedFrom = Supplies(delivery.truck);
     delivery.loadBaseName = BaseName(delivery.loadBase);
-    delivery.loadTruck = delivery.truck;
+    delivery.loadTruckId = Replication.FindId(delivery.truck);
     delivery.boxBefore = BoxLedger(delivery.truck);
     delivery.baseBefore = BaseLedger(delivery.loadBase);
     delivery.boxAfter = -1;
@@ -1662,12 +1672,23 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.loadOpen = false;
     delivery.boxAfter = BoxLedger(delivery.truck);
     delivery.baseAfter = BaseLedger(delivery.loadBase);
-    float gained = -1;
-    if (delivery.boxBefore >= 0 && delivery.boxAfter >= 0) gained = delivery.boxAfter - delivery.boxBefore;
-    float debited = -1;
-    if (delivery.baseBefore >= 0 && delivery.baseAfter >= 0) debited = delivery.baseBefore - delivery.baseAfter;
-    if (gained < 0 && (delivery.boxBefore < 0 || delivery.boxAfter < 0)) delivery.loadVerdict = "unverified";
-    else if (gained > 1 && debited < 0)
+    // Readability is kept apart from the signed deltas: an amount is -1
+    // when unreadable, a delta is only computed from two readable amounts.
+    bool boxRead = delivery.boxBefore >= 0 && delivery.boxAfter >= 0;
+    bool baseRead = delivery.baseBefore >= 0 && delivery.baseAfter >= 0;
+    float gained;
+    if (boxRead) gained = delivery.boxAfter - delivery.boxBefore;
+    float debited;
+    if (baseRead) debited = delivery.baseBefore - delivery.baseAfter;
+    // Only a real positive truck gain needs a payer. A base that rose during
+    // the load (the game's regular HQ supply income can land in it) with no
+    // truck gain is no refill. A gain larger than the base's measured loss,
+    // or with the base unreadable, is unexplained. Stock income landing in
+    // the base during the load lowers its measured loss and can only make
+    // this stricter (a false invalid, never a false ok).
+    if (!boxRead) delivery.loadVerdict = "unverified";
+    else if (gained <= 1) delivery.loadVerdict = "ok";
+    else if (!baseRead)
     {
       delivery.loadVerdict = "invalid";
       MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4's supplies could not be read", delivery.faction, delivery.taskId, gained, delivery.loadBaseName));
@@ -1678,9 +1699,16 @@ class StavkaHqLogistics : StavkaHqTruckSource
       MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4 lost %5", delivery.faction, delivery.taskId, gained, delivery.loadBaseName, debited));
     }
     else delivery.loadVerdict = "ok";
-    // One line, parsed by the capacity analyzer: how is one token (ended,
-    // cut_short, paused) and receipt is the last word.
-    Print(string.Format("[Stavka] Logistics: %1 task %2: load %3 at %4: truck box %5 -> %6 (+%7)", delivery.faction, delivery.taskId, how, delivery.loadBaseName, delivery.boxBefore, delivery.boxAfter, gained) + string.Format(", base %1 -> %2 (-%3); receipt %4.", delivery.baseBefore, delivery.baseAfter, debited, delivery.loadVerdict), LogLevel.NORMAL);
+    // One line, parsed by the capacity analyzer (format unchanged): how is
+    // one token (ended, cut_short, paused) and receipt is the last word. g
+    // is the truck's signed gain and x the base's signed loss; either is -1
+    // when one of its amounts was unreadable (the receipt then says
+    // unverified or invalid), so only the verdict tells -1 apart.
+    float g = -1;
+    if (boxRead) g = gained;
+    float x = -1;
+    if (baseRead) x = debited;
+    Print(string.Format("[Stavka] Logistics: %1 task %2: load %3 at %4: truck box %5 -> %6 (+%7)", delivery.faction, delivery.taskId, how, delivery.loadBaseName, delivery.boxBefore, delivery.boxAfter, g) + string.Format(", base %1 -> %2 (-%3); receipt %4.", delivery.baseBefore, delivery.baseAfter, x, delivery.loadVerdict), LogLevel.NORMAL);
     return delivery.loadVerdict != "invalid";
   }
 

@@ -993,8 +993,18 @@ Everything comes from the game:
   and the base's default consumer consuming. It stops at once if its base
   changes hands or vanishes, and ends when 30 s pass with nothing loaded. Its
   receipt logs the truck's box and the base's supplies before and after; a
-  truck that gained more than its base lost marks the match invalid, refuses
-  every later delivery (`no_supplies`) and is never counted as delivered.
+  truck that gained more than its base lost (or gained with the base
+  unreadable) marks the match invalid, refuses every later delivery
+  (`no_supplies`, checked again right before a truck or squad is taken) and is
+  never counted as delivered. Only a positive truck gain needs a payer: a base
+  that rose during the load with no truck gain is no refill. The game credits
+  an HQ a regular supply package on its own schedule, capped to its free
+  storage (`SCR_CampaignMilitaryBaseComponent.AddRegularSupplyPackage`), even
+  with base regeneration off; such a package landing in the base during a
+  load lowers its measured loss and can only make the check stricter. Between
+  two receipts it is a possible explanation of an HQ that rose (seen once:
+  700 to 1000 at a 1000-storage MOB), not an observed deposit; the smoke logs
+  every HQ supply change with the game's income figures to tell.
 - A squad leased from the squad executor (`StavkaHqSquads`) boards, drives and
   parks with the waypoints of the game's own resupply solver
   (`SCR_ResupplyTaskSolver`): `E_AIWaypoint_GetInSelected`, then
@@ -1055,8 +1065,9 @@ the stock `AIWaypoint_Move.et` completes on any member, so a member on foot
 (the engineer trucks seat three, the squad has four) could end the truck's
 drive. Arrival is judged on the truck only: inside the goal's radius, crewed
 and standing still for 3 s without a break. A stall window in which the truck
-covered at least 50 m without getting closer is a detour, granted up to 360 s
-per goal by the clock; one with less movement is a stall. The game's group
+covered at least 50 m without getting closer is a detour, granted by the
+clock only while the whole window fits what is left of 360 s for that goal;
+one with less movement, or past the allowance, is a stall. The game's group
 move-failed event (`SCR_AIGroupUtilityComponent.GetOnMoveFailed`, as
 `SCR_ResupplyTaskSolver` observes it) is logged with its `EMoveError`, whether
 the failed vehicle is the truck, the truck's position and bearing and the

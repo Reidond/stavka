@@ -107,10 +107,17 @@ class StavkaHqLogisticsSmoke
   // 1: the starter truck as the game gave it; 2: the same truck again, short.
   int round = 1;
   IEntity firstTruck;
+  // The first truck's replication id, kept when round 1 is offered, so a
+  // truck destroyed later cannot erase the same-truck proof.
+  RplId firstTruckId = RplId.Invalid();
+  // Read-only HQ supply diagnostic: the last aggregate seen per HQ base.
+  ref map<string, float> hqSupplies = new map<string, float>();
   bool reloadProven;
   bool reloadChecked;
   // Control points with HQ radio both ways when Stavka took control.
   ref array<string> coveredBefore = {};
+  // Control points in reach when this round's site was selected.
+  ref array<string> coveredAtSelect = {};
 
   static bool Requested()
   {
@@ -208,6 +215,7 @@ class StavkaHqLogisticsSmoke
     lastStep = now;
     if (!bridge || !bridge.hq) { Check(false, engine + ": the bridge keeps its seat"); Finish("no seat"); return; }
     StavkaHq hq = bridge.hq;
+    HqSupplies();
 
     if (phase == "settle")
     {
@@ -250,6 +258,8 @@ class StavkaHqLogisticsSmoke
       Holds(StavkaHqConstructionChecks.OptionsLegal(engine), engine + ": every listed Establish site is one the game accepts now");
       wire.Queue("hq-logistics-smoke-" + engine + "-" + round.ToString(), option.id, hq.revision);
       Print("[StavkaHqLogisticsSmoke] " + engine + " selects " + option.id + " (" + option.targetId + ") at r" + hq.revision.ToString() + ".", LogLevel.NORMAL);
+      coveredAtSelect.Clear();
+      Covered(coveredAtSelect);
       Enter("task", now);
       return;
     }
@@ -316,8 +326,17 @@ class StavkaHqLogisticsSmoke
         {
           movingChecked = true;
           Holds(StavkaHqConstructionChecks.ActivityIs(engine, taskId, 1, alive, "moving", 1), engine + ": while logistics drives, the activity is its squad, " + alive.ToString() + " living members, moving, one vehicle");
-          movingJson = StavkaHqConstructionChecks.ActivityJson(engine, taskId);
+          // The whole task object as construction lists it (task_id and
+          // activity together); the bridge puts it in the tick unchanged.
+          movingJson = TaskJson(taskId);
           movingAt = now;
+          // Moving activity seen but the task not listed: the wire check
+          // cannot pass, so it fails here with the task id.
+          if (movingJson.IsEmpty())
+          {
+            wireChecked = true;
+            Check(false, engine + ": the moving activity of " + taskId + " reached the wire in a tick", "construction listed no task object for " + taskId);
+          }
         }
       }
       WireCheck(now);
@@ -329,7 +348,11 @@ class StavkaHqLogisticsSmoke
       if (!movingChecked) Unproven(engine + ": the moving activity", "the truck was taken before a member was seen alive with stage moving");
       if (!wireChecked && !movingJson.IsEmpty()) Check(false, engine + ": the moving activity reached the wire", movingJson);
       Check(starters.Contains(build.truck), engine + ": the truck construction took is a starting vehicle the game gave this HQ");
-      if (round == 1) firstTruck = build.truck;
+      if (round == 1)
+      {
+        firstTruck = build.truck;
+        firstTruckId = Replication.FindId(build.truck);
+      }
       else Check(build.truck == firstTruck, engine + ": the second Establish uses the same starter truck");
       StavkaHqSquads executor2 = StavkaHqSquads.ForFaction(engine);
       Check(executor2 && executor2.Lessee(squadId) == "construction" && build.squadId == squadId, engine + ": on acceptance the lease of " + squadId + " moved to construction");
@@ -444,18 +467,21 @@ class StavkaHqLogisticsSmoke
     }
   }
 
-  // Control points newly in radio reach since control: the network grew (an
-  // expansion, not a capture).
+  // Control points newly in radio reach: since this round's site was
+  // selected (this site), and since Stavka took control (all rounds). The
+  // network grew (an expansion, not a capture).
   void Expansion()
   {
     array<string> now = {};
     Covered(now);
-    string added = "";
+    string site = "";
+    string total = "";
     foreach (string name : now)
     {
-      if (!coveredBefore.Contains(name)) added += name + " ";
+      if (!coveredAtSelect.Contains(name)) site += name + " ";
+      if (!coveredBefore.Contains(name)) total += name + " ";
     }
-    Print("[StavkaHqLogisticsSmoke] expansion after " + taskId + ": control points in HQ radio reach " + coveredBefore.Count().ToString() + " -> " + now.Count().ToString() + "; new: " + added + "(reach, not captures).", LogLevel.NORMAL);
+    Print("[StavkaHqLogisticsSmoke] expansion after " + taskId + ": control points in HQ radio reach " + coveredAtSelect.Count().ToString() + " -> " + now.Count().ToString() + " for this site, new: " + site + "; since control " + coveredBefore.Count().ToString() + " -> " + now.Count().ToString() + ", new: " + total + "(reach, not captures).", LogLevel.NORMAL);
   }
 
   // The reload, on its own receipt: the same truck gained what the base lost.
@@ -468,13 +494,17 @@ class StavkaHqLogisticsSmoke
     string baseName;
     float baseBefore, baseAfter, boxBefore, boxAfter;
     string verdict;
-    IEntity loadTruck;
+    RplId loadTruck;
     if (!StavkaHqLogistics.LoadReceipt(engine, taskId, baseName, baseBefore, baseAfter, boxBefore, boxAfter, verdict, loadTruck))
     {
       if (!atEnd) Check(false, engine + ": the second delivery reloaded the short truck at a friendly base", "no load receipt");
       return;
     }
-    Check(loadTruck && loadTruck == firstTruck, engine + ": the load filled the same starter truck as the first delivery");
+    // Identities captured when the first offer and the load happened; an
+    // unknown one leaves the reload unproven rather than failed or passed.
+    bool known = loadTruck != RplId.Invalid() && firstTruckId != RplId.Invalid();
+    bool same = known && loadTruck == firstTruckId;
+    if (known) Check(same, engine + ": the load filled the same starter truck as the first delivery");
     float gained = boxAfter - boxBefore;
     float debited = baseBefore - baseAfter;
     string detail = baseName + " " + Math.Round(baseBefore).ToString() + " -> " + Math.Round(baseAfter).ToString() + ", box " + Math.Round(boxBefore).ToString() + " -> " + Math.Round(boxAfter).ToString() + ", receipt " + verdict;
@@ -483,7 +513,7 @@ class StavkaHqLogisticsSmoke
     bool receiptOk = Check(verdict == "ok" && readable, engine + ": the load receipt is verified (truck and base read before and after)", detail);
     bool covered = Check(readable && boxBefore < CATALOG && gained > 0 && boxAfter >= CATALOG, engine + ": the short truck was loaded to cover the price", detail);
     bool equal = Check(readable && Math.AbsFloat(gained - debited) <= 1, engine + ": the base lost exactly what the same truck gained", detail);
-    reloadProven = receiptOk && covered && equal && loadTruck && loadTruck == firstTruck;
+    reloadProven = receiptOk && covered && equal && same;
   }
 
   void NextRound()
@@ -541,6 +571,32 @@ class StavkaHqLogisticsSmoke
     }
     Check(executor.chargeFaults == 0 && wrong == 0, engine + ": every squad recruitment moved its base's supplies by exactly its price", executor.chargeFaults.ToString() + " faults, " + wrong.ToString() + " ledger mismatches");
     Check(executor.ledger.Count() == executor.recruits && ledgered == executor.spent, engine + ": the squads' ledger holds every recruitment and its price", executor.ledger.Count().ToString() + " entries, " + ledgered.ToString() + " supplies");
+  }
+
+  // Read-only: every change of a faction HQ's supplies, with the game's own
+  // income figures, so a rise between two receipts can be told from a load.
+  void HqSupplies()
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    if (!campaign || !campaign.GetBaseManager()) return;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.GetOwner() || !base.IsHQ() || !base.GetFaction()) continue;
+      string key = base.GetFaction().GetFactionKey() + " " + base.GetBaseName();
+      float value = base.GetSupplies();
+      float last;
+      if (hqSupplies.Find(key, last) && Math.AbsFloat(last - value) < 1) continue;
+      bool first = !hqSupplies.Contains(key);
+      hqSupplies.Set(key, value);
+      string arrival = "unknown";
+      ChimeraWorld world = GetGame().GetWorld();
+      if (world) arrival = Math.Round(base.GetSuppliesArrivalTime().DiffSeconds(world.GetServerTimestamp())).ToString() + " s";
+      string from = "first read";
+      if (!first) from = "was " + Math.Round(last).ToString();
+      Print(string.Format("[StavkaHqLogisticsSmoke] hq supplies %1 at %2: %3 (%4), max %5, income %6, next arrival in %7, world %8 s.", key, base.GetOwner().GetOrigin(), Math.Round(value), from, Math.Round(base.GetSuppliesMax()), base.GetSuppliesIncome(), arrival, Math.Round(Now())), LogLevel.NORMAL);
+    }
   }
 
   // The faction's HQ starting vehicles, as the game holds them.
@@ -606,11 +662,27 @@ class StavkaHqLogisticsSmoke
     return alive;
   }
 
-  // The activity seen while moving went out in a tick, as it was.
+  // This task's object as construction lists it now, or "".
+  string TaskJson(string id)
+  {
+    StavkaHqConstruction live = StavkaHqConstruction.Peek(engine);
+    if (!live) return "";
+    array<string> tasks = {};
+    live.Tasks(tasks);
+    foreach (string json : tasks)
+    {
+      if (json.Contains("\"task_id\":\"" + id + "\"")) return json;
+    }
+    return "";
+  }
+
+  // The moving task, task_id and activity in one object, went out in a
+  // tick exactly as construction listed it (another task with the same
+  // counts and stage does not match).
   void WireCheck(float now)
   {
     if (wireChecked || movingJson.IsEmpty()) return;
-    if (wire.Saw("/api/tick", "\"activity\":" + movingJson))
+    if (wire.Saw("/api/tick", movingJson))
     {
       wireChecked = true;
       Check(true, engine + ": the moving activity reached the wire in a tick", movingJson);
