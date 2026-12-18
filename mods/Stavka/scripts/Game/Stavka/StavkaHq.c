@@ -86,6 +86,10 @@ class StavkaHq
   // Tasks this seat made, by native task id, with the state last logged.
   ref map<string, string> made = new map<string, string>();
   bool released;
+  // The establish tasks the provider last reported, by task id, with the
+  // target_id their validated fragment carried. After the release the
+  // provider is not asked again: these ids are looked up in the game alone.
+  ref map<string, string> reportedEstablishTargets = new map<string, string>();
   // Whether a tick reply has said `commander_status.mode` "llm" (a live grant).
   bool granted;
   ref map<string, bool> ambiguous = new map<string, bool>();
@@ -286,7 +290,12 @@ class StavkaHq
   {
     if (released) return;
     released = true;
-    Publish();
+    // The terminal snapshot now, not at the next 1 s refresh: the tick that
+    // carries the last receipts (or the outcome) must not serialize cached
+    // options or the provider's last activity. Released, Refresh lists no
+    // option and asks no provider; it only reads the game. It publishes the
+    // map header too.
+    Refresh();
     if (s_Live && s_Live.Get(config.engineFaction) == this) s_Live.Remove(config.engineFaction);
     if (!SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds(config.engineFaction)) return;
     SCR_CampaignFactionCommanderHandlerComponent.StavkaUnhold(config.engineFaction);
@@ -352,7 +361,10 @@ class StavkaHq
     SCR_CampaignFaction faction = OwnFaction();
     string nextSeat = "vacant";
     if (faction && !faction.IsAICommander()) nextSeat = "player";
-    if (nextSeat != seat)
+    // Once released the seat is the game's: the real seat is still tracked
+    // for the revision, but nothing claims it back or reacts to it here
+    // (termination is the release notification alone).
+    if (nextSeat != seat && !released)
     {
       if (nextSeat == "player") Print("[Stavka] HQ: a player took the " + config.engineFaction + " commander role; Stavka selects nothing while a player holds it.", LogLevel.NORMAL);
       else Print("[Stavka] HQ: the " + config.engineFaction + " commander role is vacant again; the AI seat is Stavka's.", LogLevel.NORMAL);
@@ -431,7 +443,7 @@ class StavkaHq
     bool seatChanged = nextSeat != seat;
     seat = nextSeat;
     Publish();
-    if (seatChanged && s_OnSeatChanged) s_OnSeatChanged.Invoke(config.engineFaction, seat);
+    if (seatChanged && s_OnSeatChanged && !released) s_OnSeatChanged.Invoke(config.engineFaction, seat);
     if (next == signature) return;
     if (!signature.IsEmpty()) revision++;
     signature = next;
@@ -492,13 +504,14 @@ class StavkaHq
     // Select's, which needs a vacant seat and a grant.
     if (establish && faction && !released && ConstructionAccepted())
     {
-      array<string> provided = {};
-      establish.Tasks(faction, provided);
+      array<string> fragments = {};
+      establish.Tasks(faction, fragments);
       // Conservative: every fragment the provider gives counts toward the
       // live cap, also one dropped below as malformed or a duplicate.
-      establishLive = provided.Count();
+      establishLive = fragments.Count();
+      reportedEstablishTargets.Clear();
       map<string, bool> reported = new map<string, bool>();
-      foreach (string fragment : provided)
+      foreach (string fragment : fragments)
       {
         if (taskJson.Count() >= MAX_TASKS) break;
         string taskId;
@@ -508,9 +521,47 @@ class StavkaHq
           continue;
         }
         reported.Set(taskId, true);
+        reportedEstablishTargets.Set(taskId, TargetOf(fragment));
         taskJson.Insert(fragment);
       }
     }
+    else if (released) ReleasedTasks(faction);
+  }
+
+  // After the release: each establish task the provider last reported that
+  // the game still holds live, read only, with the game's own state and an
+  // idle activity (Stavka orders no group for it any more; no vehicle or
+  // supplies are claimed). An ended one is dropped and never comes back.
+  void ReleasedTasks(SCR_CampaignFaction faction)
+  {
+    array<string> ended = {};
+    foreach (string taskId, string targetId : reportedEstablishTargets)
+    {
+      // Only the game's live Establish task of this faction under that id.
+      SCR_EstablishBaseTaskEntity task = SCR_EstablishBaseTaskEntity.Cast(SCR_TaskSystem.GetTaskFromTaskID(taskId, false));
+      string state;
+      if (task && faction && task.GetOwnerFactionKeys() && task.GetOwnerFactionKeys().Contains(faction.GetFactionKey()))
+      {
+        if (task.GetTaskState() == SCR_ETaskState.CREATED) state = "created";
+        else if (task.GetTaskState() == SCR_ETaskState.ASSIGNED) state = "assigned";
+      }
+      if (state.IsEmpty()) { ended.Insert(taskId); continue; }
+      establishLive++;
+      if (taskJson.Count() >= MAX_TASKS) continue;
+      string json = "{\"task_id\":" + StavkaWire.Quote(taskId) + ",\"kind\":\"establish\"";
+      if (!targetId.IsEmpty()) json += ",\"target_id\":" + StavkaWire.Quote(targetId);
+      taskJson.Insert(json + ",\"state\":" + StavkaWire.Quote(state) + ",\"activity\":{\"groups\":0,\"members_alive\":0,\"stage\":\"idle\"}}");
+    }
+    foreach (string gone : ended) reportedEstablishTargets.Remove(gone);
+  }
+
+  // The target_id of a validated task fragment, or "".
+  static string TargetOf(string fragment)
+  {
+    string targetId;
+    JsonLoadContext context = new JsonLoadContext();
+    if (context.LoadFromString(fragment) && context.DoesKeyExist("target_id")) context.ReadValue("target_id", targetId);
+    return targetId;
   }
 
   // `,"activity":{...}` of a Seize task, from the "seize" provider (squad
