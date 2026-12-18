@@ -884,9 +884,19 @@ file is the disclosed adaptation, and the only one:
    instant. If nobody is working, construction's own orders are done, and
    there was no progress for 20 s, the crew gets one Move back to the
    layout (at most 8 per build).
-6. **Done.** Only the game's evidence counts: a new base of the faction,
-   within 100 m of the point, that did not exist at placement. The game then
-   completes its task. An HQ Stavka placed has no builder player, so
+6. **Done.** Only the game's evidence counts. A new base of the faction,
+   within 100 m of the point, that did not exist at placement, is a physical
+   observation only; construction waits (up to 30 s, for the stock event
+   order) for the game's own end of the task, and does no more labour once
+   the task has a terminal state. Observed `COMPLETED` with that base, and
+   the task having held this layout as its HQ, is `placed_built` (a
+   `COMPLETED` that lands before the base registers is watched read-only
+   for up to 30 s); `FAILED` or `CANCELLED` ends as the game's cancel; a base
+   with no observed `COMPLETED` ends `base_unconfirmed`. Placement and work
+   both recheck that the task is the same live Establish task of the
+   faction; if it is not, construction stops on it and never cancels it.
+   Every cancel through the game, the one owed after a seat lapse included,
+   makes the same check first. An HQ Stavka placed has no builder player, so
    `SCR_EstablishBaseTaskEntity.OnHQCompositionSpawned` takes the faction
    Stavka placed it for; every other rule is the game's. The game's terminal
    state for that task (`SCR_Task.GetOnTaskStateChanged`, set just before it
@@ -901,7 +911,11 @@ task lives no second Establish is offered or paid. The game ending its task
 after placement, a lost lease or a lost squad stops work the same way. A short
 lapse of control with no seat event pauses; after 10 s the build is released.
 A task is cancelled through the game only while the live seat is Stavka's.
-A stuck step is given up after 240 s, and a failed site is barred, with a
+A stuck step is given up after 240 s, and so is any build with 240 s of
+control (paused time excluded) and no real progress: a stage advance, a new
+closest approach or a build value gain, whatever the reasons or comings and
+goings in between. It stops once, returns the lease, removes only its own
+waypoints and leaves a paid layout in place. A failed site is barred, with a
 300 s back-off.
 
 **What a native run must show** (the integrated smoke on the logistics

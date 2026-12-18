@@ -178,6 +178,31 @@ class StavkaHqConstructionChecks
     return TaskCompleted(engineFaction, taskId);
   }
 
+  // How construction finished with the task ("" while open): Finish's
+  // reason, e.g. placed_built, base_unconfirmed, cancelled, unserviceable.
+  static string Outcome(string engineFaction, string taskId)
+  {
+    StavkaHqBuild build = Build(engineFaction, taskId);
+    if (!build || !build.done) return "";
+    return build.doneWhy;
+  }
+
+  // The no-progress bound fired: given up once with no real progress for
+  // STALL_SECONDS of control, the lease returned, only construction's own
+  // waypoints gone, a placed and paid layout left in place.
+  static string StoppedNoProgress(string engineFaction, string taskId)
+  {
+    StavkaHqBuild build = Build(engineFaction, taskId);
+    if (!build) return "no build " + taskId;
+    if (!build.done) return taskId + " still open";
+    if (build.doneWhy != "unserviceable" || !build.doneDetail.StartsWith("no_progress_")) return taskId + " ended " + build.doneWhy + " (" + build.doneDetail + "), not on the no-progress bound";
+    if (build.noProgressFor < StavkaHqConstruction.STALL_SECONDS) return "stopped after " + build.noProgressFor.ToString() + " s without progress";
+    if (build.leaseHeld) return taskId + " still holds its lease";
+    if (!build.waypoints.IsEmpty()) return taskId + " left waypoints";
+    if (build.placeAttempted && build.payment == "paid" && !build.composition) return taskId + " paid layout gone";
+    return "";
+  }
+
   // A player took the role mid-build: Stavka stopped, the lease returned, its
   // own waypoints gone, the layout (if placed) left where it is.
   static string Takeover(string engineFaction, string taskId)

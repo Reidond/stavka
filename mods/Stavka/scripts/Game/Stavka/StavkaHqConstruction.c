@@ -60,8 +60,10 @@ class StavkaHqTruckSource
   {
   }
 
-  // Construction is finished with this task: "placed_built", "cancelled",
-  // "player", "released" or "unserviceable". Before an accepted OfferTruck the
+  // Construction is finished with this task: "placed_built" (the game
+  // completed its task and made the base), "base_unconfirmed" (a base was
+  // seen but the game's COMPLETED was not), "cancelled", "player",
+  // "released" or "unserviceable". Before an accepted OfferTruck the
   // source still holds the squad lease and returns it once; after one,
   // construction holds it (StavkaHqSquads.Transfer) and returns it itself.
   void Done(string faction, string taskId, string why)
@@ -151,6 +153,7 @@ class StavkaHqBuild
   // The terminal state the game set on this task (SCR_Task's state event),
   // seen before its deletion: -1 until one is observed.
   int endState = -1;
+  float endStateAt = -1;
   // Why the build cannot advance right now (log and smoke only; the wire
   // carries `stage`), and since when: a block that outlasts STALL_SECONDS
   // makes the task unserviceable.
@@ -182,6 +185,16 @@ class StavkaHqBuild
   float bestDistance = -1;
   float lastBuildValue = -1;
   float lastProgressAt = -1;
+  // In-control seconds since the last real progress, whatever the block
+  // reason and whoever comes and goes; paused time never counts. Past
+  // STALL_SECONDS the build is given up once (see Tick).
+  float noProgressFor;
+  // Why construction finished with this task (Finish), for the checks.
+  string doneWhy;
+  string doneDetail;
+  // When the game's base was first seen (a physical observation only; the
+  // task's own end confirms it, see Conclude).
+  float baseSeenAt = -1;
   // The capacity log line (every CAPACITY_SECONDS) and the bounded
   // no-worker diagnostics (every DIAG_SECONDS, at most DIAG_LIMIT).
   float capacityAt = -1;
@@ -223,6 +236,9 @@ class StavkaHqConstruction
   static const float PROGRESS_METRES = 2;
   static const int REAPPROACH_LIMIT = 8;
   static const float REAPPROACH_SECONDS = 20;
+  // How long a base the game made may wait for the game's own task end
+  // (stock event ordering) before the build stops as unconfirmed.
+  static const float CONFIRM_SECONDS = 30;
   static const float LAPSE_SECONDS = 10;
   static const string LESSEE = "construction";
 
@@ -335,6 +351,7 @@ class StavkaHqConstruction
       StavkaHqBuild build = live.Record(taskId);
       if (!build || build.endState != -1) continue;
       build.endState = state;
+      build.endStateAt = Now();
       Print("[Stavka] build " + key + ": the game set " + typename.EnumToString(SCR_ETaskState, state) + " on " + taskId + ".", LogLevel.NORMAL);
     }
   }
@@ -713,7 +730,15 @@ class StavkaHqConstruction
       Finish(build, "player", why + "; seat not Stavka's");
       return;
     }
-    if (task && system && Live(task))
+    // Only the same live Establish task of this faction that Stavka made.
+    string taskRefusal = TaskRefusal(build);
+    if (!taskRefusal.IsEmpty())
+    {
+      Print("[Stavka] build " + faction + ": " + build.taskId + " not cancelled (" + why + "); " + taskRefusal + ".", LogLevel.NORMAL);
+      Finish(build, "released", why + "; " + taskRefusal);
+      return;
+    }
+    if (task && system)
     {
       system.SetTaskState(task, SCR_ETaskState.CANCELLED);
       system.DeleteTask(task);
@@ -728,6 +753,8 @@ class StavkaHqConstruction
     // stop, a player, lease end): the charge can no longer be proven.
     if (build.placeAttempted && build.payment == "pending") MarkInvalid(build, "exit_before_verified_charge_" + doneWhy);
     build.done = true;
+    build.doneWhy = doneWhy;
+    build.doneDetail = detail;
     build.stage = "idle";
     RemoveOwnWaypoints(build);
     ReturnLease(build);
@@ -766,8 +793,9 @@ class StavkaHqConstruction
     build.truck = truck;
     build.crew = crew;
     build.stage = "moving";
-    // No evidence yet: since_progress_s counts from taking the crew.
-    build.lastProgressAt = Now();
+    // No evidence yet: since_progress_s and the no-progress bound count
+    // from taking the crew.
+    live.Progress(build);
     Print("[Stavka] build " + engineFaction + ": truck accepted for " + taskId + " at " + Math.Round(vector.DistanceXZ(truck.GetOrigin(), build.placePos)).ToString() + " m from the HQ point; " + Math.Round(Supplies(truck)).ToString() + " supplies aboard.", LogLevel.NORMAL);
     return true;
   }
@@ -924,8 +952,10 @@ class StavkaHqConstruction
     string land = LandRefusal(build.placePos);
     if (!land.IsEmpty()) return land;
     if (Obstructed(build.placePos)) return "obstructed";
+    // The same live Establish task of this faction, right before spending.
+    string taskRefusal = TaskRefusal(build);
+    if (!taskRefusal.IsEmpty()) return taskRefusal;
     SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(build.taskId, false);
-    if (!Live(task)) return "task_not_live";
     SCR_CampaignFactionCommanderHandlerComponent handler = SCR_CampaignFactionCommanderHandlerComponent.Cast(SCR_FactionCommanderHandlerComponent.GetInstance());
     if (!handler) return "no_handler";
     if (vector.DistanceXZ(build.placePos, task.GetOrigin()) > handler.GetBaseEstablishingRadius()) return "outside_establish_radius";
@@ -1034,6 +1064,14 @@ class StavkaHqConstruction
     return SCR_CampaignBuildingCompositionComponentClass.GetProtectionRadius(component);
   }
 
+  // Real progress only (a stage advance, a new closest approach, a build
+  // value gain): restarts since_progress_s and the no-progress bound.
+  void Progress(StavkaHqBuild build)
+  {
+    build.lastProgressAt = Now();
+    build.noProgressFor = 0;
+  }
+
   // A build that cannot advance: logged once per reason; past STALL_SECONDS
   // the task is given up (bar, back off, cancel or stop) instead of waiting
   // for ever.
@@ -1100,6 +1138,13 @@ class StavkaHqConstruction
     // The seat between two polls is not Stavka's: wait this tick, no stall
     // counted (the seat change, when it lands, stops or resumes).
     if (refusal == "not_in_control") { Paused(build); return false; }
+    // The task ended or is no longer this faction's: stop on it, never
+    // cancel a task that is not Stavka's to cancel.
+    if (refusal == "task_ended" || refusal == "task_not_ours")
+    {
+      Finish(build, "released", "the Establish task is no longer this faction's live task (" + refusal + ") before placement");
+      return false;
+    }
     if (!refusal.IsEmpty())
     {
       Block(build, refusal);
@@ -1125,6 +1170,7 @@ class StavkaHqConstruction
     build.placedAt = Now();
     build.stage = "building";
     build.payment = "pending";
+    Progress(build);
     Unblock(build);
     // As SCR_CampaignBuildingPlacingEditorComponent.CreateEntityServer: the
     // layout instead of the building, services offline until it is built,
@@ -1313,10 +1359,20 @@ class StavkaHqConstruction
 
   // "" while work may go on: the game's Establish task Stavka made is still
   // live and this faction's, and the lease is construction's for this group.
-  string WorkRefusal(StavkaHqBuild build)
+  // "" while the build's task is the same live Establish task of this
+  // faction that Stavka made, with no terminal state seen.
+  string TaskRefusal(StavkaHqBuild build)
   {
     SCR_EstablishBaseTaskEntity task = SCR_EstablishBaseTaskEntity.Cast(SCR_TaskSystem.GetTaskFromTaskID(build.taskId, false));
-    if (!task || !Live(task) || !task.GetOwnerFactionKeys() || !task.GetOwnerFactionKeys().Contains(faction)) return "task_ended";
+    if (!task || task.GetTaskID() != build.taskId || build.endState != -1 || !Live(task)) return "task_ended";
+    if (!task.GetOwnerFactionKeys() || !task.GetOwnerFactionKeys().Contains(faction)) return "task_not_ours";
+    return "";
+  }
+
+  string WorkRefusal(StavkaHqBuild build)
+  {
+    string taskRefusal = TaskRefusal(build);
+    if (!taskRefusal.IsEmpty()) return "task_ended";
     if (!build.leaseHeld || !build.crew) return "no_lease";
     StavkaHqSquads squads = StavkaHqSquads.ForFaction(faction);
     if (!squads || squads.Lessee(build.squadId) != LESSEE) return "not_lessee";
@@ -1410,19 +1466,37 @@ class StavkaHqConstruction
     {
       CheckPayment(build);
       if (build.done || build.payment != "paid") { if (!build.done) Block(build, "payment_pending"); return; }
+      Progress(build);
     }
-    // Success only on positive evidence: the game made the base.
+    // A base the game made is a physical observation, not completion.
     SCR_CampaignMilitaryBaseComponent base = NewBase(build);
-    if (base)
+    if (base && !build.madeBase)
     {
       build.madeBase = base;
-      build.stage = "built";
-      Print("[Stavka] build " + faction + ": the game made base " + base.GetBaseName() + " (radio " + base.GetRadioRange().ToString() + " m) from the HQ for " + build.taskId + ".", LogLevel.NORMAL);
+      build.baseSeenAt = Now();
+      Progress(build);
+      Print("[Stavka] build " + faction + ": the game made base " + base.GetBaseName() + " (radio " + base.GetRadioRange().ToString() + " m) near the HQ point for " + build.taskId + "; waiting for the game's own task end.", LogLevel.NORMAL);
+    }
+    // The game ended its task (observed state, or the task gone): no more
+    // labour; how it ended decides the outcome.
+    SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(build.taskId, false);
+    if (build.endState != -1 || !Live(task)) { build.contributors = 0; Conclude(build); return; }
+    if (build.madeBase)
+    {
+      build.contributors = 0;
+      if (Now() - build.baseSeenAt >= CONFIRM_SECONDS) Finish(build, "base_unconfirmed", "a base exists but the game did not end its Establish task within " + CONFIRM_SECONDS.ToString() + " s");
+      else Block(build, "awaiting_task_end");
       return;
     }
     if (!build.composition) { Finish(build, "unserviceable", "the HQ layout is gone and the game made no base"); return; }
     SCR_CampaignBuildingCompositionComponent placed = SCR_CampaignBuildingCompositionComponent.Cast(build.composition.FindComponent(SCR_CampaignBuildingCompositionComponent));
-    if (placed && placed.IsCompositionSpawned()) { build.contributors = 0; Block(build, "awaiting_base"); return; }
+    if (placed && placed.IsCompositionSpawned())
+    {
+      build.contributors = 0;
+      if (build.blocked != "awaiting_base") Progress(build);
+      Block(build, "awaiting_base");
+      return;
+    }
     SCR_CampaignBuildingLayoutComponent layout = Layout(build.composition);
     if (!layout) { Block(build, "no_layout"); return; }
     // Before any further order or labour: the same live Establish task of
@@ -1505,7 +1579,7 @@ class StavkaHqConstruction
       if (finished)
       {
         build.contributors = present;
-        build.lastProgressAt = now;
+        Progress(build);
         Print("[Stavka] build " + faction + ": the last build action for " + build.taskId + " completed the layout; " + build.actions.ToString() + " actions by AI.", LogLevel.NORMAL);
         return;
       }
@@ -1527,7 +1601,7 @@ class StavkaHqConstruction
       if (build.bestDistance >= 0) progressed = true;
       build.bestDistance = nearest;
     }
-    if (progressed) build.lastProgressAt = now;
+    if (progressed) Progress(build);
     if (present != build.contributors) Print("[Stavka] build " + faction + ": " + present.ToString() + " soldier(s) working on " + build.taskId + "; build " + Math.Round(buildValue).ToString() + "/" + layout.GetToBuildValue().ToString() + ".", LogLevel.NORMAL);
     build.contributors = present;
     // Return to the site: only when nobody is working, construction's own
@@ -1555,6 +1629,36 @@ class StavkaHqConstruction
       if (progressed) build.blockedSince = now;
       Diagnose(build, site, reach);
     }
+  }
+
+  // The game ended this build's task; no worker orders or labour from here.
+  // Only an observed COMPLETED, a base the game made, and the task having
+  // held the layout as its HQ is a built HQ. COMPLETED before the base is
+  // registered (stock event order) is watched read-only for up to
+  // CONFIRM_SECONDS. FAILED or CANCELLED end as the game's cancel; anything
+  // else with a base is unconfirmed.
+  void Conclude(StavkaHqBuild build)
+  {
+    if (!build.madeBase)
+    {
+      SCR_CampaignMilitaryBaseComponent base = NewBase(build);
+      if (base) { build.madeBase = base; build.baseSeenAt = Now(); }
+    }
+    if (build.endState == SCR_ETaskState.COMPLETED)
+    {
+      if (build.madeBase && build.hqRecorded) { Finish(build, "placed_built", "the game completed its Establish task and made base " + build.madeBase.GetBaseName()); return; }
+      if (build.madeBase) { Finish(build, "base_unconfirmed", "the game completed its Establish task, but its task never held this layout as its HQ"); return; }
+      if (Now() - build.endStateAt < CONFIRM_SECONDS) { Block(build, "awaiting_base"); return; }
+      Finish(build, "base_unconfirmed", "the game completed its Establish task but no new base was seen within " + CONFIRM_SECONDS.ToString() + " s");
+      return;
+    }
+    if (build.endState == SCR_ETaskState.FAILED || build.endState == SCR_ETaskState.CANCELLED)
+    {
+      Finish(build, "cancelled", "the game set " + typename.EnumToString(SCR_ETaskState, build.endState) + " on its Establish task; the layout stays");
+      return;
+    }
+    if (build.madeBase) Finish(build, "base_unconfirmed", "the task is gone with no end state observed");
+    else Finish(build, "cancelled", "the game ended its Establish task after placement; the layout stays");
   }
 
   // Construction's own waypoints the group still holds.
@@ -1744,7 +1848,7 @@ class StavkaHqConstruction
         owed.cancelPending = false;
         SCR_Task stale = SCR_TaskSystem.GetTaskFromTaskID(owed.taskId, false);
         SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
-        if (stale && system && Live(stale) && !owed.placeAttempted)
+        if (stale && system && !owed.placeAttempted && TaskRefusal(owed).IsEmpty())
         {
           system.SetTaskState(stale, SCR_ETaskState.CANCELLED);
           system.DeleteTask(stale);
@@ -1765,10 +1869,14 @@ class StavkaHqConstruction
       if (build.placeAttempted) Work(build, elapsed);
       if (build.done) continue;
       if (build.leaseHeld) CapacityLog(build);
-      if (build.stage == "built")
+      // The no-progress bound: in-control time since real progress, from
+      // taking the crew, whatever the block reason or who comes and goes;
+      // paused time never counts. Once past STALL_SECONDS: given up once,
+      // a paid layout left in place, only construction's own orders removed.
+      if (build.leaseHeld && build.lastProgressAt >= 0 && build.blocked != "not_in_control" && SeatInControl())
       {
-        // The game completes its Establish task when the base exists.
-        Finish(build, "placed_built", "the game spawned the HQ composition");
+        build.noProgressFor += Math.Min(elapsed, TICK_SECONDS * 2);
+        if (build.noProgressFor >= STALL_SECONDS) Unserviceable(build, "no_progress_" + Math.Round(build.noProgressFor).ToString() + "s");
       }
     }
   }
@@ -1961,9 +2069,10 @@ modded class SCR_CampaignBuildingManagerComponent
 }
 
 // The "establish" kind of the HQ seat (StavkaHq.RegisterProvider): the
-// bridge asks it for options, a task and the live tasks, only in an epoch
-// whose connect declared hq_construction and got a 200, never while a
-// player holds the role.
+// bridge asks it only in an epoch whose connect declared hq_construction
+// and got a 200. Options and Select refuse unless Stavka holds the seat;
+// Tasks reports Stavka's live Establish tasks read-only whatever the seat,
+// a player's control included.
 class StavkaHqEstablishProvider : StavkaHqProvider
 {
   override void Options(SCR_CampaignFaction faction, notnull array<string> optionJson)
