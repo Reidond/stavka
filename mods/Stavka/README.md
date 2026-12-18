@@ -872,13 +872,19 @@ file is the disclosed adaptation, and the only one:
    ways, at the HQ point, using the composition's protection radius (5 m
    when the prefab sets none). Characters and bushes a hand can clear never
    block. It can therefore refuse a point the editor would accept, or the
-   reverse. A refusal blocks placement; after 240 s the build is given up
-   with nothing spent. Each refusal is logged to the server console only, on
-   its first occurrence and whenever the blocker changes, up to 4 lines per
-   build. A line gives the trace that hit and how far along it, and the
-   entity's class, its prefab, whether the map loaded it, and its STATIC
-   scene flag. It carries no ids, owner, faction or position, and none of it
-   reaches options or the wire. Neither fact proves an object is permanent.
+   reverse. A refusal blocks placement. After 240 s the build is given up
+   before the layout is placed or charged; the truck keeps its supplies.
+   What was already spent (such as recruiting the squad at the base) stays
+   spent. Each refusal is logged to the server console only, on its first
+   occurrence and whenever the trace direction, class or prefab of the
+   blocker changes (not every different object), up to 4 lines per build.
+   A line names the building faction and task id, the trace that hit and
+   the horizontal distance along it where it hit (hit fraction × cylinder
+   diameter), and the entity's class, its prefab resource name (which can
+   include a resource GUID), whether the map loaded it, and its STATIC
+   scene flag. It carries no entity or account id, controller, ownership or
+   exact position of the blocker, and none of it reaches options or the
+   wire. Neither fact proves an object is permanent.
 4. **Payment.** The game's own budget hook charges the composition's catalog
    price (500) to the truck's pool. A read-only witness around that hook
    records what it took. Only exactly the catalog price counts as paid; no
