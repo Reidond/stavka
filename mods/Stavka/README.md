@@ -817,3 +817,99 @@ separate test.
   which squads alone do not provide.
 - Some runs had host load from other workloads, so their timings are not
   isolated measurements.
+
+## Construction for the HQ seat
+
+`StavkaHqConstruction.c` gives the native HQ seat the game's own way to grow
+its radio network: an Establish Base task, an HQ composition placed from an
+engineer truck, and AI soldiers who build it. It acts only in an epoch whose
+connect carried `hq_construction` and got a 200
+(`StavkaHq.ConstructionAccepted()`), and only while `StavkaHq.InControl()`
+reads true at that moment. It is the provider registered for `establish`
+(`StavkaHqEstablishProvider`), once per world.
+
+Why: on 1.9.0.42 every harbour, pier, dock and wharf is a Source base
+(`ConflictSourceBase.et`, relay range 1 m, no building provider), so taking
+them never extends a faction's radio, and the stock AI commander only answers
+player requests to establish. A human commander grows the network with
+Establish; this file lets the HQ seat do the same. Steps 3 and 4 below are
+player-only in the game (the building editor and a client user action); this
+file is the disclosed adaptation, and the only one:
+
+1. **Options.** For each control point the faction neither holds nor reaches,
+   a point toward it from a base its radio reaches both ways, at
+   `min(range, 1000) - 100` m, turned up to 45 degrees until the game's own
+   rules accept it (`SCR_FactionCommanderEstablishBaseMenuHandlerHelper
+   .CanEstablishBase`: 420 m from Source bases, 450 m from others; dry land,
+   not steep). At most 4, at least 450 m apart. An option id names one
+   position, label and target for the whole match. Options are listed only
+   while no Stavka Establish task lives, outside a back-off, and while the
+   truck source says a stock starter engineer truck and a worker can serve it.
+2. **Task.** A select makes the game's Establish task exactly as the commander
+   menu does (`EstablishBaseTaskEntity.et`, executor ownership, group
+   visibility, the AI commander's group) and reads it back. The truck source
+   is asked to deliver on the next tick, after the bridge has recorded the
+   task.
+3. **Placement.** The truck source (`StavkaHqTruckSource`, the logistics
+   layer) brings a stock starter engineer truck (a `SERVICE_HQ` building
+   provider, 35 m) and its leased squad, and hands both over
+   (`OfferTruck`, then `StavkaHqSquads.Transfer`). Placement repeats the
+   building editor's server side: `IgnoreSpawning`, `SpawnAsOffline`, the
+   provider as temporary provider, the faction's HQ composition at the task's
+   point and the provider set on it. No editor ran, so the editor's
+   `GetOnEntitySpawnedByProvider` is not broadcast: only this build's own
+   Establish task is told, through the game's own handler with no player id
+   (its distance and `SERVICE_HQ` checks unchanged), and whether it took the
+   layout as its HQ is recorded. It is attempted once. Before it, every rule is checked again: the seat, the
+   lease, no outside orders on the group, a conscious AI soldier within the
+   provider radius, the task live and within 100 m, the editor's obstruction
+   trace, `IsThereEnoughBudgetToSpawn`, and a supply pool that consumes and
+   holds the price.
+4. **Payment.** The game's own budget hook charges the composition's catalog
+   price (500) to the truck's pool. A read-only witness around that hook
+   records what it took. Only exactly the catalog price counts as paid; no
+   work starts before. Anything else (short, more, a second charge, a charge
+   on another entity, nothing within 5 s, or leaving before it was verified)
+   marks the run `RUN INVALID FOR VICTORY PROOF`, places nothing more for
+   that faction and leaves the layout alone (no delete, so no refund).
+5. **Work.** Conscious AI soldiers of the leased squad who stand at the layout
+   and carry an entrenching tool (carried anywhere on them: unlike the
+   player's action, an AI job does not put it in hand or play its animation)
+   each add, per completed action duration, the
+   tool's construction value through `SCR_CampaignBuildingLayoutComponent
+   .AddBuildingValue`, as the client action's RPC does (x2 only for the stock
+   qualified role and label). Time counts only between consecutive ticks a
+   soldier is there, never from before arrival, while paused or across a
+   gap. No soldier there, no progress; never `SetBuildingValue`, never
+   instant. If nobody is working, construction's own orders are done, and
+   there was no progress for 20 s, the crew gets one Move back to the
+   layout (at most 8 per build).
+6. **Done.** Only the game's evidence counts: a new base of the faction,
+   within 100 m of the point, that did not exist at placement. The game then
+   completes its task. An HQ Stavka placed has no builder player, so
+   `SCR_EstablishBaseTaskEntity.OnHQCompositionSpawned` takes the faction
+   Stavka placed it for; every other rule is the game's. The game's terminal
+   state for that task (`SCR_Task.GetOnTaskStateChanged`, set just before it
+   deletes the task) is recorded read-only: only an observed `COMPLETED`
+   proves completion, `FAILED` or `CANCELLED` disprove it, and none observed
+   leaves completion unproven whatever the base shows.
+
+**Stops.** A player in the commander role, or the seat released, stops
+construction at once: its own waypoints go, the lease is returned once, and
+the task and any layout stay with the game, reported read only. While such a
+task lives no second Establish is offered or paid. The game ending its task
+after placement, a lost lease or a lost squad stops work the same way. A short
+lapse of control with no seat event pauses; after 10 s the build is released.
+A task is cancelled through the game only while the live seat is Stavka's.
+A stuck step is given up after 240 s, and a failed site is barred, with a
+300 s back-off.
+
+**What a native run must show** (the integrated smoke on the logistics
+branch, with `StavkaHqConstructionChecks`): options only after a negotiated
+connect and with no Seize task needed; the stock task; a refused transfer
+costing nothing; exactly 500 charged before any work; no progress with no
+one present; a new base with two-way HQ radio (`BaseBuilt`), the layout
+held by the task (`HqRecorded`) and an observed `COMPLETED` (`TaskCompleted`;
+`Built` is all three);
+takeover, task-end and lost-truck behaviour; the transmitted activity; and no
+`RUN INVALID` marker.
