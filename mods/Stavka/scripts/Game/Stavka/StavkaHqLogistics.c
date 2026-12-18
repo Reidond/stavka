@@ -71,6 +71,19 @@ class StavkaHqMoveFailedWatch
     string at = "gone";
     if (truck) at = string.Format("%1 bearing %2", truck.GetOrigin(), Math.Round(truck.GetYawPitchRoll()[0]));
     Print(string.Format("[Stavka] Logistics: %1 task %2: the game's group move failed (%3), stage %4, vehicle is the truck %5, waypoint related %6, move location %7, truck %8, goal %9.", delivery.faction, delivery.taskId, typename.EnumToString(EMoveError, moveResult), delivery.stage, truck && vehicleUsed == truck, isWaypointRelated, moveLocation, at, delivery.target), LogLevel.WARNING);
+    // Recorded only (no order, no removal here): a stock STUCK of this
+    // delivery's own truck on its current drive order, the waypoint still
+    // the group's and the move location its issued point.
+    if (moveResult != EMoveError.STUCK || !truck || vehicleUsed != truck || !isWaypointRelated) return;
+    if (delivery.stage != "to_site" && delivery.stage != "to_load") return;
+    if (!delivery.group || !delivery.current) return;
+    array<AIWaypoint> waypoints = {};
+    delivery.group.GetWaypoints(waypoints);
+    if (!waypoints.Contains(delivery.current) || vector.DistanceXZ(moveLocation, delivery.issuedPoint) > 1) return;
+    delivery.stuckOrder = delivery.orders;
+    delivery.stuckAt = StavkaHqSquads.Now();
+    delivery.stuckPos = truck.GetOrigin();
+    Print(string.Format("[Stavka] Logistics: %1 task %2: recorded the stock STUCK of this truck on drive order %3 (%4) at %5 s.", delivery.faction, delivery.taskId, delivery.orders, delivery.stage, delivery.stuckAt), LogLevel.NORMAL);
   }
 
   void ~StavkaHqMoveFailedWatch()
@@ -178,6 +191,32 @@ class StavkaHqDelivery
   vector altFailed;
   string altWhy;
   ref StavkaHqParkEvidence offerPark;
+  // A stock STUCK of this truck on drive order stuckOrder (-1: none), when
+  // and where; recorded by the move-failed callback, never acted on there.
+  // Boarding tries made while that order is still the last one issued (no
+  // drive since, no pause) are a recovery after it.
+  int stuckOrder = -1;
+  float stuckAt = -1;
+  vector stuckPos;
+  bool recovery;
+  // Inside a recovery try only: continuous positive evidence that the group
+  // get-in is pending while the on-foot crew, the leader among them, stands
+  // idle and safe with membership and seats unchanged, in game time from the
+  // first valid sample. The members' places and the seat state at the last
+  // sample, for the unchanged and no-approach checks.
+  float idleFirstAt = -1;
+  float idleLastAt = -1;
+  int idleSamples;
+  float idleMaxGap;
+  string idleSeats;
+  ref map<string, vector> idlePlaces = new map<string, vector>();
+  // Tries ended early on that evidence, and the last one's evidence line.
+  int idleEnds;
+  string idleEvidence;
+  float idleEndFirstAt = -1;
+  float idleEndSpan;
+  int idleEndSamples;
+  float idleEndGap;
   // The current boarding waypoint and how it left the group's list:
   // completed, removed, or "" while pending.
   AIWaypoint boardWaypoint;
@@ -257,6 +296,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
   static const float STOPPED_SECONDS = 3;
   // Standstill samples further apart than this are a missing sample.
   static const float PARK_SAMPLE_GAP = 1.5;
+  // A recovery boarding try after a stock STUCK ends early after this much
+  // game time of continuous idle evidence (BoardIdle); idle members move at
+  // most IDLE_STEP between samples and never closer to the truck.
+  static const float IDLE_SECONDS = 30;
+  static const float IDLE_STEP = 0.3;
+  static const float IDLE_CLOSER = 0.1;
   // A boarding waypoint still pending after this counts as a failed try.
   static const float BOARD_SECONDS = 180;
   // Boarding tries before the delivery is given up as stuck.
@@ -589,6 +634,32 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return true;
   }
 
+  // Read-only evidence: recovery boarding tries after a stock STUCK that
+  // ended early on idle evidence, the last one's evidence line, first idle
+  // sample time, span, sample count and widest gap, and the recorded STUCK
+  // (game time, -1: none). False: no delivery.
+  static bool BoardIdleEvidence(string faction, string taskId, out int ends, out string evidence, out float firstAt, out float span, out int samples, out float gap, out float stuckAt)
+  {
+    ends = 0;
+    evidence = "";
+    firstAt = -1;
+    span = 0;
+    samples = 0;
+    gap = 0;
+    stuckAt = -1;
+    if (!s_Instance) return false;
+    StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
+    if (!delivery) return false;
+    ends = delivery.idleEnds;
+    evidence = delivery.idleEvidence;
+    firstAt = delivery.idleEndFirstAt;
+    span = delivery.idleEndSpan;
+    samples = delivery.idleEndSamples;
+    gap = delivery.idleEndGap;
+    stuckAt = delivery.stuckAt;
+    return true;
+  }
+
   // Read-only evidence: how the truck parked for this task (a copy), or null.
   static StavkaHqParkEvidence Park(string faction, string taskId)
   {
@@ -747,7 +818,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
         Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the group leader is not aboard the truck (" + Seats(delivery) + " | " + Access(delivery) + ").", LogLevel.WARNING);
         if (++delivery.retries >= BOARD_TRIES)
         {
-          string aboard = "the group leader could not board the truck for the reload";
+          string leg = "the drive to the site";
+          if (Supplies(delivery.truck) < delivery.needed) leg = "the reload";
+          string aboard = "the group leader could not board the truck for " + leg;
           Halt(delivery, aboard);
           Unavailable(delivery, "stuck", aboard);
           return;
@@ -910,6 +983,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
       delivery.resume = delivery.stage;
       delivery.stage = "paused";
       ResetParked(delivery);
+      // A lapse ends any recovery after a STUCK.
+      delivery.stuckOrder = -1;
+      delivery.recovery = false;
+      ResetIdle(delivery);
       delivery.idle = 0;
       Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + " paused at " + delivery.resume + ": Stavka is not in control of " + delivery.faction + ".", LogLevel.NORMAL);
       return;
@@ -1153,6 +1230,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   {
     delivery.stage = "board";
     ResetParked(delivery);
+    // Each try starts its idle evidence from nothing.
+    ResetIdle(delivery);
+    delivery.recovery = delivery.stuckOrder >= 0 && delivery.stuckOrder == delivery.orders;
     // As the game's own get-in command (SCR_ContextGetInGroupCommand in
     // Configs/Commanding/Commands.conf): at the truck's position, with that
     // command's completion radius. The prefab's 5 m can leave the group's
@@ -1200,7 +1280,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.boardEnd = "";
     if (!Give(delivery, waypoint)) return;
     delivery.waited = 0;
-    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": boarding try " + (delivery.retries + 1).ToString() + " of " + BOARD_TRIES.ToString() + string.Format(", waypoint at the truck, radius %1, gate %2: ", waypoint.GetCompletionRadius(), typename.EnumToString(EAIWaypointCompletionType, waypoint.GetCompletionType())) + Access(delivery) + ".", LogLevel.NORMAL);
+    string after = "";
+    if (delivery.recovery) after = string.Format(" (after the stock STUCK of drive order %1 at %2 s)", delivery.stuckOrder, delivery.stuckAt);
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": boarding try " + (delivery.retries + 1).ToString() + " of " + BOARD_TRIES.ToString() + after + string.Format(", waypoint at the truck, radius %1, gate %2: ", waypoint.GetCompletionRadius(), typename.EnumToString(EAIWaypointCompletionType, waypoint.GetCompletionType())) + Access(delivery) + ".", LogLevel.NORMAL);
   }
 
   // A member's stable identity within the squad for the log: its index in
@@ -1493,8 +1575,14 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (delivery.current && Pending(delivery, delivery.current))
     {
       delivery.waited += TICK_SECONDS;
-      if (delivery.waited < BOARD_SECONDS) return false;
+      // Only a recovery try after a stock STUCK can end before
+      // BOARD_SECONDS, and only on IDLE_SECONDS of positive idle evidence;
+      // it then goes on exactly as a timed-out try.
+      bool idle = false;
+      if (delivery.recovery) idle = BoardIdle(delivery);
+      if (!idle && delivery.waited < BOARD_SECONDS) return false;
     }
+    else ResetIdle(delivery);
     BaseCompartmentSlot pilot = delivery.truck.GetPilotCompartmentSlot();
     IEntity driver;
     if (pilot) driver = pilot.GetOccupant();
@@ -1690,6 +1778,147 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.parkMaxGap = 0;
   }
 
+  protected static void ResetIdle(StavkaHqDelivery delivery)
+  {
+    delivery.idleFirstAt = -1;
+    delivery.idleLastAt = -1;
+    delivery.idleSamples = 0;
+    delivery.idleMaxGap = 0;
+    delivery.idleSeats = "";
+    delivery.idlePlaces.Clear();
+  }
+
+  // One sample of the recovery try's idle evidence; true once it spans
+  // IDLE_SECONDS. A valid sample needs, all read now: the group's current
+  // action the stock SCR_AIGetInActivity with our boarding waypoint pending;
+  // no target cluster in the group's perception; the leader on foot; every
+  // member on foot running exactly SCR_AIIdleBehavior (no get-in, move or
+  // unsafe-area behaviour) with a SAFE threat state; members and seats as at
+  // the first sample; each on-foot member within IDLE_STEP of its last place
+  // and no closer to the truck. Anything unreadable, any other state or a
+  // gap over PARK_SAMPLE_GAP starts the evidence again.
+  protected static bool BoardIdle(StavkaHqDelivery delivery)
+  {
+    float now = StavkaHqSquads.Now();
+    if (IdleFault(delivery) != "")
+    {
+      ResetIdle(delivery);
+      return false;
+    }
+    // A valid sample after a gap, a change of members or seats, or a move:
+    // the evidence starts again from this sample.
+    if (delivery.idleFirstAt >= 0 && (now - delivery.idleLastAt > PARK_SAMPLE_GAP || Signature(delivery) != delivery.idleSeats || Approached(delivery)))
+      ResetIdle(delivery);
+    if (delivery.idleFirstAt < 0)
+    {
+      delivery.idleFirstAt = now;
+      delivery.idleSamples = 0;
+      delivery.idleMaxGap = 0;
+      delivery.idleSeats = Signature(delivery);
+    }
+    else delivery.idleMaxGap = Math.Max(delivery.idleMaxGap, now - delivery.idleLastAt);
+    delivery.idleLastAt = now;
+    delivery.idleSamples++;
+    Places(delivery);
+    if (delivery.idleLastAt - delivery.idleFirstAt < IDLE_SECONDS) return false;
+    delivery.idleEnds++;
+    delivery.idleEndFirstAt = delivery.idleFirstAt;
+    delivery.idleEndSpan = delivery.idleLastAt - delivery.idleFirstAt;
+    delivery.idleEndSamples = delivery.idleSamples;
+    delivery.idleEndGap = delivery.idleMaxGap;
+    delivery.idleEvidence = string.Format("try %1, idle from %2 s to %3 s (%4 s), %5 samples, widest gap %6 s; on foot: %7", delivery.retries + 1, delivery.idleFirstAt, delivery.idleLastAt, delivery.idleLastAt - delivery.idleFirstAt, delivery.idleSamples, delivery.idleMaxGap, NotAboard(delivery));
+    Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": boarding after the stock STUCK ends early: the group get-in is pending with the crew on foot idle; " + delivery.idleEvidence + ".", LogLevel.WARNING);
+    ResetIdle(delivery);
+    return true;
+  }
+
+  // Why this tick is not a valid idle sample, or "".
+  protected static string IdleFault(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group || !delivery.truck || !delivery.current || !delivery.boardWaypoint || delivery.current != delivery.boardWaypoint) return "no boarding waypoint";
+    if (!Pending(delivery, delivery.current)) return "waypoint not pending";
+    SCR_AIGroupUtilityComponent utility = delivery.group.GetGroupUtilityComponent();
+    if (!utility || !SCR_AIGetInActivity.Cast(utility.GetCurrentAction())) return "no group get-in";
+    if (!utility.m_Perception || !utility.m_Perception.m_aTargetClusters || !utility.m_Perception.m_aTargetClusters.IsEmpty()) return "targets known or unreadable";
+    ChimeraCharacter leader = ChimeraCharacter.Cast(delivery.group.GetLeaderEntity());
+    if (!leader || leader.IsInVehicle()) return "leader not on foot";
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    if (agents.IsEmpty()) return "no members";
+    foreach (AIAgent agent : agents)
+    {
+      ChimeraCharacter body = ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!body) return "member unreadable";
+      SCR_CharacterDamageManagerComponent damage = SCR_CharacterDamageManagerComponent.Cast(body.GetDamageManager());
+      if (!damage || damage.GetState() == EDamageState.DESTROYED) return "member dead or unreadable";
+      if (body.IsInVehicle()) continue;
+      SCR_AIUtilityComponent member = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      if (!member || !member.m_ThreatSystem) return "member AI unreadable";
+      AIActionBase action = member.GetCurrentAction();
+      if (!action || action.Type() != SCR_AIIdleBehavior) return "member not idle";
+      if (member.m_ThreatSystem.GetState() != EAIThreatState.SAFE) return "member not safe";
+    }
+    return "";
+  }
+
+  // Each member and its seat state: index, replication id, and the vehicle
+  // and compartment it is in.
+  protected static string Signature(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group) return "";
+    string text;
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (int i, AIAgent agent : agents)
+    {
+      ChimeraCharacter body = ChimeraCharacter.Cast(agent.GetControlledEntity());
+      string seat = "unreadable";
+      CompartmentAccessComponent access;
+      if (body) access = body.GetCompartmentAccessComponent();
+      if (access)
+      {
+        seat = "foot";
+        IEntity vehicle = access.GetVehicleIn(body);
+        if (vehicle == delivery.truck) seat = "truck";
+        else if (vehicle) seat = "other";
+        if (vehicle && access.GetCompartment()) seat += ":" + access.GetCompartment().Type().ToString();
+      }
+      text += MemberId(delivery.group, body) + "=" + seat + ";";
+    }
+    return text + Seats(delivery);
+  }
+
+  // Any on-foot member moved more than IDLE_STEP since the last sample or
+  // got closer to the truck; also true when a place cannot be compared.
+  protected static bool Approached(StavkaHqDelivery delivery)
+  {
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      ChimeraCharacter body = ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!body || body.IsInVehicle()) continue;
+      vector last;
+      if (!delivery.idlePlaces.Find(MemberId(delivery.group, body), last)) return true;
+      vector here = body.GetOrigin();
+      if (vector.Distance(here, last) > IDLE_STEP) return true;
+      if (vector.Distance(here, delivery.truck.GetOrigin()) < vector.Distance(last, delivery.truck.GetOrigin()) - IDLE_CLOSER) return true;
+    }
+    return false;
+  }
+
+  protected static void Places(StavkaHqDelivery delivery)
+  {
+    delivery.idlePlaces.Clear();
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      ChimeraCharacter body = ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (body && !body.IsInVehicle()) delivery.idlePlaces.Insert(MemberId(delivery.group, body), body.GetOrigin());
+    }
+  }
+
   // A squad driver and the real leader in this truck.
   protected static bool Crewed(StavkaHqDelivery delivery)
   {
@@ -1741,7 +1970,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
         Unavailable(delivery, "stuck", gone);
         return;
       }
-      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the squad driver or the leader left the truck en route (" + Seats(delivery) + "; not aboard: " + NotAboard(delivery) + "); boarding again.", LogLevel.WARNING);
+      string sequence = "the squad driver or the leader left the truck en route";
+      if (delivery.stuckOrder >= 0 && delivery.stuckOrder == delivery.orders)
+        sequence = string.Format("after the stock STUCK of this drive order at %1 s, the squad driver or the leader is not in the truck", delivery.stuckAt);
+      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": " + sequence + " (" + Seats(delivery) + "; not aboard: " + NotAboard(delivery) + "); boarding again.", LogLevel.WARNING);
       delivery.retries = 0;
       Board(delivery);
       return;

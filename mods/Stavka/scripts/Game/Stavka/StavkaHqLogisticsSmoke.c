@@ -130,6 +130,10 @@ class StavkaHqLogisticsSmoke
   bool unpaidFailed;
   // 1: the starter truck as the game gave it; 2: the same truck again, short.
   int round = 1;
+  // Recovery boarding tries seen ending early (BoardIdleObserve).
+  string idleTask;
+  int idleTaskEnds;
+  int idleSeen;
   IEntity firstTruck;
   // The first truck's replication id, kept when round 1 is offered, so a
   // truck destroyed later cannot erase the same-truck proof.
@@ -415,6 +419,7 @@ class StavkaHqLogisticsSmoke
       return;
     }
 
+    if (phase == "moving") BoardIdleObserve();
     if (phase == "moving")
     {
       Unpaid();
@@ -954,6 +959,28 @@ class StavkaHqLogisticsSmoke
     Check(altFrom >= StavkaHqLogistics.PARK_MIN + StavkaHqLogistics.ALT_COMPLETION && altFrom <= StavkaHqLogistics.PARK_RADIUS - StavkaHqLogistics.ALT_COMPLETION && apart >= StavkaHqLogistics.ALT_DISTINCT, engine + ": the alternative parking point keeps its completion circle inside the parking band, clear of the failed issued point", alt);
   }
 
+  // Read-only: each recovery boarding try that logistics ended early after
+  // a stock STUCK of its truck, checked once when first seen: a STUCK was
+  // recorded before the idle evidence began, and the evidence spans at
+  // least 30 s of game time in unbroken samples.
+  void BoardIdleObserve()
+  {
+    if (taskId.IsEmpty()) return;
+    int ends, samples;
+    string evidence;
+    float firstAt, span, gap, stuckAt;
+    if (!StavkaHqLogistics.BoardIdleEvidence(engine, taskId, ends, evidence, firstAt, span, samples, gap, stuckAt)) return;
+    if (taskId == idleTask && ends <= idleTaskEnds) return;
+    if (taskId != idleTask) idleTaskEnds = 0;
+    idleTask = taskId;
+    if (ends <= idleTaskEnds) return;
+    idleTaskEnds = ends;
+    idleSeen++;
+    string detail = string.Format("%1; STUCK recorded at %2 s, idle from %3 s for %4 s, %5 samples, widest gap %6 s", evidence, stuckAt, firstAt, span, samples, gap);
+    Print("[StavkaHqLogisticsSmoke] " + taskId + " recovery boarding ended early: " + detail + ".", LogLevel.NORMAL);
+    Check(stuckAt >= 0 && firstAt >= stuckAt && span >= StavkaHqLogistics.IDLE_SECONDS && samples >= 2 && gap <= StavkaHqLogistics.PARK_SAMPLE_GAP, engine + ": a recovery boarding try ended early only after a recorded STUCK and at least 30 s of unbroken idle evidence", detail);
+  }
+
   void Unpaid()
   {
     unpaidChecks++;
@@ -1245,6 +1272,8 @@ class StavkaHqLogisticsSmoke
     }
     if (caseName != "" && !caseTriggered && !CaseUnprovenListed()) Unproven("case " + caseName + ": not triggered", "the run ended before the case's trigger held: " + why);
     if (round == 2 && !reloadChecked && !taskId.IsEmpty()) Reload(true);
+    BoardIdleObserve();
+    if (idleSeen == 0) Unproven("a recovery boarding try after a stock STUCK ending early on idle evidence", "not observed in this run");
     if (!reloadProven) Unproven("the reload trip (a truck short of the price loads at a friendly base)", "round " + round.ToString() + " ended without a verified reload receipt");
     string status = "passed";
     if (failed) status = "failed";
