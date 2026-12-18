@@ -536,6 +536,7 @@ modded class SCR_BaseGameMode
     // Squad execution follows the seats' events; it keeps no state across
     // worlds that the reset above would need to clear.
     StavkaHqSquads.Subscribe();
+    StavkaHqSquads.RegisterActivity();
     // `-stavkaSmoke 1 -stavkaSmokeHqSquads 1`: the squad execution run owns
     // the process (StavkaHqSquadsSmoke.c). It starts here, after the reset,
     // so its seats do not depend on the order of modded game modes.
