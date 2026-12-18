@@ -426,8 +426,19 @@ reaches other code through `GetOnProvidedTaskMade()` (faction, kind, task id);
 `GetOnTaskMade()` stays Seize only. Seats, holds and providers belong to one
 world: every game mode start clears them, so a provider registers after
 `super.OnGameModeStart()`. Selection, task and receipt lines name the seat
-(`[Stavka] HQ US select …`, `[Stavka] Receipt US c1-7: …`). **Pending:** no provider ships in
-this addon yet. `-stavkaSmoke 1 -stavkaSmokeHq 1 -stavkaSmokeHqProvider 1`
+(`[Stavka] HQ US select …`, `[Stavka] Receipt US c1-7: …`). The addon's
+construction (`StavkaHqConstruction`) registers for `establish`. On release
+(the grant's end, the bridge stopping, the mission's end) the seat's state is
+rebuilt at once, before the next tick is built: no options (the revision moves
+if they were listed), Seize tasks without activity, and each establish task
+the provider last reported that the game still holds live, with its id, kind,
+target and the game's own state and an idle activity (`groups` 0,
+`members_alive` 0, `stage` `idle`, no vehicles or supplies). From then on no
+provider is asked; a later refresh only reads the game, so the final ack
+tick and an outcome tick never carry the last moving activity, and an ended
+task drops out. After the release no seat-change event fires and nothing
+claims the seat back; the release event alone ends Stavka's work. A player
+in the role is not a release: tasks stay the provider's. `-stavkaSmoke 1 -stavkaSmokeHq 1 -stavkaSmokeHqProvider 1`
 checks the seam on real US bridges behind `StavkaFixtureTransport`, with a
 stand-in provider: never asked without a 200 to a connect that declared
 `hq_construction` (undeclared, refused), the revision, refusals, the one live
@@ -972,3 +983,189 @@ held by the task (`HqRecorded`) and an observed `COMPLETED` (`TaskCompleted`;
 `Built` is all three);
 takeover, task-end and lost-truck behaviour; the transmitted activity; and no
 `RUN INVALID` marker.
+
+## Logistics
+
+`scripts/Game/Stavka/StavkaHqLogistics.c` brings the engineer truck to a
+native Establish task in an `hq_construction` epoch. Construction
+(`StavkaHqConstruction.c`) owns the seam: it registers nothing of this file's,
+this file registers a `StavkaHqTruckSource`, and construction asks `Ready()`
+before it lists an Establish option, `Want()` once the game's task exists and
+`Done()` when it is finished with the task.
+
+Everything comes from the game:
+
+- The truck is the engineer truck the game gives the faction at its
+  headquarters at match start (`SCR_CampaignMilitaryBaseComponent`
+  `SpawnStartingVehicles`; `Ural4320_engineer_filled.et` or
+  `M923A1_engineer_MERDC_filled.et`, 800 supplies in its box). It is used only
+  while it is intact, nobody is in it, no player owns it
+  (`SCR_VehicleSpawnProtectionComponent`) and the game's transport groups have
+  not selected it (`SCR_SuppliesTransportSystem`). Nothing is bought: the depot
+  (`SCR_CatalogEntitySpawnerComponent.GetRequestState`) refuses a requester that
+  is not a player, so an AI commander has no request to make. Losing the truck
+  ends Establish for the match.
+- Supplies are what the truck's box holds: the resource container of the
+  building provider construction places from (`SERVICE_HQ` trait), read the
+  same way construction reads it, with the pool the game's budget charges
+  readable too. A truck without that provider, trait, or readable amounts is
+  never taken. A reload also needs the game's load path
+  (`SCR_LoadSuppliesWaypoint`, which fills the truck's own
+  `SCR_ResourceComponent`) to reach that same box; otherwise a short truck is
+  reported `no_supplies` before any squad is leased. A truck short of what construction
+  asks for is driven to the nearest friendly base that can cover the rest and
+  loaded with the game's AI load waypoint (`SCR_LoadSuppliesWaypoint`), which
+  takes the supplies from that base and fills the truck up to its capacity,
+  not just the shortfall. The base is checked again before the drive, every
+  second on the way and before loading (it still exists, is initialized, is
+  the faction's and holds what the truck lacks); a base that fails is replaced
+  once by another. A load starts only with the group leader in this truck
+  (the game fills the leader's vehicle), the truck inside the base's radius
+  and the base's default consumer consuming, and only when the game's load
+  path into the truck's box and both opening amounts (box and base) read
+  right then; otherwise the load is refused before its receipt opens or the
+  game's waypoint is issued, so an `unverified` receipt only ever comes from
+  a load cut short later (the truck or its box gone mid-load). It stops at once if its base
+  changes hands or vanishes, and ends when 30 s pass with nothing loaded. Its
+  receipt logs the truck's box and the base's supplies before and after; a
+  truck that gained anything without a readable, positive loss of its base,
+  or half a unit or more beyond that loss, marks the match invalid (so a box
+  499 -> 500 with the base 1 -> 1 is invalid, 300 -> 800 against 1000 -> 500
+  is ok), refuses every later delivery
+  (`no_supplies`, checked again right before a truck or squad is taken) and is
+  never counted as delivered. Only a positive truck gain needs a payer: a base
+  that rose during the load with no truck gain is no refill. The game credits
+  an HQ a regular supply package on its own schedule, capped to its free
+  storage (`SCR_CampaignMilitaryBaseComponent.AddRegularSupplyPackage`), even
+  with base regeneration off; such a package landing in the base during a
+  load lowers its measured loss and can only make the check stricter. Between
+  two receipts it is a possible explanation of an HQ that rose (seen in two
+  offline runs: 700 to 1000 at a 1000-storage MOB), not an observed deposit; the smoke logs
+  every HQ supply change with the game's income figures to tell.
+- A squad leased from the squad executor (`StavkaHqSquads`) boards, drives and
+  parks with the waypoints of the game's own resupply solver
+  (`SCR_ResupplyTaskSolver`): `E_AIWaypoint_GetInSelected`, then
+  `E_AIWaypoint_Move` at a road point from
+  `RoadNetworkManager.GetReachableWaypointInRoad` when that still ends within
+  reach. It aims 20 m from the HQ point on its own side, since the truck would
+  obstruct the HQ; standing still between 12 and 30 m from the point, with all
+  of this file's waypoints removed, the truck and its crew are offered to
+  construction. A truck that stops closer than 12 m to the point is moved
+  clear of it up to twice. Construction moves the squad's lease to itself
+  inside that call (`StavkaHqSquads.Transfer`) before it orders the crew; a
+  refused offer leaves the lease here, and a delivery stopped before acceptance
+  returns it once.
+
+A delivery that cannot happen is reported once per task
+(`StavkaHqConstruction.TruckUnavailable`) with one of `no_truck`, `no_squad`,
+`no_supplies`, `stuck` (one new move after 120 s without 10 m of progress,
+renewed only by real progress toward the goal, then given up; three boarding
+tries of at most 180 s each) or `lost` (destroyed, gone, a player got in or owns it, or the game's
+transport groups selected it; checked every second and, through `Usable()`, by
+construction right before it places the HQ). Construction cancels
+that task with the game's own cancel and lists no Establish option until
+`Ready()` is true again.
+
+While the truck is on its way, `Activity()` gives construction the truck
+(`vehicles` 1), the box's supplies once parked within 30 m of the point, and
+the leased squad with its living members (`groups` 1, `members_alive`), which
+`hq.tasks[].activity` carries with stage `moving`. After an accepted offer
+construction counts its own crew.
+
+Boarding uses the game's get-in waypoint as the game's own get-in command
+places it (`SCR_ContextGetInGroupCommand`, `Configs/Commanding/Commands.conf`):
+at the truck, with that command's 20 m completion radius and no player
+priority. With the prefab's 5 m the squad's move to the truck could fail
+before any get-in started, and the waypoint then completed with nobody
+aboard. The game's get-in activity fails as
+a whole when a member cannot take the seat it was given; it then completes the
+waypoint and drops the truck from the group's vehicles. After a failed try the
+waypoint asks for the wheel only, so one member boards; the others keep their
+stock orders. A failed try waits, uncounted and for at most 45 s, while a
+non-leader member runs the game's unsafe-area reaction
+(`SCR_AIMoveFromUnsafeAreaBehavior`, which `SCR_CampaignBuildingLayoutComponent`
+broadcasts around a layout being built). The first try always uses the
+prefab's `All` gate. A disclosed adaptation: a retry after `All` failed, with
+the real leader within 20 m of the truck and a non-leader member held by that
+reaction or more than 20 m from the truck, completes on the leader instead
+(`AIWaypoint.SetCompletionType(EAIWaypointCompletionType.Leader)`, which
+`SCR_AIDecoTestIsInVehicleCondition` reads as "the leader sits in a vehicle"),
+asks for the wheel and cargo, and logs who was apart and where. No member is
+detached, moved, or left out of the lease.
+
+Every new drive order (after boarding, a load, a replan, a stall's new move or
+a repark) needs a squad member at the wheel and the real group leader in this
+truck; otherwise one bounded boarding picks the leg again, and a second lapse
+is `stuck`. On the way the same two are checked every second. The truck's own
+move waypoints complete on the leader (`EAIWaypointCompletionType.Leader`):
+the stock `AIWaypoint_Move.et` completes on any member, so a member on foot
+(the engineer trucks seat three, the squad has four) could end the truck's
+drive. Arrival is judged on the truck only: inside the goal's radius, crewed
+and standing still for 3 s without a break. A stall window in which the truck
+covered at least 50 m without getting closer is a detour, granted by the
+clock only while the whole window fits what is left of 360 s for that goal;
+one with less movement, or past the allowance, is a stall. The game's group
+move-failed event (`SCR_AIGroupUtilityComponent.GetOnMoveFailed`, as
+`SCR_ResupplyTaskSolver` observes it) is logged with its `EMoveError`, whether
+the failed vehicle is the truck, the truck's position and bearing and the
+goal; this file only adds and removes its own listener. Resume after a pause
+checks the driver and the leader again. Nobody is put in a seat by script and
+no unit is moved. Each try and each failure log the
+waypoint's seat allowance, the pilot seat's lock, reservation and doors,
+whether the AI may drive the truck, the group's known vehicles, the leader's
+seat and distance, the waypoint's completion gate with each member's
+distance, and whether the waypoint was completed or removed. While the truck
+is on its way, the group's and each member's current AI action is logged when
+it changed, at most once in 30 s. A drive waypoint that completes or is
+removed logs the driver, whether the leader is in the truck, and every
+member's distance to it.
+
+The leased members are kept out of the engine's maximum AI LOD while
+logistics holds them (`AIAgent.PreventMaxLOD`, as `SCR_ResupplyTaskSolver`
+does), and each is allowed again once when the delivery stops, the lease ends
+or goes back.
+
+Every 30 s while logistics holds the lease it prints one capacity line:
+
+```text
+[Stavka] Capacity v1 lease f=<F> squad=<id> lessee=logistics task=<task id> stage=<moving|waiting|paused> dist_m=<int|-1> build=-1/-1 workers=0 since_progress_s=<int> why=<crew_spawning|boarding_no_driver|no_driver|no_progress|loading|no_supplies|->
+```
+
+Progress is a new best distance toward the current goal by 10 m (never reset
+by a re-issued move), a squad driver taking the wheel, or a load gain.
+`no_progress` clears when such progress resumes, moving or not.
+
+A player always wins. A player in the commander seat, the seat's release, a
+player in the truck or the squad executor ending the lease stop the delivery in
+that second. Before every order, and every second, the squad must still be
+leased here by the executor's own book, with no player in the group or
+controlling a member and no order on the group but this file's; anything
+else stops the delivery (`no_squad`) without adding to anyone's orders. A
+squad still waiting for its members from the engine's spawn queue is given
+nothing and not timed. Only this file's waypoints are removed, so whatever a player
+ordered stays, and the truck and its supplies stay where they are. Nothing is
+despawned or refunded. A player taking the worker squad (the lease ends with
+`player`) while Stavka still holds the seat is reported as `no_squad`, so
+construction cancels the task once. When the seat was taken or released,
+before or after the lease ends, construction stops by itself, keeps the
+game's task live and read-only, and its `Done("player")` or
+`Done("released")` returns a lease still held here, once.
+
+If Stavka's control lapses without a seat event (a brief `InControl()` false
+before the seat poll), the delivery pauses: its waypoints come off at once,
+and after 10 s the lease goes back too. Control back in time resumes the
+stage; back after the lease went home, the task is reported `no_squad` once.
+A stopped delivery that construction has not finished 5 s after Stavka is in
+control again returns its lease and is reported once, so no build waits
+forever. Nothing is reported while a player holds the seat.
+
+The log lines, in this form (seen in offline runs on 1.9.0.42):
+
+```text
+[Stavka] Logistics: <faction> task <task id>: starter truck <prefab> with box <n>, pool <n> supplies, <d> m from the placement point; squad <id> boards it once a member of it is alive.
+[Stavka] Logistics: <faction> task <task id>: boarding try <n> of 3, waypoint at the truck, radius 20, gate <All|Leader>: allowance driver=<0|1> gunner=0 cargo=<0|1>, pilot locked=… reserved=… doors=<open>/<all>, can_be_piloted=…, group vehicles=<n>, leader aboard=… at <d> m, gate type=All radius=20 within=… m<i> <to waypoint>/<to truck> m…, waypoint <pending|completed|removed>.
+[Stavka] Logistics: <faction> task <task id>: a squad member is at the wheel (<seats> | <access>).
+[Stavka] Logistics: <faction> task <task id>: driving (to_site), <d> m to go.
+[Stavka] Logistics: <faction> task <task id>: en route (to_site), <d> m to the goal, driver squad, <v> m/s, <s> s since progress.
+[Stavka] Logistics: <faction> task <task id>: truck parked <d> m from the placement point with box <n>, pool <n> supplies; construction took it and its crew (squad <id>).
+```
