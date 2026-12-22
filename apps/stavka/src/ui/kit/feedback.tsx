@@ -86,11 +86,12 @@ export function Banner(props: {
   );
 }
 
+/** A call that failed, under `title` unless the failure says itself what is known. */
 export function FailureBanner(props: { readonly title: string; readonly error: Failure }) {
   return (
     <Banner
       tone="error"
-      title={props.title}
+      title={props.error.title ?? props.title}
       description={`${props.error.message} (${props.error.code})`}
     />
   );

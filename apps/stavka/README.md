@@ -28,14 +28,15 @@ Disconnected sessions can resume, so their controls remain available under Detai
 
 An action that cannot be taken back in the running mission is confirmed in a dialog: `Revoke AI`,
 `End mission` and, on a native seat, `Switch to rules`, which gives the seat back to the game. A
-dialog is about the mission it was opened for: its request names that mission's epoch, so when the
-mission restarts while the dialog is open the Commander refuses it (`STALE_EPOCH`) and the new
-mission is not touched. `Switch to LLM` waits for a grant that still has time and budget. An ended
+grant and `End mission` name the epoch of the mission their dialog was opened for, so when the
+mission restarts while the dialog is open the Commander refuses them (`STALE_EPOCH`) and the new
+mission is not touched. A revoke and a mode switch name no epoch. `Switch to LLM` waits for a grant that still has time and budget. An ended
 squad session has no actions; an ended native seat keeps its grant for the debrief.
 
 A write has a time limit like a read (30 s; longer where the server itself may take longer: 130 s
 to start, stop or restart the server, 75 s for a probe and 225 s for a save of the mapping). Past it
-the controls can be used again, and the page says that the change may still have been made.
+the controls can be used again. A write whose answer was lost, by the limit or by a broken
+connection, is never called failed: the page says that the change may still have been made.
 
 ## Command line
 

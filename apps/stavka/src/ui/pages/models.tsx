@@ -67,13 +67,6 @@ function TierEditor(props: {
   const [drafts, setDrafts] = useState(() => draftsFrom(props.mapping));
   const [probes, setProbes] = useState<Partial<Record<Tier, ProbeResult>>>({});
   const [probing, setProbing] = useState<Tier | null>(null);
-  // A saved mapping replaces what was typed and probed here before it.
-  const [saved, setSaved] = useState(props.mapping.updated_at_ms);
-  if (saved !== props.mapping.updated_at_ms) {
-    setSaved(props.mapping.updated_at_ms);
-    setDrafts(draftsFrom(props.mapping));
-    setProbes({});
-  }
   const save = useAction(
     (api, payload: TierSettings) => api.models.putTiers({ payload }),
     props.onChanged,
@@ -90,6 +83,15 @@ function TierEditor(props: {
     },
     PROBE_TIMEOUT_MS,
   );
+  // A saved mapping replaces what was typed, probed and refused here before it.
+  const [saved, setSaved] = useState(props.mapping.updated_at_ms);
+  if (saved !== props.mapping.updated_at_ms) {
+    setSaved(props.mapping.updated_at_ms);
+    setDrafts(draftsFrom(props.mapping));
+    setProbes({});
+    save.clear();
+    probe.clear();
+  }
   const settings = settingsFrom(drafts);
   const edit = (tier: Tier, change: Partial<Draft>) =>
     setDrafts({ ...drafts, [tier]: { ...drafts[tier], ...change } });

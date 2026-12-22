@@ -5,7 +5,7 @@ import {
   StackIcon,
   UserCircleIcon,
 } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 import { ReadFailure } from "./components/read-failure";
 import { RevisionBadge } from "./components/revision-badge";
@@ -81,7 +81,8 @@ export function Shell() {
   const main = useRef<HTMLElement>(null);
   const shown = useRef(path);
   const title = titleOf(route);
-  useEffect(() => {
+  // With the page itself, never a moment after it.
+  useLayoutEffect(() => {
     document.title = title;
   }, [title]);
   useEffect(() => {

@@ -1,7 +1,7 @@
 import type { Effect } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Failure, type OperatorClient, request, TIMED_OUT } from "./client";
+import { BROKEN, type Failure, type OperatorClient, request, TIMED_OUT } from "./client";
 
 export interface PollOptions {
   /**
@@ -216,12 +216,16 @@ export interface Action<Input> {
   readonly clear: () => void;
 }
 
-/** A write that did not answer in time may still have reached the server. */
-const WRITE_TIMED_OUT: Failure = {
-  code: TIMED_OUT.code,
-  message:
-    "No answer in time. The change may still have been made: check what the page shows before repeating it.",
-};
+/** A write without an answer may still have reached the server: nothing may call it failed. */
+const UNANSWERED = "No answer: it is not known whether this was done";
+const MAY_BE_MADE =
+  "The change may still have been made: check what the page shows before repeating it.";
+const writeFailure = (error: Failure): Failure =>
+  error === TIMED_OUT
+    ? { ...error, title: UNANSWERED, message: `No answer in time. ${MAY_BE_MADE}` }
+    : error === BROKEN
+      ? { ...error, title: UNANSWERED, message: `${error.message} ${MAY_BE_MADE}` }
+      : error;
 
 /**
  * One write: tracks that it is running and keeps its failure for display. It
@@ -245,7 +249,7 @@ export function useAction<Input, A>(
       const outcome = await request((api) => latest.current.perform(api, input), { timeoutMs });
       setPending(false);
       if (outcome.ok) latest.current.onDone?.(outcome.value);
-      else setError(outcome.error === TIMED_OUT ? WRITE_TIMED_OUT : outcome.error);
+      else setError(writeFailure(outcome.error));
       return outcome.ok;
     },
     [timeoutMs],

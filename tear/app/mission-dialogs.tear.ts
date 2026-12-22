@@ -57,7 +57,7 @@ export default test<Act, State, { page: typeof page }>({
     if (snap === undefined || snap.epoch === 0) {
       return [
         choice<Act>({ op: "start", seat: "squads" }),
-        choice<Act>({ op: "start", seat: "native" }),
+        choice<Act>({ op: "start", seat: "native" }, 2),
       ];
     }
     const { dialog, controls } = snap.look;
@@ -74,7 +74,10 @@ export default test<Act, State, { page: typeof page }>({
     return [
       ...Object.keys(DIALOGS)
         .filter((name) => controls.includes(name))
-        .map((name) => choice<Act>({ op: "open", dialog: name }, 4)),
+        // The switch is there only once a mission has a grant: it is taken when it can be.
+        .map((name) =>
+          choice<Act>({ op: "open", dialog: name }, name === "Switch to rules" ? 8 : 4),
+        ),
       ...(snap.summary?.grant === null && !snap.summary.mission_ended
         ? [choice<Act>({ op: "grant" }, 4)]
         : []),
