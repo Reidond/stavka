@@ -1,24 +1,37 @@
 # Stavka — engine research and Workbench validation log
 
-Historical record, moved verbatim out of the pre-reset `PRODUCT.md` on
-2026-12-10. It covers what was learned about Enfusion / Enforce Script, the 13
-hands-on Workbench tests, and the prefab and pattern appendices.
+Historical record, moved out of the pre-reset `PRODUCT.md` on 2026-12-10. It
+covers what was learned about Enfusion / Enforce Script, the hands-on Workbench
+tests, and the prefab and pattern appendices. Notes marked **2026-12-22** correct
+entries that newer work has overtaken; the rest is unchanged.
 
 Read it with these limits in mind:
 
 - The hands-on sessions ran on **Workbench 1.6.0.119** (2026-02-22 → 2026-02-24).
-  The shipped addon in `mods/Stavka` targets **1.8.0.13** and is the newer
-  authority wherever the two disagree.
-- Known 1.8 corrections: JSON is parsed with `JsonLoadContext`, not string
-  operations; `SCR_AIGroup.IsInitializing()` always returns false, so the addon
-  waits for native expansion and stable membership; `RestContext` accepts at
-  most three custom headers and posts as `application/x-www-form-urlencoded`;
-  `RestContext.reset()` is unsupported.
+  The addon in `mods/Stavka` runs on **1.9.0.42** and is the newer authority
+  wherever the two disagree. So are "Findings on game 1.9.0.47" in
+  [host/README.md](host/README.md) and
+  [mods/Stavka/README.md](mods/Stavka/README.md), which were read from the 1.9
+  scripts and shown on a dedicated server.
 - "Part I", "SPEC.md", "RESEARCH.md" and phase numbers refer to the pre-reset
-  design. The current specification is [PRODUCT.md](PRODUCT.md), which wins on
-  every product decision.
+  design. Those files are not in the repository. The current specification is
+  [PRODUCT.md](PRODUCT.md), which wins on every product decision.
 - The Node.js test commander in Appendix C is a research harness, not the
   product backend.
+
+**What newer versions changed or settled:**
+
+| Entry below | What holds now |
+|---|---|
+| JSON through string operations (B.8) | Parse with `JsonLoadContext` |
+| Wait for `!IsInitializing()` (§12, B.1, quirk 3) | Since 1.8 `SCR_AIGroup.IsInitializing()` always returns false. The addon waits for native expansion and a stable member count |
+| REST headers and body (§1, §10) | `RestContext` accepts at most three custom headers and posts as `application/x-www-form-urlencoded`. `RestContext.reset()` is unsupported |
+| `AIWaypoint_Move` does not work (§12, Test 3, A.4, quirk 1) | On 1.9.0.42 it works: the HQ squads walk and the trucks drive with it. The direct squads still use `ForcedMove` |
+| `GetInSelected` only loads (A.4) | Used on 1.9.0.42 to board a truck, with the game's own load-supplies waypoint and `GetOut` |
+| AI cannot attack in Conflict (§3) | The base prefab requires a player in the capture area (`m_bCapturingRequiresPlayer`). With that lifted, AI squads take bases (`PRODUCT.md` section 8) |
+| Test 13, Conflict bases, pending | Overtaken: the addon reads bases, factions, radio range and tasks in Conflict on Arland and Everon |
+| BattlEye and outbound HTTP (§10) | Tested in Workbench only. On 1.9.0.42 a BattlEye server ran without Stavka; the two together are not shown (`PRODUCT.md` section 11, M4) |
+| Commander seat (not covered here) | Conflict has an AI commander seat on its HQ Commander worlds (`mods/Stavka/README.md`, "The native HQ seat") |
 
 ---
 
@@ -178,6 +191,10 @@ The Conflict game mode (internally "Campaign") has:
 - **Vehicle request system** — Request vehicles from depots
 
 ### Key Finding: AI Already Defends But Cannot Attack
+
+> **2026-12-22:** the cause is `m_bCapturingRequiresPlayer` on the base prefab;
+> with it lifted, AI squads take bases. See the table at the top.
+
 From official docs:
 > "Currently BLUFOR & OPFOR AI forces are only assigned to base defence and cannot
 > capture bases on their own."
@@ -339,6 +356,10 @@ Will BattlEye block or flag the mod's outbound HTTP calls from the AR dedicated
 server to a remote Cloudflare Workers endpoint?
 
 ### Finding: LOW RISK — Almost certainly safe
+
+> **2026-12-22:** everything below was tested in Workbench or read in documents.
+> Stavka has not yet run on a server with BattlEye on.
+
 
 **Evidence strongly suggests BattlEye does NOT interfere with server-side outbound HTTP
 using the engine's built-in RestApi.**
@@ -520,6 +541,10 @@ Tested in Workbench 1.6.0.119, Game Master scenario on Arland.
 
 ### Waypoint Assignment — Critical Finding
 
+> **2026-12-22:** seen on 1.6. On 1.9.0.42 `AIWaypoint_Move` works on foot and
+> for a truck.
+
+
 **`AIWaypoint_Move` DOES NOT WORK.** The AI group stays in `SCR_AIIdleActivity` and
 does not execute normal move waypoints assigned via `AddWaypoint()`. This appears to be
 an engine/behavior tree issue — the utility component never transitions from idle to move.
@@ -639,8 +664,6 @@ Full state extraction tested: enumerate all AI groups, build JSON payload.
 
 **Working APIs**:
 - `GetGame().GetAIWorld()` → `AIWorld` (not null)
-- `AIWorld.GetAIGroupCount()` → int (indexed enumeration)
-- `AIWorld.GetAIGroup(i)` → `AIGroup` (cast to `SCR_AIGroup`)
 - `group.GetFaction().GetFactionKey()` → `"USSR"`, `"US"` etc.
 - `group.GetLeaderAgent().GetControlledEntity().GetOrigin()` → leader position
 - `group.GetCurrentWaypoint()` → `AIWaypoint` with `.Type()` and `.GetOrigin()`
@@ -955,8 +978,7 @@ timing with `System.GetTickCount()`.
 **Extrapolation:** Everon (~10 × 10 km) ≈ 1M samples in ~120 ms at a 10 m grid.
 
 **Conclusions:** Extract terrain at load time; no cache files needed. `min = -256`
-is the out-of-bounds/ocean sentinel — filter during extraction. Full tutorial
-preserved as `TUTORIAL_TerrainBenchmark.md`.
+is the out-of-bounds/ocean sentinel — filter during extraction.
 
 ## Test 2 — REST API Outbound + Auth
 
@@ -1158,7 +1180,10 @@ parse the JSON response → execute commands → repeat (3 ticks, 8 s apart).
 - Final state: Group 0 (USSR, 6 agents) en route under `SCR_AIWaypoint`; Group 1
   (US, 4 agents) idle as ordered. **The complete commander loop is proven.**
 
-## Test 13 — Conflict Bases & Objectives (pending)
+## Test 13 — Conflict Bases & Objectives (never run)
+
+> **2026-12-22:** overtaken. The addon has read all of this on dedicated Conflict
+> servers since 2026-12-10.
 
 A 6-method probe script is written and ready: game-mode cast to
 `SCR_GameModeCampaign`, sphere query for `SCR_CampaignMilitaryBaseComponent`,
@@ -1169,10 +1194,12 @@ scenario** (e.g. Everon Conflict) — Game Master will null most casts. Results 
 
 ## Engine Quirks Cheat Sheet (discovered the hard way)
 
-1. `AIWaypoint_Move` is broken — always use `AIWaypoint_ForcedMove`.
+1. `AIWaypoint_Move` was broken on 1.6; use `AIWaypoint_ForcedMove` there. On
+   1.9.0.42 both work.
 2. No engine API enumerates AI groups; groups aren't spatial entities — keep your own registry.
-3. Agents spawn asynchronously (~1 s / ~60 frames): wait for
-   `GetAgentsCount() > 0 && !IsInitializing()` before assigning waypoints.
+3. Agents spawn asynchronously (~1 s / ~60 frames): wait for a stable
+   `GetAgentsCount() > 0` before assigning waypoints. `IsInitializing()` tells
+   nothing since 1.8.
 4. Groups auto-delete when their last agent dies — null-check every registry access.
 5. Dead agents silently vanish from `GetAgents()` — `GetAgentsCount()` is truth.
 6. REST `_now` methods don't return server responses — async `RestCallback` only.
@@ -1286,8 +1313,8 @@ There is **no ForcedAttack / ForcedDefend** — only ForcedMove has a forced var
 
 ## Appendix B — Reusable Enforce Script Patterns
 
-Distilled from the working test scripts. These are the building blocks of the
-production `CommanderLink` component.
+Distilled from the working test scripts. The addon's own versions are in
+`mods/Stavka/scripts/Game/Stavka`.
 
 ### B.1 Spawn a group (and wait for agents)
 
@@ -1393,7 +1420,7 @@ ctx.POST(m_pCallback, "/api/tick", stateJson);
 
 class StavkaTickCallback : RestCallback
 {
-    protected SCR_BaseGameMode m_Owner;   // production: the CommanderLink component
+    protected SCR_BaseGameMode m_Owner;
     protected int m_iTick;
 
     void StavkaTickCallback(SCR_BaseGameMode owner, int tick)
@@ -1505,7 +1532,6 @@ Wire format proven on the wire:
 
 Method: modded `SCR_BaseGameMode`, 5 s auto-trigger, nested loop over the map calling
 `GetGame().GetWorld().GetSurfaceY(x, z)`, timed with `System.GetTickCount()`.
-Full step-by-step Workbench walkthrough preserved in `TUTORIAL_TerrainBenchmark.md`.
 
 - Arland (~4 × 4 km), 10 m grid: **160,785 samples in 20 ms** (≈ 8,000 samples/ms).
 - Everon (~10 × 10 km) extrapolates to ~1M samples ≈ **120 ms** — extract at load
@@ -1516,15 +1542,11 @@ Full step-by-step Workbench walkthrough preserved in `TUTORIAL_TerrainBenchmark.
 
 | Artifact | Role |
 |----------|------|
-| `PRODUCT.md` | **This document** — unified spec + research + validation log |
-| `SPEC.md` | Product specification (superseded by Part I herein; kept as working doc) |
-| `RESEARCH.md` | Engine research notes (superseded by Part II herein; kept as working doc) |
-| `TUTORIAL_TerrainBenchmark.md` | Step-by-step Workbench benchmark tutorial |
-| Test scripts (13) | Enforce Script test suite, evolved into a `StavkaTestBase` harness with named runners (`terrainbench`, `roundtrip`, `multidespawn`, `stateextract`, …); full sources in the session transcripts |
+| Test scripts (13) | Enforce Script test suite, evolved into a `StavkaTestBase` harness with named runners (`terrainbench`, `roundtrip`, `multidespawn`, `stateextract`, …); the harness and its tests are in `mods/StavkaTest` |
 | Node.js test commander | Appendix C — localhost round-trip harness |
 
 Validation environment: Enfusion Workbench 1.6.0.119, Arland, Game Master mode,
-local Node 22 on the same machine. The Conflict-mode probe (Test 13) is the only
-scripted test not yet executed.
+local Node 22 on the same machine. The Conflict-mode probe (Test 13) was the only
+scripted test never executed.
 
 *End of the engine research record.*

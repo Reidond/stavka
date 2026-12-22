@@ -1,9 +1,9 @@
 # Stavka engineering contract
 
-## Reset state
+## Repository state
 
-- The workspace was reset on 2026-12-10. Only this contract, `PRODUCT.md`, `ENGINE_RESEARCH.md`, the Arma Reforger skills in `.agents/skills`, and the Arma Reforger addons in `mods/` remain; the previous implementation is preserved in git history at `f4efa4d`.
-- The rules below are the contract for the rebuild. A rule that names a package, script, workflow, or deployed service that does not exist yet describes the target and applies from the moment that piece is recreated. Do not claim a check passed when its command does not exist.
+- The workspace was reset on 2026-12-10 and rebuilt since. The implementation from before the reset is preserved in git history at `f4efa4d`. `PRODUCT.md` states what is built and what is not.
+- The rules below are the contract. A rule that names a package, script, workflow, or deployed service that does not exist yet describes the target and applies from the moment that piece is created. On 2026-12-22 these do not exist: Warbench (`@stavka/warbench-core`, `pnpm warbench`), a `@stavka/tasks` command that packs the addon or runs the HQ seat's acceptance runs, and the inference Container for subscription accounts. Do not claim a check passed when its command does not exist.
 
 ## Python
 
@@ -50,8 +50,8 @@
 - `stavka.sands.red` is the only public application origin and must stay behind Cloudflare Access. Commander and inference keep `workers_dev: false` and `preview_urls: false` and are reached through service bindings.
 - Local, manual, and live deployment commands remain explicit operator actions. Never run `pnpm run deploy:production` during repository-only verification.
 - Configure the GitHub `production` environment with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The account-scoped token needs Workers Scripts Edit and Containers Edit; add KV, R2, or route permissions only if a future CI task provisions or manages those resources.
-- A successful deployment proves upload and Wrangler configuration only. Do not claim post-deploy health until the Access-protected custom domain and private service path are probed. Worker secrets and provider credentials stay out of band.
-- Roll back with `wrangler rollback` per service in reverse dependency order (unified app, Commander, inference), or an equivalent documented version rollback.
+- A successful deployment proves upload and Worker configuration only (`cf deploy --prebuilt`, from each service's `wrangler.jsonc`). Do not claim post-deploy health until the Access-protected custom domain and private service path are probed. Worker secrets and provider credentials stay out of band.
+- Roll back per service in reverse dependency order (unified app, Commander, inference) with `cf workers deployments create --worker <name> --strategy percentage --versions '[{"version_id":"<previous>","percentage":100}]'`, or an equivalent documented version rollback. The repository no longer has Wrangler.
 
 ## Warbench studies
 
