@@ -5,7 +5,7 @@
 // back, and the only orders that end are the ones a newer order replaced. So
 // neither the log the debrief is written from nor the text written without a
 // model, once the grant's two requests are used, may call an order failed.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, type Receipt, sequence } from "../support/wire.ts";
@@ -20,16 +20,10 @@ type Act =
   | { readonly op: "answer"; readonly call: string; readonly action: "attack" | "defend" }
   | { readonly op: "end" };
 
-const ISSUE = "https://github.com/Reidond/stavka/issues/161";
-
 /** What this test reads of the log a debrief is written from. */
 interface Log {
   readonly decisions: ReadonlyArray<{
-    readonly orders: ReadonlyArray<{
-      readonly type: string;
-      readonly outcome: string;
-      readonly reason: string | null;
-    }>;
+    readonly orders: ReadonlyArray<{ readonly type: string; readonly outcome: string }>;
   }>;
   readonly order_outcomes: Readonly<Record<string, number>>;
 }
@@ -159,26 +153,19 @@ export default test<Act, State, { stavka: typeof stack }>({
       const counted = log.order_outcomes["failed"] ?? 0;
       const said = `the log for ${call.id} calls ${failed.length} order(s) failed (${JSON.stringify(log.order_outcomes)}); the game only ended orders that newer ones replaced: ${state.reported.join(", ")}`;
       assert(
-        failed.every((order) => order.reason === "superseded") && counted <= state.reported.length,
-        "debrief-log-invents-no-failure",
+        failed.length === 0 && counted === 0,
+        "debrief-log-calls-no-replaced-order-failed",
         said,
       );
-      if (failed.length > 0 || counted > 0) {
-        knownBug(`debrief-log-calls-no-replaced-order-failed: ${said}`, { issue: ISSUE });
-      }
     }
     const detail = w.snapshots.stavka.detail as Detail | null;
     const debrief = w.snapshots.stavka.debrief as { markdown?: unknown } | null;
     if (detail?.summary.mission_ended !== true || typeof debrief?.markdown !== "string") return;
-    const failed = debrief.markdown.split("\n").filter((line) => line.includes("→ failed"));
-    const said = `the debrief says "${failed.join('", "')}"; the game only ended orders that newer ones replaced: ${state.reported.join(", ")}`;
+    const failed = debrief.markdown.split("\n").find((line) => /→ failed|^- failed/.test(line));
     assert(
-      failed.every((line) => line.endsWith("(superseded)")),
-      "debrief-text-invents-no-failure",
-      said,
+      failed === undefined,
+      "debrief-text-calls-no-replaced-order-failed",
+      `the debrief says "${failed}"; the game only ended orders that newer ones replaced: ${state.reported.join(", ")}`,
     );
-    if (failed.length > 0 || /^- failed/m.test(debrief.markdown)) {
-      knownBug(`debrief-text-calls-no-replaced-order-failed: ${said}`, { issue: ISSUE });
-    }
   },
 });
