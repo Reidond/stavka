@@ -48,13 +48,14 @@ import {
   type UnmatchedReceipt,
 } from "@stavka/commander-api";
 import type { Vector3 } from "@stavka/protocol";
-import { Effect, FileSystem, Option, Path } from "effect";
+import { Duration, Effect, FileSystem, Option, Path } from "effect";
 import { Argument, Flag } from "effect/unstable/cli";
 
 import { Operator } from "../client";
 import { define } from "../command";
 import { failure } from "../failure";
-import { confirm, emit, explain } from "../output";
+import { followRead } from "../follow";
+import { confirm, emit, emitNext, explain, outputClosed } from "../output";
 import { blocks, facts, indent, section, table } from "../text";
 import {
   controlText,
@@ -100,26 +101,31 @@ const place = (position: Vector3): string =>
 
 // --- the war room ------------------------------------------------------------------
 
+/** Who commands, as the strip shows it: by the mode, or on a native-seat session by the seat. */
+const controlOf = (detail: SessionDetail): { readonly word: string; readonly text: string } => {
+  const { summary } = detail;
+  if (summary.hq_mode !== true) return controlText[summary.mode];
+  const native = hqControl(detail);
+  return {
+    word: native.word,
+    text: [
+      native.text,
+      native.detail,
+      native.word === modeWord[summary.mode].toUpperCase()
+        ? null
+        : `Mode: ${modeWord[summary.mode]}.`,
+    ]
+      .filter((part) => part !== null)
+      .join(" "),
+  };
+};
+
 const stripText = (detail: SessionDetail, now: number): string => {
   const { summary, mission, resources } = detail;
-  const holder = controlText[summary.mode];
-  const native = summary.hq_mode === true ? hqControl(detail) : null;
+  const control = controlOf(detail);
   const grant = summary.grant;
   return facts([
-    [
-      "Control",
-      native === null
-        ? `${holder.word}. ${holder.text}`
-        : [
-            `${native.word}. ${native.text}`,
-            native.detail,
-            native.word === modeWord[summary.mode].toUpperCase()
-              ? null
-              : `Mode: ${modeWord[summary.mode]}.`,
-          ]
-            .filter((part) => part !== null)
-            .join(" "),
-    ],
+    ["Control", `${control.word}. ${control.text}`],
     ["Link", linkText(summary)],
     [
       "Mission",
@@ -322,6 +328,50 @@ const decisionBlock = (decision: DecisionEntry, withOrders = true): string => {
   ].join("\n");
 };
 
+/** The war room reads as often. */
+const DECISIONS_POLL = Duration.seconds(3);
+
+/**
+ * The Decisions tab as it changes: `shown` first, oldest on top, then every
+ * decision that is new or has changed since the last read (its status, or what
+ * became of an order), until the mission ends.
+ */
+const followDecisions = (
+  input: { readonly session: string; readonly faction: string },
+  first: SessionDetail,
+  shown: ReadonlyArray<DecisionEntry>,
+  wanted: (decision: DecisionEntry) => boolean,
+) =>
+  Effect.gen(function* () {
+    const known = new Map(first.decisions.map((entry) => [entry.id, JSON.stringify(entry)]));
+    let detail = first;
+    let news = shown;
+    let standing = "";
+    while (true) {
+      for (const decision of [...news].reverse()) {
+        yield* emitNext(decision, (entry) => `${decisionBlock(entry)}\n`);
+      }
+      const { summary } = detail;
+      const control = controlOf(detail);
+      const stands = `${control.word} ${control.text} ${linkText(summary)}`;
+      if (stands !== standing) {
+        yield* explain(
+          summaryLine(summary, Date.now(), control.word),
+          // The word of a native seat does not say what it means for Stavka.
+          ...(summary.hq_mode === true ? [control.text] : []),
+        );
+      }
+      standing = stands;
+      if (summary.mission_ended || outputClosed()) return;
+      yield* Effect.sleep(DECISIONS_POLL);
+      detail = yield* followRead(readDetail(input), { every: DECISIONS_POLL });
+      news = detail.decisions.filter(
+        (entry) => wanted(entry) && known.get(entry.id) !== JSON.stringify(entry),
+      );
+      for (const entry of detail.decisions) known.set(entry.id, JSON.stringify(entry));
+    }
+  });
+
 export const sessionDecisions = define({
   path: ["session", "decisions"],
   page: "Session",
@@ -330,6 +380,7 @@ export const sessionDecisions = define({
   details: [
     "The first column after the time is the decision id `stavka session decision` takes.",
     "A decision the session's timer started reads `trigger scheduled`, as in the war room; --json keeps the stored value, `alarm`.",
+    "--follow prints the same decisions oldest first, then each new one and each one that changed, read every 3 s. With --json, one decision per line. It ends when the mission ends (exit 0), and says on stderr who commands when that changes.",
   ],
   config: {
     ...session,
@@ -345,15 +396,18 @@ export const sessionDecisions = define({
       ),
       Flag.optional,
     ),
+    follow: Flag.boolean("follow").pipe(
+      Flag.withDescription("Keep reading and print decisions as they are made and as they change"),
+    ),
   },
   run: (input) =>
     Effect.gen(function* () {
       const detail = yield* readDetail(input);
       const actor = Option.getOrUndefined(input.actor);
       const limit = Option.getOrUndefined(input.limit);
-      const decisions = detail.decisions
-        .filter((decision) => actor === undefined || decision.actor === actor)
-        .slice(0, limit);
+      const wanted = (decision: DecisionEntry) => actor === undefined || decision.actor === actor;
+      const decisions = detail.decisions.filter(wanted).slice(0, limit);
+      if (input.follow) return yield* followDecisions(input, detail, decisions, wanted);
       yield* emit(decisions, (rows) =>
         rows.length === 0
           ? actor === undefined

@@ -72,8 +72,12 @@ export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number):
     ]),
   );
 
-/** One line that says where a session stands after a control changed it. */
-export const summaryLine = (summary: SessionSummary, now: number): string =>
-  `${summary.session_id} / ${summary.faction}: ${controlText[summary.mode].word}, ${linkText(
+/** One line that says where a session stands after a control changed it; `word` is who commands. */
+export const summaryLine = (
+  summary: SessionSummary,
+  now: number,
+  word: string = controlText[summary.mode].word,
+): string =>
+  `${summary.session_id} / ${summary.faction}: ${word}, ${linkText(
     summary,
   ).toLowerCase()}, epoch ${summary.mission_epoch}, AI grant: ${grantText(summary, now)}`;

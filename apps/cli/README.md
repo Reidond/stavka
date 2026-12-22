@@ -11,6 +11,7 @@ pnpm stavka session grant --help        # one command: its page and control, its
 pnpm stavka sessions list
 pnpm stavka sessions list --search arland --json
 pnpm stavka session show <session> <faction>
+pnpm stavka session decisions <session> <faction> --limit 5 --follow
 pnpm stavka host logs --level all --contains Stavka --json
 ```
 
@@ -72,11 +73,19 @@ and 409, anything else), read from the contract itself.
 
 ## Following
 
-`host check` and `host install` read the host until the check or the install has ended. Both wait out
-a network that is gone for less than two minutes and say so on stderr. After that they exit 1 with the
-code of the last failed read, never with that of the check or the install. Stopping one of them
-(Ctrl-C, exit 130) stops only the reading; the check or the install goes on, and the command names the
-one that reads it later.
+- `session decisions --follow` prints the listed decisions oldest first, then each new decision and
+  each one that changed, until the mission ends. With `--json` it prints one decision per line, and a
+  decision that changed is printed again whole: the last line with an `id` is how it stands. Who
+  commands and whether the game is connected is said on stderr when it changes, in the words of the
+  war room: `LLM`, `RULES` or `DEGRADED`, and on a native commander seat `PLAYER` while a human holds
+  it, else `LLM`, `GAME AI` or `WAITING`. When nobody reads its stdout any more it ends at the next
+  decision it would print.
+- `host check` and `host install` read the host until the check or the install has ended.
+
+All three wait out a network that is gone for less than two minutes and say so on stderr. After that
+they exit 1 with the code of the last failed read, never with that of the check or the install.
+Stopping one of them (Ctrl-C, exit 130) stops only the reading; a check or an install goes on, and the
+command names the one that reads it later.
 
 ## Confirmation
 
@@ -130,8 +139,8 @@ never part of `pnpm verify` or CI.
   origin and a stand-in `cloudflared`: every command the help lists reaches its endpoint with the
   token and exits 0, the token is never printed, an unconfirmed destructive command changes
   nothing, and without a login nothing is sent. A new command needs an entry in its table. Beside
-  it, `output.tear.ts` holds what a failed command prints, and `follow-check.tear.ts` runs `host check`
-  against the built stack.
+  it, `output.tear.ts` holds what a failed command prints, and `follow-decisions.tear.ts` and
+  `follow-check.tear.ts` run the commands that follow against the built stack.
 
 To add an operator feature: add the endpoint to `@stavka/operator-api`, implement it in the Worker,
 add the control to the web UI and the command to `src/table.ts`, in one change.

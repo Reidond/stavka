@@ -28,6 +28,21 @@ export const emit = <A>(value: A, text: (value: A) => string) =>
   });
 
 /**
+ * One answer of a command that follows something and prints many, on stdout:
+ * with `--json`, one document per line.
+ */
+export const emitNext = <A>(value: A, text: (value: A) => string) =>
+  Effect.gen(function* () {
+    const json = yield* Json;
+    yield* Console.log(json ? JSON.stringify(value) : text(value));
+  });
+
+let readerGone = false;
+
+/** Whether whoever read stdout has closed it: a command that follows has nobody left to print to. */
+export const outputClosed = (): boolean => readerGone;
+
+/**
  * A reader may stop early (`stavka … | head -1`). That is not an error of the
  * command: the rest is not printed, and the command ends as it would have.
  */
@@ -35,6 +50,7 @@ export const allowClosedOutput = (): void => {
   for (const stream of [process.stdout, process.stderr]) {
     stream.on("error", (error: NodeJS.ErrnoException) => {
       if (error.code !== "EPIPE") throw error;
+      if (stream === process.stdout) readerGone = true;
     });
   }
 };
