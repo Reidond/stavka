@@ -11,7 +11,7 @@
 //   longer blocks the session's controls, and an alert says so.
 // - alerts-hold-still: over a wait with the link cut the page's alerts change
 //   only as the failure itself does, not every second.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, ownerTabHost, type Snap } from "../support/owner-tab.ts";
 
@@ -39,9 +39,6 @@ const WAIT_MS = 20_000;
 const MAX_ALERTS = 4;
 
 const page = ownerTabHost("{session}", 10);
-
-const UNANSWERED = "https://github.com/Reidond/stavka/issues/123";
-const UNREACHABLE = "https://github.com/Reidond/stavka/issues/127";
 
 export default test<Act, State, { page: typeof page }>({
   id: "app-lost-answers",
@@ -94,9 +91,6 @@ export default test<Act, State, { page: typeof page }>({
     const { look } = w.snapshots.page;
     const { state } = w;
     if (state.waitedCut) {
-      if (look.alerts.length > MAX_ALERTS) {
-        knownBug("alerts-every-second", { issue: UNREACHABLE });
-      }
       assert(
         look.alerts.length <= MAX_ALERTS,
         "alerts-hold-still",
@@ -104,9 +98,6 @@ export default test<Act, State, { page: typeof page }>({
       );
     }
     if (state.unanswered !== null && state.unanswered >= WRITE_LIMIT_MS + MARGIN_MS) {
-      if (!look.controls.includes("Revoke AI")) {
-        knownBug("write-waits-for-good", { issue: UNANSWERED });
-      }
       assert(
         look.controls.includes("Revoke AI") && look.controls.includes("Renew grant"),
         "write-gives-up",

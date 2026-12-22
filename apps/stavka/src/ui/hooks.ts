@@ -1,7 +1,7 @@
 import type { Effect } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Failure, type OperatorClient, request } from "./client";
+import { type Failure, type OperatorClient, request, TIMED_OUT } from "./client";
 
 export interface PollOptions {
   /**
@@ -216,24 +216,40 @@ export interface Action<Input> {
   readonly clear: () => void;
 }
 
-/** One write: tracks that it is running and keeps its failure for display. */
+/** A write that did not answer in time may still have reached the server. */
+const WRITE_TIMED_OUT: Failure = {
+  code: TIMED_OUT.code,
+  message:
+    "No answer in time. The change may still have been made: check what the page shows before repeating it.",
+};
+
+/**
+ * One write: tracks that it is running and keeps its failure for display. It
+ * has the same time limit as a read, so a connection that died does not leave
+ * its controls waiting for good; a write the server itself takes longer over
+ * says so with `timeoutMs`.
+ */
 export function useAction<Input, A>(
   perform: (api: OperatorClient, input: Input) => Effect.Effect<A, unknown>,
   onDone?: (value: A) => void,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Action<Input> {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Failure | undefined>(undefined);
   const latest = useRef({ perform, onDone });
   latest.current = { perform, onDone };
-  const run = useCallback(async (input: Input) => {
-    setPending(true);
-    setError(undefined);
-    const outcome = await request((api) => latest.current.perform(api, input));
-    setPending(false);
-    if (outcome.ok) latest.current.onDone?.(outcome.value);
-    else setError(outcome.error);
-    return outcome.ok;
-  }, []);
+  const run = useCallback(
+    async (input: Input) => {
+      setPending(true);
+      setError(undefined);
+      const outcome = await request((api) => latest.current.perform(api, input), { timeoutMs });
+      setPending(false);
+      if (outcome.ok) latest.current.onDone?.(outcome.value);
+      else setError(outcome.error === TIMED_OUT ? WRITE_TIMED_OUT : outcome.error);
+      return outcome.ok;
+    },
+    [timeoutMs],
+  );
   return { run, pending, error, clear: useCallback(() => setError(undefined), []) };
 }
 

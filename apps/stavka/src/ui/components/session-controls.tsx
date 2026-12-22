@@ -1,25 +1,30 @@
 import type { SessionSummary } from "@stavka/commander-api";
 import { useState } from "react";
 
-import { ago, dateTime } from "../format";
+import { ago, clock, dateTime } from "../format";
 import { useAction } from "../hooks";
 import { Button } from "../kit/button";
 import { Badge, Banner, Bar, FailureBanner } from "../kit/feedback";
 import { TextField } from "../kit/form";
 import { ConfirmAction, Modal } from "../kit/overlay";
+import { RouteLink } from "../router";
 import {
   debriefPlan,
   endMissionText,
   grantAcknowledgesSquads,
   grantActionLabel,
+  grantStanding,
   hqEnded,
   hqConstructionGrant,
   hqGrantNote,
   hqSquadsGrant,
+  llmBlocked,
   nativeHqOf,
   outcomeText,
   pauseNotices,
   revokeDialog,
+  rulesDialog,
+  timeLeft,
 } from "../session-view";
 
 export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
@@ -65,7 +70,13 @@ export function PauseNotices(props: {
           key={notice.kind}
           tone={notice.tone === "error" ? "error" : "warn"}
           title={notice.title}
-          description={`${notice.text} Retry at ${dateTime(notice.until_ms)}.`}
+          description={notice.lasting}
+          ticking={`${notice.retry} Retry at ${dateTime(notice.until_ms)}.`}
+          action={
+            <RouteLink to="/models" className="font-medium text-fg underline underline-offset-2">
+              Open Models
+            </RouteLink>
+          }
         />
       ))}
     </div>
@@ -109,30 +120,43 @@ export function ConnectionBadge(props: { readonly summary: SessionSummary }) {
   );
 }
 
-/** The AI grant: requests used of the budget, as numbers and a bar, and its expiry. */
+/**
+ * The AI grant: requests used of the budget, as numbers and a bar, and the
+ * time it has left. A grant that is spent, expired or about to end is in the
+ * warning colour, and says which.
+ */
 export function GrantSummary(props: { readonly summary: SessionSummary; readonly now: number }) {
   const grant = props.summary.grant;
   if (grant === null) return <span className="text-fg-subtle">Not granted</span>;
-  const expired = grant.expires_at_ms <= props.now;
-  const spent = grant.requests_used >= grant.request_budget;
+  const standing = grantStanding(grant, props.now);
+  // Once the mission has ended nothing runs on the grant: its end is no news.
+  const warn = standing !== "live" && !props.summary.mission_ended;
   return (
     <span
-      className={
-        expired ? "flex min-w-36 flex-col gap-1 text-warn" : "flex min-w-36 flex-col gap-1"
-      }
-      title={`Granted by ${grant.granted_by} at ${dateTime(grant.granted_at_ms)}`}
+      className={warn ? "flex min-w-36 flex-col gap-1 text-warn" : "flex min-w-36 flex-col gap-1"}
+      title={`Granted by ${grant.granted_by} at ${dateTime(grant.granted_at_ms)}, until ${dateTime(grant.expires_at_ms)}`}
     >
       <span className="whitespace-nowrap">
         {grant.requests_used} / {grant.request_budget} requests
-        {expired ? ", expired" : ""}
+        {standing === "expired" || standing === "spent" ? `, ${standing}` : ""}
       </span>
       <Bar
         share={grant.request_budget > 0 ? grant.requests_used / grant.request_budget : 0}
-        tone={expired ? "neutral" : spent ? "red" : "accent"}
+        tone={
+          standing === "expired"
+            ? "neutral"
+            : standing === "spent"
+              ? "red"
+              : warn
+                ? "orange"
+                : "accent"
+        }
       />
-      {expired ? null : (
-        <span className="text-xs whitespace-nowrap text-fg-muted">
-          Until {dateTime(grant.expires_at_ms)}
+      {standing === "expired" ? null : (
+        <span
+          className={warn ? "text-xs whitespace-nowrap" : "text-xs whitespace-nowrap text-fg-muted"}
+        >
+          {timeLeft(grant.expires_at_ms - props.now)} left, until {clock(grant.expires_at_ms)}
         </span>
       )}
     </span>
@@ -145,17 +169,30 @@ const positiveInteger = (value: string): number | undefined => {
 };
 
 /**
+ * The session as a dialog is about it: kept up to date while its mission runs,
+ * and held at the mission the dialog was opened for once another begins. The
+ * owner confirmed that mission, so the request must name it; the Commander
+ * refuses an epoch that is over.
+ */
+const useAsked = (summary: SessionSummary): readonly [SessionSummary, () => void] => {
+  const [asked, setAsked] = useState(summary);
+  return [asked.mission_epoch === summary.mission_epoch ? summary : asked, () => setAsked(summary)];
+};
+
+/**
  * Grant or revoke AI and switch mode for one session and faction. A grant is
  * bounded: this mission epoch, a request budget, and an expiry.
  */
 export function SessionControls(props: {
   readonly summary: SessionSummary;
+  readonly now: number;
   readonly onChanged: () => void;
 }) {
   const { summary, onChanged } = props;
   const params = { session_id: summary.session_id, faction: summary.faction };
-  const squads = hqSquadsGrant(summary);
-  const construction = hqConstructionGrant(summary);
+  const [asked, ask] = useAsked(summary);
+  const squads = hqSquadsGrant(asked);
+  const construction = hqConstructionGrant(asked);
   const [open, setOpen] = useState(false);
   const [budget, setBudget] = useState("500");
   const [minutes, setMinutes] = useState("120");
@@ -164,10 +201,10 @@ export function SessionControls(props: {
       api.sessions.grant({
         params,
         payload: {
-          mission_epoch: summary.mission_epoch,
+          mission_epoch: asked.mission_epoch,
           request_budget: input.budget,
           expires_at_ms: Date.now() + input.minutes * 60_000,
-          ...grantAcknowledgesSquads(summary),
+          ...grantAcknowledgesSquads(asked),
         },
       }),
     () => {
@@ -184,41 +221,57 @@ export function SessionControls(props: {
   const parsedMinutes = positiveInteger(minutes);
   const failure = revoke.error ?? setMode.error;
   const dialog = revokeDialog(summary.session_id, summary.faction, summary);
+  const rules = rulesDialog(summary.session_id, summary.faction, summary);
+  const blocked = llmBlocked(summary, props.now);
+  const renewing = asked.grant !== null;
   const busy = grant.pending || revoke.pending || setMode.pending;
 
   return (
     <div className="flex flex-col items-end gap-1.5">
       <div className="flex flex-wrap items-center justify-end gap-1.5">
-        {summary.grant === null ? (
-          <Button size="sm" variant="primary" disabled={busy} onClick={() => setOpen(true)}>
-            Grant AI
-          </Button>
-        ) : (
-          <>
-            <Button size="sm" disabled={busy} onClick={() => setOpen(true)}>
-              Renew grant
-            </Button>
-            <ConfirmAction
-              label={dialog.action}
-              title={dialog.title}
-              description={dialog.description}
-              confirmLabel={dialog.action}
-              disabled={busy}
-              pending={revoke.pending}
-              onConfirm={() => void revoke.run(null)}
-            />
-          </>
+        <Button
+          size="sm"
+          variant={summary.grant === null ? "primary" : "default"}
+          disabled={busy}
+          onClick={() => {
+            grant.clear();
+            ask();
+            setOpen(true);
+          }}
+        >
+          {summary.grant === null ? "Grant AI" : "Renew grant"}
+        </Button>
+        {summary.grant === null ? null : (
+          <ConfirmAction
+            label={dialog.action}
+            title={dialog.title}
+            description={dialog.description}
+            confirmLabel={dialog.action}
+            disabled={busy}
+            pending={revoke.pending}
+            onConfirm={() => void revoke.run(null)}
+          />
         )}
         {hqEnded(summary) ? null : summary.mode === "rule" ? (
           <Button
             size="sm"
-            disabled={busy || summary.grant === null}
+            disabled={busy || blocked !== null}
             loading={setMode.pending}
-            title={summary.grant === null ? "Grant AI first" : undefined}
+            title={blocked ?? undefined}
             onClick={() => void setMode.run("llm")}
           >
             Switch to LLM
           </Button>
+        ) : rules !== null ? (
+          <ConfirmAction
+            label="Switch to rules"
+            title={rules.title}
+            description={rules.description}
+            confirmLabel="Switch to rules"
+            disabled={busy}
+            pending={setMode.pending}
+            onConfirm={() => void setMode.run("rule")}
+          />
         ) : (
           <Button
             size="sm"
@@ -238,12 +291,16 @@ export function SessionControls(props: {
       <Modal
         open={open}
         onOpenChange={setOpen}
-        title="Grant AI"
+        title={renewing ? "Renew the AI grant" : "Grant AI"}
         description={
           <>
-            Authorizes model use for {summary.session_id}, faction {summary.faction}, mission epoch{" "}
-            {summary.mission_epoch} only. The grant ends when the budget is spent, at the expiry, or
-            when the mission restarts. {hqGrantNote(summary)}
+            Authorizes model use for {asked.session_id}, faction {asked.faction}, mission epoch{" "}
+            {asked.mission_epoch} only. The grant ends when the budget is spent, at the expiry, or
+            when the mission restarts.
+            {renewing
+              ? " It replaces the current grant, and its count of requests starts at 0."
+              : ""}{" "}
+            {hqGrantNote(asked)}
             {squads === null ? null : (
               <span className="mt-3 block">
                 <strong className="block text-sm font-semibold text-fg">{squads.title}</strong>
@@ -273,7 +330,7 @@ export function SessionControls(props: {
                 }
               }}
             >
-              {grantActionLabel(summary)}
+              {grantActionLabel(asked)}
             </Button>
           </>
         }
@@ -311,12 +368,13 @@ export function EndMission(props: {
 }) {
   const { summary, onChanged } = props;
   const [open, setOpen] = useState(false);
-  const plan = debriefPlan(summary, Date.now());
+  const [asked, ask] = useAsked(summary);
+  const plan = debriefPlan(asked, Date.now());
   const end = useAction(
     (api, _: null) =>
       api.sessions.endMission({
-        params: { session_id: summary.session_id, faction: summary.faction },
-        payload: { mission_epoch: summary.mission_epoch },
+        params: { session_id: asked.session_id, faction: asked.faction },
+        payload: { mission_epoch: asked.mission_epoch },
       }),
     () => {
       setOpen(false);
@@ -332,6 +390,7 @@ export function EndMission(props: {
         title={summary.mission_ended ? "The mission has ended" : undefined}
         onClick={() => {
           end.clear();
+          ask();
           setOpen(true);
         }}
       >
@@ -341,12 +400,7 @@ export function EndMission(props: {
         open={open}
         onOpenChange={setOpen}
         title="End mission"
-        description={endMissionText(
-          summary.session_id,
-          summary.faction,
-          summary.mission_epoch,
-          summary,
-        )}
+        description={endMissionText(asked.session_id, asked.faction, asked.mission_epoch, asked)}
         actions={
           <>
             <Button onClick={() => setOpen(false)}>Cancel</Button>
@@ -376,7 +430,7 @@ export function EndMission(props: {
 
 export function TickAge(props: { readonly summary: SessionSummary; readonly now: number }) {
   const { last_tick_at_ms: at, last_tick_id: id } = props.summary;
-  const stale = at !== null && props.now - at > 60_000;
+  const stale = !props.summary.mission_ended && at !== null && props.now - at > 60_000;
   return (
     <span className={stale ? "text-warn" : "text-fg"}>
       {ago(at, props.now)}

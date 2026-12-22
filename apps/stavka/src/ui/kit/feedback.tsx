@@ -50,26 +50,35 @@ const bannerTones: Record<BannerTone, string> = {
   error: "border-bad/40 bg-bad/12",
 };
 
-/** A message that stays in place: what happened first, then what it means. */
+/**
+ * A message that stays in place: what happened first, then what it means. It
+ * is read out when it appears and when its title or description changes, so
+ * text that changes with the clock ("again in 5 s") goes in `ticking`.
+ */
 export function Banner(props: {
   readonly tone?: BannerTone;
   readonly title: string;
   readonly description?: ReactNode;
+  readonly ticking?: string;
   readonly action?: ReactNode;
 }) {
   const tone = props.tone ?? "neutral";
   return (
     <div
-      role={tone === "error" ? "alert" : "status"}
       className={cn(
         "flex shrink-0 items-start gap-3 rounded-sm border px-3 py-2 text-sm",
         bannerTones[tone],
       )}
     >
       <div className="min-w-0 flex-1">
-        <strong className="block font-semibold text-fg">{props.title}</strong>
-        {props.description === undefined ? null : (
-          <span className="block wrap-anywhere text-fg-muted">{props.description}</span>
+        <div role={tone === "error" ? "alert" : "status"}>
+          <strong className="block font-semibold text-fg">{props.title}</strong>
+          {props.description === undefined ? null : (
+            <span className="block wrap-anywhere text-fg-muted">{props.description}</span>
+          )}
+        </div>
+        {props.ticking === undefined || props.ticking === "" ? null : (
+          <span className="block text-fg-muted">{props.ticking}</span>
         )}
       </div>
       {props.action === undefined ? null : <div className="shrink-0">{props.action}</div>}

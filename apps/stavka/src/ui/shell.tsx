@@ -5,17 +5,15 @@ import {
   StackIcon,
   UserCircleIcon,
 } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
-import type { Me } from "../api";
+import { ReadFailure } from "./components/read-failure";
 import { RevisionBadge } from "./components/revision-badge";
 import { StatusChips } from "./components/status-chips";
-import { type Polled, useNow, usePolled } from "./hooks";
-import { Button } from "./kit/button";
+import { usePolled } from "./hooks";
 import { cn } from "./kit/cn";
-import { Banner, Empty, LoadingPane } from "./kit/feedback";
+import { Empty, LoadingPane } from "./kit/feedback";
 import { PageHeader, Pane } from "./kit/layout";
-import { retryText } from "./live-view";
 import { HostPage } from "./pages/host";
 import { ModelsPage } from "./pages/models";
 import { SessionPage } from "./pages/session";
@@ -50,6 +48,18 @@ const page = (route: Route): ReactNode => {
   }
 };
 
+/** The browser tab's title: which page it is, and for a war room which side, so that two sides' tabs differ. */
+const titleOf = (route: Route): string => {
+  const section = sections.find((entry) =>
+    (entry.pages as ReadonlyArray<string>).includes(route.page),
+  );
+  const name =
+    route.page === "session"
+      ? `${route.faction} · ${route.sessionId}`
+      : (section?.label ?? "Not found");
+  return `${name} · Stavka`;
+};
+
 /**
  * Who is signed in is read until a read succeeds, as the war room reads its
  * session: one read may take 8 s, and after failures the next one waits 1, 2,
@@ -59,29 +69,6 @@ const page = (route: Route): ReactNode => {
 const IDENTITY_TIMEOUT_MS = 8000;
 const IDENTITY_MAX_BACKOFF_MS = 8000;
 
-/** The identity read failed; it is tried again on its own, and now on request. */
-function IdentityFailure(props: { readonly me: Polled<Me> }) {
-  const now = useNow();
-  const { me } = props;
-  if (me.error === undefined) return null;
-  return (
-    <Banner
-      tone="error"
-      title={
-        me.error.code === "OWNER_REQUIRED"
-          ? "This account is not an owner"
-          : "The operator API could not be reached"
-      }
-      description={`${me.error.message} (${me.error.code}). ${retryText(me, now)}`.trim()}
-      action={
-        <Button size="sm" variant="ghost" onClick={me.refresh}>
-          Try again now
-        </Button>
-      }
-    />
-  );
-}
-
 /**
  * The desktop shell: one fixed top bar over one content area. The bar holds
  * the sections and what the operator must see from any page: how many sessions
@@ -89,7 +76,23 @@ function IdentityFailure(props: { readonly me: Polled<Me> }) {
  * The document never scrolls; each page scrolls its own panes.
  */
 export function Shell() {
-  const route = matchRoute(usePath());
+  const path = usePath();
+  const route = matchRoute(path);
+  const main = useRef<HTMLElement>(null);
+  const shown = useRef(path);
+  const title = titleOf(route);
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+  useEffect(() => {
+    if (shown.current === path) return;
+    shown.current = path;
+    // The link that opened this page went away with the page it was on: the
+    // keyboard goes on from the top of the new one, not of the document.
+    if (document.activeElement === null || document.activeElement === document.body) {
+      main.current?.focus();
+    }
+  }, [path]);
   const me = usePolled("me", (api) => api.me.get(), undefined, {
     timeoutMs: IDENTITY_TIMEOUT_MS,
     maxBackoffMs: IDENTITY_MAX_BACKOFF_MS,
@@ -143,12 +146,19 @@ export function Shell() {
           )}
         </div>
       </header>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <main ref={main} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
         {me.loading ? (
           <LoadingPane />
         ) : me.data === undefined ? (
           <Pane>
-            <IdentityFailure me={me} />
+            <ReadFailure
+              title={
+                me.error?.code === "OWNER_REQUIRED"
+                  ? "This account is not an owner"
+                  : "The operator API could not be reached"
+              }
+              read={me}
+            />
           </Pane>
         ) : (
           page(route)
