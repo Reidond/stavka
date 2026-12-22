@@ -97,11 +97,14 @@ code runs unchanged, and `StavkaRuntime.Start` (`StavkaAcceptance.c`) refuses a
 fixture outside an acceptance run. After 60 s it checks, on what each bridge
 sent: one session and epoch as BLUFOR and OPFOR; `hq_squads` accepted where a connect declared
 it and got a 200, off where it was not declared; a grant by tick reply for
-one side only; selections and receipts per side with the same command id; a
-player in one role; one side's handback; a later bridge whose `hq_squads`
-connect gets a 400, and one whose connect answer is invalid, each stopping and
-giving its seat back with squads off while the other side runs on; and the
-outcome of a native end data on ticks and the disconnect. It also builds the
+one side only; selections and receipts per side with the same command id; one
+side's Commander silent for three ticks (the game's AI gets that seat and its
+own task, the retries are the same bytes) and answering again (the seat is
+Stavka's, the game's unclaimed task is gone); a player in one role; one side's
+handback; a later bridge whose `hq_squads` connect gets a 400 and stops, and
+one whose connect answer is invalid until the fourth try, which keeps trying
+and connects, while the other side runs on; and the outcome of a native end
+data on ticks and the disconnect. It also builds the
 Seize label of every base in the world and compares its control point mark
 with the game's own. It writes
 `stavka-hq-dual-smoke-result.json`. No acceptance flag is ever set by hand.

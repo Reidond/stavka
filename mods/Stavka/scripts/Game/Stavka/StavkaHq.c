@@ -86,6 +86,11 @@ class StavkaHq
   // Tasks this seat made, by native task id, with the state last logged.
   ref map<string, string> made = new map<string, string>();
   bool released;
+  // Whether the game's AI commander acts in the seat while the bridge cannot
+  // reach the Commander (Yield), and the Seize tasks the game's own fill made
+  // meanwhile. Weak: the game deletes its tasks.
+  bool yielded;
+  ref array<SCR_Task> filled = {};
   // The establish tasks the provider last reported, by task id, with the
   // target_id their validated fragment carried. After the release the
   // provider is not asked again: these ids are looked up in the game alone.
@@ -207,7 +212,7 @@ class StavkaHq
   bool constructionAccepted;
   bool ConstructionAccepted() { return SquadsAccepted() && config.hqConstruction && constructionAccepted; }
 
-  // The held, unreleased seat of this engine faction, or null.
+  // The unreleased seat of this engine faction, held or yielded, or null.
   static StavkaHq ForFaction(string engineFaction)
   {
     if (!s_Live) return null;
@@ -286,6 +291,50 @@ class StavkaHq
     return true;
   }
 
+  // The Commander cannot be reached: the game's AI commander acts in the seat
+  // meanwhile, so nobody waits. Not a release: the bridge still tries, and
+  // takes the seat again under a live grant (Retake). Squads, construction
+  // and logistics pause by InControl(), as in any lapse of control.
+  void Yield(string why)
+  {
+    if (released || yielded) return;
+    yielded = true;
+    SCR_CampaignFactionCommanderHandlerComponent.StavkaUnhold(config.engineFaction);
+    SCR_CampaignFactionCommanderHandlerComponent handler = Handler();
+    SCR_CampaignFaction faction = OwnFaction();
+    if (handler && faction) handler.StavkaCheckSeizeTasks(faction);
+    Print("[Stavka] HQ: " + config.engineFaction + " seat lent to the game's AI commander (" + why + "); its own seize tasks resume. Existing tasks are kept.", LogLevel.NORMAL);
+    Refresh();
+  }
+
+  void Retake()
+  {
+    if (released || !yielded) return;
+    yielded = false;
+    SCR_CampaignFactionCommanderHandlerComponent.StavkaHold(config.engineFaction);
+    Print("[Stavka] HQ: the Commander answers again; Stavka holds the " + config.engineFaction + " AI commander seat.", LogLevel.NORMAL);
+    Refresh();
+  }
+
+  // The game's fill puts a Seize task on every base in reach. Kept, they would
+  // leave the retaken seat nothing to choose for the rest of the match, and no
+  // AI squad works them. So the ones nobody has taken go, in the game's own
+  // way; one that players work on stays.
+  void WithdrawFilled()
+  {
+    SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
+    int withdrawn;
+    foreach (SCR_Task task : filled)
+    {
+      if (!system || !task || task.GetTaskState() != SCR_ETaskState.CREATED || task.GetTaskAssigneeCount() > 0) continue;
+      system.SetTaskState(task, SCR_ETaskState.CANCELLED);
+      system.DeleteTask(task);
+      withdrawn++;
+    }
+    filled.Clear();
+    Print("[Stavka] HQ: " + withdrawn.ToString() + " seize tasks the game made for " + config.engineFaction + " meanwhile, and nobody took, withdrawn.", LogLevel.NORMAL);
+  }
+
   // Give the seat back to the game: its own fill runs now and from then on.
   void Release(string why)
   {
@@ -298,6 +347,12 @@ class StavkaHq
     // map header too.
     Refresh();
     if (s_Live && s_Live.Get(config.engineFaction) == this) s_Live.Remove(config.engineFaction);
+    if (yielded)
+    {
+      Print("[Stavka] HQ: the " + config.engineFaction + " seat stays with the game's AI commander (" + why + ").", LogLevel.NORMAL);
+      if (s_OnReleased) s_OnReleased.Invoke(config.engineFaction, why);
+      return;
+    }
     if (!SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds(config.engineFaction)) return;
     SCR_CampaignFactionCommanderHandlerComponent.StavkaUnhold(config.engineFaction);
     SCR_CampaignFactionCommanderHandlerComponent handler = Handler();
@@ -380,6 +435,7 @@ class StavkaHq
     if (nextSeat != seat && !released)
     {
       if (nextSeat == "player") Print("[Stavka] HQ: a player took the " + config.engineFaction + " commander role; Stavka selects nothing while a player holds it.", LogLevel.NORMAL);
+      else if (yielded) Print("[Stavka] HQ: the " + config.engineFaction + " commander role is vacant again; the game's AI acts in it until the Commander answers.", LogLevel.NORMAL);
       else Print("[Stavka] HQ: the " + config.engineFaction + " commander role is vacant again; the AI seat is Stavka's.", LogLevel.NORMAL);
     }
     // The seat and its subscribers first: squads suspend, construction stops
@@ -390,6 +446,7 @@ class StavkaHq
     seat = nextSeat;
     Publish();
     if (seatChanged && s_OnSeatChanged && !released) s_OnSeatChanged.Invoke(config.engineFaction, seat);
+    if (!filled.IsEmpty() && !yielded && !released && seat == "vacant") WithdrawFilled();
     options.Clear();
     array<int> callsigns = {};
     map<int, string> ids = new map<int, string>();
@@ -744,7 +801,12 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
     // through SCR_CampaignFactionCommanderPlayerComponent and are never held.
     string key = faction.GetFactionKey();
     if (key != s_sStavkaHqCreating && StavkaHolds(key) && faction.IsAICommander()) return;
+    StavkaHq seat = StavkaHq.ForFaction(key);
+    bool lent = seat && seat.yielded && targetBase && !GetTaskOnBase(targetBase, faction, SCR_SeizeCampaignMilitaryBaseTaskEntity);
     super.CreateSeizeTask(faction, targetBase, playerid);
+    if (!lent) return;
+    SCR_Task task = GetTaskOnBase(targetBase, faction, SCR_SeizeCampaignMilitaryBaseTaskEntity);
+    if (task) seat.filled.Insert(task);
   }
 
   void StavkaCheckSeizeTasks(notnull SCR_CampaignFaction faction)

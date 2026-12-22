@@ -335,17 +335,39 @@ reports a base one of its squads stands at; HQ mode has no such squads.
 
 **When the seat goes back to the game.** The addon calls `CheckSeizeTasks`
 for the faction, and from then on the AI commander is the game's again, in
-four cases:
+three cases:
 
 - No tick reply says `commander_status.mode` `llm` within 300 s of the bridge
   starting (`HQ_GRANT_WINDOW_SECONDS`).
 - A reply after a grant says another mode. The seat goes back before that
   reply's commands run. The bridge sends one more tick with their receipts
   and stops.
-- Three requests fail in a row, or a reply is late by 25 s three times.
-- An HTTP 4xx stops the bridge, or the mission ends.
+- An HTTP 4xx stops the bridge (not 408 or 429), or the mission ends.
 
-No task is cancelled or deleted in any case.
+No task is cancelled or deleted then.
+
+**When the Commander does not answer.** After three failed requests in a row
+(`HQ_FAILURES`; a reply late by 25 s is one), about six seconds of quick
+errors, the seat is lent to the game's AI commander in the same way
+(`StavkaHq.Yield`), so the faction is not left waiting. The bridge does not
+stop: it sends the same request again after 8, 16, 32 and then every 60 s.
+Squads, construction and logistics pause as in any lapse of control. The
+Commander keeps a silent session, its epoch and its grant, and answers a tick
+it already took with the stored reply, so no new connect is needed. The first
+reply that says `llm` takes the seat again (`StavkaHq.Retake`) before its
+orders run. By then the game's fill has put a Seize task on every base in
+reach, which would leave the seat nothing to choose; the ones no player has
+taken are cancelled and deleted (`WithdrawFilled`), the rest stay, and so do
+Stavka's own. A reply after a grant that says another mode ends the bridge as
+above. A seat lent before any grant stays the game's until one comes; the
+300 s window does not stop its bridge.
+
+```text
+[Stavka] HQ: Commander unreachable after 3 attempts; the bridge keeps trying.
+[Stavka] HQ: USSR seat lent to the game's AI commander (Commander unreachable); its own seize tasks resume. Existing tasks are kept.
+[Stavka] HQ: the Commander answers again; Stavka holds the USSR AI commander seat.
+[Stavka] HQ: 1 seize tasks the game made for USSR meanwhile, and nobody took, withdrawn.
+```
 
 **The map header.** While Stavka is in control, the faction map's commander
 header reads "AI (Stavka)": the game's own AI text with the suffix. Stavka is
@@ -381,8 +403,8 @@ HQ mode, runs two bridges in one process: the US seat as `BLUFOR` and the
 USSR seat as `OPFOR`, on the same session, mission, epoch and credentials.
 The Commander keeps each (session, faction) apart. Each bridge has its own
 registry, snapshot, receipts, request generation, grant, 300 s window,
-failure count and stop; one that stops, is revoked or is refused gives back
-its own seat only, and the other keeps running. The seize fill is paused per
+failure count and stop; one that stops, is revoked, is refused or cannot reach
+the Commander gives back its own seat only, and the other keeps running. The seize fill is paused per
 held faction, and a selection passes the hold only for its own faction. The
 map header bit is per faction. A player who takes one role stops that seat
 only. In dual mode every bridge line of the log names its seat:
@@ -446,8 +468,8 @@ task drops out. After the release no seat-change event fires and nothing
 claims the seat back; the release event alone ends Stavka's work. A player
 in the role is not a release: tasks stay the provider's.
 
-**For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the held,
-unreleased seat or null. `GetOnTaskMade()` is invoked (faction, task id, base)
+**For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the
+unreleased seat or null; `InControl()` is false while it is lent to the game. `GetOnTaskMade()` is invoked (faction, task id, base)
 after a Stavka selection is read back, never for the game's own fill.
 `GetOnSeatChanged()` (faction, `vacant`|`player`) fires on every change of
 the role, in the refresh that sees it and before that refresh reads any
