@@ -27,16 +27,17 @@ const CANDIDATES: Record<Tier, ReadonlyArray<string | null>> = {
   "stavka/sergeant": [
     "typesafe/jev-1.13.0",
     "anthropic/claude-haiku-5.5",
+    "anthropic/claude-opus-5.6",
     null,
     "anthropic/claude-haiku-9",
   ],
   "stavka/commander": [
     "anthropic/claude-sonnet-5.5",
-    "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-5.6",
     null,
     "anthropic/claude-sonnet-latest",
   ],
-  "stavka/heavy": ["anthropic/claude-opus-5.5", "anthropic/claude-sonnet-5.5", null],
+  "stavka/heavy": ["anthropic/claude-opus-5.6", "anthropic/claude-opus-5.5", null],
 };
 
 /** The README's price table. */
@@ -45,6 +46,7 @@ const PRICED = new Set([
   "anthropic/claude-haiku-5.5",
   "anthropic/claude-sonnet-5.5",
   "anthropic/claude-opus-5.5",
+  "anthropic/claude-opus-5.6",
 ]);
 const isAlias = (model: string): boolean => /latest$/i.test(model);
 
@@ -129,7 +131,7 @@ export default test<Act, State, { inference: typeof inference }>({
         "save",
         g.object({
           op: "save" as const,
-          sergeant: g.int(0, 3),
+          sergeant: g.int(0, 4),
           commander: g.int(0, 3),
           heavy: g.int(0, 2),
           cap: g.element([0, 1, 50]),

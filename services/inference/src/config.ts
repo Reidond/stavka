@@ -11,17 +11,24 @@ export type Price = typeof Price.Type;
 
 const Prices = Schema.Record(ModelId, Price);
 
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
 export interface InferenceConfigShape {
   /** The AI Gateway every model call is routed through. */
   readonly gatewayId: string;
   /** The operator's statement that the Anthropic key is in the gateway's store. */
   readonly anthropicKeyInGateway: boolean;
   readonly structuredOutput: "prompt" | "output_config";
+  /** The model's thinking counts toward it. */
   readonly decideMaxOutputTokens: number;
+  /** Anthropic's `output_config.effort` of a decision: how much the model thinks. */
+  readonly decideEffort: Effort;
   /**
-   * Classify on an Anthropic model: `disabled` sends `thinking: disabled` so
-   * the reply is the answer alone; `model` sends nothing and leaves room in
-   * `max_tokens` for the model's own thinking.
+   * Classify on an Anthropic model: `disabled` sends `thinking: disabled` to a
+   * model that accepts it, so the reply is the answer alone; `model`, and any
+   * model that always thinks, gets effort `low` and room in `max_tokens` for
+   * its thinking.
    */
   readonly classifyThinking: "disabled" | "model";
   readonly idempotencyRetentionMs: number;
@@ -39,7 +46,7 @@ export class InferenceConfig extends Context.Service<InferenceConfig, InferenceC
  * `last_probe: null` and resolve nothing until the owner saves them, which
  * probes each exact model. Override with the `PROPOSED_TIERS` variable.
  *
- * Ids are Cloudflare's catalog ids on 2026-12-10. `typesafe/jev-1.13.0` is
+ * Ids are Cloudflare's catalog ids on 2026-12-22. `typesafe/jev-1.13.0` is
  * this service's name for the catalog's `typesafe/jev`, checked against the
  * version each response reports. Cloudflare's Anthropic ids carry no snapshot
  * date; the id is as exact as that catalog allows.
@@ -48,18 +55,22 @@ export class InferenceConfig extends Context.Service<InferenceConfig, InferenceC
  * `anthropic/claude-haiku-5.5`. Haiku is proposed because TypeSafe refuses
  * Jev for a call started from the operator's request (HTTP 451 in Ukraine,
  * measured 2026-12-10). Started detached it is served (2026-12-11), but no
- * Jev probe has read `ok` on the deployment yet, and Haiku's has.
+ * Jev probe has read `ok` on the deployment yet, and Haiku's has. Opus 5.6
+ * can be saved there too and is not proposed: on two recorded situations it
+ * took about 5 s against the sergeants' 2 s deadline, at 40 times the price
+ * (README, "Models").
  */
 export const PROPOSED_TIERS: TierSettings = {
   "stavka/sergeant": { model: "anthropic/claude-haiku-5.5", daily_spend_cap_usd: 1 },
-  "stavka/commander": { model: "anthropic/claude-sonnet-5.5", daily_spend_cap_usd: 5 },
-  "stavka/heavy": { model: "anthropic/claude-opus-5.5", daily_spend_cap_usd: 5 },
+  "stavka/commander": { model: "anthropic/claude-opus-5.6", daily_spend_cap_usd: 5 },
+  "stavka/heavy": { model: "anthropic/claude-opus-5.6", daily_spend_cap_usd: 5 },
 };
 
 /**
- * USD per million tokens from Cloudflare's catalog pages on 2026-12-10. A
- * model without a price cannot be saved to a tier, because its spend cap could
- * not be enforced. Override with the `MODEL_PRICES` variable.
+ * USD per million tokens from Cloudflare's catalog pages on 2026-12-10
+ * (`anthropic/claude-opus-5.6`: 2026-12-22). A model without a price cannot be
+ * saved to a tier, because its spend cap could not be enforced. Override with
+ * the `MODEL_PRICES` variable.
  *
  * `anthropic/claude-haiku-5.5` is Anthropic's list price for prompts up to
  * 100K tokens; a classify prompt is far below that.
@@ -72,6 +83,7 @@ export const MODEL_PRICES: Readonly<Record<string, Price>> = {
   "anthropic/claude-sonnet-5.5": { input: 2, output: 10 },
   "anthropic/claude-opus-5": { input: 5, output: 25 },
   "anthropic/claude-opus-5.5": { input: 4, output: 20 },
+  "anthropic/claude-opus-5.6": { input: 4, output: 20 },
   "anthropic/claude-fable-5.2": { input: 8, output: 40 },
 };
 
@@ -82,7 +94,8 @@ const config = Config.all({
     ["prompt", "output_config"],
     "ANTHROPIC_STRUCTURED_OUTPUT",
   ).pipe(Config.withDefault("prompt")),
-  decideMaxOutputTokens: Config.int("DECIDE_MAX_OUTPUT_TOKENS").pipe(Config.withDefault(4096)),
+  decideMaxOutputTokens: Config.int("DECIDE_MAX_OUTPUT_TOKENS").pipe(Config.withDefault(8192)),
+  decideEffort: Config.literals(EFFORTS, "DECIDE_EFFORT").pipe(Config.withDefault("medium")),
   classifyThinking: Config.literals(["disabled", "model"], "CLASSIFY_THINKING").pipe(
     Config.withDefault("disabled"),
   ),

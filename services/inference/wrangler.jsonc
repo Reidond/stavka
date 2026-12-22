@@ -28,9 +28,13 @@
     // "prompt": the schema is given in the system prompt (documented path).
     // "output_config": also send Anthropic's `output_config.format` (spike S12).
     "ANTHROPIC_STRUCTURED_OUTPUT": "prompt",
-    "DECIDE_MAX_OUTPUT_TOKENS": "4096",
-    // Classify on an Anthropic model. "disabled": send `thinking: disabled`
-    // (Haiku accepts it). "model": send nothing and allow for thinking tokens.
+    // The model's thinking counts toward it.
+    "DECIDE_MAX_OUTPUT_TOKENS": "8192",
+    // Anthropic's `output_config.effort` of a decision: low to max.
+    "DECIDE_EFFORT": "medium",
+    // Classify on an Anthropic model. "disabled": send `thinking: disabled` to
+    // Haiku; every other Claude refuses it and is treated as "model". "model":
+    // effort `low`, with room for thinking tokens.
     "CLASSIFY_THINKING": "disabled",
     "IDEMPOTENCY_RETENTION_HOURS": "24",
     // PROPOSED_TIERS and MODEL_PRICES (JSON) override the proposals and

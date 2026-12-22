@@ -134,10 +134,13 @@ export const classifyInputs = (
     },
   ],
   ...(options.thinking === "disabled" ? { thinking: { type: "disabled" } } : {}),
-  ...(options.structuredOutput === "output_config"
+  ...(options.thinking === "model" || options.structuredOutput === "output_config"
     ? {
         output_config: {
-          format: { type: "json_schema", schema: classifyOutputSchema(request.questions) },
+          ...(options.thinking === "model" ? { effort: "low" } : {}),
+          ...(options.structuredOutput === "output_config"
+            ? { format: { type: "json_schema", schema: classifyOutputSchema(request.questions) } }
+            : {}),
         },
       }
     : {}),

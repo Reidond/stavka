@@ -40,16 +40,17 @@ calls are I/O, so requests overlap inside it.
 
 ## Configuration
 
-| Variable                      | Default             | Meaning                                                                                 |
-| ----------------------------- | ------------------- | --------------------------------------------------------------------------------------- |
-| `AI_GATEWAY_ID`               | `default`           | AI Gateway every call is routed through                                                 |
-| `ANTHROPIC_KEY_IN_GATEWAY`    | `false`             | The operator's statement that the key is stored; shown only until a call has been made  |
-| `ANTHROPIC_STRUCTURED_OUTPUT` | `prompt`            | `output_config` also sends Anthropic's `output_config.format`                           |
-| `DECIDE_MAX_OUTPUT_TOKENS`    | `4096`              | `max_tokens` of a decision                                                              |
-| `CLASSIFY_THINKING`           | `disabled`          | Classify on an Anthropic model: `disabled` sends `thinking: disabled`, `model` omits it |
-| `IDEMPOTENCY_RETENTION_HOURS` | `24`                | How long a stored result answers a repeat                                               |
-| `PROPOSED_TIERS`              | see `src/config.ts` | JSON `TierSettings` shown before the owner saves a mapping                              |
-| `MODEL_PRICES`                | see `src/config.ts` | JSON `{ "<model>": { "input": usd, "output": usd } }` per million tokens                |
+| Variable                      | Default             | Meaning                                                                                |
+| ----------------------------- | ------------------- | -------------------------------------------------------------------------------------- |
+| `AI_GATEWAY_ID`               | `default`           | AI Gateway every call is routed through                                                |
+| `ANTHROPIC_KEY_IN_GATEWAY`    | `false`             | The operator's statement that the key is stored; shown only until a call has been made |
+| `ANTHROPIC_STRUCTURED_OUTPUT` | `prompt`            | `output_config` also sends Anthropic's `output_config.format`                          |
+| `DECIDE_MAX_OUTPUT_TOKENS`    | `8192`              | `max_tokens` of a decision, the model's thinking included                              |
+| `DECIDE_EFFORT`               | `medium`            | `output_config.effort` of a decision: `low`, `medium`, `high`, `xhigh` or `max`        |
+| `CLASSIFY_THINKING`           | `disabled`          | Classify on Haiku: `disabled` sends `thinking: disabled`, `model` lets it think        |
+| `IDEMPOTENCY_RETENTION_HOURS` | `24`                | How long a stored result answers a repeat                                              |
+| `PROPOSED_TIERS`              | see `src/config.ts` | JSON `TierSettings` shown before the owner saves a mapping                             |
+| `MODEL_PRICES`                | see `src/config.ts` | JSON `{ "<model>": { "input": usd, "output": usd } }` per million tokens               |
 
 There is no secret. The Anthropic key lives in AI Gateway's key store
 (Secrets Store, named `<gateway id>_anthropic_default`), is used by the
@@ -92,8 +93,28 @@ storage and reported as `detached_calls.not_started` by `GET /v1/tiers`.
 | ------------------ | --------------------------------------- | ----------------------------------- |
 | `stavka/sergeant`  | `anthropic/claude-haiku-5.5` (proposed) | $0.10 / $0.50                       |
 | `stavka/sergeant`  | `typesafe/jev-1.13.0` (supported)       | $0.042 / $0                         |
-| `stavka/commander` | `anthropic/claude-sonnet-5.5`           | $2 / $10                            |
-| `stavka/heavy`     | `anthropic/claude-opus-5.5`             | $4 / $20                            |
+| `stavka/commander` | `anthropic/claude-opus-5.6`             | $4 / $20                            |
+| `stavka/heavy`     | `anthropic/claude-opus-5.6`             | $4 / $20                            |
+
+Opus 5.6 against the models it replaces, measured 2026-12-22 with this
+service's own request bodies for recorded situations, three calls each,
+through Cloudflare's REST API from a workstation (wall time, about 0.3 s of it
+the CLI's start; the path from the Durable Object is not measured here):
+
+| Request                        | Opus 5.6, effort `medium`   | Before                                 |
+| ------------------------------ | --------------------------- | -------------------------------------- |
+| Native seat's choice           | 2.5 to 3.0 s, 81–90 out     | Sonnet 5.5: 3.0 to 3.1 s, 80–90 out    |
+| Squad general's decision       | 9.1 to 10.7 s, 821–1046 out | Sonnet 5.5: 9.1 to 10.5 s, 899–993 out |
+| Debrief                        | 14 to 15 s, 1563–1637 out   | Sonnet 5.5: 11 to 12 s, 1281–1460 out  |
+| Classify, 2 situations (`low`) | 4.7 to 5.5 s, 396–411 out   | Haiku 5.5: 3.2 to 3.8 s, 398–414 out   |
+
+Every reply was complete and valid. Opus 5.6 is not proposed for the sergeant
+tier: it misses the sergeants' 2 second deadline by more than Haiku does and a
+classify call costs about $0.016 instead of $0.0004. On this path Haiku missed
+the deadline as well, so its latency on the deployment has to be measured
+(S11). The native seat (`hq_mode`) asks no sergeant.
+
+Anthropic requires 30-day data retention for Opus 5.6.
 
 The sergeant tier has two choices, and the saved model alone decides which
 backend path a classify call takes:
@@ -165,10 +186,10 @@ every `classify` and `decide` answers `failed`.
   with Effect Schema: probabilities are clamped to 0..1 as Jev's are; a
   missing answer, a label that was not offered, a level outside the criteria
   or a missing or extra probability is `invalid`, with the tokens charged.
-  Thinking is switched off (`CLASSIFY_THINKING=disabled`), which Haiku
-  accepts; Sonnet 5.5 and Opus 5.5 reject that setting, so a tier on one of
-  them needs `CLASSIFY_THINKING=model`, which leaves 1024 tokens for thinking
-  and is not expected to meet the latency target.
+  Thinking is switched off on Haiku (`CLASSIFY_THINKING=disabled`). Opus and
+  Sonnet reject that setting since 5.5, so they are never sent it: they get
+  effort `low` and 1024 more tokens for thinking, and are not expected to meet
+  the latency target.
   `ANTHROPIC_STRUCTURED_OUTPUT=output_config` also sends the reply's JSON
   Schema as `output_config.format`.
 - **These probabilities are not Jev's.** Jev is a classifier and its
@@ -177,7 +198,11 @@ every `classify` and `decide` answers `failed`.
   calibrated, and `confidence` is whatever the model wrote, not a quantity
   derived from `probabilities`. A threshold tuned on one backend does not
   carry over to the other.
-- **Claude.** Cloudflare's ids (`anthropic/claude-sonnet-5.5`) carry no
+- **How a Claude reply ends.** Only `end_turn` and `stop_sequence` are a
+  complete reply. Any other `stop_reason` (`max_tokens`, `refusal`,
+  `schema_enforcement_failed`, one added later) is `invalid`, "stopped with
+  <reason>", even when the text parses.
+- **Claude.** Cloudflare's ids (`anthropic/claude-opus-5.6`) carry no
   snapshot date and no pinning mechanism is documented. The id is saved and
   called exactly as written; ids ending in `latest` are refused.
 
