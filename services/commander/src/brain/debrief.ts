@@ -3,19 +3,30 @@ import { Schema } from "effect";
 import type { CommandRecord, DecisionRecord, Meta, World } from "../session/model";
 import { shownTrigger } from "../session/model";
 import { round } from "../session/world";
+import { ATTACK_STALLED } from "./orders";
+import { DESTINATION_NOT_REACHED, ORDER_TIMEOUT } from "./setbacks";
 
-export const DEBRIEF_INSTRUCTIONS = `You are writing the after-action debrief of an AI commander for the operator who ran the mission.
+const TASK = `You are writing the after-action debrief of an AI commander for the operator who ran the mission.
 You receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, and how its mode changed.
 
 Write Markdown with these sections: "What the commander believed", "What it ordered and why", "Where it was wrong", "How the fight turned".
 Be specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {"markdown": "..."}.`;
 
+/** The debrief of a squad session: the task, and how to read its log. */
+export const DEBRIEF_INSTRUCTIONS = `${TASK}
+
+Reading the log:
+- "at_seconds" is the mission's own clock. Use it to say when things happened.
+- An order's "outcome": "completed" was carried out; "replaced" means a newer order took its place ("replaced_by" says whose), which is neither a failure nor a success; "open" means the squad took the order and nothing more was reported before the log ended, so write that it was ordered, never that it was done; "unanswered" never got a reply; "failed" is a real failure, with its "reason".
+- An intent is what the commander wrote at that moment. It shows a belief, not that the belief was true. Call something a belief only when an intent states it; when you infer it from an order, say so.
+- "final_state" is the map at the end. The log has no record of when a base changed hands, of enemy strength or of losses beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.
+- Sergeants' decisions are counts only; which squad and when is not recorded.`;
+
 /**
- * The native seat's debrief (`hq_mode`): the same, and how to read the
- * game's own result and what a created task does and does not show. A squad
- * session keeps `DEBRIEF_INSTRUCTIONS` unchanged.
+ * The native seat's debrief (`hq_mode`): the task, and how to read the
+ * game's own result and what a created task does and does not show.
  */
-export const HQ_DEBRIEF_INSTRUCTIONS = `${DEBRIEF_INSTRUCTIONS}
+export const HQ_DEBRIEF_INSTRUCTIONS = `${TASK}
 "game_outcome" is the game's own end result; state it as given. When it is "not reported", say the result is unknown and claim no victory or defeat. On this native commander seat a created task says only that the game made it: never present it as carried out, or a base as taken, unless the final objectives show it. Squad, manpower and resource figures are not part of this log.`;
 
 export const DEBRIEF_OUTPUT_SCHEMA = {
@@ -37,9 +48,37 @@ export interface DebriefInput {
   readonly capped?: ReadonlyArray<DecisionRecord["actor"]>;
 }
 
-const outcomeCounts = (commands: ReadonlyArray<CommandRecord>) => {
+/**
+ * What became of an order, in words a writer cannot take for something else:
+ * the addon ends an order that a newer one replaced as `failed`, and an
+ * `accepted` one is not known to have been carried out.
+ */
+const outcomeOf = (command: CommandRecord): string => {
+  if (command.reason === "superseded") return "replaced";
+  if (command.status === "accepted") return "open";
+  if (command.status === "queued" || command.status === "sent") return "unanswered";
+  return command.status;
+};
+
+/** Reasons that end only an order the squad was carrying out. */
+const ENDED_UNDER_WAY: ReadonlySet<string | null> = new Set([
+  "superseded",
+  "control_lost",
+  "group_destroyed",
+  ORDER_TIMEOUT,
+  DESTINATION_NOT_REACHED,
+  ATTACK_STALLED,
+]);
+
+/** Whether the game is known to have started the order, and so to have ended the one before it. */
+const started = (command: CommandRecord): boolean =>
+  command.status === "accepted" ||
+  command.status === "completed" ||
+  (command.status === "failed" && ENDED_UNDER_WAY.has(command.reason));
+
+const count = (keys: ReadonlyArray<string>) => {
   const counts: Record<string, number> = {};
-  for (const command of commands) counts[command.status] = (counts[command.status] ?? 0) + 1;
+  for (const key of keys) counts[key] = (counts[key] ?? 0) + 1;
   return counts;
 };
 
@@ -66,6 +105,40 @@ export const buildDebriefInput = (input: DebriefInput) => {
     sergeantActions[key] = (sergeantActions[key] ?? 0) + 1;
   }
   const hq = input.meta.hq_mode === true;
+  const actors = new Map(input.decisions.map((decision) => [decision.id, decision.actor]));
+  const actorOf = (command: CommandRecord) =>
+    command.decision_id === null ? undefined : actors.get(command.decision_id);
+  /**
+   * Whose order took the place of this one, or nothing when the log does not
+   * settle it: a later order may have been refused by the game, or never
+   * answered, and then a still later one may be the one that replaced it.
+   */
+  const replacedBy = (command: CommandRecord) => {
+    if (command.reason !== "superseded") return {};
+    const later = input.commands
+      .filter((other) => other.group_id === command.group_id && other.seq > command.seq)
+      .sort((left, right) => left.seq - right.seq);
+    // One that never left gave way to the next order at once, whatever became of that.
+    const sent = later.filter((other) => other.status !== "queued" && other.status !== "rejected");
+    const first = sent.findIndex(started);
+    const candidates =
+      command.status === "rejected"
+        ? later.slice(0, 1)
+        : sent.slice(0, first === -1 ? sent.length : first + 1);
+    const [actor, ...others] = new Set(candidates.map(actorOf));
+    return actor === undefined || others.length > 0 ? {} : { replaced_by: actor };
+  };
+  /** Orders of decisions beyond `capped`: whose they were was not read. */
+  const older = input.commands.some((command) => actorOf(command) === undefined);
+  const outcomesOf = (whose: (actor: DecisionRecord["actor"] | undefined) => boolean) =>
+    count(input.commands.filter((command) => whose(actorOf(command))).map(outcomeOf));
+  /** A time on the mission's clock: the last tick carried its reading then. */
+  const clock = (atMs: number) => {
+    const elapsed = input.world.mission?.time_elapsed_seconds;
+    const lastTick = input.meta.last_tick_at_ms;
+    if (elapsed === undefined || lastTick === null) return {};
+    return { at_seconds: Math.max(0, round(elapsed - (lastTick - atMs) / 1000)) };
+  };
   return {
     mission: {
       ...(hq ? { hq_mode: true } : {}),
@@ -101,10 +174,13 @@ export const buildDebriefInput = (input: DebriefInput) => {
           groups: input.world.groups.length,
           manpower: input.world.resources?.manpower ?? null,
         },
-    mode_changes: input.meta.notes.map((note) => note.text),
+    mode_changes: input.meta.notes.map((note) =>
+      hq ? note.text : { ...clock(note.at_ms), text: note.text },
+    ),
     decisions: input.decisions
       .filter((decision) => decision.actor !== "sergeant")
       .map((decision) => ({
+        ...(hq ? {} : clock(decision.started_at_ms)),
         actor: decision.actor,
         trigger: shownTrigger(decision.trigger),
         status: decision.status,
@@ -115,8 +191,13 @@ export const buildDebriefInput = (input: DebriefInput) => {
           group_id: command.group_id,
           objective_id: command.objective_id,
           intent: command.intent,
-          outcome: command.status,
-          reason: command.reason,
+          ...(hq
+            ? { outcome: command.status, reason: command.reason }
+            : {
+                outcome: outcomeOf(command),
+                ...replacedBy(command),
+                reason: command.reason === "superseded" ? null : command.reason,
+              }),
         })),
         rejected: decision.orders
           .filter((order) => order.rejection !== null)
@@ -127,13 +208,19 @@ export const buildDebriefInput = (input: DebriefInput) => {
           })),
       })),
     sergeants: { decisions: sergeants.length, actions: sergeantActions },
-    order_outcomes: outcomeCounts(input.commands),
+    ...(hq
+      ? { order_outcomes: count(input.commands.map((command) => command.status)) }
+      : {
+          order_outcomes: outcomesOf((actor) => actor === "general" || actor === "rule"),
+          sergeant_order_outcomes: outcomesOf((actor) => actor === "sergeant"),
+          ...(older ? { older_order_outcomes: outcomesOf((actor) => actor === undefined) } : {}),
+        }),
     // Present only when the log was longer than what was read, so the writer
     // does not take the start of the list for the start of the mission.
     ...(input.capped === undefined || input.capped.length === 0
       ? {}
       : {
-          log_limits: `Only the newest decisions were read for: ${input.capped.join(", ")}. Earlier ones exist and are not shown.`,
+          log_limits: `Only the newest decisions were read for: ${input.capped.join(", ")}. Earlier ones exist and are not shown.${older && !hq ? ' "older_order_outcomes" counts their orders, whoever gave them.' : ""}`,
         }),
   };
 };
@@ -184,7 +271,7 @@ export const ruleDebrief = (input: DebriefInput): string => {
     );
     for (const order of decision.orders) {
       lines.push(
-        `  - ${order.type}${order.group_id === null ? "" : ` ${order.group_id}`} — ${order.intent} → ${order.outcome}${order.reason === null ? "" : ` (${order.reason})`}`,
+        `  - ${order.type}${order.group_id === null ? "" : ` ${order.group_id}`} — ${order.intent} → ${order.outcome}${"replaced_by" in order && order.replaced_by !== undefined ? ` by the ${order.replaced_by}` : ""}${order.reason === null ? "" : ` (${order.reason})`}`,
       );
     }
     for (const rejected of decision.rejected) {
@@ -196,17 +283,29 @@ export const ruleDebrief = (input: DebriefInput): string => {
     "## Sergeants",
     "",
     `${digest.sergeants.decisions} sergeant decisions.`,
-    ...Object.entries(digest.sergeants.actions).map(([action, count]) => `- ${action}: ${count}`),
+    ...Object.entries(digest.sergeants.actions).map(([action, times]) => `- ${action}: ${times}`),
+    ...("sergeant_order_outcomes" in digest && digest.sergeant_order_outcomes !== undefined
+      ? Object.entries(digest.sergeant_order_outcomes).map(
+          ([outcome, times]) => `- their orders ${outcome}: ${times}`,
+        )
+      : []),
     "",
     "## Order outcomes",
     "",
-    ...Object.entries(digest.order_outcomes).map(([status, count]) => `- ${status}: ${count}`),
+    ...Object.entries(digest.order_outcomes).map(([outcome, times]) => `- ${outcome}: ${times}`),
+    ...("older_order_outcomes" in digest && digest.older_order_outcomes !== undefined
+      ? Object.entries(digest.older_order_outcomes).map(
+          ([outcome, times]) => `- orders of earlier decisions ${outcome}: ${times}`,
+        )
+      : []),
     "",
     "## Mode changes",
     "",
     ...(digest.mode_changes.length === 0
       ? ["None."]
-      : digest.mode_changes.map((text) => `- ${text}`)),
+      : digest.mode_changes.map(
+          (change) => `- ${typeof change === "string" ? change : change.text}`,
+        )),
     "",
   );
   return lines.join("\n");

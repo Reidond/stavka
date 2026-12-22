@@ -1,5 +1,6 @@
 import { ago, count, duration, usd, utcDay } from "@stavka/app/view/format";
 import {
+  capText,
   type Drafts,
   draftsFrom,
   notStartedText,
@@ -83,6 +84,7 @@ const tiersText = (mapping: TierMapping, usage: UsageReport, now: number): strin
           ["Exact model", state === null ? "Unmapped" : state.model],
           ["Daily cap, USD", String(cap)],
           ["Spend", `${usd(spent[tier])} of ${usd(cap)} today (UTC)`],
+          ["Calls", state === null ? null : capText(cap, spent[tier])],
           ["Last probe", probeText(state?.last_probe ?? null, now)],
         ]),
       );

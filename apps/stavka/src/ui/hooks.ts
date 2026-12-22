@@ -1,7 +1,7 @@
 import type { Effect } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Failure, type OperatorClient, request } from "./client";
+import { BROKEN, type Failure, type OperatorClient, request, TIMED_OUT } from "./client";
 
 export interface PollOptions {
   /**
@@ -216,24 +216,44 @@ export interface Action<Input> {
   readonly clear: () => void;
 }
 
-/** One write: tracks that it is running and keeps its failure for display. */
+/** A write without an answer may still have reached the server: nothing may call it failed. */
+const UNANSWERED = "No answer: it is not known whether this was done";
+const MAY_BE_MADE =
+  "The change may still have been made: check what the page shows before repeating it.";
+const writeFailure = (error: Failure): Failure =>
+  error === TIMED_OUT
+    ? { ...error, title: UNANSWERED, message: `No answer in time. ${MAY_BE_MADE}` }
+    : error === BROKEN
+      ? { ...error, title: UNANSWERED, message: `${error.message} ${MAY_BE_MADE}` }
+      : error;
+
+/**
+ * One write: tracks that it is running and keeps its failure for display. It
+ * has the same time limit as a read, so a connection that died does not leave
+ * its controls waiting for good; a write the server itself takes longer over
+ * says so with `timeoutMs`.
+ */
 export function useAction<Input, A>(
   perform: (api: OperatorClient, input: Input) => Effect.Effect<A, unknown>,
   onDone?: (value: A) => void,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Action<Input> {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Failure | undefined>(undefined);
   const latest = useRef({ perform, onDone });
   latest.current = { perform, onDone };
-  const run = useCallback(async (input: Input) => {
-    setPending(true);
-    setError(undefined);
-    const outcome = await request((api) => latest.current.perform(api, input));
-    setPending(false);
-    if (outcome.ok) latest.current.onDone?.(outcome.value);
-    else setError(outcome.error);
-    return outcome.ok;
-  }, []);
+  const run = useCallback(
+    async (input: Input) => {
+      setPending(true);
+      setError(undefined);
+      const outcome = await request((api) => latest.current.perform(api, input), { timeoutMs });
+      setPending(false);
+      if (outcome.ok) latest.current.onDone?.(outcome.value);
+      else setError(writeFailure(outcome.error));
+      return outcome.ok;
+    },
+    [timeoutMs],
+  );
   return { run, pending, error, clear: useCallback(() => setError(undefined), []) };
 }
 

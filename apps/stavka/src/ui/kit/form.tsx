@@ -13,8 +13,9 @@ import type { ComponentProps } from "react";
 
 import { cn, label } from "./cn";
 
+/** The border is stronger than a hairline: it is what shows where a field is (3:1 at least, in a panel and in a dialog). */
 const control =
-  "h-7 w-full min-w-0 rounded-sm border border-line-strong bg-sunken px-2 text-sm text-fg";
+  "h-7 w-full min-w-0 rounded-sm border border-fg-subtle/70 bg-sunken px-2 text-sm text-fg";
 
 /**
  * A labelled control. `relative`, because the controls keep a hidden native

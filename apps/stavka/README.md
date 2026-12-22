@@ -24,6 +24,20 @@ History separates disconnected sessions from ended missions. Search by session I
 map or faction. Open a session by name or expand Details for its last tick, groups and grant.
 Disconnected sessions can resume, so their controls remain available under Details.
 
+## Actions on a mission
+
+An action that cannot be taken back in the running mission is confirmed in a dialog: `Revoke AI`,
+`End mission` and, on a native seat, `Switch to rules`, which gives the seat back to the game. A
+grant and `End mission` name the epoch of the mission their dialog was opened for, so when the
+mission restarts while the dialog is open the Commander refuses them (`STALE_EPOCH`) and the new
+mission is not touched. A revoke and a mode switch name no epoch. `Switch to LLM` waits for a grant that still has time and budget. An ended
+squad session has no actions; an ended native seat keeps its grant for the debrief.
+
+A write has a time limit like a read (30 s; longer where the server itself may take longer: 130 s
+to start, stop or restart the server, 75 s for a probe and 225 s for a save of the mapping). Past it
+the controls can be used again. A write whose answer was lost, by the limit or by a broken
+connection, is never called failed: the page says that the change may still have been made.
+
 ## Command line
 
 Everything the operator UI shows and does is also a command of the `stavka` CLI (`apps/cli`), over
@@ -112,6 +126,8 @@ and the log scrolls inside its panel. The kit's controls keep a hidden native in
 `Pane` and `Panel`) and every field wrapper (`field` in `src/ui/kit/form.tsx`) is `relative`:
 otherwise such an input is laid out against the document at its place in the content, below the
 window in a tall pane, and the document itself scrolls. A new scrolling box needs `relative` too.
+The war room and the Models page follow the same rule: under `lg` (1024 px) and `xl` their panels
+stand one under another in the one scrolling pane, at their own height.
 No test runs in a browser, so the measured check is
 `document.documentElement.scrollHeight === clientHeight` on the deployed page at 1280×800,
 1100×760 and 900×700.
@@ -144,7 +160,19 @@ Every read of the war room is the whole `SessionDetail`, so the first read after
 whole view up to date. The control strip's View cell says how current it is (`src/ui/live-view.ts`):
 `LIVE`, `STALE` once the last good read is older than two intervals and two seconds or one read
 failed, `DISCONNECTED` after two failed reads in a row, each with the time of the read shown and
-when the next try is; `Reconnect now` reads at once.
+when the next try is; `Reconnect now` reads at once. An ended session reads `FINAL` instead of
+`LIVE`, and the strip says `ENDED`, not who had control; a session whose server is gone says
+`LAST KNOWN`.
+
+A value that has not been read is shown as unknown or as being read, never as zero or empty. Text
+that changes with the clock ("again in 5 s") stands outside the alert it belongs to (`ticking` of
+the kit's `Banner`), so a screen reader reads an alert out once, not every second.
+
+## Pages
+
+Each page names itself in the browser tab's title, a war room by its side and session. Following a
+link leaves the keyboard on the link, or on the page's content when the link went away with the
+page it was on. Every control has an accessible name, the markers of the map included.
 
 ## Revision
 

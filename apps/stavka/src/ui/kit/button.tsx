@@ -26,7 +26,8 @@ export function Spinner() {
 
 /**
  * The one button. `loading` shows a spinner and refuses presses while a write
- * is running; `primary` is for the single main action of a surface.
+ * is running, and keeps the keyboard's focus on the button meanwhile;
+ * `primary` is for the single main action of a surface.
  */
 export function Button(
   props: Omit<ComponentProps<typeof SdkButton>, "className" | "children"> & {
@@ -42,6 +43,7 @@ export function Button(
     <SdkButton
       {...rest}
       disabled={rest.disabled === true || loading}
+      focusableWhenDisabled={loading}
       aria-busy={loading ? true : undefined}
       className={cn(
         "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-sm border font-sans text-sm font-medium whitespace-nowrap no-underline data-disabled:cursor-not-allowed data-disabled:opacity-45",

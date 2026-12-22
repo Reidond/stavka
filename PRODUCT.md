@@ -476,8 +476,8 @@ All model calls run off the tick path.
 - no reply carries more than 64 commands.
 
 Rejected orders are logged with a reason and never sent. The general's
-situation states the reserve and whether a reinforcement would be accepted now,
-so it does not keep ordering one that is refused.
+situation states the reserve and how many reinforcements would be accepted now,
+those on the way counted, so it does not keep ordering one that is refused.
 
 **Objectives that can be taken now.** The Commander asks the addon for
 `capturable` on every reply (section 7). The rule commander attacks only
@@ -536,10 +536,11 @@ order `destination_not_reached`, or ends two of its orders to the same objective
 in a row `order_timeout`, the rule commander does not send that squad to that
 objective for fifteen minutes. The squad attacks the next-best objective, or
 holds the nearest held one it can get to, or stays where it is with no order. An
-order to that objective that completes forgets the wait. This is a rule of the
-rule commander only (issues 71 and 73). The general has no such memory: in the
-live match of 2026-12-15 it sent the same squads to one unreachable base again
-and again (section 11, M2).
+order to that objective that completes forgets the wait. The wait binds only the
+rule commander (issues 71 and 73). The general is told which objectives a squad
+could not reach in that time and is asked to send it elsewhere. Before it was
+told, in the live match of 2026-12-15, it sent the same squads to one
+unreachable base again and again (section 11, M2).
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
@@ -595,6 +596,8 @@ general is the only decider. No rules, no sergeants and no squad orders run.
 **The debrief** is written at mission end by `stavka/heavy` from the log: what
 the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
+A squad session's log keeps apart orders carried out, replaced by a newer
+order, still open and failed, so the debrief does not call one the other.
 
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
