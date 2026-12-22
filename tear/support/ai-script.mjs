@@ -15,7 +15,8 @@
 //   it: Jev's `{model, answers, usage}` with one answer per question, or an
 //   Anthropic message whose text answers the classify questions in the user
 //   message (`services/inference/README.md`, "Classify on Claude") or is
-//   `{"ok": true}`.
+//   `{"ok": true}`. An Opus or Sonnet asked not to think is refused with a
+//   400 instead, as Anthropic's API does since version 5.5.
 // - `hold`: never answer; the call stays open until the binding gives up on it.
 //
 // Every model call is logged with the model it named and whether it was
@@ -99,6 +100,20 @@ const wellFormed = (model, text) => {
   };
 };
 
+const thinkingRefused = (model, text) =>
+  /^anthropic\/claude-(opus|sonnet)-5\.[5-9]$/.test(model) &&
+  parse(text)?.inputs?.thinking?.type === "disabled";
+/** Cloudflare's answer, as measured on `anthropic/claude-opus-5.6` (2026-12-22). */
+const THINKING_REFUSED = {
+  errors: [
+    {
+      code: 7003,
+      message:
+        'Model execution failed (User Input Error): Invalid value at thinking.type: Invalid input: expected "adaptive"',
+    },
+  ],
+};
+
 /** The entry that answers this call, consumed by one use; `null` when none matches. */
 const take = (model, text) => {
   const entry = entries.find(
@@ -145,9 +160,14 @@ export const answerFromScript = async (call, response) => {
   }
   if (typeof answer.delayMs === "number" && answer.delayMs > 0) await sleep(answer.delayMs);
   if (gone) return true;
-  const json = answer.wellFormed === true ? wellFormed(call.model, call.text) : answer.json;
+  const refused = answer.wellFormed === true && thinkingRefused(call.model, call.text);
+  const json = refused
+    ? THINKING_REFUSED
+    : answer.wellFormed === true
+      ? wellFormed(call.model, call.text)
+      : answer.json;
   const text = json !== undefined ? JSON.stringify(json) : String(answer.text ?? "");
-  response.writeHead(answer.status ?? 200, {
+  response.writeHead(refused ? 400 : (answer.status ?? 200), {
     "content-type": json !== undefined ? "application/json" : "text/plain",
     "content-length": Buffer.byteLength(text),
   });

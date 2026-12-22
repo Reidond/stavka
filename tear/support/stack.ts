@@ -359,11 +359,14 @@ export class Stack {
   }
 }
 
-/** The mapping every stack starts with, saved at boot. */
+/**
+ * The mapping every stack starts with, saved at boot. The general and the
+ * debrief have different models, so a test can tell their calls apart.
+ */
 export const TIERS = {
   "stavka/sergeant": { model: "typesafe/jev-1.13.0", daily_spend_cap_usd: 50 },
   "stavka/commander": { model: "anthropic/claude-sonnet-5.5", daily_spend_cap_usd: 50 },
-  "stavka/heavy": { model: "anthropic/claude-opus-5.5", daily_spend_cap_usd: 50 },
+  "stavka/heavy": { model: "anthropic/claude-opus-5.6", daily_spend_cap_usd: 50 },
 };
 
 const start = async (commanderVars: Readonly<Record<string, string>>): Promise<Stack> => {

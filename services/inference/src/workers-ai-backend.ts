@@ -2,7 +2,7 @@ import type { Answer, ClassifyRequest, Question, Usage } from "@stavka/inference
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { classifyAnswers, classifyInputs } from "./anthropic-classify";
-import { InferenceConfig } from "./config";
+import { type Effort, InferenceConfig } from "./config";
 import { DetachedStartTimeout } from "./detached-calls";
 import {
   type BackendError,
@@ -302,6 +302,14 @@ const answerFromJev = (answer: typeof JevAnswer.Type, question: Question): Answe
 // --- Anthropic --------------------------------------------------------------
 
 const ANTHROPIC_ID = /^anthropic\/claude-[a-z0-9][a-z0-9.-]*$/;
+/** Opus and Sonnet answer 400 to `thinking: disabled` since 5.5, so only Haiku is sent it. */
+const THINKING_CAN_BE_OFF = /^anthropic\/claude-haiku-/;
+/**
+ * How a complete reply ends. Any other reason (`max_tokens`, `refusal`,
+ * `schema_enforcement_failed`, one added later) means the text is cut off or
+ * is not the answer, even when it happens to parse.
+ */
+const COMPLETE_STOPS = new Set(["end_turn", "stop_sequence"]);
 
 const AnthropicResponse = Schema.Struct({
   content: Schema.Array(
@@ -325,6 +333,7 @@ export const anthropicInputs = (
   call: DecideCall,
   options: {
     readonly maxOutputTokens: number;
+    readonly effort: Effort;
     readonly structuredOutput: "prompt" | "output_config";
   },
 ): Record<string, unknown> => {
@@ -356,9 +365,12 @@ export const anthropicInputs = (
     max_tokens: options.maxOutputTokens,
     system,
     messages,
-    ...(options.structuredOutput === "output_config"
-      ? { output_config: { format: { type: "json_schema", schema: request.output_schema } } }
-      : {}),
+    output_config: {
+      effort: options.effort,
+      ...(options.structuredOutput === "output_config"
+        ? { format: { type: "json_schema", schema: request.output_schema } }
+        : {}),
+    },
   };
 };
 
@@ -422,9 +434,10 @@ export const WorkersAiBackendLive = Layer.effect(
       const text = response.content
         .map((block) => (block.type === "text" ? (block.text ?? "") : ""))
         .join("");
-      if (response.stop_reason === "max_tokens" || response.stop_reason === "refusal") {
+      const stop = response.stop_reason ?? null;
+      if (stop !== null && !COMPLETE_STOPS.has(stop)) {
         return yield* new BackendInvalid({
-          message: `${model} stopped with ${response.stop_reason}`,
+          message: `${model} stopped with ${stop.slice(0, 40)}`,
           usage,
         });
       }
@@ -436,7 +449,7 @@ export const WorkersAiBackendLive = Layer.effect(
         call.model,
         classifyInputs(call.request, {
           structuredOutput: config.structuredOutput,
-          thinking: config.classifyThinking,
+          thinking: THINKING_CAN_BE_OFF.test(call.model) ? config.classifyThinking : "model",
         }),
         call.request.deadline_ms,
       );
@@ -504,6 +517,7 @@ export const WorkersAiBackendLive = Layer.effect(
         call.model,
         anthropicInputs(call, {
           maxOutputTokens: config.decideMaxOutputTokens,
+          effort: config.decideEffort,
           structuredOutput: config.structuredOutput,
         }),
         call.request.deadline_ms,
