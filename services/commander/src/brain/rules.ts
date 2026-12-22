@@ -223,10 +223,12 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     kept.set(group.id, order);
     if (order.objective_id !== null) addLoad(order.objective_id, 1);
   }
+  const released = new Map<string, CurrentOrder>();
   const release = (groupId: string) => {
     const order = kept.get(groupId);
     if (order === undefined) return;
     kept.delete(groupId);
+    released.set(groupId, order);
     if (order.objective_id !== null) addLoad(order.objective_id, -1);
   };
   const keptDefenders = () =>
@@ -420,6 +422,17 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   for (const group of controllable) {
     const task = tasks.get(group.id);
     if (task === undefined || !needsOrder(input.groups[group.id], task, nowMs)) continue;
+    // A group released from an order and given the same one again keeps it:
+    // the planner would refuse the copy (`already_ordered`), every cycle, and
+    // each refusal is a decision in the log.
+    const before = released.get(group.id);
+    if (
+      before !== undefined &&
+      before.objective_id === task.objective.id &&
+      before.type === (task.kind === "defend" ? "defend_group" : "attack_group")
+    ) {
+      continue;
+    }
     const position = wirePosition(task.objective.position);
     const detour =
       task.instead === undefined

@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FakePodman, GAME_VERSION } from "./fake-podman.ts";
+import { CHECK_PREFIX, FakePodman, GAME_VERSION } from "./fake-podman.ts";
 
 export const PROGRAM = fileURLToPath(
   new URL("../../../host/agent/dist/host-agent.mjs", import.meta.url),
@@ -67,7 +67,15 @@ export interface AgentOptions {
   readonly bearer?: string;
   /** Check runs that ended before the trial, with their result directories. */
   readonly oldRuns?: number;
+  /** The container of the oldest of them is still there, and Podman refuses to remove it. */
+  readonly leftover?: boolean;
 }
+
+/** A run from before the trial, the oldest first. */
+const oldRun = (index: number) => {
+  const second = 1_796_000_000 + index;
+  return { id: `r-${second}-0000aa`, second };
+};
 
 export class Agent {
   readonly dir: string;
@@ -103,6 +111,10 @@ export class Agent {
       options.bearer ?? createHash("sha256").update(`tear-agent-${seed}`).digest("hex");
     const agent = new Agent(dir, bearer, options.env ?? {}, options.server ?? true);
     agent.#layout(options.oldRuns ?? 0);
+    if (options.leftover === true) {
+      agent.podman.leave(`${CHECK_PREFIX}${oldRun(0).id}`);
+      agent.podman.failRemove = true;
+    }
     await agent.podman.listen();
     await agent.#serve();
     return agent;
@@ -127,8 +139,7 @@ export class Agent {
       );
     });
     for (let index = 0; index < oldRuns; index++) {
-      const second = 1_796_000_000 + index;
-      const runId = `r-${second}-0000aa`;
+      const { id: runId, second } = oldRun(index);
       mkdirSync(join(this.data, "agent", "runs"), { recursive: true });
       mkdirSync(join(this.data, "agent", "results", runId), { recursive: true });
       writeFileSync(join(this.data, "agent", "results", runId, "log.json"), "[]");
@@ -240,13 +251,23 @@ export class Agent {
     return { status: response.status, body };
   }
 
-  /** How many check runs the data directory holds: their records, and their result directories. */
-  kept(): { readonly runs: number; readonly results: number } {
+  /**
+   * How many check runs the data directory holds: their records, and their
+   * result directories; and how many check containers have no record there.
+   */
+  kept(): { readonly runs: number; readonly results: number; readonly strays: number } {
     const count = (name: string): number => {
       const directory = join(this.data, "agent", name);
       return existsSync(directory) ? readdirSync(directory).length : 0;
     };
-    return { runs: count("runs"), results: count("results") };
+    const strays = this.podman
+      .view()
+      .containers.filter(
+        ({ name }) =>
+          name.startsWith(CHECK_PREFIX) &&
+          !existsSync(join(this.data, "agent", "runs", `${name.slice(CHECK_PREFIX.length)}.json`)),
+      );
+    return { runs: count("runs"), results: count("results"), strays: strays.length };
   }
 
   /** One CLI command, run beside the API as `podman exec stavka-host-agent host-agent …` does. */

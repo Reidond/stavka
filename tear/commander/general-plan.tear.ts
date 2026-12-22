@@ -5,11 +5,15 @@
 // the open, a sweep into a base that cannot be taken, and an attack that
 // names one base and gives the coordinates of another. The game is the addon
 // as it is: it spawns a squad wherever it is asked to and walks a squad
-// wherever it is sent.
-import { choice, type Choice, knownBug, reply, test } from "@anomaly/tear/mbt";
+// wherever it is sent. Ground the faction holds stays held under attack: the
+// addon then reports the headquarters `contested`, without `capturable` as
+// for every base of the faction's own, and a reinforcement there is not
+// refused as off held ground.
+import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { OBJECTIVES, type Vector3 } from "../support/wire.ts";
+import { fullTick, OBJECTIVES, type Vector3 } from "../support/wire.ts";
+import { SQUADS } from "./game.ts";
 import {
   anthropic,
   type Base,
@@ -64,17 +68,19 @@ const PLANS = {
 
 type Plan = keyof typeof PLANS;
 
-type Act = Base | { readonly op: "plan"; readonly call: string; readonly plan: Plan };
+type Act =
+  | Base
+  /** A full snapshot in which an enemy stands near the headquarters. */
+  | { readonly op: "attacked" }
+  | { readonly op: "plan"; readonly call: string; readonly plan: Plan };
+
+/** The objectives while the headquarters is under attack. */
+const UNDER_ATTACK = OBJECTIVES.map((objective) =>
+  objective.id === "base-HQWest" ? { ...objective, status: "contested" } : objective,
+);
 
 const apart = (left: Vector3, right: Vector3): number =>
   Math.hypot(left[0] - right[0], left[2] - right[2]);
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/119";
-
-/** The planner does not refuse these orders yet: issue #119. */
-const holds = (condition: boolean, name: string, what: string): void => {
-  if (!condition) knownBug(`${name}: ${what}`, { issue: ISSUE });
-};
 
 const stack = stavkaHost(GENERAL_ALWAYS_CALLS);
 
@@ -87,10 +93,18 @@ export default test<Act, Granted, { stavka: typeof stack }>({
   services: ["llm"],
   state: newGranted,
   choices(w): Choice<Act>[] {
-    const out: Choice<Act>[] = baseChoices(w, { hows: [], budgets: [4] });
+    const out: Choice<Act>[] = [
+      ...baseChoices(w, { hows: [], budgets: [4] }),
+      choice<Act>({ op: "attacked" }, 2),
+    ];
     for (const call of w.calls) {
       for (const plan of Object.keys(PLANS) as Plan[]) {
-        out.push(choice<Act>({ op: "plan", call: call.id, plan }));
+        out.push(
+          choice<Act>(
+            { op: "plan", call: call.id, plan },
+            plan === "reinforce at the headquarters" ? 3 : 1,
+          ),
+        );
       }
     }
     return out;
@@ -106,6 +120,14 @@ export default test<Act, Granted, { stavka: typeof stack }>({
     const send = (call: Call): void => {
       w.hosts.stavka.send(call);
     };
+    if (action.op === "attacked") {
+      const { game } = w.state;
+      const tickId = game.next;
+      game.next += 1;
+      const body = fullTick({ epoch: game.epoch, tickId, groups: SQUADS });
+      const snapshot = { ...body.snapshot, objectives: UNDER_ATTACK };
+      return send({ as: "game", call: "tick", body: { ...body, snapshot } });
+    }
     drive(w, action, send, () => undefined);
   },
   reply(w, sent, answer) {
@@ -113,7 +135,7 @@ export default test<Act, Granted, { stavka: typeof stack }>({
     for (const command of answered?.commands ?? []) {
       if (command.type === "spawn_group") {
         const at = command.params["position"] as Vector3;
-        holds(
+        assert(
           OBJECTIVES.some(
             (objective) =>
               objective.status === "friendly" &&
@@ -131,12 +153,28 @@ export default test<Act, Granted, { stavka: typeof stack }>({
             !objective.capturable &&
             apart(objective.position, to) <= CAPTURE_AREA_METERS,
         );
-        holds(
+        assert(
           base === undefined,
           "no-assault-on-a-base-that-cannot-be-taken",
           `${command.command_id} (${command.type}) sends ${String(command.params["group_id"])} into ${base?.id}, which the game says cannot be taken now`,
         );
       }
+    }
+    // The headquarters is the faction's in every snapshot, attacked or not.
+    const detail = w.snapshots.stavka.detail as {
+      readonly decisions?: ReadonlyArray<{
+        readonly id: string;
+        readonly intent: string;
+        readonly orders: ReadonlyArray<{ readonly reason: string | null }>;
+      }>;
+    } | null;
+    for (const decision of detail?.decisions ?? []) {
+      if (decision.intent !== "reinforce at the headquarters") continue;
+      assert(
+        decision.orders.every((order) => order.reason !== "spawn_not_at_held_objective"),
+        "a-base-under-attack-is-still-held",
+        `${decision.id}: a reinforcement at the headquarters was refused as off held ground`,
+      );
     }
   },
 });

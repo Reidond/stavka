@@ -5,6 +5,7 @@ import {
   type CommandRecord,
   type DecisionRecord,
   type GroupMemory,
+  type LoggedOrder,
   type OrderDraft,
   SergeantAction,
   shownTrigger,
@@ -13,6 +14,7 @@ import {
   type World,
 } from "../session/model";
 import { distance, nearest, round, wirePosition } from "../session/world";
+import { CAPTURE_RADIUS_METERS, heldObjectives } from "./orders";
 import { SPAWN_COST, SPAWN_TEMPLATES } from "./planner";
 import { DEFEND_RADIUS_METERS } from "./rules";
 import { defendersOf } from "./strength";
@@ -26,18 +28,18 @@ Decide what the faction does next and answer with one JSON object that matches t
 - "intent": one line stating what you are trying to achieve now.
 - "orders": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line "intent".
   - "attack", "move", "sweep", "defend", "patrol" need "group_id" and a target: an "objective_id" from the document or a "position" [x, z] in metres.
-  - "reinforce" spawns one squad for 6 manpower at a held objective ("objective_id") or a "position"; it needs no "group_id".
-- "standing_orders": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional "anchor_objective_id" and a "leash_m" in metres. A sergeant never acts outside it.
+  - "reinforce" spawns one squad for 6 manpower at an objective you hold ("objective_id"), or at a "position" within 300 m of one; it needs no "group_id". You hold a "friendly" objective, and a "contested" one that has no "can_take_now": your own base with an enemy near it.
+- "standing_orders": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional "anchor_objective_id" and a "leash_m" in metres. A sergeant never acts outside it: the leash bounds how far from the anchor a press or a flank may take the group; a fall back, when you allow it, goes to the nearest objective you hold, however far.
 - "memory_note": optional, one or two sentences you want to read again at your next decision.
 
 Reading an objective:
 - "contested": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it "contested" long before they can take it. It is not a capture.
 - A capture is running only while "capture_progress" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.
-- "can_take_now": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with "can_take_now": true; when none is, hold what you have.
-- "known_defenders": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack it ("group_too_weak").
+- "can_take_now": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack or sweep on it is rejected and no order will flip it. Attack only bases with "can_take_now": true; when none is, hold what you have.
+- "known_defenders": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack or sweep it ("group_too_weak").
 
 Reading the rest:
-- "reinforce" is rejected ("manpower_reserve") when it would leave manpower below "reserve". While "can_reinforce" is false do not order it; manpower returns over time with each base you hold.
+- "reinforce" is rejected ("manpower_reserve") when it would leave manpower below "reserve", counting the squads of "reinforcements_pending", which are ordered and not in "groups" yet. While "can_reinforce" is false do not order it; manpower returns over time with each base you hold.
 - A group with "player_controlled": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.
 - An order that failed with "destination_not_reached": the squad could not walk there. Send it again or pick another target.
 - An attack that failed with "attack_stalled": the squad fought near the base for five minutes and no capture ran. Gather more squads, pick another base, or pull it back.
@@ -126,6 +128,45 @@ const describeOrder = (command: CommandRecord): string => {
   return `${command.command.type}${target}`;
 };
 
+/** The key of `params` that holds a text, or `undefined`. */
+const textOf = (params: unknown, key: string): string | undefined => {
+  const value = (params as Readonly<Record<string, unknown>> | null)?.[key];
+  return typeof value === "string" ? value : undefined;
+};
+
+/** The `[x, y, z]` under `key` of `params`, or `undefined`. */
+const placeOf = (params: unknown, key: string): Vector3 | undefined => {
+  const value = (params as Readonly<Record<string, unknown>> | null)?.[key];
+  return Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((part) => typeof part === "number")
+    ? (value as unknown as Vector3)
+    : undefined;
+};
+
+/**
+ * A rejected order as the general reads it back: the kind, where it was
+ * aimed, the group and the reason, so that one of several refused orders can
+ * be told from another. The target is the objective id the general itself
+ * wrote when the order never became a command, else the objective at the
+ * order's place, else the place.
+ */
+const describeRejected = (order: LoggedOrder, world: World): string => {
+  const place = placeOf(order.params, "destination") ?? placeOf(order.params, "position");
+  const at =
+    place === undefined
+      ? undefined
+      : world.objectives.find((objective) => distance(objective.position, place) <= 1);
+  const target =
+    textOf(order.params, "objective_id") ??
+    textOf(order.params, "target_objective") ??
+    at?.id ??
+    (place === undefined ? undefined : JSON.stringify(flat(place)));
+  return `${order.type}${target === undefined ? "" : ` ${target}`}${
+    order.group_id === null ? "" : ` by ${order.group_id}`
+  }: ${order.rejection}`;
+};
+
 export interface SituationInput {
   readonly world: World;
   readonly tactical: Tactical;
@@ -154,6 +195,18 @@ export const buildSituation = (input: SituationInput) => {
   for (const command of input.pending) {
     if (command.group_id !== null) pendingByGroup.set(command.group_id, command);
   }
+  // Reinforcements ordered whose squad the game has not reported yet: the
+  // planner counts each against the reserve and the cap (`checkOrder`).
+  const reinforcements = input.pending.filter(
+    (command) =>
+      command.command.type === "spawn_group" &&
+      !world.groups.some((group) => group.id === `g-${command.command_id}`),
+  ).length;
+  // An earlier game process, its squads and all, is not this mission's past.
+  const epoch = world.mission?.epoch;
+  const recent = input.recent.filter(
+    ({ decision }) => epoch === undefined || decision.mission_epoch === epoch,
+  );
   return {
     trigger: shownTrigger(input.trigger),
     mission: {
@@ -170,9 +223,12 @@ export const buildSituation = (input: SituationInput) => {
             spawn_cost: SPAWN_COST,
             reserve: input.reserveManpower,
             can_reinforce:
-              world.resources.manpower - SPAWN_COST >= input.reserveManpower &&
-              world.groups.length < world.resources.max_active_units &&
-              world.resources.reinforcement_cooldown_seconds === 0,
+              world.resources.manpower - SPAWN_COST * (reinforcements + 1) >=
+                input.reserveManpower &&
+              world.groups.length + reinforcements < world.resources.max_active_units &&
+              world.resources.reinforcement_cooldown_seconds === 0 &&
+              heldObjectives(world.objectives).length > 0,
+            reinforcements_pending: reinforcements,
             groups: world.groups.length,
             group_cap: world.resources.max_active_units,
             reinforcement_cooldown_seconds: world.resources.reinforcement_cooldown_seconds,
@@ -231,7 +287,7 @@ export const buildSituation = (input: SituationInput) => {
       age_seconds: round(contact.age_seconds),
       reported_by: contact.reported_by,
     })),
-    recent_decisions: input.recent.map(({ decision, commands }) => ({
+    recent_decisions: recent.map(({ decision, commands }) => ({
       intent: decision.intent,
       status: decision.status,
       orders: commands.map(
@@ -242,7 +298,7 @@ export const buildSituation = (input: SituationInput) => {
       ),
       rejected: decision.orders
         .filter((order) => order.rejection !== null)
-        .map((order) => `${order.type}: ${order.rejection}`),
+        .map((order) => describeRejected(order, world)),
     })),
     notes: tactical.notes,
   };
@@ -297,7 +353,13 @@ export const toPlan = (output: GeneralOutput, world: World): GeneralPlan => {
       fail("missing_target");
       continue;
     }
-    const objectiveId = objective?.id ?? null;
+    // An order that names an objective and a position elsewhere goes to the
+    // position: it is not about that objective, and is not recorded, checked
+    // or kept as if it were.
+    const objectiveId =
+      objective === undefined || distance(objective.position, target) > CAPTURE_RADIUS_METERS
+        ? null
+        : objective.id;
     const intent = order.intent;
     if (order.action === "reinforce") {
       drafts.push({

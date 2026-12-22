@@ -39,6 +39,8 @@ export type Call =
       readonly identity?: Identity;
       readonly bearer?: Bearer;
     }
+  /** The Durable Objects of every side stop and start again from their storage (`Stack.evict`). */
+  | { readonly as: "evict"; readonly faction?: never }
   /**
    * Lets wall-clock time pass (a grant's expiry) and the Commander's alarms run: nothing is sent.
    * `provider` first scripts what the provider answers the trial's next model calls
@@ -91,6 +93,7 @@ const send = (trial: Trial, call: Call): Promise<HttpReply> =>
 
 const request = (trial: Trial, call: Call): Promise<HttpReply> => {
   trial.settled = null;
+  if (call.as === "evict") return trial.stack.evict().then(() => ({ status: 0, body: null }));
   if (call.as === "wait") {
     const scripted =
       call.provider === undefined

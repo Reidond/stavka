@@ -56,6 +56,9 @@ const serve = Effect.gen(function* () {
       message: `STAVKA_HOST_AGENT_BEARER must be at least ${MIN_BEARER_LENGTH} characters`,
     });
   }
+  yield* Effect.flatMap(Host, (host) => host.recover(performance.timeOrigin)).pipe(
+    Effect.provide(HostLayer),
+  );
   yield* Effect.forkDetach(followBridge);
   const server = HttpRouter.serve(HostApiLive.pipe(Layer.provide(authLayer(bearer)))).pipe(
     Layer.provide(NodeHttpServer.layer(createServer, { host: settings.host, port: settings.port })),

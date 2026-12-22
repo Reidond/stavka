@@ -159,6 +159,8 @@ export class FakePodman {
   lastActivity = Date.now();
   /** Podman refuses to create check containers (a full disk, a broken image store). */
   failCreate = false;
+  /** Podman refuses to remove check containers (a mount that is still busy). */
+  failRemove = false;
   /** Podman's service drops every connection, as one that is starting or restarting does. */
   down = false;
   /** Operations Podman takes and does not answer until `release`. */
@@ -251,6 +253,22 @@ export class FakePodman {
     const released = this.#released;
     this.#released = [];
     for (const go of released) go();
+  }
+
+  /** A check container from before the trial that has ended and was not removed. */
+  leave(name: string): void {
+    this.#containers.set(name, {
+      name,
+      image: IMAGE,
+      state: "exited",
+      exitCode: 0,
+      startedAtMs: Date.now() - 60_000,
+      createdAtMs: Date.now() - 60_000,
+      labels: { "stavka.role": "check" },
+      create: null,
+      outcome: null,
+      log: [],
+    });
   }
 
   /** The check containers that are running now: the ones the test may end. */
@@ -609,6 +627,9 @@ export class FakePodman {
     if (verb === "" && method === "DELETE") {
       this.#record("remove", request, path, name);
       if (entry === undefined) return json(response, 404, { message: "no such container" });
+      if (this.failRemove && entry.name.startsWith(CHECK_PREFIX)) {
+        return json(response, 500, { cause: "device or resource busy", message: "cannot remove" });
+      }
       this.#containers.delete(entry.name);
       this.#removed.add(entry);
       if (entry.state === "running") {

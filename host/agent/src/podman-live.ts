@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 
-import { Effect, Layer, Option, Schema } from "effect";
+import { Duration, Effect, Layer, Option, Schema } from "effect";
 
 import { AgentConfig } from "./config";
 import { demuxLogStream, parseTimestamped } from "./log-lines";
@@ -14,6 +14,12 @@ import {
 } from "./podman";
 
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+/**
+ * How long Podman may take over a request, beside the time a stop gives the
+ * container. A check makes six such requests around its wait, which the margin
+ * of its lock covers (`CHECK_LOCK_MARGIN_SECONDS`).
+ */
+const CALL_TIMEOUT_SECONDS = 20;
 
 interface Response {
   readonly status: number;
@@ -161,21 +167,37 @@ export const createBody = (spec: CheckContainerSpec) => ({
 });
 
 export const makePodman = (socketPath: string): Effect.Effect<PodmanShape> =>
-  Effect.gen(function* () {
-    // Podman serves every API version up to its own; ask once which that is.
-    const prefix = yield* Effect.cached(
-      call(socketPath, "GET", "/libpod/_ping").pipe(
-        Effect.map((response) => {
-          const header = response.headers["libpod-api-version"];
-          return `/v${typeof header === "string" ? header : "5.0.0"}/libpod`;
+  Effect.sync(() => {
+    const answered = (method: string, path: string, body?: unknown, extraSeconds = 0) =>
+      call(socketPath, method, path, body).pipe(
+        Effect.timeoutOrElse({
+          duration: Duration.seconds(CALL_TIMEOUT_SECONDS + extraSeconds),
+          orElse: () =>
+            Effect.fail(
+              new PodmanUnavailable({ message: `Podman did not answer ${method} ${path}` }),
+            ),
         }),
-      ),
+      );
+    // Podman serves every API version up to its own; ask which that is until it
+    // has said so once. A failed or interrupted first request is not kept.
+    let known: string | undefined;
+    const prefix = Effect.suspend(() =>
+      known !== undefined
+        ? Effect.succeed(known)
+        : answered("GET", "/libpod/_ping").pipe(
+            Effect.map((response) => {
+              const header = response.headers["libpod-api-version"];
+              if (typeof header !== "string") return "/v5.0.0/libpod";
+              known = `/v${header}/libpod`;
+              return known;
+            }),
+          ),
     );
-    const api = (method: string, path: string, body?: unknown) =>
-      Effect.flatMap(prefix, (base) => call(socketPath, method, `${base}${path}`, body));
+    const api = (method: string, path: string, body?: unknown, extraSeconds = 0) =>
+      Effect.flatMap(prefix, (base) => answered(method, `${base}${path}`, body, extraSeconds));
     const container = (name: string) => `/containers/${encodeURIComponent(name)}`;
-    const action = (path: string, ok: ReadonlyArray<number>) =>
-      api("POST", path).pipe(
+    const action = (path: string, ok: ReadonlyArray<number>, extraSeconds = 0) =>
+      api("POST", path, undefined, extraSeconds).pipe(
         Effect.flatMap((response) =>
           ok.includes(response.status) ? Effect.void : Effect.fail(failure(response)),
         ),
@@ -226,8 +248,9 @@ export const makePodman = (socketPath: string): Effect.Effect<PodmanShape> =>
       ),
       // 304: already in the requested state.
       start: (name) => action(`${container(name)}/start`, [204, 304]),
-      stop: (name, timeout) => action(`${container(name)}/stop?timeout=${timeout}`, [204, 304]),
-      restart: (name, timeout) => action(`${container(name)}/restart?t=${timeout}`, [204]),
+      stop: (name, timeout) =>
+        action(`${container(name)}/stop?timeout=${timeout}`, [204, 304], timeout),
+      restart: (name, timeout) => action(`${container(name)}/restart?t=${timeout}`, [204], timeout),
       logs: (name, options) =>
         api(
           "GET",
@@ -258,7 +281,9 @@ export const makePodman = (socketPath: string): Effect.Effect<PodmanShape> =>
           ),
         ),
       wait: (name) =>
-        api("POST", `${container(name)}/wait`).pipe(
+        // Answers when the container ends: whoever waits sets the limit.
+        prefix.pipe(
+          Effect.flatMap((base) => call(socketPath, "POST", `${base}${container(name)}/wait`)),
           Effect.flatMap((response) =>
             response.status === 200 ? decode(Wait, response) : Effect.fail(failure(response)),
           ),

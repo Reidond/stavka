@@ -11,7 +11,7 @@
 //   none of the earlier process, whose squads are gone.
 // The game has manpower for one squad above the reserve and never reports the
 // squad it was asked to spawn, as while a spawn is still on its way.
-import { choice, type Choice, knownBug, reply, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { fullTick, sequence } from "../support/wire.ts";
@@ -80,13 +80,6 @@ const situationOf = (call: OpenCall): Situation | null => {
 const epochOf = (situation: Situation): number | null => {
   const match = /^g-e(\d+)-/.exec(situation.groups[0]?.id ?? "");
   return match === null ? null : Number(match[1]);
-};
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/125";
-
-/** The situation document is not held to these yet: issue #125. */
-const holds = (condition: boolean, name: string, what: string): void => {
-  if (!condition) knownBug(`${name}: ${what}`, { issue: ISSUE });
 };
 
 const stack = stavkaHost(GENERAL_ALWAYS_CALLS);
@@ -163,14 +156,14 @@ export default test<Act, State, { stavka: typeof stack }>({
       const epoch = epochOf(situation);
       for (const decision of situation.recent_decisions) {
         for (const line of decision.rejected) {
-          holds(
+          assert(
             line.startsWith("spawn_group") || / by g-e\d+-[ab]\b/.test(line),
             "refused-order-names-its-squad",
             `the general reads back "${line}", which does not say which squad the order was for`,
           );
         }
         const written = /^E(\d+): /.exec(decision.intent);
-        holds(
+        assert(
           epoch === null || written === null || Number(written[1]) === epoch,
           "general-reads-this-mission-only",
           `in epoch ${epoch} the general is shown "${decision.intent}", a decision of an earlier game process`,
@@ -194,7 +187,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           order.outcome === "rejected" &&
           (order.reason === "manpower_reserve" || order.reason === "group_cap"),
       );
-      holds(
+      assert(
         refused === undefined,
         "can-reinforce-is-true",
         `the general was told can_reinforce: true and its reinforcement was refused: ${refused?.reason}`,

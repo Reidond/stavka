@@ -13,14 +13,22 @@ import {
   canBeTaken,
   CAPTURE_RADIUS_METERS,
   type CurrentOrder,
+  heldObjectives,
   isFresh,
   positionOf,
   sameEffect,
 } from "./orders";
-import { type Defended, defendersOf, isWeak } from "./strength";
+import { DEFENDED_RADIUS_METERS, type Defended, defendersOf, isWeak } from "./strength";
 
 /** Each spawned squad costs six manpower (`StavkaGroups.Spawn`). */
 export const SPAWN_COST = 6;
+/**
+ * A reinforcement appears on ground the faction holds: no farther than this
+ * from a held objective (`heldObjectives`: a base under attack is still one).
+ * The addon puts a squad wherever it is asked to, so without this a decider
+ * could raise one inside an enemy base.
+ */
+export const SPAWN_AT_HELD_METERS = DEFENDED_RADIUS_METERS;
 /** The addon's template allowlist today (`PRODUCT.md` section 8, gap 1). */
 export const SPAWN_TEMPLATES: ReadonlyArray<string> = ["infantry_squad"];
 
@@ -35,6 +43,7 @@ export type Rejection =
   | "template_not_allowed"
   | "faction_not_allowed"
   | "unknown_target_objective"
+  | "spawn_not_at_held_objective"
   | "objective_not_capturable"
   | "group_too_weak"
   | "manpower_reserve"
@@ -111,6 +120,13 @@ export const checkOrder = (
       ) {
         return "unknown_target_objective";
       }
+      if (
+        !heldObjectives(context.world.objectives).some(
+          (objective) => distance(objective.position, params.position) <= SPAWN_AT_HELD_METERS,
+        )
+      ) {
+        return "spawn_not_at_held_objective";
+      }
       const resources = context.world.resources;
       if (resources === null) return "no_resources_reported";
       const pending = context.pendingSpawns + spawnsBefore;
@@ -143,16 +159,19 @@ export const checkOrder = (
  * half strength on an objective with known defenders (`group_too_weak`): it
  * would be lost for nothing (`PRODUCT.md` section 5.3). The objective is the
  * one the order names, or the one whose capture area holds the destination.
+ * A sweep into a capture area is an attack here: the addon ends both the same
+ * way, when the base is held. A sweep anywhere else (a sergeant's flank) is
+ * not, whatever objective its group is working on.
  */
 export const checkAttack = (
   context: PlannerContext,
   body: CommandBody,
   objectiveId: string | null,
 ): Rejection | null => {
-  if (body.type !== "attack_group") return null;
+  if (body.type !== "attack_group" && body.type !== "sweep_group") return null;
   const { destination } = body.params;
   const objective = context.world.objectives.find((candidate) =>
-    objectiveId === null
+    objectiveId === null || body.type === "sweep_group"
       ? distance(candidate.position, destination) <= CAPTURE_RADIUS_METERS
       : candidate.id === objectiveId,
   );

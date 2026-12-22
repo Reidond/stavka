@@ -126,6 +126,27 @@ export const isFresh = (
 export const canBeTaken = (objective: Pick<ObjectiveState, "capturable">): boolean =>
   objective.capturable !== false;
 
+/**
+ * The objectives the faction holds: the `friendly` ones, and its own bases
+ * with an enemy near. The addon writes `contested` over the owner's status
+ * while an enemy of the owner is within the base's area, and says `capturable`
+ * only on a base the faction does not hold, so a contested base without the
+ * key is the faction's own. That reading needs an addon that reports the key,
+ * which shows by any objective carrying it (an enemy headquarters always
+ * does). With one that never does, a contested base may as well be the
+ * enemy's with the faction's squads in it, and is not counted.
+ */
+export const heldObjectives = (
+  objectives: ReadonlyArray<ObjectiveState>,
+): ReadonlyArray<ObjectiveState> => {
+  const reported = objectives.some((objective) => objective.capturable !== undefined);
+  return objectives.filter(
+    (objective) =>
+      objective.status === "friendly" ||
+      (reported && objective.status === "contested" && objective.capturable === undefined),
+  );
+};
+
 /** The campaign's capture area around a base (`m_iRadius` of its seizing component). */
 export const CAPTURE_RADIUS_METERS = 50;
 

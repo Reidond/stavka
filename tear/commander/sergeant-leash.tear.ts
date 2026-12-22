@@ -7,7 +7,7 @@
 // still from the headquarters it would fall back to. Its sergeant answers
 // "hold" or "fall back" with confidence; the provider's answers are scripted,
 // because a sergeant's call is cancelled after 2 s.
-import { choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { FACTION } from "../support/stack.ts";
@@ -115,13 +115,6 @@ const script = (label: Label) => {
 };
 
 // A sergeant round with every tick; the other intervals are the defaults.
-const ISSUE = "https://github.com/Reidond/stavka/issues/129";
-
-/** The leash refuses a hold and a fall back: issue #129. */
-const holds = (condition: boolean, name: string, what: string): void => {
-  if (!condition) knownBug(`${name}: ${what}`, { issue: ISSUE });
-};
-
 const stack = stavkaHost({ SERGEANT_ROUND_SECONDS: "0" });
 
 export default test<Act, State, { stavka: typeof stack }>({
@@ -189,7 +182,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     for (const decision of detail?.decisions ?? []) {
       if (decision.actor !== "sergeant") continue;
       const refusal = /outside_leash: (hold|fall_back)/.exec(JSON.stringify(decision));
-      holds(
+      assert(
         refusal === null,
         "sergeant-may-hold-and-fall-back",
         `${decision.id}: the sergeant chose ${refusal?.[1]} and the leash refused it`,

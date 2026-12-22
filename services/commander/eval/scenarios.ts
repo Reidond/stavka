@@ -300,7 +300,7 @@ const contacts = () => [
 const sergeantsReact: Scenario = {
   name: "sergeants-react",
   description:
-    "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general, which under fire is called 90 s after its last call; on the heartbeat a fall back is stopped by the leash.",
+    "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general, which under fire is called 90 s after its last call; on the heartbeat a fall back is carried out, to a headquarters farther from the anchor than the leash.",
   startMs: START,
   script: sequence({
     general: [
@@ -1039,7 +1039,7 @@ const waiting = (tickId: number): ReadonlyArray<Step> => [
 const ruleGathers: Scenario = {
   name: "rule-gathers",
   description:
-    "Rule mode, two squads and one target with more known defenders than they may attack: one squad holds the headquarters and the other gathers there. From 120 s on every cycle drafts the hold the spare squad already has, and the refusal is logged as a decision (issue 132).",
+    "Rule mode, two squads and one target with more known defenders than they may attack: one squad holds the headquarters, the other gathers there, and for the six minutes that follow the rule commander gives neither the order it already has. The log holds the one decision that posted them.",
   startMs: START,
   script: sequence({ general: [] }),
   steps: [

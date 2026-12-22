@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "rule-gathers",
-  "description": "Rule mode, two squads and one target with more known defenders than they may attack: one squad holds the headquarters and the other gathers there. From 120 s on every cycle drafts the hold the spare squad already has, and the refusal is logged as a decision (issue 132).",
+  "description": "Rule mode, two squads and one target with more known defenders than they may attack: one squad holds the headquarters, the other gathers there, and for the six minutes that follow the rule commander gives neither the order it already has. The log holds the one decision that posted them.",
   "source": "scripted",
   "start_ms": 1800000000000,
   "steps": [
@@ -1212,126 +1212,6 @@
               "intent": "Gather g-b at HQ for a stronger assault.",
               "outcome": "accepted",
               "reason": null,
-              "type": "defend_group"
-            }
-          ],
-          "status": "applied",
-          "trigger": "alarm"
-        },
-        {
-          "actor": "rule",
-          "group_id": null,
-          "id": "d7-2",
-          "inference_status": null,
-          "intent": "Rule commander (balanced): 0 order(s).",
-          "model": null,
-          "orders": [
-            {
-              "command_id": "d7-2-r1",
-              "group_id": "g-a",
-              "intent": "Gather g-a at HQ for a stronger assault.",
-              "outcome": "rejected",
-              "reason": "already_ordered",
-              "type": "defend_group"
-            }
-          ],
-          "status": "applied",
-          "trigger": "alarm"
-        },
-        {
-          "actor": "rule",
-          "group_id": null,
-          "id": "d7-3",
-          "inference_status": null,
-          "intent": "Rule commander (balanced): 0 order(s).",
-          "model": null,
-          "orders": [
-            {
-              "command_id": "d7-3-r1",
-              "group_id": "g-a",
-              "intent": "Gather g-a at HQ for a stronger assault.",
-              "outcome": "rejected",
-              "reason": "already_ordered",
-              "type": "defend_group"
-            }
-          ],
-          "status": "applied",
-          "trigger": "alarm"
-        },
-        {
-          "actor": "rule",
-          "group_id": null,
-          "id": "d7-4",
-          "inference_status": null,
-          "intent": "Rule commander (balanced): 0 order(s).",
-          "model": null,
-          "orders": [
-            {
-              "command_id": "d7-4-r1",
-              "group_id": "g-a",
-              "intent": "Gather g-a at HQ for a stronger assault.",
-              "outcome": "rejected",
-              "reason": "already_ordered",
-              "type": "defend_group"
-            }
-          ],
-          "status": "applied",
-          "trigger": "alarm"
-        },
-        {
-          "actor": "rule",
-          "group_id": null,
-          "id": "d7-5",
-          "inference_status": null,
-          "intent": "Rule commander (balanced): 0 order(s).",
-          "model": null,
-          "orders": [
-            {
-              "command_id": "d7-5-r1",
-              "group_id": "g-a",
-              "intent": "Gather g-a at HQ for a stronger assault.",
-              "outcome": "rejected",
-              "reason": "already_ordered",
-              "type": "defend_group"
-            }
-          ],
-          "status": "applied",
-          "trigger": "alarm"
-        },
-        {
-          "actor": "rule",
-          "group_id": null,
-          "id": "d7-6",
-          "inference_status": null,
-          "intent": "Rule commander (balanced): 0 order(s).",
-          "model": null,
-          "orders": [
-            {
-              "command_id": "d7-6-r1",
-              "group_id": "g-a",
-              "intent": "Gather g-a at HQ for a stronger assault.",
-              "outcome": "rejected",
-              "reason": "already_ordered",
-              "type": "defend_group"
-            }
-          ],
-          "status": "applied",
-          "trigger": "alarm"
-        },
-        {
-          "actor": "rule",
-          "group_id": null,
-          "id": "d7-7",
-          "inference_status": null,
-          "intent": "Rule commander (balanced): 0 order(s).",
-          "model": null,
-          "orders": [
-            {
-              "command_id": "d7-7-r1",
-              "group_id": "g-a",
-              "intent": "Gather g-a at HQ for a stronger assault.",
-              "outcome": "rejected",
-              "reason": "already_ordered",
               "type": "defend_group"
             }
           ],

@@ -110,10 +110,14 @@ const StoredLog = Schema.Array(
 
 export interface StoreShape {
   readonly addonBuild: Effect.Effect<string | null, StoreError>;
-  readonly setAddonBuild: (build: Slug) => Effect.Effect<void, StoreError>;
   readonly buildExists: (build: Slug) => Effect.Effect<boolean, StoreError>;
-  /** Replace the installed addon directory with a copy of the build. */
+  /**
+   * Replace the installed addon directory with a copy of the build and record
+   * the build as installed. When it fails the old addon and record stay.
+   */
   readonly installBuild: (build: Slug) => Effect.Effect<void, StoreError>;
+  /** End an `installBuild` of this build that the agent did not live to finish. */
+  readonly settleInstall: (build: Slug) => Effect.Effect<void, StoreError>;
   /** Every build directory, newest first. */
   readonly builds: Effect.Effect<ReadonlyArray<StoredBuild>, StoreError>;
   /** The sum of the sizes of a build's files. */
@@ -130,6 +134,8 @@ export interface StoreShape {
   readonly getRun: (runId: string) => Effect.Effect<Option.Option<CheckRun>, StoreError>;
   /** Newest first. */
   readonly listRuns: (limit: number) => Effect.Effect<ReadonlyArray<CheckRun>, StoreError>;
+  /** Remove all but the newest `keep` runs, with their results and logs. */
+  readonly pruneRuns: (keep: number) => Effect.Effect<void, StoreError>;
   /** Create the directory a check container writes its result into. */
   readonly prepareResult: (runId: string) => Effect.Effect<void, StoreError>;
   readonly readResult: (
@@ -146,6 +152,8 @@ export interface StoreShape {
     ttlMs: number,
   ) => Effect.Effect<void, LockHeld | StoreError>;
   readonly releaseLock: (name: string) => Effect.Effect<void>;
+  /** Remove the locks taken before `beforeMs`, readable or not. */
+  readonly dropLocks: (beforeMs: number) => Effect.Effect<void, StoreError>;
   readonly locks: Effect.Effect<ReadonlyArray<Lock & { readonly name: string }>, StoreError>;
   readonly disk: Effect.Effect<{
     readonly path: string;
@@ -239,6 +247,44 @@ export const StoreLive = Layer.effect(
         });
         // A build that vanished or cannot be read is not listed.
       }).pipe(Effect.orElseSucceed(() => Option.none<StoredBuild>()));
+    const addonBuild = Effect.gen(function* () {
+      if (!(yield* exists(stateFile))) return null;
+      return (yield* readJson(State, stateFile)).addon_build;
+    });
+    const target = path.join(root, "addons", "Stavka");
+    const incoming = `${target}.incoming`;
+    const previous = `${target}.previous`;
+    /**
+     * `previous` exists from the swap of the two directories until the new
+     * build is recorded. Found with another build recorded, or with no addon in
+     * place, it is an install that did not get there, and the old addon goes back.
+     */
+    const settleInstall = (build: string) =>
+      Effect.gen(function* () {
+        if (yield* fs.exists(previous)) {
+          const recorded = (yield* fs.exists(target)) && (yield* addonBuild) === build;
+          if (!recorded) {
+            yield* fs.remove(target, { recursive: true, force: true });
+            yield* fs.rename(previous, target);
+          }
+        }
+        yield* fs.remove(previous, { recursive: true, force: true });
+        yield* fs.remove(incoming, { recursive: true, force: true });
+      });
+    const listRuns: StoreShape["listRuns"] = (limit) =>
+      Effect.gen(function* () {
+        if (!(yield* exists(runs))) return [];
+        const names = (yield* guard(fs.readDirectory(runs))).filter((name) =>
+          name.endsWith(".json"),
+        );
+        const all = yield* Effect.forEach(names, (name) =>
+          readJson(CheckRun, path.join(runs, name)).pipe(Effect.option),
+        );
+        return all
+          .flatMap((run) => (Option.isSome(run) ? [run.value] : []))
+          .sort((a, b) => b.created_at_ms - a.created_at_ms)
+          .slice(0, limit);
+      });
     const lockFile = (name: string) => path.join(locks, `${name}.lock`);
     /** One lock operation at a time in this process; the file system orders the processes. */
     const lockGate = yield* Semaphore.make(1);
@@ -309,27 +355,21 @@ export const StoreLive = Layer.effect(
       });
 
     const store: StoreShape = {
-      addonBuild: Effect.gen(function* () {
-        if (!(yield* exists(stateFile))) return null;
-        return (yield* readJson(State, stateFile)).addon_build;
-      }),
-      setAddonBuild: (build) => writeJson(stateFile, { addon_build: build }),
+      addonBuild,
       buildExists: (build) => exists(paths.build(build)),
       installBuild: (build) =>
         guard(
           Effect.gen(function* () {
-            const target = path.join(root, "addons", "Stavka");
-            const incoming = `${target}.incoming`;
-            const previous = `${target}.previous`;
             yield* fs.makeDirectory(path.dirname(target), { recursive: true });
             yield* fs.remove(incoming, { recursive: true, force: true });
             yield* fs.remove(previous, { recursive: true, force: true });
             yield* fs.copy(paths.build(build), incoming);
             if (yield* fs.exists(target)) yield* fs.rename(target, previous);
             yield* fs.rename(incoming, target);
-            yield* fs.remove(previous, { recursive: true, force: true });
-          }),
+            yield* writeJson(stateFile, { addon_build: build });
+          }).pipe(Effect.ensuring(settleInstall(build).pipe(Effect.ignore))),
         ),
+      settleInstall: (build) => guard(settleInstall(build)),
       builds: Effect.gen(function* () {
         if (!(yield* exists(buildsRoot))) return [];
         const names = (yield* guard(fs.readDirectory(buildsRoot))).filter(isSlug);
@@ -379,20 +419,18 @@ export const StoreLive = Layer.effect(
           if (!(yield* exists(file))) return Option.none();
           return Option.some(yield* readJson(CheckRun, file));
         }),
-      listRuns: (limit) =>
-        Effect.gen(function* () {
-          if (!(yield* exists(runs))) return [];
-          const names = (yield* guard(fs.readDirectory(runs))).filter((name) =>
-            name.endsWith(".json"),
-          );
-          const all = yield* Effect.forEach(names, (name) =>
-            readJson(CheckRun, path.join(runs, name)).pipe(Effect.option),
-          );
-          return all
-            .flatMap((run) => (Option.isSome(run) ? [run.value] : []))
-            .sort((a, b) => b.created_at_ms - a.created_at_ms)
-            .slice(0, limit);
-        }),
+      listRuns,
+      pruneRuns: (keep) =>
+        guard(
+          Effect.gen(function* () {
+            for (const run of (yield* listRuns(Infinity)).slice(keep)) {
+              // The record goes last: while it is there a cut-short removal is found again.
+              const results = path.join(agent, "results", run.run_id);
+              yield* fs.remove(results, { recursive: true, force: true });
+              yield* fs.remove(path.join(runs, `${run.run_id}.json`), { force: true });
+            }
+          }),
+        ),
       prepareResult: (runId) =>
         guard(
           Effect.gen(function* () {
@@ -436,6 +474,19 @@ export const StoreLive = Layer.effect(
           }),
         ),
       releaseLock: (name) => lockGate.withPermit(discard(lockFile(name))),
+      dropLocks: (beforeMs) =>
+        guard(
+          Effect.gen(function* () {
+            if (!(yield* fs.exists(locks))) return;
+            for (const name of yield* fs.readDirectory(locks)) {
+              const file = path.join(locks, name);
+              const seen = yield* readLock(file);
+              if (Option.isNone(seen)) continue;
+              const { lock, writtenAtMs } = seen.value;
+              if ((lock?.held_since_ms ?? writtenAtMs) < beforeMs) yield* discard(file);
+            }
+          }),
+        ),
       locks: Effect.gen(function* () {
         if (!(yield* exists(locks))) return [];
         const names = (yield* guard(fs.readDirectory(locks))).filter((name) =>

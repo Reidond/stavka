@@ -26,6 +26,8 @@
 //                       agent, or a tunnel in front of one) and fails it like
 //                       a tunnel that is down while none is set.
 //                       `HOST_AGENT_BEARER` is a test value made at boot.
+//   Eviction            On request every Durable Object stops as it is and
+//                       starts again from its storage with the next request.
 //   Assets              The built UI (`pnpm build`), served as the app's
 //                       `assets` block says, when it has been built.
 //
@@ -306,6 +308,13 @@ const control = createServer((request, response) => {
       json(response, 200, { ok: true });
     });
   }
+  if (url.pathname === "/__control/evict" && request.method === "POST") {
+    return void miniflare
+      .unsafeGetDirectURL("evict")
+      .then((url) => fetch(url))
+      .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
+      .catch((cause) => json(response, 500, { error: String(cause) }));
+  }
   if (url.pathname === "/__control/stats") return json(response, 200, { ai, hostAgent });
   if (scriptControl(url, request, response, readBody, json)) return;
   return json(response, 404, { error: "no such stand-in route" });
@@ -355,6 +364,20 @@ const miniflare = new Miniflare({
         binding: inference.config.ai.binding,
         remoteProxyConnectionString: new URL(`${controlUrl}/workers-ai`),
       },
+    },
+    // workerd's own switch for an eviction that does not wait for open calls.
+    {
+      name: "evict",
+      modules: true,
+      compatibilityFlags: ["unsafe_module"],
+      script: `import unsafe from "workerd:unsafe";
+        export default {
+          async fetch() {
+            await unsafe.abortAllDurableObjects();
+            return new Response(null, { status: 204 });
+          },
+        };`,
+      unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
     },
   ],
 });
