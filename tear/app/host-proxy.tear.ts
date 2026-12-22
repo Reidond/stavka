@@ -4,7 +4,8 @@
 // between them able to go down or carry a stale bearer. Nobody but the owner
 // reaches the host, and what the host did becomes the documented answer: the
 // agent's answers and errors keep their status and code, a tunnel that is down
-// is `HOST_UNREACHABLE` and a refused bearer `HOST_REFUSED`.
+// is `HOST_UNREACHABLE` and a refused bearer `HOST_REFUSED`. What the owner
+// asks a log for reaches the host as asked.
 import { type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { Agent, BUILDS, SCENARIOS, type Scenario } from "../host-agent/support/agent.ts";
@@ -15,6 +16,8 @@ import { type Exchange, Tunnel, type TunnelMode } from "./support/tunnel.ts";
 
 const H = "/api/operator/host";
 const GONE_BUILD = "b-20261130T100000-gone";
+/** A run id as the agent makes them, of a run it does not have. */
+const GONE_RUN = "r-1796083200-0dead0";
 
 type Who = "owner" | "stranger" | "service";
 
@@ -28,12 +31,14 @@ type Act =
         | "builds"
         | "install-state"
         | "doctor"
+        | "gone-run"
         | "start"
         | "stop"
         | "restart";
     }
   | { readonly op: "check"; readonly who: Who; readonly scenario: Scenario }
   | { readonly op: "install"; readonly build: string }
+  | { readonly op: "logs"; readonly query: Readonly<Record<string, string>> }
   | { readonly op: "tunnel"; readonly mode: TunnelMode };
 
 type Request = {
@@ -63,6 +68,7 @@ const requestOf = (action: Act): Request | null => {
         builds: ["GET", "/builds"],
         "install-state": ["GET", "/server/addon"],
         doctor: ["GET", "/doctor"],
+        "gone-run": ["GET", `/checks/${GONE_RUN}`],
         start: ["POST", "/server/start"],
         stop: ["POST", "/server/stop"],
         restart: ["POST", "/server/restart"],
@@ -83,6 +89,12 @@ const requestOf = (action: Act): Request | null => {
         method: "POST",
         path: `${H}/server/addon/start`,
         body: { build: action.build, wait_seconds: 0 },
+      };
+    case "logs":
+      return {
+        who: "owner",
+        method: "GET",
+        path: `${H}/logs?${new URLSearchParams(action.query)}`,
       };
     case "tunnel":
       return null;
@@ -156,6 +168,7 @@ export default test<Act, Record<string, never>, { proxy: typeof proxy }>({
           "builds",
           "install-state",
           "doctor",
+          "gone-run",
           "start",
           "stop",
           "restart",
@@ -173,6 +186,17 @@ export default test<Act, Record<string, never>, { proxy: typeof proxy }>({
     generated<Act>(
       "install",
       g.object({ op: "install" as const, build: g.element([BUILDS[2], GONE_BUILD]) }) as never,
+    ),
+    generated<Act>(
+      "logs",
+      g.object({
+        op: "logs" as const,
+        query: g.element([
+          { source: "server", level: "error", limit: "100" },
+          { source: "server", level: "all", limit: "2", contains: "stavka" },
+          { source: "check", run_id: GONE_RUN },
+        ]),
+      }) as never,
     ),
     generated<Act>(
       "tunnel",
@@ -204,6 +228,10 @@ export default test<Act, Record<string, never>, { proxy: typeof proxy }>({
     const last = carried.at(-1);
     // The app refuses a body it cannot accept itself, before the host.
     if (last === undefined && answer.status === 400) return;
+    if (action.op === "logs" && last !== undefined) {
+      const asked = new URL(last.path, "http://host-agent").searchParams;
+      expect(Object.fromEntries(asked), "log-query-carried").toEqual(action.query);
+    }
     const isStatus = request.path === `${H}/status`;
     const body = answer.body as { reachable?: unknown; reason?: unknown } | null;
     // `/host/status` answers 200 and says whether the host was reached; the rest answer the error.

@@ -9,6 +9,9 @@ import type { AddressInfo } from "node:net";
 export interface Seen {
   readonly method: string;
   readonly path: string;
+  readonly query: Readonly<Record<string, string>>;
+  /** The body, parsed; `null` when there was none. */
+  readonly body: unknown;
   /** The `cf-access-token` header, or `null` when there was none. */
   readonly token: string | null;
   /** The `Origin` header; a browser sends one, a command line must not. */
@@ -16,8 +19,56 @@ export interface Seen {
   readonly cookie: string | null;
 }
 
+/**
+ * What the stand-in answers one run's calls of a route with instead of its
+ * fixed answer: each entry once, in order, the last one from then on. Either
+ * the fixed answer with some fields changed (`but`; the entries of a list are
+ * each made from the fixed list's first), a refusal in the error envelope, or
+ * a redirect.
+ */
+export interface Told {
+  /** `<method> <path>`. */
+  readonly route: string;
+  readonly answers: ReadonlyArray<
+    | { readonly but: unknown }
+    | { readonly status: number; readonly code: string; readonly probes?: true }
+    | { readonly redirect: string }
+  >;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const changed = (fixed: unknown, but: unknown): unknown => {
+  if (Array.isArray(but)) {
+    const first = Array.isArray(fixed) ? (fixed as ReadonlyArray<unknown>)[0] : undefined;
+    return but.map((entry) => changed(first, entry));
+  }
+  if (!isRecord(but)) return but;
+  const out = isRecord(fixed) ? { ...fixed } : {};
+  for (const [key, value] of Object.entries(but)) out[key] = changed(out[key], value);
+  return out;
+};
+
+/** Usage is asked for by day (`from` and `to`, both included); every other answer is as it is. */
+const inRange = (path: string, query: URLSearchParams, answer: unknown): unknown => {
+  if (path !== "/api/operator/models/usage" || !isRecord(answer)) return answer;
+  const [from, to] = [query.get("from") ?? "", query.get("to") ?? "9999"];
+  const rows = answer["rows"] as ReadonlyArray<{ readonly day: string }>;
+  return { ...answer, rows: rows.filter(({ day }) => from <= day && day <= to) };
+};
+
+/** A body as it was sent, with an expiry in whole minutes from now, so that two runs compare equal. */
+const received = (body: unknown): unknown => {
+  if (!isRecord(body) || typeof body["expires_at_ms"] !== "number") return body;
+  const { expires_at_ms: at, ...rest } = body;
+  return { ...rest, expires_in_minutes: Math.round(((at as number) - Date.now()) / 60_000) };
+};
+
 export interface OperatorOrigin {
   readonly url: string;
+  /** Tells the stand-in what to answer the run that comes with this Access token. */
+  readonly tell: (token: string, told: ReadonlyArray<Told>) => void;
   /** Every request so far, oldest first. */
   readonly seen: ReadonlyArray<Seen>;
 }
@@ -396,28 +447,57 @@ const parsed = (text: string): unknown => {
 export const operatorOrigin = (): Promise<OperatorOrigin> =>
   new Promise((ready, failed) => {
     const seen: Array<Seen> = [];
+    const told = new Map<string, Array<{ route: string; left: Array<Told["answers"][number]> }>>();
     const routes = answers(Date.now());
     const server = createServer((request, response) => {
       const chunks: Array<Buffer> = [];
       request.on("data", (chunk: Buffer) => chunks.push(chunk));
       request.on("end", () => {
         const method = request.method ?? "";
-        const path = new URL(request.url ?? "/", "http://stand-in").pathname;
+        const url = new URL(request.url ?? "/", "http://stand-in");
+        const path = url.pathname;
+        const sent = parsed(Buffer.concat(chunks).toString("utf8"));
         const token = header(request, "cf-access-token");
         seen.push({
           method,
           path,
+          query: Object.fromEntries(url.searchParams),
+          body: received(sent),
           token,
           origin: header(request, "origin"),
           cookie: header(request, "cookie"),
         });
+        const own = told.get(token ?? "")?.find((entry) => entry.route === `${method} ${path}`);
+        const next = own !== undefined && own.left.length > 1 ? own.left.shift() : own?.left[0];
+        if (next !== undefined && "redirect" in next) {
+          response.writeHead(302, { location: next.redirect });
+          response.end();
+          return;
+        }
         const route = routes.find((entry) => entry[0] === method && entry[1] === path);
         const [status, body, type]: Answer =
           token === null
             ? [401, { error: { code: "ACCESS_REQUIRED", message: "no Access token" } }]
             : route === undefined
               ? unknown(method, path)
-              : route[2](parsed(Buffer.concat(chunks).toString("utf8")));
+              : route[2](sent);
+        if (next !== undefined && token !== null) {
+          const refused = "code" in next;
+          const said = refused
+            ? {
+                error: {
+                  code: next.code,
+                  message: `the stand-in says ${next.code}`,
+                  ...(next.probes === true ? { probes: [] } : {}),
+                },
+              }
+            : inRange(path, url.searchParams, changed(body, next.but));
+          response.writeHead(refused ? next.status : status, {
+            "content-type": "application/json",
+          });
+          response.end(JSON.stringify(said));
+          return;
+        }
         response.writeHead(status, { "content-type": type ?? "application/json" });
         response.end(typeof body === "string" ? body : JSON.stringify(body));
       });
@@ -426,6 +506,14 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
     server.listen(0, "127.0.0.1", () => {
       server.unref();
       const { port } = server.address() as AddressInfo;
-      ready({ url: `http://127.0.0.1:${port}`, seen });
+      ready({
+        url: `http://127.0.0.1:${port}`,
+        seen,
+        tell: (token, routes) =>
+          void told.set(
+            token,
+            routes.map(({ route, answers: list }) => ({ route, left: [...list] })),
+          ),
+      });
     });
   });

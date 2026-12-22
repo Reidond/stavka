@@ -3,14 +3,14 @@
 // stand-in `cloudflared`, and reports what the process printed, how it exited
 // and which requests reached the origin.
 import { spawn } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { host } from "@anomaly/tear/mbt";
 
-import { type OperatorOrigin, operatorOrigin, type Seen } from "./operator-origin.ts";
+import { type OperatorOrigin, operatorOrigin, type Seen, type Told } from "./operator-origin.ts";
 
 export const REPOSITORY = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -47,6 +47,10 @@ export interface Invocation {
    * types `n` after five seconds.
    */
   readonly stdout?: "closed" | "redirected";
+  /** What the origin answers this run instead of its fixed answers. */
+  readonly told?: ReadonlyArray<Told>;
+  /** Adds `--out` with a file of this run's own; the outcome has what was written. */
+  readonly out?: true;
 }
 
 /** The stand-in `cloudflared`, as an executable file; it prints `TEAR_ACCESS_TOKEN`. */
@@ -66,6 +70,8 @@ export interface Outcome {
   readonly printedToken: boolean;
   /** The requests of this run, in order. */
   readonly requests: ReadonlyArray<Seen>;
+  /** The file of `--out`; `null` when there is none. */
+  readonly written: string | null;
 }
 
 /** One trial's action: some runs, started together. */
@@ -154,6 +160,7 @@ const execute = async (current: Bench, invocation: Invocation): Promise<Outcome>
   current.runs += 1;
   // A token per run tells the runs of one batch apart at the origin.
   const token = `tear.token.run${current.runs}`;
+  current.origin.tell(token, invocation.told ?? []);
   const before = current.origin.seen.length;
   const env = {
     ...process.env,
@@ -162,9 +169,14 @@ const execute = async (current: Bench, invocation: Invocation): Promise<Outcome>
     TEAR_ACCESS_TOKEN: invocation.signedIn ? token : "",
     TEAR_OFFLINE: invocation.offline === true ? "1" : "",
   };
-  const { exit, stdout, stderr } = await (invocation.stdout === "redirected"
-    ? redirected(invocation, env)
-    : piped(invocation, env));
+  const file = join(dirname(current.cloudflared), `out-${current.runs}.md`);
+  const run =
+    invocation.out === true
+      ? { ...invocation, args: [...invocation.args, "--out", file] }
+      : invocation;
+  const { exit, stdout, stderr } = await (run.stdout === "redirected"
+    ? redirected(run, env)
+    : piped(run, env));
   return {
     args: invocation.args,
     exit,
@@ -174,6 +186,7 @@ const execute = async (current: Bench, invocation: Invocation): Promise<Outcome>
     requests: invocation.signedIn
       ? current.origin.seen.filter((request) => request.token === token)
       : current.origin.seen.slice(before).filter((request) => request.token === null),
+    written: existsSync(file) ? readFileSync(file, "utf8") : null,
   };
 };
 

@@ -9,7 +9,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { extname, join } from "node:path";
 import { createInterface, type Interface } from "node:readline";
@@ -126,13 +126,36 @@ const TYPES: Readonly<Record<string, string>> = {
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-const body = (request: IncomingMessage): Promise<Buffer> =>
+export const body = (request: IncomingMessage): Promise<Buffer> =>
   new Promise((done, fail) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => done(Buffer.concat(chunks)));
     request.on("error", fail);
   });
+
+/** Answers with the built client's file at this path; any path that is not a file is the single page. */
+export const serveClient = async (
+  origin: string,
+  pathname: string,
+  response: ServerResponse,
+): Promise<void> => {
+  let file = join(DIST, pathname);
+  if (pathname === "/" || extname(file) === "" || !existsSync(file)) {
+    file = join(DIST, "index.html");
+  }
+  let bytes: Buffer | string = await readFile(file);
+  if (extname(file) === ".js") {
+    // happy-dom's module loader has no `import.meta`; Vite's preload helper
+    // reads it to resolve a lazy chunk, which it can as well from the file's URL.
+    bytes = bytes
+      .toString("utf8")
+      .replaceAll("import.meta.resolve", "undefined")
+      .replaceAll("import.meta.url", JSON.stringify(`${origin}${pathname}`));
+  }
+  response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+  response.end(bytes);
+};
 
 /** The edge in front of the stack's app Worker, for one tab. */
 export class Edge {
@@ -174,11 +197,7 @@ export class Edge {
     return edge;
   }
 
-  async #serve(
-    stack: Stack,
-    request: IncomingMessage,
-    response: import("node:http").ServerResponse,
-  ): Promise<void> {
+  async #serve(stack: Stack, request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", this.origin);
     if (url.pathname.startsWith("/api/")) {
       const method = request.method ?? "GET";
@@ -229,22 +248,7 @@ export class Edge {
       });
       return;
     }
-    // The client's files; any other path is the single page.
-    let file = join(DIST, url.pathname);
-    if (url.pathname === "/" || extname(file) === "" || !existsSync(file)) {
-      file = join(DIST, "index.html");
-    }
-    let bytes: Buffer | string = await readFile(file);
-    if (extname(file) === ".js") {
-      // happy-dom's module loader has no `import.meta`; Vite's preload helper
-      // reads it to resolve a lazy chunk, which it can as well from the file's URL.
-      bytes = bytes
-        .toString("utf8")
-        .replaceAll("import.meta.resolve", "undefined")
-        .replaceAll("import.meta.url", JSON.stringify(`${this.origin}${url.pathname}`));
-    }
-    response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-    response.end(bytes);
+    await serveClient(this.origin, url.pathname, response);
   }
 
   /** When the last read the edge holds, and the tab still waits for, arrived. */
@@ -346,6 +350,12 @@ export class Tab {
   /** Presses the control with this name, in the open dialog when there is one; `false` when it is not to be had. */
   async press(name: string): Promise<boolean> {
     return (await this.#send<{ readonly pressed: boolean }>({ op: "press", name })).pressed;
+  }
+
+  /** Types over the `nth` field with this name; `false` when it is not to be had. */
+  async fill(name: string, nth: number, value: string): Promise<boolean> {
+    return (await this.#send<{ readonly filled: boolean }>({ op: "fill", name, nth, value }))
+      .filled;
   }
 
   async visibility(hidden: boolean): Promise<void> {
