@@ -4,10 +4,11 @@
 // operator API from the origin it is given, like a browser, and reads the
 // control strip the way a person does: by the labels of its cells.
 //
-//   node war-room-page.mjs <page URL> <index.html> [speed]
+//   node war-room-page.mjs <page URL> <index.html> [speed] [ahead]
 //
 // With a `speed` above 1 the page's clock and timers run that many times
 // faster than the wall, so that its own time limits come within a test.
+// `ahead`: the milliseconds the page's clock starts ahead of the wall.
 //
 // It prints `{"ready":true}` once the page is loading, then answers each JSON
 // line on stdin with one JSON line on stdout:
@@ -16,6 +17,9 @@
 //   {"op":"visibility","hidden":true}  -> {} (the tab goes to the background)
 //   {"op":"look"}                      -> what `Look` of `war-room.ts` says
 //   {"op":"press","name":"End mission"} -> {"pressed":true}
+//   {"op":"fill","name":"Request budget","nth":0,"value":"5"} -> {"filled":true}
+//   {"op":"rest"}                      -> {} once the page had some turns of its own
+//   {"op":"later","ms":86400000}       -> {} (the page's clock goes on by that much)
 //   {"op":"close"}                     -> {} and the process ends
 import { readFileSync } from "node:fs";
 import { Console } from "node:console";
@@ -23,8 +27,9 @@ import { createInterface } from "node:readline";
 
 import { Window } from "happy-dom";
 
-const [url, indexHtml, speedText] = process.argv.slice(2);
+const [url, indexHtml, speedText, aheadText] = process.argv.slice(2);
 const speed = Number(speedText ?? "1");
+let ahead = Number(aheadText ?? "0");
 if (url === undefined || indexHtml === undefined) {
   process.stderr.write("usage: war-room-page.mjs <page URL> <index.html>\n");
   process.exit(2);
@@ -47,10 +52,10 @@ const window = new Window({
 // browser.
 window.ArrayBuffer = ArrayBuffer;
 
+const started = Date.now();
+const wall = Date.now.bind(Date);
+window.Date.now = () => started + (wall() - started) * speed + ahead;
 if (speed !== 1) {
-  const started = Date.now();
-  const wall = Date.now.bind(Date);
-  window.Date.now = () => started + (wall() - started) * speed;
   for (const timer of ["setTimeout", "setInterval"]) {
     const real = window[timer].bind(window);
     window[timer] = (run, ms = 0, ...rest) => real(run, ms / speed, ...rest);
@@ -182,6 +187,33 @@ const press = (name) => {
   return true;
 };
 
+/**
+ * Types over the `nth` field of this name, as React hears it: through the
+ * input's own setter. A browser sets `window.event` meanwhile, which happy-dom
+ * does not: React reads it to show the outcome before the next event.
+ */
+const fill = ({ name, nth, value }) => {
+  const field = controls().filter((element) => usable(element) && nameOf(element) === name)[nth];
+  if (field === undefined) return false;
+  const event = new window.Event("input", { bubbles: true });
+  Object.defineProperty(window, "event", { configurable: true, value: event });
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(
+    field,
+    value,
+  );
+  field.dispatchEvent(event);
+  delete window.event;
+  return true;
+};
+
+/**
+ * Turns of this process's own event loop, which is the page's: a machine that
+ * stands still holds them up as it does the page, so they are no wall clock.
+ */
+const rest = async () => {
+  for (let turn = 0; turn < 20; turn += 1) await new Promise((done) => setTimeout(done, 2));
+};
+
 const answer = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
 answer({ ready: true });
@@ -195,6 +227,14 @@ for await (const line of createInterface({ input: process.stdin })) {
     answer(look());
   } else if (command.op === "press") {
     answer({ pressed: press(command.name) });
+  } else if (command.op === "fill") {
+    answer({ filled: fill(command) });
+  } else if (command.op === "rest") {
+    await rest();
+    answer({});
+  } else if (command.op === "later") {
+    ahead += command.ms;
+    answer({});
   } else if (command.op === "visibility") {
     hidden = command.hidden === true;
     window.document.dispatchEvent(new window.Event("visibilitychange"));
