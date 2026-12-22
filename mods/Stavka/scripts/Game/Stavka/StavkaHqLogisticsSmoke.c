@@ -360,6 +360,7 @@ class StavkaHqLogisticsSmoke
         Check(seize == 0, engine + ": cold start, the Establish option appears with no Seize task", seize.ToString() + " Seize tasks");
       }
       Holds(StavkaHqConstructionChecks.OptionsLegal(engine), engine + ": every listed Establish site is one the game accepts now");
+      Holds(StavkaHqConstructionChecks.OptionsClear(engine), engine + ": no listed Establish site is obstructed or beside a point the truck had no way to");
       wire.Queue("hq-logistics-smoke-" + engine + "-" + round.ToString(), option.id, hq.revision);
       Print("[StavkaHqLogisticsSmoke] " + engine + " selects " + option.id + " (" + option.targetId + ") at r" + hq.revision.ToString() + ".", LogLevel.NORMAL);
       coveredAtSelect.Clear();

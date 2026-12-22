@@ -50,6 +50,21 @@ class StavkaHqConstructionChecks
     return "";
   }
 
+  // No listed site is one placement would refuse as obstructed, or lies
+  // beside a point the game found no way to for the truck.
+  static string OptionsClear(string engineFaction)
+  {
+    StavkaHqConstruction live = StavkaHqConstruction.Peek(engineFaction);
+    if (!live) return "no construction state";
+    if (live.listed.IsEmpty()) return "no option listed";
+    foreach (StavkaHqSite site : live.listed)
+    {
+      if (live.Obstructed(site.position)) return site.id + " is obstructed";
+      if (live.NoWay(site.position)) return site.id + " lies beside a point with no way for the truck";
+    }
+    return "";
+  }
+
   // The task is the game's own Establish task for the faction, live.
   static string StockTask(string engineFaction, string taskId)
   {

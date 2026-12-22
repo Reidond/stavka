@@ -55,6 +55,13 @@ class StavkaHqTruckSource
     return false;
   }
 
+  // Can a truck get from the roads to placePos at all? 1 yes, 2 no road near
+  // enough to tell, 0 not known yet, ask again on a later refresh, -1 no.
+  int Way(string faction, vector placePos)
+  {
+    return 1;
+  }
+
   // Start delivering for the game's Establish task `taskId`.
   void Want(string faction, string taskId, vector sitePos, vector placePos, int supplies)
   {
@@ -247,6 +254,11 @@ class StavkaHqConstruction
   static const int MAX_OPTIONS = 4;
   static const float TICK_SECONDS = 1;
   static const float BACKOFF_SECONDS = 300;
+  // After a drive the game's path finding refused (UNREACHABLE): the truck
+  // and the squad are free and sound, so another site is offered soon, and
+  // nothing within NO_WAY_METRES of the refused point is.
+  static const float NO_WAY_BACKOFF_SECONDS = 30;
+  static const float NO_WAY_METRES = 200;
   // How far a soldier may stand from the layout's footprint to be working on
   // it (the client action is used at arm's length around the outline).
   // How long a placement or work block may last before the task is given up.
@@ -304,6 +316,8 @@ class StavkaHqConstruction
   ref array<ref StavkaHqSite> sites = {};
   ref array<ref StavkaHqBuild> builds = {};
   ref map<string, bool> barred = new map<string, bool>();
+  // Points the game found no way to for a truck of ours.
+  ref array<vector> noWay = {};
   // The sites last offered (evidence for the smoke).
   ref array<ref StavkaHqSite> listed = {};
   // Every site ever computed this match, by id: ids, positions and labels
@@ -583,14 +597,16 @@ class StavkaHqConstruction
           StavkaHqSite site = known.Get(id);
           if (site)
           {
-            if (!SiteRefusal(site.position).IsEmpty()) continue;
+            if (!SiteRefusal(site.position).IsEmpty() || NoWay(site.position) || Obstructed(site.position)) continue;
             found.Insert(site);
             break;
           }
           vector heading = Rotate(direction, turn);
           vector position = Vector(a[0] + heading[0] * step, 0, a[2] + heading[2] * step);
           position[1] = SCR_TerrainHelper.GetTerrainY(position, GetGame().GetWorld(), true);
-          if (!SiteRefusal(position).IsEmpty()) continue;
+          // A point placement would refuse (the same obstruction trace), or
+          // one beside a point no truck could drive to, is never offered.
+          if (!SiteRefusal(position).IsEmpty() || NoWay(position) || Obstructed(position)) continue;
           site = new StavkaHqSite();
           site.id = id;
           site.position = position;
@@ -611,8 +627,13 @@ class StavkaHqConstruction
       }
     }
     // Nearest to its control point first; sites the game would refuse as one
-    // another's neighbours (450 m) are not both listed.
-    while (!found.IsEmpty() && sites.Count() < MAX_OPTIONS)
+    // another's neighbours (450 m) are not both listed. A site no truck can
+    // get to from a road is barred (the next refresh tries the next turn); one
+    // the truck source is still judging keeps its place and is not listed yet.
+    // One with no road near is listed only when there is no other.
+    int judging;
+    array<ref StavkaHqSite> roadless = {};
+    while (!found.IsEmpty() && sites.Count() + judging < MAX_OPTIONS)
     {
       int best = 0;
       for (int i = 1; i < found.Count(); i++)
@@ -621,13 +642,33 @@ class StavkaHqConstruction
       }
       StavkaHqSite chosen = found[best];
       found.Remove(best);
-      bool near;
+      bool near = false;
       foreach (StavkaHqSite taken : sites)
       {
         if (vector.DistanceXZ(taken.position, chosen.position) < 450) { near = true; break; }
       }
-      if (!near) sites.Insert(chosen);
+      if (near) continue;
+      int way = 1;
+      if (s_Source) way = s_Source.Way(faction, chosen.position);
+      if (way < 0) barred.Set(chosen.id, true);
+      else if (way == 0) judging++;
+      else if (way == 2) roadless.Insert(chosen);
+      else sites.Insert(chosen);
     }
+    if (!sites.IsEmpty() || judging > 0) return;
+    foreach (StavkaHqSite remote : roadless)
+    {
+      bool beside = false;
+      foreach (StavkaHqSite other : sites) if (vector.DistanceXZ(other.position, remote.position) < 450) beside = true;
+      if (!beside && sites.Count() < MAX_OPTIONS) sites.Insert(remote);
+    }
+  }
+
+  // Beside a point the game found no way to.
+  bool NoWay(vector position)
+  {
+    foreach (vector refused : noWay) if (vector.DistanceXZ(refused, position) < NO_WAY_METRES) return true;
+    return false;
   }
 
   static vector Rotate(vector direction, float degrees)
@@ -868,6 +909,11 @@ class StavkaHqConstruction
     Print("[Stavka] build " + faction + ": task " + build.taskId + " unserviceable (" + why + ").", LogLevel.NORMAL);
     barred.Set(build.siteId, true);
     backoffUntil = Now() + BACKOFF_SECONDS;
+    if (why == "unreachable")
+    {
+      noWay.Insert(build.placePos);
+      backoffUntil = Now() + NO_WAY_BACKOFF_SECONDS;
+    }
     // Placed already: the layout stays for anyone to finish; only Stavka stops.
     if (build.composition) Finish(build, "unserviceable", why);
     else Cancel(build, why);

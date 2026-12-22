@@ -1,0 +1,288 @@
+// Two questions about the engineer truck's drive that the game does not answer
+// for Stavka: can a truck get from a road to a site at all (StavkaHqSiteWay),
+// and has a crewed truck jammed (StavkaHqTruckJam). Read-only engine queries;
+// nothing here gives an order or moves anything.
+
+// One site's answer, judged once per match. The engine has no "is there a way"
+// query, and its road planner leaves the road at the point nearest the goal
+// even when a cliff lies between: the drive then ends UNREACHABLE at its foot.
+// So the vehicle navmesh around the site is read as a grid: from every road
+// cell outwards, neighbours join when both lie on the mesh and a navmesh ray
+// between them is clear. A truck parks on the ring around the HQ point, so a
+// ring (almost) none of which joins a road has no way in.
+class StavkaHqSiteWay
+{
+  static const string NAVMESH = "BTRlike";
+  static const float CELL = 4;
+  static const int HALF = 40;
+  // Navmesh tiles are 24 m and stream in on request.
+  static const float TILE = 24;
+  static const float LOAD_SECONDS = 20;
+  static const float ROAD_WIDTH = 2;
+  static const float RING_MIN = 12;
+  static const float RING_MAX = 28;
+  // The least share of the ring's navmesh cells that must join a road.
+  static const float RING_SHARE = 0.1;
+
+  vector at;
+  // 1: a way in; 2: no road near enough to tell; 0: not judged yet; -1: none.
+  int state;
+  float askedAt = -1;
+  string evidence;
+
+  static NavmeshWorldComponent Mesh()
+  {
+    SCR_AIWorld aiWorld = SCR_AIWorld.Cast(GetGame().GetAIWorld());
+    if (!aiWorld) return null;
+    return aiWorld.GetNavmeshWorldComponent(NAVMESH);
+  }
+
+  // Asks for the tiles around the site; true once they are all in, or after
+  // LOAD_SECONDS (a tile without any navmesh never becomes valid).
+  bool Loaded(NavmeshWorldComponent mesh, float now)
+  {
+    if (askedAt >= 0 && now - askedAt >= LOAD_SECONDS) return true;
+    bool all = true;
+    float reach = CELL * HALF;
+    for (float x = -reach; x <= reach + TILE; x += TILE)
+    {
+      for (float z = -reach; z <= reach + TILE; z += TILE)
+      {
+        vector tile = at + Vector(Math.Min(x, reach), 0, Math.Min(z, reach));
+        if (mesh.IsTileLoaded(tile)) continue;
+        all = false;
+        if (askedAt < 0) mesh.LoadTileIn(tile);
+      }
+    }
+    if (askedAt < 0) askedAt = now;
+    return all;
+  }
+
+  void Judge(notnull AIPathfindingComponent paths)
+  {
+    BaseWorld world = GetGame().GetWorld();
+    int side = HALF * 2 + 1;
+    array<vector> spots = {};
+    // 0: off the mesh, 1: on it, 2: on it and joined to a road.
+    array<int> marks = {};
+    for (int a = 0; a < side; a++)
+    {
+      for (int b = 0; b < side; b++)
+      {
+        vector spot = at + Vector((a - HALF) * CELL, 0, (b - HALF) * CELL);
+        spot[1] = world.GetSurfaceY(spot[0], spot[2]);
+        vector snapped = spot;
+        int mark = 0;
+        if (paths.GetClosestPositionOnNavmesh(spot, "1 4 1", snapped)) mark = 1;
+        marks.Insert(mark);
+        spots.Insert(snapped);
+      }
+    }
+    array<int> open = {};
+    RoadCells(side, marks, open);
+    int starts = open.Count();
+    array<int> stepA = {1, -1, 0, 0, 1, 1, -1, -1};
+    array<int> stepB = {0, 0, 1, -1, 1, -1, 1, -1};
+    for (int next = 0; next < open.Count(); next++)
+    {
+      int cell = open[next];
+      int cellA = cell / side;
+      int cellB = cell % side;
+      for (int m = 0; m < 8; m++)
+      {
+        int besideA = cellA + stepA[m];
+        int besideB = cellB + stepB[m];
+        if (besideA < 0 || besideB < 0 || besideA >= side || besideB >= side) continue;
+        int beside = besideA * side + besideB;
+        if (marks[beside] != 1) continue;
+        vector hit;
+        if (!paths.RayTrace(spots[cell], spots[beside], hit)) continue;
+        marks[beside] = 2;
+        open.Insert(beside);
+      }
+    }
+    int ring;
+    int joined;
+    foreach (int index, vector ground : spots)
+    {
+      float away = vector.DistanceXZ(ground, at);
+      if (marks[index] == 0 || away < RING_MIN || away > RING_MAX) continue;
+      ring++;
+      if (marks[index] == 2) joined++;
+    }
+    state = 1;
+    if (starts == 0) state = 2;
+    else if (joined < ring * RING_SHARE) state = -1;
+    if (ring == 0) state = -1;
+    evidence = string.Format("%1 of %2 parking cells on the vehicle navmesh join a road (%3 road cells within %4 m)", joined, ring, starts, CELL * HALF);
+  }
+
+  // The cells roads run through, on the mesh: marked joined and queued.
+  protected void RoadCells(int side, notnull array<int> marks, notnull array<int> open)
+  {
+    SCR_AIWorld aiWorld = SCR_AIWorld.Cast(GetGame().GetAIWorld());
+    if (!aiWorld || !aiWorld.GetRoadNetworkManager()) return;
+    float reach = CELL * HALF;
+    array<BaseRoad> roads = {};
+    aiWorld.GetRoadNetworkManager().GetRoadsInAABB(at - Vector(reach, 200, reach), at + Vector(reach, 200, reach), roads);
+    foreach (BaseRoad road : roads)
+    {
+      if (!road || road.GetWidth() < ROAD_WIDTH) continue;
+      array<vector> line = {};
+      road.GetPoints(line);
+      for (int i = 1; i < line.Count(); i++)
+      {
+        float span = Math.Max(vector.DistanceXZ(line[i - 1], line[i]), 0.1);
+        for (float along = 0; along <= span; along += CELL)
+        {
+          vector point = line[i - 1] + (line[i] - line[i - 1]) * (along / span);
+          int a = Math.Round((point[0] - at[0]) / CELL) + HALF;
+          int b = Math.Round((point[2] - at[2]) / CELL) + HALF;
+          if (a < 0 || b < 0 || a >= side || b >= side) continue;
+          int cell = a * side + b;
+          if (marks[cell] != 1) continue;
+          marks[cell] = 2;
+          open.Insert(cell);
+        }
+      }
+    }
+  }
+}
+
+// A truck with its driver at the wheel that stands still for STILL_SECONDS, or
+// stays within METRES of one place for SECONDS, is jammed. The game spawns
+// every starting vehicle facing north, wherever its place is: nose against a
+// house or a wall, the driver AI backs off a few metres and drives into it
+// again, for minutes. It does reverse for a move to a point close behind, so
+// each jam is answered with one such move, and from the second on with a road
+// close by to drive to next: its way to the goal may lead back into the same
+// place, the way from the road need not (StavkaHqLogistics.BackOff).
+class StavkaHqTruckJam
+{
+  static const float METRES = 8;
+  // Long enough for a turn in several moves: cut short, it starts over.
+  static const float SECONDS = 45;
+  // Before the game's own STUCK, which orders the crew out (seen from 12 s
+  // after a truck stopped for good).
+  static const float STILL_METRES = 1;
+  static const float STILL_SECONDS = 8;
+  // The least time a back-off gets to show.
+  static const float TRY_SECONDS = 12;
+  static const int TRIES = 6;
+  // This far from where it first jammed, the truck is free again.
+  static const float FREE_METRES = 60;
+  // Within the driver's own limit for reversing (seen: it backs up to a point
+  // 15 m behind, and turns round, or tries to, for one at 25 m).
+  static const float BACK_METRES = 15;
+  static const float BACK_RADIUS = 3;
+  // The road to make for is at least this far off, more on later tries.
+  static const float ROAD_METRES = 20;
+  static const float ROAD_REACH = 120;
+  static const float ROAD_RADIUS = 6;
+
+  vector anchor;
+  float anchorAt = -1;
+  vector still;
+  float stillAt = -1;
+  float triedAt = -1;
+  vector first;
+  int tries;
+
+  // A new drive order: the clock starts again, the tries stay spent.
+  void Restart()
+  {
+    anchorAt = -1;
+    stillAt = -1;
+  }
+
+  // Once a second on a crewed drive: 0 fine, 1 jammed, 2 jammed again with
+  // every try spent.
+  int Observe(vector position, float now)
+  {
+    if (tries > 0 && vector.DistanceXZ(position, first) > FREE_METRES) tries = 0;
+    if (stillAt < 0 || vector.DistanceXZ(position, still) > STILL_METRES)
+    {
+      still = position;
+      stillAt = now;
+    }
+    if (anchorAt < 0 || vector.DistanceXZ(position, anchor) > METRES)
+    {
+      anchor = position;
+      anchorAt = now;
+    }
+    if (now - anchorAt < SECONDS && now - stillAt < STILL_SECONDS) return 0;
+    if (tries > 0 && now - triedAt < TRY_SECONDS) return 0;
+    Restart();
+    triedAt = now;
+    if (tries >= TRIES) return 2;
+    if (tries == 0) first = position;
+    tries++;
+    return 1;
+  }
+
+  // The point to back off to: straight behind, or up to 30 degrees to either
+  // side or nearer when no clear navmesh ray leads there from the truck; with
+  // none, the first of them that is on the navmesh at all.
+  static vector Behind(notnull IEntity truck, AIPathfindingComponent paths)
+  {
+    vector back = truck.GetWorldTransformAxis(2) * -1;
+    back[1] = 0;
+    back.Normalize();
+    vector straight = Ground(truck.GetOrigin() + back * BACK_METRES);
+    if (!paths) return straight;
+    vector from;
+    bool placed = paths.GetClosestPositionOnNavmesh(truck.GetOrigin(), "6 6 6", from);
+    vector meshed = vector.Zero;
+    array<float> metres = {BACK_METRES, BACK_METRES - 4};
+    array<float> turns = {0, 15, -15, 30, -30};
+    foreach (float far : metres)
+    {
+      foreach (float turn : turns)
+      {
+        vector point = Ground(truck.GetOrigin() + StavkaHqConstruction.Rotate(back, turn) * far);
+        vector snapped;
+        if (!paths.GetClosestPositionOnNavmesh(point, "1 4 1", snapped)) continue;
+        if (meshed == vector.Zero) meshed = point;
+        vector hit;
+        if (placed && paths.RayTrace(from, snapped, hit)) return point;
+      }
+    }
+    if (meshed != vector.Zero) return meshed;
+    return straight;
+  }
+
+  // The nearest point of a road at least ROAD_METRES from the truck, twice
+  // and three times that on later tries. False on the first try, or with no
+  // such road.
+  bool Road(notnull IEntity truck, out vector best)
+  {
+    if (tries < 2) return false;
+    SCR_AIWorld aiWorld = SCR_AIWorld.Cast(GetGame().GetAIWorld());
+    if (!aiWorld || !aiWorld.GetRoadNetworkManager()) return false;
+    vector from = truck.GetOrigin();
+    float least = ROAD_METRES * Math.Floor(tries / 2);
+    float nearest = ROAD_REACH;
+    array<BaseRoad> roads = {};
+    aiWorld.GetRoadNetworkManager().GetRoadsInAABB(from - Vector(ROAD_REACH, 50, ROAD_REACH), from + Vector(ROAD_REACH, 50, ROAD_REACH), roads);
+    foreach (BaseRoad road : roads)
+    {
+      if (!road || road.GetWidth() < StavkaHqSiteWay.ROAD_WIDTH) continue;
+      array<vector> line = {};
+      road.GetPoints(line);
+      foreach (vector point : line)
+      {
+        float metres = vector.DistanceXZ(point, from);
+        if (metres < least || metres >= nearest) continue;
+        nearest = metres;
+        best = point;
+      }
+    }
+    return nearest < ROAD_REACH;
+  }
+
+  protected static vector Ground(vector point)
+  {
+    point[1] = GetGame().GetWorld().GetSurfaceY(point[0], point[2]);
+    return point;
+  }
+}

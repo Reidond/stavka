@@ -878,7 +878,12 @@ file is the disclosed adaptation, and the only one:
    `min(range, 1000) - 100` m, turned up to 45 degrees until the game's own
    rules accept it (`SCR_FactionCommanderEstablishBaseMenuHandlerHelper
    .CanEstablishBase`: 420 m from Source bases, 450 m from others; dry land,
-   not steep). At most 4, at least 450 m apart. An option id names one
+   not steep). A point that placement would refuse as obstructed (the same
+   trace, step 3) is not offered, nor one within 200 m of a point the game
+   found no way to for the truck, nor one the truck source says no truck can
+   get to (`StavkaHqTruckSource.Way`, "Logistics" below); a site still being
+   judged is listed once it is, and one with no road near only when no other
+   site is left. At most 4, at least 450 m apart. An option id names one
    position, label and target for the whole match. Options are listed only
    while no Stavka Establish task lives, outside a back-off, and while the
    truck source says a stock starter engineer truck and a worker can serve it.
@@ -999,7 +1004,8 @@ control (paused time excluded) and no real progress: a stage advance, a new
 closest approach or a build value gain, whatever the reasons or comings and
 goings in between. It stops once, returns the lease, removes only its own
 waypoints and leaves a paid layout in place. A failed site is barred, with a
-300 s back-off.
+300 s back-off; 30 s when the truck source reported `unreachable`, since the
+truck and the squad are sound and free for another site.
 
 **After a player gives the role back.** The game never ends an Establish task
 by itself while no base is built near it (its `DELETE_TASK_DELAY` is unused in
@@ -1145,9 +1151,47 @@ Everything comes from the game:
   refused offer leaves the lease here, and a delivery stopped before acceptance
   returns it once.
 
+**Can a truck get there.** The game has no query for "is there a way", and
+its road planner leaves the road at the point nearest the goal even when a
+cliff lies between: the drive then ends `UNREACHABLE` at its foot
+(`StavkaHqTruckRoute.c`). So before a site is offered, `Way()` reads the
+trucks' navmesh (`BTRlike`) around it once: 160 m each way in 4 m cells,
+joined from the road cells outwards wherever a navmesh ray is clear. A site
+is refused when a road is near but under a tenth of the ring a truck parks on
+(12 to 28 m from the point) joins it, or when that ring has no navmesh. With
+no road in that square nothing is known, and construction lists the site only
+when it has no other: such drives go cross-country, and in the lab runs trucks
+from the headquarters never reached two of five such sites. This can refuse a
+site a truck could reach by a longer way round (one of 14 sites with a road in
+the lab runs). It costs one frame of about 40 ms per site, one site a second.
+The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
+road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
+parking cells on the vehicle navmesh join a road ...`.
+
+When the game still reports `UNREACHABLE` for the current drive order (matched
+as a `STUCK` is, below), the delivery ends at that second: `unreachable` on
+the way to the site, `stuck` on the way to a load. The game orders the crew out
+as it reports it, so another try from there would cost a whole boarding first.
+
+**A jammed truck.** The game spawns every starting vehicle facing north,
+wherever its place is, so at some headquarters the truck starts nose against a
+house or a wall. The driver AI backs off a few metres, drives into it again,
+and soon the stock `STUCK` orders the crew out. A crewed truck on its way, more
+than 60 m from its goal, that stands still for 8 s or stays within 8 m of one
+place for 45 s therefore gets a Move to a point 15 m behind it (11 m, or up to
+30 degrees to a side, where a navmesh ray is clear), which the driver reverses
+to, and then the same drive order again. From the second try on it drives to a
+road in between (the nearest road point at least 20 m off, 40 and 60 m on
+later tries), since its own way to the goal may lead back into the same place.
+These are the game's Move waypoints; nothing else moves the truck. Six tries,
+12 s apart at least, counted afresh once it is 60 m clear; then the delivery
+ends `stuck`. Each is logged: `the truck is jammed at <pos>, ...; backing off
+<n> m, then on [by the road at <pos>] (try <n> of 6)`.
+
 A delivery that cannot happen is reported once per task
 (`StavkaHqConstruction.TruckUnavailable`) with one of `no_truck`, `no_squad`,
-`no_supplies`, `stuck` (one new move after 120 s without 10 m of progress,
+`no_supplies`, `unreachable` (the game's path finding has no way to the site),
+`stuck` (jammed for good, or one new move after 120 s without 10 m of progress,
 renewed only by real progress toward the goal, then given up; three boarding
 tries of at most 180 s each, a recovery try after a stock `STUCK` ending
 early on 30 s of idle evidence, below) or `lost` (destroyed, gone, a player got in or owns it, or the game's
@@ -1211,6 +1255,16 @@ than it was then. An invalid sample drops the evidence; a gap over 1.5 s or
 any change starts it again; so do a new try and a pause. The try then ends
 exactly as a timed-out one: the same retry, the same three tries, the same
 checks for a squad driver and the leader in the truck. First and ordinary boardings keep the full 180 s.
+
+A second disclosed adaptation: where a truck stopped with a door against a
+rock or a wall, the game's AI gives up on that door (`Vehicle door obstructed`)
+and every further try meets it again. When a boarding try ran to its end with a
+member of the squad at the wheel and the leader within 20 m of the truck but
+not in it, the driver becomes the squad's leader
+(`AIGroup.SetNewLeader`, as `SCR_AIGroup.SetNewConsciousLeader` calls it when a
+leader falls), the same get-in order completes on the leader, and the drive
+starts. Whoever is left outside follows on foot, as the fourth soldier always
+does.
 
 Every new drive order (after boarding, a load, a replan, a stall's new move or
 a repark) needs a squad member at the wheel and the real group leader in this
