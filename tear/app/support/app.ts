@@ -5,11 +5,11 @@ import { type Choice, g, generated, host } from "@anomaly/tear/mbt";
 
 import { type Stack, stavka } from "../../support/stack.ts";
 import {
-  type Answer,
   type Bearer,
   type Identity,
   IDENTITIES,
   type Origin,
+  type Received,
   REFUSED,
   send,
   signer,
@@ -44,6 +44,8 @@ export const ROUTES = {
   end: { method: "POST", path: `${SESSION}/end`, body: "{}" },
   tick: { method: "POST", path: "/api/tick", body: "{}", contentType: FORM },
   connect: { method: "POST", path: "/api/connect", body: "{}", contentType: FORM },
+  page: { method: "GET", path: "/" },
+  "deep-page": { method: "GET", path: "/models" },
   "unknown-api": { method: "GET", path: "/api/operator/no-such-route" },
 } as const satisfies Record<string, Route>;
 export type RouteName = keyof typeof ROUTES;
@@ -81,7 +83,7 @@ export const methodOf = (call: Call): string =>
   call.transport === "ws" ? "GET" : ROUTES[call.route].method;
 
 export const appHost = () =>
-  host<Trial, Call, Answer, null>({
+  host<Trial, Call, Received, null>({
     async open() {
       const stack = await stavka();
       return { stack, signer: await signer(stack.info), jwt: null };

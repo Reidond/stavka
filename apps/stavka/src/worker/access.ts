@@ -94,6 +94,16 @@ const refusal = (status: number, code: string, message: string) =>
   HttpServerResponse.jsonUnsafe(errorBody(code, message), { status, headers: noStore });
 
 /**
+ * Every answer is the owner's or the game's alone, so none is stored by a
+ * browser or a cache unless its route says how, as the static files do.
+ */
+const guarded = (response: HttpServerResponse.HttpServerResponse) =>
+  HttpServerResponse.setHeaders(response, {
+    "x-content-type-options": "nosniff",
+    ...(response.headers["cache-control"] === undefined ? noStore : {}),
+  });
+
+/**
  * Global middleware: every HTTP request and WebSocket upgrade, whatever the
  * route, is answered only after its `Cf-Access-Jwt-Assertion` verifies. Routes
  * read the identity from `CurrentIdentity`. Cloudflare Access at the edge is
@@ -128,6 +138,7 @@ export const AccessGate = HttpRouter.middleware<{ provides: CurrentIdentity }>()
             refusal(503, "ACCESS_UNAVAILABLE", "Cloudflare Access keys are unavailable"),
           ),
         ),
+        Effect.map(guarded),
       );
   }),
   { global: true },

@@ -6,6 +6,20 @@ import { Bindings, type FetchBinding } from "./upstream";
 
 const noStore = { "cache-control": "no-store" } as const;
 
+/**
+ * The UI is its own script, styles, fonts and API, all of this origin; nothing
+ * else may run in it or frame it. `@ui-sdk/react` writes `<style>` elements,
+ * so styles may be inline.
+ */
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const notFound = HttpServerResponse.jsonUnsafe(errorBody("NOT_FOUND", "No such API route"), {
   status: 404,
   headers: noStore,
@@ -31,7 +45,7 @@ const assetsRoute = (assets: FetchBinding | undefined) =>
       const response = yield* Effect.tryPromise(() => assets.fetch(webRequest));
       return HttpServerResponse.fromWeb(response).pipe(
         HttpServerResponse.setHeaders({
-          "x-content-type-options": "nosniff",
+          "content-security-policy": contentSecurityPolicy,
           "x-frame-options": "DENY",
           "referrer-policy": "same-origin",
         }),

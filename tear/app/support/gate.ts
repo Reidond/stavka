@@ -4,7 +4,7 @@
 // plain HTTP or as a WebSocket upgrade. Headers are written as given, which
 // `fetch` does not allow for `Origin` and the upgrade headers.
 import { createHmac, createPublicKey } from "node:crypto";
-import { request as httpRequest } from "node:http";
+import { type IncomingHttpHeaders, request as httpRequest } from "node:http";
 
 import type { StackInfo } from "../../support/stack.ts";
 
@@ -143,8 +143,13 @@ export interface Answer {
   readonly text: string;
 }
 
+/** An answer as it came over the network. */
+export interface Received extends Answer {
+  readonly headers: IncomingHttpHeaders;
+}
+
 /** One request, written exactly as given, read to its end. */
-export const send = (info: StackInfo, sent: Sent): Promise<Answer> =>
+export const send = (info: StackInfo, sent: Sent): Promise<Received> =>
   new Promise((done, fail) => {
     const url = new URL(info.appUrl);
     const headers: Record<string, string> = {};
@@ -183,7 +188,7 @@ export const send = (info: StackInfo, sent: Sent): Promise<Answer> =>
           } catch {
             // Not JSON: the text is the body.
           }
-          done({ status: res.statusCode ?? 0, body, text });
+          done({ status: res.statusCode ?? 0, body, text, headers: res.headers });
         });
         res.on("error", fail);
       },
@@ -191,7 +196,7 @@ export const send = (info: StackInfo, sent: Sent): Promise<Answer> =>
     // An upgrade the app accepts: the status is all there is to read.
     req.on("upgrade", (res, socket) => {
       socket.destroy();
-      done({ status: res.statusCode ?? 101, body: null, text: "" });
+      done({ status: res.statusCode ?? 101, body: null, text: "", headers: res.headers });
     });
     req.on("error", fail);
     req.end(sent.body);

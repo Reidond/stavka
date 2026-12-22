@@ -39,6 +39,12 @@ the `cf-access-token` header. Access verifies it at the edge and the Worker then
 identity and the owner allow-list exactly as it does for the browser. The CLI never prints, logs
 or stores the token. `STAVKA_ORIGIN` names another origin. See `apps/cli/README.md`.
 
+## Response headers
+
+Answers of the API are never stored (`cache-control: no-store`). The UI's files carry a
+`content-security-policy` that allows scripts, fonts, images and requests of this origin only, and
+no inline script (`src/worker/assets.ts`): something the UI loads from elsewhere needs a change there.
+
 ## Scripts
 
 - `pnpm build`: build the UI into `dist/client`.
