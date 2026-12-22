@@ -30,15 +30,26 @@ export const SQUADS = squads("g-alpha", "g-bravo");
 /** The next tick: a full snapshot of `groups`, or a delta when none is given and one can follow. */
 export const tick = (
   game: Game,
-  options: { readonly groups?: ReadonlyArray<Group>; readonly receipts?: ReadonlyArray<Receipt> },
+  options: {
+    readonly groups?: ReadonlyArray<Group>;
+    readonly receipts?: ReadonlyArray<Receipt>;
+    readonly manpower?: number;
+  },
 ): Call => {
   const tickId = game.next;
   game.next += 1;
   const receipts = options.receipts ?? [];
+  const { manpower } = options;
   const body =
     options.groups !== undefined || game.acked === null
-      ? fullTick({ epoch: game.epoch, tickId, groups: options.groups ?? SQUADS, receipts })
-      : deltaTick({ epoch: game.epoch, tickId, sinceTick: game.acked, receipts });
+      ? fullTick({
+          epoch: game.epoch,
+          tickId,
+          groups: options.groups ?? SQUADS,
+          receipts,
+          manpower,
+        })
+      : deltaTick({ epoch: game.epoch, tickId, sinceTick: game.acked, receipts, manpower });
   return { as: "game", call: "tick", body };
 };
 

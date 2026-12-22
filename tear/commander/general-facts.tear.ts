@@ -1,19 +1,21 @@
-// Pass 1. What the general is told of a squad's order is what holds
-// (`PRODUCT.md` section 5.3). The general of this test sends g-alpha to the
-// airport or orders nothing, and the game ends the attack: carried out, or
-// given up because the squad could not walk there. The next call's document may
-// not say that the attack still runs, and names the base in the squad's entry
-// when it could not reach it.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+// Pass 1. What the general is told is what holds (`PRODUCT.md` section 5.3:
+// the situation states "how many reinforcements would be accepted now, those on
+// the way counted"; "The general is told which objectives a squad could not
+// reach"). The general of this test raises as many squads as its document says
+// it may and sends g-alpha to the airport, or orders nothing. The game has
+// manpower for two squads above the reserve and never answers the orders to
+// raise them, so those squads stay on the way; it ends g-alpha's attacks.
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { type Receipt, sequence } from "../support/wire.ts";
+import { type Detail, type Receipt, sequence } from "../support/wire.ts";
 import { acknowledged, type Game, newGame, receiptsOf, tick } from "./game.ts";
 import { answered, documentOf, GENERAL_ALWAYS_CALLS, kindOf } from "./llm.ts";
 
 const SQUAD = "g-alpha";
 const TARGET = "base-AirportNorth";
-const ISSUE = "https://github.com/Reidond/stavka/issues/160";
+/** The reserve of 12, two squads of 6, and 2 to spare (`PRODUCT.md` section 5.3). */
+const MANPOWER = 26;
 
 type End = "completed" | "destination_not_reached";
 
@@ -26,6 +28,7 @@ type Act =
 
 /** What this test reads of the general's document. */
 interface Document {
+  readonly resources: { readonly reinforcements_left?: number };
   readonly groups: ReadonlyArray<{
     readonly id: string;
     readonly order: string | null;
@@ -78,14 +81,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.top = Math.max(state.top, ...w.calls.map((call) => sequence(call.id)));
     switch (action.op) {
       case "tick":
-        w.hosts.stavka.send(tick(state.game, {}));
+        w.hosts.stavka.send(tick(state.game, { manpower: MANPOWER }));
         return;
       case "end": {
         const receipt: Receipt =
           action.how === "completed"
             ? { command_id: action.id, status: "completed" }
             : { command_id: action.id, status: "failed", reason: action.how };
-        w.hosts.stavka.send(tick(state.game, { receipts: [receipt] }));
+        w.hosts.stavka.send(tick(state.game, { receipts: [receipt], manpower: MANPOWER }));
         return;
       }
       case "grant":
@@ -96,18 +99,34 @@ export default test<Act, State, { stavka: typeof stack }>({
           body: { mission_epoch: 1, request_budget: 20, expires_in_ms: 600_000 },
         });
         return;
-      case "answer":
-        if (action.orders) state.orderedStep = w.step;
+      case "answer": {
+        const call = w.calls.find((open) => open.id === action.call);
+        if (call === undefined) return;
+        const left = (documentOf(call) as Document).resources.reinforcements_left ?? 0;
+        if (!action.orders) {
+          w.services["llm"]?.reply(
+            action.call,
+            answered({ intent: "Wait and see.", orders: [], standing_orders: [] }),
+          );
+          return;
+        }
+        state.orderedStep = w.step;
         w.services["llm"]?.reply(
           action.call,
           answered({
-            intent: action.orders ? "Take the airport." : "Wait and see.",
-            orders: action.orders
-              ? [{ action: "attack", group_id: SQUAD, objective_id: TARGET, intent: "Take it." }]
-              : [],
+            intent: "Take the airport and raise every squad there is manpower for.",
+            orders: [
+              { action: "attack", group_id: SQUAD, objective_id: TARGET, intent: "Take it." },
+              ...Array.from({ length: left }, () => ({
+                action: "reinforce",
+                objective_id: "base-HQWest",
+                intent: "Raise a squad.",
+              })),
+            ],
             standing_orders: [],
           }),
         );
+      }
     }
   },
   reply(w, sent, reply) {
@@ -129,27 +148,35 @@ export default test<Act, State, { stavka: typeof stack }>({
   },
   check(w) {
     const { state } = w;
+    const detail = w.snapshots.stavka.detail as Detail | null;
+    for (const decision of detail?.decisions ?? []) {
+      if (decision.actor !== "general") continue;
+      for (const order of decision.orders) {
+        assert(
+          order.reason !== "manpower_reserve",
+          "general-told-how-many-squads-it-may-raise",
+          `${decision.id} raised as many squads as it was told it may, and one was refused`,
+        );
+      }
+    }
     for (const call of w.calls) {
       if (kindOf(call) !== "general") continue;
       const { ended } = state;
       if (ended === null || sequence(call.id) <= ended.top) continue;
       const squad = (documentOf(call) as Document).groups.find((group) => group.id === SQUAD);
-      // Nobody has given the squad another order since. `(ended)` says that it is over.
+      // Nobody has given the squad another order since.
       if (state.orderedStep < ended.step) {
-        const running = squad?.order != null && !squad.order.endsWith("(ended)");
-        const said = `${call.id} says ${SQUAD} is carrying out "${squad?.order}", which the game ended ${ended.how} in step ${ended.step}`;
-        if (running && ended.how === "completed") {
-          knownBug(`general-told-the-order-under-way: ${said}`, { issue: ISSUE });
-        }
-        assert(squad !== undefined && !running, "general-told-the-order-under-way", said);
+        assert(
+          squad?.order === null,
+          "general-told-the-order-under-way",
+          `${call.id} says ${SQUAD} is carrying out "${squad?.order}", which the game ended ${ended.how} in step ${ended.step}`,
+        );
       }
-      if (
-        ended.how === "destination_not_reached" &&
-        squad?.could_not_reach?.includes(TARGET) !== true
-      ) {
-        knownBug(
-          `general-told-where-a-squad-cannot-go: ${call.id} does not say that ${SQUAD} could not reach ${TARGET} in step ${ended.step}`,
-          { issue: ISSUE },
+      if (ended.how === "destination_not_reached") {
+        assert(
+          squad?.could_not_reach?.includes(TARGET) === true,
+          "general-told-where-a-squad-cannot-go",
+          `${call.id} does not say that ${SQUAD} could not reach ${TARGET} in step ${ended.step}`,
         );
       }
     }
