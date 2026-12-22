@@ -1262,16 +1262,19 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /** Runs at every alarm and tick: a mode is only as good as its preconditions. */
   /**
-   * A native-seat session whose budget's last request is still deciding, or
-   * whose selection is not answered yet, stays in `llm` until it is: the addon
-   * releases the seat and refuses selections on any reply in another mode.
-   * Only a spent budget waits; a revoke or an expiry does not.
+   * A session whose budget's last request is still deciding stays in `llm`
+   * until it is answered: the request is paid, and a decision that comes back
+   * to another mode is discarded. A native-seat session also stays while its
+   * selection is not answered yet: the addon releases the seat and refuses
+   * selections on any reply in another mode. Only a spent budget waits; a
+   * revoke or an expiry does not.
    */
-  const hqHolds = (state: State) =>
+  const spentBudgetHolds = (state: State) =>
     Effect.gen(function* () {
       const { meta, now } = state;
-      if (!isHq(meta) || meta.mode !== "llm" || !grantCovers(meta, now)) return false;
+      if (meta.mode !== "llm" || !grantCovers(meta, now)) return false;
       if (meta.general_inflight_since_ms !== null && meta.general_inflight_id !== null) return true;
+      if (!isHq(meta)) return false;
       const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
       return open.some((command) => command.command.type === "select_hq_task");
     });
@@ -2760,7 +2763,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (ended !== undefined && !requestFull && state.meta.mode === "llm") {
         wakeGeneral(state, `hq:task_ended:${ended.task_id}`, false);
       }
-      reviewMode(state, yield* hqHolds(state));
+      reviewMode(state, yield* spentBudgetHolds(state));
       // After the game's own end nothing more goes to the game.
       const commands =
         requestFull || state.meta.outcome != null ? [] : yield* dispatch(state, body.tick_id);
@@ -3321,7 +3324,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       changed = true;
       if (!state.meta.mission_ended) debriefJob = yield* startDebrief(state, "timed_out");
     }
-    reviewMode(state, yield* hqHolds(state));
+    reviewMode(state, yield* spentBudgetHolds(state));
     const inflight = state.meta.general_inflight_since_ms;
     if (inflight !== null && now - inflight > settings.generalDeadlineMs + 30_000) {
       // The object was evicted or the call never came back.
