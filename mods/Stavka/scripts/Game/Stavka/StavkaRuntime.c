@@ -117,7 +117,7 @@ class StavkaRuntime
     if (!loaded.Load())
     {
       // Names the refused field only; a profile value is never printed.
-      if (!loaded.rejected.IsEmpty()) Print("[Stavka] Profile refused: " + loaded.rejected + " is not acceptable; bridge disabled.", LogLevel.ERROR);
+      if (!loaded.rejected.IsEmpty()) Print("[Stavka] Profile refused: " + loaded.rejected + " is missing or not acceptable; bridge disabled.", LogLevel.ERROR);
       return;
     }
     if (!loaded.hqDual)

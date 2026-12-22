@@ -56,7 +56,8 @@ class StavkaConfig
   bool hqConstruction;
   ref map<string, ResourceName> templates = new map<string, ResourceName>();
 
-  // Why a profile that exists was refused: a field name, never a value.
+  // Why a profile that exists was refused: a field name, never a value. Empty
+  // when there is no profile or it is turned off, which is nobody's mistake.
   string rejected;
 
   bool Load()
@@ -171,47 +172,58 @@ class StavkaConfig
     return true;
   }
 
+  // Why the profile is refused: the field's name, which the server log gets.
+  bool Refuse(string field)
+  {
+    rejected = field;
+    return false;
+  }
+
+  // False with `rejected` empty: no profile, or one that says it is off.
   bool LoadFrom(string path)
   {
     JsonLoadContext context = new JsonLoadContext();
     rejected = "";
     if (!FileIO.FileExists(path)) return false;
-    if (!context.LoadFromFile(path) || !context.ReadValue("enabled", enabled)) return false;
+    if (!context.LoadFromFile(path)) return Refuse("the file (not JSON)");
+    if (!context.ReadValue("enabled", enabled)) return Refuse("enabled");
     if (!enabled) return false;
-    if (!StavkaWire.ReadText(context, "session_id", sessionId) || !StavkaWire.ReadText(context, "mission_id", missionId)) return false;
-    if (!context.ReadValue("mission_epoch", epoch) || epoch < 0) return false;
-    if (!StavkaWire.ReadText(context, "api_key", apiKey)) return false;
-    if (!StavkaWire.ReadText(context, "access_client_id", accessClientId) || !StavkaWire.ReadText(context, "access_client_secret", accessClientSecret)) return false;
-    if (context.DoesKeyExist("origin") && !context.ReadValue("origin", origin)) return false;
+    if (!StavkaWire.ReadText(context, "session_id", sessionId)) return Refuse("session_id");
+    if (!StavkaWire.ReadText(context, "mission_id", missionId)) return Refuse("mission_id");
+    if (!context.ReadValue("mission_epoch", epoch) || epoch < 0) return Refuse("mission_epoch");
+    if (!StavkaWire.ReadText(context, "api_key", apiKey) || !HeaderSafe(apiKey)) return Refuse("api_key");
+    if (!StavkaWire.ReadText(context, "access_client_id", accessClientId) || !HeaderSafe(accessClientId)) return Refuse("access_client_id");
+    if (!StavkaWire.ReadText(context, "access_client_secret", accessClientSecret) || !HeaderSafe(accessClientSecret)) return Refuse("access_client_secret");
+    if (context.DoesKeyExist("origin") && !context.ReadValue("origin", origin)) return Refuse("origin");
     // The deployment has exactly one public origin; do not follow redirects or
     // allow credentials to be sent to arbitrary endpoints from mission assets.
-    if (origin != PINNED_ORIGIN) { rejected = "origin"; return false; }
-    if (!HeaderSafe(apiKey) || !HeaderSafe(accessClientId) || !HeaderSafe(accessClientSecret)) return false;
-    if (context.DoesKeyExist("map_name") && !StavkaWire.ReadText(context, "map_name", mapName)) return false;
-    if (context.DoesKeyExist("engine_faction") && !StavkaWire.ReadText(context, "engine_faction", engineFaction)) return false;
-    if (context.DoesKeyExist("faction") && !StavkaWire.ReadText(context, "faction", faction)) return false;
-    if (context.DoesKeyExist("doctrine") && !StavkaWire.ReadText(context, "doctrine", doctrine)) return false;
-    if (doctrine != "balanced" && doctrine != "aggressive" && doctrine != "defensive") return false;
-    if (context.DoesKeyExist("max_groups") && !context.ReadValue("max_groups", maxGroups)) return false;
-    if (context.DoesKeyExist("manpower") && !context.ReadValue("manpower", manpower)) return false;
-    if (context.DoesKeyExist("adopt_existing_groups") && !context.ReadValue("adopt_existing_groups", adoptExistingGroups)) return false;
-    if (context.DoesKeyExist("upload_terrain") && !context.ReadValue("upload_terrain", uploadTerrain)) return false;
-    if (context.DoesKeyExist("opposition") && !context.ReadValue("opposition", opposition)) { rejected = "opposition"; return false; }
-    if (context.DoesKeyExist("hq_mode") && !context.ReadValue("hq_mode", hqMode)) { rejected = "hq_mode"; return false; }
-    if (context.DoesKeyExist("hq_construction") && !context.ReadValue("hq_construction", hqConstruction)) { rejected = "hq_construction"; return false; }
-    if (context.DoesKeyExist("hq_squads") && !context.ReadValue("hq_squads", hqSquads)) { rejected = "hq_squads"; return false; }
-    if (context.DoesKeyExist("hq_dual") && !context.ReadValue("hq_dual", hqDual)) { rejected = "hq_dual"; return false; }
-    if (context.DoesKeyExist("map_resolution_meters") && !context.ReadValue("map_resolution_meters", mapResolution)) return false;
-    if (maxGroups < 1 || maxGroups > MAX_GROUPS_CEILING) { rejected = "max_groups"; return false; }
-    if (manpower < 0 || manpower > 10000) { rejected = "manpower"; return false; }
-    if (!StavkaWire.IsFinite(mapResolution) || mapResolution < 50 || mapResolution > 2000) return false;
+    if (origin != PINNED_ORIGIN) return Refuse("origin");
+    if (context.DoesKeyExist("map_name") && !StavkaWire.ReadText(context, "map_name", mapName)) return Refuse("map_name");
     // Map content hashing uses the protocol's ASCII canonical JSON representation.
     for (int i = 0; i < mapName.Length(); i++)
     {
-      if (mapName.ToAscii(i) < 32 || mapName.ToAscii(i) > 126) return false;
+      if (mapName.ToAscii(i) < 32 || mapName.ToAscii(i) > 126) return Refuse("map_name");
     }
+    if (context.DoesKeyExist("engine_faction") && !StavkaWire.ReadText(context, "engine_faction", engineFaction)) return Refuse("engine_faction");
     ConfigureTemplates();
-    return templates.Count() > 0;
+    if (templates.Count() == 0) return Refuse("engine_faction");
+    if (context.DoesKeyExist("faction") && !StavkaWire.ReadText(context, "faction", faction)) return Refuse("faction");
+    if (context.DoesKeyExist("doctrine") && !StavkaWire.ReadText(context, "doctrine", doctrine)) return Refuse("doctrine");
+    if (doctrine != "balanced" && doctrine != "aggressive" && doctrine != "defensive") return Refuse("doctrine");
+    if (context.DoesKeyExist("max_groups") && !context.ReadValue("max_groups", maxGroups)) return Refuse("max_groups");
+    if (maxGroups < 1 || maxGroups > MAX_GROUPS_CEILING) return Refuse("max_groups");
+    if (context.DoesKeyExist("manpower") && !context.ReadValue("manpower", manpower)) return Refuse("manpower");
+    if (manpower < 0 || manpower > 10000) return Refuse("manpower");
+    if (context.DoesKeyExist("adopt_existing_groups") && !context.ReadValue("adopt_existing_groups", adoptExistingGroups)) return Refuse("adopt_existing_groups");
+    if (context.DoesKeyExist("upload_terrain") && !context.ReadValue("upload_terrain", uploadTerrain)) return Refuse("upload_terrain");
+    if (context.DoesKeyExist("opposition") && !context.ReadValue("opposition", opposition)) return Refuse("opposition");
+    if (context.DoesKeyExist("hq_mode") && !context.ReadValue("hq_mode", hqMode)) return Refuse("hq_mode");
+    if (context.DoesKeyExist("hq_construction") && !context.ReadValue("hq_construction", hqConstruction)) return Refuse("hq_construction");
+    if (context.DoesKeyExist("hq_squads") && !context.ReadValue("hq_squads", hqSquads)) return Refuse("hq_squads");
+    if (context.DoesKeyExist("hq_dual") && !context.ReadValue("hq_dual", hqDual)) return Refuse("hq_dual");
+    if (context.DoesKeyExist("map_resolution_meters") && !context.ReadValue("map_resolution_meters", mapResolution)) return Refuse("map_resolution_meters");
+    if (!StavkaWire.IsFinite(mapResolution) || mapResolution < 50 || mapResolution > 2000) return Refuse("map_resolution_meters");
+    return true;
   }
 
   // The protocol faction each engine faction is known by in dual mode.

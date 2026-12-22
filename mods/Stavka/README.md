@@ -227,7 +227,10 @@ The setup, packaging, configuration and acceptance guide was removed in the
 2026-12-10 workspace reset. Read it with `git show f4efa4d:docs/arma/README.md`.
 
 The bridge is disabled until the authority's external `$profile:stavka.json`
-is configured. Never put credentials in this addon directory.
+is configured. Never put credentials in this addon directory. A profile with
+a missing or wrong value disables the bridge too, and the log names the field,
+never its value: `[Stavka] Profile refused: doctrine is missing or not
+acceptable; bridge disabled.` No profile, or `"enabled": false`, logs nothing.
 
 ## The native HQ seat
 
