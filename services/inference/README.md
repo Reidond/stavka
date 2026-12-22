@@ -251,8 +251,10 @@ every `classify` and `decide` answers `failed`.
 - **Repair.** A decision whose output is not valid JSON for `output_schema`
   (JSON Schema 2020-12, checked with `@cfworker/json-schema`) is retried once
   with the rejected reply and the validation errors, then `invalid`. Both
-  attempts count as one call in usage and their tokens are summed. An
-  `output_schema` that cannot be compiled is HTTP 400.
+  attempts count as one call in usage and their tokens are summed. A reply
+  that stopped with `refusal` is not asked again: the same request to the
+  same model is refused, and billed, again, so the decision is `invalid`
+  after one call. An `output_schema` that cannot be compiled is HTTP 400.
 - **Idempotency.** Results are stored per operation and `request_id` for 24
   hours, whatever their status, and a repeat returns the stored result without
   a call. Requests with the same `request_id` that arrive while its call is
