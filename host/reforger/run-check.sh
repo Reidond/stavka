@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Host side of `mod-check`. Runs on the game host under the operator's account,
 # needs only bash, coreutils, flock and rootless Podman, and prints exactly one
-# JSON document on stdout. Installed to ~/stavka/bin/run-check by mod-check.
+# JSON document on stdout. Installed to ~/stavka/bin/run-check by mod-check,
+# with test-slot beside it, which also put the sources in the run directory.
 #
-# It owns what only the host can do: the lock, a fresh run directory, the
-# throwaway container, an outer deadline and the teardown. The check itself
-# (start the server, watch the log, build the document) is the image's
-# `check` command, host/reforger/check.sh, which the host agent runs too.
+# It owns what only the host can do: the lock or a test slot, the run directory,
+# the throwaway container, an outer deadline and the teardown. The check itself
+# (start the server, watch the log, build the document) is the image's `check`
+# command, host/reforger/check.sh, which the host agent runs too.
 #
 # Usage: run-check --run-id ID [--scenario smoke|chain|compile|capture|seize|combat|stats]
-#                  [--timeout SECONDS] [--sync-ms N] [--expect-hash sha256:HEX]
+#                  [--timeout SECONDS] [--slot-wait SECONDS] [--sync-ms N] [--expect-hash sha256:HEX]
 #                  [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
 set -u
 export LC_ALL=C
@@ -17,18 +18,18 @@ export LC_ALL=C
 ROOT="${STAVKA_HOST_ROOT:-$HOME/stavka}"
 IMAGE="${STAVKA_IMAGE:-localhost/stavka/reforger-server:latest}"
 VOLUME="${STAVKA_VOLUME:-stavka-reforger-server}"
-# The sources mod-check synced: the host agent's `sources` directory, so an
-# agent check with no build named runs the same tree.
-SOURCES="$ROOT/agent/sources"
-CONTAINER="reforger-test"
+# One name per slot: whoever holds the slot, or the lock, owns the container.
+CONTAINER="reforger-test${STAVKA_TEST_SLOT:+.$STAVKA_TEST_SLOT}"
 KEEP_RUNS=20
 
-run_id=""; scenario="smoke"; timeout_s=240; sync_ms=0; expect_hash=""; passthrough=()
+arguments=("$@")
+run_id=""; scenario="smoke"; timeout_s=240; slot_wait_s=1800; sync_ms=0; expect_hash=""; passthrough=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --run-id) run_id="$2"; shift 2 ;;
     --scenario) scenario="$2"; shift 2 ;;
     --timeout) timeout_s="$2"; shift 2 ;;
+    --slot-wait) slot_wait_s="$2"; shift 2 ;;
     --sync-ms) sync_ms="$2"; shift 2 ;;
     --expect-hash) expect_hash="$2"; shift 2 ;;
     --groups|--duration|--ai-limit) passthrough+=("$1" "$2"); shift 2 ;;
@@ -40,8 +41,9 @@ done
 now_ms() { date +%s%3N; }
 t0="$(now_ms)"
 case "$run_id" in ''|*[!A-Za-z0-9._-]*) run_id="invalid" ; bad_args="run id must match [A-Za-z0-9._-]+" ;; esac
+run_dir="$ROOT/runs/$run_id"
 case "$scenario" in smoke|chain|compile|capture|seize|combat|stats) ;; *) bad_args="unknown scenario" ;; esac
-case "$timeout_s$sync_ms" in *[!0-9]*) bad_args="numeric argument expected" ;; esac
+case "$timeout_s$slot_wait_s$sync_ms" in *[!0-9]*) bad_args="numeric argument expected" ;; esac
 case "$expect_hash" in *[!A-Za-z0-9:]*) bad_args="malformed source hash" ;; esac
 
 json_string() { # minimal JSON string escaper for short ASCII diagnostics
@@ -50,6 +52,7 @@ json_string() { # minimal JSON string escaper for short ASCII diagnostics
 
 blocked() { # reason, message — used when the check container produced no document
   local total=$(( $(now_ms) - t0 + sync_ms ))
+  [ -e "$run_dir/out" ] || rm -rf "$run_dir" # nothing ran: only the synced sources
   printf '{"schema_version":1,"tool":"mod-check","run_id":"%s","scenario":"%s","status":"blocked","reason":"%s","message":"%s","source_hash":%s,"game_version":null,"game":null,"diagnostics":[],"assertions":[],"timings":[],"timings_ms":{"sync":%s,"total":%s},"container_removed":true}\n' \
     "$(json_string "$run_id")" "$(json_string "$scenario")" "$1" "$(json_string "$2")" \
     "$( [ -n "$expect_hash" ] && printf '"%s"' "$(json_string "$expect_hash")" || printf null )" \
@@ -61,46 +64,52 @@ blocked() { # reason, message — used when the check container produced no docu
 command -v podman >/dev/null 2>&1 || blocked podman_missing "podman is not available on the host"
 mkdir -p "$ROOT/runs" || blocked host_not_writable "cannot create $ROOT/runs"
 
-# One host-wide lock: a second run reports `blocked` instead of colliding.
-exec 9>"$ROOT/lock"
-if ! flock -n 9; then
-  blocked lock_held "another check holds $ROOT/lock: $(cat "$ROOT/lock.owner" 2>/dev/null || echo unknown)"
-fi
-printf 'run_id=%s pid=%s started=%s\n' "$run_id" "$$" "$(date -u +%FT%TZ)" > "$ROOT/lock.owner"
-trap 'rm -f "$ROOT/lock.owner"' EXIT
+case "$scenario" in
+  smoke|chain|compile)
+    # No network at all: with -noBackend the engine has no REST API either.
+    # Such checks run side by side, each in a test slot, which this script
+    # waits for and then runs itself in.
+    network=none
+    if [ -z "${STAVKA_TEST_SLOT:-}" ]; then
+      "$(dirname "$0")/test-slot" --wait "$slot_wait_s" bash "$0" "${arguments[@]}"; code=$?
+      [ "$code" != 75 ] || blocked lock_held "no test slot came free within $slot_wait_s s"
+      exit "$code"
+    fi ;;
+  capture|seize|combat|stats)
+    # Outbound only, through rootless pasta, and no published port: the engine
+    # needs Bohemia's backend for its REST API. See check.sh and entrypoint.sh
+    # for how the bridge is kept on loopback. These have the host to
+    # themselves: a run that finds it in use reports `blocked`.
+    network=pasta
+    exec 9>"$ROOT/lock"
+    flock -n 9 || blocked lock_held "$ROOT/lock is held: $(cat "$ROOT/lock.owner" "$ROOT"/slots/* 2>/dev/null | head -n 1)"
+    printf 'run_id=%s pid=%s started=%s\n' "$run_id" "$$" "$(date -u +%FT%TZ)" > "$ROOT/lock.owner"
+    trap 'rm -f "$ROOT/lock.owner"' EXIT ;;
+esac
 
 podman image exists "$IMAGE" || blocked image_missing "image $IMAGE is not built; run host/bin/host-setup"
 podman volume exists "$VOLUME" \
   || blocked game_not_installed "volume $VOLUME does not exist; run host/bin/host-setup --install-game"
-[ -f "$SOURCES/addon.gproj" ] || blocked sources_missing "no synced addon at $SOURCES"
+[ -f "$run_dir/addons/Stavka/addon.gproj" ] || blocked sources_missing "no synced addon at $run_dir/addons/Stavka"
+[ ! -e "$run_dir/out" ] || blocked run_exists "run directory $run_dir was already used"
 
 if podman container exists "$CONTAINER"; then
-  # The lock is ours, so any container with this name is a leftover.
+  # The lock or the slot is ours, so any container with this name is a leftover.
   podman rm -f -t 0 "$CONTAINER" >/dev/null 2>&1
 fi
 
-run_dir="$ROOT/runs/$run_id"
-[ ! -e "$run_dir" ] || blocked run_exists "run directory $run_dir already exists"
-mkdir -p "$run_dir/addons" "$run_dir/out"
-cp -a "$SOURCES" "$run_dir/addons/Stavka"
+mkdir -p "$run_dir/out"
 
 check_args=(check "$scenario" --run-id "$run_id" --timeout "$timeout_s" --t0 "$t0"
   --sync-ms "$sync_ms" --artifacts "$run_dir")
 [ -n "$expect_hash" ] && check_args+=(--expect-hash "$expect_hash")
 [ "${#passthrough[@]}" -gt 0 ] && check_args+=("${passthrough[@]}")
-podman_args=(--name "$CONTAINER" --pull never
+podman_args=(--name "$CONTAINER" --pull never --network "$network"
   --label "stavka.role=check" --label "stavka.run=$run_id" --stop-timeout 2
+  --memory 8g # twice what a check needs: not the memory of the servers beside it
   -v "$VOLUME:/reforger:ro"
   -v "$run_dir/addons:/addons:ro,Z"
   -v "$run_dir:/run/stavka:Z")
-case "$scenario" in
-  # No network at all: with -noBackend the engine has no REST API either.
-  smoke|chain|compile) podman_args+=(--network none) ;;
-  # Outbound only, through rootless pasta, and no published port: the engine
-  # needs Bohemia's backend for its REST API. See check.sh and entrypoint.sh
-  # for how the bridge is kept on loopback.
-  capture|seize|combat|stats) podman_args+=(--network pasta) ;;
-esac
 
 removed=false
 cleanup() {

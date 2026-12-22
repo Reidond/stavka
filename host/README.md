@@ -10,7 +10,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `reforger/entrypoint.sh` | `install`, `version`, `public`, `server`, `check`, `report`, `capture-selftest` |
 | `reforger/check.sh` | The check itself, inside the container: start the server, watch its log, build the result. Used by `mod-check` and by the host agent |
 | `reforger/report.py` | Builds the one result document from a run directory |
-| `reforger/run-check.sh` | Host side of `mod-check`: lock, run directory, throwaway container, outer deadline, teardown |
+| `reforger/run-check.sh` | Host side of `mod-check`: lock or test slot, run directory, throwaway container, outer deadline, teardown |
 | `reforger/capture.py` | Check-only capture endpoint and scripted commander |
 | `reforger/game.lock` | The pinned Steam build and game version: the build Steam's public branch serves (below) |
 | `reforger/reforger-server.container` | Quadlet unit for the long-running server |
@@ -20,6 +20,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/host-setup` | Explicit operator action: build the image, create the volume, install or update the game, install the server unit |
 | `bin/agent-update` | Explicit operator action: build the host agent on the host from a commit and restart it, or roll it back (`agent/README.md`) |
 | `bin/mod-check` | The check loop, run from a developer machine |
+| `bin/test-slot` | Runs one offline game test in one of the host's test slots (below) |
 | `client/` | The `game-client` image: Steam for Linux, a display on the GPU, noVNC and the tools to drive it. No game files, no account. For tests that need a player ("The game client", below) |
 | `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
@@ -167,15 +168,68 @@ implementation of the run and one result document.
 | | `host/bin/mod-check` (`pnpm mod:check`) | The host agent (`host-agent check`, `POST /v1/checks`, the Host page) |
 |---|---|---|
 | Runs from | A developer machine, over SSH | The agent's container, or the app through the tunnel |
-| Sources | Synced from `mods/Stavka` to `~/stavka/agent/sources` first | `~/stavka/agent/sources` as synced last, or a named build |
+| Sources | Synced from `mods/Stavka` to the run's own directory, and to `~/stavka/agent/sources`, first | `~/stavka/agent/sources` as synced last, or a named build |
 | Scenarios | Every scenario of the list below | Every scenario of the list below |
 | Time limit | The scenario's, unless `--timeout` is given | The scenario's |
-| Container | `reforger-test` | `reforger-test-<run_id>` |
-| Lock | `~/stavka/lock` | The agent's `check` lock |
+| Container | `reforger-test.<slot>`, or `reforger-test` for a scenario with network | `reforger-test-<run_id>` |
+| Lock | A test slot (below) without network; `~/stavka/lock` with network | The agent's `check` lock |
 | Result | The full document on stdout and in `~/stavka/runs/<run-id>/result.json` | The contract's fields from `check-result`; the full document in `~/stavka/agent/agent/results/<run_id>/result.json` |
 
-The two locks are separate, so one check of each kind can run at the same
-time; they use different containers and directories.
+The agent's lock is separate, so one of its checks can run beside those of
+`mod-check`; they use different containers and directories.
+
+### Test slots
+
+Up to three throwaway offline servers may run side by side. `bin/test-slot`
+gives out the places; `mod-check` uses it for `smoke`, `chain` and `compile`,
+and any other script that runs an offline server goes through it too, on the
+host:
+
+```bash
+host/bin/test-slot [--wait SECONDS] ./my-game-test.sh   # or ~/stavka/bin/test-slot, as mod-check left it
+```
+
+It waits, saying on stderr for what, until a slot is free and the host is
+quiet (30 GiB of memory available, load at most 8, no memory stalls), and
+holds the slot until the command ends. The command has to remove its container
+before it ends, and gives it a name, a profile and a copy of the addon of its
+own: a `:Z` mount of a directory that another container has mounted takes it
+away from that one.
+
+Everything else that needs the host for itself takes `~/stavka/lock` as
+before: `host-setup --install-game`, a volume restore, the scenarios with
+network, a script with plain `flock ~/stavka/lock`. A slot holds that lock
+shared, so such work waits for the running tests to end, or with `flock -n`
+is refused, and no new test starts while it waits or runs. The host agent
+takes neither lock.
+
+Measured on 2026-12-22 on the host (24 threads, 62 GB, the live server and
+other work beside), game 1.9.0.42, Everon, servers started together:
+
+| Servers | Runs | Frame rate | Dual smoke, first to last assertion | Truck drive, game time / wall time | Least memory available |
+|---|---|---|---|---|---|
+| 1 | 4 dual, 2 drives | 59.9–60.0 | 26.07–26.12 s | 1.00 | 33 GiB |
+| 2 | 2 dual | 60.0 | 26.08–26.12 s | | 34 GiB |
+| 3 | 12 dual, 9 drives | 60.0 | 26.07–26.13 s | 1.00 | 28 GiB |
+| 4 | 4 dual, 4 drives | 59.9–60.0 | 26.08–26.12 s | 1.00 | 24 GiB |
+
+None of these runs failed, and the runs of one kind had the same assertions at
+every count. Four dual runs were `inconclusive`, exactly those in which a side
+drew the headquarters site that is offered no base; one of them ran alone.
+
+Of 18 runs of `--scenario smoke`, three at a time, 16 passed. Two failed one
+assertion each, on the start that takes Moss Hill, and not because of the
+servers beside them: "every base has open ground for a new squad" (7 of 8) also
+failed in a run alone on 2026-12-11, and "every commanded squad has one
+observer" fails when two squads stand less than a metre apart, because the
+engine then counts their observers as one. A smoke that fails only one of these
+is worth repeating.
+
+One server takes 0.3–0.5 of a core and 2.5–4 GiB. Three is the number because
+of the memory, and because of the live server: beside other work of more than 12
+threads its worst frame in 10 s was over 33 ms in 4 of 48 samples with no
+test, 7 of 28 with three and 10 of 31 with four (107 ms at most). With less
+other work, tests made no difference to it.
 
 ### The scenarios and their limits
 
@@ -233,13 +287,15 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |
 | `--host ALIAS` | SSH alias, default `silverblue` (or `STAVKA_HOST`) |
 
-What a run does: rsync `mods/Stavka` to `~/stavka/agent/sources`, take the
-host-wide lock `~/stavka/lock`, copy the sources into a fresh
-`~/stavka/runs/<run-id>`, start the container `reforger-test` with
+What a run does: rsync `mods/Stavka` to `~/stavka/agent/sources` and to a fresh
+`~/stavka/runs/<run-id>`, take a test slot or, for a scenario with network,
+the host-wide lock `~/stavka/lock`, start the container with
 `check <scenario>`, wait for it, remove it whatever happened, and print the
 document it built, which it also keeps as `result.json` in the run directory:
 when the link drops before the document is printed, `mod-check` fetches that.
-The newest 20 run directories are kept.
+A run waits up to 30 minutes for a slot, outside its time limit, and says on
+stderr what it waits for; a held lock is `blocked` (`lock_held`) at once, and
+so is a slot that does not come free. The newest 20 run directories are kept.
 
 The document's top level carries the host agent's result fields (`status`,
 `message`, `source_hash`, `game_version`, `diagnostics`, `assertions`,

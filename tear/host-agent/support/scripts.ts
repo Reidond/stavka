@@ -130,6 +130,8 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
         HOME: join(bench.dir, "home"),
         TMPDIR: bench.dir,
         STAVKA_HOST: "host",
+        // A test slot is given out on a quiet host only, which this one need not be.
+        STAVKA_SLOT_QUIET: "0 100000 101",
         TEAR_PODMAN: state,
         TEAR_LINK: script.script === "mod-check" ? script.link : "holds",
         TEAR_VERDICT: script.script === "mod-check" ? script.verdict : "",

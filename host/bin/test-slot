@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# test-slot — run one offline game test in one of the game host's test slots.
+#
+#   test-slot [--wait SECONDS] COMMAND [ARGUMENT...]
+#
+# A few throwaway offline servers may run side by side (host/README.md, "Test
+# slots"). For as long as COMMAND runs this holds a shared lock on
+# ~/stavka/lock and one slot file. Work that needs the host for itself takes
+# ~/stavka/lock exclusively, with plain `flock`: it waits until every slot is
+# free, and no slot is given out while it holds or waits for the lock.
+#
+# COMMAND finds its slot's number in STAVKA_TEST_SLOT and must end only when
+# its container is gone. Why it waits goes to stderr. The exit code is
+# COMMAND's, or 75 when there was no slot within --wait (default 7200).
+set -u
+export LC_ALL=C
+
+SLOTS=3
+# A test starts only on a quiet host, since beside much other work it costs the
+# live server long frames (host/README.md): at least this many GiB available, at
+# most this load, less than this many % of the last 10 s stalled on memory.
+read -r min_free_gib max_load max_stalled <<< "${STAVKA_SLOT_QUIET:-30 8 1}"
+root="${STAVKA_HOST_ROOT:-$HOME/stavka}"
+wait_s=7200
+if [ "${1:-}" = --wait ]; then wait_s="${2:-}"; shift 2; fi
+case "$wait_s" in ''|*[!0-9]*) echo "test-slot: --wait takes whole seconds" >&2; exit 64 ;; esac
+[ "$#" -gt 0 ] || { echo "usage: test-slot [--wait SECONDS] COMMAND [ARGUMENT...]" >&2; exit 64; }
+
+mkdir -p "$root/slots" || exit 73
+exec 8>>"$root/lock" || exit 73
+inode="$(stat -Lc %i "$root/lock")"
+
+# Take the shared lock and a slot, or say in `why` what is in the way.
+take() {
+  # Linux gives out new shared locks past a waiting exclusive one, so a stream
+  # of tests would keep that one waiting for ever: step back for it.
+  if awk -v inode=":$inode\$" '$2 == "->" && $3 == "FLOCK" && $5 == "WRITE" && $7 ~ inode { found = 1 }
+      END { exit !found }' /proc/locks; then
+    why="work that needs the host for itself is waiting for $root/lock"; return 1
+  fi
+  local free load stalled
+  free="$(awk '/^MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo)"
+  load="$(cut -d' ' -f1 /proc/loadavg)"
+  stalled="$(sed -n 's/^full avg10=\([0-9.]*\).*/\1/p' /proc/pressure/memory)"
+  if awk "BEGIN { exit !($free < $min_free_gib || $load > $max_load || ${stalled:-0} >= $max_stalled) }"; then
+    why="the host is busy (${free} GiB free, load $load, memory stalled ${stalled:-0} %)"; return 1
+  fi
+  if ! flock -ns 8; then
+    why="$root/lock is held by work that needs the host for itself $(cat "$root/lock.owner" 2>/dev/null)"; return 1
+  fi
+  for slot in $(seq "$SLOTS"); do
+    exec 9>>"$root/slots/$slot"
+    flock -n 9 && return 0
+  done
+  why="all $SLOTS test slots are taken: $(sort "$root"/slots/* | tr '\n' ';')"
+  flock -u 8; return 1
+}
+
+said=""
+until take; do
+  if [ "$SECONDS" -ge "$wait_s" ]; then echo "test-slot: no slot within $wait_s s; $why" >&2; exit 75; fi
+  [ "${why%% (*}" = "$said" ] || echo "test-slot: waiting up to $wait_s s: $why" >&2
+  said="${why%% (*}"; sleep 1
+done
+echo "slot $slot: pid $$ since $(date -u +%FT%TZ): $*" | cut -c1-200 > "$root/slots/$slot"
+[ -z "$said" ] || echo "test-slot: slot $slot after $SECONDS s" >&2
+
+# A signal to this process waits for COMMAND, so the slot is never free while
+# its server runs. COMMAND does not inherit the locks: a process it leaves
+# behind would keep them.
+trap : INT TERM HUP
+STAVKA_TEST_SLOT="$slot" "$@" 8>&- 9>&-; code=$?
+: > "$root/slots/$slot"
+exit "$code"
