@@ -109,6 +109,7 @@ export const productionBuildTask: ReadonlyArray<ProcessCommand> = productionTarg
  * `cf deploy --prebuilt`, run in the service's directory, uploads the Build
  * Output written there and nothing else: no build and no automatic
  * configuration. With `dryRun` it validates that output and sends no request.
+ * The version is tagged with its commit, which is how a rollback finds it.
  */
 export const cfDeployCommand = (
   cf: string,
@@ -118,8 +119,41 @@ export const cfDeployCommand = (
 ): ProcessCommand => ({
   label: `${dryRun ? "Dry run of" : "Deploy"} ${target.worker} (${target.visibility}) at ${stamp.commitShort}`,
   executable: cf,
-  arguments: ["deploy", "--prebuilt", ...(dryRun ? ["--dry-run"] : [])],
+  arguments: [
+    "deploy",
+    "--prebuilt",
+    "--tag",
+    stamp.commitShort,
+    "--message",
+    `${stamp.commit}${stamp.dirty ? " (dirty)" : ""}`,
+    ...(dryRun ? ["--dry-run"] : []),
+  ],
 });
+
+/** How to put an earlier version back, from the repository root; `cf` has no rollback command. */
+const rollbackCommands = (worker: string): ReadonlyArray<string> => [
+  `  pnpm --filter @stavka/tasks exec cf workers versions list --worker ${worker}`,
+  `  pnpm --filter @stavka/tasks exec cf workers deployments create --worker ${worker} --strategy percentage --versions '[{"version_id":"<id>","percentage":100}]'`,
+];
+
+/**
+ * What production runs after the upload of `productionTargets[failed]` did not
+ * succeed, and the two ways out. The failed service itself is uncertain: `cf`
+ * can fail after its version went live.
+ */
+export const incompleteDeployment = (failed: number, stamp: DeployStamp): string => {
+  const names = productionTargets.map((target) => target.worker);
+  const uploaded = names.slice(0, failed);
+  const touched = names.slice(0, failed + 1).reverse();
+  return [
+    `\nThe deployment of ${stamp.commitShort} stopped part way. Production now runs:`,
+    ...uploaded.map((name) => `  ${name}: ${stamp.commitShort}`),
+    `  ${names[failed]}: unknown, its upload did not finish`,
+    ...names.slice(failed + 1).map((name) => `  ${name}: the version from before`),
+    "Fix the cause and run the task again: it uploads all three. Or put the version from before back, in this order; a version's tag is its commit:",
+    ...touched.flatMap(rollbackCommands),
+  ].join("\n");
+};
 
 export class DeployNotReady extends Data.TaggedError("DeployNotReady")<{
   readonly problems: ReadonlyArray<string>;
@@ -199,13 +233,17 @@ const NAMED_PATHS = 5;
  * Production is deployed from a commit. A tree whose deployed sources have
  * uncommitted or untracked files is refused, because its stamp would name a
  * commit that is not what runs; `DEPLOY_ALLOW_DIRTY=true` is the operator's
- * explicit override, and the deployment is then stamped dirty.
+ * explicit override, and the deployment is then stamped dirty. A commit that is
+ * not on `origin/main` is refused as well, unless `DEPLOY_ALLOW_UNMERGED=true`.
  */
 export const stampProblems = (found: {
   readonly commit: string | undefined;
   /** `git status --porcelain` of the deployed sources; `undefined` when git could not be asked. */
   readonly changes: string | undefined;
   readonly allowDirty: boolean;
+  /** `HEAD` is `origin/main` or an ancestor of it, as far as this checkout has fetched. */
+  readonly onMain: boolean;
+  readonly allowUnmerged: boolean;
 }): ReadonlyArray<string> => {
   const problems: Array<string> = [];
   if (found.commit === undefined || !/^[0-9a-f]{40,64}$/.test(found.commit)) {
@@ -226,6 +264,11 @@ export const stampProblems = (found: {
         )}${more > 0 ? ` and ${more} more` : ""}. Commit them, or set DEPLOY_ALLOW_DIRTY=true to deploy a build stamped dirty`,
     );
   }
+  if (!found.onMain && !found.allowUnmerged) {
+    problems.push(
+      "the commit is not on origin/main, so production would run code that is not merged. Merge it, run `git fetch origin` if it already is, or set DEPLOY_ALLOW_UNMERGED=true",
+    );
+  }
   return problems;
 };
 
@@ -234,6 +277,7 @@ const settings = Config.all({
   token: Config.option(Config.redacted("CLOUDFLARE_API_TOKEN")),
   account: Config.option(Config.string("CLOUDFLARE_ACCOUNT_ID")),
   allowDirty: Config.boolean("DEPLOY_ALLOW_DIRTY").pipe(Config.withDefault(false)),
+  allowUnmerged: Config.boolean("DEPLOY_ALLOW_UNMERGED").pipe(Config.withDefault(false)),
 });
 
 const git = (repositoryRoot: string, label: string, ...args: ReadonlyArray<string>) =>
@@ -261,11 +305,12 @@ export const parseDeployArguments = (
 
 /**
  * `pnpm run deploy:production`: check all three services are present and
- * configured as the contract requires and that the tree is a clean commit;
- * build, bundle and write each service's Build Output stamped with that
- * commit; then `cf deploy --prebuilt` them in order. With `--dry-run` the same
- * Build Output is validated by `cf` and nothing is uploaded. An explicit
- * operator action; nothing else in the repository calls it.
+ * configured as the contract requires and that the tree is a clean commit of
+ * `main`; build, bundle and write each service's Build Output stamped with that
+ * commit; have `cf` validate all three; then `cf deploy --prebuilt` them in
+ * order. With `--dry-run` it ends after the validation, nothing is uploaded and
+ * the commit may be of any branch. An explicit operator action; nothing else in
+ * the repository calls it.
  */
 export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -295,7 +340,23 @@ export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<str
       "--",
       ...DEPLOYED_SOURCES,
     );
-    problems.push(...stampProblems({ commit, changes, allowDirty: found.allowDirty }));
+    const merged = yield* git(
+      repositoryRoot,
+      "Look for the commit on origin/main",
+      "merge-base",
+      "--is-ancestor",
+      "HEAD",
+      "refs/remotes/origin/main",
+    );
+    problems.push(
+      ...stampProblems({
+        commit,
+        changes,
+        allowDirty: found.allowDirty,
+        onMain: merged !== undefined,
+        allowUnmerged: found.allowUnmerged || dryRun,
+      }),
+    );
     if (problems.length > 0 || commit === undefined || changes === undefined) {
       return yield* new DeployNotReady({ problems });
     }
@@ -304,6 +365,9 @@ export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<str
       yield* Console.error(
         `\nWARNING: DEPLOY_ALLOW_DIRTY is set and the tree is dirty. Production will run code that is not commit ${stamp.commitShort}, and every service will report dirty.\n`,
       );
+    }
+    if (merged === undefined) {
+      yield* Console.error(`\nWARNING: commit ${stamp.commitShort} is not on origin/main.\n`);
     }
     const cf = path.join(repositoryRoot, "tools/tasks/node_modules/.bin/cf");
     yield* Console.error(
@@ -324,14 +388,24 @@ export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<str
       const config = yield* bundleWorker(directory, bundle);
       yield* writeBuildOutput(directory, bundle, config, stampVariables(stamp));
     }
-    for (const target of productionTargets) {
-      yield* runCommand(path.join(repositoryRoot, target.directory))(
-        cfDeployCommand(cf, target, stamp, dryRun),
+    const deploy = (target: DeployTarget, dry: boolean) =>
+      runCommand(path.join(repositoryRoot, target.directory))(
+        cfDeployCommand(cf, target, stamp, dry),
+      );
+    // Every Build Output is validated first, so one that cf refuses is found before any upload.
+    for (const target of productionTargets) yield* deploy(target, true);
+    if (dryRun) {
+      return yield* Console.error(
+        `\nDry run of ${stamp.commitShort} passed: cf validated all three Build Outputs and uploaded nothing.`,
+      );
+    }
+    for (const [index, target] of productionTargets.entries()) {
+      // An interrupt leaves production in the same state as a failure.
+      yield* deploy(target, false).pipe(
+        Effect.onError(() => Console.error(incompleteDeployment(index, stamp))),
       );
     }
     yield* Console.error(
-      dryRun
-        ? `\nDry run of ${stamp.commitShort} passed: cf validated all three Build Outputs and uploaded nothing.`
-        : `\nUploaded ${stamp.commitShort}. This proves upload and configuration only: probe https://stavka.sands.red and the private service path before calling the deployment healthy. The shell shows which commit each service reports.`,
+      `\nUploaded ${stamp.commitShort}. This proves upload and configuration only: probe https://stavka.sands.red and the private service path before calling the deployment healthy. The shell shows which commit each service reports.`,
     );
   });

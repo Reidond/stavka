@@ -28,9 +28,18 @@ export type Outcome = "passed" | "failed" | "blocked" | "timeout" | "no-result" 
 
 /**
  * What the next processes of the game server do: load the addon and connect,
- * run without a word from the addon (it did not load), or crash on the way up.
+ * load it and get no answer from the Commander, load it and be refused, which
+ * stops its bridge for good, run without a word from the addon (it did not
+ * load), or crash on the way up.
  */
-export type Game = "connects" | "no-addon" | "crashes";
+export type Game = "connects" | "unanswered" | "refused" | "no-addon" | "crashes";
+
+/** What the bridge says last on the way up, where the addon loads. */
+const BRIDGE: Partial<Record<Game, string>> = {
+  connects: "Commander connected.",
+  unanswered: "Request failed; retry in 5 s.",
+  refused: "Bridge stopped after HTTP 401.",
+};
 
 export interface Mount {
   readonly type?: string;
@@ -430,11 +439,12 @@ export class FakePodman {
       entry.exitCode = 139;
       return;
     }
-    if (this.game === "connects") {
+    const said = BRIDGE[this.game];
+    if (said !== undefined) {
       entry.log.push(
         { atMs: now, text: "SCRIPT       : [Stavka] Authority bridge enabled" },
         { atMs: now, text: `SCRIPT       : [Stavka] Mission epoch ${this.#epoch}.` },
-        { atMs: now, text: "SCRIPT       : [Stavka] Commander connected." },
+        { atMs: now, text: `SCRIPT       : [Stavka] ${said}` },
       );
     }
     entry.log.push({ atMs: now, text: STATISTICS(0) });

@@ -186,6 +186,7 @@ const GROUP_GONE = "group_gone";
 const GROUP_LOST = "group_lost";
 const COMMANDER_CLOSED: ReadonlySet<string> = new Set([
   RECEIPT_TIMEOUT,
+  HQ_GRANT_ENDED,
   EPOCH_ENDED,
   GROUP_GONE,
   GROUP_LOST,
@@ -206,6 +207,12 @@ const ACTORS: ReadonlyArray<Actor> = ["general", "rule", "sergeant"];
  */
 const DETAIL_DECISIONS: Readonly<Record<Actor, number>> = DECISION_LIST_LIMITS;
 const DETAIL_RECEIPTS = 200;
+/**
+ * How many of the general's newest decisions an object that starts looks
+ * through for calls it lost: one is in flight at a time, and an earlier one
+ * can still be open after a new epoch or a new grant.
+ */
+const LOST_CALLS_READ = 10;
 /**
  * What the debrief reads of one epoch: five hours of the general or of the
  * rule commander at their 45-second interval, listed in full, and the newest
@@ -3431,6 +3438,34 @@ export const makeSessionEngine = Effect.gen(function* () {
       );
     }
   });
+
+  /**
+   * A call to the general is awaited in memory, so one that was open when the
+   * object was evicted (a deployment, a move to another machine) answers
+   * nobody. The object that starts next closes its decision. `housekeeping`
+   * closes only the call in flight, and only while the mission goes on: one of
+   * a mission that ended or restarted would stay pending for good.
+   */
+  const closeLostCalls = Effect.gen(function* () {
+    const meta = yield* repo.loadMeta;
+    if (meta === null) return;
+    for (const decision of yield* repo.listDecisions(LOST_CALLS_READ, "general")) {
+      if (decision.status !== "pending") continue;
+      yield* repo.saveDecision({
+        ...decision,
+        status: "failed",
+        inference_status: "timeout",
+        note: "no result came back from inference: the Commander was restarted meanwhile",
+      });
+    }
+    if (meta.general_inflight_since_ms === null) return;
+    yield* repo.saveMeta({
+      ...meta,
+      general_inflight_since_ms: null,
+      general_inflight_id: null,
+    });
+  });
+  yield* quiet(closeLostCalls);
 
   const shape: SessionEngineShape = {
     connect: (body) => locked(connect(body)),

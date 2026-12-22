@@ -182,8 +182,15 @@ export class Agent {
     };
   }
 
+  /** Starts the serving process, on another port when somebody took the free one before it did. */
   async #serve(): Promise<void> {
-    const port = await freePort();
+    for (let left = 3; !(await this.#serveOn(await freePort())); left -= 1) {
+      if (left === 0) throw new Error(`the host agent got no port: ${this.output.slice(-2000)}`);
+    }
+  }
+
+  /** Whether the agent serves on `port`; `false` when it could not listen there. */
+  async #serveOn(port: number): Promise<boolean> {
     this.#url = `http://127.0.0.1:${port}`;
     const child = spawn("node", [PROGRAM, "serve"], {
       env: {
@@ -194,11 +201,13 @@ export class Agent {
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.#child = child;
+    const before = this.output.length;
     child.stdout?.on("data", (chunk: Buffer) => (this.output += chunk.toString("utf8")));
     child.stderr?.on("data", (chunk: Buffer) => (this.output += chunk.toString("utf8")));
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
       if (child.exitCode !== null) {
+        if (this.output.slice(before).includes('"ServeError"')) return false;
         throw new Error(
           `the host agent exited with ${child.exitCode}: ${this.output.slice(-2000)}`,
         );
@@ -206,7 +215,7 @@ export class Agent {
       try {
         const reply = await this.request("GET", "/v1/server");
         // With Podman away the agent is up when it says so.
-        if (reply.status === 200 || (this.podman.down && reply.status === 503)) return;
+        if (reply.status === 200 || (this.podman.down && reply.status === 503)) return true;
       } catch {
         // Not listening yet.
       }
@@ -289,6 +298,13 @@ export class Agent {
         done({ code: code ?? -1, stdout, stderr });
       });
     });
+  }
+
+  /** Whether an install, a restart or a start holds the server (`GET /v1/doctor`, `locks`). */
+  async serverHeld(): Promise<boolean> {
+    const doctor = await this.request("GET", "/v1/doctor");
+    const { locks } = doctor.body as { locks?: ReadonlyArray<{ name: string }> };
+    return locks?.some((lock) => lock.name === "server") ?? false;
   }
 
   /** The agent's container is gone at once, with every command in it: a power loss, or an update. */

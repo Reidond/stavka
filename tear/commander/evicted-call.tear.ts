@@ -4,7 +4,7 @@
 // waits for that answer any more, so its decision is closed as failed,
 // whether the mission goes on, ends or restarts in the next epoch, and what
 // the log said before the eviction it says afterwards.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import type { Detail } from "../support/wire.ts";
@@ -30,8 +30,6 @@ interface State extends Granted {
   asked: ReadonlyArray<Decision>;
   before: ReadonlyArray<Decision>;
 }
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/114";
 
 const stack = stavkaHost(GENERAL_ALWAYS_CALLS);
 
@@ -80,12 +78,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     for (const was of w.state.before) {
       const is = now.get(was.id);
       if (was.status === "pending") {
-        if (is === undefined || is.status === "pending") {
-          knownBug(
-            `lost-call-is-closed: the model call of ${was.id} was lost with the evicted Commander, and the decision shows as ${JSON.stringify(is ?? null)}`,
-            { issue: ISSUE },
-          );
-        }
+        assert(
+          is !== undefined && is.status !== "pending",
+          "lost-call-is-closed",
+          `the model call of ${was.id} was lost with the evicted Commander, and the decision shows as ${JSON.stringify(is ?? null)}`,
+        );
       } else {
         assert(
           is?.status === was.status && is.orders.length === was.orders.length,
