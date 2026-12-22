@@ -50,14 +50,6 @@ const changed = (fixed: unknown, but: unknown): unknown => {
   return out;
 };
 
-/** Usage is asked for by day (`from` and `to`, both included); every other answer is as it is. */
-const inRange = (path: string, query: URLSearchParams, answer: unknown): unknown => {
-  if (path !== "/api/operator/models/usage" || !isRecord(answer)) return answer;
-  const [from, to] = [query.get("from") ?? "", query.get("to") ?? "9999"];
-  const rows = answer["rows"] as ReadonlyArray<{ readonly day: string }>;
-  return { ...answer, rows: rows.filter(({ day }) => from <= day && day <= to) };
-};
-
 /** A body as it was sent, with an expiry in whole minutes from now, so that two runs compare equal. */
 const received = (body: unknown): unknown => {
   if (!isRecord(body) || typeof body["expires_at_ms"] !== "number") return body;
@@ -491,7 +483,7 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
                   ...(next.probes === true ? { probes: [] } : {}),
                 },
               }
-            : inRange(path, url.searchParams, changed(body, next.but));
+            : changed(body, next.but);
           response.writeHead(refused ? next.status : status, {
             "content-type": "application/json",
           });

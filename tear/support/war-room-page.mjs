@@ -16,7 +16,6 @@
 //   {"op":"visibility","hidden":true}  -> {} (the tab goes to the background)
 //   {"op":"look"}                      -> what `Look` of `war-room.ts` says
 //   {"op":"press","name":"End mission"} -> {"pressed":true}
-//   {"op":"fill","name":"Request budget","nth":0,"value":"5"} -> {"filled":true}
 //   {"op":"close"}                     -> {} and the process ends
 import { readFileSync } from "node:fs";
 import { Console } from "node:console";
@@ -183,25 +182,6 @@ const press = (name) => {
   return true;
 };
 
-/**
- * Types over the `nth` field of this name, as React hears it: through the
- * input's own setter. A browser sets `window.event` meanwhile, which happy-dom
- * does not: React reads it to show the outcome before the next event.
- */
-const fill = ({ name, nth, value }) => {
-  const field = controls().filter((element) => usable(element) && nameOf(element) === name)[nth];
-  if (field === undefined) return false;
-  const event = new window.Event("input", { bubbles: true });
-  Object.defineProperty(window, "event", { configurable: true, value: event });
-  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(
-    field,
-    value,
-  );
-  field.dispatchEvent(event);
-  delete window.event;
-  return true;
-};
-
 const answer = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
 answer({ ready: true });
@@ -215,8 +195,6 @@ for await (const line of createInterface({ input: process.stdin })) {
     answer(look());
   } else if (command.op === "press") {
     answer({ pressed: press(command.name) });
-  } else if (command.op === "fill") {
-    answer({ filled: fill(command) });
   } else if (command.op === "visibility") {
     hidden = command.hidden === true;
     window.document.dispatchEvent(new window.Event("visibilitychange"));
