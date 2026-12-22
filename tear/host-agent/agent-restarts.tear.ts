@@ -3,7 +3,7 @@
 // install waits for Podman, or while Podman itself is away. Nothing the
 // earlier process was doing holds a lock, counts as running or leaves a check
 // container, and the agent reaches Podman once Podman is back.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { BUILDS, type Reply } from "./support/agent.ts";
 import { checkCall, type CheckAct, checkChoice, live } from "./support/checks.ts";
@@ -26,9 +26,6 @@ interface State {
 }
 
 const agent = agentHost();
-
-/** What a killed agent was doing blocks the next one, and an outage stays: issues #120 and #108. */
-const ISSUE = "https://github.com/Reidond/stavka/issues/120";
 
 export default test<Act, State, { agent: typeof agent }>({
   id: "host-agent-restarts",
@@ -61,7 +58,11 @@ export default test<Act, State, { agent: typeof agent }>({
   },
   check(w) {
     const snap = w.snapshots.agent;
-    if (snap.server.state === null) knownBug("podman-is-found-again", { issue: ISSUE });
+    assert(
+      snap.server.state !== null,
+      "podman-is-found-again",
+      "the agent does not answer for the server although Podman does",
+    );
     const running = live(snap).map((run) => run.run);
     const leftovers = snap.podman.containers
       .map((entry) => entry.name)
@@ -76,8 +77,10 @@ export default test<Act, State, { agent: typeof agent }>({
     );
     if (w.state.restarted !== w.step) return;
     const install = snap.install as { status?: unknown } | null;
-    if (snap.locks.length > 0 || running.length > 0 || install?.status === "running") {
-      knownBug("a-restart-ends-what-ran", { issue: ISSUE });
-    }
+    assert(
+      snap.locks.length === 0 && running.length === 0 && install?.status !== "running",
+      "a-restart-ends-what-ran",
+      `after the restart: locks ${snap.locks.join(", ")}; live runs ${running.join(", ")}; install ${String(install?.status)}`,
+    );
   },
 });

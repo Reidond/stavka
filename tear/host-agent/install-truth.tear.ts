@@ -2,7 +2,7 @@
 // holding a request open", "The bridge's state"): `connected` only when the
 // game process it started connected, whatever the process before it was still
 // writing to the log as it ended; and a server that did not stay up is named.
-import { choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import type { Game } from "./support/fake-podman.ts";
 import { agentHost } from "./support/host.ts";
@@ -17,9 +17,6 @@ interface State {
 }
 
 const agent = agentHost();
-
-/** An install speaks for the process it replaced, and is silent about a crash: issue #122. */
-const ISSUE = "https://github.com/Reidond/stavka/issues/122";
 
 export default test<Act, State, { agent: typeof agent }>({
   id: "host-agent-install-truth",
@@ -45,11 +42,15 @@ export default test<Act, State, { agent: typeof agent }>({
     const { installed } = w.state;
     if (installed?.step !== w.step) return;
     const install = w.snapshots.agent.install as { status?: unknown; message?: unknown } | null;
-    if ((install?.status === "connected") !== (installed.game === "connects")) {
-      knownBug("connected-is-the-new-process", { issue: ISSUE });
-    }
-    if (installed.game === "crashes" && !String(install?.message).includes("did not stay up")) {
-      knownBug("a-crash-is-named", { issue: ISSUE });
-    }
+    assert(
+      (install?.status === "connected") === (installed.game === "connects"),
+      "connected-is-the-new-process",
+      `the install is ${String(install?.status)}, and the process it started: ${installed.game}`,
+    );
+    assert(
+      installed.game !== "crashes" || String(install?.message).includes("did not stay up"),
+      "a-crash-is-named",
+      `the server crashed on the installed build, and the install says ${String(install?.message)}`,
+    );
   },
 });

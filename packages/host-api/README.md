@@ -67,10 +67,11 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
 - **`installAddon` installs a build that is already on the host** (by `build`
   id, under the agent's builds directory), restarts the server and waits up to
   `wait_seconds` (default 90, at most 300) for the bridge to connect.
-  `connected` means it did; `installed` means the server is up on the build
-  but the bridge did not connect: the wait ran out, or the bridge stopped, in
-  which case the wait ends at once and `message` (and the `message` of the
-  recorded `InstallState`) says why. Uploading a build through
+  `connected` means it did; `installed` means the server was restarted on the
+  build but the bridge did not connect: the wait ran out, or the bridge stopped
+  or the server did not stay up, in which cases the wait ends at once and
+  `message` (and the `message` of the recorded `InstallState`) says why.
+  Uploading a build through
   this API is not in the contract: builds reach the host by the modding loop
   (`pnpm mod:deploy`), and the Host page lists and installs them.
 - **An install can be started without waiting for it.** `startInstall` takes

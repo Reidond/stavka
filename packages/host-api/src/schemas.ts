@@ -111,15 +111,18 @@ export const InstallAddonResult = Schema.Struct({
   status: Schema.Literals(["connected", "installed"]),
   waited_ms: Natural,
   server: ServerStatus,
-  /** Why the bridge of an `installed` build stopped; absent or `null` otherwise. */
+  /**
+   * Why the bridge of an `installed` build stopped, or that the server did not
+   * stay up on it; absent or `null` otherwise.
+   */
   message: Schema.optionalKey(Schema.NullOr(Message)),
 });
 export type InstallAddonResult = typeof InstallAddonResult.Type;
 
 /**
  * `running`: the build is being copied, the server restarted, or the bridge
- * awaited. `connected` and `installed` are `InstallAddonResult`'s; an
- * `installed` whose bridge stopped carries the reason in `message`. `failed`:
+ * awaited. `connected` and `installed` are `InstallAddonResult`'s, with its
+ * `message`. `failed`:
  * the install stopped before the server was restarted on the build, or the
  * agent was interrupted; `message` says which.
  */
@@ -140,7 +143,7 @@ export const InstallState = Schema.Struct({
   finished_at_ms: Schema.NullOr(EpochMs),
   /** From the restart to the end of the wait; `null` until the install ends. */
   waited_ms: Schema.NullOr(Natural),
-  /** Why a `failed` install failed, or why the bridge of an `installed` one stopped. */
+  /** Why a `failed` install failed, or what `InstallAddonResult.message` says of an `installed` one. */
   message: Schema.NullOr(Message),
 });
 export type InstallState = typeof InstallState.Type;
