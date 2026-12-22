@@ -465,7 +465,8 @@ All model calls run off the tick path.
 - the manpower reserve (12) and the group cap allow a spawn, whoever asks;
 - a spawn lies within 300 m of an objective the faction holds
   (`spawn_not_at_held_objective`): the addon puts a squad wherever it is asked
-  to;
+  to. A base of its own with an enemy near reads `contested` and is still
+  held: it is the contested base that does not say `capturable`;
 - an attack, or a sweep into a base's capture area, does not aim at an objective
   that says it cannot be taken now (`objective_not_capturable`);
 - a squad at or below half strength is not sent against an objective with known

@@ -13,6 +13,7 @@ import {
   canBeTaken,
   CAPTURE_RADIUS_METERS,
   type CurrentOrder,
+  heldObjectives,
   isFresh,
   positionOf,
   sameEffect,
@@ -23,8 +24,9 @@ import { DEFENDED_RADIUS_METERS, type Defended, defendersOf, isWeak } from "./st
 export const SPAWN_COST = 6;
 /**
  * A reinforcement appears on ground the faction holds: no farther than this
- * from a held objective. The addon puts a squad wherever it is asked to, so
- * without this a decider could raise one inside an enemy base.
+ * from a held objective (`heldObjectives`: a base under attack is still one).
+ * The addon puts a squad wherever it is asked to, so without this a decider
+ * could raise one inside an enemy base.
  */
 export const SPAWN_AT_HELD_METERS = DEFENDED_RADIUS_METERS;
 /** The addon's template allowlist today (`PRODUCT.md` section 8, gap 1). */
@@ -119,10 +121,8 @@ export const checkOrder = (
         return "unknown_target_objective";
       }
       if (
-        !context.world.objectives.some(
-          (objective) =>
-            objective.status === "friendly" &&
-            distance(objective.position, params.position) <= SPAWN_AT_HELD_METERS,
+        !heldObjectives(context.world.objectives).some(
+          (objective) => distance(objective.position, params.position) <= SPAWN_AT_HELD_METERS,
         )
       ) {
         return "spawn_not_at_held_objective";

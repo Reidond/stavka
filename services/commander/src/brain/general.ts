@@ -14,7 +14,7 @@ import {
   type World,
 } from "../session/model";
 import { distance, nearest, round, wirePosition } from "../session/world";
-import { CAPTURE_RADIUS_METERS } from "./orders";
+import { CAPTURE_RADIUS_METERS, heldObjectives } from "./orders";
 import { SPAWN_COST, SPAWN_TEMPLATES } from "./planner";
 import { DEFEND_RADIUS_METERS } from "./rules";
 import { defendersOf } from "./strength";
@@ -28,7 +28,7 @@ Decide what the faction does next and answer with one JSON object that matches t
 - "intent": one line stating what you are trying to achieve now.
 - "orders": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line "intent".
   - "attack", "move", "sweep", "defend", "patrol" need "group_id" and a target: an "objective_id" from the document or a "position" [x, z] in metres.
-  - "reinforce" spawns one squad for 6 manpower at an objective you hold ("objective_id"), or at a "position" within 300 m of one; it needs no "group_id".
+  - "reinforce" spawns one squad for 6 manpower at an objective you hold ("objective_id"), or at a "position" within 300 m of one; it needs no "group_id". You hold a "friendly" objective, and a "contested" one that has no "can_take_now": your own base with an enemy near it.
 - "standing_orders": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional "anchor_objective_id" and a "leash_m" in metres. A sergeant never acts outside it: the leash bounds how far from the anchor a press or a flank may take the group; a fall back, when you allow it, goes to the nearest objective you hold, however far.
 - "memory_note": optional, one or two sentences you want to read again at your next decision.
 
@@ -227,7 +227,7 @@ export const buildSituation = (input: SituationInput) => {
                 input.reserveManpower &&
               world.groups.length + reinforcements < world.resources.max_active_units &&
               world.resources.reinforcement_cooldown_seconds === 0 &&
-              world.objectives.some((objective) => objective.status === "friendly"),
+              heldObjectives(world.objectives).length > 0,
             reinforcements_pending: reinforcements,
             groups: world.groups.length,
             group_cap: world.resources.max_active_units,
