@@ -360,7 +360,7 @@ reports a base one of its squads stands at; HQ mode has no such squads.
   |---|---|
   | `hq_seat_held_by_player` | a player holds the commander role |
   | `hq_revision_stale` | the revision is not the current one |
-  | `hq_option_unavailable` | the option is not offered now, there is no live grant, or the seat was given back |
+  | `hq_option_unavailable` | the option is not offered now, there is no live grant, or the seat was given back or is lent |
   | `hq_native_refused` | the game made no task |
   | `hq_mode_legacy_disabled` | any other command |
 
@@ -370,9 +370,9 @@ three cases:
 
 - No tick reply says `commander_status.mode` `llm` within 300 s of the bridge
   starting (`HQ_GRANT_WINDOW_SECONDS`).
-- A reply after a grant says another mode. The seat goes back before that
-  reply's commands run. The bridge sends one more tick with their receipts
-  and stops.
+- A reply after a grant says `rule`: the grant expired, was revoked, spent its
+  requests or was switched to rules. The seat goes back before that reply's
+  commands run. The bridge sends one more tick with their receipts and stops.
 - An HTTP 4xx stops the bridge (not 408 or 429), or the mission ends.
 
 No task is cancelled or deleted then.
@@ -384,19 +384,29 @@ errors, the seat is lent to the game's AI commander in the same way
 stop: it sends the same request again after 8, 16, 32 and then every 60 s.
 Squads, construction and logistics pause as in any lapse of control. The
 Commander keeps a silent session, its epoch and its grant, and answers a tick
-it already took with the stored reply, so no new connect is needed. The first
-reply that says `llm` takes the seat again (`StavkaHq.Retake`) before its
-orders run. By then the game's fill has put a Seize task on every base in
-reach, which would leave the seat nothing to choose; the ones no player has
-taken are cancelled and deleted (`WithdrawFilled`), the rest stay, and so do
-Stavka's own. A reply after a grant that says another mode ends the bridge as
-above. A seat lent before any grant stays the game's until one comes; the
-300 s window does not stop its bridge.
+it already took with the stored reply, so no new connect is needed. A reply
+that says `rule` after a grant ends the bridge as above. A seat lent before
+any grant stays the game's until one comes; the 300 s window does not stop its
+bridge.
+
+**When the Commander has no model.** After three failed model calls, a rate
+limit or a rejected key the Commander answers `degraded` for two minutes or
+more, and its grant lives on. The seat is lent in the same way, and the bridge
+ticks on.
+
+**When a lent seat is taken again.** The first reply that says `llm` takes it
+(`StavkaHq.Retake`) before its orders run, but at most once in 60 s
+(`RETAKE_SECONDS`), so a Commander that comes and goes does not switch the seat
+back and forth. While it is lent, `options` is empty and a selection fails with
+`hq_option_unavailable`. By then the game's fill has put a Seize task on every
+base in reach, which would leave the seat nothing to choose; the ones no player
+has taken are cancelled and deleted (`WithdrawFilled`), the rest stay, and so
+do Stavka's own.
 
 ```text
 [Stavka] HQ: Commander unreachable after 3 attempts; the bridge keeps trying.
 [Stavka] HQ: USSR seat lent to the game's AI commander (Commander unreachable); its own seize tasks resume. Existing tasks are kept.
-[Stavka] HQ: the Commander answers again; Stavka holds the USSR AI commander seat.
+[Stavka] HQ: the Commander is back in mode llm; Stavka holds the USSR AI commander seat.
 [Stavka] HQ: 1 seize tasks the game made for USSR meanwhile, and nobody took, withdrawn.
 ```
 

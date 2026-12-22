@@ -86,16 +86,20 @@ class StavkaHq
   // Tasks this seat made, by native task id, with the state last logged.
   ref map<string, string> made = new map<string, string>();
   bool released;
-  // Whether the game's AI commander acts in the seat while the bridge cannot
-  // reach the Commander (Yield), and the Seize tasks the game's own fill made
-  // meanwhile. Weak: the game deletes its tasks.
+  // Whether the game's AI commander acts in the seat while the Commander
+  // cannot (Yield), and the Seize tasks the game's own fill made meanwhile.
+  // Weak: the game deletes its tasks.
   bool yielded;
   ref array<SCR_Task> filled = {};
+  // A lent seat is taken again at most this often, so a Commander that comes
+  // and goes does not make and withdraw the game's tasks every few seconds.
+  static const float RETAKE_SECONDS = 60;
+  float retakeAfter;
   // The establish tasks the provider last reported, by task id, with the
   // target_id their validated fragment carried. After the release the
   // provider is not asked again: these ids are looked up in the game alone.
   ref map<string, string> reportedEstablishTargets = new map<string, string>();
-  // Whether a tick reply has said `commander_status.mode` "llm" (a live grant).
+  // Whether a tick reply has said `commander_status.mode` "llm" or "degraded" (a live grant).
   bool granted;
   ref map<string, bool> ambiguous = new map<string, bool>();
   // The replicated flag behind the map header's "AI (Stavka)", and what it says now.
@@ -291,10 +295,11 @@ class StavkaHq
     return true;
   }
 
-  // The Commander cannot be reached: the game's AI commander acts in the seat
-  // meanwhile, so nobody waits. Not a release: the bridge still tries, and
-  // takes the seat again under a live grant (Retake). Squads, construction
-  // and logistics pause by InControl(), as in any lapse of control.
+  // The Commander cannot be reached, or has no model (mode "degraded"): the
+  // game's AI commander acts in the seat meanwhile, so nobody waits. Not a
+  // release: the bridge goes on, and takes the seat again under a live grant
+  // (Retake). Squads, construction and logistics pause by InControl(), as in
+  // any lapse of control.
   void Yield(string why)
   {
     if (released || yielded) return;
@@ -309,10 +314,11 @@ class StavkaHq
 
   void Retake()
   {
-    if (released || !yielded) return;
+    if (released || !yielded || registry.Now() < retakeAfter) return;
     yielded = false;
+    retakeAfter = registry.Now() + RETAKE_SECONDS;
     SCR_CampaignFactionCommanderHandlerComponent.StavkaHold(config.engineFaction);
-    Print("[Stavka] HQ: the Commander answers again; Stavka holds the " + config.engineFaction + " AI commander seat.", LogLevel.NORMAL);
+    Print("[Stavka] HQ: the Commander is back in mode llm; Stavka holds the " + config.engineFaction + " AI commander seat.", LogLevel.NORMAL);
     Refresh();
   }
 
@@ -435,7 +441,7 @@ class StavkaHq
     if (nextSeat != seat && !released)
     {
       if (nextSeat == "player") Print("[Stavka] HQ: a player took the " + config.engineFaction + " commander role; Stavka selects nothing while a player holds it.", LogLevel.NORMAL);
-      else if (yielded) Print("[Stavka] HQ: the " + config.engineFaction + " commander role is vacant again; the game's AI acts in it until the Commander answers.", LogLevel.NORMAL);
+      else if (yielded) Print("[Stavka] HQ: the " + config.engineFaction + " commander role is vacant again; the game's AI acts in it until the Commander is back.", LogLevel.NORMAL);
       else Print("[Stavka] HQ: the " + config.engineFaction + " commander role is vacant again; the AI seat is Stavka's.", LogLevel.NORMAL);
     }
     // The seat and its subscribers first: squads suspend, construction stops
@@ -458,7 +464,10 @@ class StavkaHq
     {
       if (any) uses.Set(any.GetCallsign(), uses.Get(any.GetCallsign()) + 1);
     }
-    if (faction && nextSeat == "vacant" && !released)
+    // A lent seat offers nothing: a selection would be refused, and the
+    // Commander would have paid a model request for it.
+    bool offers = faction && nextSeat == "vacant" && !released && !yielded;
+    if (offers)
     {
       foreach (string id, SCR_CampaignMilitaryBaseComponent base : registry.bases)
       {
@@ -490,7 +499,7 @@ class StavkaHq
     // and the operator look at before granting. Only Select needs the grant.
     RefreshTasks();
     StavkaHqProvider establish = Provider("establish");
-    if (faction && nextSeat == "vacant" && !released && establish && ConstructionAccepted() && establishLive < MAX_LIVE_ESTABLISH)
+    if (offers && establish && ConstructionAccepted() && establishLive < MAX_LIVE_ESTABLISH)
     {
       array<string> offered = {};
       establish.Options(faction, offered);
@@ -700,7 +709,7 @@ class StavkaHq
     if (seat != "vacant") { registry.Result(command.id, "failed", "hq_seat_held_by_player"); return; }
     bool establishing = KindOf(command.optionId) == "establish";
     if (establishing && !ConstructionAccepted()) { registry.Result(command.id, "failed", "hq_construction_disabled"); return; }
-    if (released || !granted) { registry.Result(command.id, "failed", "hq_option_unavailable"); return; }
+    if (released || yielded || !granted) { registry.Result(command.id, "failed", "hq_option_unavailable"); return; }
     if (command.hqRevision != revision) { registry.Result(command.id, "failed", "hq_revision_stale"); return; }
     StavkaHqOption chosen;
     foreach (StavkaHqOption option : options)

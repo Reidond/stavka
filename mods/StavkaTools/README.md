@@ -114,7 +114,8 @@ one side only; selections and receipts per side with the same command id; one
 side's Commander silent for three ticks (the game's AI gets that seat and its
 own task, the retries are the same bytes) and answering again (the seat is
 Stavka's, the game's unclaimed task is gone); a player in one role; one side's
-handback; a later bridge whose `hq_squads` connect gets a 400 and stops, and
+Commander in mode `degraded` (the seat is lent, offers nothing, and comes back
+no sooner than a minute after its last return); one side's handback; a later bridge whose `hq_squads` connect gets a 400 and stops, and
 one whose connect answer is invalid until the fourth try, which keeps trying
 and connects, while the other side runs on; and the outcome of a native end
 data on ticks and the disconnect. It also builds the

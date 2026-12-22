@@ -349,12 +349,19 @@ class StavkaRuntime
         Print("[Stavka] Squads a player takes stay in the snapshot and say so (controllable).", LogLevel.NORMAL);
       }
       // HQ mode (StavkaHq.c): the Commander acts only under a live grant
-      // (mode "llm"). A reply in any other mode after a grant ends it before
-      // its commands run, so nothing is selected while the seat goes back to
-      // the game; the bridge sends one more tick with their receipts and stops.
-      // A seat lent to the game while the Commander was silent is taken again
-      // here, before the orders run: the grant is still live.
-      if (hq && reply.mode == "llm" && !hq.released)
+      // (mode "llm"). While it has no model (mode "degraded", minutes long) the
+      // grant is still live: the game acts in the seat, and the bridge ticks on
+      // to hear when the model is back. A seat lent then, or while the
+      // Commander was silent, is taken again here, before the orders run.
+      // Mode "rule" after a grant ends it before the commands run, so nothing
+      // is selected while the seat goes back to the game; the bridge sends one
+      // more tick with their receipts and stops.
+      if (hq && !hq.released && reply.mode == "degraded")
+      {
+        hq.Yield("Commander mode degraded");
+        hq.granted = true;
+      }
+      else if (hq && !hq.released && reply.mode == "llm")
       {
         if (!hq.granted)
         {
@@ -364,7 +371,7 @@ class StavkaRuntime
         }
         hq.Retake();
       }
-      else if (hq && !ended && reply.mode != "llm" && hq.granted)
+      else if (hq && !ended && reply.mode == "rule" && hq.granted)
       {
         hq.granted = false;
         hq.Release("grant ended, Commander mode " + reply.mode);
