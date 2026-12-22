@@ -7,7 +7,8 @@
 //
 //   Cloudflare Access   The app verifies a JWT against the JWKS of
 //                       `ACCESS_TEAM_DOMAIN`. That variable points at this
-//                       process, which serves a JWKS for a key made at boot.
+//                       process, which serves a JWKS for a key made at boot and
+//                       any a test has Access publish beside it.
 //   Workers AI          `env.AI` of the inference Worker is workerd's own AI
 //                       binding. Its requests to Cloudflare (`POST /run`, the
 //                       model in `cf-consn-model-id`, `{ inputs, options }` as
@@ -138,6 +139,9 @@ const audience = `tear-aud-${randomBytes(8).toString("hex")}`;
 const gameBearer = `tear-bearer-${randomBytes(16).toString("hex")}`;
 const ownerEmail = "owner@tear.test";
 const hostBearer = `tear-host-${randomBytes(16).toString("hex")}`;
+
+/** The public keys Access publishes beside the one made at boot, as after a rotation. */
+let rotatedKeys = [];
 
 /** Where model calls go. `null`: answered here, for the probes of a tier save. */
 let aiTarget = null;
@@ -279,7 +283,7 @@ const runModel = async (request, response) => {
 const control = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://stack");
   if (url.pathname === "/cdn-cgi/access/certs") {
-    return json(response, 200, { keys: [publicJwk] });
+    return json(response, 200, { keys: [publicJwk, ...rotatedKeys] });
   }
   if (url.pathname === "/workers-ai" && request.method === "POST") {
     return void runModel(request, response);
@@ -287,6 +291,12 @@ const control = createServer((request, response) => {
   if (url.pathname === "/__control/ai-target" && request.method === "POST") {
     return void readBody(request).then((text) => {
       aiTarget = JSON.parse(text).url ?? null;
+      json(response, 200, { ok: true });
+    });
+  }
+  if (url.pathname === "/__control/access-keys" && request.method === "POST") {
+    return void readBody(request).then((text) => {
+      rotatedKeys = JSON.parse(text).keys;
       json(response, 200, { ok: true });
     });
   }
@@ -322,8 +332,9 @@ const miniflare = new Miniflare({
         ACCESS_TEAM_DOMAIN: controlUrl,
         ACCESS_AUD: audience,
         OWNER_EMAILS: ownerEmail,
-        GAME_BEARER: gameBearer,
-        HOST_AGENT_BEARER: hostBearer,
+        // With the newline a secret piped from a file ends in.
+        GAME_BEARER: `${gameBearer}\n`,
+        HOST_AGENT_BEARER: `${hostBearer}\n`,
       },
       serviceBindings: { ...app.worker.serviceBindings, HOST_AGENT: forwardToHost },
       ...appAssets,
