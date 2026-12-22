@@ -15,8 +15,9 @@ import type { StackInfo } from "../../support/stack.ts";
  * - `service`: the game server's service token (`sub` empty, `common_name` set).
  * - `none`: no JWT.
  * - the rest are refused by any Access verification: another key, expired,
- *   not valid yet, another audience or issuer, unsigned (`alg: none`), HMAC
- *   with the team's public key as the secret, or a person with no subject.
+ *   not valid yet, with no expiry at all, another audience or issuer, unsigned
+ *   (`alg: none`), HMAC with the team's public key as the secret, or a person
+ *   with no subject.
  */
 export const IDENTITIES = [
   "owner",
@@ -26,6 +27,7 @@ export const IDENTITIES = [
   "forged",
   "expired",
   "not-yet-valid",
+  "no-expiry",
   "wrong-audience",
   "wrong-issuer",
   "unsigned",
@@ -40,6 +42,7 @@ export const REFUSED: ReadonlySet<Identity> = new Set<Identity>([
   "forged",
   "expired",
   "not-yet-valid",
+  "no-expiry",
   "wrong-audience",
   "wrong-issuer",
   "unsigned",
@@ -52,7 +55,6 @@ export type Origin = "none" | "same" | "foreign";
 export type Transport = "http" | "ws";
 
 export const STRANGER_EMAIL = "stranger@tear.test";
-const KID = "tear-access-key";
 const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" } as const;
 
 const b64 = (value: string | Uint8Array): string =>
@@ -64,7 +66,9 @@ export interface Signer {
   readonly jwt: (identity: Identity) => Promise<string | null>;
 }
 
+/** Signs with the team's key in `info.privateJwk`, under that key's `kid`. */
 export const signer = async (info: StackInfo): Promise<Signer> => {
+  const { kid } = info.privateJwk as { readonly kid?: string };
   const team = await crypto.subtle.importKey("jwk", info.privateJwk, RS256, false, ["sign"]);
   const other = await crypto.subtle.generateKey(
     { ...RS256, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) },
@@ -77,7 +81,7 @@ export const signer = async (info: StackInfo): Promise<Signer> => {
     .toString();
 
   const rs256 = async (claims: object, key: CryptoKey): Promise<string> => {
-    const head = b64(JSON.stringify({ alg: "RS256", typ: "JWT", kid: KID }));
+    const head = b64(JSON.stringify({ alg: "RS256", typ: "JWT", kid }));
     const body = b64(JSON.stringify(claims));
     const signature = await crypto.subtle.sign(
       RS256,
@@ -106,6 +110,8 @@ export const signer = async (info: StackInfo): Promise<Signer> => {
           return rs256({ ...owner, iat: now - 7200, exp: now - 3600 }, team);
         case "not-yet-valid":
           return rs256({ ...owner, nbf: now + 3600 }, team);
+        case "no-expiry":
+          return rs256({ ...owner, exp: undefined }, team);
         case "wrong-audience":
           return rs256({ ...owner, aud: ["another-application"] }, team);
         case "wrong-issuer":
@@ -115,7 +121,7 @@ export const signer = async (info: StackInfo): Promise<Signer> => {
         case "unsigned":
           return `${b64(JSON.stringify({ alg: "none", typ: "JWT" }))}.${b64(JSON.stringify(owner))}.`;
         case "hs256": {
-          const head = b64(JSON.stringify({ alg: "HS256", typ: "JWT", kid: KID }));
+          const head = b64(JSON.stringify({ alg: "HS256", typ: "JWT", kid }));
           const body = b64(JSON.stringify(owner));
           const mac = createHmac("sha256", publicPem).update(`${head}.${body}`).digest();
           return `${head}.${body}.${b64(new Uint8Array(mac))}`;

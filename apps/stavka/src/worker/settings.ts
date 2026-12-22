@@ -1,13 +1,4 @@
-import {
-  Config,
-  ConfigProvider,
-  Context,
-  Data,
-  Effect,
-  Layer,
-  type Option,
-  type Redacted,
-} from "effect";
+import { Config, ConfigProvider, Context, Data, Effect, Layer, Option, Redacted } from "effect";
 
 /** The Zero Trust team that signs Access JWTs for `stavka.sands.red`. */
 export const DEFAULT_ACCESS_TEAM_DOMAIN = "https://andriishafar.cloudflareaccess.com";
@@ -47,6 +38,19 @@ export class Settings extends Context.Service<
   { readonly get: Effect.Effect<AppSettings, Misconfigured> }
 >()("stavka/app/Settings") {}
 
+/**
+ * A secret piped from a file often ends in a newline, which a header value
+ * never does. One with nothing else in it is as good as unset.
+ */
+const trimmed = (
+  secret: Option.Option<Redacted.Redacted<string>>,
+): Option.Option<Redacted.Redacted<string>> =>
+  secret.pipe(
+    Option.map((value) => Redacted.value(value).trim()),
+    Option.filter((value) => value !== ""),
+    Option.map((value) => Redacted.make(value)),
+  );
+
 const parseEmails = (value: string): ReadonlySet<string> =>
   new Set(
     value
@@ -64,8 +68,8 @@ export const SettingsLive = Layer.effect(
         teamDomain: config.teamDomain.replace(/\/+$/, ""),
         audience: config.audience,
         ownerEmails: parseEmails(config.ownerEmails),
-        gameBearer: config.gameBearer,
-        hostAgentBearer: config.hostAgentBearer,
+        gameBearer: trimmed(config.gameBearer),
+        hostAgentBearer: trimmed(config.hostAgentBearer),
       };
       return settings;
     }).pipe(

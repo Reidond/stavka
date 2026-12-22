@@ -66,6 +66,10 @@ no inline script (`src/worker/assets.ts`): something the UI loads from elsewhere
 | `ASSETS`             | binding | The built UI.                                                        |
 | `HOST_AGENT`         | binding | Workers VPC service in front of the host agent, through the tunnel.  |
 
+White space around a bearer secret is ignored. A JWT signed with a key the team's JWKS does not hold,
+as just after Access rotated its key, is answered 503 `ACCESS_UNAVAILABLE`: the addon retries that,
+and stops its bridge on the 401 that every other unverifiable JWT gets.
+
 ## Host
 
 `/api/operator/host/*` is one endpoint per operation of `@stavka/host-api`, owner-only, called with
