@@ -10,8 +10,8 @@ import {
   HQ_TASK_COLUMNS,
   grantAcknowledgesSquads,
   grantActionLabel,
+  grantDialog,
   HQ_EXECUTION_NOT_REPORTED,
-  hqGrantNote,
   hqConstructionGrant,
   hqSquadsGrant,
   hqOptionRows,
@@ -29,6 +29,8 @@ import {
   playerHeldCount,
   playerHold,
   revokeDialog,
+  rulesDialog,
+  squadControl,
   triggerText,
   UNMATCHED_EXPLANATION,
   UNMATCHED_TITLE,
@@ -57,14 +59,7 @@ import { failure } from "../failure";
 import { followRead } from "../follow";
 import { confirm, emit, emitNext, explain, outputClosed } from "../output";
 import { blocks, facts, indent, section, table } from "../text";
-import {
-  controlText,
-  grantText,
-  linkText,
-  noticeLines,
-  summaryLine,
-  tickText,
-} from "./session-text";
+import { grantText, linkText, noticeLines, summaryLine, tickText } from "./session-text";
 
 const session = {
   session: Argument.string("session").pipe(
@@ -101,10 +96,10 @@ const place = (position: Vector3): string =>
 
 // --- the war room ------------------------------------------------------------------
 
-/** Who commands, as the strip shows it: by the mode, or on a native-seat session by the seat. */
+/** Who commands, as the strip shows it: by the mode, or on a native-seat session by the seat; nobody once the mission has ended. */
 const controlOf = (detail: SessionDetail): { readonly word: string; readonly text: string } => {
   const { summary } = detail;
-  if (summary.hq_mode !== true) return controlText[summary.mode];
+  if (summary.hq_mode !== true) return squadControl(summary);
   const native = hqControl(detail);
   return {
     word: native.word,
@@ -753,14 +748,9 @@ const grant = (
       );
     }
     const epoch = epochOf(input.epoch, summary);
-    const title = renew ? "Renew grant" : "Grant AI";
+    const dialog = grantDialog(input.session, input.faction, epoch, summary);
     const description = [
-      [
-        `Authorizes model use for ${input.session}, faction ${input.faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the mission restarts.`,
-        hqGrantNote(summary),
-      ]
-        .filter((line) => line !== null)
-        .join(" "),
+      dialog.description,
       `Request budget ${input.budget}; expires after ${input.minutes} minutes.`,
     ];
     const squads = grantAcknowledgesSquads(summary);
@@ -770,7 +760,7 @@ const grant = (
     // as in the page's dialog, unless --yes.
     if (squads.hq_squads === true && squadsNote !== null) {
       yield* confirm({
-        title,
+        title: dialog.title,
         description: [
           ...description,
           `${squadsNote.title}: ${squadsNote.text}`,
@@ -781,7 +771,7 @@ const grant = (
         action: grantActionLabel(summary),
       });
     } else {
-      yield* explain(title, ...description);
+      yield* explain(dialog.title, ...description);
     }
     const granted = yield* operator.call((api) =>
       api.sessions.grant({
@@ -852,6 +842,7 @@ export const sessionMode = define({
   details: [
     'Switching to llm needs an AI grant: without one the answer is GRANT_REQUIRED, as the button is disabled with "Grant AI first".',
     "Only the Commander enters degraded mode; it cannot be chosen.",
+    "On a native seat, switching to rule gives the seat back to the game for the rest of the mission: it asks for confirmation unless --yes.",
     "On a native HQ session whose mission has ended, llm is refused (BAD_REQUEST): the seat is back with the game, and a grant only pays for the debrief. The war room shows no mode switch then.",
   ],
   config: {
@@ -863,6 +854,14 @@ export const sessionMode = define({
   run: (input) =>
     Effect.gen(function* () {
       const operator = yield* Operator;
+      if (input.mode === "rule") {
+        const { summary: current } = yield* readDetail(input);
+        const dialog = rulesDialog(input.session, input.faction, current);
+        // The page has no such button once the seat is back with the game.
+        if (dialog !== null && current.mode !== "rule" && !current.mission_ended) {
+          yield* confirm({ ...dialog, description: [dialog.description] });
+        }
+      }
       const summary = yield* operator.call((api) =>
         api.sessions.setMode({ params: paramsOf(input), payload: { mode: input.mode } }),
       );

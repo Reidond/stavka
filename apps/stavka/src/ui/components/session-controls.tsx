@@ -13,10 +13,10 @@ import {
   endMissionText,
   grantAcknowledgesSquads,
   grantActionLabel,
+  grantDialog,
   grantStanding,
   hqEnded,
   hqConstructionGrant,
-  hqGrantNote,
   hqSquadsGrant,
   llmBlocked,
   nativeHqOf,
@@ -223,7 +223,7 @@ export function SessionControls(props: {
   const dialog = revokeDialog(summary.session_id, summary.faction, summary);
   const rules = rulesDialog(summary.session_id, summary.faction, summary);
   const blocked = llmBlocked(summary, props.now);
-  const renewing = asked.grant !== null;
+  const granting = grantDialog(asked.session_id, asked.faction, asked.mission_epoch, asked);
   const busy = grant.pending || revoke.pending || setMode.pending;
 
   return (
@@ -264,10 +264,10 @@ export function SessionControls(props: {
           </Button>
         ) : rules !== null ? (
           <ConfirmAction
-            label="Switch to rules"
+            label={rules.action}
             title={rules.title}
             description={rules.description}
-            confirmLabel="Switch to rules"
+            confirmLabel={rules.action}
             disabled={busy}
             pending={setMode.pending}
             onConfirm={() => void setMode.run("rule")}
@@ -291,16 +291,10 @@ export function SessionControls(props: {
       <Modal
         open={open}
         onOpenChange={setOpen}
-        title={renewing ? "Renew the AI grant" : "Grant AI"}
+        title={granting.title}
         description={
           <>
-            Authorizes model use for {asked.session_id}, faction {asked.faction}, mission epoch{" "}
-            {asked.mission_epoch} only. The grant ends when the budget is spent, at the expiry, or
-            when the mission restarts.
-            {renewing
-              ? " It replaces the current grant, and its count of requests starts at 0."
-              : ""}{" "}
-            {hqGrantNote(asked)}
+            {granting.description}
             {squads === null ? null : (
               <span className="mt-3 block">
                 <strong className="block text-sm font-semibold text-fg">{squads.title}</strong>

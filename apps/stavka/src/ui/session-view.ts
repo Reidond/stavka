@@ -87,6 +87,7 @@ export const rulesDialog = (
 ) =>
   summary.hq_mode === true
     ? {
+        action: "Switch to rules",
         title: `Switch ${session} · ${faction} to rules?`,
         description: `The commander seat goes back to the game's own AI commander for the rest of this mission: ${HQ_RETURN_FINAL}`,
       }
@@ -133,7 +134,7 @@ export const llmBlocked = (summary: Pick<SessionSummary, "grant">, now: number):
  * What a grant authorizes on a native-seat session (`hq_mode`), shown in the
  * grant dialog and by `stavka session grant`; `null` on a squad session.
  */
-export const hqGrantNote = (
+const hqGrantNote = (
   summary: Pick<SessionSummary, "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
 ): string | null =>
@@ -196,6 +197,30 @@ export const grantActionLabel = (
       : hqSquadsGrant(summary) !== null
         ? "Grant AI and squads"
         : "Grant";
+
+/**
+ * The grant dialog: what a grant authorizes and when it ends, and what a
+ * renewal does to the grant before it. The squads and construction sections
+ * (`hqSquadsGrant`, `hqConstructionGrant`) follow it.
+ */
+export const grantDialog = (
+  session: string,
+  faction: string,
+  epoch: number,
+  summary: Pick<SessionSummary, "grant" | "hq_mode"> &
+    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
+) => ({
+  title: summary.grant === null ? "Grant AI" : "Renew the AI grant",
+  description: [
+    `Authorizes model use for ${session}, faction ${faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the mission restarts.`,
+    summary.grant === null
+      ? null
+      : "It replaces the current grant, and its count of requests starts at 0.",
+    hqGrantNote(summary),
+  ]
+    .filter((line) => line !== null)
+    .join(" "),
+});
 
 /** Whether a grant on this session must acknowledge squads (`GrantRequest.hq_squads`). */
 export const grantAcknowledgesSquads = (

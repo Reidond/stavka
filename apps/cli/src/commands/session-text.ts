@@ -1,21 +1,18 @@
 import { ago, dateTime } from "@stavka/app/view/format";
-import { groupCountText, nativeHqOf, outcomeText, pauseNotices } from "@stavka/app/view/session";
+import {
+  groupCountText,
+  modeWord,
+  nativeHqOf,
+  outcomeText,
+  pauseNotices,
+} from "@stavka/app/view/session";
 import type { SessionSummary } from "@stavka/commander-api";
 
 import { table } from "../text";
 
-/** Who holds control, in the words of the war room's strip. */
-export const controlText = {
-  llm: { word: "LLM", text: "The model general commands." },
-  rule: { word: "RULES", text: "The rule commander commands." },
-  degraded: {
-    word: "DEGRADED",
-    text: "The rule commander commands while the general's tier is unavailable.",
-  },
-} as const satisfies Record<
-  SessionSummary["mode"],
-  { readonly word: string; readonly text: string }
->;
+/** The mode's word; of a session that is not live the last one, as on the Sessions page: nobody commands it now. */
+const modeText = (summary: SessionSummary): string =>
+  `${summary.mission_ended || !summary.connected ? "last mode " : ""}${modeWord[summary.mode].toUpperCase()}`;
 
 export const linkText = (summary: SessionSummary): string =>
   summary.mission_ended ? "Mission ended" : summary.connected ? "Connected" : "Disconnected";
@@ -60,7 +57,7 @@ export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number):
       summary.faction,
       `${summary.mission_id} (${summary.map_name}, epoch ${summary.mission_epoch}, ${summary.doctrine})`,
       [
-        controlText[summary.mode].word,
+        modeText(summary),
         ...(nativeHqOf(summary) === null ? [] : [nativeHqOf(summary)!.word]),
         ...pauseNotices(summary, now).map((notice) => notice.title),
       ].join("; "),
@@ -76,7 +73,7 @@ export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number):
 export const summaryLine = (
   summary: SessionSummary,
   now: number,
-  word: string = controlText[summary.mode].word,
+  word: string = modeText(summary),
 ): string =>
   `${summary.session_id} / ${summary.faction}: ${word}, ${linkText(
     summary,

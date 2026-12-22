@@ -78,8 +78,8 @@ and 409, anything else), read from the contract itself.
   decision that changed is printed again whole: the last line with an `id` is how it stands. Who
   commands and whether the game is connected is said on stderr when it changes, in the words of the
   war room: `LLM`, `RULES` or `DEGRADED`, and on a native commander seat `PLAYER` while a human holds
-  it, else `LLM`, `GAME AI` or `WAITING`. When nobody reads its stdout any more it ends at the next
-  decision it would print.
+  it, else `LLM`, `GAME AI` or `WAITING`; `LAST KNOWN` while the game is gone and `ENDED` once the
+  mission is over. When nobody reads its stdout any more it ends at the next decision it would print.
 - `host check` and `host install` read the host until the check or the install has ended.
 
 All three wait out a network that is gone for less than two minutes and say so on stderr. After that
@@ -89,11 +89,12 @@ command names the one that reads it later.
 
 ## Confirmation
 
-Stop, restart, install, end mission, revoke and rewrite ask for confirmation. Without `--yes`, the
-CLI refuses the action unless stdin and stdout are both a terminal: it asks on stdout, and a question
-must not end up in a file. The web UI and CLI share the confirmation for
-revoking AI. The CLI also asks before rewriting a debrief because that authorizes a model call
-outside any grant.
+Stop, restart, install, end mission, revoke and rewrite ask for confirmation, and so does a switch to
+rules on a native seat, which gives the seat back to the game for the rest of the mission. Without
+`--yes`, the CLI refuses the action unless stdin and stdout are both a terminal: it asks on stdout,
+and a question must not end up in a file. The web UI and the CLI share the dialogs of a grant, a
+revoke and a switch to rules. The CLI also asks before rewriting a debrief because that authorizes a
+model call outside any grant.
 
 ## Authentication
 
