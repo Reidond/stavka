@@ -380,7 +380,11 @@ export class FakePodman {
   #endServer(entry: Container, exitCode: number): void {
     if (entry.state !== "running") return;
     const now = Date.now();
-    if (entry.log.at(-1)?.text.includes("FPS: ")) {
+    const connected = entry.log.some(
+      (line) =>
+        line.atMs >= (entry.startedAtMs ?? now) && line.text.endsWith("Commander connected."),
+    );
+    if (connected) {
       entry.log.push(
         { atMs: now, text: "SCRIPT       : [Stavka] Snapshot acknowledged: tick=60" },
         { atMs: now, text: STATISTICS(7) },
