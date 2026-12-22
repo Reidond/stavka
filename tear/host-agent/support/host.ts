@@ -19,8 +19,8 @@ export type Call =
   | { readonly as: "cli"; readonly args: ReadonlyArray<string> }
   /** The running check container with this alias ends as `outcome` says. */
   | { readonly as: "exit"; readonly run: string; readonly outcome: Outcome }
-  /** Podman starts or stops refusing to create check containers. */
-  | { readonly as: "fault"; readonly failCreate: boolean }
+  /** Podman starts or stops refusing to create, or to remove, check containers. */
+  | { readonly as: "fault"; readonly failCreate?: boolean; readonly failRemove?: boolean }
   /** What the game server's next processes do. */
   | { readonly as: "game"; readonly game: Game }
   /**
@@ -60,7 +60,7 @@ export interface Snap {
   readonly server: { readonly state: unknown; readonly addon_build: unknown };
   readonly builds: ReadonlyArray<string>;
   /** Check runs in the data directory, those the API does not list included. */
-  readonly kept: { readonly runs: number; readonly results: number };
+  readonly kept: ReturnType<Agent["kept"]>;
   readonly podman: PodmanView;
 }
 
@@ -115,7 +115,8 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
     return { status: 0, body: null };
   }
   if (call.as === "fault") {
-    agent.podman.failCreate = call.failCreate;
+    agent.podman.failCreate = call.failCreate ?? agent.podman.failCreate;
+    agent.podman.failRemove = call.failRemove ?? agent.podman.failRemove;
     return { status: 0, body: null };
   }
   if (call.as === "game") {

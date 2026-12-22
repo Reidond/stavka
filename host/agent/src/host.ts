@@ -681,10 +681,12 @@ export const HostLive = Layer.effect(
         const run = yield* store.getRun(name.slice(TEST_CONTAINER_PREFIX.length));
         if (Option.isSome(run) && !isLive(run.value)) yield* podman.remove(name);
       }
-    }).pipe(Effect.ignore);
+    });
     const finishCheck = (run: CheckRun) =>
       removeLeftovers.pipe(
-        Effect.andThen(store.pruneRuns(KEEP_RUNS).pipe(Effect.ignore)),
+        // Only then: a leftover is known by its run, so its record must not go first.
+        Effect.andThen(store.pruneRuns(KEEP_RUNS)),
+        Effect.ignore,
         Effect.andThen(executeCheck(run)),
         // The run releases the slot itself; this covers one that was cut short.
         Effect.onError(() => store.releaseLock(CHECK_LOCK)),
@@ -705,7 +707,7 @@ export const HostLive = Layer.effect(
             message: "the agent stopped before this check finished; run it again",
           });
         }
-        yield* removeLeftovers;
+        yield* removeLeftovers.pipe(Effect.ignore);
         // Last, so that nothing new starts before the old is out of the way.
         yield* store.dropLocks(startedAtMs);
       }).pipe(

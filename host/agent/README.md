@@ -133,7 +133,8 @@ to finish it. `serve` ends it before it answers its first request: an addon
 that was being replaced without its build being recorded goes back to the one
 before, a queued or running check becomes `blocked` and its container is
 removed, and the locks are released. If Podman does not answer then, the
-container goes when the next check starts.
+container goes when the next check starts; old runs are kept until it has gone,
+because a leftover container is known by its run.
 
 ## What the game server image provides
 
