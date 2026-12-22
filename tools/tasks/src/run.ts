@@ -6,12 +6,20 @@ export interface ProcessCommand {
   readonly label: string;
   readonly executable: string;
   readonly arguments: ReadonlyArray<string>;
+  /** Set for the command on top of the task's own environment. */
+  readonly environment?: Readonly<Record<string, string>>;
 }
 
 export class TaskCommandFailed extends Data.TaggedError("TaskCommandFailed")<{
   readonly label: string;
   readonly exitCode: number;
+  /** Why there is no exit code of the command's own: it did not start, or a signal ended it. */
+  readonly reason?: string;
 }> {}
+
+/** The command was not started or did not exit by itself; without the reason nothing says so. */
+const notRun = (label: string) => (error: { readonly message: string }) =>
+  Effect.fail(new TaskCommandFailed({ label, exitCode: 1, reason: error.message }));
 
 /**
  * Run one command as a scoped child process with inherited stdio. A non-zero
@@ -24,6 +32,8 @@ export const runCommand = (cwd: string) => (command: ProcessCommand) =>
     yield* Console.error(`\n> ${command.label}`);
     const handle = yield* ChildProcess.make(command.executable, command.arguments, {
       cwd,
+      env: command.environment,
+      extendEnv: true,
       detached: false,
       stdin: "inherit",
       stdout: "inherit",
@@ -33,12 +43,7 @@ export const runCommand = (cwd: string) => (command: ProcessCommand) =>
     if (exitCode !== 0) {
       return yield* new TaskCommandFailed({ label: command.label, exitCode });
     }
-  }).pipe(
-    Effect.scoped,
-    Effect.catchTag("PlatformError", () =>
-      Effect.fail(new TaskCommandFailed({ label: command.label, exitCode: 1 })),
-    ),
-  );
+  }).pipe(Effect.scoped, Effect.catchTag("PlatformError", notRun(command.label)));
 
 /** Run commands one after another, stopping at the first failure. */
 export const runSequentially = (cwd: string, commands: ReadonlyArray<ProcessCommand>) =>
@@ -60,9 +65,4 @@ export const captureOutput = (cwd: string, command: ProcessCommand) =>
       return yield* new TaskCommandFailed({ label: command.label, exitCode });
     }
     return output.trim();
-  }).pipe(
-    Effect.scoped,
-    Effect.catchTag("PlatformError", () =>
-      Effect.fail(new TaskCommandFailed({ label: command.label, exitCode: 1 })),
-    ),
-  );
+  }).pipe(Effect.scoped, Effect.catchTag("PlatformError", notRun(command.label)));
