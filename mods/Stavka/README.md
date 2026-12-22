@@ -768,7 +768,22 @@ Use the HQ acceptance command above with these arguments:
    `select_hq_task` for the nearest `can_capture` option (control points
    first). The bridge reads the command from the next tick reply. This is a
    grant-free test policy, not a model.
-4. It asserts that:
+4. In `capture` mode each side is shown on its own, so one run normally
+   proves both:
+   - every 2 s it reads each side's own snapshot. Once one shows a crew at
+     work and a squad of it is 20 s past its recruitment, that side's
+     simulated commander takeover runs, and its squads then go on with their
+     task;
+   - the run goes on until a squad took a base, both takeovers ran and both
+     sides' `capturing` stages were observed, or until 60 s are left of
+     `-stavkaSmokeMinutes`. The membership, grant and refusal checks run then,
+     within the wall. What the game did not offer by then is `UNPROVEN` and
+     the run is `inconclusive`; nothing is forced, moved or captured for it;
+   - a side with no live Seize task and no base in reach for 20 s is not
+     waited for. The game picks the two HQ sites at random from eight, and
+     the one at (7584, 8875) reaches no base, so about one start in four is
+     `inconclusive` for the side that got it;
+5. It asserts that:
    - after the game mode's start each seat is still its bridge's and Stavka
      holds the role (the run starts in `StavkaRuntime` after the world's
      seat reset, so it does not depend on the order of modded game modes);
@@ -782,7 +797,7 @@ Use the HQ acceptance command above with these arguments:
    - an outside waypoint added to a suspended squad stays the group's only
      waypoint after the AI seat is back, and that squad gets no order, task
      or lease; once it is removed, the squad works again;
-   - at every observation, each task's stage is compared with the engine's
+   - every 2 s, each task's stage is compared with the engine's
      seizing timer, read once through `StavkaProgress`: `capturing` only with
      the timer running for that faction and a squad soldier in the area,
      `holding` only with no timer at all, and no stage with the other side's
@@ -796,9 +811,12 @@ Use the HQ acceptance command above with these arguments:
    - the first recruitment charged the catalog price once, at the HQ, while
      no barracks was held;
    - every charge moved the supplies by exactly the price;
-   - after a capture, a player in the commander role (the fake id 4244 used
-     by `SetFactionCommander`, so no client is involved) suspends every order
-     and keeps the squads, and giving the seat back resumes the orders;
+   - a player in the commander role (the fake id 4244 used by
+     `SetFactionCommander`, so no client is involved) suspends every order
+     and keeps the squads, and giving the seat back resumes the orders. The
+     first snapshot with that player in the seat has the same tasks and no
+     crew at work, though the one just before it had one (the log prints
+     both). A side that never had a crew at work leaves this unproven;
    - squad strength follows the engine's group membership, by real
      `AddAgent` moves to another AI group of the same faction: one soldier
      leaves (counted one fewer, not pulled back, the other group gets no
@@ -812,7 +830,7 @@ Use the HQ acceptance command above with these arguments:
      keeps the groups;
    - a new bridge whose connect the Commander refuses (400) stops, gives the
      seat back, runs no squads and spends nothing.
-5. It writes `<profile>/profile/stavka-hq-squads-smoke-result.json`.
+6. It writes `<profile>/profile/stavka-hq-squads-smoke-result.json`.
 
 The player takeover in this run is simulated. A real client takeover is a
 separate test.

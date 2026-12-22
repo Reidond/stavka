@@ -18,10 +18,16 @@
 // point, then the option nearest its HQ, and skipping a base AI alone cannot
 // take. Everything else is the production path.
 //
-// `capture` ends after the first base a squad took, then checks a player
-// commander, the grant's end and a connect the Commander refuses. `victory`
-// runs until the game ends the match or the wall. The result is
-// $profile:stavka-hq-squads-smoke-result.json.
+// `capture` proves each side on its own. Once a side's own snapshot shows a
+// crew at work, that side's player commander check runs (simulated), and its
+// squads work on. The run goes on until a squad took a base, every side had
+// its takeover and every side's capturing stage was observed, or until only
+// END_SECONDS of the wall are left. A side the match gives nothing to seize
+// (one of the map's eight HQ sites reaches no base) is not waited for. Then
+// it checks the squads' membership, the grant's end and a connect the
+// Commander refuses. What the game did not offer is unproven, never passed.
+// `victory` runs until the game ends the match or the wall, with no takeover.
+// The result is $profile:stavka-hq-squads-smoke-result.json.
 class StavkaHqSquadsSmoke
 {
   static const float SETTLE_SECONDS = 60;
@@ -31,6 +37,16 @@ class StavkaHqSquadsSmoke
   static const int LIVE_TASKS = 2;
   static const int FAKE_PLAYER_ID = 4244;
   static const float STEP_SECONDS = 3;
+  // How often the stages are compared and a side is looked at for a takeover.
+  static const float OBSERVE_SECONDS = 2;
+  // The end checks fit in this: nine steps and at most 30 s for the refused
+  // bridge. They start this long before the wall at the latest.
+  static const float END_SECONDS = 60;
+  // A squad this long after its recruitment has its soldiers and is on its
+  // way (the engine spawns one every 1.5 s); a takeover waits for that.
+  static const float CREW_SECONDS = 20;
+  // A side with nothing to seize for this long is not waited for.
+  static const float NOTHING_SECONDS = 20;
 
   ref map<string, ref StavkaRuntime> bridges = new map<string, ref StavkaRuntime>();
   ref map<string, ref StavkaFixtureTransport> wires = new map<string, ref StavkaFixtureTransport>();
@@ -44,7 +60,11 @@ class StavkaHqSquadsSmoke
   int endStep;
   float nextStep;
   string endWhy;
+  // The sides whose takeover check ran, and the squads each had then.
   ref map<string, int> kept = new map<string, int>();
+  ref map<string, bool> takenOver = new map<string, bool>();
+  // Since when a side has had no live Seize task and no base to select.
+  ref map<string, float> nothingSince = new map<string, float>();
   // Squads with a group just before the grant ends; the membership steps and
   // the engine change counts after the takeover checks.
   ref map<string, int> atRelease = new map<string, int>();
@@ -67,6 +87,7 @@ class StavkaHqSquadsSmoke
   string until = "capture";
   float wall = 45 * 60;
   float nextPolicy;
+  float nextObserve;
   float nextCensus;
   float startedAt = -1;
   int sequence;
@@ -235,10 +256,18 @@ class StavkaHqSquadsSmoke
       nextPolicy = now + POLICY_SECONDS;
       foreach (string engineKey, StavkaRuntime seatBridge : bridges) Policy(engineKey, seatBridge.hq);
       Activity();
+    }
+    if (now >= nextObserve)
+    {
+      nextObserve = now + OBSERVE_SECONDS;
       Observe();
+      foreach (string idleSide : engines) Nothing(idleSide, now);
+      if (until == "capture") Takeovers();
     }
     if (now >= nextCensus) { nextCensus = now + 60; Census(); }
-    if (until == "capture" && Captured()) { endStep = 1; nextStep = now; endWhy = "first capture"; return; }
+    if (until == "capture" && Shown(now)) endWhy = "a capture, and every side shown or with nothing left to seize";
+    else if (until == "capture" && controlChecked && now - startedAt > wall - END_SECONDS) endWhy = "the end checks' time before the wall";
+    if (!endWhy.IsEmpty() && !ended) { endStep = 1; nextStep = now; return; }
     if (ended) { Finish("the game ended the match"); return; }
     if (now - startedAt > wall) Finish("wall " + wall.ToString() + " s");
   }
@@ -323,7 +352,7 @@ class StavkaHqSquadsSmoke
         bool fault = (stage == "capturing" && (!known || timerFaction != engine || !inArea)) || (stage == "holding" && (!known || !timerFaction.IsEmpty() || !inArea));
         if (inArea && !executor.suspended && (!known || (!timerFaction.IsEmpty() && timerFaction != engine)) && !stage.IsEmpty()) fault = true;
         if (inArea && known && timerFaction == engine && !executor.suspended && stage != "capturing") fault = true;
-        if (stage == "capturing") capturingSeen.Set(engine, capturingSeen.Get(engine) + 1);
+        if (stage == "capturing" && known && timerFaction == engine && inArea) capturingSeen.Set(engine, capturingSeen.Get(engine) + 1);
         if (fault && stageFaults.Count() < 3) stageFaults.Insert(engine + " " + taskId + " stage " + stage + ", timer for '" + timerFaction + "', in area " + inArea.ToString());
       }
     }
@@ -373,6 +402,72 @@ class StavkaHqSquadsSmoke
       if (executor && executor.captures > 0) return true;
     }
     return false;
+  }
+
+  // A squad took a base, and every side had its takeover while a crew was at
+  // work and its capturing stage observed, or has nothing to seize.
+  bool Shown(float now)
+  {
+    if (!Captured()) return false;
+    foreach (string engine : engines)
+    {
+      if (takenOver.Contains(engine) && capturingSeen.Contains(engine)) continue;
+      if (!nothingSince.Contains(engine) || now - nothingSince.Get(engine) < NOTHING_SECONDS) return false;
+    }
+    return true;
+  }
+
+  // Notes since when a side has had no live Seize task and no offered base AI
+  // alone can take: the match gives it nothing to show then.
+  void Nothing(string engine, float now)
+  {
+    bool something;
+    StavkaHqSquads executor = StavkaHqSquads.Last(engine);
+    if (executor)
+    {
+      foreach (string taskId, StavkaHqTask task : executor.tasks) { if (task.live) something = true; }
+    }
+    StavkaRuntime runtime = bridges.Get(engine);
+    if (runtime && runtime.hq)
+    {
+      foreach (StavkaHqOption option : runtime.hq.options)
+      {
+        SCR_CampaignMilitaryBaseComponent base = runtime.registry.bases.Get(option.targetId);
+        if (base && StavkaHqSquads.CaptureVerdict(base) == "can_capture") something = true;
+      }
+    }
+    if (something) { nothingSince.Remove(engine); return; }
+    if (nothingSince.Contains(engine)) return;
+    nothingSince.Set(engine, now);
+    Print("[StavkaHqSquadsSmoke] " + engine + " has no live Seize task and no base in reach that AI alone can take.", LogLevel.NORMAL);
+  }
+
+  // Each side's takeover, once its own snapshot shows a crew at work and a
+  // squad of it is out and walking. The sides do not wait for each other.
+  void Takeovers()
+  {
+    foreach (string engine, StavkaRuntime runtime : bridges)
+    {
+      if (takenOver.Contains(engine) || !controlled.Contains(engine) || !runtime.hq) continue;
+      StavkaHqSquads executor = StavkaHqSquads.Running(engine);
+      if (executor && LiveCrew(executor) && AtWork(runtime.hq)) Takeover(engine, runtime);
+    }
+  }
+
+  static bool LiveCrew(StavkaHqSquads executor)
+  {
+    foreach (StavkaHqSquad squad : executor.squads)
+    {
+      if (squad.alive > 0 && Now() - squad.recruitedAt >= CREW_SECONDS && !squad.taskId.IsEmpty() && (squad.phase == "moving" || squad.phase == "holding")) return true;
+    }
+    return false;
+  }
+
+  // Whether the snapshot the next tick would carry shows a crew at work.
+  static bool AtWork(StavkaHq hq)
+  {
+    hq.Refresh();
+    return CrewsAtWork(hq.ToJson());
   }
 
   int StavkaWaypoints(StavkaHqSquads executor)
@@ -428,10 +523,68 @@ class StavkaHqSquadsSmoke
     return ids;
   }
 
-  // After the first capture, one step every STEP_SECONDS:
-  // 1. a player in the commander role (simulated: SetFactionCommander with a
-  //    player id no client holds) suspends every Stavka order at once, keeps
-  //    the squads and gives no order; the AI seat back resumes them;
+  // A player in the commander role of one side (simulated: SetFactionCommander
+  // with a player id no client holds) suspends every Stavka order at once,
+  // keeps the squads and gives no order; the AI seat back resumes them. Runs
+  // once per side, in one frame.
+  void Takeover(string engine, StavkaRuntime runtime)
+  {
+    takenOver.Set(engine, true);
+    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
+    StavkaHq hq = runtime.hq;
+    StavkaHqSquads executor = StavkaHqSquads.ForFaction(engine);
+    if (!executor || !handler || !hq) { Unproven(engine + ": human commander takeover", "no squads ran for this faction"); return; }
+    SCR_CampaignFaction faction = hq.OwnFaction();
+    int before = Squads(executor);
+    kept.Set(engine, before);
+    int orders = executor.orders;
+    // The serialization the next tick would carry, before and right after
+    // the seat changes (the first Refresh that sees the player).
+    hq.Refresh();
+    string atWork = hq.ToJson();
+    PrintFormat("%1", "[StavkaHqSquadsSmoke] " + engine + " just before the simulated takeover, " + Math.Round(Now() - startedAt).ToString() + " s in: " + StavkaHqDualSmoke.Head(atWork, 400), level: LogLevel.NORMAL);
+    handler.SetFactionCommander(faction, FAKE_PLAYER_ID);
+    hq.Refresh();
+    string firstPlayer = hq.ToJson();
+    if (!CrewsAtWork(atWork)) Unproven(engine + ": the first snapshot with a player in the seat carries no crew at work", "no Seize task had a squad at work just before the takeover");
+    else Check(firstPlayer.Contains("\"seat\":\"player\"") && !CrewsAtWork(firstPlayer) && TaskIds(firstPlayer) == TaskIds(atWork),
+      engine + ": the first snapshot with a player in the seat carries no crew at work, and the same tasks", StavkaHqDualSmoke.Head(firstPlayer, 400));
+    executor.Tick();
+    Check(executor.suspended && StavkaWaypoints(executor) == 0, engine + ": a player commander (simulated) suspends the squads and removes every Stavka waypoint", StavkaWaypoints(executor).ToString() + " left");
+    Check(Squads(executor) == before, engine + ": the squads stay in the world", before.ToString() + " squads");
+    executor.Tick();
+    Check(executor.orders == orders, engine + ": no order is given while a player commands");
+    // An outside order (a waypoint Stavka did not give) added while the
+    // squads are suspended stands alone after the AI seat is back.
+    StavkaHqSquad outside;
+    foreach (StavkaHqSquad candidate : executor.squads)
+    {
+      if (candidate.group && candidate.alive > 0 && candidate.phase == "suspended") { outside = candidate; break; }
+    }
+    AIWaypoint foreignOrder;
+    if (outside) foreignOrder = ForeignWaypoint(outside.group, executor.Position(outside));
+    handler.SetFactionCommander(faction, SCR_Faction.AI_COMMANDER_ID);
+    hq.Refresh();
+    executor.Tick();
+    Check(!executor.suspended, engine + ": the AI seat back with the grant live resumes the squads");
+    if (!foreignOrder) { Unproven(engine + ": an outside order stands alone after the resume", "no suspended squad or no waypoint could be made"); return; }
+    executor.Tick();
+    array<AIWaypoint> standing = {};
+    outside.group.GetWaypoints(standing);
+    Check(outside.phase == "outside" && standing.Count() == 1 && standing[0] == foreignOrder && !outside.waypoint && outside.taskId.IsEmpty() && executor.IdleNear(executor.Position(outside)) != outside,
+      engine + ": an outside waypoint added during the suspension stands alone after the resume; the squad gets no Stavka order, task or lease",
+      outside.id + " phase " + outside.phase + ", " + standing.Count().ToString() + " waypoints");
+    outside.group.RemoveWaypoint(foreignOrder);
+    SCR_EntityHelper.DeleteEntityAndChildren(foreignOrder);
+    executor.Tick();
+    Check(outside.phase != "outside" && outside.phase != "lost", engine + ": once the outside order is gone the squad works for Stavka again", outside.id + " phase " + outside.phase);
+  }
+
+  // Once every side is shown, or before the wall, one step every
+  // STEP_SECONDS:
+  // 1. the takeover of a side that never had a crew at work: what it can
+  //    still show is checked, the rest is unproven;
+  // 10 to 14. the membership checks (Membership);
   // 2. the Commander ends the grant (a tick reply in mode "rule");
   // 3. the bridge released the seat: the executor stopped, the groups stay;
   //    then a new bridge whose connect the Commander refuses (400);
@@ -441,57 +594,11 @@ class StavkaHqSquadsSmoke
   {
     if (now < nextStep) return;
     nextStep = now + STEP_SECONDS;
-    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
     if (endStep == 1)
     {
       foreach (string engine, StavkaRuntime runtime : bridges)
       {
-        StavkaHq hq = runtime.hq;
-        StavkaHqSquads executor = StavkaHqSquads.ForFaction(engine);
-        if (!executor || !handler || !hq) { Unproven(engine + ": human commander takeover", "no squads ran for this faction"); continue; }
-        SCR_CampaignFaction faction = hq.OwnFaction();
-        int before = Squads(executor);
-        kept.Set(engine, before);
-        int orders = executor.orders;
-        // The serialization the next tick would carry, before and right after
-        // the seat changes (the first Refresh that sees the player).
-        hq.Refresh();
-        string atWork = hq.ToJson();
-        handler.SetFactionCommander(faction, FAKE_PLAYER_ID);
-        hq.Refresh();
-        string firstPlayer = hq.ToJson();
-        if (!CrewsAtWork(atWork)) Unproven(engine + ": the first snapshot with a player in the seat carries no crew at work", "no Seize task had a squad at work just before the takeover");
-        else Check(firstPlayer.Contains("\"seat\":\"player\"") && !CrewsAtWork(firstPlayer) && TaskIds(firstPlayer) == TaskIds(atWork),
-          engine + ": the first snapshot with a player in the seat carries no crew at work, and the same tasks", StavkaHqDualSmoke.Head(firstPlayer, 400));
-        executor.Tick();
-        Check(executor.suspended && StavkaWaypoints(executor) == 0, engine + ": a player commander (simulated) suspends the squads and removes every Stavka waypoint", StavkaWaypoints(executor).ToString() + " left");
-        Check(Squads(executor) == before, engine + ": the squads stay in the world", before.ToString() + " squads");
-        executor.Tick();
-        Check(executor.orders == orders, engine + ": no order is given while a player commands");
-        // An outside order (a waypoint Stavka did not give) added while the
-        // squads are suspended stands alone after the AI seat is back.
-        StavkaHqSquad outside;
-        foreach (StavkaHqSquad candidate : executor.squads)
-        {
-          if (candidate.group && candidate.alive > 0 && candidate.phase == "suspended") { outside = candidate; break; }
-        }
-        AIWaypoint foreignOrder;
-        if (outside) foreignOrder = ForeignWaypoint(outside.group, executor.Position(outside));
-        handler.SetFactionCommander(faction, SCR_Faction.AI_COMMANDER_ID);
-        hq.Refresh();
-        executor.Tick();
-        Check(!executor.suspended, engine + ": the AI seat back with the grant live resumes the squads");
-        if (!foreignOrder) { Unproven(engine + ": an outside order stands alone after the resume", "no suspended squad or no waypoint could be made"); continue; }
-        executor.Tick();
-        array<AIWaypoint> standing = {};
-        outside.group.GetWaypoints(standing);
-        Check(outside.phase == "outside" && standing.Count() == 1 && standing[0] == foreignOrder && !outside.waypoint && outside.taskId.IsEmpty() && executor.IdleNear(executor.Position(outside)) != outside,
-          engine + ": an outside waypoint added during the suspension stands alone after the resume; the squad gets no Stavka order, task or lease",
-          outside.id + " phase " + outside.phase + ", " + standing.Count().ToString() + " waypoints");
-        outside.group.RemoveWaypoint(foreignOrder);
-        SCR_EntityHelper.DeleteEntityAndChildren(foreignOrder);
-        executor.Tick();
-        Check(outside.phase != "outside" && outside.phase != "lost", engine + ": once the outside order is gone the squad works for Stavka again", outside.id + " phase " + outside.phase);
+        if (!takenOver.Contains(engine)) Takeover(engine, runtime);
       }
       endStep = 10;
       return;
