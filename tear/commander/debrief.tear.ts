@@ -20,6 +20,7 @@ import {
   debrief,
   decision,
   grant,
+  isGrantCall,
   newest,
   outage,
   tierOf,
@@ -100,7 +101,6 @@ export default test<Act, State, { stavka: typeof stack }>({
         w.hosts.stavka.send(full(game, { groups: SQUADS }));
         return;
       case "grant":
-        state.granted = true;
         w.hosts.stavka.send(grant(game.epoch, action.budget, action.short ? 300 : 600_000));
         return;
       case "stop": {
@@ -147,6 +147,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answer = reply as { status: number; body: unknown };
     acknowledged(state.game, call, answer);
+    // A short grant can be over before it arrives, and is refused then.
+    if (isGrantCall(call) && answer.status === 200) state.granted = true;
     if (call.as === "operator" && call.path.endsWith("/rewrite") && answer.status === 200) {
       state.rewrites += 1;
     }

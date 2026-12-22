@@ -11,7 +11,7 @@ import { type Detail, type Group, group } from "../support/wire.ts";
 import { full, newestOrder } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS, grantShown, type OpenCall } from "./llm.ts";
-import { decision, grant, tierOf } from "./provider.ts";
+import { decision, grant, isGrantCall, tierOf } from "./provider.ts";
 
 type Act =
   /** Two squads the Commander never saw are reported. */
@@ -102,8 +102,6 @@ export default test<Act, State, { stavka: typeof stack }>({
         state.born += 2;
         return send(full(state.game, { groups: state.squads }));
       case "grant":
-        state.grant = action.short ? "expiring" : "live";
-        state.off = false;
         return send(grant(state.game.epoch, action.budget, action.short ? SHORT_MS : 600_000));
       case "expire":
         state.grant = "expired";
@@ -126,7 +124,22 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answer = reply as { status: number; body: unknown };
     acknowledged(state.game, call, answer);
-    if (call.as !== "operator" || !call.path.endsWith("/mode")) return;
+    if (call.as !== "operator") return;
+    if (isGrantCall(call)) {
+      const short = call.body?.["expires_in_ms"] === SHORT_MS;
+      assert(
+        answer.status === 200 || short,
+        "a-grant-with-time-left-is-taken",
+        `a grant for ten minutes was answered ${JSON.stringify(answer)}`,
+      );
+      // On a machine that stands still a short one is over before it arrives:
+      // it is refused and changes nothing.
+      if (answer.status !== 200) return;
+      state.grant = short ? "expiring" : "live";
+      state.off = false;
+      return;
+    }
+    if (!call.path.endsWith("/mode")) return;
     if (call.body?.["mode"] === "rule") {
       state.off = true;
       return;
