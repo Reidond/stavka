@@ -597,7 +597,9 @@ export const answerText = (receipt: ReceiptEntry): string => {
     case "expired":
       return receipt.reason === "epoch_ended"
         ? "No final answer before the mission restarted; the Commander closed it"
-        : `No answer after being sent ${times(order.attempts)}; the Commander stopped waiting`;
+        : receipt.reason === "hq_grant_ended"
+          ? "No final answer before the grant or the mode changed; the Commander closed it"
+          : `No answer after being sent ${times(order.attempts)}; the Commander stopped waiting`;
     default:
       return "No answer from the addon yet";
   }
