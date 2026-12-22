@@ -1,0 +1,42 @@
+{
+  "publicPort": 2001,
+  "a2s": {
+    "address": "0.0.0.0",
+    "port": 17777
+  },
+  "game": {
+    "name": "Stavka 0.1 test",
+    "password": "SET-ON-THE-HOST",
+    "passwordAdmin": "SET-ON-THE-HOST",
+    "admins": [],
+    "scenarioId": "{C41618FD18E9D714}Missions/23_Campaign_Arland.conf",
+    "maxPlayers": 16,
+    "visible": false,
+    "crossPlatform": false,
+    "supportedPlatforms": ["PLATFORM_PC"],
+    "modsRequiredByDefault": true,
+    "mods": [
+      {
+        "modId": "6A4B4D6187F605E0",
+        "name": "Stavka",
+        "version": "0.1.0"
+      }
+    ],
+    "gameProperties": {
+      "serverMaxViewDistance": 1600,
+      "networkViewDistance": 1500,
+      "fastValidation": true,
+      "battlEye": true,
+      "persistence": {
+        "autoSaveInterval": 0,
+        "loadSessionSave": false
+      },
+      "missionHeader": {
+        "m_eSaveTypes": 0
+      }
+    }
+  },
+  "operating": {
+    "lobbyPlayerSynchronise": true
+  }
+}
