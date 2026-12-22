@@ -1,8 +1,9 @@
 import type { DecisionEntry, ReceiptEntry, SessionDetail } from "@stavka/commander-api";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { type ReactNode, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 
 import { DecisionEndToEnd } from "../components/decision-detail";
+import { ReadFailure } from "../components/read-failure";
 import { SessionCommands } from "../components/session-commands";
 import {
   ConnectionBadge,
@@ -16,7 +17,7 @@ import {
   TickAge,
 } from "../components/session-controls";
 import { coordinates, type MapSelection, TacticalMap } from "../components/tactical-map";
-import { ago, clock, count, dateTime, duration } from "../format";
+import { ago, clock, count, dateTime, latency, span } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
 import { Button } from "../kit/button";
 import { cn, label, type Tone } from "../kit/cn";
@@ -29,11 +30,13 @@ import {
   commandsTabLabel,
   debriefCauseText,
   debriefWriterText,
+  decisionIntentText,
+  decisionsCutText,
+  earlierEpoch,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
   hqOptionRows,
   HQ_LAST_TASKS,
-  hqEnded,
   hqSeatParts,
   hqSeatText,
   hqControl,
@@ -43,6 +46,7 @@ import {
   nativeHqOf,
   playerHeldCount,
   playerHold,
+  squadControl,
   triggerText,
 } from "../session-view";
 
@@ -65,26 +69,25 @@ const decisionTone: Record<DecisionEntry["status"], Tone> = {
 
 const actorLabel = { general: "General", sergeant: "Sergeant", rule: "Rules" } as const;
 
-/** Who holds control, as the strip's headline: the word, its colour, and what it means. */
-const control = {
-  llm: { word: "LLM", colour: "text-accent", text: "The model general commands." },
-  rule: { word: "RULES", colour: "text-fg", text: "The rule commander commands." },
-  degraded: {
-    word: "DEGRADED",
-    colour: "text-warn",
-    text: "The rule commander commands while the general's tier is unavailable.",
-  },
+/** The colour of the strip's headline, who holds control. */
+const controlColour = {
+  accent: "text-accent",
+  plain: "text-fg",
+  warn: "text-warn",
+  muted: "text-fg-muted",
 } as const;
 
 function Decision(props: {
   readonly sessionId: string;
   readonly faction: string;
+  readonly epoch: number;
   readonly decision: DecisionEntry;
   readonly receipts: ReadonlyArray<ReceiptEntry>;
   readonly open: boolean;
   readonly onToggle: () => void;
 }) {
   const { decision, receipts } = props;
+  const earlier = earlierEpoch(decision.id, props.epoch);
   return (
     <li className="border-b border-line last:border-b-0">
       <button
@@ -92,7 +95,7 @@ function Decision(props: {
         aria-expanded={props.open}
         onClick={props.onToggle}
         className={cn(
-          "flex w-full cursor-pointer flex-col gap-1 border-0 px-3 py-2 text-left font-sans text-fg hover:bg-hover",
+          "flex w-full cursor-pointer flex-col gap-1 border-0 px-3 py-2 text-left font-sans text-fg -outline-offset-2 hover:bg-hover",
           props.open ? "bg-raised" : "bg-transparent",
         )}
       >
@@ -102,15 +105,18 @@ function Decision(props: {
             {decision.group_id === null ? "" : ` · ${decision.group_id}`}
           </span>
           <Badge tone={decisionTone[decision.status]}>{decision.status}</Badge>
-          <span className="font-mono">{clock(decision.started_at_ms)}</span>
-          <span>trigger {triggerText(decision.trigger)}</span>
-          <span>
-            {decision.orders.length} {decision.orders.length === 1 ? "order" : "orders"}
+          {earlier === null ? null : <span>epoch {earlier}</span>}
+          <span className="font-mono" title={dateTime(decision.started_at_ms)}>
+            {clock(decision.started_at_ms)}
           </span>
+          <span>trigger {triggerText(decision.trigger)}</span>
+          {decision.status === "pending" ? null : (
+            <span>
+              {decision.orders.length} {decision.orders.length === 1 ? "order" : "orders"}
+            </span>
+          )}
         </span>
-        <span className="text-sm">
-          {decision.intent === "" ? "No stated intent" : decision.intent}
-        </span>
+        <span className="text-sm">{decisionIntentText(decision)}</span>
       </button>
       {props.open ? (
         <div className="flex flex-col gap-3 border-t border-line bg-raised px-3 py-2.5 text-xs">
@@ -124,7 +130,7 @@ function Decision(props: {
             <dt className={label}>Inference</dt>
             <dd className="m-0">
               {decision.inference_status ?? "—"}
-              {decision.latency_ms === null ? "" : `, ${duration(decision.latency_ms)}`}
+              {decision.latency_ms === null ? "" : `, ${latency(decision.latency_ms)}`}
               {decision.input_tokens === null || decision.output_tokens === null
                 ? ""
                 : `, ${count(decision.input_tokens)} in / ${count(decision.output_tokens)} out tokens`}
@@ -366,46 +372,32 @@ function ControlStrip(props: {
   readonly onChanged: () => void;
 }) {
   const { summary, mission, resources } = props.detail;
-  const native = summary.hq_mode === true ? hqControl(props.detail) : null;
-  const holder =
-    native === null
-      ? control[summary.mode]
-      : {
-          word: native.word,
-          text:
-            native.word === modeWord[summary.mode].toUpperCase()
-              ? native.text
-              : `${native.text} Mode: ${modeWord[summary.mode]}.`,
-          detail: native.detail,
-          colour:
-            native.tone === "accent"
-              ? "text-accent"
-              : native.tone === "warn"
-                ? "text-warn"
-                : "text-fg-muted",
-        };
+  const holder = summary.hq_mode === true ? hqControl(props.detail) : squadControl(summary);
+  const mode = modeWord[summary.mode];
   return (
     <section
       aria-label="Control"
-      className="flex shrink-0 flex-wrap overflow-hidden rounded-md border border-line bg-panel"
+      className="flex shrink-0 flex-col overflow-hidden rounded-md border border-line bg-panel lg:flex-row"
     >
       <dl className="m-0 flex min-w-0 flex-1 flex-wrap">
         <Cell label="In control" className="max-w-72">
           <span
-            className={cn("block font-mono text-xl font-semibold tracking-label", holder.colour)}
+            className={cn(
+              "block font-mono text-xl font-semibold tracking-label",
+              controlColour[holder.tone],
+            )}
           >
             {holder.word}
           </span>
-          <span
-            className="block text-xs text-fg-muted"
-            title={"detail" in holder && holder.detail !== null ? holder.detail : undefined}
-          >
-            {holder.text}
+          <span className="block text-xs text-fg-muted" title={holder.detail ?? undefined}>
+            {holder.word === mode.toUpperCase() || summary.mission_ended
+              ? holder.text
+              : `${holder.text} Mode: ${mode}.`}
           </span>
         </Cell>
         <LiveCell view={props.live} onReconnect={props.onChanged} />
         <Cell label="Mission">
-          {summary.mission_id}
+          <span className="wrap-anywhere">{summary.mission_id}</span>
           <span className="block text-xs text-fg-muted">
             {summary.map_name}, epoch {summary.mission_epoch}, {summary.doctrine}
           </span>
@@ -414,7 +406,7 @@ function ControlStrip(props: {
           <TickAge summary={summary} now={props.now} />
         </Cell>
         <Cell label="Elapsed">
-          {mission === null ? "—" : duration(mission.time_elapsed_seconds * 1000)}
+          {mission === null ? "—" : span(mission.time_elapsed_seconds)}
           <span className="block text-xs text-fg-muted">
             {mission === null
               ? "Players unknown"
@@ -443,10 +435,12 @@ function ControlStrip(props: {
           <GrantSummary summary={summary} now={props.now} />
         </Cell>
       </dl>
-      <div className="flex flex-col items-end justify-center gap-1.5 border-l border-line px-3 py-2">
-        <SessionControls summary={summary} onChanged={props.onChanged} />
-        <EndMission summary={summary} onChanged={props.onChanged} />
-      </div>
+      {summary.mission_ended && summary.hq_mode !== true ? null : (
+        <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line px-3 py-2 lg:flex-col lg:items-end lg:justify-center lg:border-t-0 lg:border-l">
+          <SessionControls summary={summary} now={props.now} onChanged={props.onChanged} />
+          <EndMission summary={summary} onChanged={props.onChanged} />
+        </div>
+      )}
     </section>
   );
 }
@@ -495,7 +489,7 @@ function Roster(props: {
                     type="button"
                     aria-pressed={chosen}
                     className={cn(
-                      "cursor-pointer border-0 bg-transparent p-0 font-mono text-sm font-medium",
+                      "cursor-pointer border-0 bg-transparent p-0 font-mono text-sm font-medium whitespace-nowrap",
                       held === null ? "text-info" : "text-warn",
                     )}
                   >
@@ -533,22 +527,6 @@ function Roster(props: {
   );
 }
 
-/** How often the war room reads the session, and how long one read may take. */
-const LIVE_INTERVAL_MS = 3000;
-const LIVE_TIMEOUT_MS = 8000;
-/** After failures the war room tries again after 1, 2, 4 and then every 8 seconds. */
-const LIVE_MAX_BACKOFF_MS = 8000;
-
-/**
- * The war room for one session and faction. It reads the whole `SessionDetail`
- * every 3 seconds: the map, the decisions with their intent and outcome (an
- * opened decision reads its full log record on its own), the
- * commands with their order, state and the addon's answer, the receipts for
- * commands this Commander did not send, and the debrief once the mission has
- * ended. Every read is a full read, so the first read after a gap (a tab in
- * the background, a dropped connection) brings the whole view up to date; the
- * control strip says when the view is stale or disconnected.
- */
 /** The game's own commander seat on a native-seat session: who holds it, what it allows, what Stavka made. */
 function HqSeat(props: { readonly detail: SessionDetail }) {
   const hq = props.detail.hq;
@@ -557,10 +535,10 @@ function HqSeat(props: { readonly detail: SessionDetail }) {
   return (
     <Panel
       title="Native commander seat"
-      className="max-h-72 flex-1"
+      className="max-h-72 lg:min-h-40 lg:flex-1"
       aside={hq === undefined ? null : <span>Revision {hq.revision}</span>}
     >
-      <div className="flex min-h-0 flex-col gap-2 overflow-auto p-3 text-sm">
+      <div className="relative flex min-h-0 flex-col gap-2 overflow-auto overscroll-contain p-3 text-sm">
         <p className="m-0">
           {hqSeatText(hq, !props.detail.summary.mission_ended && props.detail.summary.connected)}
         </p>
@@ -620,6 +598,153 @@ function HqSeat(props: { readonly detail: SessionDetail }) {
   );
 }
 
+/**
+ * What the operator works in under the strip: the map with the groups or the
+ * native seat, and the command views. It is drawn again when a read brings a
+ * new detail, not with the clock that counts the ages above it: a long session
+ * lists hundreds of decisions.
+ */
+const Workspace = memo(function Workspace(props: {
+  readonly sessionId: string;
+  readonly faction: string;
+  readonly detail: SessionDetail;
+}) {
+  const { detail } = props;
+  const { summary, decisions, receipts, unmatched_receipts: unmatched } = detail;
+  const [tab, setTab] = useState<Tab>("decisions");
+  const [openDecision, setOpenDecision] = useState<string | null>(null);
+  const [selection, setSelection] = useState<MapSelection | null>(null);
+  const heldCount = playerHeldCount(detail.groups);
+  const cut = decisionsCutText(decisions);
+  const tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }> = [
+    { value: "decisions", label: `Decisions ${decisions.length}` },
+    { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
+    { value: "debrief", label: "Debrief" },
+    { value: "log", label: "Log" },
+  ];
+  const panel = "flex min-h-0 flex-1 flex-col";
+
+  return (
+    <div className="flex shrink-0 flex-col gap-2.5 lg:grid lg:min-h-120 lg:flex-1 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1">
+      <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
+        <TacticalMap
+          detail={detail}
+          selection={selection}
+          onSelect={setSelection}
+          className="h-96 lg:h-auto lg:flex-3"
+        />
+        {summary.hq_mode === true ? (
+          <HqSeat detail={detail} />
+        ) : (
+          <Panel
+            title="Groups"
+            className="max-h-64 lg:min-h-40 lg:flex-1"
+            aside={
+              <span>
+                {detail.groups.length} on the roster
+                {heldCount === null ? "" : `, ${heldCount}`}
+              </span>
+            }
+          >
+            <Roster groups={detail.groups} selection={selection} onSelect={setSelection} />
+          </Panel>
+        )}
+      </div>
+      <Tabs<Tab>
+        value={tab}
+        onValueChange={(next) => {
+          if (next !== null) setTab(next);
+        }}
+        className="flex h-[85dvh] min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel lg:h-auto"
+      >
+        <header className="flex min-h-8.5 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line py-1 pr-2 pl-3">
+          <h2 className="m-0 font-mono text-xs/none font-semibold tracking-label text-fg-muted uppercase">
+            Command
+          </h2>
+          <TabsList
+            aria-label="Command views"
+            className="ml-auto inline-flex h-7 max-w-full items-center gap-0.5 overflow-x-auto rounded-sm border border-line bg-sunken p-0.5"
+          >
+            {tabs.map((entry) => (
+              <TabsTab key={entry.value} value={entry.value} className={segment}>
+                {entry.label}
+              </TabsTab>
+            ))}
+          </TabsList>
+        </header>
+        <TabsPanel value="decisions" className={panel}>
+          {decisions.length === 0 ? (
+            <Empty
+              title="No decisions yet"
+              description="Decisions appear here as the commander makes them, newest first, each with its stated intent."
+            />
+          ) : (
+            <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+              <ol className="m-0 list-none p-0">
+                {decisions.map((decision) => (
+                  <Decision
+                    key={decision.id}
+                    sessionId={props.sessionId}
+                    faction={props.faction}
+                    epoch={summary.mission_epoch}
+                    decision={decision}
+                    receipts={receipts}
+                    open={openDecision === decision.id}
+                    onToggle={() =>
+                      setOpenDecision(openDecision === decision.id ? null : decision.id)
+                    }
+                  />
+                ))}
+              </ol>
+              {cut === null ? null : (
+                <p className="m-0 border-t border-line px-3 py-2.5 text-xs text-fg-subtle">{cut}</p>
+              )}
+            </div>
+          )}
+        </TabsPanel>
+        <TabsPanel value="receipts" className={panel}>
+          <SessionCommands
+            receipts={receipts}
+            unmatched={unmatched}
+            epoch={summary.mission_epoch}
+            onOpenDecision={(decisionId) => {
+              setOpenDecision(decisionId);
+              setTab("decisions");
+            }}
+          />
+        </TabsPanel>
+        <TabsPanel value="debrief" className={panel}>
+          <Debrief
+            sessionId={props.sessionId}
+            faction={props.faction}
+            epoch={summary.mission_epoch}
+            ended={summary.mission_ended}
+          />
+        </TabsPanel>
+        <TabsPanel value="log" className={panel}>
+          <SessionLog notes={detail.notes} />
+        </TabsPanel>
+      </Tabs>
+    </div>
+  );
+});
+
+/** How often the war room reads the session, and how long one read may take. */
+const LIVE_INTERVAL_MS = 3000;
+const LIVE_TIMEOUT_MS = 8000;
+/** After failures the war room tries again after 1, 2, 4 and then every 8 seconds. */
+const LIVE_MAX_BACKOFF_MS = 8000;
+
+/**
+ * The war room for one session and faction. It reads the whole `SessionDetail`
+ * every 3 seconds: the map, the decisions with their intent and outcome (an
+ * opened decision reads its full log record on its own), the
+ * commands with their order, state and the addon's answer, the receipts for
+ * commands this Commander did not send, and the debrief once the mission has
+ * ended. Every read is a full read, so the first read after a gap (a tab in
+ * the background, a dropped connection) brings the whole view up to date; the
+ * control strip says when the view is stale or disconnected.
+ */
 export function SessionPage(props: { readonly sessionId: string; readonly faction: string }) {
   const params = { session_id: props.sessionId, faction: props.faction };
   const key = `session/${props.sessionId}/${props.faction}`;
@@ -628,9 +753,6 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
     maxBackoffMs: LIVE_MAX_BACKOFF_MS,
   });
   const now = useNow();
-  const [tab, setTab] = useState<Tab>("decisions");
-  const [openDecision, setOpenDecision] = useState<string | null>(null);
-  const [selection, setSelection] = useState<MapSelection | null>(null);
   const back = (
     <>
       <RouteLink to="/" className="text-fg-muted no-underline hover:text-fg">
@@ -656,16 +778,13 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
       <>
         <PageHeader title={title} lead={back} />
         <Pane>
-          {detail.error === undefined ? null : (
-            <FailureBanner title="This session could not be read" error={detail.error} />
-          )}
+          <ReadFailure title="This session could not be read" read={detail} />
         </Pane>
       </>
     );
   }
   const data = detail.data;
-  const { summary, decisions, receipts, unmatched_receipts: unmatched } = data;
-  const heldCount = playerHeldCount(data.groups);
+  const { summary } = data;
   const read = liveView(
     {
       updatedAt: detail.updatedAt,
@@ -677,14 +796,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
     LIVE_INTERVAL_MS,
     now,
   );
-  const live = hqEnded(summary) ? finalView(read) : read;
-  const tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }> = [
-    { value: "decisions", label: `Decisions ${decisions.length}` },
-    { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
-    { value: "debrief", label: "Debrief" },
-    { value: "log", label: "Log" },
-  ];
-  const panel = "flex min-h-0 flex-1 flex-col";
+  const live = summary.mission_ended ? finalView(read) : read;
 
   return (
     <>
@@ -693,112 +805,21 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
         lead={back}
         aside={<span>Updated {ago(detail.updatedAt, now)}</span>}
       >
-        <ModeBadge mode={summary.mode} />
+        {summary.mission_ended ? null : <ModeBadge mode={summary.mode} />}
         <NativeHqBadge summary={summary} />
         <ConnectionBadge summary={summary} />
         <OutcomeBadge summary={summary} />
       </PageHeader>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 p-2.5">
-        {detail.error === undefined ? null : (
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-auto overscroll-contain p-2.5">
+        {live.state !== "disconnected" || detail.error === undefined ? null : (
           <FailureBanner
-            title={`Showing the last good read, from ${ago(detail.updatedAt, now)}`}
+            title={`Showing the last good read, from ${clock(detail.updatedAt)}`}
             error={detail.error}
           />
         )}
         <ControlStrip detail={data} live={live} now={now} onChanged={detail.refresh} />
         <PauseNotices summary={summary} now={now} />
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-2.5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1">
-          <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
-            <Panel title="Map" className="flex-3">
-              <TacticalMap detail={data} selection={selection} onSelect={setSelection} />
-            </Panel>
-            {data.summary.hq_mode === true ? (
-              <HqSeat detail={data} />
-            ) : (
-              <Panel
-                title="Groups"
-                className="max-h-64 flex-1"
-                aside={
-                  <span>
-                    {data.groups.length} on the roster
-                    {heldCount === null ? "" : `, ${heldCount}`}
-                  </span>
-                }
-              >
-                <Roster groups={data.groups} selection={selection} onSelect={setSelection} />
-              </Panel>
-            )}
-          </div>
-          <Tabs<Tab>
-            value={tab}
-            onValueChange={(next) => {
-              if (next !== null) setTab(next);
-            }}
-            className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel"
-          >
-            <header className="flex min-h-8.5 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line py-1 pr-2 pl-3">
-              <h2 className="m-0 font-mono text-xs/none font-semibold tracking-label text-fg-muted uppercase">
-                Command
-              </h2>
-              <TabsList
-                aria-label="Command views"
-                className="ml-auto inline-flex h-7 items-center gap-0.5 rounded-sm border border-line bg-sunken p-0.5"
-              >
-                {tabs.map((entry) => (
-                  <TabsTab key={entry.value} value={entry.value} className={segment}>
-                    {entry.label}
-                  </TabsTab>
-                ))}
-              </TabsList>
-            </header>
-            <TabsPanel value="decisions" className={panel}>
-              {decisions.length === 0 ? (
-                <Empty
-                  title="No decisions yet"
-                  description="Decisions appear here as the commander makes them, newest first, each with its stated intent."
-                />
-              ) : (
-                <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0">
-                  {decisions.map((decision) => (
-                    <Decision
-                      key={decision.id}
-                      sessionId={props.sessionId}
-                      faction={props.faction}
-                      decision={decision}
-                      receipts={receipts}
-                      open={openDecision === decision.id}
-                      onToggle={() =>
-                        setOpenDecision(openDecision === decision.id ? null : decision.id)
-                      }
-                    />
-                  ))}
-                </ol>
-              )}
-            </TabsPanel>
-            <TabsPanel value="receipts" className={panel}>
-              <SessionCommands
-                receipts={receipts}
-                unmatched={unmatched}
-                epoch={summary.mission_epoch}
-                onOpenDecision={(decisionId) => {
-                  setOpenDecision(decisionId);
-                  setTab("decisions");
-                }}
-              />
-            </TabsPanel>
-            <TabsPanel value="debrief" className={panel}>
-              <Debrief
-                sessionId={props.sessionId}
-                faction={props.faction}
-                epoch={summary.mission_epoch}
-                ended={summary.mission_ended}
-              />
-            </TabsPanel>
-            <TabsPanel value="log" className={panel}>
-              <SessionLog notes={data.notes} />
-            </TabsPanel>
-          </Tabs>
-        </div>
+        <Workspace sessionId={props.sessionId} faction={props.faction} detail={data} />
       </div>
     </>
   );

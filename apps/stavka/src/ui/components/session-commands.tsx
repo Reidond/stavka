@@ -7,6 +7,7 @@ import { SectionLabel } from "../kit/layout";
 import {
   answerText,
   answerTone,
+  earlierEpoch,
   orderText,
   stateTone,
   statusTone,
@@ -17,11 +18,13 @@ import {
 
 function CommandRow(props: {
   readonly receipt: ReceiptEntry;
+  readonly epoch: number;
   readonly onOpenDecision: (decisionId: string) => void;
 }) {
   const { receipt } = props;
   const order = receipt.order;
   const decisionId = receipt.decision_id;
+  const earlier = earlierEpoch(receipt.command_id, props.epoch);
   return (
     <li className="flex flex-col gap-1 border-b border-line px-3 py-2 text-xs last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -34,6 +37,7 @@ function CommandRow(props: {
           {order === undefined ? receipt.type : orderText(order.command)}
         </span>
         <span className="ml-auto font-mono text-fg-subtle">
+          {earlier === null ? "" : `epoch ${earlier} · `}
           {receipt.sent_tick_id === null ? "not sent yet" : `tick ${receipt.sent_tick_id}`} ·{" "}
           {clock(receipt.updated_at_ms)}
         </span>
@@ -108,6 +112,7 @@ export function SessionCommands(props: {
               <CommandRow
                 key={receipt.command_id}
                 receipt={receipt}
+                epoch={props.epoch}
                 onOpenDecision={props.onOpenDecision}
               />
             ))}

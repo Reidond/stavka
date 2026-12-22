@@ -9,6 +9,14 @@ export const duration = (milliseconds: number): string => {
   return `${Math.round(hours / 24)} d`;
 };
 
+/** "154 ms", "1.8 s", "2 min 5 s": how long an answer or a step took. */
+export const latency = (milliseconds: number): string =>
+  milliseconds < 1000
+    ? `${Math.max(0, Math.round(milliseconds))} ms`
+    : milliseconds < 60_000
+      ? `${(milliseconds / 1000).toFixed(1)} s`
+      : span(milliseconds / 1000);
+
 export const ago = (atMs: number | null | undefined, now: number): string =>
   atMs === null || atMs === undefined ? "never" : `${duration(now - atMs)} ago`;
 

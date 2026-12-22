@@ -12,7 +12,7 @@
 // - unread-is-not-zero: the Models page, opened while usage cannot be read,
 //   claims no spend and no empty history.
 // - controls-are-named: assistive technology can name and reach every control.
-import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, ownerTabHost, type Snap } from "../support/owner-tab.ts";
 
@@ -39,9 +39,6 @@ const TITLES: ReadonlyArray<readonly [path: RegExp, title: RegExp]> = [
 ];
 
 const page = ownerTabHost("/", 3);
-
-const UNREAD = "https://github.com/Reidond/stavka/issues/121";
-const UNREACHABLE = "https://github.com/Reidond/stavka/issues/127";
 
 export default test<Act, State, { page: typeof page }>({
   id: "app-page-moves",
@@ -89,7 +86,6 @@ export default test<Act, State, { page: typeof page }>({
   },
   check(w) {
     const { look } = w.snapshots.page;
-    if (look.title === "Stavka") knownBug("one-title-for-all", { issue: UNREACHABLE });
     const title = TITLES.find(([path]) => path.test(look.path))?.[1];
     assert(
       title?.test(look.title) === true,
@@ -97,19 +93,16 @@ export default test<Act, State, { page: typeof page }>({
       `${look.path} has the title "${look.title}"`,
     );
     if (w.state.followed) {
-      if (look.focus === null) knownBug("focus-lost-with-the-link", { issue: UNREACHABLE });
       assert(look.focus !== null, "focus-is-somewhere", `on ${look.path} the focus is nowhere`);
     }
     if (look.path === "/models" && w.state.neverRead) {
       const zero = /No usage|\$0\.00 of \$|Total \$0\.00/.exec(look.text);
-      if (zero !== null) knownBug("unread-usage-is-zero", { issue: UNREAD });
       assert(
         zero === null,
         "unread-is-not-zero",
         `usage was never read, and the page says "${zero?.[0]}"`,
       );
     }
-    if (look.nameless.length > 0) knownBug("map-markers-unreachable", { issue: UNREACHABLE });
     expect(look.nameless, "controls-are-named").toEqual([]);
   },
 });

@@ -66,6 +66,8 @@ export interface OperatorOrigin {
 }
 
 export const SESSION = "tear-cli";
+/** A session on the native commander seat (`hq_mode`), which the list of sessions leaves out. */
+export const NATIVE = "tear-native";
 export const FACTION = "OPFOR";
 export const DECISION = "d-7";
 export const BUILD = "b-new";
@@ -312,6 +314,8 @@ const answers = (
   const field = (body: unknown, name: string): unknown =>
     typeof body === "object" && body !== null ? (body as Record<string, unknown>)[name] : undefined;
   const session = `/api/operator/sessions/${SESSION}/factions/${FACTION}`;
+  const native = `/api/operator/sessions/${NATIVE}/factions/${FACTION}`;
+  const seat = { session_id: NATIVE, hq_mode: true };
   return [
     ["GET", "/api/operator/me", () => [200, { email: "owner@tear.test", role: "owner" }]],
     [
@@ -363,6 +367,8 @@ const answers = (
       ],
     ],
     ["GET", session, () => [200, detail]],
+    ["GET", native, () => [200, { ...detail, summary: summary(seat) }]],
+    ["PUT", `${native}/mode`, (body) => [200, summary({ ...seat, mode: field(body, "mode") })]],
     ["PUT", `${session}/grant`, () => [200, summary()]],
     ["DELETE", `${session}/grant`, () => [200, summary({ grant: null, mode: "rule" })]],
     ["PUT", `${session}/mode`, (body) => [200, summary({ mode: field(body, "mode") })]],

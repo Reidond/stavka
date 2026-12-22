@@ -4,7 +4,7 @@
 // keeps running and prints every decision the operator API lists, each as it
 // last stands, and says on stderr who commands: by the mode, or on a native
 // commander seat by who holds it, which the mode does not tell. It ends with
-// exit 0 when the mission ends, and only then.
+// exit 0 when the mission ends, and only then, and its last notice says ENDED.
 import { assert, choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { FACTION, type Stack, stavka } from "../support/stack.ts";
@@ -56,7 +56,11 @@ interface Decision {
 }
 
 interface Detail {
-  readonly summary: { readonly mode: "llm" | "rule" | "degraded"; readonly hq_mode?: boolean };
+  readonly summary: {
+    readonly mode: "llm" | "rule" | "degraded";
+    readonly hq_mode?: boolean;
+    readonly mission_ended: boolean;
+  };
   readonly hq?: { readonly seat: Seat };
   readonly decisions: ReadonlyArray<Decision>;
 }
@@ -86,6 +90,7 @@ const tick = async (trial: Trial): Promise<void> => {
 
 /** The words of `apps/cli/README.md`, "Following", for who commands. */
 const wordsOf = ({ summary, hq }: Detail): ReadonlyArray<string> => {
+  if (summary.mission_ended) return ["ENDED"];
   if (summary.hq_mode !== true) {
     return [{ llm: "LLM", rule: "RULES", degraded: "DEGRADED" }[summary.mode]];
   }
@@ -271,7 +276,6 @@ export default test<Act, State, { decisions: typeof decisions }>({
     expect(repeats, "prints-changes-only").toEqual(0);
     if (w.state.link !== "up") return;
     expect(printed, "prints-every-decision").toEqual(listed);
-    if (w.state.ended) return;
     assert(
       said !== null && commands.includes(said),
       "says-who-commands",

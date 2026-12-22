@@ -71,7 +71,7 @@ function Metric(props: {
 }
 
 function OverviewStrip({ overview }: { readonly overview: Overview }) {
-  const { status, groups, llm, degraded, sessionsFailed, spend, calls } = overview;
+  const { status, bridgeStopped, groups, llm, degraded, sessionsFailed, spend, calls } = overview;
   const server = status?.reachable ? status.server : undefined;
   const players = server?.player_count;
   return (
@@ -103,7 +103,9 @@ function OverviewStrip({ overview }: { readonly overview: Overview }) {
             "—"
           ) : (
             <>
-              <Dot tone={server === undefined ? "red" : serverTone[server.state]} />
+              <Dot
+                tone={server === undefined || bridgeStopped ? "red" : serverTone[server.state]}
+              />
               <span className="capitalize">{server?.state ?? "unreachable"}</span>
             </>
           )
@@ -115,6 +117,8 @@ function OverviewStrip({ overview }: { readonly overview: Overview }) {
             ) : (
               "Check host connection"
             )
+          ) : bridgeStopped ? (
+            <span className="text-bad">The Stavka bridge stopped: restart the server on Host</span>
           ) : (
             <>
               {players == null
@@ -175,7 +179,11 @@ function Facts({ summary, now, onChanged }: SessionProps) {
       <dl className="m-0 flex min-w-0 flex-1 basis-104 flex-wrap items-start justify-between gap-x-6 gap-y-3 text-sm lg:max-w-xl">
         <div>
           <dt className="mb-1 text-xs text-fg-subtle">
-            {summary.hq_mode === true ? "Mode" : "In control"}
+            {summary.mission_ended || !summary.connected
+              ? "Last mode"
+              : summary.hq_mode === true
+                ? "Mode"
+                : "In control"}
           </dt>
           <dd className="m-0 flex flex-wrap gap-1.5">
             <ModeBadge mode={summary.mode} />
@@ -201,7 +209,7 @@ function Facts({ summary, now, onChanged }: SessionProps) {
       </dl>
       {summary.mission_ended ? null : (
         <div className="ml-auto">
-          <SessionControls summary={summary} onChanged={onChanged} />
+          <SessionControls summary={summary} now={now} onChanged={onChanged} />
         </div>
       )}
     </div>

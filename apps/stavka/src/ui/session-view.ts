@@ -1,16 +1,17 @@
-import type {
-  CommandState,
-  Debrief,
-  DecisionEntry,
-  DecisionOrderDetail,
-  ModelPause,
-  ReceiptEntry,
-  SessionSummary,
-  UnmatchedReceipt,
+import {
+  type CommandState,
+  type Debrief,
+  DECISION_LIST_LIMITS,
+  type DecisionEntry,
+  type DecisionOrderDetail,
+  type ModelPause,
+  type ReceiptEntry,
+  type SessionSummary,
+  type UnmatchedReceipt,
 } from "@stavka/commander-api";
 import type { Command, GroupState, HqState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
-import { duration } from "./format";
+import { duration, span } from "./format";
 
 /** A disconnected mission may resume. Only an explicit mission end is final. */
 export const sessionGroups = (rows: ReadonlyArray<SessionSummary>) => ({
@@ -75,10 +76,65 @@ export const revokeDialog = (
 });
 
 /**
+ * The dialog before a native seat is switched to rules, which gives the seat
+ * up for the rest of the mission as a revoke does; `null` on a squad session,
+ * where the owner can switch back.
+ */
+export const rulesDialog = (
+  session: string,
+  faction: string,
+  summary: Pick<SessionSummary, "hq_mode">,
+) =>
+  summary.hq_mode === true
+    ? {
+        action: "Switch to rules",
+        title: `Switch ${session} · ${faction} to rules?`,
+        description: `The commander seat goes back to the game's own AI commander for the rest of this mission: ${HQ_RETURN_FINAL}`,
+      }
+    : null;
+
+/** A grant with this little time, or this share of its budget, left is about to end. */
+const GRANT_ENDING_MS = 10 * 60_000;
+const GRANT_ENDING_SHARE = 0.9;
+
+/**
+ * Where a grant stands. `spent` and `expired` grants let no model decide;
+ * `ending` still does, but the session goes to the rules within minutes or a
+ * few requests unless the owner renews it.
+ */
+export const grantStanding = (
+  grant: NonNullable<SessionSummary["grant"]>,
+  now: number,
+): "live" | "ending" | "spent" | "expired" =>
+  grant.expires_at_ms <= now
+    ? "expired"
+    : grant.requests_used >= grant.request_budget
+      ? "spent"
+      : grant.expires_at_ms - now <= GRANT_ENDING_MS ||
+          grant.requests_used >= grant.request_budget * GRANT_ENDING_SHARE
+        ? "ending"
+        : "live";
+
+/** "under 1 min", "24 min", "1 h 12 min": the time a grant has left, never rounded up. */
+export const timeLeft = (ms: number): string =>
+  ms < 60_000 ? "under 1 min" : ms < 3_600_000 ? `${Math.floor(ms / 60_000)} min` : span(ms / 1000);
+
+/** Why LLM mode cannot be switched on now, or `null` when it can: the Commander refuses it without a live grant. */
+export const llmBlocked = (summary: Pick<SessionSummary, "grant">, now: number): string | null => {
+  if (summary.grant === null) return "Grant AI first";
+  const standing = grantStanding(summary.grant, now);
+  return standing === "expired"
+    ? "The grant has expired: renew it first"
+    : standing === "spent"
+      ? "The grant's budget is spent: renew it first"
+      : null;
+};
+
+/**
  * What a grant authorizes on a native-seat session (`hq_mode`), shown in the
  * grant dialog and by `stavka session grant`; `null` on a squad session.
  */
-export const hqGrantNote = (
+const hqGrantNote = (
   summary: Pick<SessionSummary, "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
 ): string | null =>
@@ -142,6 +198,30 @@ export const grantActionLabel = (
         ? "Grant AI and squads"
         : "Grant";
 
+/**
+ * The grant dialog: what a grant authorizes and when it ends, and what a
+ * renewal does to the grant before it. The squads and construction sections
+ * (`hqSquadsGrant`, `hqConstructionGrant`) follow it.
+ */
+export const grantDialog = (
+  session: string,
+  faction: string,
+  epoch: number,
+  summary: Pick<SessionSummary, "grant" | "hq_mode"> &
+    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
+) => ({
+  title: summary.grant === null ? "Grant AI" : "Renew the AI grant",
+  description: [
+    `Authorizes model use for ${session}, faction ${faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the mission restarts.`,
+    summary.grant === null
+      ? null
+      : "It replaces the current grant, and its count of requests starts at 0.",
+    hqGrantNote(summary),
+  ]
+    .filter((line) => line !== null)
+    .join(" "),
+});
+
 /** Whether a grant on this session must acknowledge squads (`GrantRequest.hq_squads`). */
 export const grantAcknowledgesSquads = (
   summary: Pick<SessionSummary, "hq_mode"> &
@@ -172,6 +252,15 @@ export const HQ_EXECUTION_NOT_REPORTED =
   "A task here says only that the game created it, and Activity only what the addon reports doing for it. A base is taken only when its objective reads friendly, and built only when the game reports the new base.";
 
 const COMMANDER_ID = /^([dc])(\d+)-(\d+)$/;
+
+/**
+ * The mission epoch of a decision or command from before this one, or `null`
+ * for this epoch's own: the session keeps earlier epochs' entries in its lists.
+ */
+export const earlierEpoch = (id: string, epoch: number): number | null => {
+  const match = COMMANDER_ID.exec(id);
+  return match === null || match[2] === String(epoch) ? null : Number(match[2]);
+};
 
 /**
  * Whether a decision (`d`) or command (`c`) id is the Commander's own for
@@ -265,6 +354,37 @@ export const hqControl = (detail: {
     detail: HQ_GRANT_WINDOW,
     tone: "muted",
   };
+};
+
+/**
+ * Who holds control of a squad session: the mode while it is live. An ended
+ * or disconnected session never claims live control, as in `hqControl`.
+ */
+export const squadControl = (
+  summary: Pick<SessionSummary, "mode" | "mission_ended" | "connected">,
+): {
+  readonly word: string;
+  readonly text: string;
+  readonly detail: null;
+  readonly tone: "accent" | "plain" | "warn" | "muted";
+} => {
+  if (summary.mission_ended)
+    return { word: "ENDED", text: "Mission ended.", detail: null, tone: "muted" };
+  if (!summary.connected)
+    return { word: "LAST KNOWN", text: "Disconnected; not live.", detail: null, tone: "muted" };
+  switch (summary.mode) {
+    case "llm":
+      return { word: "LLM", text: "The model general commands.", detail: null, tone: "accent" };
+    case "rule":
+      return { word: "RULES", text: "The rule commander commands.", detail: null, tone: "plain" };
+    case "degraded":
+      return {
+        word: "DEGRADED",
+        text: "The rule commander commands while the general's tier is unavailable.",
+        detail: null,
+        tone: "warn",
+      };
+  }
 };
 
 /** The owner's mode in words, shown beside who holds a native seat. */
@@ -456,6 +576,31 @@ export const SCHEDULED_TRIGGER = "alarm";
 export const triggerText = (trigger: string): string =>
   trigger === SCHEDULED_TRIGGER ? "scheduled" : trigger;
 
+/** The line of a decision in the list: its intent, or why it has none. */
+export const decisionIntentText = (
+  decision: Pick<DecisionEntry, "intent" | "status" | "inference_status">,
+): string => {
+  if (decision.intent !== "") return decision.intent;
+  if (decision.status === "pending") return "Deciding…";
+  if (decision.status === "failed")
+    return `No decision: ${decision.inference_status === null ? "the call failed" : `the model call ended as ${decision.inference_status}`}.`;
+  return "No stated intent";
+};
+
+/** Said under the decision list once it is at a limit, so that its end is not taken for the start of the mission. */
+export const decisionsCutText = (
+  decisions: ReadonlyArray<Pick<DecisionEntry, "actor">>,
+): string | null => {
+  const full = (["general", "rule", "sergeant"] as const).some(
+    (actor) =>
+      decisions.filter((decision) => decision.actor === actor).length >=
+      DECISION_LIST_LIMITS[actor],
+  );
+  return full
+    ? `Older decisions are not listed: the list keeps the newest ${DECISION_LIST_LIMITS.general} of the general, ${DECISION_LIST_LIMITS.rule} of the rules and ${DECISION_LIST_LIMITS.sergeant} of the sergeants.`
+    : null;
+};
+
 /**
  * Whether a player has taken a squad, as the addon reports it on the group's
  * row (`controllable: false`), and what that means for the Commander. `null`
@@ -629,7 +774,12 @@ export interface PauseNotice {
   /** `error` when a key was rejected: nothing recovers until the operator acts. */
   readonly tone: "alert" | "error";
   readonly title: string;
+  /** The whole notice: `lasting` and `retry` in sentences. */
   readonly text: string;
+  /** What holds while the notice stands. */
+  readonly lasting: string;
+  /** When the paused path is tried again, counted down: it changes every second. */
+  readonly retry: string;
   /** When the paused path is tried again, for a tooltip with the wall-clock time. */
   readonly until_ms: number;
 }
@@ -650,6 +800,11 @@ const retry = (pause: ModelPause, now: number, what: string): string =>
 export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArray<PauseNotice> => {
   const notices: Array<PauseNotice> = [];
   const { degraded, sergeants_suspended: sergeants } = summary;
+  const words = (lasting: string, again: string, flagged: boolean) => ({
+    text: [lasting, again, ...(flagged ? [KEY_REJECTED] : [])].join(" "),
+    lasting: flagged ? `${lasting} ${KEY_REJECTED}` : lasting,
+    retry: again,
+  });
   if (degraded != null) {
     const waiting = summary.mode === "degraded";
     notices.push({
@@ -658,13 +813,13 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
       title: waiting
         ? `Degraded: ${degraded.reason}`
         : `Retrying after degraded: ${degraded.reason}`,
-      text: [
+      ...words(
         waiting
           ? "The rule commander has the session."
           : "The session is back in LLM mode on probation.",
         retry(degraded, now, "The general's tier"),
-        ...(degraded.flagged ? [KEY_REJECTED] : []),
-      ].join(" "),
+        degraded.flagged,
+      ),
       until_ms: degraded.until_ms,
     });
   }
@@ -673,11 +828,11 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
       kind: "sergeants",
       tone: sergeants.flagged ? "error" : "alert",
       title: `Sergeants suspended: ${sergeants.reason}`,
-      text: [
+      ...words(
         "The general keeps deciding and urgent events go to it directly.",
         retry(sergeants, now, "The sergeant tier"),
-        ...(sergeants.flagged ? [KEY_REJECTED] : []),
-      ].join(" "),
+        sergeants.flagged,
+      ),
       until_ms: sergeants.until_ms,
     });
   }

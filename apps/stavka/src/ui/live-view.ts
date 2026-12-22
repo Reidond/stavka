@@ -43,9 +43,8 @@ export const retryText = (read: Pick<ReadState, "reading" | "nextAt">, now: numb
 };
 
 /**
- * The view of an ended native-seat session: a fresh read shows the final
- * state, so it reads FINAL, never LIVE. Stale and failed reads keep their
- * notices.
+ * The view of an ended session: a fresh read shows the final state, so it
+ * reads FINAL, never LIVE. Stale and failed reads keep their notices.
  */
 export const finalView = (view: LiveView): LiveView =>
   view.state === "live"

@@ -51,6 +51,10 @@ uses `module.registerHooks()` (4.23 does), the flag can go.
 - Text on stdout by default. `--json` prints the operator API's answer instead, as one JSON document.
 - What a dialog or hint of the web UI would say (what a grant authorizes, whether a debrief will use
   a model, how many players a restart drops) goes to stderr, so stdout stays the answer.
+- The text says of a state what the war room and the Models page say, from the same functions: a grant
+  is `spent`, `expired` or `about to end` (10 minutes or a tenth of its budget left), a tier at its cap
+  refuses calls, a decision without an intent is `Deciding…` or says why there is none, a decision or
+  command of an earlier mission names its `epoch`, and a list of decisions that is full says so.
 - A failure is printed on stderr with its code and, when the CLI knows it, the command to run next.
   That includes a command line it does not understand: stdout stays empty and the message names the
   `--help` to read.
@@ -78,8 +82,8 @@ and 409, anything else), read from the contract itself.
   decision that changed is printed again whole: the last line with an `id` is how it stands. Who
   commands and whether the game is connected is said on stderr when it changes, in the words of the
   war room: `LLM`, `RULES` or `DEGRADED`, and on a native commander seat `PLAYER` while a human holds
-  it, else `LLM`, `GAME AI` or `WAITING`. When nobody reads its stdout any more it ends at the next
-  decision it would print.
+  it, else `LLM`, `GAME AI` or `WAITING`; `LAST KNOWN` while the game is gone and `ENDED` once the
+  mission is over. When nobody reads its stdout any more it ends at the next decision it would print.
 - `host check` and `host install` read the host until the check or the install has ended.
 
 All three wait out a network that is gone for less than two minutes and say so on stderr. After that
@@ -89,11 +93,12 @@ command names the one that reads it later.
 
 ## Confirmation
 
-Stop, restart, install, end mission, revoke and rewrite ask for confirmation. Without `--yes`, the
-CLI refuses the action unless stdin and stdout are both a terminal: it asks on stdout, and a question
-must not end up in a file. The web UI and CLI share the confirmation for
-revoking AI. The CLI also asks before rewriting a debrief because that authorizes a model call
-outside any grant.
+Stop, restart, install, end mission, revoke and rewrite ask for confirmation, and so does a switch to
+rules on a native seat, which gives the seat back to the game for the rest of the mission. Without
+`--yes`, the CLI refuses the action unless stdin and stdout are both a terminal: it asks on stdout,
+and a question must not end up in a file. The web UI and the CLI share the dialogs of a grant, a
+revoke and a switch to rules. The CLI also asks before rewriting a debrief because that authorizes a
+model call outside any grant.
 
 ## Authentication
 
@@ -139,7 +144,8 @@ never part of `pnpm verify` or CI.
   origin and a stand-in `cloudflared`: every command the help lists reaches its endpoint with the
   token and exits 0, the token is never printed, an unconfirmed destructive command changes
   nothing, and without a login nothing is sent. A new command needs an entry in its table. Beside
-  it, `output.tear.ts` holds what a failed command prints, and `follow-decisions.tear.ts` and
+  it, `output.tear.ts` holds what a failed command prints, `states.tear.ts` what the text says of a
+  grant, a cap, a decision and an earlier mission, and `follow-decisions.tear.ts` and
   `follow-check.tear.ts` run the commands that follow against the built stack.
 
 To add an operator feature: add the endpoint to `@stavka/operator-api`, implement it in the Worker,

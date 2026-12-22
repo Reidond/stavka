@@ -1,0 +1,224 @@
+// Pass 1. What the text of `stavka` says of a state that the bare numbers do
+// not (`apps/cli/README.md`, "Output and exit codes"), in the words of the war
+// room and the Models page: where a grant stands, that a tier refuses calls,
+// why a decision has no intent, what is from an earlier mission, and that a
+// full list has left the older decisions out.
+//
+// - state-said: each thing shown carries the marks of its state, and no other.
+// - cut-said: the text says that older decisions are not listed when the
+//   session's list is full, unless `--limit` ended it.
+// - json-as-answered: with `--json` the decisions are the answer's, with no word added.
+import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
+
+import { FACTION, SESSION, type Told } from "../support/operator-origin.ts";
+import { type Outcome, stavkaCli } from "../support/stavka-cli.ts";
+
+const O = "/api/operator";
+const ONE = [SESSION, FACTION];
+const S = `GET ${O}/sessions/${SESSION}/factions/${FACTION}`;
+/** One clock for every case, so that a run repeated in a later trial is the same run. */
+const NOW = Date.now();
+const MINUTE = 60_000;
+
+const MARKS = [
+  "about to end",
+  "spent",
+  "expired",
+  "The cap is $0",
+  "Cap reached",
+  "Deciding…",
+  "No decision: the model call ended as timeout.",
+  "No decision: the call failed.",
+  "No stated intent",
+  "epoch 2",
+  "epoch 3",
+] as const;
+type Mark = (typeof MARKS)[number];
+const CUT = "Older decisions are not listed";
+
+interface Case {
+  readonly args: ReadonlyArray<string>;
+  readonly told: ReadonlyArray<Told>;
+  /** The text is read by the line, or by the paragraph. */
+  readonly by: "\n" | "\n\n";
+  /** The marks of each thing shown, by a text only its first line or paragraph has. */
+  readonly marks: Readonly<Record<string, ReadonlyArray<Mark>>>;
+  /** For a list of decisions: whether it says that older ones are left out, and the ids `--json` prints. */
+  readonly list?: { readonly cut: boolean; readonly ids: string[] };
+}
+
+/** The stand-in's grant: 500 requests, for the epoch that runs. */
+const grant = (used: number, minutes: number, marks: ReadonlyArray<Mark>, ended = false): Case => ({
+  args: ["session", "show", ...ONE],
+  told: [
+    {
+      route: S,
+      answers: [
+        {
+          but: {
+            summary: {
+              mission_ended: ended,
+              grant: { requests_used: used, expires_at_ms: NOW + minutes * MINUTE },
+            },
+          },
+        },
+      ],
+    },
+  ],
+  by: "\n",
+  marks: { "AI grant:": marks },
+});
+
+const tier = (cap: number, spent: number, marks: ReadonlyArray<Mark>): Case => ({
+  args: ["models", "tiers"],
+  told: [
+    {
+      route: `GET ${O}/models/tiers`,
+      answers: [{ but: { tiers: { "stavka/commander": { daily_spend_cap_usd: cap } } } }],
+    },
+    {
+      route: `GET ${O}/models/usage`,
+      answers: [
+        {
+          but: {
+            // The next day too, for a run over midnight UTC.
+            rows: [NOW, NOW + 1440 * MINUTE].map((at) => ({
+              day: new Date(at).toISOString().slice(0, 10),
+              tier: "stavka/commander",
+              model: "anthropic/claude-x-1",
+              calls: 1,
+              input_tokens: 10,
+              output_tokens: 5,
+              spend_usd: spent,
+            })),
+          },
+        },
+      ],
+    },
+  ],
+  by: "\n\n",
+  marks: { "stavka/sergeant ·": [], "stavka/commander ·": marks, "stavka/heavy ·": [] },
+});
+
+/** Ids are `d<epoch>-<n>`; the stand-in's mission is epoch 3. */
+const MIXED = [
+  { id: "d3-5", status: "pending", intent: "", inference_status: null, orders: [] },
+  { id: "d3-4", status: "failed", intent: "", inference_status: "timeout", orders: [] },
+  { id: "d3-3", status: "failed", intent: "", inference_status: null, orders: [] },
+  { id: "d3-2", status: "applied", intent: "", orders: [] },
+  { id: "d3-1", status: "applied" },
+  { id: "d2-9", status: "applied" },
+  { id: "d2-8", status: "failed", intent: "", inference_status: "timeout", orders: [] },
+];
+const MIXED_MARKS: Case["marks"] = {
+  "d3-5": ["Deciding…"],
+  "d3-4": ["No decision: the model call ended as timeout."],
+  "d3-3": ["No decision: the call failed."],
+  "d3-2": ["No stated intent"],
+  "d3-1": [],
+  "d2-9": ["epoch 2"],
+  "d2-8": ["No decision: the model call ended as timeout.", "epoch 2"],
+};
+/** As many decisions of the rules as a session lists. */
+const FULL = Array.from({ length: 100 }, (_, at) => ({ id: `d3-${200 - at}`, actor: "rule" }));
+
+const decisions = (
+  rows: ReadonlyArray<{ readonly id: string }>,
+  flags: ReadonlyArray<string>,
+  marks: Case["marks"],
+  cut: boolean,
+  shown = rows.length,
+): Case => ({
+  args: ["session", "decisions", ...ONE, ...flags],
+  // An ended mission, so that `--follow` prints the list and ends.
+  told: [{ route: S, answers: [{ but: { summary: { mission_ended: true }, decisions: rows } }] }],
+  by: "\n\n",
+  marks,
+  list: { cut, ids: rows.slice(0, shown).map(({ id }) => id) },
+});
+
+const CASES: Readonly<Record<string, Case>> = {
+  "a live grant": grant(12, 60, []),
+  "a grant for five more minutes": grant(12, 5, ["about to end"]),
+  "a grant with few requests left": grant(460, 60, ["about to end"]),
+  "a spent grant": grant(500, 60, ["spent"]),
+  "an expired grant": grant(12, -5, ["expired"]),
+  "the grant of an ended mission": grant(12, 5, [], true),
+  "a tier under its cap": tier(10, 9.5, []),
+  "a tier at its cap": tier(10, 10, ["Cap reached"]),
+  "a closed tier": tier(0, 0, ["The cap is $0"]),
+  decisions: decisions(MIXED, [], MIXED_MARKS, false),
+  "decisions, followed": decisions(MIXED, ["--follow"], MIXED_MARKS, false),
+  "a full list": decisions(FULL, [], { "d3-200": [], "d3-101": [] }, true),
+  "a full list, followed": decisions(FULL, ["--follow"], { "d3-200": [], "d3-101": [] }, true),
+  "the newest of a full list": decisions(FULL, ["--limit", "3"], { "d3-198": [] }, false, 3),
+  commands: {
+    args: ["session", "commands", ...ONE],
+    told: [
+      {
+        route: S,
+        answers: [
+          { but: { receipts: [{ command_id: "c3-1" }, { command_id: "c2-7" }], decisions: [] } },
+        ],
+      },
+    ],
+    by: "\n",
+    marks: { "c3-1": [], "c2-7": ["epoch 2"] },
+  },
+};
+const NAMES = Object.keys(CASES);
+
+const cli = stavkaCli();
+
+export default test<string, { done: string[] }, { cli: typeof cli }>({
+  id: "cli-states",
+  maxSteps: 8,
+  hosts: { cli },
+  state: () => ({ done: [] }),
+  choices: (w): Choice<string>[] =>
+    NAMES.filter((name) => !w.state.done.includes(name)).map((name) => choice(name)),
+  act(w, name) {
+    w.state.done.push(name);
+    const { args, told, list } = CASES[name] as Case;
+    w.hosts.cli.send([
+      { args, signedIn: true, told },
+      ...(list === undefined ? [] : [{ args: [...args, "--json"], signedIn: true, told }]),
+    ]);
+  },
+  reply(w, _sent, raw) {
+    const { by, marks, list } = CASES[w.state.done.at(-1) ?? ""] as Case;
+    const [text, json] = raw as ReadonlyArray<Outcome>;
+    if (text === undefined) return;
+    expect(text.exit, "run-succeeds").toEqual(0);
+    const parts = text.stdout.split(by);
+    const said = Object.keys(marks).map((thing) => {
+      const part = parts.find((each) => each.includes(thing));
+      return [
+        thing,
+        part === undefined ? "not shown" : MARKS.filter((mark) => part.includes(mark)),
+      ];
+    });
+    expect(Object.fromEntries(said), "state-said").toEqual(marks);
+    if (list === undefined || json === undefined) return;
+    expect(`${text.stdout}${text.stderr}`.includes(CUT), "cut-said").toEqual(list.cut);
+    const follows = json.args.includes("--follow");
+    const rows = (
+      follows
+        ? json.stdout
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as unknown)
+            .reverse()
+        : JSON.parse(json.stdout)
+    ) as ReadonlyArray<{ readonly id: string }>;
+    expect(
+      {
+        exit: json.exit,
+        ids: rows.map(({ id }) => id),
+        worded: `${json.stdout}${json.stderr}`.includes(CUT),
+      },
+      "json-as-answered",
+    ).toEqual({ exit: 0, ids: list.ids, worded: false });
+  },
+  check() {},
+});
