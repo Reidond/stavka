@@ -183,9 +183,8 @@ class StavkaRuntime
 
   void Update(float timeSlice)
   {
-    // A bridge that stopped leaves a vanilla server behind.
-    if (!active && opposition) { opposition.Stop(); opposition = null; }
-    if (!active && hq) hq.Release("bridge stopped");
+    // A bridge that stopped leaves the game's own rules behind.
+    if (!active) Leave("bridge stopped");
     if (!active || !Replication.IsServer()) return;
     float now = registry.Now();
     if (now >= refreshAt)
@@ -474,8 +473,8 @@ class StavkaRuntime
     string outcome = Outcome(endData, config, summary);
     if (!summary.IsEmpty()) Print(Tag() + "Mission ended: " + summary + ".", LogLevel.NORMAL);
     else Print(Tag() + "Mission ended without native end data.", LogLevel.NORMAL);
-    if (opposition) { opposition.Stop(); opposition = null; }
-    if (hq) { hq.Release("mission ended"); hq.granted = false; }
+    Leave("mission ended");
+    if (hq) hq.granted = false;
     if (!active || !connected || !reportOutcome || outcome.IsEmpty() || ended)
     {
       if (reportOutcome) snapshot.outcomeJson = outcome;
@@ -489,11 +488,19 @@ class StavkaRuntime
     nextRequest = 0;
   }
 
+  // The patrols' observers and flag, the seizing rule and the HQ seat go back
+  // to the game, each once.
+  void Leave(string why)
+  {
+    if (opposition) { opposition.Stop(); opposition = null; }
+    if (registry) registry.Leave();
+    if (hq) hq.Release(why);
+  }
+
   void Stop()
   {
     active = false;
-    if (opposition) { opposition.Stop(); opposition = null; }
-    if (hq) hq.Release("mission ended");
+    Leave("mission ended");
     generation++;
     transport.Abandon();
     if (!connected) return;
@@ -516,6 +523,8 @@ modded class SCR_BaseGameMode
     // Seats, holds and providers are per world. Other modded game modes that
     // register a provider do it after super.OnGameModeStart, so after this.
     StavkaHq.ResetWorld();
+    // A bridge of the last world that never ended must not decide this one's.
+    SCR_CampaignSeizingComponent.s_bStavkaAISeizing = false;
     // Squad execution follows the seats' events; it keeps no state across
     // worlds that the reset above would need to clear.
     StavkaHqSquads.Subscribe();

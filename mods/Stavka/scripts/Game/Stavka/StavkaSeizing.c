@@ -12,15 +12,28 @@
 // player requirement is lifted, and nothing else: radius, timer, radio
 // coverage, the contest rule and the ownership change are the engine's own.
 // The switch is off unless the bridge turns it on in this game process, so a
-// server that only has the addon loaded keeps vanilla Conflict.
+// server that only has the addon loaded keeps vanilla Conflict. When the bridge
+// stops the switch goes off, and each base asks for a player again at its next
+// evaluation, 1 to 3.6 s later.
 modded class SCR_CampaignSeizingComponent
 {
   static bool s_bStavkaAISeizing;
+  // This base's requirement was lifted here, and is the world's to have back.
+  protected bool m_bStavkaLifted;
 
   //------------------------------------------------------------------------------------------------
   override protected void EvaluatePrevailingFaction()
   {
-    if (s_bStavkaAISeizing && m_bCapturingRequiresPlayer) m_bCapturingRequiresPlayer = false;
+    if (s_bStavkaAISeizing && m_bCapturingRequiresPlayer)
+    {
+      m_bCapturingRequiresPlayer = false;
+      m_bStavkaLifted = true;
+    }
+    else if (!s_bStavkaAISeizing && m_bStavkaLifted)
+    {
+      m_bCapturingRequiresPlayer = true;
+      m_bStavkaLifted = false;
+    }
     super.EvaluatePrevailingFaction();
   }
 

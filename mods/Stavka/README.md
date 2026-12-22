@@ -36,7 +36,8 @@ SCR_CampaignSeizingComponent`. Conflict's base prefab
 that attribute on the authority once the bridge has started (the log says
 `Conflict bases can be seized by AI squads without a player in the capture
 area.`), and never otherwise: a server that only loads the addon, with no
-enabled profile, plays vanilla Conflict. Everything else is the engine's: the
+enabled profile, plays vanilla Conflict. When the bridge stops the attribute
+goes back ("When the bridge stops" below). Everything else is the engine's: the
 50 m area, the timer (15 to 90 s by the number of attackers, longer with
 services), the radio rule (a base must be in range of the attacker's
 headquarters network), the owner change and what follows from it. The log
@@ -136,6 +137,27 @@ To go back to undefended bases, set `"opposition": false` in
 `$profile:stavka.json` and restart the server; the log then says `Opposition:
 off in the profile; the engine's ambient patrols stay asleep.` A server that
 only loads the addon, with no enabled profile, is unchanged.
+
+When the bridge stops, for good or at the mission's end, the rest of the match
+is the game's (`StavkaRuntime.Leave`, `StavkaGroups.Leave`):
+
+- each base asks for a player in its capture area again, at its next
+  evaluation, 1 to 3.6 s later; a capture by AI alone that is running ends
+  there;
+- the patrols' observers and the `SpawnAI` flag go;
+- every Commander order ends (`control_lost` in the log), its waypoint is
+  removed, and the engine may put the squads to sleep again
+  (`AIAgent.SetPermanentLOD` gets its old value).
+
+What was done is not undone: the Commander's squads stay in the world and
+defend themselves where they stand, bases keep the owner they have, and the
+antennas stay, because without them bases already held would fall out of their
+faction's radio network. A mission's own squads that the bridge adopted do not
+get back the waypoints they had before the first order. The log:
+
+```text
+[Stavka] The bridge is over: seizing a base needs a player again; 4 squads stay in the world without orders, 2 antennas stay.
+```
 
 Manpower returns with held bases: one a minute for each base of the
 commander's faction, headquarters included, up to the profile's `manpower`

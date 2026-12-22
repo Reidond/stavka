@@ -71,6 +71,8 @@ class StavkaGroups
   // Set by the bridge: lift Conflict's player requirement for seizing once
   // the campaign exists.
   bool allowAISeizing;
+  // The bridge is over and the squads are the game's (Leave).
+  bool left;
   // Set by the bridge: manpower comes back with ground held (Income).
   bool income;
   // Set by the bridge in HQ mode (StavkaHq.c): the only command is
@@ -461,7 +463,7 @@ class StavkaGroups
 
   void KeepNativeAIActive(StavkaManagedGroup managed)
   {
-    if (!managed.spawnedByStavka || !managed.entity) return;
+    if (left || !managed.spawnedByStavka || !managed.entity) return;
     managed.entity.ActivateAI();
     array<AIAgent> agents = {};
     managed.entity.GetAgents(agents);
@@ -483,6 +485,27 @@ class StavkaGroups
       if (agent) agent.SetPermanentLOD(previous);
     }
     managed.previousLods.Clear();
+  }
+
+  // The direct-squad bridge is over: what it changed in the game's rules goes
+  // back, and its squads are the game's. Bases need a player to be seized
+  // again (StavkaSeizing.c), no squad keeps a waypoint of the Commander's, and
+  // the engine may put them to sleep. What was done stays: squads in the
+  // world, bases taken, and antennas, without which bases already held would
+  // fall out of their faction's radio network.
+  void Leave()
+  {
+    if (left || hq) return;
+    left = true;
+    allowAISeizing = false;
+    SCR_CampaignSeizingComponent.s_bStavkaAISeizing = false;
+    foreach (string id, StavkaManagedGroup managed : groups)
+    {
+      Cancel(managed, "control_lost");
+      ReleaseNativeAI(managed);
+      managed.state.status = "idle";
+    }
+    Print("[Stavka] The bridge is over: seizing a base needs a player again; " + groups.Count().ToString() + " squads stay in the world without orders, " + antennas.Count().ToString() + " antennas stay.", LogLevel.NORMAL);
   }
 
   // The waypoint of an order, placed and given to the squad; null when the
