@@ -60,6 +60,10 @@ class StavkaConfig
   // when there is no profile or it is turned off, which is nobody's mistake.
   string rejected;
 
+  // The worlds this process has started a bridge from the profile in. A static
+  // outlives its world.
+  protected static int s_iWorlds;
+
   bool Load()
   {
     if (!LoadFrom(PROFILE_PATH)) return false;
@@ -68,7 +72,16 @@ class StavkaConfig
     // Commander and not a replay of the previous process's tick ids.
     string stamped;
     if (System.GetCLIParam("stavkaEpoch", stamped) && !ApplyProcessEpoch(stamped)) return false;
-    return ApplyStartParameters();
+    if (!ApplyStartParameters()) return false;
+    // The game loads the world again in the same process after a match
+    // (SCR_BaseGameMode.RestartSession, 75 s after its end unless the server
+    // says otherwise). That world's bridge starts again at tick 0, so it is
+    // the next epoch. The stamp is the clock in seconds and a world lasts
+    // longer than one, so the next process is still above every epoch of this.
+    if (epoch > 2147483647 - s_iWorlds) return Refuse("mission_epoch");
+    epoch += s_iWorlds;
+    s_iWorlds++;
+    return true;
   }
 
   // Accepts a positive decimal integer of at most 2147483647 with no sign,

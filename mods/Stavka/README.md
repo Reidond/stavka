@@ -24,7 +24,10 @@ development-only addon `mods/StavkaTools`, loaded beside this one by
 Start parameters the addon reads: `-stavkaEpoch <n>`, the mission epoch of this
 game process (1 to 2147483647), which replaces the profile's `mission_epoch`
 (the host image sets it at every start), the HQ parameters under "The native HQ
-seat", and `-stavkaHqStockFlags 1` ("AI squads for the HQ seat").
+seat", and `-stavkaHqStockFlags 1` ("AI squads for the HQ seat"). The game loads
+its world again in the same process after a match
+(`SCR_BaseGameMode.RestartSession`, 75 s after the end in Conflict); each such
+world takes the next epoch, one above the last.
 
 `scripts/Game/Stavka/StavkaSeizing.c` is a `modded class
 SCR_CampaignSeizingComponent`. Conflict's base prefab
@@ -295,11 +298,12 @@ A base outside the faction's radio range, other than a headquarters, reads as
 - `revision` goes up when the seat or the options change, and never goes
   back within an epoch: the Commander refuses an applied tick with an older
   revision (400). A restart needs a new epoch; a reconnect of the same process
-  continues its revisions. A new process (a restarted server or a reloaded
-  world) starts again at 1 and its tick ids from the start, so it must connect
-  with a greater `mission_epoch` (`-stavkaEpoch`, which the host image stamps
-  at every start). One that reuses the epoch fails safely: a lower revision
-  gets 400, and a stale tick id may also get 409; the bridge stops.
+  continues its revisions. A restarted server or a reloaded world starts again
+  at 1 and its tick ids from the start, so it connects with a greater
+  `mission_epoch`: the host image stamps every start (`-stavkaEpoch`), and the
+  addon adds one for every world after the first in the same process. A bridge
+  that reuses the epoch fails safely: a lower revision gets 400, and a stale
+  tick id may also get 409; the bridge stops.
 - `tasks` lists the live Seize tasks this seat made.
 - The only command is
   `{"type":"select_hq_task","params":{"option_id":…,"revision":…}}`. The
