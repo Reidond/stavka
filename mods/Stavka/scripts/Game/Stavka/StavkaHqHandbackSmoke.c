@@ -1,0 +1,508 @@
+// The commander role taken while an Establish task is open, then given back,
+// enabled only by the authority's start parameters
+//   -stavkaSmoke 1 -stavkaSmokeHqHandback 1
+//   [-stavkaSmokeHqFaction US|USSR]            (default US)
+//   [-stavkaSmokeHqHandbackCase drive|layout]  (default: both, in this order)
+//   [-stavkaSmokeMinutes N]                    (default 40; the wall on world time)
+// on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
+// credentials, model or players.
+//
+// The takeovers are SIMULATED: SetFactionCommander with an id no player has,
+// as the squads and provider runs do it. The run with a real player is
+// StavkaHqPlayerSmoke.c. Everything else is the production path behind the
+// acceptance transport: the seat, the truck, the lease, the charge, the work.
+//
+//   drive   the role is taken while the crewed truck is on its way and nothing
+//           is placed. Before it is given back a soldier is put on the task as
+//           its assignee (simulated, the game's own list): the task must be
+//           left alone. Once the assignee is off it, an Establish option must
+//           be offered again or the task be at work again.
+//   layout  the role is taken with a paid layout partly built. Once it is
+//           back, the same layout must be worked on again and be built, with
+//           the one charge it had.
+// In both, nothing Stavka does may change while the role is held, and the
+// truck's box may only ever lose the one catalog price. A delivery that fails
+// before anything is placed is followed by another site; a case that never came
+// up by the wall ends UNPROVEN.
+//
+// The result is $profile:stavka-hq-handback-smoke-result.json.
+class StavkaHqHandbackSmoke
+{
+  static const int FAKE_PLAYER_ID = 4245;
+  static const float SETTLE_SECONDS = 60;
+  static const float CONTROL_SECONDS = 20;
+  static const float OPTION_SECONDS = 120;
+  static const float TASK_SECONDS = 30;
+  static const float DRIVE_SECONDS = 20 * 60;
+  static const float PAID_SECONDS = 10 * 60;
+  static const float BUILT_SECONDS = 25 * 60;
+  static const float HOLD_SECONDS = 25;
+  static const float ASSIGNED_SECONDS = 15;
+  // How long Stavka has to work on the task again or offer another one.
+  static const float AGAIN_SECONDS = 180;
+  // The truck is on its way once it covered this much.
+  static const float UNDER_WAY = 20;
+  static const int CATALOG = 500;
+
+  ref StavkaRuntime bridge;
+  ref StavkaFixtureTransport wire;
+  string engine = "US";
+  bool wantDrive = true;
+  bool wantLayout = true;
+  ref array<string> results = {};
+  ref array<string> unproven = {};
+  bool failed;
+  bool done;
+  float wall = 40 * 60;
+  float startedAt = -1;
+  float lastStep;
+  // settle | control | option | task | drive | site | held | assigned | again | built
+  string phase = "settle";
+  float phaseAt;
+  int selections;
+  string taskId;
+  vector truckFrom;
+  bool truckSeen;
+
+  // The takeover under way: "drive" or "layout", and what held at it.
+  string which;
+  ref StavkaHqPlayerCounters before;
+  IEntity truck;
+  float box = -1;
+  float valueAt = -1;
+  float required = -1;
+  IEntity layout;
+  string holdFault;
+  float backAt;
+  ref SCR_TaskExecutor assignee;
+  string assignedFault;
+
+  static bool Requested()
+  {
+    string value;
+    return System.GetCLIParam("stavkaSmoke", value) && value == "1"
+      && System.GetCLIParam("stavkaSmokeHqHandback", value) && value == "1";
+  }
+
+  void StavkaHqHandbackSmoke()
+  {
+    string side;
+    if (System.GetCLIParam("stavkaSmokeHqFaction", side) && side == "USSR") engine = "USSR";
+    string minutes;
+    if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
+    string named;
+    if (System.GetCLIParam("stavkaSmokeHqHandbackCase", named))
+    {
+      wantDrive = named != "layout";
+      wantLayout = named != "drive";
+    }
+    StavkaConfig shared = new StavkaConfig();
+    shared.enabled = true;
+    shared.hqMode = true;
+    shared.hqSquads = true;
+    shared.hqConstruction = true;
+    shared.hqDual = false;
+    shared.sessionId = "everon-hq-handback-smoke";
+    shared.missionId = "everon-hq-handback-smoke";
+    shared.mapName = "Everon";
+    shared.epoch = 1;
+    shared.uploadTerrain = false;
+    StavkaConfig config = shared.Side(engine);
+    config.hqSquads = true;
+    config.hqConstruction = true;
+    wire = new StavkaFixtureTransport();
+    bridge = new StavkaRuntime();
+    bridge.transport = wire;
+    if (!bridge.Start(config)) bridge = null;
+    Check(bridge != null && bridge.hq != null, "a real bridge holds the " + engine + " seat");
+    Log("faction " + engine + ", drive " + wantDrive.ToString() + ", layout " + wantLayout.ToString() + ", wall " + wall.ToString() + " s; the takeovers are simulated.");
+  }
+
+  bool Check(bool condition, string label, string detail = "")
+  {
+    string line = label;
+    if (!detail.IsEmpty()) line += " (" + detail + ")";
+    if (condition) Print("[StavkaHqHandbackSmoke] PASS " + line, LogLevel.NORMAL);
+    else { failed = true; Print("[StavkaHqHandbackSmoke] FAIL " + line, LogLevel.ERROR); }
+    results.Insert("{\"name\":" + StavkaWire.Quote(label) + ",\"ok\":" + condition.ToString() + ",\"detail\":" + StavkaWire.Quote(detail) + "}");
+    return condition;
+  }
+
+  void Unproven(string label, string detail)
+  {
+    Print("[StavkaHqHandbackSmoke] UNPROVEN " + label + " (" + detail + ")", LogLevel.WARNING);
+    unproven.Insert("{\"name\":" + StavkaWire.Quote(label) + ",\"detail\":" + StavkaWire.Quote(detail) + "}");
+  }
+
+  void Log(string line)
+  {
+    Print("[StavkaHqHandbackSmoke] " + Math.Round(Now()).ToString() + " s: " + line, LogLevel.NORMAL);
+  }
+
+  static float Now()
+  {
+    return StavkaHqSquads.Now();
+  }
+
+  void Enter(string next, float now)
+  {
+    phase = next;
+    phaseAt = now;
+    Log("phase " + next + ".");
+  }
+
+  bool Late(float now, float limit, string label, string detail = "")
+  {
+    if (now - phaseAt <= limit) return false;
+    Check(false, label, "not within " + limit.ToString() + " s; " + detail);
+    Finish(phase + " timed out");
+    return true;
+  }
+
+  // ---------------------------------------------------------------- the world
+
+  static StavkaHqOption Establish(StavkaHq hq)
+  {
+    foreach (StavkaHqOption option : hq.options)
+    {
+      if (option.kind == "establish") return option;
+    }
+    return null;
+  }
+
+  StavkaHqBuild Build()
+  {
+    return StavkaHqConstructionChecks.Build(engine, taskId);
+  }
+
+  bool TaskLive()
+  {
+    return StavkaHqConstruction.Live(SCR_TaskSystem.GetTaskFromTaskID(taskId, false));
+  }
+
+  // The task is worked on by a squad Stavka holds for it: "" or what is seen.
+  string AtWork()
+  {
+    StavkaHqBuild build = Build();
+    if (!build || build.done || !TaskLive()) return "";
+    StavkaHqSquads executor = StavkaHqSquads.Running(engine);
+    if (!executor) return "";
+    foreach (StavkaHqSquad squad : executor.squads)
+    {
+      if (squad.phase == "leased" && squad.leaseTask == taskId && squad.alive > 0) return squad.id + " leased to " + squad.lessee + " for " + taskId;
+    }
+    return "";
+  }
+
+  void SetCommander(int playerId)
+  {
+    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
+    SCR_CampaignFaction faction = bridge.hq.OwnFaction();
+    if (handler && faction) handler.SetFactionCommander(faction, playerId);
+    Log("SIMULATED: the " + engine + " commander is set to #" + playerId.ToString() + ".");
+  }
+
+  // ---------------------------------------------------------------- the takeover
+
+  void Take(string name, IEntity vehicle, float now)
+  {
+    which = name;
+    truck = vehicle;
+    box = StavkaHqConstruction.Supplies(truck);
+    before = StavkaHqPlayerCounters.Read(engine);
+    valueAt = StavkaHqConstructionChecks.BuildValue(engine, taskId);
+    layout = null;
+    if (Build()) layout = Build().composition;
+    holdFault = "";
+    assignedFault = "";
+    Log(which + ": the role is taken with " + taskId + " open: box " + Math.Round(box).ToString() + ", build " + Math.Round(valueAt).ToString() + "/" + Math.Round(required).ToString() + "; " + before.Text() + ".");
+    SetCommander(FAKE_PLAYER_ID);
+    Enter("held", now);
+  }
+
+  // What changed since the takeover that only Stavka could have done, or "".
+  string Changed()
+  {
+    string changed = before.Changed(StavkaHqPlayerCounters.Read(engine));
+    if (!changed.IsEmpty()) return changed;
+    if (!TaskLive()) return taskId + " is no longer live";
+    if (Math.AbsFloat(StavkaHqConstruction.Supplies(truck) - box) > 0.5) return "the truck's box went " + box.ToString() + " -> " + StavkaHqConstruction.Supplies(truck).ToString();
+    if (Math.AbsFloat(StavkaHqConstructionChecks.BuildValue(engine, taskId) - valueAt) > 0.001) return "the build value went " + valueAt.ToString() + " -> " + StavkaHqConstructionChecks.BuildValue(engine, taskId).ToString();
+    return "";
+  }
+
+  void Held(StavkaHq hq, float now)
+  {
+    string changed = Changed();
+    if (holdFault.IsEmpty() && !changed.IsEmpty()) holdFault = changed;
+    if (now - phaseAt < HOLD_SECONDS) return;
+    Check(hq.seat == "player" && !Establish(hq), which + ": the seat is the player's and no Establish option is listed", "seat " + hq.seat);
+    Check(holdFault.IsEmpty(), which + ": while the role is held Stavka does nothing: no order, recruitment, build, charge or work", holdFault);
+    string stopped = StavkaHqConstructionChecks.Takeover(engine, taskId);
+    if (stopped.IsEmpty()) stopped = StavkaHqConstructionChecks.Reported(engine, taskId);
+    Check(stopped.IsEmpty(), which + ": the task stays with the game, reported read only", stopped);
+    SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
+    IEntity soldier = Soldier();
+    if (which == "drive" && task && soldier)
+    {
+      assignee = SCR_TaskExecutor.FromEntity(soldier);
+      task.AddTaskAssignee(assignee, false);
+      Log("SIMULATED: a soldier is an assignee of " + taskId + " (" + task.GetTaskAssigneeCount().ToString() + " in all).");
+    }
+    SetCommander(SCR_Faction.AI_COMMANDER_ID);
+    backAt = now;
+    if (assignee && task.GetTaskAssigneeCount() == 1) { Enter("assigned", now); return; }
+    if (which == "drive") Unproven("drive: a task someone was assigned is left alone", "no assignee could be added");
+    Enter("again", now);
+  }
+
+  IEntity Soldier()
+  {
+    StavkaHqSquads executor = StavkaHqSquads.Last(engine);
+    if (!executor) return null;
+    foreach (StavkaHqSquad squad : executor.squads)
+    {
+      foreach (IEntity member : squad.members)
+      {
+        if (StavkaHqSquads.Alive(member)) return member;
+      }
+    }
+    return null;
+  }
+
+  void Assigned(StavkaHq hq, float now)
+  {
+    StavkaHqBuild build = Build();
+    if (assignedFault.IsEmpty())
+    {
+      if (!TaskLive()) assignedFault = taskId + " is no longer live";
+      else if (!build.done) assignedFault = "Stavka works on " + taskId + " again";
+      else if (Math.AbsFloat(StavkaHqConstruction.Supplies(truck) - box) > 0.5) assignedFault = "the truck's box changed";
+    }
+    if (now - phaseAt < ASSIGNED_SECONDS) return;
+    Check(hq.InControl() && assignedFault.IsEmpty(), which + ": the role is back, and a task someone was assigned is left alone", assignedFault);
+    SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
+    if (task) task.RemoveTaskAssignee(assignee, false);
+    assignee = null;
+    Log("SIMULATED: the assignee is off " + taskId + ".");
+    Enter("again", now);
+  }
+
+  void Again(StavkaHq hq, float now)
+  {
+    string label = which + ": after the role came back Stavka works on the task again or is offered another Establish option";
+    StavkaHqOption option = Establish(hq);
+    string work = AtWork();
+    if (option && !TaskLive() && hq.InControl())
+    {
+      Check(true, label, Math.Round(now - phaseAt).ToString() + " s: " + taskId + " ended " + StavkaHqConstructionChecks.TaskOutcome(engine, taskId) + ", offered " + option.id);
+      Check(Math.AbsFloat(StavkaHqConstruction.Supplies(truck) - box) < 0.5, which + ": the truck still holds what it had", box.ToString() + " -> " + StavkaHqConstruction.Supplies(truck).ToString());
+      if (which == "layout")
+      {
+        Check(false, "layout: the paid layout is worked on again", "its task ended instead");
+        Finish("the paid layout was given up");
+        return;
+      }
+      string old = taskId;
+      Select(hq, option);
+      Log("the old task was " + old + "; the next one is selected.");
+      Enter("task", now);
+      return;
+    }
+    if (!work.IsEmpty() && which == "drive")
+    {
+      Check(true, label, Math.Round(now - phaseAt).ToString() + " s: " + work);
+      Enter("drive", now);
+      return;
+    }
+    if (!work.IsEmpty() && StavkaHqConstructionChecks.BuildValue(engine, taskId) > valueAt)
+    {
+      Check(true, label, Math.Round(now - phaseAt).ToString() + " s: " + work + ", build " + valueAt.ToString() + " -> " + StavkaHqConstructionChecks.BuildValue(engine, taskId).ToString());
+      StavkaHqBuild build = Build();
+      Check(build.composition == layout && build.charges == 1, "layout: it is the same layout, with its one charge", build.charges.ToString() + " charge(s), " + build.charged.ToString());
+      Enter("built", now);
+      return;
+    }
+    string state = "ended";
+    if (TaskLive()) state = "live";
+    Late(now, AGAIN_SECONDS, label, taskId + " is " + state + ", at work: " + work + ", options " + hq.options.Count().ToString() + ", none of them Establish");
+  }
+
+  // ---------------------------------------------------------------- the run
+
+  void Select(StavkaHq hq, StavkaHqOption option)
+  {
+    selections++;
+    wire.Queue("hq-handback-smoke-" + selections.ToString(), option.id, hq.revision);
+    truckSeen = false;
+    taskId = "";
+    Log("the fixture selects " + option.id + " at r" + hq.revision.ToString() + ".");
+  }
+
+  void Update(float timeSlice)
+  {
+    if (bridge) bridge.Update(timeSlice);
+    if (done) return;
+    float now = Now();
+    if (startedAt < 0) { startedAt = now; phaseAt = now; lastStep = now; }
+    if (now - startedAt > wall) { Finish("wall " + wall.ToString() + " s"); return; }
+    if (now - lastStep < 1) return;
+    lastStep = now;
+    if (!bridge || !bridge.hq || !bridge.active) { Check(false, "the bridge keeps running"); Finish("the bridge stopped"); return; }
+    StavkaHq hq = bridge.hq;
+    if (phase == "settle")
+    {
+      if (now - startedAt < SETTLE_SECONDS) return;
+      Check(hq.SquadsAccepted() && hq.ConstructionAccepted(), "the connect declared squads and construction and was accepted");
+      wire.mode = "llm";
+      Enter("control", now);
+      return;
+    }
+    if (phase == "control")
+    {
+      if (hq.InControl()) Enter("option", now);
+      else Late(now, CONTROL_SECONDS, "a tick reply in mode llm puts Stavka in control of the seat");
+      return;
+    }
+    if (phase == "option")
+    {
+      StavkaHqOption option = Establish(hq);
+      if (!option && selections == 0) { Late(now, OPTION_SECONDS, "an Establish option appears"); return; }
+      if (!option)
+      {
+        if (now - phaseAt > StavkaHqConstruction.BACKOFF_SECONDS + OPTION_SECONDS) Finish("no Establish option after a failed delivery");
+        return;
+      }
+      Select(hq, option);
+      Enter("task", now);
+      return;
+    }
+    if (phase == "held") { Held(hq, now); return; }
+    if (phase == "assigned") { Assigned(hq, now); return; }
+    if (phase == "again") { Again(hq, now); return; }
+    if (phase == "task")
+    {
+      StavkaHqConstruction live = StavkaHqConstruction.Peek(engine);
+      if (live)
+      {
+        foreach (StavkaHqBuild candidate : live.builds)
+        {
+          if (!candidate.done) taskId = candidate.taskId;
+        }
+      }
+      if (taskId.IsEmpty()) { Late(now, TASK_SECONDS, "the selection makes the game's Establish task"); return; }
+      Log("the task is " + taskId + ".");
+      Enter("drive", now);
+      return;
+    }
+    StavkaHqBuild build = Build();
+    if (!build) { Check(false, "construction keeps the build " + taskId); Finish("build gone"); return; }
+    if (build.done && !build.placeAttempted && build.doneWhy == "cancelled" && !TaskLive())
+    {
+      // The delivery failed before anything was placed (a truck that got
+      // stuck, say): not what this run is about, so another site is asked for.
+      Log("the delivery for " + taskId + " failed (" + build.doneDetail + "); another Establish option is waited for.");
+      Enter("option", now);
+      return;
+    }
+    if (build.done && phase != "built")
+    {
+      Check(false, taskId + " stays open until it is built", "phase " + phase + ": " + build.doneWhy + " (" + build.doneDetail + ")");
+      Finish("the build ended early");
+      return;
+    }
+    string second = StavkaHqConstructionChecks.NoSecondEstablish(engine);
+    if (!second.IsEmpty()) { Check(false, "never two live Establish tasks", second); Finish("two tasks"); return; }
+    if (phase == "drive") { Drive(build, now); return; }
+    if (phase == "site") { Site(build, now); return; }
+    Built(build, now);
+  }
+
+  void Drive(StavkaHqBuild build, float now)
+  {
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed;
+    bool offered;
+    array<AIWaypoint> held = {};
+    StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held);
+    if (vehicle && !truckSeen) { truckSeen = true; truckFrom = vehicle.GetOrigin(); }
+    if (wantDrive && !build.truck && crewed && vehicle && (stage == "to_site" || stage == "to_load") && vector.DistanceXZ(truckFrom, vehicle.GetOrigin()) >= UNDER_WAY)
+    {
+      wantDrive = false;
+      Take("drive", vehicle, now);
+      return;
+    }
+    // A delivery after the takeover: the same truck serves the next task.
+    if (!wantLayout && !wantDrive && crewed && stage == "to_site")
+    {
+      Check(vehicle == truck, "drive: the same truck is on its way for " + taskId);
+      Finish("the truck is on its way again");
+      return;
+    }
+    if (build.truck)
+    {
+      if (wantDrive) Unproven("drive: a takeover with the truck on its way", "the truck arrived before one was possible");
+      wantDrive = false;
+      if (which == "drive") Check(build.truck == truck, "drive: the same truck serves " + taskId);
+      Enter("site", now);
+      return;
+    }
+    Late(now, DRIVE_SECONDS, "the truck reaches the site and construction takes it");
+  }
+
+  void Site(StavkaHqBuild build, float now)
+  {
+    float reached = StavkaHqConstructionChecks.BuildValue(engine, taskId);
+    SCR_CampaignBuildingLayoutComponent placed = StavkaHqConstruction.Layout(build.composition);
+    if (placed) required = placed.GetToBuildValue();
+    if (build.payment == "paid" && build.actions > 0 && placed && reached > 0 && reached < required)
+    {
+      string paid = StavkaHqConstructionChecks.Paid(engine, taskId, CATALOG);
+      Check(paid.IsEmpty(), "layout: the game took exactly the catalog price", paid);
+      wantLayout = false;
+      Take("layout", build.truck, now);
+      return;
+    }
+    Late(now, PAID_SECONDS, "a paid layout is partly built", "payment " + build.payment + ", build " + reached.ToString());
+  }
+
+  void Built(StavkaHqBuild build, float now)
+  {
+    string why = StavkaHqConstructionChecks.Built(engine, taskId);
+    if (!why.IsEmpty() || build.doneWhy != "placed_built")
+    {
+      Late(now, BUILT_SECONDS, "layout: the HQ is built after the takeover and the game makes its base", why + " " + build.doneWhy);
+      return;
+    }
+    Check(true, "layout: the HQ is built after the takeover and the game makes its base", taskId + " " + StavkaHqConstructionChecks.TaskOutcome(engine, taskId));
+    string paid = StavkaHqConstructionChecks.Paid(engine, taskId, CATALOG);
+    Check(paid.IsEmpty() && build.charges == 1, "layout: it was paid once", paid + build.charges.ToString() + " charge(s), " + build.charged.ToString());
+    float left = StavkaHqConstruction.Supplies(truck);
+    Check(Math.AbsFloat(left - box) < 0.5, "layout: the truck's box did not change after the takeover", box.ToString() + " -> " + left.ToString());
+    string valid = StavkaHqConstructionChecks.RunValid();
+    Check(valid.IsEmpty(), "no build marked the run invalid", valid);
+    Finish("the paid layout was finished");
+  }
+
+  void Finish(string why)
+  {
+    if (done) return;
+    done = true;
+    if (wantDrive) Unproven("drive: the takeover with the truck on its way", why);
+    if (wantLayout) Unproven("layout: the takeover with a paid layout under construction", why);
+    string status = "passed";
+    if (failed) status = "failed";
+    else if (!unproven.IsEmpty()) status = "inconclusive";
+    FileHandle file = FileIO.OpenFile("$profile:stavka-hq-handback-smoke-result.json", FileMode.WRITE);
+    if (file)
+    {
+      file.Write("{\"status\":\"" + status + "\",\"why\":" + StavkaWire.Quote(why) + ",\"faction\":" + StavkaWire.Quote(engine)
+        + ",\"world_seconds\":" + Math.Round(Now()).ToString() + ",\"assertions\":" + StavkaSnapshot.Join(results) + ",\"unproven\":" + StavkaSnapshot.Join(unproven) + "}");
+      file.Close();
+    }
+    Print("[StavkaHqHandbackSmoke] DONE " + status + " (" + why + ")", LogLevel.NORMAL);
+  }
+}

@@ -989,7 +989,8 @@ file is the disclosed adaptation, and the only one:
 **Stops.** A player in the commander role, or the seat released, stops
 construction at once: its own waypoints go, the lease is returned once, and
 the task and any layout stay with the game, reported read only. While such a
-task lives no second Establish is offered or paid. The game ending its task
+task lives no second Establish is offered or paid; what happens to it once a
+player gives the role back is below. The game ending its task
 after placement, a lost lease or a lost squad stops work the same way. A short
 lapse of control with no seat event pauses; after 10 s the build is released.
 A task is cancelled through the game only while the live seat is Stavka's.
@@ -999,6 +1000,52 @@ closest approach or a build value gain, whatever the reasons or comings and
 goings in between. It stops once, returns the lease, removes only its own
 waypoints and leaves a paid layout in place. A failed site is barred, with a
 300 s back-off.
+
+**After a player gives the role back.** The game never ends an Establish task
+by itself while no base is built near it (its `DELETE_TASK_DELAY` is unused in
+1.9.0.42), and one live task is the cap, so a task a takeover left open would
+block every other for the rest of the match. Once the seat is Stavka's again
+under the same grant, `StavkaHqConstruction.TakeBack` settles each task that
+the loss of the seat stopped, by what stands there:
+
+| State of the task                       | What Stavka does                                                                       |
+| --------------------------------------- | -------------------------------------------------------------------------------------- |
+| The game ended it during the hold       | Nothing                                                                                |
+| A player may be at work on it           | Leaves it alone and looks again every second                                           |
+| Nothing placed                          | Cancels it through the game; Establish options are listed again once the truck is free |
+| A paid layout stands                    | Leases a squad and builds the same layout on; nothing is placed or charged             |
+| The HQ is built, the task not ended yet | Waits for the game's own task end                                                      |
+| The paid layout was removed             | Cancels the task and bars the site                                                     |
+| The layout's charge was never verified  | Leaves it alone, as before (`RUN INVALID`)                                             |
+
+A player may be at work on it when someone is assigned to the task, when the
+task holds an HQ layout Stavka did not place, or when a living player of the
+faction is within the task's establish radius (100 m) or sits in a truck that
+can place an HQ. A task a player made is never Stavka's to touch: only tasks
+Stavka selected are looked at. While such a sign lasts the task keeps blocking
+other Establish options. The lease for a standing layout goes through the
+squads' usual gates, the nearest idle squad first; without a squad it is asked
+again. The release of the seat settles nothing: the task stays with the game.
+
+The former crew may still sit in the truck, which is then not free. An idle
+squad in a vehicle is therefore told to get out (the game's GetOut waypoint,
+up to three times, 30 s apart) before it takes another task, never out of a
+vehicle a player is in.
+
+`StavkaHqHandbackSmoke.c` checks both cases with simulated takeovers
+(`SetFactionCommander` with an id no player has), offline:
+
+```bash
+./ArmaReforgerServer -server '{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent' \
+  -profile <fresh profile> -addonsDir <addons> -addons 6A4B4D6187F605E0 \
+  -maxFPS 60 -noBackend -stavkaSmoke 1 -stavkaSmokeHqHandback 1
+```
+
+`-stavkaSmokeHqHandbackCase drive` takes the role only while the truck is on
+its way, `layout` only with a paid layout partly built; without it both run in
+one match. `-stavkaSmokeHqFaction US|USSR` (default US) and
+`-stavkaSmokeMinutes N` (default 40) are as in the other runs. The result is
+`<profile>/profile/stavka-hq-handback-smoke-result.json`.
 
 **What a native run must show** (the integrated smoke on the logistics
 branch, with `StavkaHqConstructionChecks`): options only after a negotiated
@@ -1290,6 +1337,9 @@ voting and commander events and reads every tick the bridge sent. In order:
 5. The same player withdraws by the game's own vote. The seat is vacant and
    Stavka's again on the same connection, epoch and grant, and at least one of
    the squads of the takeover has a new order and is at work on the wire.
+6. If an Establish task was open at the takeover, Stavka works on it again, or
+   it ended and another Establish option is listed. Without one this is not
+   asked.
 
 Anything not seen is `UNPROVEN`, so a run no player joins ends `inconclusive`
 at the wall. The result is

@@ -60,6 +60,8 @@ class StavkaHqPlayerSmoke
   static const string P_WITHDRAW = "the same player gave the role back by the game's own withdraw";
   static const string P_BACK = "the seat is Stavka's again under the same connection and grant";
   static const string P_RESUME = "the squads are at work for Stavka again";
+  // Only when an Establish task of Stavka's was open at the takeover.
+  static const string P_ESTABLISH = "the Establish task open at the takeover no longer keeps Stavka from building a base";
 
   ref StavkaRuntime bridge;
   ref StavkaFixtureTransport wire;
@@ -124,6 +126,8 @@ class StavkaHqPlayerSmoke
   ref StavkaHqPlayerCounters atLeave;
   float vacantAt = -1;
   int retaken;
+  // The Establish task Stavka worked on at the takeover, or "".
+  string establishOpen;
 
   static bool Requested()
   {
@@ -396,6 +400,14 @@ class StavkaHqPlayerSmoke
       }
     }
     recruitDue = RecruitDue(executor);
+    StavkaHqConstruction construction = StavkaHqConstruction.Peek(engine);
+    if (construction)
+    {
+      foreach (StavkaHqBuild open : construction.builds)
+      {
+        if (!open.done) establishOpen = open.taskId;
+      }
+    }
     Log("takeover: squads " + list + atTakeover.Text() + "; a recruitment was due: " + recruitDue.ToString() + "; HQ supplies " + Math.Round(recruitSupplies).ToString() + ".");
     // Stavka in control until this change: granted, held, not released.
     bool control = phase == "work" && hqBefore.Contains("\"seat\":\"vacant\"") && bridge && bridge.hq && bridge.hq.granted && !bridge.hq.released;
@@ -463,27 +475,7 @@ class StavkaHqPlayerSmoke
 
   StavkaHqPlayerCounters Counters()
   {
-    StavkaHqPlayerCounters now = new StavkaHqPlayerCounters();
-    StavkaHqSquads executor = StavkaHqSquads.Last(engine);
-    if (executor)
-    {
-      now.orders = executor.orders;
-      now.recruits = executor.recruits;
-      now.paid = executor.ledger.Count();
-      now.spent = executor.spent;
-      now.squads = executor.squads.Count();
-    }
-    StavkaHqConstruction construction = StavkaHqConstruction.Peek(engine);
-    if (!construction) return now;
-    now.builds = construction.builds.Count();
-    foreach (StavkaHqBuild build : construction.builds)
-    {
-      now.charges += build.charges;
-      now.charged += build.charged;
-      now.actions += build.actions;
-      if (build.placeAttempted) now.placed++;
-    }
-    return now;
+    return StavkaHqPlayerCounters.Read(engine);
   }
 
   // The executor would recruit now if Stavka kept control: a live task AI
@@ -764,7 +756,7 @@ class StavkaHqPlayerSmoke
     Policy(hq, now);
     StavkaHqSquads executor = StavkaHqSquads.Running(engine);
     string working;
-    if (executor && executor.orders > atLeave.orders && CrewAtWork(lastHq) && lastHq.Contains("\"seat\":\"vacant\""))
+    if (!settled.Contains(P_RESUME) && executor && executor.orders > atLeave.orders && CrewAtWork(lastHq) && lastHq.Contains("\"seat\":\"vacant\""))
     {
       foreach (StavkaHqSquad squad : squadsBefore)
       {
@@ -774,12 +766,36 @@ class StavkaHqPlayerSmoke
     if (!working.IsEmpty())
     {
       Check(true, P_RESUME, Math.Round(now - leftAt).ToString() + " s after the change: " + working + (executor.orders - atLeave.orders).ToString() + " new order(s); " + TasksText(lastHq));
+    }
+    if (!establishOpen.IsEmpty() && !settled.Contains(P_ESTABLISH)) EstablishAgain(hq, now);
+    if (settled.Contains(P_RESUME) && (establishOpen.IsEmpty() || settled.Contains(P_ESTABLISH)))
+    {
       Finish("a player took the role and gave it back");
       return;
     }
-    if (now - leftAt <= RESUME_SECONDS) return;
+    if (now - leftAt <= RESUME_SECONDS || settled.Contains(P_RESUME)) return;
     Unproven(P_RESUME, "no squad of the takeover was at work within " + RESUME_SECONDS.ToString() + " s; " + TasksText(lastHq));
     Finish("the squads were not seen at work again");
+  }
+
+  // The open task is worked on again, or it ended and another is offered.
+  void EstablishAgain(StavkaHq hq, float now)
+  {
+    string after = Math.Round(now - leftAt).ToString() + " s after the change: ";
+    StavkaHqBuild open = StavkaHqConstructionChecks.Build(engine, establishOpen);
+    bool live = StavkaHqConstruction.Live(SCR_TaskSystem.GetTaskFromTaskID(establishOpen, false));
+    if (live && open && !open.done && open.leaseHeld) { Check(true, P_ESTABLISH, after + open.squadId + " works on " + establishOpen + " again"); return; }
+    if (!live)
+    {
+      foreach (StavkaHqOption option : hq.options)
+      {
+        if (option.kind != "establish") continue;
+        Check(true, P_ESTABLISH, after + establishOpen + " ended " + StavkaHqConstructionChecks.TaskOutcome(engine, establishOpen) + ", offered " + option.id);
+        return;
+      }
+    }
+    if (now - leftAt <= RESUME_SECONDS) return;
+    Check(false, P_ESTABLISH, establishOpen + " live " + live.ToString() + ", no work on it and no Establish option within " + RESUME_SECONDS.ToString() + " s");
   }
 
   void Finish(string why)
@@ -830,6 +846,31 @@ class StavkaHqPlayerCounters
   int charges;
   float charged;
   int actions;
+
+  static StavkaHqPlayerCounters Read(string engine)
+  {
+    StavkaHqPlayerCounters now = new StavkaHqPlayerCounters();
+    StavkaHqSquads executor = StavkaHqSquads.Last(engine);
+    if (executor)
+    {
+      now.orders = executor.orders;
+      now.recruits = executor.recruits;
+      now.paid = executor.ledger.Count();
+      now.spent = executor.spent;
+      now.squads = executor.squads.Count();
+    }
+    StavkaHqConstruction construction = StavkaHqConstruction.Peek(engine);
+    if (!construction) return now;
+    now.builds = construction.builds.Count();
+    foreach (StavkaHqBuild build : construction.builds)
+    {
+      now.charges += build.charges;
+      now.charged += build.charged;
+      now.actions += build.actions;
+      if (build.placeAttempted) now.placed++;
+    }
+    return now;
+  }
 
   string Text()
   {

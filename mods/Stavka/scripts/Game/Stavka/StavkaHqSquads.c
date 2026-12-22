@@ -78,6 +78,9 @@ class StavkaHqSquad
   ref array<IEntity> detached = {};
   int alive;
   bool everAlive;
+  // Idle in a vehicle: since when, and how often it was told to get out.
+  float ridingAt = -1;
+  int getOuts;
   // Who holds it on lease (phase leased) and for which Establish task.
   string lessee;
   string leaseTask;
@@ -144,12 +147,16 @@ class StavkaHqSquads
   static const float WAITING_SECONDS = 120;
   // A group whose members never appear is a failed spawn after this long.
   static const float MEMBERS_SECONDS = 60;
+  // An idle squad in a vehicle is told to get out this often, this many times.
+  static const float GET_OUT_SECONDS = 30;
+  static const int GET_OUT_TRIES = 3;
   static const float SPAWN_SEARCH = 40;
   static const float SPAWN_CLEAR = 4;
   // The approach is a plain move into the seizing area; the squad then
   // defends the base, where the engine's seizing counts it. A search and
   // destroy waypoint completes on its own timer (m_holdingTime 600).
   static const ResourceName WP_SEIZE = "{FFF9518F73279473}PrefabsEditable/Auto/AI/Waypoints/E_AIWaypoint_Move.et";
+  static const ResourceName WP_GET_OUT = "{C40316EE26846CAB}Prefabs/AI/Waypoints/AIWaypoint_GetOut.et";
   static const ResourceName WP_HOLD = "{93291E72AC23930F}Prefabs/AI/Waypoints/AIWaypoint_Defend.et";
 
   protected static ref map<string, ref StavkaHqSquads> s_Executors;
@@ -758,6 +765,7 @@ class StavkaHqSquads
       }
       if (squad.phase == "idle" && squad.alive > 0)
       {
+        if (GetOut(squad, now)) continue;
         string next = NeediestTask(squad, now);
         if (!next.IsEmpty()) Seize(squad, next, now, false);
       }
@@ -847,6 +855,44 @@ class StavkaHqSquads
     string route = Math.Round(vector.DistanceXZ(Position(squad), point)).ToString() + " m away (from " + Position(squad).ToString() + " to " + point.ToString() + ", " + note + ")";
     if (again) Log(squad.id + " is sent again to " + BaseLabel(base) + ", " + route + ".");
     else Log(squad.id + " moves on " + BaseLabel(base) + " for task " + taskId + ", " + route + ".");
+  }
+
+  // A vehicle a member of the group sits in, or null.
+  static IEntity Riding(SCR_AIGroup group)
+  {
+    if (!group) return null;
+    array<AIAgent> agents = {};
+    group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent || !Alive(agent.GetControlledEntity())) continue;
+      IEntity vehicle = CompartmentAccessComponent.GetVehicleIn(agent.GetControlledEntity());
+      if (vehicle) return vehicle;
+    }
+    return null;
+  }
+
+  // The crew of a delivery that ended on the road still sits in the truck.
+  // It gets out before anything else: the truck is then free for the next
+  // delivery and not driven off to a base. True while that is under way; a
+  // squad that will not get out takes tasks as it is. Never out of a vehicle
+  // a player is in.
+  bool GetOut(StavkaHqSquad squad, float now)
+  {
+    IEntity vehicle = Riding(squad.group);
+    if (!vehicle || StavkaHqConstruction.HasPlayer(vehicle))
+    {
+      squad.ridingAt = -1;
+      squad.getOuts = 0;
+      return false;
+    }
+    if (squad.ridingAt >= 0 && now - squad.ridingAt < GET_OUT_SECONDS) return true;
+    if (squad.getOuts >= GET_OUT_TRIES) return false;
+    squad.ridingAt = now;
+    squad.getOuts++;
+    if (!Give(squad, WP_GET_OUT, vehicle.GetOrigin(), 10)) return false;
+    Log(squad.id + " gets out of its vehicle and leaves it (" + squad.getOuts.ToString() + "/" + GET_OUT_TRIES.ToString() + ").");
+    return true;
   }
 
   void Hold(StavkaHqSquad squad, SCR_CampaignMilitaryBaseComponent base)
@@ -1225,6 +1271,9 @@ class StavkaHqSquads
   // or the game ends the lease (GetOnLeaseEnded).
   string Lease(string lessee, vector near, string establishTaskId, out string why)
   {
+    // The seat is back and only this file's next tick has not seen it: resume
+    // now, so a waiting squad can be leased before it is sent elsewhere.
+    if (suspended && !stopped && InControl(StavkaHq.ForFaction(faction))) Resume();
     why = LeaseGate();
     if (lessee.IsEmpty()) why = "no lessee named";
     if (why.IsEmpty()) LiveEstablish(establishTaskId, why);
