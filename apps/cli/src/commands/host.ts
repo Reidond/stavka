@@ -32,6 +32,7 @@ import { Argument, Flag } from "effect/unstable/cli";
 import { Operator } from "../client";
 import { define } from "../command";
 import { type CliFailure, failure } from "../failure";
+import { followRead } from "../follow";
 import { confirm, emit, explain } from "../output";
 import { blocks, facts, section, table } from "../text";
 
@@ -270,6 +271,7 @@ const confirmInstall = (build: string, waitSeconds: number) =>
   });
 
 const INSTALL_POLL = Duration.seconds(2);
+const INSTALL_GOES_ON = "Read the install later with: stavka host install-status";
 
 export const hostInstall = define({
   path: ["host", "install"],
@@ -278,7 +280,8 @@ export const hostInstall = define({
   summary: "Install a build: the server restarts on it and the bridge is awaited",
   details: [
     "Prints the dialog's text and asks for confirmation unless --yes.",
-    "Starts the install as the page does, then reads the host every 2 s until it ends; --no-follow returns as soon as the host has recorded it.",
+    "Starts the install as the page does, then reads the host every 2 s until it ends, through a network that drops for less than 2 min; --no-follow returns as soon as the host has recorded it.",
+    "Stopping the command does not stop the install.",
     "Exit 0 when the bridge connected; 1 when the build was not installed or the bridge did not connect.",
   ],
   config: {
@@ -302,7 +305,11 @@ export const hostInstall = define({
       if (input.noFollow) {
         return yield* emit(started, (value) => installText(value, Date.now()));
       }
-      yield* explain(installText(started, Date.now()));
+      yield* explain(
+        installText(started, Date.now()),
+        "Stopping this command does not stop the install.",
+        INSTALL_GOES_ON,
+      );
       // The host bounds the install; this only stops a read loop that the host never ends.
       const deadline = Date.now() + (input.waitSeconds + 600) * 1000;
       let install: InstallState = started;
@@ -312,11 +319,14 @@ export const hostInstall = define({
             "failure",
             "INSTALL_STILL_RUNNING",
             `The host still reports the install of ${input.build} as running.`,
-            "Read it again with: stavka host install-status.",
+            INSTALL_GOES_ON,
           );
         }
         yield* Effect.sleep(INSTALL_POLL);
-        const recorded = (yield* operator.call((api) => api.host.installState())).install;
+        const { install: recorded } = yield* followRead(
+          operator.call((api) => api.host.installState()),
+          { every: INSTALL_POLL, goesOn: INSTALL_GOES_ON },
+        );
         // The host's record wins once it is at least as new as the answer to "start".
         if (recorded !== null && recorded.started_at_ms >= started.started_at_ms)
           install = recorded;
@@ -455,7 +465,8 @@ export const hostCheck = define({
   details: [
     "A check runs one scenario on a throwaway server container, one at a time; the public server is not touched. The scenarios, as the Check select lists them:",
     ...checkChoices.map((choice) => `  ${choice.label}: ${choice.description} (${choice.aside}).`),
-    "Reads the run every 3 s until it ends, as the panel does; --no-wait returns the run id at once.",
+    "Reads the run every 3 s until it ends, as the panel does, through a network that drops for less than 2 min; --no-wait returns the run id at once.",
+    "Stopping the command does not stop the check.",
     "Exit 0 when the run passed; 1 when it failed, was blocked or timed out.",
   ],
   config: {
@@ -485,18 +496,20 @@ export const hostCheck = define({
             `Started check ${value.run_id}. Read it with: stavka host check-result ${value.run_id}`,
         );
       }
+      const goesOn = `Read the check later with: stavka host check-result ${started.run_id}`;
       yield* explain(
         checkNote(input.scenario),
-        `Started check ${started.run_id}; reading it every 3 s until it ends.`,
+        `Started check ${started.run_id}; reading it every 3 s until it ends. Stopping this command does not stop the check.`,
+        goesOn,
       );
-      let run = yield* operator.call((api) =>
-        api.host.getCheck({ params: { run_id: started.run_id } }),
+      const read = followRead(
+        operator.call((api) => api.host.getCheck({ params: { run_id: started.run_id } })),
+        { every: CHECK_POLL, goesOn },
       );
+      let run = yield* read;
       while (isActive(run)) {
         yield* Effect.sleep(CHECK_POLL);
-        run = yield* operator.call((api) =>
-          api.host.getCheck({ params: { run_id: started.run_id } }),
-        );
+        run = yield* read;
       }
       yield* emit(run, (value) => runText(value, Date.now()));
       yield* runOutcome(run);

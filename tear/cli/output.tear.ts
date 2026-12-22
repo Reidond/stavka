@@ -6,17 +6,10 @@
 // machine that is offline is not told to sign in again, a reader that stops
 // early (`| head -1`) is no failure of the command, and a question is never
 // asked into a file.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { FACTION, SESSION } from "../support/operator-origin.ts";
 import { type Batch, type Invocation, type Outcome, stavkaCli } from "../support/stavka-cli.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/116";
-
-/** Issue #116: a failed command does not say what is wrong or what to run next. */
-function holds(condition: unknown, name: string, what: string): asserts condition {
-  if (!condition) knownBug(`${name}: ${what}`, { issue: ISSUE });
-}
 
 /** The exit codes of the README's table. */
 const EXIT = { failure: 1, usage: 2, unauthorized: 3, not_found: 4, refused: 5 } as const;
@@ -130,18 +123,18 @@ export default test<Act, undefined, { cli: typeof cli }>({
     for (const outcome of outcomes) {
       assert(!outcome.printedToken, "token-not-printed", said(outcome));
       if (action.op === "reader-gone") {
-        holds(outcome.exit === action.exit, "reader-gone-is-no-failure", said(outcome));
-        holds(!outcome.stderr.includes("EPIPE"), "reader-gone-is-no-failure", said(outcome));
+        expect(outcome.exit, "reader-gone-is-no-failure").toEqual(action.exit);
+        assert(!outcome.stderr.includes("EPIPE"), "reader-gone-is-no-failure", said(outcome));
         continue;
       }
       const { kind, next, never }: Case =
         action.op === "fails"
           ? CASES[action.name]
           : { run: { args: [], signedIn: true }, kind: "refused", next: "--yes" };
-      holds(outcome.exit === EXIT[kind], "exit-code", said(outcome));
-      holds(outcome.stdout === "", "stdout-is-for-answers", said(outcome));
-      holds(outcome.stderr.includes(next), "says-what-next", `${said(outcome)}; wanted ${next}`);
-      holds(
+      assert(outcome.exit === EXIT[kind], "exit-code", said(outcome));
+      assert(outcome.stdout === "", "stdout-is-for-answers", said(outcome));
+      assert(outcome.stderr.includes(next), "says-what-next", `${said(outcome)}; wanted ${next}`);
+      assert(
         never === undefined || !outcome.stderr.includes(never),
         "offline-is-not-signed-out",
         said(outcome),
@@ -149,7 +142,7 @@ export default test<Act, undefined, { cli: typeof cli }>({
       if (!outcome.args.includes("--json")) continue;
       const documents = outcome.stderr.trim().split(/\r?\n/).map(parsed);
       const last = documents.at(-1) as { error?: Record<string, unknown> } | undefined;
-      holds(
+      assert(
         documents.every((document) => typeof document === "object" && document !== null) &&
           last?.error?.["kind"] === kind &&
           typeof last.error["code"] === "string" &&
