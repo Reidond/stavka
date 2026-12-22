@@ -2,7 +2,7 @@
 // same reply (`PRODUCT.md` section 5.2, "Idempotent by `tick_id`"). A tick the
 // Commander refuses changes nothing: the epoch that is running keeps its
 // orders and its replies.
-import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, errorCode, fullTick, tickReply } from "../support/wire.ts";
@@ -21,13 +21,8 @@ type Act =
 
 interface State {
   game: Game;
-  /** Whether a tick of a later epoch was refused in this trial. */
-  refused: boolean;
   last: { tickId: number; call: Call; reply: unknown } | null;
 }
-
-// A refused tick of a later epoch still ends the running epoch in storage.
-const ISSUE = "https://github.com/Reidond/stavka/issues/131";
 
 // The rule commander decides a quarter second after a tick instead of 45 s.
 const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
@@ -36,7 +31,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-ticks",
   maxSteps: 10,
   hosts: { stavka: stack },
-  state: () => ({ game: newGame(), last: null, refused: false }),
+  state: () => ({ game: newGame(), last: null }),
   choices(w): Choice<Act>[] {
     if (w.state.last === null) return [choice<Act>({ op: "full" })];
     return [
@@ -71,7 +66,6 @@ export default test<Act, State, { stavka: typeof stack }>({
         "hq-tick-ahead-refused",
         `an hq tick of an epoch no connect started was answered ${answer.status}`,
       );
-      w.state.refused = true;
       return;
     }
     const tickId = call.body["tick_id"] as number;
@@ -82,10 +76,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       `tick ${tickId} was answered ${answer.status} with tick ${String(answered?.tick_id)}`,
     );
     if (last !== null && last.tickId === tickId) {
-      // The refused tick deleted the stored replies of the running epoch.
-      if (w.state.refused && JSON.stringify(answer.body) !== JSON.stringify(last.reply)) {
-        knownBug("repeat-same-reply: after a refused tick of a later epoch", { issue: ISSUE });
-      }
       expect(answer.body, "repeat-same-reply").toEqual(last.reply);
       return;
     }
@@ -96,11 +86,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     // The game never leaves its first epoch here, so no order of it may end with the epoch.
     const detail = w.snapshots.stavka.detail as Detail | null;
     const ended = (detail?.receipts ?? []).filter((receipt) => receipt.reason === "epoch_ended");
-    if (ended.length > 0) {
-      knownBug(
-        `refused-tick-ends-no-order: ${ended.map((receipt) => receipt.command_id).join(", ")}`,
-        { issue: ISSUE },
-      );
-    }
+    assert(
+      ended.length === 0,
+      "refused-tick-ends-no-order",
+      `${ended.map((receipt) => receipt.command_id).join(", ")} ended with an epoch the game is still in`,
+    );
   },
 });

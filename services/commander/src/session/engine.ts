@@ -2603,10 +2603,17 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: `tick is from mission epoch ${body.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
         });
       }
+      const hq = body.type === "full" ? body.snapshot.hq : body.changes.hq;
       if (body.mission_epoch > state.meta.mission_epoch) {
-        yield* startEpoch(state, body.mission_epoch);
         // Only a connect turns the native HQ path on: an epoch a tick starts
-        // is a squad epoch, and an `hq` tick in it is refused.
+        // is a squad epoch, and an `hq` tick is refused before it starts one,
+        // so the refusal leaves the epoch that is running as it was.
+        if (hq !== undefined) {
+          return yield* new BadRequest({
+            message: "hq is sent only in an epoch whose connect set hq_mode",
+          });
+        }
+        yield* startEpoch(state, body.mission_epoch);
         state.meta = { ...state.meta, hq_mode: false, hq_squads: false, hq_construction: false };
       }
       const epoch = state.meta.mission_epoch;
@@ -2623,7 +2630,6 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
       }
 
-      const hq = body.type === "full" ? body.snapshot.hq : body.changes.hq;
       if (isHq(state.meta) !== (hq !== undefined)) {
         return yield* new BadRequest({
           message: isHq(state.meta)
