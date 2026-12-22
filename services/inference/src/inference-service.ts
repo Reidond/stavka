@@ -333,7 +333,8 @@ export const InferenceServiceLive = Layer.effect(
     /**
      * One attempt, then at most `repairs` more with the rejected reply and the
      * validation problems. A reply the backend could not read counts as a
-     * failed attempt, not as a separate path.
+     * failed attempt, not as a separate path, unless asking again cannot
+     * change it (a refusal): that one ends the decision.
      */
     const decideWith =
       (
@@ -350,6 +351,8 @@ export const InferenceServiceLive = Layer.effect(
               return { text: output.text, checked: check(output.text) };
             }),
             Effect.catchTag("BackendInvalid", (error) => {
+              // `settle` charges it and makes it the outcome.
+              if (error.final === true) return Effect.fail(error);
               charge(usage, error.usage);
               const checked: ReturnType<typeof check> = {
                 valid: false,

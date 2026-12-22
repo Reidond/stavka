@@ -310,6 +310,11 @@ const THINKING_CAN_BE_OFF = /^anthropic\/claude-haiku-/;
  * is not the answer, even when it happens to parse.
  */
 const COMPLETE_STOPS = new Set(["end_turn", "stop_sequence"]);
+/**
+ * The model, or Anthropic's classifier before it, declined the request. The
+ * same request to the same model is declined again, and billed again.
+ */
+const REFUSAL = "refusal";
 
 const AnthropicResponse = Schema.Struct({
   content: Schema.Array(
@@ -439,6 +444,7 @@ export const WorkersAiBackendLive = Layer.effect(
         return yield* new BackendInvalid({
           message: `${model} stopped with ${stop.slice(0, 40)}`,
           usage,
+          ...(stop === REFUSAL ? { final: true as const } : {}),
         });
       }
       return { text, usage };

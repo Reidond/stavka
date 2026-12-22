@@ -9,7 +9,7 @@
 // - A refusal (`stop_reason: "refusal"`) ends the decision as `invalid`
 //   without a second call: the same request is refused, and billed, again.
 // - Usage counts the request once, with the tokens of every reply received.
-import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply, type UsageDelta } from "../support/inference.ts";
 
@@ -128,10 +128,6 @@ export default test<Act, State, { inference: typeof inference }>({
     const body = reply.body as { status: string; message?: string };
     assert(reply.status === 200, "decide-answered", `decide answered HTTP ${reply.status}`);
     const repaired = first === "wrong" || first === "cut";
-    // A refusal is asked again today, as if a repair could change it.
-    if (first === "refusal" && reply.upstream.length === 2) {
-      knownBug("refused-decision-asked-twice", { issue: "#133" });
-    }
     expect(
       reply.upstream.length,
       first === "refusal" ? "refusal-asked-once" : "one-repair",
