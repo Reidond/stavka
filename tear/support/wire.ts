@@ -207,6 +207,11 @@ export interface Detail {
     readonly command_id: string;
     readonly status: string;
     readonly reason: string | null;
+    readonly order: {
+      readonly state: string;
+      /** What the addon said of the command; `null` when it never answered. */
+      readonly answer: { readonly status: string; readonly reason: string | null } | null;
+    };
   }>;
   readonly unmatched_receipts: ReadonlyArray<{
     readonly command_id: string;
