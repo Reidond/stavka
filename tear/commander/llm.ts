@@ -29,7 +29,8 @@ export const GENERAL_ALWAYS_CALLS = {
   GENERAL_MAX_SILENCE_SECONDS: "0.1",
 } as const;
 
-const anthropic = (text: string) => ({
+/** A provider's 200 for a Claude model that answered `text`. */
+export const anthropic = (text: string) => ({
   content: [{ type: "text", text }],
   stop_reason: "end_turn",
   usage: { input_tokens: 10, output_tokens: 10 },

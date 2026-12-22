@@ -2,17 +2,7 @@
 // HTTP 400 and the error envelope (`PRODUCT.md` section 7,
 // `packages/protocol/README.md`), however deeply a value in it is nested, and
 // the ingress goes on answering: a well-formed connect is accepted after it.
-import {
-  assert,
-  choice,
-  type Choice,
-  expect,
-  g,
-  generated,
-  host,
-  knownBug,
-  test,
-} from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { type HttpReply, type Stack, stavka } from "../support/stack.ts";
 import { errorCode } from "../support/wire.ts";
@@ -39,7 +29,6 @@ interface Trial {
 }
 
 const FORM = "application/x-www-form-urlencoded";
-const ISSUE = "https://github.com/Reidond/stavka/issues/124";
 
 /** A value nested `depth` levels deep, as JSON text: no parser on this side reads it. */
 const nested = (shape: Shape, depth: number): string =>
@@ -112,8 +101,6 @@ export default test<Act, undefined, { game: typeof game }>({
       expect(answer.status, "ingress-still-answers").toEqual(200);
       return;
     }
-    // A few thousand levels are enough for an empty 500.
-    if (answer.status === 500) knownBug("nested-body-answered-500", { issue: ISSUE });
     const what = `${action.call} with ${action.place} nested ${action.depth} ${action.shape} deep`;
     assert(
       answer.status === 400 && errorCode(answer) !== null,

@@ -41,13 +41,26 @@ const strict = { onExcessProperty: "error" } as const;
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
 const encoder = new TextEncoder();
 
+/**
+ * What the schema refused, in words. The text quotes the refused value, and
+ * writing out a value nested a few thousand levels deep overflows the stack:
+ * the message is refused all the same, without the quote.
+ */
+const issueOf = (error: { readonly message: string }): string => {
+  try {
+    return String(error.message);
+  } catch {
+    return "not a protocol v1 message; a value in it is nested too deeply to quote";
+  }
+};
+
 const decodeMessage =
   <S extends Schema.Top & { readonly DecodingServices: never }>(schema: S) =>
   (input: unknown): Effect.Effect<S["Type"], InvalidMessage> =>
     Schema.decodeUnknownEffect(
       schema,
       strict,
-    )(input).pipe(Effect.mapError((error) => new InvalidMessage({ issue: String(error.message) })));
+    )(input).pipe(Effect.mapError((error) => new InvalidMessage({ issue: issueOf(error) })));
 
 /**
  * Decode the raw bytes of a game request, whatever media type they were
