@@ -338,7 +338,11 @@ export const sessionDecisions = define({
       Flag.optional,
     ),
     limit: Flag.integer("limit").pipe(
-      Flag.withDescription("At most this many decisions, newest first"),
+      Flag.withDescription("At most this many decisions, the newest"),
+      Flag.filter(
+        (value) => value > 0,
+        (value) => `--limit must be a whole number above 0, not ${value}`,
+      ),
       Flag.optional,
     ),
   },
@@ -347,13 +351,14 @@ export const sessionDecisions = define({
       const detail = yield* readDetail(input);
       const actor = Option.getOrUndefined(input.actor);
       const limit = Option.getOrUndefined(input.limit);
-      const filtered = detail.decisions.filter(
-        (decision) => actor === undefined || decision.actor === actor,
-      );
-      const decisions = limit === undefined ? filtered : filtered.slice(0, Math.max(0, limit));
+      const decisions = detail.decisions
+        .filter((decision) => actor === undefined || decision.actor === actor)
+        .slice(0, limit);
       yield* emit(decisions, (rows) =>
         rows.length === 0
-          ? "No decisions yet. They appear here as the Commander decides, newest first."
+          ? actor === undefined
+            ? "No decisions yet. They appear here as the Commander decides, newest first."
+            : `No decisions of the ${actor} in this list.`
           : rows.map((row) => decisionBlock(row)).join("\n\n"),
       );
     }),

@@ -1,3 +1,4 @@
+import { unreachableAdvice } from "@stavka/app/view/host";
 import { operatorErrorStatus } from "@stavka/operator-api";
 import { Data, Runtime, Schema } from "effect";
 import { HttpClientError } from "effect/unstable/http";
@@ -61,6 +62,18 @@ const isEnvelope = Schema.is(Envelope);
 export const loginHint = (origin: string): string =>
   `Sign in once with: cloudflared access login ${origin}`;
 
+export const NETWORK_HINT = "Check the network and the origin (STAVKA_ORIGIN).";
+
+/** What to do next about a declared error, by its code. */
+const NEXT_STEP: Readonly<Record<string, string>> = {
+  SESSION_NOT_FOUND: "Session ids and factions are exact. List them with: stavka sessions list",
+  DECISION_NOT_FOUND: "List the decision ids with: stavka session decisions <session> <faction>",
+  BUILD_NOT_FOUND: "List the build ids with: stavka host builds",
+  RUN_NOT_FOUND: "List the run ids with: stavka host checks",
+  GRANT_REQUIRED: "Grant AI first: stavka session grant <session> <faction>",
+  ...unreachableAdvice,
+};
+
 /**
  * One failed operator API call as a `CliFailure`. A declared error keeps its
  * code and message, and its kind follows the HTTP status the contract gives
@@ -74,13 +87,13 @@ export const fromCallError =
     if (isEnvelope(error)) {
       const { code, message } = error.error;
       const kind = kindOfStatus(operatorErrorStatus(error) ?? 500);
+      const hint =
+        kind === "unauthorized" && code === "ACCESS_REQUIRED" ? loginHint(origin) : NEXT_STEP[code];
       return new CliFailure({
         kind,
         code,
         message,
-        ...(kind === "unauthorized" && code === "ACCESS_REQUIRED"
-          ? { hint: loginHint(origin) }
-          : {}),
+        ...(hint === undefined ? {} : { hint }),
         ...("probes" in error.error ? { detail: { probes: error.error.probes } } : {}),
       });
     }
@@ -91,7 +104,7 @@ export const fromCallError =
           "failure",
           "REQUEST_FAILED",
           `The request to ${origin} did not complete.`,
-          "Check the network and the origin (STAVKA_ORIGIN).",
+          NETWORK_HINT,
         );
       }
       // Access answers before the app does: a redirect to its login page, or
