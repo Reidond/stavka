@@ -91,8 +91,8 @@ storage and reported as `detached_calls.not_started` by `GET /v1/tiers`.
 
 | Tier               | Model                                   | Price per million tokens (in / out) |
 | ------------------ | --------------------------------------- | ----------------------------------- |
+| `stavka/sergeant`  | `typesafe/jev-1.13.0` (saved, live)     | $0.042 / $0                         |
 | `stavka/sergeant`  | `anthropic/claude-haiku-5.5` (proposed) | $0.10 / $0.50                       |
-| `stavka/sergeant`  | `typesafe/jev-1.13.0` (supported)       | $0.042 / $0                         |
 | `stavka/commander` | `anthropic/claude-opus-5.6`             | $4 / $20                            |
 | `stavka/heavy`     | `anthropic/claude-opus-5.6`             | $4 / $20                            |
 
@@ -130,15 +130,17 @@ backend path a classify call takes:
   the provider line read "TypeSafe: answering". So the refusal was of the
   caller's location, and Jev is served from the detached path. Those probes
   were still reported `invalid`, because the response arrived inside a run
-  object (see "Jev's response" below); with that read, the probe has to be
-  taken once more before Jev is saved. Nothing here measures its accuracy.
-- `anthropic/claude-haiku-5.5` is still the proposal, because it is the model
-  whose probe has passed on the deployment. Once the Jev probe reads "ok",
-  enter `typesafe/jev-1.13.0` on the Models page instead; nothing else
-  changes.
+  object (see "Jev's response" below). With that read, the probe of
+  `typesafe/jev-1.13.0` from the live service read "ok" in 235 ms on
+  2026-12-22, and Jev is the sergeant model saved on the deployment, with
+  Opus 5.6 for the other two tiers. Nothing here measures its accuracy.
+- `anthropic/claude-haiku-5.5` is what a service without a saved mapping
+  still proposes: its probe passed on the deployment before Jev's did. It
+  stays supported; enter it on the Models page to use it.
   The Haiku price is Anthropic's list price for prompts up to 100K tokens.
 
-These are proposals. `GET /v1/tiers` shows them with `last_probe: null` and
+Haiku and the two Opus 5.6 rows are what a service without a saved mapping
+proposes. `GET /v1/tiers` shows them with `last_probe: null` and
 `updated_at_ms: null`; until the owner saves a mapping with `PUT /v1/tiers`
 every `classify` and `decide` answers `failed`.
 
@@ -257,8 +259,10 @@ every `classify` and `decide` answers `failed`.
   running share that call. It runs until the latest of their deadlines (a
   repeat whose deadline ends less than 250 ms after the call's does not move
   it, so requests sent together with one deadline share one end whichever
-  arrives first), and it is cancelled once none of them waits any more: a
-  caller that goes away stops waiting. Each request is answered by its own
+  arrives first), and it is cancelled once none of them waits any more. A
+  caller that drops its connection is not seen as gone on workerd (measured
+  on the built Worker, 2026-12-22): the call runs to its deadline, and its
+  result is stored and counted. Each request is answered by its own
   deadline, with the call's result, or with `timeout` and the message
   `no answer within <deadline_ms> ms; the call goes on for another request
 with this request_id and a later deadline; …` when another request still
@@ -331,12 +335,13 @@ The request and response shapes follow Cloudflare's documentation of
 Anthropic decide probes answer when started detached (2026-12-10);
 `typesafe/jev` called directly from the request answered HTTP 451 for the
 operator's region (2026-12-10) and, started detached, answers with HTTP 200
-in about 150 ms at the provider (2026-12-11). These points are still
-assumptions:
+in about 150 ms at the provider (2026-12-11); the classify probe of
+`typesafe/jev-1.13.0` reads "ok", in 235 ms (2026-12-22). These points are
+still assumptions:
 
 - Whether the binding returns Jev's run object, as the gateway logged it, or
-  only its `result`. Both are read. After deploy, probe
-  `typesafe/jev-1.13.0` (classify) on the Models page: it should read "ok".
+  only its `result`. Both are read, and the probe that read "ok" does not
+  say which arrived.
 - Only a `noul` answer has been seen from the deployment. `choice` and
   `score` answers are read as Cloudflare's schema gives them.
 - What a run that did not complete looks like: its states other than

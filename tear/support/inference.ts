@@ -59,6 +59,19 @@ export type Call =
    * save without a probe.
    */
   | { readonly as: "cap"; readonly tier: Tier; readonly aboveUsd: number }
+  /**
+   * The owner saves the mapping `first` and, `gapMs` later, `second`, as from a
+   * second tab or the CLI while the first save may still be probing. The
+   * reply's status is the second save's; its body is both, `[first, second]`.
+   */
+  | {
+      readonly as: "saves";
+      readonly first: unknown;
+      readonly second: unknown;
+      readonly gapMs: number;
+      /** Scripted before the first save is sent: the answers to its probes. */
+      readonly upstream?: ReadonlyArray<ScriptEntry>;
+    }
   | { readonly as: "wait"; readonly ms: number };
 
 export interface Reply {
@@ -227,7 +240,10 @@ const setCap = async (trial: Trial, tier: Tier, aboveUsd: number): Promise<HttpR
  * action's. Returns the entries, to drop the ones the request did not use.
  */
 const prepare = async (trial: Trial, call: Call): Promise<ReadonlyArray<number>> => {
-  if ((call.as === "inference" || call.as === "operator") && call.upstream !== undefined) {
+  if (
+    (call.as === "inference" || call.as === "operator" || call.as === "saves") &&
+    call.upstream !== undefined
+  ) {
     return trial.stack.scriptModelCalls(fill(call.upstream, trial.prefix));
   }
   return [];
@@ -248,6 +264,17 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   if (call.as === "cap") {
     const reply = await setCap(trial, call.tier, call.aboveUsd);
     return { status: reply.status, body: reply.body, upstream: [], late: false };
+  }
+  if (call.as === "saves") {
+    const first = trial.stack.operator("PUT", "/models/tiers", call.first);
+    await sleep(call.gapMs);
+    const second = await trial.stack.operator("PUT", "/models/tiers", call.second);
+    return {
+      status: second.status,
+      body: [(await first).status, second.status],
+      upstream: [],
+      late: false,
+    };
   }
   const marker = call.marker === undefined ? null : fill(call.marker, trial.prefix);
   const before = marker === null ? (await trial.stack.modelCallsWith(null, 0)).received : 0;
