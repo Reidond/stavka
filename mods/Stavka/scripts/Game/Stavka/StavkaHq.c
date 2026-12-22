@@ -182,7 +182,8 @@ class StavkaHq
   }
 
   // Invoked (string engineFaction, string seat) on every change of the seat
-  // between "vacant" and "player", before any later selection is answered.
+  // between "vacant" and "player", before any later selection is answered
+  // and before the same refresh reads tasks, activity or provider options.
   static ScriptInvoker GetOnSeatChanged()
   {
     if (!s_OnSeatChanged) s_OnSeatChanged = new ScriptInvoker();
@@ -369,6 +370,14 @@ class StavkaHq
       if (nextSeat == "player") Print("[Stavka] HQ: a player took the " + config.engineFaction + " commander role; Stavka selects nothing while a player holds it.", LogLevel.NORMAL);
       else Print("[Stavka] HQ: the " + config.engineFaction + " commander role is vacant again; the AI seat is Stavka's.", LogLevel.NORMAL);
     }
+    // The seat and its subscribers first: squads suspend, construction stops
+    // and logistics halts before this refresh reads any task's activity or
+    // any provider's options. Otherwise the first snapshot with a player in
+    // the seat would still carry the AI's moving crews, read just before.
+    bool seatChanged = nextSeat != seat;
+    seat = nextSeat;
+    Publish();
+    if (seatChanged && s_OnSeatChanged && !released) s_OnSeatChanged.Invoke(config.engineFaction, seat);
     options.Clear();
     array<int> callsigns = {};
     map<int, string> ids = new map<int, string>();
@@ -440,10 +449,6 @@ class StavkaHq
     // as sent: the Commander refuses a revision it saw with other content.
     // Tasks, their state and activity never move it.
     foreach (StavkaHqOption listed : options) next += "|" + OptionJson(listed);
-    bool seatChanged = nextSeat != seat;
-    seat = nextSeat;
-    Publish();
-    if (seatChanged && s_OnSeatChanged && !released) s_OnSeatChanged.Invoke(config.engineFaction, seat);
     if (next == signature) return;
     if (!signature.IsEmpty()) revision++;
     signature = next;

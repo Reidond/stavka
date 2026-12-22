@@ -449,7 +449,10 @@ establish task, a player in the role and the handback. It writes
 unreleased seat or null. `GetOnTaskMade()` is invoked (faction, task id, base)
 after a Stavka selection is read back, never for the game's own fill.
 `GetOnSeatChanged()` (faction, `vacant`|`player`) fires on every change of
-the role. `GetOnReleased()` (faction, why) fires once per seat.
+the role, in the refresh that sees it and before that refresh reads any
+task's activity or any provider's options. So the first snapshot with a
+player in the seat already shows what the subscribers stopped.
+`GetOnReleased()` (faction, why) fires once per seat.
 
 **Mission end.** At `OnGameModeEnd` (the stock end screen; the world still
 runs) every bridge logs the game's own result and gives its seat back:
