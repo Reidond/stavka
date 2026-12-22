@@ -2,7 +2,7 @@
 // that is no slug, a limit out of range, an unknown word, a body that is
 // missing or no object) is answered 400 with the documented error body, says
 // which part is wrong, and starts nothing. Without the bearer it is 401.
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { codeOf, type Reply } from "./support/agent.ts";
 import { agentHost } from "./support/host.ts";
@@ -32,9 +32,6 @@ interface Act {
 
 const agent = agentHost();
 
-/** The agent refuses with an empty 400: issue #126. */
-const ISSUE = "https://github.com/Reidond/stavka/issues/126";
-
 export default test<Act, undefined, { agent: typeof agent }>({
   id: "host-agent-refusals",
   maxSteps: 6,
@@ -62,9 +59,6 @@ export default test<Act, undefined, { agent: typeof agent }>({
     const call = sent.action as { readonly path: string; readonly bearer: Act["bearer"] };
     const reply = raw as Reply;
     const message = String((reply.body as { readonly message?: unknown } | null)?.message);
-    if (reply.status === 400 && codeOf(reply) === null) {
-      knownBug("a-refusal-has-the-error-body", { issue: ISSUE });
-    }
     const part = Object.values(REFUSED).find(([, path]) => path === call.path)?.[3];
     expect(
       {

@@ -54,6 +54,12 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
   others get `BUSY`. A lock file that cannot be read (left by an agent older
   than this rule) counts as held for the lock's expiry from when it was
   written.
+- A caller that gives up (the app does after its timeout) does not cut an
+  operation short: the lock is held until Podman is done with the server, and
+  an install or a check that was admitted runs.
+- Podman gets 20 s to answer a request, plus the stop timeout for a stop or a
+  restart. After that the operation fails with `PODMAN_UNAVAILABLE`. Only the
+  wait for a check container has the check's own limit instead.
 
 ## Data directory
 
@@ -68,7 +74,7 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 | `agent/state.json`          | The installed build id                                                 |
 | `agent/install.json`        | The install in progress, or the last one                               |
 | `agent/bridge.json`         | How far the server log was read for the bridge's state, and that state |
-| `agent/runs/<run_id>.json`  | Check runs                                                             |
+| `agent/runs/<run_id>.json`  | Check runs, the newest 100; older ones go when a check starts          |
 | `agent/results/<run_id>/`   | `result.json` written by the check container, and its log              |
 | `agent/locks/*.lock`        | Held locks                                                             |
 
@@ -108,8 +114,7 @@ answers 202 and carries on in the agent; `install-state`
 `failed`. Both paths hold the `server` lock for the whole install and write
 the same record, so the CLI's install is visible to the app and the reverse.
 A `running` record whose lock is gone (the agent was stopped mid-install) is
-reported as `failed` with "interrupted"; while a stale lock file remains, up
-to its 10 minute expiry, it still reads `running`.
+reported as `failed` with "interrupted".
 
 The app uses the second path. Cloudflare documents no wall-clock limit for an
 HTTP-triggered Worker or for one subrequest while the client stays connected,
@@ -119,6 +124,18 @@ applications included, and no document says whether a Workers VPC service is
 subject to it. A 180 s wait with no response bytes is therefore unproven on
 that path, and Cloudflare's own advice for longer work is to poll. With
 `start` every request of the app to the agent is short.
+
+### When the agent stops in the middle
+
+The CLI's commands run in the container of `serve` and die with it, so when
+`serve` starts, whatever is recorded as going on from before has nobody left
+to finish it. `serve` ends it before it answers its first request: an addon
+that was being replaced without its build being recorded goes back to the one
+before, a queued or running check becomes `blocked` and its container is
+removed, and the locks are released. If Podman does not answer then, the
+container goes when the next check starts, which spends at most 30 s on it; old
+runs are kept until it has gone, because a leftover container is known by its
+run.
 
 ## What the game server image provides
 
@@ -155,7 +172,7 @@ runs the scenario of that name. A run records both, with `timeout_seconds`.
 
 For a run the agent passes the scenario's limit to the command, waits 30 s
 longer for the container, and then records `timeout` and removes it. The
-`check` lock expires 150 s after the limit. Until 0.4.0 there was one wait of
+`check` lock expires 180 s after the limit. Until 0.4.0 there was one wait of
 180 s for every check and the command's own deadline of 150 s, which ended
 `chain` (about 3 min) and a slow `seize` as `timeout`.
 `STAVKA_CHECK_TIMEOUT_SECONDS` is unset by default; set, it replaces the wait
@@ -163,14 +180,16 @@ of every scenario, with the command's limit 30 s inside it.
 
 `install` copies the build, restarts the container and waits for the bridge
 only while the server is up and the bridge has not stopped: a server that
-refuses to start without its profile returns `installed` at once, and so does
-one whose bridge stopped, with the reason in `message`.
+refuses to start without its profile, or that crashes, returns `installed` at
+once, and so does one whose bridge stopped, with the reason in `message`.
 
 ## The bridge's state
 
 `status.bridge` is read from the addon's own lines in the server log
 (`mods/Stavka/scripts/Game/Stavka/StavkaRuntime.c`), for the current server
-process only (lines since the container's last start):
+process only (lines since the container's last start; the game writes its log
+in blocks and the last one as it exits, so the lines just before a start are
+the previous process's and are not read):
 
 | Line after `SCRIPT … : [Stavka] `                                                                                        | State                                                               |
 | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
@@ -263,7 +282,8 @@ the label `stavka.commit`, keeps the image that was `:latest` as `:previous`,
 moves `:latest` to the new image, restarts `stavka-host-agent.service` and
 prints the agent's `doctor` report, whose `agent_version` says what answers.
 Only that unit is restarted: the game server and the tunnel keep running, and
-an install or a check in progress is cut short (its lock expires; see above).
+an install or a check in progress is cut short ("When the agent stops in the
+middle", above).
 `--build-only` stops after the build and leaves `:latest` and the unit alone.
 
 `--rollback` moves `:latest` back to `:previous`, keeps the image it left as

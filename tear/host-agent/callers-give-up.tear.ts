@@ -2,7 +2,7 @@
 // an operation short (`host/agent/README.md` "What it can and cannot do"): the
 // `server` lock is held until Podman is done, so the next operation never
 // begins beside it, and it goes when the operation ends.
-import { type Choice, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, g, generated, test } from "@anomaly/tear/mbt";
 
 import { BUILDS } from "./support/agent.ts";
 import { SERVER } from "./support/fake-podman.ts";
@@ -14,9 +14,6 @@ type Act =
   | { readonly op: "give-up"; readonly on: "stop" | "restart" | "addon/start" };
 
 const agent = agentHost();
-
-/** A caller that gives up cuts the operation short: issue #120. */
-const ISSUE = "https://github.com/Reidond/stavka/issues/120";
 
 export default test<Act, undefined, { agent: typeof agent }>({
   id: "host-agent-callers-give-up",
@@ -49,9 +46,15 @@ export default test<Act, undefined, { agent: typeof agent }>({
     const overlapped = snap.podman.calls.filter(
       (call) => call.container === SERVER && call.overlapped,
     );
-    if (overlapped.length > 0) knownBug("given-up-operations-stay-exclusive", { issue: ISSUE });
-    if (snap.locks.includes("server")) {
-      knownBug("given-up-operations-release-the-lock", { issue: ISSUE });
-    }
+    assert(
+      overlapped.length === 0,
+      "given-up-operations-stay-exclusive",
+      `Podman ${overlapped.map((call) => call.op).join(", ")} of ${SERVER} began while another was running`,
+    );
+    assert(
+      !snap.locks.includes("server"),
+      "given-up-operations-release-the-lock",
+      `no server operation runs, but the server lock is held (${snap.locks.join(", ")})`,
+    );
   },
 });

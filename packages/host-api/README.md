@@ -40,7 +40,8 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
 - **Errors are `{ code, message }` with an HTTP status**, as in the other
   contracts: 400 `BAD_REQUEST`, 401 `UNAUTHORIZED`, 404 `RUN_NOT_FOUND` /
   `BUILD_NOT_FOUND`, 409 `BUSY` / `SERVER_MISSING`, 503 `PODMAN_UNAVAILABLE`,
-  500 `INTERNAL`.
+  500 `INTERNAL`. A request the contract refuses is a 400 whose message names
+  the part that is wrong (`HostAgentRefusedRequest`).
 - **Lifecycle calls return the `ServerStatus` after the action** and are
   idempotent: starting a running server or stopping a stopped one is a
   success. A `missing` server (container never created on the host) is a 409
@@ -67,10 +68,11 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
 - **`installAddon` installs a build that is already on the host** (by `build`
   id, under the agent's builds directory), restarts the server and waits up to
   `wait_seconds` (default 90, at most 300) for the bridge to connect.
-  `connected` means it did; `installed` means the server is up on the build
-  but the bridge did not connect: the wait ran out, or the bridge stopped, in
-  which case the wait ends at once and `message` (and the `message` of the
-  recorded `InstallState`) says why. Uploading a build through
+  `connected` means it did; `installed` means the server was restarted on the
+  build but the bridge did not connect: the wait ran out, or the bridge stopped
+  or the server did not stay up, in which cases the wait ends at once and
+  `message` (and the `message` of the recorded `InstallState`) says why.
+  Uploading a build through
   this API is not in the contract: builds reach the host by the modding loop
   (`pnpm mod:deploy`), and the Host page lists and installs them.
 - **An install can be started without waiting for it.** `startInstall` takes
