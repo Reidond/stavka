@@ -958,10 +958,11 @@ task is cancelled. At mission end the addon reports the game's own result.
 - Saules needs a player to capture it; its option says `cannot_capture`.
 - Losing the starter truck ends Establish for that side: the game sells a truck
   only to a player.
-- A build that fails after its layout was placed, with no player takeover,
-  leaves its task live, and that blocks the side's next Establish. Trucks can
-  still get stuck on the way: 14 of 15 deliveries succeeded on the branch of PR
-  105 and 4 of 4 on its final version.
+- A paid layout is given up after three crews in a row add no build value. The
+  500 supplies and what was built are lost, and that site is not offered
+  again; another one can be chosen five minutes later.
+- Trucks can still get stuck on the way: 14 of 15 deliveries succeeded on the
+  branch of PR 105 and 4 of 4 on its final version.
 - A player's own groups are not ordered, and there are no vehicles besides the
   truck.
 

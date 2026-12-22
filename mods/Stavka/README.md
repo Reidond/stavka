@@ -879,10 +879,33 @@ file is the disclosed adaptation, and the only one:
    layout sends nearby AI away after each action (its unsafe-area danger
    event); construction keeps that. Before half, if nobody is working,
    construction's own orders are done and there was no progress for 20 s,
-   the crew gets one Move back to the spot. Past half, a Move back follows
-   only real progress since the last one, and only once nobody is still
-   running from the danger. Both share a cap of 8 and 20 s spacing; a
-   Move is never progress.
+   the crew gets one Move back. If nobody ever worked from the spot it was
+   sent to, the Move goes to another spot: every side of the HQ point is
+   tried, the one nearest the crew first, and none again before all were.
+   Past half, a Move back follows only real progress since the last one,
+   and only once nobody is still running from the danger. Both share a cap
+   of 8 and 20 s spacing; a Move is never progress.
+   The game ends such a run after 10 s, but sometimes one never ends: the
+   soldier stands still in it, takes no order, and the crew would never go
+   back. After 20 s in one and the same run construction ends it with the
+   game's own `Fail()`, as the game's behaviour tree does.
+
+   The crew leaves the truck with the game's `AIWaypoint_GetOutInstant`.
+   The plain `AIWaypoint_GetOut` first gathers the whole group at the
+   point, so one soldier the truck left behind kept the others sitting in
+   it for up to three and a half minutes of the 240 s the step has.
+
+   Once they are out, the soldier with the shortest open way to the spot
+   leads the walk. A group walks in formation on its leader, and left alone
+   that is the soldier who never sat in the truck, so the others would run back
+   there first. The game's path does not know parked vehicles either: a
+   straight way through the truck ends with the leader stuck against it. If a
+   vehicle stands in the way, the walk goes first to the nearest point with an
+   open way past it. Nobody is moved by hand. A crew that goes on to
+   the next delivery first waits, up to 120 s, for a soldier still more than
+   60 m from another: he comes to them by himself. Then the soldier farthest
+   from the truck leads again: the game's next boarding walks everybody to
+   the truck first, and a leader who already stands there runs into it.
 6. **Done.** Only the game's evidence counts. A new base of the faction,
    within 100 m of the point, that did not exist at placement, is a physical
    observation only; construction waits (up to 30 s, for the stock event
@@ -907,17 +930,41 @@ file is the disclosed adaptation, and the only one:
 construction at once: its own waypoints go, the lease is returned once, and
 the task and any layout stay with the game, reported read only. While such a
 task lives no second Establish is offered or paid; what happens to it once a
-player gives the role back is below. The game ending its task
-after placement, a lost lease or a lost squad stops work the same way. A short
-lapse of control with no seat event pauses; after 10 s the build is released.
+player gives the role back is below. The game ending its task after placement
+stops work the same way. A short lapse of control with no seat event pauses;
+after 10 s the build is released, and settled like a takeover once the seat is
+back.
 A task is cancelled through the game only while the live seat is Stavka's.
-A stuck step is given up after 240 s, and so is any build with 240 s of
-control (paused time excluded) and no real progress: a stage advance, a new
-closest approach or a build value gain, whatever the reasons or comings and
-goings in between. It stops once, returns the lease, removes only its own
-waypoints and leaves a paid layout in place. A failed site is barred, with a
-300 s back-off; 30 s when the truck source reported `unreachable`, since the
-truck and the squad are sound and free for another site.
+A stuck step ends after 240 s, and so does any build with 240 s of control
+(paused time excluded) and no real progress: a stage advance, a new closest
+approach or a build value gain, whatever the reasons or comings and goings in
+between. Before placement that gives the site up: the game cancels the task,
+and options come back after a 300 s back-off; 30 s when the truck source
+reported `unreachable`, since the truck and the squad are sound and free for
+another site. A site is barred for the match at once when it failed itself
+(no way to it, or nothing gained there for 240 s). A crew or a truck that
+failed on the way says nothing about the site, so that bars it only the
+second time. A delivery that ended because the seat was taken or lent counts as
+no failure at all: once the seat is back its task is cancelled, and options
+come back at once.
+
+**A paid layout and its crews.** Once the layout is paid for, a crew that got
+nowhere, was lost or was taken by a player is not the end of the build. The
+payment and the build value are in the layout, so construction removes its own
+waypoints, returns the lease and leases another squad for the same layout,
+with nothing placed or charged again: another idle squad or one recruited
+through the usual gates, and the same squad only when neither can be had.
+Without any squad it is asked again; nothing else could be built without one
+either. While a player may be at work there (the signs below) no new crew is
+sent. Three crews in a row that add no build value give the layout up. The
+server console then says what is lost: the supplies paid and the build value
+reached. The layout stays for a player to finish, the site is barred, and the
+game cancels the task, so another Establish can be chosen after the back-off.
+A task the game still holds after any other end of a placed build is cancelled
+the same way, never while a player may be at work on it: the layout removed, a
+base the game made without ending the task, a layout that is not the verified
+one, a charge that could not be verified. After the last two Stavka places
+nothing more, but the task no longer takes the slot from a player commander.
 
 **After a player gives the role back.** The game never ends an Establish task
 by itself while no base is built near it (its `DELETE_TASK_DELAY` is unused in
@@ -932,9 +979,10 @@ the loss of the seat stopped, by what stands there:
 | A player may be at work on it           | Leaves it alone and looks again every second                                           |
 | Nothing placed                          | Cancels it through the game; Establish options are listed again once the truck is free |
 | A paid layout stands                    | Leases a squad and builds the same layout on; nothing is placed or charged             |
+| The paid layout was given up            | Cancels the task; the layout stays                                                     |
 | The HQ is built, the task not ended yet | Waits for the game's own task end                                                      |
 | The paid layout was removed             | Cancels the task and bars the site                                                     |
-| The layout's charge was never verified  | Leaves it alone, as before (`RUN INVALID`)                                             |
+| The layout's charge was never verified  | Cancels the task; the layout is left alone (`RUN INVALID`)                             |
 
 A player may be at work on it when someone is assigned to the task, when the
 task holds an HQ layout Stavka did not place, or when a living player of the
@@ -1191,7 +1239,7 @@ or goes back.
 Every 30 s while logistics holds the lease it prints one capacity line:
 
 ```text
-[Stavka] Capacity v1 lease f=<F> squad=<id> lessee=logistics task=<task id> stage=<moving|waiting|paused> dist_m=<int|-1> build=-1/-1 workers=0 since_progress_s=<int> why=<crew_spawning|boarding_no_driver|no_driver|no_progress|loading|no_supplies|->
+[Stavka] Capacity v1 lease f=<F> squad=<id> lessee=logistics task=<task id> stage=<moving|waiting|paused> dist_m=<int|-1> build=-1/-1 workers=0 since_progress_s=<int> why=<crew_spawning|crew_gathering|boarding_no_driver|no_driver|no_progress|loading|no_supplies|->
 ```
 
 Progress is a new best distance toward the current goal by 10 m (never reset
@@ -1226,6 +1274,7 @@ The log lines, in this form (seen in offline runs on 1.9.0.42):
 
 ```text
 [Stavka] Logistics: <faction> task <task id>: starter truck <prefab> with box <n>, pool <n> supplies, <d> m from the placement point; squad <id> boards it once a member of it is alive.
+[Stavka] Logistics: <faction> task <task id>: the squad waits up to 120 s for its last soldier before it boards; not aboard: <members>.
 [Stavka] Logistics: <faction> task <task id>: boarding try <n> of 3, waypoint at the truck, radius 20, gate <All|Leader>: allowance driver=<0|1> gunner=0 cargo=<0|1>, pilot locked=… reserved=… doors=<open>/<all>, can_be_piloted=…, group vehicles=<n>, leader aboard=… at <d> m, gate type=All radius=20 within=… m<i> <to waypoint>/<to truck> m…, waypoint <pending|completed|removed>.
 [Stavka] Logistics: <faction> task <task id>: a squad member is at the wheel (<seats> | <access>).
 [Stavka] Logistics: <faction> task <task id>: driving (to_site), <d> m to go.

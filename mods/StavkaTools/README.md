@@ -275,9 +275,10 @@ simulated (`SetFactionCommander` with an id no player has), offline:
 
 `-stavkaSmokeHqHandbackCase drive` takes the role only while the truck is on
 its way, `layout` only with a paid layout partly built; without it both run in
-one match. `-stavkaSmokeHqFaction US|USSR` (default US) and
-`-stavkaSmokeMinutes N` (default 40) are as in the other runs. The result is
-`<profile>/profile/stavka-hq-handback-smoke-result.json`.
+one match. `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
+fixture answers `degraded`, then `llm` again. `-stavkaSmokeHqFaction US|USSR`
+(default US) and `-stavkaSmokeMinutes N` (default 40) are as in the other runs.
+The result is `<profile>/profile/stavka-hq-handback-smoke-result.json`.
 
 **What a native run must show** (`-stavkaSmokeHqLogistics 1`, with
 `StavkaHqConstructionChecks`): options only after a negotiated connect and

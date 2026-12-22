@@ -230,6 +230,24 @@ class StavkaHqBuild
   vector workPos;
   bool workPosSet;
   bool workPosLive;
+  // Work spots the crew was sent to and nobody could work from, and the
+  // build actions done when it was last sent to the present one.
+  ref array<vector> triedSpots = {};
+  int actionsAtOrder = -1;
+  // The crew was told to get out of the truck; the walk is ordered after it.
+  bool gotOut;
+  // The paid layout has no crew and is waiting for the next one; how many
+  // crews in a row left it without a gain in build value, and the last one.
+  bool relief;
+  int crewsFailed;
+  string lastCrew;
+  // Stavka is through with it: only the game's task is left to cancel (Close).
+  bool closing;
+  // The seat was not Stavka's while the truck was on its way.
+  bool lapsed;
+  // The run from danger each soldier is on, and since when (EndFlight).
+  ref map<IEntity, SCR_AIMoveFromDangerBehavior> flights = new map<IEntity, SCR_AIMoveFromDangerBehavior>();
+  ref map<IEntity, float> flightSince = new map<IEntity, float>();
   // The live layout's build action context (UserActionContext "userAction"
   // of the action really used): world position and radius.
   vector contextPos;
@@ -246,7 +264,9 @@ class StavkaHqConstruction
   static const ResourceName HQ_US = "{16AF2FE47A6C297B}PrefabsEditable/Auto/Compositions/Slotted/SlotFlatSmall/E_Headquarters_S_Conflict_US_01.et";
   static const ResourceName HQ_USSR = "{D70BF977E6D6300C}PrefabsEditable/Auto/Compositions/Slotted/SlotFlatSmall/E_Headquarters_S_Conflict_USSR_01.et";
   static const ResourceName MOVE_WAYPOINT = "{750A8D1695BD6998}Prefabs/AI/Waypoints/AIWaypoint_Move.et";
-  static const ResourceName GET_OUT_WAYPOINT = "{C40316EE26846CAB}Prefabs/AI/Waypoints/AIWaypoint_GetOut.et";
+  // Not AIWaypoint_GetOut.et: that one first gathers the whole group at the
+  // point, so a soldier the truck left behind keeps everyone else in it.
+  static const ResourceName GET_OUT_WAYPOINT = "{E5002E8CD9D1F4AF}Prefabs/AI/Waypoints/AIWaypoint_GetOutInstant.et";
   // ConflictMilitaryBase.et's RelayTransceiver range: what the game gives the
   // base it creates. Used only to rank sites; the range itself is the game's.
   static const float NEW_BASE_RANGE = 1000;
@@ -273,6 +293,15 @@ class StavkaHqConstruction
   static const float PROGRESS_METRES = 2;
   static const int REAPPROACH_LIMIT = 8;
   static const float REAPPROACH_SECONDS = 20;
+  // Members further apart than this are not together (Scattered).
+  static const float SCATTER_METRES = 60;
+  // A soldier this long in one run from danger hangs in it.
+  static const float FLIGHT_SECONDS = 20;
+  // Crews in a row that may leave a paid layout with no build value gained
+  // before it is given up.
+  static const int CREW_LIMIT = 3;
+  // Two work spots closer than this are the same one.
+  static const float SPOT_METRES = 2;
   // How long a base the game made may wait for the game's own task end
   // (stock event ordering) before the build stops as unconfirmed.
   static const float CONFIRM_SECONDS = 30;
@@ -293,7 +322,11 @@ class StavkaHqConstruction
   // Move tolerance.
   static const float WORK_CLEAR = 6.5;
   static const float WORK_MARGIN = 0.5;
-  static const float WORK_WAYPOINT_RADIUS = 1;
+  static const float WORK_WAYPOINT_RADIUS = 0.5;
+  // Metres a soldier with a vehicle in the way counts as farther off when the
+  // one to lead the walk is chosen, and half the width a walk needs.
+  static const float DETOUR_METRES = 15;
+  static const float WALK_CLEAR = 0.6;
   // Clear ground around the spot itself, both sides.
   static const float WORK_SPOT_CLEAR = 1;
   static const float LAPSE_SECONDS = 10;
@@ -305,6 +338,8 @@ class StavkaHqConstruction
   protected static ref map<IEntity, string> s_Placed;
   // The build whose composition is being spawned right now.
   protected static StavkaHqBuild s_Charging;
+  // The crews construction chose a leader for (Approach, LeadFromBehind).
+  protected static ref array<SCR_AIGroup> s_Led = {};
 
   string faction;
   bool stopped;
@@ -316,6 +351,8 @@ class StavkaHqConstruction
   ref array<ref StavkaHqSite> sites = {};
   ref array<ref StavkaHqBuild> builds = {};
   ref map<string, bool> barred = new map<string, bool>();
+  // Sites a crew or a truck once failed to get to: barred the second time.
+  ref map<string, bool> faulted = new map<string, bool>();
   // Points the game found no way to for a truck of ours.
   ref array<vector> noWay = {};
   // The sites last offered (evidence for the smoke).
@@ -336,6 +373,7 @@ class StavkaHqConstruction
     s_Live = null;
     s_Placed = null;
     s_Charging = null;
+    s_Led.Clear();
   }
 
   // Once per world, after the game mode started (and after StavkaHq.ResetWorld):
@@ -715,8 +753,7 @@ class StavkaHqConstruction
   string OptionJson(StavkaHqSite site)
   {
     string label = "Establish base at grid " + SCR_MapEntity.GetGridLabel(site.position) + " toward " + site.targetName + " (" + Math.Round(site.targetDistance).ToString() + " m)";
-    if (label.Length() > 128) label = label.Substring(0, 128);
-    string json = "{\"option_id\":" + StavkaWire.Quote(site.id) + ",\"kind\":\"establish\",\"label\":" + StavkaWire.Quote(label)
+    string json = "{\"option_id\":" + StavkaWire.Quote(site.id) + ",\"kind\":\"establish\",\"label\":" + StavkaWire.Quote(StavkaWire.Cut(label))
       + ",\"position\":[" + Math.Round(site.position[0]).ToString() + "," + Math.Round(site.position[1]).ToString() + "," + Math.Round(site.position[2]).ToString() + "]";
     if (!site.targetId.IsEmpty()) json += ",\"target_id\":" + StavkaWire.Quote(site.targetId);
     return json + "}";
@@ -797,7 +834,7 @@ class StavkaHqConstruction
   }
 
   // The game's own cancel of a task Stavka made, as stock task entities do it.
-  void Cancel(StavkaHqBuild build, string why)
+  void Cancel(StavkaHqBuild build, string why, string doneWhy = "cancelled")
   {
     SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(build.taskId, false);
     SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
@@ -823,7 +860,21 @@ class StavkaHqConstruction
       system.SetTaskState(task, SCR_ETaskState.CANCELLED);
       system.DeleteTask(task);
     }
-    Finish(build, "cancelled", why);
+    Finish(build, doneWhy, why);
+  }
+
+  // Stavka is through with a build whose task the game may still hold. Left
+  // live, that task would be the one Establish the cap allows for the rest of
+  // the match, so the game cancels it; while a player may be at work on it,
+  // that waits (TakeBack).
+  void Close(StavkaHqBuild build, string doneWhy, string why)
+  {
+    build.closing = true;
+    string players;
+    if (TaskRefusal(build).IsEmpty()) players = PlayersTask(build);
+    if (players.IsEmpty()) { Cancel(build, why, doneWhy); return; }
+    build.takeBack = true;
+    Finish(build, doneWhy, why + "; its task stays for now: " + players);
   }
 
   void Finish(StavkaHqBuild build, string doneWhy, string detail)
@@ -898,17 +949,73 @@ class StavkaHqConstruction
 
   void Unserviceable(StavkaHqBuild build, string why)
   {
+    // Paid for and standing: that is this crew's failure, not the site's.
+    if (Standing(build)) { NextCrew(build, why); return; }
+    // Logistics stops a delivery for good once the seat is not Stavka's. That
+    // is nobody's failure: the task goes and the Commander chooses anew.
+    if (build.lapsed && why == "no_squad") { Cancel(build, "the delivery ended while the commander seat was not Stavka's"); return; }
     Print("[Stavka] build " + faction + ": task " + build.taskId + " unserviceable (" + why + ").", LogLevel.NORMAL);
-    barred.Set(build.siteId, true);
+    // What stopped it at the site bars that site at once; a crew or a truck
+    // that failed on the way says nothing about it the first time.
+    bool ofSite = build.payment == "paid" || why == "unreachable" || why.StartsWith("stalled_") || why.StartsWith("no_progress_");
+    if (ofSite || faulted.Contains(build.siteId)) barred.Set(build.siteId, true);
+    else faulted.Set(build.siteId, true);
     backoffUntil = Now() + BACKOFF_SECONDS;
     if (why == "unreachable")
     {
       noWay.Insert(build.placePos);
       backoffUntil = Now() + NO_WAY_BACKOFF_SECONDS;
     }
-    // Placed already: the layout stays for anyone to finish; only Stavka stops.
-    if (build.composition) Finish(build, "unserviceable", why);
+    if (build.placeAttempted) Close(build, "unserviceable", why);
     else Cancel(build, why);
+  }
+
+  // A layout the game charged for in full stands there, not built yet.
+  static bool Standing(StavkaHqBuild build)
+  {
+    return build.payment == "paid" && !build.invalid && !LayoutGone(build);
+  }
+
+  // The crew is lost or got nowhere on a paid layout. The payment and the
+  // build value are in the layout, so it is handed to the next crew where it
+  // stands; only CREW_LIMIT crews in a row with nothing gained give it up.
+  void NextCrew(StavkaHqBuild build, string why)
+  {
+    build.crewsFailed++;
+    build.lastCrew = build.squadId;
+    RemoveOwnWaypoints(build);
+    ReturnLease(build);
+    build.crew = null;
+    build.contributors = 0;
+    if (build.crewsFailed >= CREW_LIMIT) { GiveUp(build, why); return; }
+    build.relief = true;
+    Print("[Stavka] build " + faction + ": " + build.taskId + " is without its crew " + build.lastCrew + " (" + why + "; " + build.crewsFailed.ToString() + "/" + CREW_LIMIT.ToString() + " with nothing gained); the paid layout stands and another crew is asked for.", LogLevel.NORMAL);
+  }
+
+  // The paid layout is written off: what that loses is said, the site is not
+  // offered again and the game cancels the task, so another may be chosen.
+  void GiveUp(StavkaHqBuild build, string why)
+  {
+    SCR_CampaignBuildingLayoutComponent layout = Layout(build.composition);
+    string value = "0/0";
+    if (layout) value = Math.Round(layout.GetCurrentBuildValue()).ToString() + "/" + layout.GetToBuildValue().ToString();
+    Print("[Stavka] build " + faction + ": " + build.taskId + " given up after " + build.crewsFailed.ToString() + " crews in a row gained nothing (last: " + why + "). Lost: " + Math.Round(build.paid).ToString() + " supplies and build value " + value + " in the HQ layout at grid " + SCR_MapEntity.GetGridLabel(build.placePos) + ", which stays for a player to finish.", LogLevel.WARNING);
+    barred.Set(build.siteId, true);
+    backoffUntil = Now() + BACKOFF_SECONDS;
+    Close(build, "unserviceable", why);
+  }
+
+  // The next crew for a paid layout: true once Work may go on, with a crew or
+  // because nothing is left for one to do.
+  bool Relieved(StavkaHqBuild build)
+  {
+    if (!SeatInControl()) { Paused(build); return false; }
+    if (build.blocked == "not_in_control") Unblock(build);
+    if (!TaskRefusal(build).IsEmpty() || !Standing(build)) { build.relief = false; return true; }
+    string wait = PlayersTask(build);
+    if (!wait.IsEmpty()) { TakeBackWaits(build, wait); return false; }
+    Reopen(build);
+    return !build.relief;
   }
 
   // The one Return of a lease construction holds.
@@ -938,10 +1045,11 @@ class StavkaHqConstruction
       Print("[Stavka] build " + engineFaction + ": lease of " + squadId + " ended (" + why + ") for " + build.taskId + ".", LogLevel.NORMAL);
       if (why == "lost") live.Unserviceable(build, "lost");
       // A player took the worker squad (not the seat): nothing placed yet,
-      // so the task goes through the game's cancel; once placed, the layout
-      // and its task stay for anyone to finish.
+      // so the task goes through the game's cancel; a paid layout gets
+      // another crew.
       else if (why == "player" && !build.placeAttempted) live.Cancel(build, "a player took the squad");
-      else if (why == "player") live.Finish(build, "player", "a player took the squad");
+      else if (why == "player" && Standing(build)) live.NextCrew(build, "a player took the squad");
+      else if (why == "player") live.Close(build, "player", "a player took the squad");
       else
       {
         // The squads heard of the lost seat first: this is that stop.
@@ -1250,12 +1358,14 @@ class StavkaHqConstruction
   }
 
   // The seat stayed away past LAPSE_SECONDS with no seat event: the crew
-  // and lease go back; a placed layout and its task stay for anyone; an
-  // unplaced task is cancelled through the game once the seat is back.
+  // and lease go back; a placed layout and its task stay for anyone until the
+  // seat is back (TakeBack); an unplaced task is then cancelled through the
+  // game.
   void LapseRelease(StavkaHqBuild build)
   {
     if (build.done) return;
-    if (!build.placeAttempted) build.cancelPending = true;
+    if (build.placeAttempted) build.takeBack = true;
+    else build.cancelPending = true;
     Finish(build, "released", "the commander seat was not Stavka's for " + LAPSE_SECONDS.ToString() + " s");
   }
 
@@ -1465,7 +1575,7 @@ class StavkaHqConstruction
   void FailClosed(StavkaHqBuild build, string why)
   {
     MarkInvalid(build, why);
-    Finish(build, "unserviceable", "unverified charge: " + why);
+    Close(build, "unserviceable", "unverified charge: " + why);
   }
 
   // Once per build: no further placement for this faction this match, the
@@ -1606,7 +1716,8 @@ class StavkaHqConstruction
   // A navigable spot to work from: on the truck side of `centre`, between
   // WORK_CLEAR and radius - WORK_MARGIN of it (3D), on the crew's navmesh
   // within 1 m of the point asked, with clear ground around it. Tries the
-  // truck's bearing, then nearby angles either side.
+  // truck's bearing, then angles either side all the way round; never a spot
+  // the crew already failed to get to.
   bool WorkSpot(StavkaHqBuild build, vector centre, float radius, vector truckAt, out vector spot, out string note)
   {
     note = "no_spot";
@@ -1619,7 +1730,7 @@ class StavkaHqConstruction
     if (toward.Length() < 0.1) toward = "1 0 0";
     toward.Normalize();
     float base = Math.Atan2(toward[2], toward[0]);
-    array<float> angles = {0, 20, -20, 40, -40, 60, -60};
+    array<float> angles = {0, 20, -20, 40, -40, 60, -60, 80, -80, 100, -100, 120, -120, 140, -140, 160, -160, 180};
     array<float> distances = {};
     distances.Insert((WORK_CLEAR + far) * 0.5);
     distances.Insert(WORK_CLEAR + 0.1);
@@ -1637,6 +1748,7 @@ class StavkaHqConstruction
         if (vector.DistanceXZ(snapped, asked) > 0.5) { note = "snap_far"; continue; }
         if (vector.Distance(snapped, centre) > far) { note = "spot_out_of_reach"; continue; }
         if (vector.DistanceXZ(snapped, centre) < WORK_CLEAR) { note = "spot_too_close"; continue; }
+        if (Tried(build, snapped)) { note = "spot_tried"; continue; }
         if (!SpotClear(snapped)) { note = "spot_obstructed"; continue; }
         spot = snapped;
         note = "angle " + angle.ToString() + ", " + Math.Round(distance * 10).ToString() + " dm";
@@ -1644,6 +1756,43 @@ class StavkaHqConstruction
       }
     }
     return false;
+  }
+
+  static bool Tried(StavkaHqBuild build, vector position)
+  {
+    foreach (vector tried : build.triedSpots) if (vector.DistanceXZ(tried, position) < SPOT_METRES) return true;
+    return false;
+  }
+
+  // Another spot to work from, the nearest side to the crew first. With every
+  // one tried they are all open again.
+  void OtherSpot(StavkaHqBuild build, vector contextPos, float contextRadius)
+  {
+    build.triedSpots.Insert(build.workPos);
+    vector crewAt = build.workPos;
+    float nearest = -1;
+    array<AIAgent> agents = {};
+    build.crew.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!Able(character)) continue;
+      float distance = vector.Distance(character.GetOrigin(), contextPos);
+      if (nearest >= 0 && distance >= nearest) continue;
+      nearest = distance;
+      crewAt = character.GetOrigin();
+    }
+    vector spot;
+    string note;
+    bool found = WorkSpot(build, contextPos, contextRadius, crewAt, spot, note);
+    if (!found)
+    {
+      build.triedSpots.Clear();
+      found = WorkSpot(build, contextPos, contextRadius, crewAt, spot, note);
+    }
+    if (!found) return;
+    build.workPos = spot;
+    Print("[Stavka] build " + faction + ": nobody got to the work spot of " + build.taskId + "; the crew tries another (" + note + ", " + build.triedSpots.Count().ToString() + " tried).", LogLevel.NORMAL);
   }
 
   // Clear ground for a soldier at `position`: two crossing traces through
@@ -1668,10 +1817,33 @@ class StavkaHqConstruction
   // event past half built, among others)? No labour while so.
   static bool Fleeing(AIAgent agent)
   {
-    if (!agent) return false;
+    return Flight(agent) != null;
+  }
+
+  static SCR_AIMoveFromDangerBehavior Flight(AIAgent agent)
+  {
+    if (!agent) return null;
     SCR_AIUtilityComponent utility = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
-    if (!utility) return false;
-    return SCR_AIMoveFromDangerBehavior.Cast(utility.GetCurrentAction()) != null;
+    if (!utility) return null;
+    return SCR_AIMoveFromDangerBehavior.Cast(utility.GetCurrentAction());
+  }
+
+  // The game ends such a run itself after ten seconds. Now and then it does
+  // not: the soldier stands still in it for good, takes no order, and the
+  // crew never returns to the layout. Then it is ended here the game's way.
+  void EndFlight(StavkaHqBuild build, AIAgent agent, IEntity soldier, int index)
+  {
+    SCR_AIMoveFromDangerBehavior flight = Flight(agent);
+    if (build.flights.Get(soldier) != flight)
+    {
+      build.flights.Set(soldier, flight);
+      build.flightSince.Set(soldier, Now());
+      return;
+    }
+    if (Now() - build.flightSince.Get(soldier) < FLIGHT_SECONDS) return;
+    build.flights.Remove(soldier);
+    flight.Fail();
+    Print("[Stavka] build " + faction + ": m" + index.ToString() + " of the crew for " + build.taskId + " hung in one run from danger for " + FLIGHT_SECONDS.ToString() + " s (the game's own limit is 10 s); that run is ended.", LogLevel.WARNING);
   }
 
   // The construction value of the building tool a soldier carries, else 0.
@@ -1748,11 +1920,11 @@ class StavkaHqConstruction
     if (build.madeBase)
     {
       build.contributors = 0;
-      if (Now() - build.baseSeenAt >= CONFIRM_SECONDS) Finish(build, "base_unconfirmed", "a base exists but the game did not end its Establish task within " + CONFIRM_SECONDS.ToString() + " s");
+      if (Now() - build.baseSeenAt >= CONFIRM_SECONDS) Close(build, "base_unconfirmed", "a base exists but the game did not end its Establish task within " + CONFIRM_SECONDS.ToString() + " s");
       else Block(build, "awaiting_task_end");
       return;
     }
-    if (!build.composition) { Finish(build, "unserviceable", "the HQ layout is gone and the game made no base"); return; }
+    if (!build.composition) { Unserviceable(build, "the HQ layout is gone and the game made no base; its " + Math.Round(build.paid).ToString() + " supplies are lost"); return; }
     SCR_CampaignBuildingCompositionComponent placed = SCR_CampaignBuildingCompositionComponent.Cast(build.composition.FindComponent(SCR_CampaignBuildingCompositionComponent));
     if (placed && placed.IsCompositionSpawned())
     {
@@ -1772,7 +1944,7 @@ class StavkaHqConstruction
     {
       build.contributors = 0;
       if (ended == "task_ended") Finish(build, "cancelled", "the game ended its Establish task after placement; the layout stays");
-      else Finish(build, "released", "the lease is no longer construction's (" + ended + ")");
+      else NextCrew(build, "the lease is no longer construction's (" + ended + ")");
       return;
     }
     // No order and no build value while the live seat is not Stavka's.
@@ -1809,8 +1981,9 @@ class StavkaHqConstruction
         vector liveSpot;
         if (!WorkSpot(build, contextPos, contextRadius, truckNow, liveSpot, spotNote))
         {
+          // Not a wrong layout, and maybe only navmesh not streamed in yet.
           build.contributors = 0;
-          LiveMismatch(build, layout, "no_live_work_position: " + spotNote);
+          Block(build, "no_work_position");
           return;
         }
         build.workPos = liveSpot;
@@ -1833,11 +2006,9 @@ class StavkaHqConstruction
     }
     if (!build.moved)
     {
-      vector truckAt = build.placePos;
-      if (build.truck) truckAt = build.truck.GetOrigin();
-      build.moved = Order(build, truckAt, build.workPos);
+      if (!build.gotOut && StavkaHqSquads.Riding(build.crew)) build.gotOut = GetOut(build);
+      else if (OwnWaypointsLeft(build) == 0) build.moved = Approach(build);
       if (build.moved) Print("[Stavka] build " + faction + ": crew sent to the HQ layout for " + build.taskId + "; action duration " + duration.ToString() + " s, build value " + layout.GetToBuildValue().ToString() + ".", LogLevel.NORMAL);
-      else Print("[Stavka] build " + faction + ": could not make the crew's waypoints for " + build.taskId + ".", LogLevel.WARNING);
     }
     IEntity site = layout.GetOwner();
     float now = Now();
@@ -1864,7 +2035,7 @@ class StavkaHqConstruction
       // The stock reach: true 3D distance to the action context, within its radius.
       float distance = vector.Distance(character.GetOrigin(), contextPos);
       if (nearest < 0 || distance < nearest) nearest = distance;
-      if (Fleeing(agent)) { fleeing++; continue; }
+      if (Fleeing(agent)) { fleeing++; EndFlight(build, agent, character, index); continue; }
       if (character.IsInVehicle() || distance > contextRadius) continue;
       int toolValue = ToolValue(character);
       if (toolValue <= 0) continue;
@@ -1907,7 +2078,11 @@ class StavkaHqConstruction
     // Real progress: build value up, or a new closest approach.
     float buildValue = layout.GetCurrentBuildValue();
     bool progressed;
-    if (build.lastBuildValue >= 0 && buildValue > build.lastBuildValue) progressed = true;
+    if (build.lastBuildValue >= 0 && buildValue > build.lastBuildValue)
+    {
+      progressed = true;
+      build.crewsFailed = 0;
+    }
     build.lastBuildValue = buildValue;
     if (nearest >= 0 && (build.bestDistance < 0 || nearest <= build.bestDistance - PROGRESS_METRES))
     {
@@ -1933,11 +2108,11 @@ class StavkaHqConstruction
     else due = now - build.lastProgressAt >= REAPPROACH_SECONDS;
     if (due && present == 0 && able > 0 && OwnWaypointsLeft(build) == 0 && build.reapproaches < REAPPROACH_LIMIT && (build.reapproachAt < 0 || now - build.reapproachAt >= REAPPROACH_SECONDS))
     {
-      AIWaypoint move = Waypoint(MOVE_WAYPOINT, build.workPos, WORK_WAYPOINT_RADIUS);
-      if (move)
+      // The last move ended and nobody ever worked from that spot: the crew
+      // cannot get to it, so it goes to another one.
+      if (build.actionsAtOrder == build.actions) OtherSpot(build, contextPos, contextRadius);
+      if (Approach(build))
       {
-        build.waypoints.Insert(move);
-        build.crew.AddWaypoint(move);
         build.reapproaches++;
         build.reapproachAt = now;
         if (pastHalf) build.lastReturnValue = buildValue;
@@ -1948,6 +2123,7 @@ class StavkaHqConstruction
     else
     {
       Block(build, "no_one_working");
+      if (build.done || build.relief) return;
       // Walking in is not a stall: the stall clock restarts on real progress.
       if (progressed) build.blockedSince = now;
       Diagnose(build, site, contextPos, contextRadius);
@@ -1998,16 +2174,15 @@ class StavkaHqConstruction
     return left;
   }
 
-  // The live layout is not what preflight verified, or has no work spot:
-  // full context diagnostics, no orders or labour, no further placement for
-  // the faction this match (no second spend), the paid layout left, no
-  // refund.
+  // The live layout is not what preflight verified: full context
+  // diagnostics, no orders or labour, no further placement for the faction
+  // this match (no second spend), the paid layout left, no refund.
   void LiveMismatch(StavkaHqBuild build, SCR_CampaignBuildingLayoutComponent layout, string why)
   {
     ContextDiag(build, layout, why);
     placementDisabled = true;
     disabledWhy = "live_layout_mismatch";
-    Finish(build, "unserviceable", "live build context not as verified (" + why + "); the paid layout stays, nothing more is placed");
+    Close(build, "unserviceable", "live build context not as verified (" + why + "); the paid layout stays, nothing more is placed");
   }
 
   // Everything the live layout shows about its build context. Log only.
@@ -2158,23 +2333,169 @@ class StavkaHqConstruction
     return !Layout(build.composition);
   }
 
-  // Out of the truck (the stock GetOut waypoint), then to the layout. Only
-  // added, never replacing: a group with anyone else's orders gets none.
-  bool Order(StavkaHqBuild build, vector truckAt, vector position)
+  // Construction only ever adds waypoints, never replaces: a group with
+  // anyone else's orders gets none.
+  bool Give(StavkaHqBuild build, ResourceName prefab, vector position, float radius, bool passing = false)
   {
-    AIWaypoint getOut = Waypoint(GET_OUT_WAYPOINT, truckAt, 10);
-    AIWaypoint move = Waypoint(MOVE_WAYPOINT, position, WORK_WAYPOINT_RADIUS);
-    if (!getOut || !move)
+    AIWaypoint waypoint = Waypoint(prefab, position, radius);
+    if (!waypoint)
     {
-      if (getOut) SCR_EntityHelper.DeleteEntityAndChildren(getOut);
-      if (move) SCR_EntityHelper.DeleteEntityAndChildren(move);
+      Print("[Stavka] build " + faction + ": could not make the crew's waypoints for " + build.taskId + ".", LogLevel.WARNING);
       return false;
     }
-    build.waypoints.Insert(getOut);
-    build.waypoints.Insert(move);
-    build.crew.AddWaypoint(getOut);
-    build.crew.AddWaypoint(move);
+    // On the way to somewhere else: nobody waits there for the others.
+    if (passing) waypoint.SetCompletionType(EAIWaypointCompletionType.Any);
+    build.waypoints.Insert(waypoint);
+    build.crew.AddWaypoint(waypoint);
     return true;
+  }
+
+  bool GetOut(StavkaHqBuild build)
+  {
+    vector truckAt = build.placePos;
+    if (build.truck) truckAt = build.truck.GetOrigin();
+    return Give(build, GET_OUT_WAYPOINT, truckAt, 10);
+  }
+
+  // Sends the crew to the work spot. A group walks in formation on its leader:
+  // left alone that is whoever never sat in the truck, so the others first run
+  // back to him. The game's path also ignores parked vehicles and ends stuck
+  // against one, so the soldier with the shortest open way leads, and if a
+  // vehicle is in his way he goes round it. False with nobody on foot yet.
+  bool Approach(StavkaHqBuild build)
+  {
+    array<AIAgent> agents = {};
+    build.crew.GetAgents(agents);
+    AIAgent lead;
+    vector leadAt;
+    bool open;
+    float best;
+    foreach (AIAgent agent : agents)
+    {
+      SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!Able(character) || PlayerControlled(character) || character.IsInVehicle()) continue;
+      bool clear = WalkClear(character.GetOrigin(), build.workPos);
+      float distance = vector.Distance(character.GetOrigin(), build.workPos);
+      if (!clear) distance += DETOUR_METRES;
+      if (lead && distance >= best) continue;
+      lead = agent;
+      leadAt = character.GetOrigin();
+      open = clear;
+      best = distance;
+    }
+    if (!lead) return false;
+    Lead(build.crew, lead);
+    if (!s_Led.Contains(build.crew)) s_Led.Insert(build.crew);
+    vector round;
+    if (!open && WayRound(build, leadAt, round) && Give(build, MOVE_WAYPOINT, round, 1, true)) Print("[Stavka] build " + faction + ": a vehicle stands between the crew and the work spot of " + build.taskId + "; it goes round it, " + Math.Round(vector.Distance(leadAt, round) + vector.Distance(round, build.workPos)).ToString() + " m.", LogLevel.NORMAL);
+    build.actionsAtOrder = build.actions;
+    return Give(build, MOVE_WAYPOINT, build.workPos, WORK_WAYPOINT_RADIUS);
+  }
+
+  // Makes one soldier the one the group walks behind. The game sets that only
+  // on a change of move handler, so he goes through one of his own.
+  static void Lead(SCR_AIGroup group, AIAgent lead)
+  {
+    AIGroupMovementComponent movement = AIGroupMovementComponent.Cast(group.FindComponent(AIGroupMovementComponent));
+    if (!movement || movement.GetHandlerLeaderAgent() == lead) return;
+    AIFormationDefinition formation = movement.GetFormationDefinition(AIGroupMovementComponent.DEFAULT_HANDLER_ID);
+    if (!formation) return;
+    int own = movement.CreateGroupMoveHandler(formation.GetName());
+    movement.SetMoveHandlerLeader(lead, movement.GetAgentMoveHandlerId(lead), own);
+    movement.SetMoveHandlerLeader(lead, own, AIGroupMovementComponent.DEFAULT_HANDLER_ID);
+    movement.RemoveGroupMoveHandler(own);
+  }
+
+  // A crew construction led has a soldier still far from the others. He comes
+  // to them by himself while they stay; walked anywhere now, they part again.
+  static bool Scattered(SCR_AIGroup group)
+  {
+    if (!group || !s_Led.Contains(group)) return false;
+    array<AIAgent> agents = {};
+    group.GetAgents(agents);
+    array<vector> places = {};
+    foreach (AIAgent agent : agents)
+    {
+      SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!Able(character) || character.IsInVehicle()) continue;
+      foreach (vector other : places) if (vector.DistanceXZ(other, character.GetOrigin()) > SCATTER_METRES) return true;
+      places.Insert(character.GetOrigin());
+    }
+    return false;
+  }
+
+  // The game's next boarding first walks the whole squad to the truck. Led by
+  // one who already stands beside it, that walk only runs into the truck; so
+  // the lead goes back to the soldier who is farthest away.
+  static void LeadFromBehind(SCR_AIGroup group, vector truckAt)
+  {
+    if (!group || !s_Led.Contains(group)) return;
+    s_Led.RemoveItem(group);
+    if (group.GetPlayerCount(true) > 0) return;
+    array<AIAgent> agents = {};
+    group.GetAgents(agents);
+    AIAgent last;
+    float farthest = -1;
+    foreach (AIAgent agent : agents)
+    {
+      SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!Able(character) || character.IsInVehicle()) continue;
+      float distance = vector.DistanceXZ(character.GetOrigin(), truckAt);
+      if (distance <= farthest) continue;
+      last = agent;
+      farthest = distance;
+    }
+    if (last) Lead(group, last);
+  }
+
+  // The nearest point with an open way both from `from` and to the work spot.
+  bool WayRound(StavkaHqBuild build, vector from, out vector round)
+  {
+    BaseWorld world = GetGame().GetWorld();
+    array<float> distances = {5, 8, 11, 14};
+    float shortest = -1;
+    for (int turn = 0; turn < 360; turn += 20)
+    {
+      foreach (float distance : distances)
+      {
+        vector asked = from + Rotate("1 0 0", turn) * distance;
+        asked[1] = world.GetSurfaceY(asked[0], asked[2]);
+        float way = vector.Distance(from, asked) + vector.Distance(asked, build.workPos);
+        if (shortest >= 0 && way >= shortest) continue;
+        if (!WalkClear(from, asked) || !WalkClear(asked, build.workPos, WALK_CLEAR) || !SpotClear(asked)) continue;
+        string note;
+        vector snapped = StavkaHqSquads.NavPoint(build.crew, asked, "0.5 3 0.5", note);
+        if (note != "on navmesh") continue;
+        shortest = way;
+        round = snapped;
+      }
+    }
+    return shortest >= 0;
+  }
+
+  // No vehicle on the straight way: a line at chest height and one either
+  // side, which start `width` apart from it (none for a soldier, who may stand
+  // right against the truck). What the map holds is the navmesh's business.
+  static bool WalkClear(vector from, vector to, float width = 0)
+  {
+    BaseWorld world = GetGame().GetWorld();
+    vector side = to - from;
+    side = Vector(-side[2], 0, side[0]);
+    side.Normalize();
+    for (int step = -1; step <= 1; step++)
+    {
+      TraceParam trace = new TraceParam();
+      trace.Flags = TraceFlags.ENTS;
+      trace.Start = from + side * (step * width) + "0 1 0";
+      trace.End = to + side * (step * WALK_CLEAR) + "0 1 0";
+      if (world.TraceMove(trace, IsVehicle) < 1) return false;
+    }
+    return true;
+  }
+
+  static bool IsVehicle(notnull IEntity entity)
+  {
+    return Vehicle.Cast(entity.GetRootParent()) != null;
   }
 
   // Does the group hold a waypoint construction did not give it?
@@ -2253,10 +2574,12 @@ class StavkaHqConstruction
     foreach (StavkaHqBuild build : builds)
     {
       if (build.done) continue;
-      if (build.invalid) { Finish(build, "unserviceable", "unverified charge: " + disabledWhy); continue; }
+      if (build.invalid) { Close(build, "unserviceable", "unverified charge: " + disabledWhy); continue; }
       SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(build.taskId, false);
       if (!build.placeAttempted && !Live(task)) { Finish(build, "cancelled", "the game ended the task before placement"); continue; }
       if (!build.wantStarted) { StartDelivery(build, task); continue; }
+      if (!build.truck && !build.placeAttempted && !SeatInControl()) build.lapsed = true;
+      if (build.relief && !Relieved(build)) continue;
       if (build.truck && !build.placeAttempted) Place(build);
       if (build.done) continue;
       if (build.placeAttempted) Work(build, elapsed);
@@ -2264,8 +2587,8 @@ class StavkaHqConstruction
       if (build.leaseHeld) CapacityLog(build);
       // The no-progress bound: in-control time since real progress, from
       // taking the crew, whatever the block reason or who comes and goes;
-      // paused time never counts. Once past STALL_SECONDS: given up once,
-      // a paid layout left in place, only construction's own orders removed.
+      // paused time never counts. Once past STALL_SECONDS: the site is given
+      // up, or a paid layout handed to the next crew.
       if (build.leaseHeld && build.lastProgressAt >= 0 && build.blocked != "not_in_control" && SeatInControl())
       {
         build.noProgressFor += Math.Min(elapsed, TICK_SECONDS * 2);
@@ -2345,9 +2668,9 @@ class StavkaHqConstruction
   // player would block every other for the rest of the match. So once the
   // live seat is Stavka's again, each such task that still lives is either
   // worked on again (a paid layout stands: same layout, no placement, no
-  // charge) or cancelled through the game (nothing of Stavka's stands), and
-  // the Commander chooses anew. One a player may be at work on is left alone
-  // for as long as that lasts.
+  // charge) or cancelled through the game (nothing of Stavka's stands, or it
+  // was given up), and the Commander chooses anew. One a player may be at
+  // work on is left alone for as long as that lasts.
   void TakeBack()
   {
     if (stopped || !SeatInControl()) return;
@@ -2358,14 +2681,17 @@ class StavkaHqConstruction
       if (!TaskRefusal(build).IsEmpty()) { build.takeBack = false; continue; }
       string wait = PlayersTask(build);
       if (!wait.IsEmpty()) { TakeBackWaits(build, wait); continue; }
-      // No verified charge: never touched again (MarkInvalid).
-      if (build.invalid) { build.takeBack = false; continue; }
-      if (build.composition || build.madeBase) { Reopen(build); continue; }
+      // Without a verified charge the layout is never touched again
+      // (MarkInvalid); only the task goes.
+      bool over = build.closing || build.invalid;
+      if (!over && (build.composition || build.madeBase)) { Reopen(build); continue; }
       build.takeBack = false;
       // Somebody removed the paid layout: not at that site again.
       if (build.payment == "paid") barred.Set(build.siteId, true);
-      Print("[Stavka] build " + faction + ": " + build.taskId + " cancelled through the game: the seat is Stavka's again and no HQ layout of Stavka's stands; another Establish may be chosen.", LogLevel.NORMAL);
-      Cancel(build, "nothing stands after a player held the seat");
+      string left = "no HQ layout of Stavka's stands";
+      if (over) left = "Stavka gave the build up";
+      Print("[Stavka] build " + faction + ": " + build.taskId + " cancelled through the game: the seat is Stavka's and " + left + ".", LogLevel.NORMAL);
+      Cancel(build, left);
     }
   }
 
@@ -2419,7 +2745,9 @@ class StavkaHqConstruction
       StavkaHqSquads squads = StavkaHqSquads.ForFaction(faction);
       string why;
       string leased;
-      if (squads) leased = squads.Lease(LESSEE, build.placePos, build.taskId, why);
+      // Rather another squad than the one that got nowhere, if one can be had.
+      if (squads && !build.lastCrew.IsEmpty()) leased = squads.Lease(LESSEE, build.placePos, build.taskId, why, build.lastCrew);
+      if (squads && leased.IsEmpty()) leased = squads.Lease(LESSEE, build.placePos, build.taskId, why);
       if (leased.IsEmpty()) { TakeBackWaits(build, "no squad to work on it"); return; }
       build.squadId = leased;
       build.leaseHeld = true;
@@ -2427,6 +2755,7 @@ class StavkaHqConstruction
     }
     build.takeBack = false;
     build.takeBackWait = "";
+    build.relief = false;
     build.done = false;
     build.doneWhy = "";
     build.doneDetail = "";
@@ -2442,6 +2771,8 @@ class StavkaHqConstruction
     build.reapproaches = 0;
     build.reapproachAt = -1;
     build.diagCount = 0;
+    build.triedSpots.Clear();
+    build.actionsAtOrder = -1;
     Unblock(build);
     Progress(build);
     // Paid: the truck is no longer needed, and reported only while free.
@@ -2452,19 +2783,9 @@ class StavkaHqConstruction
       Print("[Stavka] build " + faction + ": " + build.taskId + " taken up again; its HQ is built, waiting for the game's own task end.", LogLevel.NORMAL);
       return;
     }
-    // Still in a vehicle: Work orders them out and over (Order). On foot:
-    // straight to the work spot; with nobody spawned yet, Work's own
-    // re-approach sends them.
-    build.moved = !StavkaHqSquads.Riding(build.crew);
-    if (build.moved && build.crew.GetAgentsCount() > 0)
-    {
-      AIWaypoint move = Waypoint(MOVE_WAYPOINT, build.workPos, WORK_WAYPOINT_RADIUS);
-      if (move)
-      {
-        build.waypoints.Insert(move);
-        build.crew.AddWaypoint(move);
-      }
-    }
+    // Work sends them over, out of a vehicle first if they ride one.
+    build.moved = false;
+    build.gotOut = false;
     Print("[Stavka] build " + faction + ": " + build.taskId + " taken up again by " + build.squadId + " at build value " + Math.Round(layout.GetCurrentBuildValue()).ToString() + "/" + layout.GetToBuildValue().ToString() + "; the layout stands and is paid, nothing is placed or charged.", LogLevel.NORMAL);
   }
 
