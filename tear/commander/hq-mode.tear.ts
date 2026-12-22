@@ -4,6 +4,8 @@
 // at the very revision it listed it, with the seat the AI's. The other way
 // round: a model answer that picks a legal option goes out with the next tick,
 // and its completed receipt shows in the owner's view with the native task id.
+// The model is shown, with each option, what the map says of its base: the
+// status and the distance from the nearest base held.
 import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -13,6 +15,7 @@ import {
   type Detail,
   errorCode,
   fullTick,
+  OBJECTIVES,
   tickReply,
 } from "../support/wire.ts";
 import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
@@ -35,6 +38,26 @@ const taskId = (commandId: string) => `USSR_SeizeCampaignMilitaryBase_${commandI
 const shownRevision = (body: unknown): number | null => {
   const match = /revision\\*":(\d+)/.exec(JSON.stringify(body));
   return match === null ? null : Number(match[1]);
+};
+
+/** The options a model call was shown: its situation is the user message. */
+const shownOptions = (body: unknown): Array<Record<string, unknown>> => {
+  const content = (body as { inputs?: { messages?: { content?: unknown }[] } } | null)?.inputs
+    ?.messages?.[0]?.content;
+  if (typeof content !== "string") return [];
+  return (JSON.parse(content) as { options?: Array<Record<string, unknown>> }).options ?? [];
+};
+
+/** What the game's map says of a base to seize; it holds one base, the first of `OBJECTIVES`. */
+const mapSays = (targetId: unknown) => {
+  const [held] = OBJECTIVES;
+  const target = OBJECTIVES.find((base) => base.id === targetId);
+  if (target === undefined) return null;
+  const metres = Math.hypot(
+    target.position[0] - held.position[0],
+    target.position[2] - held.position[2],
+  );
+  return { target_status: target.status, distance_meters: Math.round(metres) };
 };
 
 type Seat = "vacant" | "player";
@@ -147,7 +170,19 @@ export default test<Act, State, { stavka: typeof stack }>({
   },
   act(w, action) {
     const { state } = w;
-    for (const call of hqCalls(w.calls)) state.seenAt[call.id] ??= state.grants;
+    for (const call of hqCalls(w.calls)) {
+      if (state.seenAt[call.id] !== undefined) continue;
+      state.seenAt[call.id] = state.grants;
+      for (const option of shownOptions(call.body)) {
+        const { target_status, distance_meters } = option;
+        assert(
+          JSON.stringify({ target_status, distance_meters }) ===
+            JSON.stringify(mapSays(option["target_id"])),
+          "option-shows-its-base",
+          `the model was shown ${JSON.stringify(option)}; the map says ${JSON.stringify(mapSays(option["target_id"]))}`,
+        );
+      }
+    }
     const answers = action.op === "answer";
     if (state.round.step !== w.step) state.round = { step: w.step, answers };
     if (state.round.answers !== answers) return;

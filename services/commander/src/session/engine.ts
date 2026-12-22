@@ -483,10 +483,14 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * The general's next look is a call, whatever the situation digest says:
-   * something happened that it has to answer (`PRODUCT.md` section 5.3).
+   * something happened that it has to answer (`PRODUCT.md` section 5.3). A
+   * native seat has nobody else to act meanwhile (no rules, no sergeants), so
+   * there that look also comes early: a refused selection is chosen again
+   * after the minimum spacing, not a whole interval later.
    */
   const recall = (state: State): void => {
     state.meta = { ...state.meta, general_recalls: (state.meta.general_recalls ?? 0) + 1 };
+    if (isHq(state.meta) && state.meta.mode === "llm") wakeGeneral(state, "hq:look", false);
   };
 
   /** When the general last decided or last looked without a call; its interval runs from here. */
@@ -2737,6 +2741,14 @@ export const makeSessionEngine = Effect.gen(function* () {
         previousHq?.revision !== hq.revision
       ) {
         wakeGeneral(state, `hq:revision:${hq.revision}`, false);
+      }
+      // A base taken leaves the options as they were, so the revision does not
+      // say that the task on it is over and the seat has room for another.
+      const ended = (previousHq?.tasks ?? []).find(
+        (task) => !(hq?.tasks ?? []).some((live) => live.task_id === task.task_id),
+      );
+      if (ended !== undefined && !requestFull && state.meta.mode === "llm") {
+        wakeGeneral(state, `hq:task_ended:${ended.task_id}`, false);
       }
       reviewMode(state, yield* hqHolds(state));
       // After the game's own end nothing more goes to the game.

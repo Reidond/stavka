@@ -1,0 +1,1271 @@
+{
+  "version": 1,
+  "name": "hq-refused-then-other",
+  "description": "A native commander seat whose first selection the game refuses with the options unchanged: the model is asked again after the minimum spacing, not an interval later, and takes the other base. When that base is taken its task is gone while the options, and so the revision, stay as they were: the model is asked again then too. Each option carries what the faction's map shows of its base, the status and the distance from the nearest base held.",
+  "source": "scripted",
+  "start_ms": 1800000000000,
+  "steps": [
+    {
+      "do": "connect",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "mission_id": "conflict-arland",
+        "map_name": "Arland",
+        "doctrine": "balanced",
+        "hq_mode": true
+      }
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 1,
+        "timestamp": 1800000002,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "full",
+        "snapshot": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 2,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "objectives": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-hill",
+              "name": "Hill",
+              "position": [
+                400,
+                0,
+                400
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            }
+          ],
+          "friendly_groups": [],
+          "known_enemies": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 1,
+            "seat": "vacant",
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "target_id": "obj-farm",
+                "label": "Farm"
+              },
+              {
+                "option_id": "seize:hill",
+                "kind": "seize",
+                "target_id": "obj-hill",
+                "label": "Seize control point Hill"
+              }
+            ],
+            "tasks": []
+          }
+        }
+      }
+    },
+    {
+      "do": "grant",
+      "request": {
+        "mission_epoch": 7,
+        "request_budget": 10,
+        "expires_at_ms": 1800003600000,
+        "granted_by": "owner@example.com"
+      }
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 2,
+        "timestamp": 1800000004,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 1,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 4,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-hill",
+              "name": "Hill",
+              "position": [
+                400,
+                0,
+                400
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 1,
+            "seat": "vacant",
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "target_id": "obj-farm",
+                "label": "Farm"
+              },
+              {
+                "option_id": "seize:hill",
+                "kind": "seize",
+                "target_id": "obj-hill",
+                "label": "Seize control point Hill"
+              }
+            ],
+            "tasks": []
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 3,
+        "timestamp": 1800000006,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [
+          {
+            "command_id": "c7-1",
+            "status": "failed",
+            "reason": "hq_native_refused"
+          }
+        ],
+        "type": "delta",
+        "since_tick": 2,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 6,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-hill",
+              "name": "Hill",
+              "position": [
+                400,
+                0,
+                400
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 1,
+            "seat": "vacant",
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "target_id": "obj-farm",
+                "label": "Farm"
+              },
+              {
+                "option_id": "seize:hill",
+                "kind": "seize",
+                "target_id": "obj-hill",
+                "label": "Seize control point Hill"
+              }
+            ],
+            "tasks": []
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 6000
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 4,
+        "timestamp": 1800000008,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 3,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 8,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-hill",
+              "name": "Hill",
+              "position": [
+                400,
+                0,
+                400
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 1,
+            "seat": "vacant",
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "target_id": "obj-farm",
+                "label": "Farm"
+              },
+              {
+                "option_id": "seize:hill",
+                "kind": "seize",
+                "target_id": "obj-hill",
+                "label": "Seize control point Hill"
+              }
+            ],
+            "tasks": []
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 2000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 5,
+        "timestamp": 1800000010,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [
+          {
+            "command_id": "c7-2",
+            "status": "completed",
+            "reason": "USSR_SeizeCampaignMilitaryBase_4"
+          }
+        ],
+        "type": "delta",
+        "since_tick": 4,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 10,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-hill",
+              "name": "Hill",
+              "position": [
+                400,
+                0,
+                400
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 2,
+            "seat": "vacant",
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "target_id": "obj-farm",
+                "label": "Farm"
+              }
+            ],
+            "tasks": [
+              {
+                "task_id": "USSR_SeizeCampaignMilitaryBase_4",
+                "kind": "seize",
+                "target_id": "obj-hill",
+                "state": "assigned"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "do": "advance",
+      "ms": 10000
+    },
+    {
+      "do": "alarm"
+    },
+    {
+      "do": "advance",
+      "ms": 12000
+    },
+    {
+      "do": "tick",
+      "body": {
+        "protocol_version": 1,
+        "session_id": "eval-session",
+        "faction": "USSR",
+        "mission_epoch": 7,
+        "tick_id": 6,
+        "timestamp": 1800000012,
+        "full_snapshot_interval": 30,
+        "sergeant_reports": [],
+        "events": [],
+        "command_results": [],
+        "type": "delta",
+        "since_tick": 5,
+        "changes": {
+          "mission": {
+            "id": "conflict-arland",
+            "epoch": 7,
+            "name": "Conflict",
+            "map": "Arland",
+            "time_elapsed_seconds": 12,
+            "player_count": {
+              "friendly": 0,
+              "enemy": 2
+            }
+          },
+          "groups_upserted": [],
+          "groups_moved": [],
+          "groups_destroyed": [],
+          "objectives_upserted": [
+            {
+              "id": "obj-hq",
+              "name": "HQ",
+              "position": [
+                500,
+                20,
+                500
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            },
+            {
+              "id": "obj-farm",
+              "name": "Farm",
+              "position": [
+                1500,
+                20,
+                800
+              ],
+              "status": "neutral",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-town",
+              "name": "Town",
+              "position": [
+                2500,
+                20,
+                2500
+              ],
+              "status": "enemy",
+              "capture_progress": 0
+            },
+            {
+              "id": "obj-hill",
+              "name": "Hill",
+              "position": [
+                400,
+                0,
+                400
+              ],
+              "status": "friendly",
+              "capture_progress": 1
+            }
+          ],
+          "objectives_removed": [],
+          "known_enemies_upserted": [],
+          "known_enemies_expired": [],
+          "resources": {
+            "manpower": 48,
+            "vehicle_pool": 0,
+            "reinforcement_cooldown_seconds": 0,
+            "max_active_units": 12
+          },
+          "hq": {
+            "revision": 2,
+            "seat": "vacant",
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "target_id": "obj-farm",
+                "label": "Farm"
+              }
+            ],
+            "tasks": []
+          }
+        }
+      }
+    },
+    {
+      "do": "alarm"
+    }
+  ],
+  "inference": {
+    "version": 1,
+    "name": "hq-refused-then-other",
+    "requests": [
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:h1",
+          "tier": "stavka/commander",
+          "instructions": "You hold the faction commander seat in an Arma Reforger Conflict game, in the game's own commander role. You do not command squads: players and the game's own AI do the fighting.\n\nYour only action is to create one native HQ task from \"options\": each is a task the game itself says the faction may create now (\"seize\": order the faction to seize a campaign base; \"establish\", when offered: build a new base at the site the game lists, which takes supplies the game must deliver there). The game shows the task to the faction's players and AI.\n\nWhat wins: a faction wins by holding enough control points for long enough. A seize option whose label says \"control point\" is one of them; any other base does not count towards that. The game offers a base only while your radio reaches it, and a base your faction builds extends that radio: each establish option is a site towards the control point its label names, so when no control point is offered to seize, building there is how one comes into reach.\n\nYou receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. \"targets\" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: \"friendly\" (yours), \"enemy\", \"neutral\" (which may also mean out of your radio range, so unknown) or \"contested\" (enemies near the base's owner), and \"capture_progress\" (1 on a base you hold; between 0 and 1 while your capture runs). \"bases_held\" counts the bases your map shows as yours. On an option, \"target_status\" is that same status of the base it would seize, and \"distance_meters\" is the straight line to that base, or to the site of an establish option, from the nearest base your map shows as yours: squads and trucks start from your bases, so a shorter one is reached sooner. A task that is no longer live was not necessarily carried out: only a target that reads \"friendly\" was taken. When an option or task has \"squads\", the game's AI squads carry out your tasks: \"can_capture\" means they can take that base, \"cannot_capture\" means only players can, so AI squads will not take it. When a live task has \"activity\", it is what the addon reports doing for it now: \"groups\" and \"members_alive\" count the AI squads on it, \"stage\" is the addon's own step (\"capturing\" only while the game's capture timer runs), and on an establish task \"supplies\" (\"delivered\" against \"required\"), \"vehicles\" and, once placed, \"build\" (\"value\" against \"required\"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.\n\nAnswer with one JSON object that matches the schema:\n- \"intent\": one line stating what you want the faction to achieve now.\n- \"option_id\": the \"option_id\" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).\n- \"reason\": one line on why this option and not another.\n\nIn \"recent_decisions\", \"hq_native_refused\" and \"hq_option_unavailable\" are the game refusing that very option: do not choose it again right away. \"hq_revision_stale\", \"hq_seat_held_by_player\" and \"hq_grant_ended\" say nothing against the option, only that the list, the seat or the grant changed before your choice arrived: choose it again if it is still offered and still the best. Use only ids that appear in \"options\".",
+          "input": {
+            "trigger": "hq:look",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 2
+            },
+            "seat": "vacant",
+            "revision": 1,
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "label": "Farm",
+                "target_id": "obj-farm",
+                "target_status": "neutral",
+                "distance_meters": 1044
+              },
+              {
+                "option_id": "seize:hill",
+                "kind": "seize",
+                "label": "Seize control point Hill",
+                "target_id": "obj-hill",
+                "target_status": "neutral",
+                "distance_meters": 141
+              }
+            ],
+            "live_tasks": [],
+            "targets": [],
+            "bases_held": 1,
+            "bases_total": 4,
+            "pending_selections": [],
+            "recent_decisions": []
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "option_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 240
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      },
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:h2",
+          "tier": "stavka/commander",
+          "instructions": "You hold the faction commander seat in an Arma Reforger Conflict game, in the game's own commander role. You do not command squads: players and the game's own AI do the fighting.\n\nYour only action is to create one native HQ task from \"options\": each is a task the game itself says the faction may create now (\"seize\": order the faction to seize a campaign base; \"establish\", when offered: build a new base at the site the game lists, which takes supplies the game must deliver there). The game shows the task to the faction's players and AI.\n\nWhat wins: a faction wins by holding enough control points for long enough. A seize option whose label says \"control point\" is one of them; any other base does not count towards that. The game offers a base only while your radio reaches it, and a base your faction builds extends that radio: each establish option is a site towards the control point its label names, so when no control point is offered to seize, building there is how one comes into reach.\n\nYou receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. \"targets\" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: \"friendly\" (yours), \"enemy\", \"neutral\" (which may also mean out of your radio range, so unknown) or \"contested\" (enemies near the base's owner), and \"capture_progress\" (1 on a base you hold; between 0 and 1 while your capture runs). \"bases_held\" counts the bases your map shows as yours. On an option, \"target_status\" is that same status of the base it would seize, and \"distance_meters\" is the straight line to that base, or to the site of an establish option, from the nearest base your map shows as yours: squads and trucks start from your bases, so a shorter one is reached sooner. A task that is no longer live was not necessarily carried out: only a target that reads \"friendly\" was taken. When an option or task has \"squads\", the game's AI squads carry out your tasks: \"can_capture\" means they can take that base, \"cannot_capture\" means only players can, so AI squads will not take it. When a live task has \"activity\", it is what the addon reports doing for it now: \"groups\" and \"members_alive\" count the AI squads on it, \"stage\" is the addon's own step (\"capturing\" only while the game's capture timer runs), and on an establish task \"supplies\" (\"delivered\" against \"required\"), \"vehicles\" and, once placed, \"build\" (\"value\" against \"required\"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.\n\nAnswer with one JSON object that matches the schema:\n- \"intent\": one line stating what you want the faction to achieve now.\n- \"option_id\": the \"option_id\" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).\n- \"reason\": one line on why this option and not another.\n\nIn \"recent_decisions\", \"hq_native_refused\" and \"hq_option_unavailable\" are the game refusing that very option: do not choose it again right away. \"hq_revision_stale\", \"hq_seat_held_by_player\" and \"hq_grant_ended\" say nothing against the option, only that the list, the seat or the grant changed before your choice arrived: choose it again if it is still offered and still the best. Use only ids that appear in \"options\".",
+          "input": {
+            "trigger": "hq:look",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 6
+            },
+            "seat": "vacant",
+            "revision": 1,
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "label": "Farm",
+                "target_id": "obj-farm",
+                "target_status": "neutral",
+                "distance_meters": 1044
+              },
+              {
+                "option_id": "seize:hill",
+                "kind": "seize",
+                "label": "Seize control point Hill",
+                "target_id": "obj-hill",
+                "target_status": "neutral",
+                "distance_meters": 141
+              }
+            ],
+            "live_tasks": [],
+            "targets": [
+              {
+                "target_id": "obj-farm",
+                "name": "Farm",
+                "status": "neutral",
+                "capture_progress": 0
+              }
+            ],
+            "bases_held": 1,
+            "bases_total": 4,
+            "pending_selections": [],
+            "recent_decisions": [
+              {
+                "intent": "Take the farm.",
+                "status": "applied",
+                "selections": [
+                  "seize:farm: failed (hq_native_refused)"
+                ],
+                "rejected": []
+              }
+            ]
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "option_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 240
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      },
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:h3",
+          "tier": "stavka/commander",
+          "instructions": "You hold the faction commander seat in an Arma Reforger Conflict game, in the game's own commander role. You do not command squads: players and the game's own AI do the fighting.\n\nYour only action is to create one native HQ task from \"options\": each is a task the game itself says the faction may create now (\"seize\": order the faction to seize a campaign base; \"establish\", when offered: build a new base at the site the game lists, which takes supplies the game must deliver there). The game shows the task to the faction's players and AI.\n\nWhat wins: a faction wins by holding enough control points for long enough. A seize option whose label says \"control point\" is one of them; any other base does not count towards that. The game offers a base only while your radio reaches it, and a base your faction builds extends that radio: each establish option is a site towards the control point its label names, so when no control point is offered to seize, building there is how one comes into reach.\n\nYou receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. \"targets\" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: \"friendly\" (yours), \"enemy\", \"neutral\" (which may also mean out of your radio range, so unknown) or \"contested\" (enemies near the base's owner), and \"capture_progress\" (1 on a base you hold; between 0 and 1 while your capture runs). \"bases_held\" counts the bases your map shows as yours. On an option, \"target_status\" is that same status of the base it would seize, and \"distance_meters\" is the straight line to that base, or to the site of an establish option, from the nearest base your map shows as yours: squads and trucks start from your bases, so a shorter one is reached sooner. A task that is no longer live was not necessarily carried out: only a target that reads \"friendly\" was taken. When an option or task has \"squads\", the game's AI squads carry out your tasks: \"can_capture\" means they can take that base, \"cannot_capture\" means only players can, so AI squads will not take it. When a live task has \"activity\", it is what the addon reports doing for it now: \"groups\" and \"members_alive\" count the AI squads on it, \"stage\" is the addon's own step (\"capturing\" only while the game's capture timer runs), and on an establish task \"supplies\" (\"delivered\" against \"required\"), \"vehicles\" and, once placed, \"build\" (\"value\" against \"required\"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.\n\nAnswer with one JSON object that matches the schema:\n- \"intent\": one line stating what you want the faction to achieve now.\n- \"option_id\": the \"option_id\" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).\n- \"reason\": one line on why this option and not another.\n\nIn \"recent_decisions\", \"hq_native_refused\" and \"hq_option_unavailable\" are the game refusing that very option: do not choose it again right away. \"hq_revision_stale\", \"hq_seat_held_by_player\" and \"hq_grant_ended\" say nothing against the option, only that the list, the seat or the grant changed before your choice arrived: choose it again if it is still offered and still the best. Use only ids that appear in \"options\".",
+          "input": {
+            "trigger": "hq:revision:2",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 10
+            },
+            "seat": "vacant",
+            "revision": 2,
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "label": "Farm",
+                "target_id": "obj-farm",
+                "target_status": "neutral",
+                "distance_meters": 1044
+              }
+            ],
+            "live_tasks": [
+              {
+                "task_id": "USSR_SeizeCampaignMilitaryBase_4",
+                "kind": "seize",
+                "state": "assigned",
+                "target_id": "obj-hill"
+              }
+            ],
+            "targets": [
+              {
+                "target_id": "obj-farm",
+                "name": "Farm",
+                "status": "neutral",
+                "capture_progress": 0
+              },
+              {
+                "target_id": "obj-hill",
+                "name": "Hill",
+                "status": "neutral",
+                "capture_progress": 0
+              }
+            ],
+            "bases_held": 1,
+            "bases_total": 4,
+            "pending_selections": [],
+            "recent_decisions": [
+              {
+                "intent": "Take the hill.",
+                "status": "applied",
+                "selections": [
+                  "seize:hill: completed (USSR_SeizeCampaignMilitaryBase_4)"
+                ],
+                "rejected": []
+              },
+              {
+                "intent": "Take the farm.",
+                "status": "applied",
+                "selections": [
+                  "seize:farm: failed (hq_native_refused)"
+                ],
+                "rejected": []
+              }
+            ]
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "option_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 240
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      },
+      {
+        "operation": "decide",
+        "request": {
+          "request_id": "60eabe85074d22c1:7:h4",
+          "tier": "stavka/commander",
+          "instructions": "You hold the faction commander seat in an Arma Reforger Conflict game, in the game's own commander role. You do not command squads: players and the game's own AI do the fighting.\n\nYour only action is to create one native HQ task from \"options\": each is a task the game itself says the faction may create now (\"seize\": order the faction to seize a campaign base; \"establish\", when offered: build a new base at the site the game lists, which takes supplies the game must deliver there). The game shows the task to the faction's players and AI.\n\nWhat wins: a faction wins by holding enough control points for long enough. A seize option whose label says \"control point\" is one of them; any other base does not count towards that. The game offers a base only while your radio reaches it, and a base your faction builds extends that radio: each establish option is a site towards the control point its label names, so when no control point is offered to seize, building there is how one comes into reach.\n\nYou receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. \"targets\" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: \"friendly\" (yours), \"enemy\", \"neutral\" (which may also mean out of your radio range, so unknown) or \"contested\" (enemies near the base's owner), and \"capture_progress\" (1 on a base you hold; between 0 and 1 while your capture runs). \"bases_held\" counts the bases your map shows as yours. On an option, \"target_status\" is that same status of the base it would seize, and \"distance_meters\" is the straight line to that base, or to the site of an establish option, from the nearest base your map shows as yours: squads and trucks start from your bases, so a shorter one is reached sooner. A task that is no longer live was not necessarily carried out: only a target that reads \"friendly\" was taken. When an option or task has \"squads\", the game's AI squads carry out your tasks: \"can_capture\" means they can take that base, \"cannot_capture\" means only players can, so AI squads will not take it. When a live task has \"activity\", it is what the addon reports doing for it now: \"groups\" and \"members_alive\" count the AI squads on it, \"stage\" is the addon's own step (\"capturing\" only while the game's capture timer runs), and on an establish task \"supplies\" (\"delivered\" against \"required\"), \"vehicles\" and, once placed, \"build\" (\"value\" against \"required\"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.\n\nAnswer with one JSON object that matches the schema:\n- \"intent\": one line stating what you want the faction to achieve now.\n- \"option_id\": the \"option_id\" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).\n- \"reason\": one line on why this option and not another.\n\nIn \"recent_decisions\", \"hq_native_refused\" and \"hq_option_unavailable\" are the game refusing that very option: do not choose it again right away. \"hq_revision_stale\", \"hq_seat_held_by_player\" and \"hq_grant_ended\" say nothing against the option, only that the list, the seat or the grant changed before your choice arrived: choose it again if it is still offered and still the best. Use only ids that appear in \"options\".",
+          "input": {
+            "trigger": "hq:task_ended:USSR_SeizeCampaignMilitaryBase_4",
+            "mission": {
+              "map": "Arland",
+              "elapsed_seconds": 12
+            },
+            "seat": "vacant",
+            "revision": 2,
+            "options": [
+              {
+                "option_id": "seize:farm",
+                "kind": "seize",
+                "label": "Farm",
+                "target_id": "obj-farm",
+                "target_status": "neutral",
+                "distance_meters": 1044
+              }
+            ],
+            "live_tasks": [],
+            "targets": [
+              {
+                "target_id": "obj-farm",
+                "name": "Farm",
+                "status": "neutral",
+                "capture_progress": 0
+              },
+              {
+                "target_id": "obj-hill",
+                "name": "Hill",
+                "status": "friendly",
+                "capture_progress": 1
+              }
+            ],
+            "bases_held": 2,
+            "bases_total": 4,
+            "pending_selections": [],
+            "recent_decisions": [
+              {
+                "intent": "Hold.",
+                "status": "applied",
+                "selections": [],
+                "rejected": []
+              },
+              {
+                "intent": "Take the hill.",
+                "status": "applied",
+                "selections": [
+                  "seize:hill: completed (USSR_SeizeCampaignMilitaryBase_4)"
+                ],
+                "rejected": []
+              },
+              {
+                "intent": "Take the farm.",
+                "status": "applied",
+                "selections": [
+                  "seize:farm: failed (hq_native_refused)"
+                ],
+                "rejected": []
+              }
+            ]
+          },
+          "output_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent"
+            ],
+            "properties": {
+              "intent": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "option_id": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 240
+              }
+            }
+          },
+          "deadline_ms": 60000
+        }
+      }
+    ],
+    "recordings": {
+      "9c437097170f205fd9d765b65ecb211b4e44cbeb32f97341f3d305d56bfee473": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/general",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "intent": "Take the farm.",
+            "option_id": "seize:farm",
+            "reason": "Scripted."
+          },
+          "request_id": "60eabe85074d22c1:7:h1"
+        }
+      },
+      "03ea8894c7542ef24a683807d71eb94794bc78bd4d5f4a824b055598d7c851b5": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/general",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "intent": "Take the hill.",
+            "option_id": "seize:hill",
+            "reason": "Scripted."
+          },
+          "request_id": "60eabe85074d22c1:7:h2"
+        }
+      },
+      "32f9e056451deac1d28ef18e3801ea643fc722973c5d9e41acf6a7415fe431e9": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/general",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "intent": "Hold.",
+            "reason": "Scripted."
+          },
+          "request_id": "60eabe85074d22c1:7:h3"
+        }
+      },
+      "718fa25e70a0b7a72dd04cb5e05ea71e2a7633a46b07ac49bbc3e9c0fd30cf50": {
+        "operation": "decide",
+        "result": {
+          "status": "ok",
+          "model": "scripted/general",
+          "latency_ms": 1800,
+          "usage": {
+            "input_tokens": 900,
+            "output_tokens": 140
+          },
+          "output": {
+            "intent": "Hold course; nothing has changed.",
+            "orders": [],
+            "standing_orders": []
+          },
+          "request_id": "60eabe85074d22c1:7:h4"
+        }
+      }
+    }
+  },
+  "expect": {
+    "debrief": {
+      "markdown": null,
+      "model": null,
+      "status": "unavailable",
+      "written_at_ms": null
+    },
+    "errors": [],
+    "final": {
+      "decisions": [
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-1",
+          "inference_status": "ok",
+          "intent": "Take the farm.",
+          "model": "scripted/general",
+          "orders": [
+            {
+              "command_id": "c7-1",
+              "group_id": null,
+              "intent": "Take the farm.",
+              "outcome": "failed",
+              "reason": "hq_native_refused",
+              "type": "select_hq_task"
+            }
+          ],
+          "status": "applied",
+          "trigger": "hq:look"
+        },
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-2",
+          "inference_status": "ok",
+          "intent": "Take the hill.",
+          "model": "scripted/general",
+          "orders": [
+            {
+              "command_id": "c7-2",
+              "group_id": null,
+              "intent": "Take the hill.",
+              "outcome": "completed",
+              "reason": "USSR_SeizeCampaignMilitaryBase_4",
+              "type": "select_hq_task"
+            }
+          ],
+          "status": "applied",
+          "trigger": "hq:look"
+        },
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-3",
+          "inference_status": "ok",
+          "intent": "Hold.",
+          "model": "scripted/general",
+          "orders": [],
+          "status": "applied",
+          "trigger": "hq:revision:2"
+        },
+        {
+          "actor": "general",
+          "group_id": null,
+          "id": "d7-4",
+          "inference_status": "ok",
+          "intent": "Hold course; nothing has changed.",
+          "model": "scripted/general",
+          "orders": [],
+          "status": "applied",
+          "trigger": "hq:task_ended:USSR_SeizeCampaignMilitaryBase_4"
+        }
+      ],
+      "mission_ended": false,
+      "mode": "llm",
+      "receipts": [
+        {
+          "command_id": "c7-1",
+          "decision_id": "d7-1",
+          "reason": "hq_native_refused",
+          "status": "failed",
+          "type": "select_hq_task"
+        },
+        {
+          "command_id": "c7-2",
+          "decision_id": "d7-2",
+          "reason": "USSR_SeizeCampaignMilitaryBase_4",
+          "status": "completed",
+          "type": "select_hq_task"
+        }
+      ],
+      "requests_used": 4
+    },
+    "ticks": [
+      {
+        "commands": [],
+        "mode": "rule",
+        "request_full_snapshot": false,
+        "tick_id": 1,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-1",
+            "params": {
+              "option_id": "seize:farm",
+              "revision": 1
+            },
+            "type": "select_hq_task"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 2,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 3,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [
+          {
+            "command_id": "c7-2",
+            "params": {
+              "option_id": "seize:hill",
+              "revision": 1
+            },
+            "type": "select_hq_task"
+          }
+        ],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 4,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 5,
+        "tick_rate_hint": 2000
+      },
+      {
+        "commands": [],
+        "mode": "llm",
+        "request_full_snapshot": false,
+        "tick_id": 6,
+        "tick_rate_hint": 2000
+      }
+    ]
+  }
+}
