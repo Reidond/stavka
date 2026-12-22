@@ -190,8 +190,8 @@ const LIVE = new Set(["queued", "running"]);
 
 /**
  * Quiet: no request of the agent to Podman is open except a `wait` on a check
- * container that runs until the test ends it, nothing moved for a while, and
- * every queued or running check has its container running.
+ * container that runs until the test ends it, nothing moved for a while, every
+ * queued or running check has its container running, and no install is under way.
  */
 export const settle = async (trial: Trial): Promise<void> => {
   const { agent } = trial;
@@ -211,7 +211,9 @@ export const settle = async (trial: Trial): Promise<void> => {
       "running";
     if (
       !installing &&
-      runs.every((run) => !LIVE.has(run.status) || running.has(`${CHECK_PREFIX}${run.run_id}`))
+      runs.every((run) => !LIVE.has(run.status) || running.has(`${CHECK_PREFIX}${run.run_id}`)) &&
+      // An install's record ends before it has removed old builds and let the server go.
+      !(await agent.serverHeld())
     ) {
       return;
     }
