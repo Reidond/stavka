@@ -17,6 +17,6 @@
     "@stavka/commander-api": "workspace:*",
     "@stavka/host-api": "workspace:*",
     "@stavka/inference-api": "workspace:*",
-    "effect": "4.0.0-beta.102"
+    "effect": "4.0.0-beta.107"
   }
 }

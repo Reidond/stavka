@@ -11,16 +11,6 @@ allowBuilds:
   msgpackr-extract: true
   workerd: true
 
-minimumReleaseAgeExclude:
-  - "@anomaly/tear-cli-darwin-arm64@0.3.1"
-  - "@anomaly/tear-cli-darwin-x64@0.3.1"
-  - "@anomaly/tear-cli-linux-arm64@0.3.1"
-  - "@anomaly/tear-cli-linux-x64@0.3.1"
-  - "@anomaly/tear-cli-win32-arm64@0.3.1"
-  - "@anomaly/tear-cli-win32-x64@0.3.1"
-  - "@anomaly/tear@0.3.1"
-
 overrides:
-  "@effect/platform-node-shared": 4.0.0-beta.102
-  vite: npm:@voidzero-dev/vite-plus-core@0.2.7
-  vitest: 4.1.10
+  "@effect/platform-node-shared": 4.0.0-beta.107
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001

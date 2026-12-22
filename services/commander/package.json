@@ -18,10 +18,10 @@
     "@stavka/commander-api": "workspace:*",
     "@stavka/inference-api": "workspace:*",
     "@stavka/protocol": "workspace:*",
-    "effect": "4.0.0-beta.102"
+    "effect": "4.0.0-beta.107"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20260801.1",
-    "@effect/platform-node": "4.0.0-beta.102"
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@effect/platform-node": "4.0.0-beta.107"
   }
 }

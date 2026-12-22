@@ -12,15 +12,7 @@ const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
 const child = spawn(
   process.execPath,
-  [
-    // tsx 4.20 registers its loader with `module.register()`, which Node 26
-    // deprecates (DEP0205). The warning is about tsx, not about the command.
-    "--disable-warning=DEP0205",
-    "--import",
-    import.meta.resolve("tsx"),
-    main,
-    ...process.argv.slice(2),
-  ],
+  ["--import", import.meta.resolve("tsx"), main, ...process.argv.slice(2)],
   { stdio: "inherit" },
 );
 

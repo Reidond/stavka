@@ -24,24 +24,22 @@
     "@stavka/inference-api": "workspace:*",
     "@stavka/operator-api": "workspace:*",
     "@stavka/protocol": "workspace:*",
-    "@ui-sdk/core": "0.1.0-beta.24",
-    "@ui-sdk/react": "0.1.0-beta.24",
-    "effect": "4.0.0-beta.102",
-    "jose": "6.2.7",
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "@ui-sdk/core": "0.1.0-beta.26",
+    "@ui-sdk/react": "0.1.0-beta.26",
+    "effect": "4.0.0-beta.107",
+    "jose": "6.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@stavka/commander": "workspace:*",
-    "@stavka/inference": "workspace:*",
-    "@tailwindcss/vite": "4.3.3",
-    "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3",
-    "@vitejs/plugin-react": "6.0.5",
-    "eslint-plugin-better-tailwindcss": "4.7.0",
-    "oxlint": "1.75.0",
-    "tailwindcss": "4.3.3",
-    "vite": "npm:@voidzero-dev/vite-plus-core@0.2.7",
-    "vite-plus": "0.2.7"
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "eslint-plugin-better-tailwindcss": "4.12.0",
+    "oxlint": "1.98.0",
+    "tailwindcss": "4.3.5",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
+    "vite-plus": "1.11.1"
   }
 }

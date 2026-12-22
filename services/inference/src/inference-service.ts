@@ -304,12 +304,10 @@ export const InferenceServiceLive = Layer.effect(
         const outcome = yield* Effect.raceFirst(
           run(usage),
           passed(deadline).pipe(
-            Effect.map(
-              (ms): Outcome<A> => ({
-                status: "timeout",
-                message: `no answer within ${ms} ms; the call was cancelled`,
-              }),
-            ),
+            Effect.map((ms): Outcome<A> => ({
+              status: "timeout",
+              message: `no answer within ${ms} ms; the call was cancelled`,
+            })),
           ),
         );
         const finished = yield* Clock.currentTimeMillis;

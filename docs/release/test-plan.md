@@ -91,7 +91,7 @@ sh ~/stavka/bin/server-stats.sh ~/stavka/logs/release/<test>.log 18:05:00 18:35:
 **Pass:**
 
 - `JSON is Valid`, the Stavka GUID loaded from `/profile/addons`, `BattlEye
-Server: 'Initialized`, a registered address and a Direct Join code. No script
+  Server: 'Initialized`, a registered address and a Direct Join code. No script
   errors.
 - The bridge says `Commander connected`.
 - `Authenticated player` and `authentication passed` with an identity that is not

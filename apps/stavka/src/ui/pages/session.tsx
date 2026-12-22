@@ -194,7 +194,7 @@ function Debrief(props: {
   );
   // The owner's own authorization of one stavka/heavy call, outside any grant.
   const rewrite = useAction(
-    (api, _: null) =>
+    (api, _input: null) =>
       api.sessions.rewriteDebrief({ params, payload: { mission_epoch: props.epoch } }),
     debrief.refresh,
   );

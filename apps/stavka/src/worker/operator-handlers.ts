@@ -81,7 +81,7 @@ const REFUSED_PART = {
 export const RefusedRequestLive = HttpApiMiddleware.layerSchemaErrorTransform(
   RefusedRequest,
   (error) =>
-    error.kind === "Body"
+    error.kind === "Body" || error.kind === "ResponseHeaders"
       ? Effect.logError(`an answer does not match the contract: ${error.cause.message}`).pipe(
           Effect.andThen(
             Effect.fail(errorBody("INTERNAL", "The app's answer does not match the contract")),
