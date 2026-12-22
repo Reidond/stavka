@@ -1385,6 +1385,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         })),
         contactRangeMeters: settings.contactRangeMeters,
         reserveManpower: settings.reserveManpower,
+        nowMs: now,
       });
       const decision = nextDecision(state);
       const request: DecideRequest = {
