@@ -303,6 +303,9 @@ A base outside the faction's radio range, other than a headquarters, reads as
   `CanCreateNewTaskWithResourceName`. The faction must also be playable, have
   tasks enabled and have the AI commander. Options are ordered by callsign; a
   callsign two bases share is offered for neither.
+- A label is `Seize <name>`, or `Seize control point <name>` for a base the
+  game counts towards the win (`IsControlPoint()`), which the faction's own
+  map marks too. At most 128 characters; the end of the name is what is cut.
 - `revision` goes up when the seat or the options change, and never goes
   back within an epoch: the Commander refuses an applied tick with an older
   revision (400). A restart needs a new epoch; a reconnect of the same process
@@ -510,7 +513,9 @@ one side only; selections and receipts per side with the same command id; a
 player in one role; one side's handback; a later bridge whose `hq_squads`
 connect gets a 400, and one whose connect answer is invalid, each stopping and
 giving its seat back with squads off while the other side runs on; and the
-outcome of a native end data on ticks and the disconnect. It writes
+outcome of a native end data on ticks and the disconnect. It also builds the
+Seize label of every base in the world and compares its control point mark
+with the game's own. It writes
 `stavka-hq-dual-smoke-result.json`. No acceptance flag is ever set by hand.
 
 After 60 s of world time, `StavkaHqSmoke.c` writes

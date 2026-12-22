@@ -126,6 +126,11 @@ the look finds something new (`PRODUCT.md` section 5.3).
 - A decision that failed, was discarded or never came back leaves no digest:
   the next look is a call.
 - An early trigger (`event:…`, `sergeant:…`) is never compared.
+- In a native-seat epoch (`hq_mode`) nothing else acts for the faction, so
+  whatever adds to `general_recalls` also asks for an early look (`hq:look`),
+  and so do a new revision (`hq:revision:…`) and a live task that is gone
+  (`hq:task_ended:…`). They wait `generalMinSpacingMs` (10 s) from the last
+  call, and the grant's pace still applies.
 - `GENERAL_MAX_SILENCE_SECONDS` (300) after the last decision the general is
   called whatever the digest says. At or below the interval, every look is a
   call, which is the behaviour before the digest existed.

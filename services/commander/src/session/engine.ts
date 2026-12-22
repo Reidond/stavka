@@ -483,10 +483,14 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * The general's next look is a call, whatever the situation digest says:
-   * something happened that it has to answer (`PRODUCT.md` section 5.3).
+   * something happened that it has to answer (`PRODUCT.md` section 5.3). A
+   * native seat has nobody else to act meanwhile (no rules, no sergeants), so
+   * there that look also comes early: a refused selection is chosen again
+   * after the minimum spacing, not a whole interval later.
    */
   const recall = (state: State): void => {
     state.meta = { ...state.meta, general_recalls: (state.meta.general_recalls ?? 0) + 1 };
+    if (isHq(state.meta) && state.meta.mode === "llm") wakeGeneral(state, "hq:look", false);
   };
 
   /** When the general last decided or last looked without a call; its interval runs from here. */
@@ -856,16 +860,18 @@ export const makeSessionEngine = Effect.gen(function* () {
    * Folds the new world into what is remembered of the ground: the known
    * defenders of each objective not held (`rememberDefenders`) and which
    * objectives the faction holds. Returns the ids of held objectives the
-   * enemy has taken since the last tick; `contested` is not taken yet.
+   * enemy has taken since the last tick. `contested` is not taken yet, unless
+   * its progress is 0: that is 1 on a base the faction holds and stays above 0
+   * while the enemy captures it, so 0 is another owner's base, contested by
+   * the faction's own soldiers.
    */
   const rememberGround = (state: State): ReadonlyArray<string> => {
     const held = new Set(state.tactical.held ?? []);
     const lost: Array<string> = [];
     for (const objective of state.world.objectives) {
-      if (objective.status === "friendly") held.add(objective.id);
-      else if (objective.status !== "contested" && held.delete(objective.id)) {
-        lost.push(objective.id);
-      }
+      const { id, status, capture_progress: progress } = objective;
+      if (status === "friendly" || progress === 1) held.add(id);
+      else if ((status !== "contested" || progress === 0) && held.delete(id)) lost.push(id);
     }
     // One the snapshot no longer lists is not held, and was not lost in a fight.
     const listed = new Set(state.world.objectives.map((objective) => objective.id));
@@ -1491,6 +1497,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         world: state.world,
         hq,
         trigger: shownTrigger(trigger),
+        held: state.tactical.held ?? [],
         pending: open,
         recent: decisions.map((decision) => ({
           decision,
@@ -2737,6 +2744,14 @@ export const makeSessionEngine = Effect.gen(function* () {
         previousHq?.revision !== hq.revision
       ) {
         wakeGeneral(state, `hq:revision:${hq.revision}`, false);
+      }
+      // A base taken leaves the options as they were, so the revision does not
+      // say that the task on it is over and the seat has room for another.
+      const ended = (previousHq?.tasks ?? []).find(
+        (task) => !(hq?.tasks ?? []).some((live) => live.task_id === task.task_id),
+      );
+      if (ended !== undefined && !requestFull && state.meta.mode === "llm") {
+        wakeGeneral(state, `hq:task_ended:${ended.task_id}`, false);
       }
       reviewMode(state, yield* hqHolds(state));
       // After the game's own end nothing more goes to the game.

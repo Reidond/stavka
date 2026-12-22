@@ -110,6 +110,23 @@ class StavkaHqDualSmoke
     return tasks.Count();
   }
 
+  // Whether every base's Seize label says "control point" exactly when the
+  // game counts the base towards the win. At the start none is in radio
+  // reach, so no option shows it.
+  static bool LabelsMarkControlPoints(StavkaHq hq, out string detail)
+  {
+    int marked, plain;
+    foreach (string id, SCR_CampaignMilitaryBaseComponent base : hq.registry.bases)
+    {
+      string label = StavkaHq.SeizeLabel(base, id);
+      if (label.StartsWith("Seize control point ") != base.IsControlPoint()) { detail = id + ": " + label; return false; }
+      if (!base.IsControlPoint()) plain++;
+      else { marked++; detail += "; " + label; }
+    }
+    detail = marked.ToString() + " marked, " + plain.ToString() + " not" + detail;
+    return marked > 0 && plain > 0;
+  }
+
   static Faction FactionOf(string key)
   {
     return GetGame().GetFactionManager().GetFactionByKey(key);
@@ -160,6 +177,9 @@ class StavkaHqDualSmoke
         && usConnect.Contains("\"mission_epoch\":1") && ussrConnect.Contains("\"mission_epoch\":1"), "one session and epoch, BLUFOR and OPFOR", usConnect);
       Check(usConnect.Contains("\"hq_mode\":true,\"hq_squads\":true") && ussrConnect.Contains("\"hq_mode\":true") && !ussrConnect.Contains("hq_squads"), "connect declares hq_squads only where configured", ussrConnect);
       Check(usHq.SquadsAccepted() && !ussrHq.SquadsAccepted(), "a 200 to a connect with hq_squads accepts it; an undeclared one stays off");
+      string labels;
+      bool marked = LabelsMarkControlPoints(usHq, labels);
+      Check(marked, "a Seize label marks the game's control points and no other base", labels);
       Check(SeizeTasks("US") == 0 && SeizeTasks("USSR") == 0, "the game's own fill is paused for both", SeizeTasks("US").ToString() + " US, " + SeizeTasks("USSR").ToString() + " USSR");
       Check(!StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction) && !usHq.InControl() && !ussrHq.InControl(), "no grant: neither seat in control, both headers the game's own");
       if (!usHq.options.IsEmpty())

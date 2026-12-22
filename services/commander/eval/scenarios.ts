@@ -911,6 +911,103 @@ const hqSeatToVictory: Scenario = {
   ],
 };
 
+const seizeHill = {
+  option_id: "seize:hill",
+  kind: "seize" as const,
+  target_id: "obj-hill",
+  label: "Seize control point Hill",
+};
+const hillTask = {
+  task_id: "USSR_SeizeCampaignMilitaryBase_4",
+  kind: "seize" as const,
+  target_id: "obj-hill",
+  state: "assigned" as const,
+};
+const hill = (status: "neutral" | "friendly") => [
+  ...objectives(),
+  objective("obj-hill", "Hill", [400, 0, 400], status),
+];
+
+const hqRefusedThenOther: Scenario = {
+  name: "hq-refused-then-other",
+  description:
+    "A native commander seat whose first selection the game refuses with the options unchanged: the model is asked again after the minimum spacing, not an interval later, and takes the other base. When that base is taken its task is gone while the options, and so the revision, stay as they were: the model is asked again then too. Each option carries what the faction's map shows of its base, the status and the distance from the nearest base held.",
+  startMs: START,
+  script: sequence({
+    general: [
+      decided({ intent: "Take the farm.", option_id: "seize:farm", reason: "Scripted." }),
+      decided({ intent: "Take the hill.", option_id: "seize:hill", reason: "Scripted." }),
+      decided({ intent: "Hold.", reason: "Scripted." }),
+    ],
+  }),
+  steps: [
+    { do: "connect", body: connectBody({ hq_mode: true }) },
+    {
+      do: "tick",
+      body: hqTick(
+        fullTick({ tickId: 1, objectives: hill("neutral") }),
+        seat(1, [seizeFarm, seizeHill]),
+      ),
+    },
+    { do: "grant", request: grantRequest(START, { request_budget: 10 }) },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: hqTick(
+        deltaTick({ tickId: 2, sinceTick: 1, objectives: hill("neutral") }),
+        seat(1, [seizeFarm, seizeHill]),
+      ),
+    },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: hqTick(
+        deltaTick({
+          tickId: 3,
+          sinceTick: 2,
+          objectives: hill("neutral"),
+          receipts: [{ command_id: "c7-1", status: "failed", reason: "hq_native_refused" }],
+        }),
+        seat(1, [seizeFarm, seizeHill]),
+      ),
+    },
+    { do: "advance", ms: 6_000 },
+    { do: "alarm" },
+    {
+      do: "tick",
+      body: hqTick(
+        deltaTick({ tickId: 4, sinceTick: 3, objectives: hill("neutral") }),
+        seat(1, [seizeFarm, seizeHill]),
+      ),
+    },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: hqTick(
+        deltaTick({
+          tickId: 5,
+          sinceTick: 4,
+          objectives: hill("neutral"),
+          receipts: [{ command_id: "c7-2", status: "completed", reason: hillTask.task_id }],
+        }),
+        seat(2, [seizeFarm], [hillTask]),
+      ),
+    },
+    { do: "advance", ms: 10_000 },
+    { do: "alarm" },
+    { do: "advance", ms: 12_000 },
+    {
+      do: "tick",
+      body: hqTick(
+        deltaTick({ tickId: 6, sinceTick: 5, objectives: hill("friendly") }),
+        seat(2, [seizeFarm]),
+      ),
+    },
+    { do: "alarm" },
+  ],
+};
+
 export const scenarios: ReadonlyArray<Scenario> = [
   generalTakesOver,
   sergeantsReact,
@@ -918,4 +1015,5 @@ export const scenarios: ReadonlyArray<Scenario> = [
   playerTakesASquad,
   underFire,
   hqSeatToVictory,
+  hqRefusedThenOther,
 ];

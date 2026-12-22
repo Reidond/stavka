@@ -878,8 +878,9 @@ runs at a time:
     fill is paused for that faction.
   - What does not happen: no squad, waypoint, player or role is created or
     claimed, and the AI-only capture, antenna, patrol and reserve changes are
-    all off. The model sees only what the faction's map shows: bases outside
-    radio range read as neutral.
+    all off. The model sees only what the faction's map shows: which bases are
+    control points, each option's status and distance from the nearest base
+    held, and bases outside radio range as neutral.
   - Human takeover: a player who volunteers or wins the vote holds the role
     through the game. The seat then reports `player`, and every selection is
     refused. A player commander's own tasks never pass through the addon.

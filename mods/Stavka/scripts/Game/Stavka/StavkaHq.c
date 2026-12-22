@@ -357,6 +357,18 @@ class StavkaHq
     return "";
   }
 
+  // A Seize option's label. A control point says so, as the faction's map
+  // marks it: only control points count towards the win. The mark leads, so
+  // the length limit never cuts it.
+  static string SeizeLabel(SCR_CampaignMilitaryBaseComponent base, string id)
+  {
+    string label = "Seize ";
+    if (base && base.IsControlPoint()) label += "control point ";
+    label += StavkaGroups.BaseName(base, id);
+    if (label.Length() > 128) label = label.Substring(0, 128);
+    return label;
+  }
+
   void Refresh()
   {
     SCR_CampaignFaction faction = OwnFaction();
@@ -413,8 +425,7 @@ class StavkaHq
       option.id = "seize:" + callsign.ToString();
       option.targetId = targetId;
       option.callsign = callsign;
-      option.label = "Seize " + StavkaGroups.BaseName(registry.bases.Get(targetId), targetId);
-      if (option.label.Length() > 128) option.label = option.label.Substring(0, 128);
+      option.label = SeizeLabel(registry.bases.Get(targetId), targetId);
       options.Insert(option);
     }
     // Tasks first: the live establish count below is this refresh's.

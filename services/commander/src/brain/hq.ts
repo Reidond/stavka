@@ -2,7 +2,7 @@ import type { HqState } from "@stavka/protocol";
 import { Schema } from "effect";
 
 import type { CommandRecord, DecisionRecord, OrderDraft, World } from "../session/model";
-import { round } from "../session/world";
+import { distance, round } from "../session/world";
 
 /**
  * The native HQ path (`hq_mode`, `packages/protocol/README.md`): the model
@@ -13,14 +13,16 @@ export const HQ_INSTRUCTIONS = `You hold the faction commander seat in an Arma R
 
 Your only action is to create one native HQ task from "options": each is a task the game itself says the faction may create now ("seize": order the faction to seize a campaign base; "establish", when offered: build a new base at the site the game lists, which takes supplies the game must deliver there). The game shows the task to the faction's players and AI.
 
-You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. "targets" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: "friendly" (yours), "enemy", "neutral" (which may also mean out of your radio range, so unknown) or "contested" (enemies near the base's owner), and "capture_progress" (1 on a base you hold; between 0 and 1 while your capture runs). "bases_held" counts the bases your map shows as yours. A task that is no longer live was not necessarily carried out: only a target that reads "friendly" was taken. When an option or task has "squads", the game's AI squads carry out your tasks: "can_capture" means they can take that base, "cannot_capture" means only players can, so AI squads will not take it. When a live task has "activity", it is what the addon reports doing for it now: "groups" and "members_alive" count the AI squads on it, "stage" is the addon's own step ("capturing" only while the game's capture timer runs), and on an establish task "supplies" ("delivered" against "required"), "vehicles" and, once placed, "build" ("value" against "required"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.
+What wins: a faction wins by holding enough control points for long enough. A seize option whose label says "control point" is one of them; any other base does not count towards that. The game offers a base only while your radio reaches it, and a base your faction builds extends that radio: each establish option is a site towards the control point its label names, so when no control point is offered to seize, building there is how one comes into reach.
+
+You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. "targets" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: "friendly" (yours), "enemy", "neutral" (which may also mean out of your radio range, so unknown) or "contested" (enemies near the base's owner), and "capture_progress" (1 on a base you hold; between 0 and 1 while your capture runs). "bases_held" counts the bases your map shows as yours. On an option, "target_status" is that same status of the base it would seize, and "distance_meters" is the straight line to that base, or to the site of an establish option, from the nearest base your map shows as yours: squads and trucks start from your bases, so a shorter one is reached sooner. A task that is no longer live was not necessarily carried out: only a target that reads "friendly" was taken. When an option or task has "squads", the game's AI squads carry out your tasks: "can_capture" means they can take that base, "cannot_capture" means only players can, so AI squads will not take it. When a live task has "activity", it is what the addon reports doing for it now: "groups" and "members_alive" count the AI squads on it, "stage" is the addon's own step ("capturing" only while the game's capture timer runs), and on an establish task "supplies" ("delivered" against "required"), "vehicles" and, once placed, "build" ("value" against "required"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.
 
 Answer with one JSON object that matches the schema:
 - "intent": one line stating what you want the faction to achieve now.
 - "option_id": the "option_id" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).
 - "reason": one line on why this option and not another.
 
-Do not repeat an option the game just refused. Use only ids that appear in "options".`;
+In "recent_decisions", "hq_native_refused" and "hq_option_unavailable" are the game refusing that very option: do not choose it again right away. "hq_revision_stale", "hq_seat_held_by_player" and "hq_grant_ended" say nothing against the option, only that the list, the seat or the grant changed before your choice arrived: choose it again if it is still offered and still the best. Use only ids that appear in "options".`;
 
 /** The JSON Schema sent to inference as `output_schema`. */
 export const HQ_OUTPUT_SCHEMA = {
@@ -45,6 +47,8 @@ export interface HqSituationInput {
   readonly world: World;
   readonly hq: HqState;
   readonly trigger: string;
+  /** The ids of the objectives the faction holds, one the enemy is capturing now included. */
+  readonly held: ReadonlyArray<string>;
   /** Selections not yet terminal. */
   readonly pending: ReadonlyArray<CommandRecord>;
   /** Recent HQ decisions, newest first, with their commands. */
@@ -76,6 +80,31 @@ const targetsOf = (world: World, ids: ReadonlyArray<string | null | undefined>) 
 };
 
 /**
+ * What the faction's map shows of the place an option names: the status of
+ * the base to seize, and how far the place is from the nearest base the
+ * faction holds.
+ */
+const placeOf = (
+  world: World,
+  held: ReadonlyArray<World["objectives"][number]>,
+  option: HqState["options"][number],
+) => {
+  const target = world.objectives.find((objective) => objective.id === option.target_id);
+  // Only a site says where an establish option is: its target is the base it faces.
+  const place = option.kind === "establish" ? option.position : target?.position;
+  return {
+    ...(option.kind === "establish" || target === undefined
+      ? {}
+      : { target_status: target.status }),
+    ...(place === undefined || held.length === 0
+      ? {}
+      : {
+          distance_meters: round(Math.min(...held.map((base) => distance(base.position, place)))),
+        }),
+  };
+};
+
+/**
  * The options the model may choose from now: every listed option, except
  * that a side builds one base at a time, so no Establish option is offered
  * while one of its Establish tasks is still live. That bounds the sites a
@@ -89,6 +118,7 @@ export const selectableOptions = (hq: HqState): HqState["options"] =>
 /** What the model sees: only what the game showed the faction. */
 export const buildHqSituation = (input: HqSituationInput) => {
   const { world, hq } = input;
+  const held = world.objectives.filter((objective) => input.held.includes(objective.id));
   return {
     trigger: input.trigger,
     mission: {
@@ -105,6 +135,7 @@ export const buildHqSituation = (input: HqSituationInput) => {
       ...(option.position === undefined
         ? {}
         : { position: option.position.map((value) => round(value)) }),
+      ...placeOf(world, held, option),
       ...(option.squads === undefined ? {} : { squads: option.squads }),
     })),
     live_tasks: (hq.tasks ?? []).map((task) => ({
@@ -119,7 +150,7 @@ export const buildHqSituation = (input: HqSituationInput) => {
       ...(hq.tasks ?? []).map((task) => task.target_id),
       ...input.recent.flatMap(({ commands }) => commands.map((command) => command.objective_id)),
     ]),
-    bases_held: world.objectives.filter((objective) => objective.status === "friendly").length,
+    bases_held: held.length,
     bases_total: world.objectives.length,
     pending_selections: input.pending.map(optionOf),
     recent_decisions: input.recent.map(({ decision, commands }) => ({
