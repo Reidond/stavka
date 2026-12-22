@@ -55,6 +55,18 @@ export const settingsFrom = (drafts: Drafts): TierSettings | undefined => {
   return { "stavka/sergeant": sergeant, "stavka/commander": commander, "stavka/heavy": heavy };
 };
 
+/**
+ * Why a mapped tier refuses every call now, or `null` while it has budget
+ * left. The service refuses a call once the day's spend has reached the cap,
+ * so a cap of 0 refuses always.
+ */
+export const capText = (cap: number, spent: number): string | null =>
+  cap <= 0
+    ? "The cap is $0: every call to this tier is refused until a higher cap is saved."
+    : spent >= cap
+      ? "Cap reached: calls to this tier are refused until 00:00 UTC or until a higher cap is saved."
+      : null;
+
 // --- what a save does -----------------------------------------------------------
 
 /**

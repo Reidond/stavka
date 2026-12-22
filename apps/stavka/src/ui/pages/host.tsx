@@ -28,6 +28,8 @@ import { ConfirmAction } from "../kit/overlay";
 type Lifecycle = "start" | "stop" | "restart";
 
 const STATUS_INTERVAL_MS = 5000;
+/** Above the app's own wait for a start, stop or restart (120 s). */
+const LIFECYCLE_TIMEOUT_MS = 130_000;
 const BUILDS_INTERVAL_MS = 30_000;
 /** How often the install is read while it runs, and otherwise. */
 const INSTALL_RUNNING_INTERVAL_MS = 2000;
@@ -51,7 +53,11 @@ function ServerPanel(props: {
 }) {
   const { server } = props;
   const [running, setRunning] = useState<Lifecycle | null>(null);
-  const lifecycle = useAction((api, action: Lifecycle) => api.host[action](), props.onChanged);
+  const lifecycle = useAction(
+    (api, action: Lifecycle) => api.host[action](),
+    props.onChanged,
+    LIFECYCLE_TIMEOUT_MS,
+  );
   const run = (action: Lifecycle) => {
     setRunning(action);
     void lifecycle.run(action).then(() => setRunning(null));
@@ -164,12 +170,14 @@ function ServerPanel(props: {
 /** The install in progress, or how the last one ended. */
 function InstallBanner(props: { readonly install: InstallState; readonly now: number }) {
   const { install } = props;
+  const finished = `Finished ${ago(install.finished_at_ms, props.now)}.`;
   switch (install.status) {
     case "running":
       return (
         <Banner
           title={`Installing build ${install.build}`}
-          description={`Started ${ago(install.started_at_ms, props.now)}. The host copies the build, restarts the server and waits up to ${install.wait_seconds} s for the Stavka bridge. This page reads the host every ${INSTALL_RUNNING_INTERVAL_MS / 1000} s; it is safe to leave it.`}
+          ticking={`Started ${ago(install.started_at_ms, props.now)}.`}
+          description={`The host copies the build, restarts the server and waits up to ${install.wait_seconds} s for the Stavka bridge. This page reads the host every ${INSTALL_RUNNING_INTERVAL_MS / 1000} s; it is safe to leave it.`}
         />
       );
     case "connected":
@@ -177,7 +185,8 @@ function InstallBanner(props: { readonly install: InstallState; readonly now: nu
         <Banner
           tone="ok"
           title={`Build ${install.build} is installed and the bridge connected`}
-          description={`The server restarted and the bridge connected after ${duration(install.waited_ms ?? 0)}, ${ago(install.finished_at_ms, props.now)}.`}
+          description={`The server restarted and the bridge connected after ${duration(install.waited_ms ?? 0)}.`}
+          ticking={finished}
         />
       );
     case "installed":
@@ -186,7 +195,8 @@ function InstallBanner(props: { readonly install: InstallState; readonly now: nu
           <Banner
             tone="error"
             title={`Build ${install.build} is installed, but the bridge stopped`}
-            description={`${install.message} The server restarted on the build ${ago(install.finished_at_ms, props.now)}.`}
+            description={`${install.message} The server restarted on the build.`}
+            ticking={finished}
           />
         );
       }
@@ -194,7 +204,8 @@ function InstallBanner(props: { readonly install: InstallState; readonly now: nu
         <Banner
           tone="warn"
           title={`Build ${install.build} is installed, but the bridge has not connected`}
-          description={`The server restarted on the build ${ago(install.finished_at_ms, props.now)}; the bridge's connected marker did not appear within ${duration(install.waited_ms ?? 0)}. Read the server log below.`}
+          ticking={finished}
+          description={`The server restarted on the build; the bridge's connected marker did not appear within ${duration(install.waited_ms ?? 0)}. Read the server log below.`}
         />
       );
     case "failed":

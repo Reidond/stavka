@@ -5,9 +5,9 @@ import {
   type StartCheckRequest,
   startCheckRequest,
 } from "@stavka/host-api";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
-import { ago, dateTime, duration, span } from "../format";
+import { ago, dateTime, latency, span } from "../format";
 import { useAction, usePolled } from "../hooks";
 import {
   checkChoices,
@@ -27,7 +27,7 @@ import { Panel, SectionLabel, Table } from "../kit/layout";
 function RunDetail(props: { readonly run: CheckRun; readonly onShowLog: () => void }) {
   const { run } = props;
   return (
-    <div className="flex flex-col gap-3 border-t border-line bg-sunken p-3 text-sm">
+    <div className="flex flex-col gap-3 bg-sunken p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="font-mono font-medium text-fg">
           {run.run_id} · {runScenario(run)}
@@ -96,7 +96,7 @@ function RunDetail(props: { readonly run: CheckRun; readonly onShowLog: () => vo
           <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 font-mono text-xs">
             {run.timings.map((timing, index) => (
               <li key={`${timing.step}/${index}`}>
-                {timing.step}: {duration(timing.ms)}
+                {timing.step}: {latency(timing.ms)}
               </li>
             ))}
           </ul>
@@ -131,7 +131,6 @@ export function ChecksPanel(props: {
   // Derived from the last read: poll faster while a run is in progress.
   if (active !== busy) setBusy(active);
   const parsedBuild = build.trim() === "" ? null : parseSlug(build);
-  const detail = runs.find((run) => run.run_id === selected);
   const selectedChoice = checkChoices.find((choice) => choice.value === scenario);
 
   return (
@@ -183,7 +182,13 @@ export function ChecksPanel(props: {
           <FailureBanner title="Check runs could not be read" error={checks.error} />
         )}
       </div>
-      {runs.length === 0 ? (
+      {checks.data === undefined ? (
+        checks.error === undefined ? (
+          <p className="m-0 border-t border-line p-3 text-sm text-fg-muted">
+            Reading the check runs…
+          </p>
+        ) : null
+      ) : runs.length === 0 ? (
         <Empty
           title="No check runs"
           description="Runs appear here with their result: passed, failed, blocked or timeout."
@@ -203,41 +208,47 @@ export function ChecksPanel(props: {
             </thead>
             <tbody>
               {runs.map((run) => (
-                <tr key={run.run_id} aria-selected={selected === run.run_id}>
-                  <td className="whitespace-nowrap">
-                    <span className="font-mono text-xs text-fg">{run.run_id}</span>
-                    <span className="block text-xs text-fg-subtle">{runScenario(run)}</span>
-                  </td>
-                  <td>
-                    <Badge tone={checkTone[run.status]}>{run.status}</Badge>
-                  </td>
-                  <td>{run.build ?? "Synced sources"}</td>
-                  <td className="whitespace-nowrap">
-                    {ago(run.created_at_ms, props.now)}
-                    <span className="block text-xs text-fg-subtle">
-                      {runTiming(run, props.now)}
-                    </span>
-                  </td>
-                  <td className="max-w-56 truncate" title={runSummary(run)}>
-                    {runSummary(run)}
-                  </td>
-                  <td className="cell-end">
-                    <Button
-                      size="sm"
-                      aria-expanded={selected === run.run_id}
-                      onClick={() => setSelected(selected === run.run_id ? null : run.run_id)}
-                    >
-                      {selected === run.run_id ? "Hide" : "Show"}
-                    </Button>
-                  </td>
-                </tr>
+                <Fragment key={run.run_id}>
+                  <tr aria-selected={selected === run.run_id}>
+                    <td className="whitespace-nowrap">
+                      <span className="font-mono text-xs text-fg">{run.run_id}</span>
+                      <span className="block text-xs text-fg-subtle">{runScenario(run)}</span>
+                    </td>
+                    <td>
+                      <Badge tone={checkTone[run.status]}>{run.status}</Badge>
+                    </td>
+                    <td>{run.build ?? "Synced sources"}</td>
+                    <td className="whitespace-nowrap">
+                      {ago(run.created_at_ms, props.now)}
+                      <span className="block text-xs text-fg-subtle">
+                        {runTiming(run, props.now)}
+                      </span>
+                    </td>
+                    <td className="max-w-56 truncate" title={runSummary(run)}>
+                      {runSummary(run)}
+                    </td>
+                    <td className="cell-end">
+                      <Button
+                        size="sm"
+                        aria-expanded={selected === run.run_id}
+                        onClick={() => setSelected(selected === run.run_id ? null : run.run_id)}
+                      >
+                        {selected === run.run_id ? "Hide" : "Show"}
+                      </Button>
+                    </td>
+                  </tr>
+                  {selected === run.run_id ? (
+                    <tr>
+                      <td colSpan={6} className="p-0!">
+                        <RunDetail run={run} onShowLog={() => props.onShowLog(run.run_id)} />
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
               ))}
             </tbody>
           </Table>
         </div>
-      )}
-      {detail === undefined ? null : (
-        <RunDetail run={detail} onShowLog={() => props.onShowLog(detail.run_id)} />
       )}
     </Panel>
   );
