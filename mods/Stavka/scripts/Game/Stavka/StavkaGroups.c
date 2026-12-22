@@ -84,6 +84,8 @@ class StavkaGroups
   // Metres beyond an order's radius within which the leader still counts as
   // arrived: the engine completes a waypoint when any member is inside it.
   static const float ARRIVAL_MARGIN = 50;
+  // Seconds since a target was last seen within which it counts as in sight.
+  static const float IN_SIGHT = 5;
   // Manpower a held campaign base returns per minute, headquarters included.
   static const float INCOME_PER_BASE_PER_MINUTE = 1;
 
@@ -949,6 +951,20 @@ class StavkaGroups
     return "";
   }
 
+  // Whether one of the commander's squads stands at the base: within the
+  // radius the engine looks for enemies in, or its capture area if wider.
+  bool SquadAt(SCR_CampaignMilitaryBaseComponent base)
+  {
+    float radius = base.GetRadius();
+    SCR_CampaignSeizingComponent seizing = Seizing(base);
+    if (seizing) radius = Math.Max(radius, seizing.GetRadius());
+    foreach (string id, StavkaManagedGroup managed : groups)
+    {
+      if (managed.state.current > 0 && vector.DistanceXZ(managed.state.position, base.GetOwner().GetOrigin()) <= radius) return true;
+    }
+    return false;
+  }
+
   bool BaseTaken(string id)
   {
     if (id.IsEmpty()) return false;
@@ -1032,11 +1048,12 @@ class StavkaGroups
       // own radius (`GetRadius`, logged above), wider than the seizing area.
       // It is not a capture, which `progress` reports.
       if (base.AreEnemiesPresent()) objective.status = "contested";
-      // HQ mode gives the Commander what the faction's map shows and no more
+      // The Commander gets what its faction's map shows and no more
       // (SCR_CampaignMapUIBase: a base's owner, and its capture warning, only
-      // for a headquarters or a base the faction's radio reaches): any other
-      // base reads as the map draws it, neutral, with no progress.
-      if (hq && !base.IsHQ() && !InRadioRange(base))
+      // for a headquarters or a base the faction's radio reaches), and what a
+      // squad of its own sees where it stands. Any other base reads as the map
+      // draws it, neutral, with no progress. HQ mode has no squads here.
+      if (!base.IsHQ() && !InRadioRange(base) && !SquadAt(base))
       {
         objective.status = "neutral";
         objective.progress = 0;
@@ -1074,9 +1091,14 @@ class StavkaGroups
         vector observed = target.GetLastSeenPosition();
         if (vector.Distance(managed.state.position, observed) > config.detectionRange) continue;
         string id = StavkaOpposition.ContactId(target.GetTargetEntity());
-        // A body is not a contact: a perceived enemy who has been killed
-        // leaves the list at once, and the next delta names him as expired.
-        if (!SCR_AIDamageHandling.IsAlive(target.GetTargetEntity())) { contacts.Remove(id); continue; }
+        // A body is not a contact: an enemy killed in a squad's sight leaves
+        // the list at once, and the next delta names him as expired. One who
+        // died where no squad was looking is a contact until it expires.
+        if (!SCR_AIDamageHandling.IsAlive(target.GetTargetEntity()))
+        {
+          if (age <= IN_SIGHT) contacts.Remove(id);
+          continue;
+        }
         StavkaKnownEnemy contact = contacts.Get(id);
         if (!contact)
         {

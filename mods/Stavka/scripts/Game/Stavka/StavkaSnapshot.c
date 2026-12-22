@@ -32,11 +32,13 @@ class StavkaSnapshot
     return "[" + result + "]";
   }
 
+  // The Commander knows only what its own side can know (PRODUCT.md 5.5), and
+  // nobody on it can count the other side's players: `enemy` is always 0. The
+  // protocol requires the field, so it stays on the wire.
   string MissionJson()
   {
     StavkaConfig config = registry.config;
     int friendly;
-    int enemy;
     array<int> players = {};
     GetGame().GetPlayerManager().GetPlayers(players);
     foreach (int playerId : players)
@@ -46,14 +48,13 @@ class StavkaSnapshot
       FactionAffiliationComponent affiliation = FactionAffiliationComponent.Cast(entity.FindComponent(FactionAffiliationComponent));
       if (!affiliation || !affiliation.GetAffiliatedFaction()) continue;
       if (affiliation.GetAffiliatedFaction().GetFactionKey() == config.engineFaction) friendly++;
-      else enemy++;
     }
     string outcome;
     if (!outcomeJson.IsEmpty()) outcome = ",\"outcome\":" + outcomeJson;
     return "{\"id\":" + StavkaWire.Quote(config.missionId) + ",\"epoch\":" + config.epoch.ToString()
       + ",\"name\":" + StavkaWire.Quote(config.missionId) + ",\"map\":" + StavkaWire.Quote(config.mapName)
       + ",\"time_elapsed_seconds\":" + StavkaWire.Number(registry.Now())
-      + ",\"player_count\":{\"friendly\":" + friendly.ToString() + ",\"enemy\":" + enemy.ToString() + "}" + outcome + "}";
+      + ",\"player_count\":{\"friendly\":" + friendly.ToString() + ",\"enemy\":0}" + outcome + "}";
   }
 
   string Build(int tick, bool forceFull)

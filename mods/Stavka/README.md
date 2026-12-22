@@ -51,6 +51,18 @@ whether they can be taken (capturable).` The value is the engine's own test in
 `SCR_CampaignMilitaryBaseComponent.IsHQRadioTrafficPossible(faction)`, on a
 base that has a seizing component.
 
+The Commander is told what its side can know and no more (`PRODUCT.md` 5.5).
+A base reads as the faction's own map draws it (`SCR_CampaignMapUIBase`): its
+owner, `contested` and capture progress only for a headquarters or a base in
+the faction's radio range. Any other base reads `neutral`, with no progress
+and `capturable` false, its own bases included, until one of the commander's
+squads stands there (`StavkaGroups.SquadAt`). So `neutral` can mean "not
+known". The log keeps the engine's truth for the operator, and manpower counts
+the bases really held. An enemy who dies where no squad saw him in the last 5 s
+stays a contact until it expires. The number of enemy players never leaves the
+addon: `player_count.enemy` is always 0, because the protocol requires the
+field.
+
 The radio network follows captured bases (`StavkaGroups.EnsureAntenna`). A
 base is in a faction's network when a chain of radios with the faction's
 encryption key reaches it from the headquarters, each link within the sending
@@ -273,7 +285,8 @@ A player commander's tasks come through
 
 A base outside the faction's radio range, other than a headquarters, reads as
 `neutral`, with no progress, as the faction's map draws it
-(`SCR_CampaignMapUIBase`).
+(`SCR_CampaignMapUIBase`), as in the direct-squad bridge. That bridge also
+reports a base one of its squads stands at; HQ mode has no such squads.
 
 **Wire.** The Commander owns the wire; this is the addon's side.
 

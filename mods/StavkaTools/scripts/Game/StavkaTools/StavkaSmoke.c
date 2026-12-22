@@ -531,7 +531,8 @@ class StavkaSmoke
       if (seizeBase.IsEmpty()) { seizePhase = 9; return; }
       foreach (string farId, SCR_CampaignMilitaryBaseComponent farBase : registry.bases)
       {
-        if (!farBase.IsHQ() && registry.objectives.Get(farId).status == "enemy" && !registry.CanTakeNow(farBase)) chainFar.Insert(farId);
+        bool farOurs = farBase.GetFaction() && farBase.GetFaction().GetFactionKey() == config.engineFaction;
+        if (!farBase.IsHQ() && !farOurs && !registry.CanTakeNow(farBase)) chainFar.Insert(farId);
       }
       Check(chainFar.Count() >= 2, "at least two bases are out of radio range at the start (" + chainFar.Count().ToString() + ")");
       CheckCapturable();
