@@ -8,7 +8,7 @@
 //   The one that finished while the other was probing stays: the other is
 //   refused (400) and saves nothing, instead of landing last and putting back
 //   the caps it was built from.
-import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import {
   type Call,
@@ -119,12 +119,7 @@ export default test<Act, State, { inference: typeof inference }>({
   },
   check(w) {
     if (w.state.step !== w.step || w.state.second === null) return;
-    const now = mappingOf(w.snapshots.inference.tiers);
-    // Only the first save names this model: it was saved over the second.
-    if (now["stavka/heavy"]?.model === HEAVY_OTHER) {
-      knownBug("overtaken-save-lands", { issue: "#134" });
-    }
     // The second save was accepted, and nothing may be saved over it afterwards.
-    expect(now, "last-save-stands").toEqual(w.state.second);
+    expect(mappingOf(w.snapshots.inference.tiers), "last-save-stands").toEqual(w.state.second);
   },
 });

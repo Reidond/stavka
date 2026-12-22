@@ -822,6 +822,16 @@ export const InferenceServiceLive = Layer.effect(
       if (rejected.length > 0) {
         return yield* new ProbeRejectedError({ probes: rejected.map((entry) => entry.result) });
       }
+      // The probes took time. A save that finished meanwhile stays: this one
+      // was built from the mapping before it and would undo it, caps included.
+      const latest = Option.getOrNull(yield* tiersRepository.read);
+      if ((latest?.updated_at_ms ?? null) !== (current?.updated_at_ms ?? null)) {
+        return yield* new BadRequestError({
+          message:
+            "the mapping was saved by another request while this one was probing its models; " +
+            "nothing of this one was saved. Read the mapping and save again",
+        });
+      }
       for (const { tier, setting, result } of probes) {
         tiers[tier] = { ...setting, last_probe: result };
       }
