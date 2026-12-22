@@ -6,7 +6,7 @@
 // names one base and gives the coordinates of another. The game is the addon
 // as it is: it spawns a squad wherever it is asked to and walks a squad
 // wherever it is sent.
-import { choice, type Choice, knownBug, reply, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { OBJECTIVES, type Vector3 } from "../support/wire.ts";
@@ -69,13 +69,6 @@ type Act = Base | { readonly op: "plan"; readonly call: string; readonly plan: P
 const apart = (left: Vector3, right: Vector3): number =>
   Math.hypot(left[0] - right[0], left[2] - right[2]);
 
-const ISSUE = "https://github.com/Reidond/stavka/issues/119";
-
-/** The planner does not refuse these orders yet: issue #119. */
-const holds = (condition: boolean, name: string, what: string): void => {
-  if (!condition) knownBug(`${name}: ${what}`, { issue: ISSUE });
-};
-
 const stack = stavkaHost(GENERAL_ALWAYS_CALLS);
 
 export default test<Act, Granted, { stavka: typeof stack }>({
@@ -113,7 +106,7 @@ export default test<Act, Granted, { stavka: typeof stack }>({
     for (const command of answered?.commands ?? []) {
       if (command.type === "spawn_group") {
         const at = command.params["position"] as Vector3;
-        holds(
+        assert(
           OBJECTIVES.some(
             (objective) =>
               objective.status === "friendly" &&
@@ -131,7 +124,7 @@ export default test<Act, Granted, { stavka: typeof stack }>({
             !objective.capturable &&
             apart(objective.position, to) <= CAPTURE_AREA_METERS,
         );
-        holds(
+        assert(
           base === undefined,
           "no-assault-on-a-base-that-cannot-be-taken",
           `${command.command_id} (${command.type}) sends ${String(command.params["group_id"])} into ${base?.id}, which the game says cannot be taken now`,
