@@ -281,7 +281,12 @@ class StavkaRuntime
     if (pendingPath == "/api/connect")
     {
       float interval;
-      if (!StavkaWire.DecodeConnect(body, interval)) { Fail(0); return; }
+      if (!StavkaWire.DecodeConnect(body, interval))
+      {
+        Print(Tag() + "Connect reply not understood: chars=" + body.Length().ToString() + ".", LogLevel.WARNING);
+        Fail(0);
+        return;
+      }
       config.interval = StavkaWire.TickIntervalSeconds(interval);
       connected = true;
       Print(Tag() + "Commander connected.", LogLevel.NORMAL);
@@ -299,7 +304,14 @@ class StavkaRuntime
     else if (pendingPath == "/api/tick")
     {
       StavkaTickReply reply = StavkaWire.DecodeTick(body, tick);
-      if (!reply) { Fail(0); return; }
+      if (!reply)
+      {
+        // Not a network fault, though it is retried like one: the operator
+        // needs to know that the Commander answered.
+        Print(Tag() + "Tick reply not understood: tick=" + tick.ToString() + " chars=" + body.Length().ToString() + ".", LogLevel.WARNING);
+        Fail(0);
+        return;
+      }
       snapshot.Acknowledge(tick);
       // The Commander adopts the outcome only from a tick it applied: a reply
       // asking for a full snapshot did not, and the next tick is full.
