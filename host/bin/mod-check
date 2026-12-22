@@ -90,7 +90,8 @@ if [ -z "$out" ]; then
 fi
 if [ -z "$out" ]; then
   # Never leave a container behind when the remote side died without reporting.
-  ssh "${ssh_opts[@]}" "$host" 'podman rm -f -t 0 reforger-test' >/dev/null 2>&1
+  # This run's only, by its label: the name can be another caller's run by now.
+  ssh "${ssh_opts[@]}" "$host" "podman ps -aq --filter label=stavka.run=$run_id | xargs -r podman rm -f -t 0" >/dev/null 2>&1
   blocked remote_failed "run-check produced no result (exit $code)"
 fi
 printf '%s\n' "$out"
