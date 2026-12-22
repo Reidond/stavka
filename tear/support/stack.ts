@@ -310,6 +310,14 @@ export class Stack {
     });
   }
 
+  /** The public keys Access publishes beside the one the stack was started with. */
+  async accessPublishes(keys: ReadonlyArray<JsonWebKey>): Promise<void> {
+    await fetch(`${this.info.controlUrl}/__control/access-keys`, {
+      method: "POST",
+      body: JSON.stringify({ keys }),
+    });
+  }
+
   /** Where the app's `HOST_AGENT` binding leads: a host agent's origin, or nowhere (a tunnel that is down). */
   async hostAgentAt(url: string | null): Promise<void> {
     await fetch(`${this.info.controlUrl}/__control/host-target`, {
