@@ -27,7 +27,9 @@ class StavkaWire
     if (value.IsEmpty() || value.Length() > maxLength || value != value.Trim()) return false;
     for (int i = 0; i < value.Length(); i++)
     {
-      if (value.ToAscii(i) < 32) return false;
+      // A byte of a character outside ASCII reads below zero.
+      int code = value.ToAscii(i);
+      if (code >= 0 && code < 32) return false;
     }
     return true;
   }

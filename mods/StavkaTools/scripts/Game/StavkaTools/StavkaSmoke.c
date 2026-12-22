@@ -96,6 +96,7 @@ class StavkaSmoke
     Check(!ProfileText("{\"enabled\":true,\"session_id\":\"native-smoke\",\"mission_id\":\"native-arland\",\"mission_epoch\":1}", why) && why == "api_key", "a missing api_key is refused by name");
     Check(!ProfileText("{\"enabled\":true,", why) && why.Contains("not JSON"), "a profile that is not JSON is refused as such");
     Check(!ProfileText("{\"enabled\":false}", why) && why.IsEmpty(), "a disabled profile is no mistake");
+    Check(StavkaWire.IsText("Київ") && !StavkaWire.IsText("Ки" + "\n" + "їв"), "a Cyrillic name is text, one with a line break is not");
     string row = "aaaaaaaaa ";
     string label;
     for (int i = 0; i < 13; i++) label += row;
