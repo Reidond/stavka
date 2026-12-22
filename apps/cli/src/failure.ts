@@ -75,6 +75,14 @@ const NEXT_STEP: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Whether the same read may succeed a moment later: the network, Cloudflare or
+ * a service behind the app did not answer it. A reply outside the contract
+ * stays wrong however often it is read.
+ */
+export const isTransient = (error: CliFailure): boolean =>
+  error.kind === "failure" && error.code !== "BAD_REPLY";
+
+/**
  * One failed operator API call as a `CliFailure`. A declared error keeps its
  * code and message, and its kind follows the HTTP status the contract gives
  * that error. Anything else is the network, Cloudflare Access answering

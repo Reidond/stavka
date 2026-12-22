@@ -70,6 +70,14 @@ uses `module.registerHooks()` (4.23 does), the flag can go.
 The kind of a declared error follows the HTTP status the contract gives it (401 and 403, 404, 400
 and 409, anything else), read from the contract itself.
 
+## Following
+
+`host check` and `host install` read the host until the check or the install has ended. Both wait out
+a network that is gone for less than two minutes and say so on stderr. After that they exit 1 with the
+code of the last failed read, never with that of the check or the install. Stopping one of them
+(Ctrl-C, exit 130) stops only the reading; the check or the install goes on, and the command names the
+one that reads it later.
+
 ## Confirmation
 
 Stop, restart, install, end mission, revoke and rewrite ask for confirmation. Without `--yes`, the
@@ -122,7 +130,8 @@ never part of `pnpm verify` or CI.
   origin and a stand-in `cloudflared`: every command the help lists reaches its endpoint with the
   token and exits 0, the token is never printed, an unconfirmed destructive command changes
   nothing, and without a login nothing is sent. A new command needs an entry in its table. Beside
-  it, `output.tear.ts` holds what a failed command prints.
+  it, `output.tear.ts` holds what a failed command prints, and `follow-check.tear.ts` runs `host check`
+  against the built stack.
 
 To add an operator feature: add the endpoint to `@stavka/operator-api`, implement it in the Worker,
 add the control to the web UI and the command to `src/table.ts`, in one change.
@@ -136,3 +145,4 @@ add the control to the web UI and the command to `src/table.ts`, in one change.
 - `src/client.ts`, `src/access.ts`, `src/settings.ts`: the client, the Access token, the settings.
 - `src/output.ts`, `src/text.ts`, `src/failure.ts`, `src/usage.ts`: `--json`, `--yes`, confirmation,
   text layout, failures and their exit codes, a command line that is wrong.
+- `src/follow.ts`: a read that waits out a network that is gone for a while.

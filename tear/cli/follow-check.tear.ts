@@ -1,15 +1,13 @@
 // Pass 1. `stavka host check` waits for a check on the game host
-// (`stavka host check --help`), against the built app and host agent:
+// (`apps/cli/README.md`, "Following"), against the built app and host agent:
 // while the check runs it keeps waiting, also when the network between it and
 // the deployment is gone for a while, and what it prints and exits with is how
 // the check ended, never how the network did.
-import { choice, type Choice, expect, host, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { Agent } from "../host-agent/support/agent.ts";
 import { type Stack, stavka } from "../support/stack.ts";
 import { Follow, type Link } from "../support/stavka-follow.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/117";
 
 type Outcome = "passed" | "failed";
 
@@ -100,10 +98,7 @@ export default test<Act, State, { check: typeof check }>({
     const { exit, stdout, stderr } = w.snapshots.check;
     const { link, ended } = w.state;
     if (ended === null || link !== "up") {
-      // Issue #117: one read that does not get through ends the command.
-      if (exit !== null) {
-        knownBug(`keeps-waiting: exit ${exit}: ${stderr.slice(-300)}`, { issue: ISSUE });
-      }
+      assert(exit === null, "keeps-waiting", `exit ${String(exit)}: ${stderr.slice(-300)}`);
       expect(stdout, "no-answer-yet").toEqual("");
       return;
     }
