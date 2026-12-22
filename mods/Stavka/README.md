@@ -185,6 +185,10 @@ gives its squad a first order under the spawn's own command id. The spawn's
 receipt answers for it; the squad reads `moving` or `defending` until that
 waypoint goes, or a move has run 900 s, and `idle` from then on.
 
+In either mode the 8193rd order of a mission epoch and every one after it
+fails with `receipt_limit`: an order id is never forgotten, so that none runs
+twice.
+
 ## Where a squad appears and where its waypoint goes
 
 The origin of a Conflict base is inside its command post: on Arland the

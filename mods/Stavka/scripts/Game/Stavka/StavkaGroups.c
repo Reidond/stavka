@@ -85,6 +85,10 @@ class StavkaGroups
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
+  // Orders remembered in one mission epoch, and whether the log has said that
+  // no more are taken.
+  static const int MAX_RECEIPTS = 8192;
+  bool receiptsFull;
   static const int SPAWN_COST = 6;
   // Metres beyond an order's radius within which the leader still counts as
   // arrived: the engine completes a waypoint when any member is inside it.
@@ -321,7 +325,19 @@ class StavkaGroups
       return;
     }
     // Never evict an id and risk executing it twice in the same mission epoch.
-    if (receipts.Count() >= 8192) return;
+    // Past the limit an order is refused, not remembered: asked again, it is
+    // refused again.
+    if (receipts.Count() >= MAX_RECEIPTS)
+    {
+      if (!receiptsFull) Print("[Stavka] " + MAX_RECEIPTS.ToString() + " orders in this mission epoch; every further order fails with receipt_limit.", LogLevel.ERROR);
+      receiptsFull = true;
+      StavkaCommandReceipt refused = new StavkaCommandReceipt();
+      refused.id = command.id;
+      refused.status = "failed";
+      refused.reason = "receipt_limit";
+      dirtyReceipts.Set(command.id, refused.ToJson());
+      return;
+    }
     string order = "[Stavka] Order " + command.id + ": " + command.kind;
     if (!command.groupId.IsEmpty()) order += " group=" + command.groupId;
     if (!command.objectiveId.IsEmpty()) order += " objective=" + command.objectiveId;
