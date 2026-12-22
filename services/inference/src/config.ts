@@ -52,10 +52,11 @@ export class InferenceConfig extends Context.Service<InferenceConfig, InferenceC
  * date; the id is as exact as that catalog allows.
  *
  * The sergeant tier has two supported models: `typesafe/jev-1.13.0` and
- * `anthropic/claude-haiku-5.5`. Haiku is proposed because TypeSafe refuses
- * Jev for a call started from the operator's request (HTTP 451 in Ukraine,
- * measured 2026-12-10). Started detached it is served (2026-12-11), but no
- * Jev probe has read `ok` on the deployment yet, and Haiku's has. Opus 5.6
+ * `anthropic/claude-haiku-5.5`. Haiku became the proposal because TypeSafe
+ * refuses Jev for a call started from the operator's request (HTTP 451 in
+ * Ukraine, measured 2026-12-10). Started detached it is served (2026-12-11),
+ * its probe reads `ok` (2026-12-22), and the deployment's saved mapping names
+ * Jev; this proposal only shows until a mapping is saved. Opus 5.6
  * can be saved there too and is not proposed: on two recorded situations it
  * took about 5 s against the sergeants' 2 s deadline, at 40 times the price
  * (README, "Models").
