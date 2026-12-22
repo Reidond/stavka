@@ -339,9 +339,21 @@ const targetOf = (draft: OrderDraft): Vector3 | null => {
   }
 };
 
-/** A sergeant may not send its group farther from its anchor than the leash. */
+/**
+ * A sergeant may not send its group farther from its anchor than the leash.
+ * An order that takes the group no farther from the anchor than it stands now
+ * is not leaving: a squad still on its way to a far objective may hold where
+ * it is. A fall back is never outside it either: it goes to the nearest held
+ * objective, and a squad attacking a base is by then farther than any leash
+ * from the ground it would withdraw to. The standing order allows a fall back
+ * or it does not; the leash bounds where a press or a flank may lead.
+ */
 export const insideLeash = (draft: OrderDraft, entry: SergeantCase, leashMeters: number) => {
+  // The only move a sergeant orders is its fall back (`actionDraft`).
+  if (draft.body.type === "move_group") return true;
   const target = targetOf(draft);
   if (target === null) return true;
-  return distance(target, entry.anchor ?? entry.group.position) <= leashMeters;
+  const anchor = entry.anchor ?? entry.group.position;
+  const reach = distance(target, anchor);
+  return reach <= leashMeters || reach <= distance(entry.group.position, anchor);
 };
