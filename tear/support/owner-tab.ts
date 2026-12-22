@@ -69,7 +69,7 @@ const until = async (trial: Trial, what: string, met: (look: Look) => boolean): 
   }
 };
 
-const accepted = async (what: string, reply: Promise<{ readonly status: number }>) => {
+export const accepted = async (what: string, reply: Promise<{ readonly status: number }>) => {
   const { status } = await reply;
   if (status !== 200) throw new Error(`${what} answered ${status}`);
 };
@@ -85,7 +85,10 @@ const contact = {
   reported_by: "g-alpha",
 };
 
-const startMission = async (trial: Trial, seat: Seat): Promise<void> => {
+export const startMission = async (
+  trial: Pick<Trial, "stack" | "session" | "epoch">,
+  seat: Seat,
+): Promise<void> => {
   const { stack, session } = trial;
   const epoch = trial.epoch + 1;
   const native = seat === "native";

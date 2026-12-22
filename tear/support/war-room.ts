@@ -113,6 +113,18 @@ export interface Write {
   readonly body: unknown;
 }
 
+/** An `/api` request of the tab, as the edge received it. */
+export interface Asked {
+  readonly method: string;
+  readonly path: string;
+  readonly atMs: number;
+  readonly body: unknown;
+  /** Whether the edge is still to answer it; what it holds or refuses it never will. */
+  open: boolean;
+  /** The body of the app's answer when that was a refusal. */
+  refusal: string | null;
+}
+
 const DIST = fileURLToPath(new URL("../../apps/stavka/dist/client/", import.meta.url));
 const PAGE = fileURLToPath(new URL("./war-room-page.mjs", import.meta.url));
 
@@ -141,6 +153,8 @@ export class Edge {
   fault: (method: string, path: string) => Link | null = () => null;
   /** Every write the tab sent, oldest first, whatever became of it. */
   readonly writes: Write[] = [];
+  /** Every `/api` request of the tab, oldest first. */
+  readonly asked: Asked[] = [];
   /** When the edge last delivered a session detail to the tab. */
   lastDetailAt: number | null = null;
   /** Whether the edge has delivered the signed-in identity to the tab. */
@@ -183,15 +197,13 @@ export class Edge {
     if (url.pathname.startsWith("/api/")) {
       const method = request.method ?? "GET";
       const link = this.fault(method, url.pathname) ?? this.link;
+      const atMs = Date.now();
       const sent = await body(request);
-      if (method !== "GET") {
-        const text = sent.toString("utf8");
-        this.writes.push({
-          method,
-          path: url.pathname,
-          body: text === "" ? null : JSON.parse(text),
-        });
-      }
+      const text = sent.toString("utf8");
+      const write = { method, path: url.pathname, body: text === "" ? null : JSON.parse(text) };
+      if (method !== "GET") this.writes.push(write);
+      const asked: Asked = { ...write, atMs, open: link === "up", refusal: null };
+      this.asked.push(asked);
       if (link === "hold") {
         const socket = request.socket;
         this.#held.add(socket);
@@ -216,6 +228,7 @@ export class Edge {
         ...(sent.length > 0 ? { body: new Uint8Array(sent) } : {}),
       });
       const bytes = Buffer.from(await upstream.arrayBuffer());
+      if (upstream.status >= 400) asked.refusal = bytes.toString("utf8");
       const read = method === "GET" && upstream.status === 200;
       const detail = read && url.pathname === this.#detailPath;
       const identity = read && url.pathname === IDENTITY_PATH;
@@ -227,6 +240,7 @@ export class Edge {
         if (detail) this.lastDetailAt = Date.now();
         if (identity) this.signedIn = true;
       });
+      asked.open = false;
       return;
     }
     // The client's files; any other path is the single page.
@@ -300,14 +314,19 @@ export class Tab {
     });
   }
 
-  /** `speed`: how many times faster than the wall the tab's clock and timers run. */
-  static async open(url: string, speed = 1): Promise<Tab> {
+  /**
+   * `speed`: how many times faster than the wall the tab's clock and timers
+   * run; `aheadMs`: how far ahead of the wall its clock starts.
+   */
+  static async open(url: string, speed = 1, aheadMs = 0): Promise<Tab> {
     if (!existsSync(join(DIST, "index.html"))) {
       throw new Error(`no built client in ${DIST}: run pnpm build first`);
     }
-    const child = spawn("node", [PAGE, url, join(DIST, "index.html"), String(speed)], {
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const child = spawn(
+      "node",
+      [PAGE, url, join(DIST, "index.html"), String(speed), String(aheadMs)],
+      { stdio: ["pipe", "pipe", "pipe"] },
+    );
     const tab = new Tab(child);
     await tab.#next("start");
     return tab;
@@ -346,6 +365,22 @@ export class Tab {
   /** Presses the control with this name, in the open dialog when there is one; `false` when it is not to be had. */
   async press(name: string): Promise<boolean> {
     return (await this.#send<{ readonly pressed: boolean }>({ op: "press", name })).pressed;
+  }
+
+  /** Types over the `nth` field with this name; `false` when it is not to be had. */
+  async fill(name: string, nth: number, value: string): Promise<boolean> {
+    return (await this.#send<{ readonly filled: boolean }>({ op: "fill", name, nth, value }))
+      .filled;
+  }
+
+  /** The page has some turns of its own event loop, however long the machine takes over them. */
+  async rest(): Promise<void> {
+    await this.#send({ op: "rest" });
+  }
+
+  /** The page's clock goes on by `ms` at once, as over a night with the machine asleep. */
+  async later(ms: number): Promise<void> {
+    await this.#send({ op: "later", ms });
   }
 
   async visibility(hidden: boolean): Promise<void> {
