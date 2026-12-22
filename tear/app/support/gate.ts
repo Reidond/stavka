@@ -15,8 +15,9 @@ import type { StackInfo } from "../../support/stack.ts";
  * - `service`: the game server's service token (`sub` empty, `common_name` set).
  * - `none`: no JWT.
  * - the rest are refused by any Access verification: another key, expired,
- *   not valid yet, another audience or issuer, unsigned (`alg: none`), HMAC
- *   with the team's public key as the secret, or a person with no subject.
+ *   not valid yet, with no expiry at all, another audience or issuer, unsigned
+ *   (`alg: none`), HMAC with the team's public key as the secret, or a person
+ *   with no subject.
  */
 export const IDENTITIES = [
   "owner",
@@ -26,6 +27,7 @@ export const IDENTITIES = [
   "forged",
   "expired",
   "not-yet-valid",
+  "no-expiry",
   "wrong-audience",
   "wrong-issuer",
   "unsigned",
@@ -40,6 +42,7 @@ export const REFUSED: ReadonlySet<Identity> = new Set<Identity>([
   "forged",
   "expired",
   "not-yet-valid",
+  "no-expiry",
   "wrong-audience",
   "wrong-issuer",
   "unsigned",
@@ -107,6 +110,8 @@ export const signer = async (info: StackInfo): Promise<Signer> => {
           return rs256({ ...owner, iat: now - 7200, exp: now - 3600 }, team);
         case "not-yet-valid":
           return rs256({ ...owner, nbf: now + 3600 }, team);
+        case "no-expiry":
+          return rs256({ ...owner, exp: undefined }, team);
         case "wrong-audience":
           return rs256({ ...owner, aud: ["another-application"] }, team);
         case "wrong-issuer":

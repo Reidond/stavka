@@ -1,5 +1,5 @@
 import { HostApi } from "@stavka/host-api";
-import { Context, Data, Duration, Effect, Layer, Option, Redacted } from "effect";
+import { Context, Data, Duration, Effect, Layer, Option, type Redacted } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/unstable/http";
 import { HttpApiClient } from "effect/unstable/httpapi";
 
@@ -163,15 +163,13 @@ export const HostAgentLive = Layer.effect(
           unreachable("HOST_NOT_CONFIGURED", "The app's configuration is incomplete"),
         ),
       );
-      // A secret piped from a file often ends in a newline; the agent trims its copy too.
-      const bearer = Option.map(current.hostAgentBearer, (secret) => Redacted.value(secret).trim());
-      if (Option.isNone(bearer) || bearer.value === "") {
+      if (Option.isNone(current.hostAgentBearer)) {
         return yield* unreachable(
           "HOST_NOT_CONFIGURED",
           "The HOST_AGENT_BEARER secret is not set on this deployment",
         );
       }
-      return yield* makeHostClient(binding, Redacted.make(bearer.value));
+      return yield* makeHostClient(binding, current.hostAgentBearer.value);
     }).pipe(Effect.result);
 
     const call: HostAgentService["call"] = (run, timeout = HOST_READ_TIMEOUT) =>

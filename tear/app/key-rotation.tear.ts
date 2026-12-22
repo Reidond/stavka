@@ -8,7 +8,7 @@
 //   Access gate, on the very first request that carries it.
 // - unpublished-key-retried: one signed with a key the JWKS does not hold yet
 //   is refused 503 `ACCESS_UNAVAILABLE`, which the addon retries.
-import { choice, type Choice, expect, g, generated, host, knownBug, test } from "@anomaly/tear/mbt";
+import { choice, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { type Stack, stavka } from "../support/stack.ts";
 import { type Answer, errorCode, send, signer, type Signer } from "./support/gate.ts";
@@ -57,8 +57,6 @@ const newKey = async (stack: Stack, published: boolean): Promise<Key> => {
 
 const keyOf = (trial: Trial, call: Extract<Act, { op: "call" }>): Key =>
   (call.key === "previous" ? trial.keys.at(-2) : undefined) ?? trial.keys.at(-1)!;
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/113";
 
 const access = host<Trial, Act, Answer, null>({
   async open() {
@@ -120,12 +118,7 @@ export default test<Act, undefined, { access: typeof access }>({
     const action = sent.action as Act;
     if (action.op !== "call") return;
     const seen = { as: action.as, status: answer.status, code: errorCode(answer.body) };
-    const key = keyOf(w.apps.access, action);
-    // Only a key Access rotated to, and only the refusal that stops the bridge.
-    if (key.publicJwk !== null && seen.status === 401) {
-      knownBug("rotated-key-refused-401", { issue: ISSUE });
-    }
-    if (!key.published) {
+    if (!keyOf(w.apps.access, action).published) {
       expect(seen, "unpublished-key-retried").toEqual({
         as: action.as,
         status: 503,
