@@ -3,7 +3,7 @@
 // is the owner's to have. Nothing here ends the mission, revokes the grant or
 // changes the mode, and no grant expires, so no decision of the general may
 // end as discarded.
-import { type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import type { Detail } from "../support/wire.ts";
@@ -17,9 +17,6 @@ import {
   heard,
   newGranted,
 } from "./llm.ts";
-
-// A squad session turns to rule while the budget's last request is deciding.
-const ISSUE = "https://github.com/Reidond/stavka/issues/128";
 
 const stack = stavkaHost(GENERAL_ALWAYS_CALLS);
 
@@ -49,11 +46,10 @@ export default test<Base, Granted, { stavka: typeof stack }>({
     const discarded = (detail?.decisions ?? []).filter(
       (decision) => decision.actor === "general" && decision.status === "discarded",
     );
-    if (discarded.length > 0) {
-      knownBug(
-        `paid-answer-is-not-discarded: ${discarded.map((decision) => decision.id).join(", ")}`,
-        { issue: ISSUE },
-      );
-    }
+    assert(
+      discarded.length === 0,
+      "paid-answer-is-not-discarded",
+      `the general's ${discarded.map((decision) => decision.id).join(", ")} was paid for and discarded`,
+    );
   },
 });
