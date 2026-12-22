@@ -158,6 +158,11 @@ drops the waypoint of a defend it cannot walk to as well (issue 73, a squad
 defend whose post the squad reached completes when its waypoint goes,
 wherever the squad stands then.
 
+A spawn that names an objective (`target_objective`) or `behavior: defend`
+gives its squad a first order under the spawn's own command id. The spawn's
+receipt answers for it; the squad reads `moving` or `defending` until that
+waypoint goes, or a move has run 900 s, and `idle` from then on.
+
 ## Where a squad appears and where its waypoint goes
 
 The origin of a Conflict base is inside its command post: on Arland the

@@ -22,6 +22,9 @@ class StavkaManagedGroup
   // of its destination since the order was given: a hold whose post it
   // reached was carried out, wherever a fight takes the squad afterwards.
   bool arrived;
+  // The order a spawn gave its own squad is still running. Its receipt was
+  // the spawn's, so only the squad's status is left to follow (Refresh).
+  bool firstOrder;
   float deadline;
   float strengthChangedAt;
   int previousStrength = -1;
@@ -452,6 +455,7 @@ class StavkaGroups
   {
     if (!managed.pendingCommand.IsEmpty()) Result(managed.pendingCommand, "failed", reason);
     managed.pendingCommand = "";
+    managed.firstOrder = false;
     ClearWaypoint(managed);
   }
 
@@ -718,6 +722,7 @@ class StavkaGroups
               continue;
             }
             managed.pendingCommand = "";
+            managed.firstOrder = true;
           }
           managed.unsettledCost = 0;
           Result(spawnCommandId, "completed", id);
@@ -792,6 +797,20 @@ class StavkaGroups
         else if (now > managed.deadline && managed.pendingKind != "defend_group" && managed.pendingKind != "patrol_group")
         {
           Cancel(managed, "order_timeout");
+          managed.state.status = "idle";
+        }
+      }
+      else if (managed.firstOrder)
+      {
+        // `moving` or `defending` only while the engine has the waypoint. The
+        // Commander reads `idle` as a squad with nothing to do.
+        array<AIWaypoint> first = {};
+        managed.entity.GetWaypoints(first);
+        bool late = managed.pendingKind == "move_group" && now > managed.deadline;
+        if (!managed.waypoint || first.Find(managed.waypoint) < 0 || late)
+        {
+          managed.firstOrder = false;
+          ClearWaypoint(managed);
           managed.state.status = "idle";
         }
       }
