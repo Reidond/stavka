@@ -1,10 +1,12 @@
 import { ago, dateTime } from "@stavka/app/view/format";
 import {
+  grantStanding,
   groupCountText,
   modeWord,
   nativeHqOf,
   outcomeText,
   pauseNotices,
+  timeLeft,
 } from "@stavka/app/view/session";
 import type { SessionSummary } from "@stavka/commander-api";
 
@@ -22,14 +24,24 @@ export const tickText = (summary: SessionSummary, now: number): string =>
     summary.last_tick_id === null ? "" : ` (tick ${summary.last_tick_id})`
   }`;
 
-/** The AI grant as the pages show it: requests used of the budget, and its expiry. */
+/**
+ * The AI grant as the pages show it: requests used of the budget, where it
+ * stands, and the time it has left. The pages warn by colour of a grant about
+ * to end; here a word does, unless the mission has ended and nothing runs on it.
+ */
 export const grantText = (summary: SessionSummary, now: number): string => {
   const grant = summary.grant;
   if (grant === null) return "Not granted";
   const used = `${grant.requests_used} / ${grant.request_budget} requests`;
-  return grant.expires_at_ms <= now
-    ? `${used}, expired`
-    : `${used}, until ${dateTime(grant.expires_at_ms)}`;
+  const standing = grantStanding(grant, now);
+  if (standing === "expired") return `${used}, expired`;
+  const word =
+    standing === "spent"
+      ? ", spent"
+      : standing === "ending" && !summary.mission_ended
+        ? ", about to end"
+        : "";
+  return `${used}${word}, ${timeLeft(grant.expires_at_ms - now)} left, until ${dateTime(grant.expires_at_ms)}`;
 };
 
 /** Why the session is degraded or its sergeants suspended: a title and a text per notice. */

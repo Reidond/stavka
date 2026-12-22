@@ -51,6 +51,10 @@ uses `module.registerHooks()` (4.23 does), the flag can go.
 - Text on stdout by default. `--json` prints the operator API's answer instead, as one JSON document.
 - What a dialog or hint of the web UI would say (what a grant authorizes, whether a debrief will use
   a model, how many players a restart drops) goes to stderr, so stdout stays the answer.
+- The text says of a state what the war room and the Models page say, from the same functions: a grant
+  is `spent`, `expired` or `about to end` (10 minutes or a tenth of its budget left), a tier at its cap
+  refuses calls, a decision without an intent is `Deciding…` or says why there is none, a decision or
+  command of an earlier mission names its `epoch`, and a list of decisions that is full says so.
 - A failure is printed on stderr with its code and, when the CLI knows it, the command to run next.
   That includes a command line it does not understand: stdout stays empty and the message names the
   `--help` to read.
@@ -140,7 +144,8 @@ never part of `pnpm verify` or CI.
   origin and a stand-in `cloudflared`: every command the help lists reaches its endpoint with the
   token and exits 0, the token is never printed, an unconfirmed destructive command changes
   nothing, and without a login nothing is sent. A new command needs an entry in its table. Beside
-  it, `output.tear.ts` holds what a failed command prints, and `follow-decisions.tear.ts` and
+  it, `output.tear.ts` holds what a failed command prints, `states.tear.ts` what the text says of a
+  grant, a cap, a decision and an earlier mission, and `follow-decisions.tear.ts` and
   `follow-check.tear.ts` run the commands that follow against the built stack.
 
 To add an operator feature: add the endpoint to `@stavka/operator-api`, implement it in the Worker,

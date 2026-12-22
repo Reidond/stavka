@@ -5,6 +5,9 @@ import {
   debriefCauseText,
   debriefPlan,
   debriefWriterText,
+  decisionIntentText,
+  decisionsCutText,
+  earlierEpoch,
   endMissionText,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
@@ -57,7 +60,7 @@ import { Operator } from "../client";
 import { define } from "../command";
 import { failure } from "../failure";
 import { followRead } from "../follow";
-import { confirm, emit, emitNext, explain, outputClosed } from "../output";
+import { confirm, emit, emitNext, explain, Json, outputClosed } from "../output";
 import { blocks, facts, indent, section, table } from "../text";
 import { grantText, linkText, noticeLines, summaryLine, tickText } from "./session-text";
 
@@ -290,7 +293,9 @@ export const sessionShow = define({
 
 const actorLabel = { general: "General", sergeant: "Sergeant", rule: "Rules" } as const;
 
-const decisionBlock = (decision: DecisionEntry, withOrders = true): string => {
+/** `epoch` is the session's now: a decision of an earlier mission names its own, as in the tab. */
+const decisionBlock = (decision: DecisionEntry, epoch: number, withOrders = true): string => {
+  const earlier = earlierEpoch(decision.id, epoch);
   const who = `${actorLabel[decision.actor]}${decision.group_id === null ? "" : ` · ${decision.group_id}`}`;
   const model =
     decision.model === null
@@ -305,12 +310,13 @@ const decisionBlock = (decision: DecisionEntry, withOrders = true): string => {
     decision.id,
     who,
     decision.status,
+    ...(earlier === null ? [] : [`epoch ${earlier}`]),
     `trigger ${triggerText(decision.trigger)}`,
     `${decision.orders.length} ${decision.orders.length === 1 ? "order" : "orders"}`,
   ].join("  ");
   return [
     head,
-    indent(decision.intent === "" ? "No stated intent" : decision.intent),
+    indent(decisionIntentText(decision)),
     ...(model === null ? [] : [indent(model)]),
     ...(withOrders ? decision.orders : []).map((order) =>
       indent(
@@ -344,7 +350,10 @@ const followDecisions = (
     let standing = "";
     while (true) {
       for (const decision of [...news].reverse()) {
-        yield* emitNext(decision, (entry) => `${decisionBlock(entry)}\n`);
+        yield* emitNext(
+          decision,
+          (entry) => `${decisionBlock(entry, detail.summary.mission_epoch)}\n`,
+        );
       }
       const { summary } = detail;
       const control = controlOf(detail);
@@ -374,6 +383,7 @@ export const sessionDecisions = define({
   summary: "Live decisions with their intent, orders and outcomes, newest first",
   details: [
     "The first column after the time is the decision id `stavka session decision` takes.",
+    "A decision of an earlier mission says its epoch, and the text says when the session no longer lists the older ones.",
     "A decision the session's timer started reads `trigger scheduled`, as in the war room; --json keeps the stored value, `alarm`.",
     "--follow prints the same decisions oldest first, then each new one and each one that changed, read every 3 s. With --json, one decision per line. It ends when the mission ends (exit 0), and says on stderr who commands when that changes.",
   ],
@@ -401,14 +411,21 @@ export const sessionDecisions = define({
       const actor = Option.getOrUndefined(input.actor);
       const limit = Option.getOrUndefined(input.limit);
       const wanted = (decision: DecisionEntry) => actor === undefined || decision.actor === actor;
-      const decisions = detail.decisions.filter(wanted).slice(0, limit);
-      if (input.follow) return yield* followDecisions(input, detail, decisions, wanted);
+      const listed = detail.decisions.filter(wanted);
+      const decisions = listed.slice(0, limit);
+      // Where --limit ends the list, the owner did, not the session.
+      const cut = decisions.length < listed.length ? null : decisionsCutText(listed);
+      if (input.follow) {
+        // The oldest is on top here, so this stands above it.
+        if (cut !== null && !(yield* Json)) yield* explain(cut);
+        return yield* followDecisions(input, detail, decisions, wanted);
+      }
       yield* emit(decisions, (rows) =>
         rows.length === 0
           ? actor === undefined
             ? "No decisions yet. They appear here as the Commander decides, newest first."
             : `No decisions of the ${actor} in this list.`
-          : rows.map((row) => decisionBlock(row)).join("\n\n"),
+          : blocks(...rows.map((row) => decisionBlock(row, detail.summary.mission_epoch)), cut),
       );
     }),
 });
@@ -419,7 +436,7 @@ const logged = (title: string, value: LoggedJson): string =>
 const decisionText = (detail: DecisionDetail): string => {
   const { entry } = detail;
   return blocks(
-    decisionBlock(entry, false),
+    decisionBlock(entry, detail.mission_epoch, false),
     facts([
       ["Mission epoch", String(detail.mission_epoch)],
       ["Inference request", detail.request_id],
@@ -480,20 +497,26 @@ export const sessionDecision = define({
 
 // --- commands and receipts -----------------------------------------------------------
 
-const commandsTable = (receipts: ReadonlyArray<ReceiptEntry>, now: number): string =>
+/** `epoch` is the session's now: a command of an earlier mission names its own before the tick. */
+const commandsTable = (receipts: ReadonlyArray<ReceiptEntry>, epoch: number, now: number): string =>
   table(
     ["Command", "State", "Order", "Answer", "Decision", "Tick", "Updated"],
-    receipts.map((receipt) => [
-      receipt.command_id,
-      receipt.order?.state ?? receipt.status,
-      receipt.order === undefined
-        ? receipt.type
-        : `${orderText(receipt.order.command)}${receipt.order.intent === "" ? "" : ` (${receipt.order.intent})`}`,
-      answerText(receipt),
-      receipt.decision_id ?? "",
-      receipt.sent_tick_id === null ? "" : String(receipt.sent_tick_id),
-      ago(receipt.updated_at_ms, now),
-    ]),
+    receipts.map((receipt) => {
+      const earlier = earlierEpoch(receipt.command_id, epoch);
+      return [
+        receipt.command_id,
+        receipt.order?.state ?? receipt.status,
+        receipt.order === undefined
+          ? receipt.type
+          : `${orderText(receipt.order.command)}${receipt.order.intent === "" ? "" : ` (${receipt.order.intent})`}`,
+        answerText(receipt),
+        receipt.decision_id ?? "",
+        [earlier === null ? null : `epoch ${earlier}`, receipt.sent_tick_id]
+          .filter((part) => part !== null)
+          .join(" · "),
+        ago(receipt.updated_at_ms, now),
+      ];
+    }),
   );
 
 const unmatchedBlock = (receipts: ReadonlyArray<UnmatchedReceipt>, now: number): string =>
@@ -533,7 +556,7 @@ export const sessionCommands = define({
             ? "No commands sent. A command appears here when it is queued for the game, with its order and intent, and updates as the addon answers it."
             : section(
                 commandsTabLabel(value.receipts.length, value.unmatched_receipts),
-                commandsTable(value.receipts, now),
+                commandsTable(value.receipts, detail.summary.mission_epoch, now),
               ),
           value.unmatched_receipts.length === 0
             ? null
