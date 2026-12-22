@@ -40,7 +40,8 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
 - **Errors are `{ code, message }` with an HTTP status**, as in the other
   contracts: 400 `BAD_REQUEST`, 401 `UNAUTHORIZED`, 404 `RUN_NOT_FOUND` /
   `BUILD_NOT_FOUND`, 409 `BUSY` / `SERVER_MISSING`, 503 `PODMAN_UNAVAILABLE`,
-  500 `INTERNAL`.
+  500 `INTERNAL`. A request the contract refuses is a 400 whose message names
+  the part that is wrong (`HostAgentRefusedRequest`).
 - **Lifecycle calls return the `ServerStatus` after the action** and are
   idempotent: starting a running server or stopping a stopped one is a
   success. A `missing` server (container never created on the host) is a 409
