@@ -90,8 +90,9 @@ When it has moved:
 1. Export the volume (below), so the build that worked stays recoverable.
 2. `host/bin/game-client stop` if the client exists, then stop the server:
    `systemctl --user stop reforger-server`. The install replaces the game
-   files under it. The stop fails while the client container exists ("The
-   game server", below).
+   files under it, so it refuses while any running container uses the volume
+   (exit 75, with their names). The stop fails while the client container
+   exists ("The game server", below).
 3. `host/bin/host-setup --install-game`. It installs the public build and
    prints its build id (`buildid=…`).
 4. In `reforger/game.lock` set `BUILD_ID`, the two depot manifests and
@@ -236,7 +237,9 @@ What a run does: rsync `mods/Stavka` to `~/stavka/agent/sources`, take the
 host-wide lock `~/stavka/lock`, copy the sources into a fresh
 `~/stavka/runs/<run-id>`, start the container `reforger-test` with
 `check <scenario>`, wait for it, remove it whatever happened, and print the
-document it built. The newest 20 run directories are kept.
+document it built, which it also keeps as `result.json` in the run directory:
+when the link drops before the document is printed, `mod-check` fetches that.
+The newest 20 run directories are kept.
 
 The document's top level carries the host agent's result fields (`status`,
 `message`, `source_hash`, `game_version`, `diagnostics`, `assertions`,

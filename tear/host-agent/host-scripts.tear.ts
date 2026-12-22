@@ -3,14 +3,11 @@
 // finished on the host, also when the link dropped before it was printed;
 // it removes no container of anybody else; and `host-setup --install-game`
 // never changes the game volume while a container uses it.
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { hostScripts, type Link, type Other, type Ran, type Script } from "./support/scripts.ts";
 
 const scripts = hostScripts();
-
-/** The scripts lose a check, remove another and install under a server: issue #130. */
-const ISSUE = "https://github.com/Reidond/stavka/issues/130";
 
 export default test<Script, undefined, { scripts: typeof scripts }>({
   id: "host-scripts",
@@ -51,18 +48,16 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
   reply(_w, sent, raw) {
     const script = sent.action as Script;
     const ran = raw as Ran;
-    if (ran.removed.length > 0) knownBug("others-containers-stay", { issue: ISSUE });
+    assert(
+      ran.removed.length === 0,
+      "others-containers-stay",
+      `${script.script} removed ${ran.removed.join(", ")}`,
+    );
     if (script.script === "install-game") {
-      if (script.other !== "none" && ran.installedUnder !== null) {
-        knownBug("game-volume-is-free", { issue: ISSUE });
-      }
       expect(ran.installedUnder, "game-volume-is-free").toEqual(
         script.other === "none" ? [] : null,
       );
       return;
-    }
-    if (script.link === "drops" && ran.document?.reason === "remote_failed") {
-      knownBug("a-finished-check-is-reported", { issue: ISSUE });
     }
     expect(
       { status: ran.document?.status, exit: ran.exit },

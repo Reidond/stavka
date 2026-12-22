@@ -139,9 +139,12 @@ report="$(cat "$report_file")"
 report="${report//__COLLECT_MS__/$(( t_end - ${t_wait_end:-$t_end} ))}"
 report="${report//__TOTAL_MS__/$(( t_end - t0 + sync_ms ))}"
 report="${report//__CONTAINER_REMOVED__/$removed}"
-printf '%s\n' "$report" | tee "$run_dir/result.json"
+printf '%s\n' "$report" >"$run_dir/result.json"
 
 # Keep the newest runs only so the host stays far below its disk budget.
 # shellcheck disable=SC2012
 ls -1dt "$ROOT"/runs/*/ 2>/dev/null | tail -n +"$((KEEP_RUNS + 1))" | xargs -r rm -rf
+# Last: when the link to the caller has dropped, printing ends this script, and
+# mod-check then looks for the file.
+printf '%s\n' "$report"
 exit 0
