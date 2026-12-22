@@ -390,14 +390,6 @@ class StavkaHqConstruction
     s_Live.Get(engineFaction).Stop("released");
   }
 
-  // Evidence for the smoke: the faction's state without creating it, and any
-  // build (finished ones included) by task id.
-  static StavkaHqConstruction Peek(string engineFaction)
-  {
-    if (!s_Live) return null;
-    return s_Live.Get(engineFaction);
-  }
-
   // Read-only: the game set a terminal state on one of Stavka's Establish
   // tasks (it does so just before deleting the task). Recorded once; the
   // first terminal state wins.

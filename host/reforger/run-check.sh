@@ -11,7 +11,7 @@
 #
 # Usage: run-check --run-id ID [--scenario smoke|chain|compile|capture|seize|combat|stats]
 #                  [--timeout SECONDS] [--slot-wait SECONDS] [--sync-ms N] [--expect-hash sha256:HEX]
-#                  [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
+#                  [--expect-tools-hash sha256:HEX] [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
 set -u
 export LC_ALL=C
 
@@ -32,7 +32,7 @@ while [ "$#" -gt 0 ]; do
     --slot-wait) slot_wait_s="$2"; shift 2 ;;
     --sync-ms) sync_ms="$2"; shift 2 ;;
     --expect-hash) expect_hash="$2"; shift 2 ;;
-    --groups|--duration|--ai-limit) passthrough+=("$1" "$2"); shift 2 ;;
+    --groups|--duration|--ai-limit|--expect-tools-hash) passthrough+=("$1" "$2"); shift 2 ;;
     --fail) passthrough+=("$1"); shift ;;
     *) echo "run-check: unknown argument $1" >&2; exit 64 ;;
   esac
@@ -91,6 +91,7 @@ podman image exists "$IMAGE" || blocked image_missing "image $IMAGE is not built
 podman volume exists "$VOLUME" \
   || blocked game_not_installed "volume $VOLUME does not exist; run host/bin/host-setup --install-game"
 [ -f "$run_dir/addons/Stavka/addon.gproj" ] || blocked sources_missing "no synced addon at $run_dir/addons/Stavka"
+[ -f "$run_dir/addons/StavkaTools/addon.gproj" ] || blocked sources_missing "no synced acceptance addon at $run_dir/addons/StavkaTools"
 [ ! -e "$run_dir/out" ] || blocked run_exists "run directory $run_dir was already used"
 
 if podman container exists "$CONTAINER"; then

@@ -3,8 +3,14 @@
 # start the dedicated server on the addon at /addons/Stavka, watch its log,
 # stop it and build the one result document. `reforger check` runs this.
 #
+# compile, smoke and chain also load the development-only addon at
+# /addons/StavkaTools, which holds the smoke runner, after compiling the
+# playable addon on its own. The other scenarios run what ships: the playable
+# addon alone.
+#
 #   check <compile|smoke|chain|capture|seize|combat|stats> [--run-id ID] [--timeout SECONDS]
-#         [--t0 MS] [--sync-ms N] [--expect-hash sha256:HEX] [--artifacts DIR]
+#         [--t0 MS] [--sync-ms N] [--expect-hash sha256:HEX]
+#         [--expect-tools-hash sha256:HEX] [--artifacts DIR]
 #         [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
 #
 # Two callers, one implementation:
@@ -20,10 +26,12 @@ export LC_ALL=C
 
 RUN=/run/stavka
 ADDON=/addons/Stavka
+TOOLS=/addons/StavkaTools
 GAME=/reforger
 RESULT=/result
 LOCK=/opt/stavka/game.lock
 ADDON_GUID="6A4B4D6187F605E0"
+TOOLS_GUID="FC679038AE413B23"
 # The addon's Conflict world, the one the long-running server plays: a child of
 # the base game's Conflict on Arland, the smallest official terrain (about 7 s
 # to load on the host). The campaign's bases are the objectives the bridge
@@ -41,7 +49,7 @@ t_begin="$(now_ms)"
 
 scenario="${1:-}"; [ "$#" -gt 0 ] && shift
 run_id="${STAVKA_CHECK_RUN:-}"; timeout_s=150; t0="$t_begin"; sync_ms=0
-expect_hash=""; artifacts=""; deliberate_fail=0; groups=4; duration_s=60; ai_limit=""
+expect_hash=""; expect_tools_hash=""; artifacts=""; deliberate_fail=0; groups=4; duration_s=60; ai_limit=""
 bad_args=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -50,6 +58,7 @@ while [ "$#" -gt 0 ]; do
     --t0) t0="$2"; shift 2 ;;
     --sync-ms) sync_ms="$2"; shift 2 ;;
     --expect-hash) expect_hash="$2"; shift 2 ;;
+    --expect-tools-hash) expect_tools_hash="$2"; shift 2 ;;
     --artifacts) artifacts="$2"; shift 2 ;;
     --groups) groups="$2"; shift 2 ;;
     --duration) duration_s="$2"; shift 2 ;;
@@ -65,7 +74,7 @@ case "$timeout_s$t0$sync_ms$groups$duration_s$ai_limit" in *[!0-9]*) bad_args="$
 
 mkdir -p "$RUN/out" "$RUN/profile"
 
-build_id=""; source_hash=""; outcome="timeout"; exit_code=-1
+build_id=""; source_hash=""; tools_hash=""; tools_dir=""; outcome="timeout"; exit_code=-1
 blocked_reason=""; blocked_message=""
 t_start=0; t_compiled=0; t_world=0; t_done=0; t_wait_end=0
 
@@ -79,6 +88,8 @@ outcome=$outcome
 blocked_reason=$blocked_reason
 blocked_message=$blocked_message
 source_hash=$source_hash
+tools_hash=$tools_hash
+tools_dir=$tools_dir
 build_id=$build_id
 pinned_build=$(sed -n 's/^BUILD_ID=//p' "$LOCK" 2>/dev/null | head -n 1)
 pinned_version=$(sed -n 's/^GAME_VERSION=//p' "$LOCK" 2>/dev/null | head -n 1)
@@ -133,12 +144,36 @@ fi
 
 # Source hash: sha256 over the sorted "<sha256>  <path>" list of native sources.
 # host/bin/mod-check computes the same on the developer machine.
-source_hash="sha256:$(cd "$ADDON" && find . -type f \
-  \( -name '*.c' -o -name '*.gproj' -o -name '*.conf' -o -name '*.meta' -o -name '*.ent' -o -name '*.layer' \) \
-  | sort | xargs -d '\n' sha256sum | sha256sum | cut -d' ' -f1)"
+hash_sources() {
+  echo "sha256:$(cd "$1" && find . -type f \
+    \( -name '*.c' -o -name '*.gproj' -o -name '*.conf' -o -name '*.meta' -o -name '*.ent' -o -name '*.layer' \) \
+    | sort | xargs -d '\n' sha256sum | sha256sum | cut -d' ' -f1)"
+}
+source_hash="$(hash_sources "$ADDON")"
 if [ -n "$expect_hash" ] && [ "$expect_hash" != "$source_hash" ]; then
   blocked sync_mismatch "host sources hash to $source_hash but the caller sent $expect_hash"
 fi
+
+# The acceptance addon, for the scenarios that use it. A build from before the
+# smoke runner had an addon of its own carries it, and is checked alone; a
+# pack's index names its files in plain text.
+carries_runner() {
+  [ -f "$ADDON/scripts/Game/Stavka/StavkaSmoke.c" ] || grep -qsaF StavkaSmoke.c "$ADDON/data.pak"
+}
+addons="$ADDON_GUID"
+case "$scenario" in
+  compile|smoke|chain)
+    if ! carries_runner; then
+      if [ -f "$TOOLS/addon.gproj" ]; then
+        tools_dir="$TOOLS"; tools_hash="$(hash_sources "$TOOLS")"; addons="$ADDON_GUID,$TOOLS_GUID"
+        if [ -n "$expect_tools_hash" ] && [ "$expect_tools_hash" != "$tools_hash" ]; then
+          blocked sync_mismatch "host acceptance sources hash to $tools_hash but the caller sent $expect_tools_hash"
+        fi
+      elif [ "$scenario" != compile ]; then
+        blocked sources_missing "no acceptance addon at $TOOLS (addon.gproj not found); pnpm mod:check syncs it"
+      fi
+    fi ;;
+esac
 
 # `-server <world>` starts the world directly: no server config file (the
 # engine refuses -config together with -addons) and no scenario download.
@@ -149,7 +184,7 @@ fi
 max_fps=60; [ "$scenario" = stats ] && max_fps=1000
 export STAVKA_PROFILE_DIR="$RUN/profile"
 server_args=(-server "$WORLD" -profile "$STAVKA_PROFILE_DIR"
-  -addonsDir "$(dirname "$ADDON")" -addons "$ADDON_GUID" -maxFPS "$max_fps"
+  -addonsDir "$(dirname "$ADDON")" -addons "$addons" -maxFPS "$max_fps"
   -stavkaRunId "$run_id" -stavkaSourceHash "$source_hash")
 done_file=""
 case "$scenario" in
@@ -210,8 +245,7 @@ esac
 tail -n +1 -F "$RUN/out/container.log" 2>/dev/null &
 tail_pid=$!
 t_start="$(now_ms)"
-/usr/local/bin/reforger server "${server_args[@]}" >>"$RUN/out/container.log" 2>&1 &
-server_pid=$!
+server_pid=""
 stop_server() { # a throwaway server: no graceful shutdown, as `podman rm -f -t 0` did
   kill -KILL "$server_pid" 2>/dev/null
   wait "$server_pid" 2>/dev/null
@@ -225,11 +259,41 @@ seen() { # fixed string, any console log
   # shellcheck disable=SC2086
   grep -qsF -- "$1" $log_glob
 }
+compile_failed() {
+  # shellcheck disable=SC2086
+  grep -qsE 'SCRIPT +\(E\): @"|Can.t compile "' $log_glob
+}
+
+# The playable addon ships without the acceptance addon, so it has to compile
+# without it: a class only the acceptance addon has would otherwise pass here
+# and stop the game server. Its log is the run's log only when it fails.
+if [ -n "$tools_dir" ]; then
+  /usr/local/bin/reforger server -server "$WORLD" -profile "$STAVKA_PROFILE_DIR" \
+    -addonsDir "$(dirname "$ADDON")" -addons "$ADDON_GUID" -noBackend >>"$RUN/out/container.log" 2>&1 &
+  server_pid=$!
+  until seen 'Game successfully created' || compile_failed; do
+    kill -0 "$server_pid" 2>/dev/null && [ "$(now_ms)" -lt "$deadline" ] || break
+    sleep 0.2
+  done
+  if ! seen 'Game successfully created' || compile_failed; then
+    outcome="timeout"
+    if compile_failed; then sleep 0.5; outcome="compile_error"; t_compiled="$(now_ms)"
+    elif ! kill -0 "$server_pid" 2>/dev/null; then outcome="server_exited"; wait "$server_pid"; exit_code=$?; fi
+    stop_server
+    trap - INT TERM HUP
+    tools_dir=""; tools_hash=""
+    finish
+  fi
+  kill -KILL "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null
+  mv "$RUN/profile" "$RUN/profile-alone"; mkdir -p "$RUN/profile"
+fi
+
+/usr/local/bin/reforger server "${server_args[@]}" >>"$RUN/out/container.log" 2>&1 &
+server_pid=$!
 while :; do
   now="$(now_ms)"
   if [ "$t_compiled" = 0 ]; then
-    # shellcheck disable=SC2086
-    if grep -qsE 'SCRIPT +\(E\): @"|Can.t compile "' $log_glob; then
+    if compile_failed; then
       # Give the compiler a moment to flush every diagnostic of the module.
       sleep 0.5; outcome="compile_error"; t_compiled="$(now_ms)"; break
     fi

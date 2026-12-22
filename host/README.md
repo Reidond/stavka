@@ -168,7 +168,8 @@ implementation of the run and one result document.
 | | `host/bin/mod-check` (`pnpm mod:check`) | The host agent (`host-agent check`, `POST /v1/checks`, the Host page) |
 |---|---|---|
 | Runs from | A developer machine, over SSH | The agent's container, or the app through the tunnel |
-| Sources | Synced from `mods/Stavka` to the run's own directory, and to `~/stavka/agent/sources`, first | `~/stavka/agent/sources` as synced last, or a named build |
+| Playable addon | Synced from `mods/Stavka` to the run's own directory, and to `~/stavka/agent/sources`, first | `~/stavka/agent/sources` as synced last, or a named build |
+| Development addon | Synced from `mods/StavkaTools` to the run's own directory, and to `~/stavka/agent/tools`, first | `~/stavka/agent/tools` as synced last, for a named build too |
 | Scenarios | Every scenario of the list below | Every scenario of the list below |
 | Time limit | The scenario's, unless `--timeout` is given | The scenario's |
 | Container | `reforger-test.<slot>`, or `reforger-test` for a scenario with network | `reforger-test-<run_id>` |
@@ -232,6 +233,19 @@ test, 7 of 28 with three and 10 of 31 with four (107 ms at most). With less
 other work, tests made no difference to it. A load of 16, the most a test starts
 at, is about 8 busy threads there.
 
+The smoke runner is not in the playable addon. It is in the development-only
+`mods/StavkaTools`, which no build carries and the live server never loads:
+
+- `compile`, `smoke` and `chain` compile the playable addon alone first, as the
+  live server does, so a reference to development code fails the check. They
+  then load both addons. `smoke` and `chain` without the development addon are
+  `blocked` (`sources_missing`).
+- `capture`, `seize`, `combat` and `stats` play the playable addon alone.
+- A build from before the split carries its own runner and is checked alone.
+
+`acceptance_addon` in the document has the development addon's GUID and source
+hash, or null when the run did not load it.
+
 ### The scenarios and their limits
 
 There is one list, `packages/host-api/src/scenarios.ts`. `pnpm mod:check`,
@@ -279,7 +293,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 |---|---|
 | `--scenario smoke` | Default. Compile, load the Conflict world, run `StavkaSmoke` on the server. No network |
 | `--scenario chain` | The smoke runner with `-stavkaSmokeChain 1`: after the first base it takes two more that were out of radio range at the start, squads spawned beside each, and logs when each became takeable and when it fell. It takes about three minutes, so it is its own scenario with its own limit. No network |
-| `--scenario compile` | Stop as soon as the scripts compile. No network |
+| `--scenario compile` | Stop as soon as the scripts compile, the playable addon alone and then with the development addon. No network |
 | `--scenario capture` | Run the unmodified bridge against the loopback capture endpoint and keep every request body |
 | `--scenario seize` | The same endpoint with another script: two squads are spawned beside the enemy base nearest the headquarters and ordered to attack it. Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |
 | `--scenario combat` | The same endpoint with the opposition on (`"opposition": true` in the check's profile; the other scenarios run with it off): four squads spawn at the held base nearest the enemy base nearest the headquarters and attack that base together while the engine's FIA patrols defend it; as the Commander's rules do (`PRODUCT.md` section 5.3), a squad at half strength or less withdraws to that base, the assault withdraws when it is outnumbered by the defenders seen or held up for five minutes without a capture, and goes in again only with twice the defenders seen, while one replacement at a time is raised above the manpower reserve. Passes when a patrol appeared, a tick body carried a contact and either side lost a member; whether the base fell is reported, not required. `combat` in the document has the contacts seen, the casualties on both sides, whether the base fell, the timings and `plan`: the staging base, the defenders known, the waves, withdrawals and stalls, the orders that failed and the seconds to take the base |
@@ -288,7 +302,8 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |
 | `--host ALIAS` | SSH alias, default `silverblue` (or `STAVKA_HOST`) |
 
-What a run does: rsync `mods/Stavka` to `~/stavka/agent/sources` and to a fresh
+What a run does: rsync `mods/Stavka` to `~/stavka/agent/sources` and
+`mods/StavkaTools` to `~/stavka/agent/tools`, and both to a fresh
 `~/stavka/runs/<run-id>`, take a test slot or, for a scenario with network,
 the host-wide lock `~/stavka/lock`, start the container with
 `check <scenario>`, wait for it, remove it whatever happened, and print the
@@ -312,7 +327,8 @@ The document's top level carries the host agent's result fields (`status`,
 ### How a check stays away from the real backend
 
 - `smoke` and `compile` run with `--network none` and `-noBackend`. The engine
-  then has no REST API at all, and smoke mode never creates the bridge.
+  then has no REST API at all, and an acceptance run never starts the
+  profile's bridge.
 - `capture` and `stats` need the engine REST API, which exists only when
   Bohemia's backend is reachable, so they have outbound network and no
   published port. Inside that container `stavka.sands.red` is pinned to
@@ -465,7 +481,8 @@ named by UTC time; never committed).
   directory, which has to be under `~/stavka/test/` (relative to `~`, no `.` or
   `..` segments), at `/addons`; and `STAVKA_CLIENT_ADDON_IDS` gives its
   `-addons` list for `play` as comma-separated 16-digit GUIDs (empty for a
-  server with no addon). Anything else is refused before Podman runs. The
+  server with no addon; `6A4B4D6187F605E0,FC679038AE413B23` for one that runs
+  an acceptance run). Anything else is refused before Podman runs. The
   server must name its world by path and run with a network of its own (not
   `--network none`). The defaults are the live server's.
 - **A restart of `reforger-server` ends the shared network.** A stopped
@@ -679,11 +696,12 @@ Two of the addon's three reasons are not reachable this way:
 - `player_in_group` needs a player inside the Commander's squad itself. Its
   groups are not playable, so they are not in the group menu.
 
-What the addon's own smoke test covers of these is in `mods/Stavka/README.md`.
+What the base smoke covers of these is in `mods/StavkaTools/README.md`.
 
 ## Builds
 
-`pnpm mod:deploy [-- --wait <0-300>] [--label <text>]` copies `mods/Stavka` to
+`pnpm mod:deploy [-- --wait <0-300>] [--label <text>]` copies `mods/Stavka`,
+and nothing of `mods/StavkaTools`, to
 `~/stavka/agent/builds/<build>/`, records the commit, whether the addon
 sources were dirty, the label and the upload time in
 `~/stavka/agent/builds/.meta/<build>.json`, and asks the agent to install the
@@ -891,7 +909,9 @@ container with no network, `compile` passed, and `smoke` passed on
 `check.sh` now treats a directory with `data.pak` as a packed build of today's
 addon, so it runs on the Conflict world rather than the Game Master world it
 keeps for builds older than that world, and the result says
-`"loaded_from": "packed"`.
+`"loaded_from": "packed"`. Only `mods/Stavka` is packed. That pack still had
+the smoke runner in it; a pack made since needs `mods/StavkaTools`, as loose
+files, at `/addons/StavkaTools` for `smoke` ("Two ways to run a check").
 
 **Not shown.** A Workshop-installed addon on a `-config` server, BattlEye
 with it, and players who download it (see below). Publishing is the owner's,
