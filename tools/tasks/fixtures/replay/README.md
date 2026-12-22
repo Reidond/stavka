@@ -16,10 +16,11 @@
 
 Each request is hashed with `requestHash` and must have a recording under that
 hash. A request without one is a replay miss and fails the run; nothing here
-calls a provider. With no case files the run passes.
+calls a provider. This directory may be empty.
 
 Cases are captured from real sessions (`PRODUCT.md` section 5.4). There are
 none yet. Never put credentials or bearer values in a case.
 
-`pnpm eval -- --replay --fixtures <dir>` reads another directory. After the
+`pnpm eval -- --replay --fixtures <dir>` reads another directory, relative to
+where the command is run, and fails when there is no case in it. After the
 corpus check, every workspace package with an `eval:replay` script runs it.
