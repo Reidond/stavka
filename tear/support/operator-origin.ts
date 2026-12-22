@@ -368,6 +368,16 @@ const answers = (
   ];
 };
 
+/** A session or a check run the stand-in does not have, as the operator API answers it. */
+const unknown = (method: string, path: string): Answer => {
+  const code = path.startsWith("/api/operator/sessions/")
+    ? "SESSION_NOT_FOUND"
+    : path.startsWith("/api/operator/host/checks/")
+      ? "RUN_NOT_FOUND"
+      : "NO_ROUTE";
+  return [404, { error: { code, message: `${method} ${path} is not here` } }];
+};
+
 const header = (request: IncomingMessage, name: string): string | null => {
   const value = request.headers[name];
   return typeof value === "string" ? value : null;
@@ -406,7 +416,7 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
           token === null
             ? [401, { error: { code: "ACCESS_REQUIRED", message: "no Access token" } }]
             : route === undefined
-              ? [404, { error: { code: "NO_ROUTE", message: `${method} ${path} is not a route` } }]
+              ? unknown(method, path)
               : route[2](parsed(Buffer.concat(chunks).toString("utf8")));
         response.writeHead(status, { "content-type": type ?? "application/json" });
         response.end(typeof body === "string" ? body : JSON.stringify(body));
