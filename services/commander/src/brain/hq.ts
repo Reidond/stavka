@@ -22,7 +22,7 @@ Answer with one JSON object that matches the schema:
 - "option_id": the "option_id" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).
 - "reason": one line on why this option and not another.
 
-In "recent_decisions", "hq_native_refused" and "hq_option_unavailable" are the game refusing that very option: do not choose it again right away. "hq_revision_stale", "hq_seat_held_by_player" and "hq_grant_ended" say nothing against the option, only that the list, the seat or the grant changed before your choice arrived: choose it again if it is still offered and still the best. Use only ids that appear in "options".`;
+"recent_decisions" lists the newest first. There, "hq_native_refused" and "hq_option_unavailable" are the game refusing that very option: when the newest decision shows one, choose another option or nothing this time, even if the refused one is the only control point. "hq_revision_stale", "hq_seat_held_by_player" and "hq_grant_ended" say nothing against the option, only that the list, the seat or the grant changed before your choice arrived: choose it again if it is still offered and still the best. Use only ids that appear in "options".`;
 
 /** The JSON Schema sent to inference as `output_schema`. */
 export const HQ_OUTPUT_SCHEMA = {
