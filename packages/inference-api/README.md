@@ -51,7 +51,8 @@ All endpoints are in one group, `inference`.
   one is probed; it answers 409 `PROBE_REJECTED` with the failing probes and
   saves nothing if one of those fails. A tier that keeps its model keeps its
   last probe, so a changed cap or an unmapped tier is saved without a model
-  call. The daily spend cap is part of each tier's setting.
+  call. The daily spend cap is part of each tier's setting. A save that
+  another save overtook while it was probing answers 400 and saves nothing.
 - **`TierMapping.credentials.providers`** is what the last call or probe sent
   to each provider showed: `ok`, `unauthenticated`, `limited`,
   `region_refused` or `failed`, with its time, model, message and the last

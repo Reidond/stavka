@@ -230,7 +230,11 @@ every `classify` and `decide` answers `failed`.
   allowed it. A changed cap or an unmapped tier is therefore saved without a
   model call, also while a provider is failing. One failed probe still saves
   nothing, including the caps sent with it: change caps in their own save. The
-  409 message names each failing model and why.
+  409 message names each failing model and why. A save replaces the whole
+  mapping, so one whose probes were still out when another save finished is
+  refused with HTTP 400 and saves nothing: it was built from the mapping
+  before that save and would put back its models and caps, a cap of 0
+  included.
 - **Observed provider state.** After every call or probe that was sent, the
   service stores, per provider (the author part of the model id), the outcome
   (`ok`, `unauthenticated`, `limited`, `region_refused`, `failed`), the time,
