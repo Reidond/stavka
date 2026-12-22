@@ -299,21 +299,23 @@ export class Stack {
    * test, every `BEAT_MS` a request the Worker refuses by its path alone, with
    * no model, storage or timer behind it. What such a beat takes beyond
    * `BEAT_COST_MS` the Worker did not get to run, and neither did its deadlines.
+   * Only time before `stop` counts: a pause after the answer did not delay it.
    */
   lostTime(): { readonly stop: () => Promise<number> } {
-    let running = true;
+    let stoppedAt = Number.POSITIVE_INFINITY;
     let lost = 0;
     const beats = (async () => {
-      while (running) {
+      while (Date.now() < stoppedAt) {
         const started = Date.now();
         await sleep(BEAT_MS);
-        await this.inference("GET", "/beat");
-        lost += Math.max(0, Date.now() - started - BEAT_MS - BEAT_COST_MS);
+        if (Date.now() < stoppedAt) await this.inference("GET", "/beat");
+        const ended = Math.min(Date.now(), stoppedAt);
+        lost += Math.max(0, ended - started - BEAT_MS - BEAT_COST_MS);
       }
     })();
     return {
       stop: async () => {
-        running = false;
+        stoppedAt = Date.now();
         await beats;
         return lost;
       },
