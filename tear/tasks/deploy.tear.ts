@@ -3,11 +3,9 @@
 // to the checkout: only a clean commit of `main` is uploaded, to the three
 // services in order; a Build Output `cf` refuses stops the run before any
 // upload; and a run that stops part way says what each service runs then.
-import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, deployment, type Fault, type Outcome, WORKERS } from "./support/deployment.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/152";
 
 const FAULTS: ReadonlyArray<Fault> = WORKERS.flatMap((worker) => [
   { at: "output" as const, worker },
@@ -48,11 +46,6 @@ export default test<Call, State, { task: typeof task }>({
     const { exit, printed, uploads, head } = reply as Outcome;
     const said = `it exited ${String(exit)} and said: ${printed.trim().slice(-600)}`;
     const { merged, clean } = w.state;
-    if (uploads.length > 0 && clean && !merged) {
-      knownBug("only-a-merged-commit: uploaded a commit that is not on origin/main", {
-        issue: ISSUE,
-      });
-    }
     assert(
       uploads.length === 0 || (merged && clean),
       "only-a-clean-commit-of-main",
@@ -62,12 +55,6 @@ export default test<Call, State, { task: typeof task }>({
     const ready = clean && (merged || call.dryRun);
     const failsAt = call.fault === null ? WORKERS.length : WORKERS.indexOf(call.fault.worker);
     const reached = !ready || call.dryRun || call.fault?.at === "output" ? 0 : failsAt;
-    if (uploads.length > 0 && call.fault?.at === "output") {
-      knownBug(
-        `refused-output-stops-before-any-upload: ${uploads.map((upload) => upload.worker).join(", ")} went live first`,
-        { issue: ISSUE },
-      );
-    }
     expect(uploads, "uploads-in-order-up-to-the-failure").toEqual(
       WORKERS.slice(0, reached).map((worker) => ({ worker, commit: head, dirty: "false" })),
     );
@@ -84,9 +71,7 @@ export default test<Call, State, { task: typeof task }>({
           : index === failsAt
             ? "unknown"
             : "the version from before";
-      if (!printed.includes(`${worker}: ${runs}`)) {
-        knownBug(`says-what-production-runs: ${said}`, { issue: ISSUE });
-      }
+      assert(printed.includes(`${worker}: ${runs}`), "says-what-production-runs", said);
     });
   },
 });

@@ -51,7 +51,8 @@
 - Local, manual, and live deployment commands remain explicit operator actions. Never run `pnpm run deploy:production` during repository-only verification.
 - Configure the GitHub `production` environment with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The account-scoped token needs Workers Scripts Edit and Containers Edit; add KV, R2, or route permissions only if a future CI task provisions or manages those resources.
 - A successful deployment proves upload and Worker configuration only (`cf deploy --prebuilt`, from each service's `wrangler.jsonc`). Do not claim post-deploy health until the Access-protected custom domain and private service path are probed. Worker secrets and provider credentials stay out of band.
-- Roll back per service in reverse dependency order (unified app, Commander, inference) with `cf workers deployments create --worker <name> --strategy percentage --versions '[{"version_id":"<previous>","percentage":100}]'`, or an equivalent documented version rollback. The repository no longer has Wrangler.
+- The production task refuses a commit that is not on `origin/main` unless `DEPLOY_ALLOW_UNMERGED=true`, and deployed sources with uncommitted changes unless `DEPLOY_ALLOW_DIRTY=true`. Both are the operator's own decision. `--dry-run` works on any branch.
+- Roll back per service in reverse dependency order (unified app, Commander, inference) with the pinned `cf`, from the repository root: `pnpm --filter @stavka/tasks exec cf workers versions list --worker <service>` shows the versions, tagged with their commit, and `cf workers deployments create --worker <service> --strategy percentage --versions '[{"version_id":"<id>","percentage":100}]'` makes one live. Cloudflare refuses a version from before a Durable Object class was added, renamed or deleted; deploy a fix instead. The repository no longer has Wrangler.
 
 ## Warbench studies
 
