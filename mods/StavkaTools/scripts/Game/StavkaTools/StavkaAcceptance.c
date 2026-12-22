@@ -32,6 +32,7 @@ modded class SCR_BaseGameMode
 {
   protected ref StavkaSmoke m_StavkaSmoke;
   protected ref StavkaTrials m_StavkaTrials;
+  protected ref StavkaCoreSmoke m_StavkaCoreSmoke;
   protected ref StavkaHqSmoke m_StavkaHqSmoke;
   protected ref StavkaHqDualSmoke m_StavkaHqDualSmoke;
   protected ref StavkaHqProviderSmoke m_StavkaHqProviderSmoke;
@@ -84,6 +85,8 @@ modded class SCR_BaseGameMode
       // `-stavkaSmokeFirstOrder <trials>` runs the first-order trials in
       // place of the smoke's assertions.
       if (StavkaSmokeRequested() && StavkaTrials.Requested() > 0) m_StavkaTrials = new StavkaTrials();
+      // `-stavkaSmokeCore 1`: the bridge's own rules (StavkaCoreSmoke.c).
+      else if (StavkaSmokeRequested() && StavkaCoreSmoke.Requested()) m_StavkaCoreSmoke = new StavkaCoreSmoke();
       else if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
     }
     if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
@@ -95,6 +98,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Update(timeSlice);
     if (m_StavkaHqHandbackSmoke) m_StavkaHqHandbackSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
+    if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
   }
 
   override protected void OnGameModeEnd(SCR_GameModeEndData endData)

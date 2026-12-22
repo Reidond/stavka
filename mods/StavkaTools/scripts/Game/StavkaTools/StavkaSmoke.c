@@ -58,11 +58,16 @@ class StavkaSmoke
   // A credential-free profile in the smoke's own file, never $profile:stavka.json.
   bool ProfileLoads(string extra, out string refused)
   {
+    return ProfileText("{\"enabled\":true,\"session_id\":\"native-smoke\",\"mission_id\":\"native-arland\",\"mission_epoch\":1,"
+      + "\"api_key\":\"smoke-machine\",\"access_client_id\":\"smoke-client\",\"access_client_secret\":\"smoke-secret\"" + extra + "}", refused);
+  }
+
+  bool ProfileText(string text, out string refused)
+  {
     string path = "$profile:stavka-smoke-profile.json";
     FileHandle file = FileIO.OpenFile(path, FileMode.WRITE);
     if (!file) return false;
-    file.Write("{\"enabled\":true,\"session_id\":\"native-smoke\",\"mission_id\":\"native-arland\",\"mission_epoch\":1,"
-      + "\"api_key\":\"smoke-machine\",\"access_client_id\":\"smoke-client\",\"access_client_secret\":\"smoke-secret\"" + extra + "}");
+    file.Write(text);
     file.Close();
     StavkaConfig probe = new StavkaConfig();
     bool loaded = probe.LoadFrom(path);
@@ -83,6 +88,14 @@ class StavkaSmoke
     Check(ProfileLoads(",\"max_groups\":20", why), "max_groups at the ceiling of 20 loads");
     Check(!ProfileLoads(",\"max_groups\":21", why) && why == "max_groups", "max_groups above the ceiling is refused");
     Check(!ProfileLoads(",\"max_groups\":0", why) && why == "max_groups", "max_groups below one is refused");
+    // The operator reads one word in the log, so it must be the wrong field's.
+    Check(!ProfileLoads(",\"doctrine\":\"agressive\"", why) && why == "doctrine", "a misspelt doctrine is refused by name");
+    Check(!ProfileLoads(",\"engine_faction\":\"FIA\"", why) && why == "engine_faction", "an engine_faction without squads is refused by name");
+    Check(!ProfileLoads(",\"map_resolution_meters\":1", why) && why == "map_resolution_meters", "a map_resolution_meters out of range is refused by name");
+    Check(!ProfileLoads(",\"manpower\":\"many\"", why) && why == "manpower", "a manpower that is no number is refused by name");
+    Check(!ProfileText("{\"enabled\":true,\"session_id\":\"native-smoke\",\"mission_id\":\"native-arland\",\"mission_epoch\":1}", why) && why == "api_key", "a missing api_key is refused by name");
+    Check(!ProfileText("{\"enabled\":true,", why) && why.Contains("not JSON"), "a profile that is not JSON is refused as such");
+    Check(!ProfileText("{\"enabled\":false}", why) && why.IsEmpty(), "a disabled profile is no mistake");
     StavkaConfig stamped = new StavkaConfig();
     Check(stamped.ApplyProcessEpoch("1765400000") && stamped.epoch == 1765400000, "process epoch stamp replaces the profile epoch");
     bool refusedAll = !stamped.ApplyProcessEpoch("0") && !stamped.ApplyProcessEpoch("-5") && !stamped.ApplyProcessEpoch("12x") && !stamped.ApplyProcessEpoch("") && !stamped.ApplyProcessEpoch("99999999999");
