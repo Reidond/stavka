@@ -338,7 +338,8 @@ reports a base one of its squads stands at; HQ mode has no such squads.
   callsign two bases share is offered for neither.
 - A label is `Seize <name>`, or `Seize control point <name>` for a base the
   game counts towards the win (`IsControlPoint()`), which the faction's own
-  map marks too. At most 128 characters; the end of the name is what is cut.
+  map marks too. At most 128 bytes; the end of the name is what is cut, never
+  inside a character.
 - `revision` goes up when the seat or the options change, and never goes
   back within an epoch: the Commander refuses an applied tick with an older
   revision (400). A restart needs a new epoch; a reconnect of the same process

@@ -426,8 +426,7 @@ class StavkaHq
     string label = "Seize ";
     if (base && base.IsControlPoint()) label += "control point ";
     label += StavkaGroups.BaseName(base, id);
-    if (label.Length() > 128) label = label.Substring(0, 128);
-    return label;
+    return StavkaWire.Cut(label);
   }
 
   void Refresh()

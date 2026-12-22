@@ -96,6 +96,11 @@ class StavkaSmoke
     Check(!ProfileText("{\"enabled\":true,\"session_id\":\"native-smoke\",\"mission_id\":\"native-arland\",\"mission_epoch\":1}", why) && why == "api_key", "a missing api_key is refused by name");
     Check(!ProfileText("{\"enabled\":true,", why) && why.Contains("not JSON"), "a profile that is not JSON is refused as such");
     Check(!ProfileText("{\"enabled\":false}", why) && why.IsEmpty(), "a disabled profile is no mistake");
+    string row = "aaaaaaaaa ";
+    string label;
+    for (int i = 0; i < 13; i++) label += row;
+    Check(StavkaWire.Cut(label.Substring(0, 128)).Length() == 128 && StavkaWire.IsText(StavkaWire.Cut(label, 120)) && StavkaWire.Cut(label, 120).Length() == 119, "a label cut behind a space keeps no space at its end");
+    Check(StavkaWire.Cut("Seize Київ", 9) == "Seize К" && StavkaWire.Cut("Seize Київ", 10) == "Seize Ки", "a label is never cut inside a Cyrillic letter");
     StavkaConfig stamped = new StavkaConfig();
     Check(stamped.ApplyProcessEpoch("1765400000") && stamped.epoch == 1765400000, "process epoch stamp replaces the profile epoch");
     bool refusedAll = !stamped.ApplyProcessEpoch("0") && !stamped.ApplyProcessEpoch("-5") && !stamped.ApplyProcessEpoch("12x") && !stamped.ApplyProcessEpoch("") && !stamped.ApplyProcessEpoch("99999999999");
