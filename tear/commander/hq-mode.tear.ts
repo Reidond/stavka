@@ -5,7 +5,9 @@
 // round: a model answer that picks a legal option goes out with the next tick,
 // and its completed receipt shows in the owner's view with the native task id.
 // The model is shown, with each option, what the map says of its base: the
-// status and the distance from the nearest base held.
+// status and the distance from the nearest base held. A base the enemy is
+// capturing is still held; once taken it is not, though the faction's own
+// soldiers there keep it `contested`.
 import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -48,23 +50,38 @@ const shownOptions = (body: unknown): Array<Record<string, unknown>> => {
   return (JSON.parse(content) as { options?: Array<Record<string, unknown>> }).options ?? [];
 };
 
-/** What the game's map says of a base to seize; it holds one base, the first of `OBJECTIVES`. */
-const mapSays = (targetId: unknown) => {
-  const [held] = OBJECTIVES;
+/**
+ * The one base the faction starts with, the first of `OBJECTIVES`: its own,
+ * its own while something captures it, or the enemy's with its soldiers near.
+ */
+type Home = "ours" | "capturing" | "taken";
+
+const homeBase = (home: Home) => ({
+  ...OBJECTIVES[0],
+  status: home === "ours" ? "friendly" : "contested",
+  capture_progress: { ours: 1, capturing: 0.6, taken: 0 }[home],
+});
+
+/** What the game's map says of a base to seize, with or without a base held to measure from. */
+const mapSays = (targetId: unknown, held: boolean | undefined) => {
+  const [home] = OBJECTIVES;
   const target = OBJECTIVES.find((base) => base.id === targetId);
   if (target === undefined) return null;
   const metres = Math.hypot(
-    target.position[0] - held.position[0],
-    target.position[2] - held.position[2],
+    target.position[0] - home.position[0],
+    target.position[2] - home.position[2],
   );
-  return { target_status: target.status, distance_meters: Math.round(metres) };
+  return {
+    target_status: target.status,
+    ...(held === true ? { distance_meters: Math.round(metres) } : {}),
+  };
 };
 
 type Seat = "vacant" | "player";
 type Options = ReadonlyArray<"seize:1" | "seize:2">;
 
 type Act =
-  | { readonly op: "tick"; readonly seat: Seat; readonly options: Options }
+  | { readonly op: "tick"; readonly seat: Seat; readonly options: Options; readonly home: Home }
   | { readonly op: "grant"; readonly budget: number }
   | { readonly op: "revoke" }
   | { readonly op: "answer"; readonly call: string; readonly option: string | null };
@@ -73,6 +90,9 @@ interface Hq {
   readonly revision: number;
   readonly seat: Seat;
   readonly options: Options;
+  readonly home: Home;
+  /** The home base is the faction's: `capturing` is the enemy's capture if it was, its own if not. */
+  readonly held: boolean;
 }
 
 interface State {
@@ -148,15 +168,17 @@ export default test<Act, State, { stavka: typeof stack }>({
     expect: null,
     next: 0,
     acked: null,
-    hq: { revision: 0, seat: "vacant", options: ["seize:1"] },
+    hq: { revision: 0, seat: "vacant", options: ["seize:1"], home: "ours", held: false },
     reported: {},
     round: { step: -1, answers: false },
   }),
   choices: (w): Choice<Act>[] => {
     const out: Choice<Act>[] = [
-      choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1"] }, 3),
-      choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1", "seize:2"] }, 2),
-      choice<Act>({ op: "tick", seat: "player", options: ["seize:1"] }, 1),
+      choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1"], home: "ours" }, 3),
+      choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1", "seize:2"], home: "ours" }, 2),
+      choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1"], home: "capturing" }, 2),
+      choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1"], home: "taken" }, 1),
+      choice<Act>({ op: "tick", seat: "player", options: ["seize:1"], home: "ours" }, 1),
       choice<Act>({ op: "grant", budget: 4 }, 2),
       choice<Act>({ op: "grant", budget: 1 }, 2),
       choice<Act>({ op: "revoke" }, 1),
@@ -173,13 +195,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     for (const call of hqCalls(w.calls)) {
       if (state.seenAt[call.id] !== undefined) continue;
       state.seenAt[call.id] = state.grants;
+      const held = state.reported[shownRevision(call.body) ?? -1]?.held;
       for (const option of shownOptions(call.body)) {
         const { target_status, distance_meters } = option;
         assert(
           JSON.stringify({ target_status, distance_meters }) ===
-            JSON.stringify(mapSays(option["target_id"])),
+            JSON.stringify(mapSays(option["target_id"], held)),
           "option-shows-its-base",
-          `the model was shown ${JSON.stringify(option)}; the map says ${JSON.stringify(mapSays(option["target_id"]))}`,
+          `the model was shown ${JSON.stringify(option)}; the map says ${JSON.stringify(mapSays(option["target_id"], held))}`,
         );
       }
     }
@@ -236,16 +259,21 @@ export default test<Act, State, { stavka: typeof stack }>({
       return;
     }
     const changed =
-      action.seat !== state.hq.seat || action.options.join() !== state.hq.options.join();
+      action.seat !== state.hq.seat ||
+      action.options.join() !== state.hq.options.join() ||
+      action.home !== state.hq.home;
     state.hq = {
       revision: state.hq.revision + (changed ? 1 : 0),
       seat: action.seat,
       options: action.options,
+      home: action.home,
+      held: action.home === "ours" || (action.home === "capturing" && state.hq.held),
     };
     state.reported[state.hq.revision] = state.hq;
     const tickId = state.next;
     state.next += 1;
     const hq = hqOf(state.hq);
+    const home = homeBase(state.hq.home);
     const receipts = state.toReceipt.map((id) => ({
       command_id: id,
       status: "completed" as const,
@@ -257,11 +285,14 @@ export default test<Act, State, { stavka: typeof stack }>({
       state.acked === null
         ? (() => {
             const full = fullTick({ epoch: EPOCH, tickId, groups: [], receipts });
-            return { ...full, snapshot: { ...full.snapshot, hq } };
+            return {
+              ...full,
+              snapshot: { ...full.snapshot, objectives: [home, ...OBJECTIVES.slice(1)], hq },
+            };
           })()
         : (() => {
             const delta = deltaTick({ epoch: EPOCH, tickId, sinceTick: state.acked, receipts });
-            return { ...delta, changes: { ...delta.changes, hq } };
+            return { ...delta, changes: { ...delta.changes, objectives_upserted: [home], hq } };
           })();
     state.holding =
       state.granted &&

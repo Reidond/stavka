@@ -860,16 +860,18 @@ export const makeSessionEngine = Effect.gen(function* () {
    * Folds the new world into what is remembered of the ground: the known
    * defenders of each objective not held (`rememberDefenders`) and which
    * objectives the faction holds. Returns the ids of held objectives the
-   * enemy has taken since the last tick; `contested` is not taken yet.
+   * enemy has taken since the last tick. `contested` is not taken yet, unless
+   * its progress is 0: that is 1 on a base the faction holds and stays above 0
+   * while the enemy captures it, so 0 is another owner's base, contested by
+   * the faction's own soldiers.
    */
   const rememberGround = (state: State): ReadonlyArray<string> => {
     const held = new Set(state.tactical.held ?? []);
     const lost: Array<string> = [];
     for (const objective of state.world.objectives) {
-      if (objective.status === "friendly") held.add(objective.id);
-      else if (objective.status !== "contested" && held.delete(objective.id)) {
-        lost.push(objective.id);
-      }
+      const { id, status, capture_progress: progress } = objective;
+      if (status === "friendly" || progress === 1) held.add(id);
+      else if ((status !== "contested" || progress === 0) && held.delete(id)) lost.push(id);
     }
     // One the snapshot no longer lists is not held, and was not lost in a fight.
     const listed = new Set(state.world.objectives.map((objective) => objective.id));
@@ -1495,6 +1497,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         world: state.world,
         hq,
         trigger: shownTrigger(trigger),
+        held: state.tactical.held ?? [],
         pending: open,
         recent: decisions.map((decision) => ({
           decision,

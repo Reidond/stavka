@@ -47,6 +47,8 @@ export interface HqSituationInput {
   readonly world: World;
   readonly hq: HqState;
   readonly trigger: string;
+  /** The ids of the objectives the faction holds, one the enemy is capturing now included. */
+  readonly held: ReadonlyArray<string>;
   /** Selections not yet terminal. */
   readonly pending: ReadonlyArray<CommandRecord>;
   /** Recent HQ decisions, newest first, with their commands. */
@@ -77,20 +79,19 @@ const targetsOf = (world: World, ids: ReadonlyArray<string | null | undefined>) 
     }));
 };
 
-/** Whether the faction's map shows the base as its own; with enemies near it reads "contested", its progress still 1. */
-const isHeld = (objective: World["objectives"][number]): boolean =>
-  objective.status === "friendly" || objective.capture_progress === 1;
-
 /**
  * What the faction's map shows of the place an option names: the status of
  * the base to seize, and how far the place is from the nearest base the
  * faction holds.
  */
-const placeOf = (world: World, option: HqState["options"][number]) => {
+const placeOf = (
+  world: World,
+  held: ReadonlyArray<World["objectives"][number]>,
+  option: HqState["options"][number],
+) => {
   const target = world.objectives.find((objective) => objective.id === option.target_id);
   // Only a site says where an establish option is: its target is the base it faces.
   const place = option.kind === "establish" ? option.position : target?.position;
-  const held = world.objectives.filter(isHeld);
   return {
     ...(option.kind === "establish" || target === undefined
       ? {}
@@ -117,6 +118,7 @@ export const selectableOptions = (hq: HqState): HqState["options"] =>
 /** What the model sees: only what the game showed the faction. */
 export const buildHqSituation = (input: HqSituationInput) => {
   const { world, hq } = input;
+  const held = world.objectives.filter((objective) => input.held.includes(objective.id));
   return {
     trigger: input.trigger,
     mission: {
@@ -133,7 +135,7 @@ export const buildHqSituation = (input: HqSituationInput) => {
       ...(option.position === undefined
         ? {}
         : { position: option.position.map((value) => round(value)) }),
-      ...placeOf(world, option),
+      ...placeOf(world, held, option),
       ...(option.squads === undefined ? {} : { squads: option.squads }),
     })),
     live_tasks: (hq.tasks ?? []).map((task) => ({
@@ -148,7 +150,7 @@ export const buildHqSituation = (input: HqSituationInput) => {
       ...(hq.tasks ?? []).map((task) => task.target_id),
       ...input.recent.flatMap(({ commands }) => commands.map((command) => command.objective_id)),
     ]),
-    bases_held: world.objectives.filter((objective) => objective.status === "friendly").length,
+    bases_held: held.length,
     bases_total: world.objectives.length,
     pending_selections: input.pending.map(optionOf),
     recent_decisions: input.recent.map(({ decision, commands }) => ({
