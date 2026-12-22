@@ -84,6 +84,11 @@ const UNAUTHENTICATED_CODES = new Set([
 // missing key, an exhausted balance (2021, 2052) or a timeout.
 const REGION_REFUSED =
   /(?:HTTP|status)[^0-9]{0,12}451\b|(?:un|not )available in (?:your|this) (?:region|country)/i;
+// The provider's own balance is empty: Anthropic answers HTTP 402 with the
+// error type `billing_error`. The thrown text carries the provider's body and
+// not its status, and no gateway code is documented for it, so it is
+// recognised by that type, also behind a generic code.
+const PROVIDER_BALANCE_EMPTY = /\bbilling_error\b/;
 
 /** What the owner can do, then what the provider said, within the result's limit. */
 const explained = (advice: string, raw: string): string =>
@@ -118,6 +123,9 @@ export const backendErrorFromThrown = (thrown: unknown): BackendError => {
       failure: "region_refused",
       message: explained(REGION_REFUSED_ADVICE, raw),
     });
+  }
+  if (PROVIDER_BALANCE_EMPTY.test(raw)) {
+    return new BackendLimited({ reason: "usage", reset_at_ms: null, message });
   }
   if (code !== undefined) {
     const reason = LIMITED_CODES[code];

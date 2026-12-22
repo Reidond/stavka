@@ -8,7 +8,7 @@
 //   `limited` with `reason: "usage"`. A rejected key (401) is
 //   `unauthenticated`, a provider fault (500) is `failed`. None is asked again.
 // - The Models page's provider line shows the outcome of the last call.
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -103,10 +103,6 @@ export default test<Act, State, { inference: typeof inference }>({
     const { answer } = (call.body as { input: { answer: Answer } }).input;
     const body = reply.body as { status: string; reason?: string };
     const expected = EXPECTED[answer];
-    // An empty balance reads as a failing provider today.
-    if (expected.result[1] === "usage" && body.status === "failed") {
-      knownBug("empty-balance-reads-failed", { issue: "#136" });
-    }
     expect([reply.status, reply.upstream.length], "answered-after-one-call").toEqual([200, 1]);
     expect([body.status, body.reason ?? null], "status-for-provider-error").toEqual(
       expected.result,

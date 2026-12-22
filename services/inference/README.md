@@ -211,7 +211,11 @@ every `classify` and `decide` answers `failed`.
 - **Statuses.** Backend outcomes map one to one: rate limit or exhausted
   balance → `limited`; rejected or missing key → `unauthenticated`; deadline →
   `timeout`; unreadable or schema-invalid output → `invalid`; anything else →
-  `failed`. An unmapped tier is `failed` without a call.
+  `failed`. An unmapped tier is `failed` without a call. An exhausted balance
+  is Cloudflare's (gateway codes 2021 and 2052) or the provider's own:
+  Anthropic answers HTTP 402 with the error type `billing_error`, which is
+  recognised by that type in the thrown text, also behind another gateway
+  code, and is `limited` with `reason: "usage"`.
 - **Refusals by place.** Two failures get a plain message and an optional
   `failure` field on the result and the probe; the status stays `failed`, so
   callers do not change. `region_refused`: the provider does not serve the
@@ -364,6 +368,10 @@ assumptions:
 - Whether the gateway uses the stored Anthropic key or falls back to Unified
   Billing. Turn on the gateway's "Require provider credentials" setting so a
   missing key is `unauthenticated` instead of a silent fallback.
+- How an empty Anthropic balance reads when thrown by the binding. It is
+  recognised by `billing_error` in the text; if the gateway words it without
+  the provider's body, it stays a plain `failed`. Check once against a real
+  empty balance.
 - How a region refusal reads when thrown by the binding. The one seen was
   `AiGatewayError: 7003: … Typesafe is not available in your region`; a
   refusal worded differently and without `451` in its text stays a plain
