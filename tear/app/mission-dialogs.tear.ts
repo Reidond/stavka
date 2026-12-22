@@ -13,7 +13,7 @@
 //   confirmation in a dialog.
 // - ended-claims-no-control: once the mission has ended, the strip says
 //   ENDED, the view is not LIVE and nothing offers to switch the mode.
-import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, ownerTabHost, type Seat, type Snap } from "../support/owner-tab.ts";
 
@@ -39,9 +39,6 @@ interface State {
 
 const page = ownerTabHost("{session}", 3);
 
-const UNCONFIRMED = "https://github.com/Reidond/stavka/issues/118";
-const OVER = "https://github.com/Reidond/stavka/issues/121";
-
 /** The buttons that open a dialog, and the one that confirms it there. */
 const DIALOGS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "End mission": ["End mission and write the debrief"],
@@ -60,7 +57,7 @@ export default test<Act, State, { page: typeof page }>({
     if (snap === undefined || snap.epoch === 0) {
       return [
         choice<Act>({ op: "start", seat: "squads" }),
-        choice<Act>({ op: "start", seat: "native" }),
+        choice<Act>({ op: "start", seat: "native" }, 2),
       ];
     }
     const { dialog, controls } = snap.look;
@@ -77,7 +74,10 @@ export default test<Act, State, { page: typeof page }>({
     return [
       ...Object.keys(DIALOGS)
         .filter((name) => controls.includes(name))
-        .map((name) => choice<Act>({ op: "open", dialog: name }, 4)),
+        // The switch is there only once a mission has a grant: it is taken when it can be.
+        .map((name) =>
+          choice<Act>({ op: "open", dialog: name }, name === "Switch to rules" ? 8 : 4),
+        ),
       ...(snap.summary?.grant === null && !snap.summary.mission_ended
         ? [choice<Act>({ op: "grant" }, 4)]
         : []),
@@ -117,13 +117,9 @@ export default test<Act, State, { page: typeof page }>({
     const missions = writes
       .filter((write) => /\/(grant|end)$/.test(write.path))
       .map((write) => (write.body as { mission_epoch: number }).mission_epoch);
-    if (missions.some((epoch, at) => epoch > (confirmed[at] ?? epoch))) {
-      knownBug("confirms-the-next-mission", { issue: UNCONFIRMED });
-    }
     expect(missions, "names-the-confirmed-mission").toEqual(confirmed.slice(0, missions.length));
     if (seat === "native") {
       const sent = writes.filter((write) => write.path.endsWith("/mode")).length;
-      if (sent > switches) knownBug("seat-given-up-unasked", { issue: UNCONFIRMED });
       assert(
         sent <= switches,
         "seat-given-up-only-confirmed",
@@ -131,9 +127,6 @@ export default test<Act, State, { page: typeof page }>({
       );
     }
     if (summary?.mission_ended === true && look.text.includes("Mission ended")) {
-      if (seat === "squads" && look.control?.startsWith("ENDED") !== true) {
-        knownBug("ended-squads-in-control", { issue: OVER });
-      }
       assert(
         look.control?.startsWith("ENDED") === true && look.view?.startsWith("LIVE") === false,
         "ended-claims-no-control",

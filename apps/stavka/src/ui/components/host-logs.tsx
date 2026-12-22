@@ -1,6 +1,6 @@
 import type { LogLevel, LogLine, LogSource } from "@stavka/host-api";
 import { Effect } from "effect";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { ago, clock } from "../format";
 import { usePolled } from "../hooks";
@@ -39,6 +39,39 @@ const levelClass: Record<LogLine["level"], string> = {
 };
 
 /**
+ * The lines, oldest first. The newest is what the operator came for, so the
+ * list opens at its end and stays there as lines arrive, until it is scrolled up.
+ */
+function Lines(props: { readonly lines: ReadonlyArray<LogLine> }) {
+  const list = useRef<HTMLOListElement>(null);
+  const atEnd = useRef(true);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (element !== null && atEnd.current) element.scrollTop = element.scrollHeight;
+  }, [props.lines]);
+  return (
+    <ol
+      ref={list}
+      onScroll={({ currentTarget: element }) => {
+        atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
+      }}
+      aria-label="Log lines, oldest first"
+      className="m-0 max-h-96 min-h-0 list-none overflow-auto overscroll-contain border-t border-line bg-sunken p-0 py-2 font-mono text-xs/4.5 xl:max-h-none xl:flex-1"
+    >
+      {props.lines.map((line, index) => (
+        <li key={`${line.at_ms ?? "none"}/${index}`} className="flex gap-2.5 px-3">
+          <span className="shrink-0 text-fg-subtle">{clock(line.at_ms)}</span>
+          <span className={cn("w-14 shrink-0", levelClass[line.level])}>{line.level}</span>
+          <span className="min-w-0 wrap-anywhere whitespace-pre-wrap text-fg-muted">
+            {line.text}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
  * Host logs, filtered and bounded by the agent: errors only and the last 100
  * lines unless the operator asks for more, never more than 500.
  */
@@ -58,8 +91,9 @@ export function LogsPanel(props: {
     setRunId(filter.runId);
   }
   const request = logQuery(filter);
+  const key = request.ok ? `host/logs/${JSON.stringify(request.query)}` : "host/logs/none";
   const logs = usePolled(
-    request.ok ? `host/logs/${JSON.stringify(request.query)}` : "host/logs/none",
+    key,
     (api) => (request.ok ? api.host.logs({ query: request.query }) : Effect.succeed(null)),
     10_000,
   );
@@ -123,7 +157,11 @@ export function LogsPanel(props: {
       ) : null}
       {!request.ok ? (
         <Empty title="No run chosen" description={request.hint} />
-      ) : page === null ? null : page.lines.length === 0 ? (
+      ) : page === null ? (
+        logs.error === undefined ? (
+          <p className="m-0 border-t border-line p-3 text-sm text-fg-muted">Reading the log…</p>
+        ) : null
+      ) : page.lines.length === 0 ? (
         <Empty
           title="No matching lines"
           description={
@@ -140,20 +178,7 @@ export function LogsPanel(props: {
               the filter to see further back.
             </p>
           ) : null}
-          <ol
-            aria-label="Log lines, oldest first"
-            className="m-0 max-h-96 min-h-0 list-none overflow-auto overscroll-contain border-t border-line bg-sunken p-0 py-2 font-mono text-xs/4.5 xl:max-h-none xl:flex-1"
-          >
-            {page.lines.map((line, index) => (
-              <li key={`${line.at_ms ?? "none"}/${index}`} className="flex gap-2.5 px-3">
-                <span className="shrink-0 text-fg-subtle">{clock(line.at_ms)}</span>
-                <span className={cn("w-14 shrink-0", levelClass[line.level])}>{line.level}</span>
-                <span className="min-w-0 wrap-anywhere whitespace-pre-wrap text-fg-muted">
-                  {line.text}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <Lines key={key} lines={page.lines} />
         </>
       )}
     </Panel>
