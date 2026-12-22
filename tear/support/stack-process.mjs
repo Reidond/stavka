@@ -332,8 +332,9 @@ const miniflare = new Miniflare({
         ACCESS_TEAM_DOMAIN: controlUrl,
         ACCESS_AUD: audience,
         OWNER_EMAILS: ownerEmail,
-        GAME_BEARER: gameBearer,
-        HOST_AGENT_BEARER: hostBearer,
+        // With the newline a secret piped from a file ends in.
+        GAME_BEARER: `${gameBearer}\n`,
+        HOST_AGENT_BEARER: `${hostBearer}\n`,
       },
       serviceBindings: { ...app.worker.serviceBindings, HOST_AGENT: forwardToHost },
       ...appAssets,

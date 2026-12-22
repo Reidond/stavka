@@ -13,7 +13,11 @@ export class AccessDenied extends Data.TaggedError("AccessDenied")<{
   readonly reason: "missing" | "invalid";
 }> {}
 
-/** The team's signing keys could not be fetched, so nothing can be verified. */
+/**
+ * The team's signing keys could not be fetched, or do not hold the token's key
+ * yet, as just after a rotation: the token cannot be verified for now. It is a
+ * 503, which the addon retries; a 401 would stop its bridge.
+ */
 export class AccessKeysUnavailable extends Data.TaggedError("AccessKeysUnavailable") {}
 
 /** Where the signing keys of an Access team come from. */
@@ -22,14 +26,21 @@ export class AccessKeys extends Context.Service<
   { readonly forTeam: (teamDomain: string) => JWTVerifyGetKey }
 >()("stavka/app/AccessKeys") {}
 
-/** The team's JWKS at `/cdn-cgi/access/certs`, cached by jose between requests. */
+/**
+ * The team's JWKS at `/cdn-cgi/access/certs`, cached by jose between requests.
+ * After a rotation Access signs with the new key at once, so a token whose key
+ * is not in the cache reads the JWKS again however recent the cache is. By
+ * default jose refuses such a token for 30 s after the last read.
+ */
 export const AccessKeysRemote = Layer.sync(AccessKeys, () => {
   const resolvers = new Map<string, JWTVerifyGetKey>();
   return {
     forTeam: (teamDomain) => {
       const cached = resolvers.get(teamDomain);
       if (cached !== undefined) return cached;
-      const resolver = createRemoteJWKSet(new URL(`${teamDomain}/cdn-cgi/access/certs`));
+      const resolver = createRemoteJWKSet(new URL(`${teamDomain}/cdn-cgi/access/certs`), {
+        cooldownDuration: 0,
+      });
       resolvers.set(teamDomain, resolver);
       return resolver;
     },
@@ -42,7 +53,6 @@ const rejectedToken = (cause: unknown): boolean =>
   cause instanceof errors.JWTInvalid ||
   cause instanceof errors.JWSInvalid ||
   cause instanceof errors.JWSSignatureVerificationFailed ||
-  cause instanceof errors.JWKSNoMatchingKey ||
   cause instanceof errors.JWKSMultipleMatchingKeys ||
   cause instanceof errors.JOSEAlgNotAllowed ||
   cause instanceof errors.JOSENotSupported;
@@ -76,6 +86,8 @@ export const verifyAccessJwt = (
         issuer: settings.teamDomain,
         audience: settings.audience,
         algorithms: ["RS256"],
+        // Without this a token that names no expiry would be valid for ever.
+        requiredClaims: ["exp"],
       }),
     catch: (cause) =>
       rejectedToken(cause) ? new AccessDenied({ reason: "invalid" }) : new AccessKeysUnavailable(),
