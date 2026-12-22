@@ -1236,3 +1236,61 @@ The log lines, in this form (seen in offline runs on 1.9.0.42):
 [Stavka] Logistics: <faction> task <task id>: en route (to_site), <d> m to the goal, driver squad, <v> m/s, <s> s since progress.
 [Stavka] Logistics: <faction> task <task id>: truck parked <d> m from the placement point with box <n>, pool <n> supplies; construction took it and its crew (squad <id>).
 ```
+
+## A real player takes the commander role
+
+`StavkaHqPlayerSmoke.c` checks the handoff between Stavka and a player who is
+really connected. The simulated takeover of the squads run stays; this one
+adds the game's own way in and out, the "Volunteer for Commander role" and
+"Leave Commander role" actions on the command post sign of the player's side.
+
+```bash
+./ArmaReforgerServer -server worlds/MP/CTI_Campaign_HQC_Eden.ent \
+  -profile <fresh profile> -addonsDir <addons> -addons 6A4B4D6187F605E0 \
+  -maxFPS 60 -noBackend -stavkaSmoke 1 -stavkaSmokeHqPlayer 1
+```
+
+`-stavkaSmokeHqFaction US|USSR` names the player's side (default US) and
+`-stavkaSmokeMinutes N` the wall (default 30). The server is a throwaway one
+with a fresh profile and no published port. It names the world by path and has
+a network of its own, because the client opens that string and joins that
+network (`host/README.md`, "The game client", "Another server"): start the
+client with `STAVKA_CLIENT_SERVER` set to this server's container and
+`STAVKA_CLIENT_ADDONS` to the directory it loads its addon from.
+
+One side runs a real bridge that declares `hq_squads` and `hq_construction`,
+behind the acceptance transport, which plays the Commander: it grants after
+60 s, then selects the farthest Seize task AI squads can complete and one
+Establish task if one is listed. It selects nothing until a living player of
+the side is within 3 m of a command post sign, or half the wall has passed. A
+player who takes the role within about 10 s of the first `READY` finds Stavka's
+second recruitment still due; about 40 s later an Establish crew is out as
+well.
+
+The run never sets the commander and never votes. It listens to the game's
+voting and commander events and reads every tick the bridge sent. In order:
+
+1. Stavka controls the seat and a crew is at work on the last tick before the
+   change (the log says `READY`).
+2. The role went to a connected player of the side, on a remote client, by a
+   vote that player cast. A change of commander without one is a failure.
+3. The first tick that says `"seat":"player"` has no crew at work, the same
+   task ids and no option. The log gives its delay after the game's change and
+   the ticks sent in between.
+4. On every tick of the hold (20 s and 20 ticks at least; the log says `HELD`
+   after 30 s) there is no crew at work and no new task. No order, recruitment,
+   build, placement or charge is added, and the squads carry no waypoint. One
+   selection sent during the hold is refused with `hq_seat_held_by_player`.
+   The squads are still in the world at its end.
+5. The same player withdraws by the game's own vote. The seat is vacant and
+   Stavka's again on the same connection, epoch and grant, and at least one of
+   the squads of the takeover has a new order and is at work on the wire.
+
+Anything not seen is `UNPROVEN`, so a run no player joins ends `inconclusive`
+at the wall. The result is
+`<profile>/profile/stavka-hq-player-smoke-result.json`.
+
+Two things are there for the person or agent at the client, in this run only:
+the time of day is set to 10:00, since the world starts at a random hour, and
+the log gives the player's distance to the sign and the turn toward it.
+Players are written by their session number, never by name.

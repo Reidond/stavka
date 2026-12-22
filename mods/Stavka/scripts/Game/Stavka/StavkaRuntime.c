@@ -517,6 +517,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqProviderSmoke m_StavkaHqProviderSmoke;
   protected ref StavkaHqSquadsSmoke m_StavkaHqSquadsSmoke;
   protected ref StavkaHqLogisticsSmoke m_StavkaHqLogisticsSmoke;
+  protected ref StavkaHqPlayerSmoke m_StavkaHqPlayerSmoke;
   protected bool m_StavkaSmokeChecked;
 
   // Smoke mode replaces the bridge for the whole process: the runtime is never
@@ -545,6 +546,9 @@ modded class SCR_BaseGameMode
     // and logistics run (StavkaHqLogisticsSmoke.c) owns the process.
     if (StavkaSmokeRequested() && StavkaHqLogisticsSmoke.Requested()) { m_StavkaHqLogisticsSmoke = new StavkaHqLogisticsSmoke(); m_StavkaSmokeChecked = true; return; }
     if (StavkaSmokeRequested() && StavkaHqSquadsSmoke.Requested()) { m_StavkaHqSquadsSmoke = new StavkaHqSquadsSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqPlayer 1`: the commander handoff with a
+    // real player (StavkaHqPlayerSmoke.c) owns the process.
+    if (StavkaSmokeRequested() && StavkaHqPlayerSmoke.Requested()) { m_StavkaHqPlayerSmoke = new StavkaHqPlayerSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
     // the seat here, before the game's first seize-task fill.
     if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -571,6 +575,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqProviderSmoke) m_StavkaHqProviderSmoke.Update(timeSlice);
     if (m_StavkaHqSquadsSmoke) m_StavkaHqSquadsSmoke.Update(timeSlice);
     if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Update(timeSlice);
+    if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     foreach (StavkaRuntime runtime : m_aStavkaRuntimes) runtime.Update(timeSlice);
   }
@@ -581,6 +586,7 @@ modded class SCR_BaseGameMode
     // running until it is acknowledged (StavkaRuntime.End).
     foreach (StavkaRuntime runtime : m_aStavkaRuntimes) runtime.End(endData);
     if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Finish("the game ended the match");
+    if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Finish("the game ended the match");
     if (m_StavkaHqSquadsSmoke) { m_StavkaHqSquadsSmoke.OnGameEnd(endData); m_StavkaHqSquadsSmoke.Finish("the game ended the match"); }
     super.OnGameModeEnd(endData);
   }
