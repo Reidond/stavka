@@ -3,7 +3,7 @@
 // and has not answered yet when the owner renews the grant, revokes it or
 // switches the mode. The Commander closed the order, so the owner's view may
 // not say the addon answered it, and what the game says of it later is kept.
-import { assert, choice, type Choice, knownBug, reply, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { connect, deltaTick, type Detail, fullTick, tickReply } from "../support/wire.ts";
@@ -29,7 +29,6 @@ interface State {
   receipted: boolean;
 }
 
-const ISSUE = "https://github.com/Reidond/stavka/issues/115";
 const EPOCH = 1;
 const TASK = "USSR_SeizeCampaignMilitaryBase_1";
 
@@ -172,12 +171,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       );
       return;
     }
-    if (order?.state !== "expired" || order.answer !== null) {
-      knownBug(
-        `closed-selection-has-no-answer: the owner's change closed ${state.sent} before the game answered, and the owner's view shows ${JSON.stringify(order ?? null)}`,
-        { issue: ISSUE },
-      );
-    }
+    assert(
+      order?.state === "expired" && order.answer === null,
+      "closed-selection-has-no-answer",
+      `the owner's change closed ${state.sent} before the game answered, and the owner's view shows ${JSON.stringify(order ?? null)}`,
+    );
     assert(
       !state.receipted ||
         (detail?.unmatched_receipts ?? []).some((late) => late.command_id === state.sent),

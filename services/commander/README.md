@@ -124,7 +124,8 @@ the look finds something new (`PRODUCT.md` section 5.3).
   dropped at dispatch, and a general's decision with a rejected order. A new
   mission epoch clears the stored digest.
 - A decision that failed, was discarded or never came back leaves no digest:
-  the next look is a call.
+  the next look is a call. A call the object was awaiting when it was evicted
+  never comes back: the object that starts next closes its decision as failed.
 - An early trigger (`event:…`, `sergeant:…`) is never compared.
 - In a native-seat epoch (`hq_mode`) nothing else acts for the faction, so
   whatever adds to `general_recalls` also asks for an early look (`hq:look`),
