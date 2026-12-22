@@ -81,12 +81,20 @@ class StavkaHqMoveFailedWatch
     // tick, cannot be told apart from one of the newer order. Its effect is
     // bounded: it only marks the next boarding tries as recovery tries, which
     // still need 30 s of idle evidence to end early.
-    if (moveResult != EMoveError.STUCK || !truck || vehicleUsed != truck || !isWaypointRelated) return;
+    // UNREACHABLE of the same current drive order is recorded the same way:
+    // the game's path finding has no way to the point. Watch acts on it.
+    if (moveResult != EMoveError.STUCK && moveResult != EMoveError.UNREACHABLE) return;
+    if (!truck || vehicleUsed != truck || !isWaypointRelated) return;
     if (delivery.stage != "to_site" && delivery.stage != "to_load") return;
     if (!delivery.group || !delivery.current || delivery.group.GetCurrentWaypoint() != delivery.current) return;
     if (vector.DistanceXZ(moveLocation, delivery.issuedPoint) > 1) return;
     float now = StavkaHqSquads.Now();
     if (delivery.issuedAt < 0 || now <= delivery.issuedAt) return;
+    if (moveResult == EMoveError.UNREACHABLE)
+    {
+      delivery.unreachableOrder = delivery.orders;
+      return;
+    }
     delivery.stuckOrder = delivery.orders;
     delivery.stuckAt = now;
     Print(string.Format("[Stavka] Logistics: %1 task %2: recorded the stock STUCK of this truck on drive order %3 (%4) at %5 s.", delivery.faction, delivery.taskId, delivery.orders, delivery.stage, delivery.stuckAt), LogLevel.NORMAL);
@@ -184,6 +192,7 @@ class StavkaHqDelivery
   // The issued drive point (after any road snap) of the current order, kept
   // after the waypoint is removed.
   vector issuedPoint;
+  float issuedRadius;
   // The site leg's own stall budget, apart from the boarding and load
   // counters: the one new move and the detour allowance survive reboarding,
   // resume and retargets.
@@ -203,6 +212,10 @@ class StavkaHqDelivery
   // drive since, no pause) are a recovery after it.
   int stuckOrder = -1;
   float stuckAt = -1;
+  // The drive order the game reported UNREACHABLE for this truck (-1: none).
+  int unreachableOrder = -1;
+  // Is the crewed truck getting anywhere at all on its way.
+  ref StavkaHqTruckJam jam = new StavkaHqTruckJam();
   // Game time the current drive order was issued (-1: none).
   float issuedAt = -1;
   bool recovery;
@@ -359,6 +372,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // reads null, so a new world never matches an old one.
   protected static IEntity s_Match;
   static const string INVALID_MARKER = "RUN INVALID FOR VICTORY PROOF";
+  protected ref array<ref StavkaHqSiteWay> m_Ways = {};
+  protected float m_JudgedAt = -1;
   protected ref map<string, ref StavkaHqDelivery> m_Deliveries = new map<string, ref StavkaHqDelivery>();
   // Task ids already answered with a reason: reported once, never retried.
   protected ref map<string, string> m_Refused = new map<string, string>();
@@ -440,6 +455,45 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return false;
     }
     return true;
+  }
+
+  // Judged once per point and match, one point a second at most (the
+  // navmesh reads take one long frame each).
+  override int Way(string faction, vector placePos)
+  {
+    StavkaHqSiteWay way;
+    foreach (StavkaHqSiteWay seen : m_Ways)
+    {
+      if (vector.DistanceXZ(seen.at, placePos) < 1) way = seen;
+    }
+    if (!way)
+    {
+      way = new StavkaHqSiteWay();
+      way.at = placePos;
+      m_Ways.Insert(way);
+    }
+    if (way.state != 0) return way.state;
+    NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
+    AIPathfindingComponent paths = Paths(FindTruck(faction));
+    // Nothing to judge with: the drive itself will tell.
+    if (!mesh || !paths) return 1;
+    float now = StavkaHqSquads.Now();
+    if (!way.Loaded(mesh, now) || now - m_JudgedAt < TICK_SECONDS) return 0;
+    m_JudgedAt = now;
+    way.Judge(paths);
+    string verdict = "a truck can get to";
+    if (way.state < 0) verdict = "no way for a truck to";
+    if (way.state == 2) verdict = "no road near to tell if a truck can get to";
+    Print("[Stavka] Logistics: " + faction + ": " + verdict + " the site at grid " + SCR_MapEntity.GetGridLabel(placePos) + ": " + way.evidence + ".", LogLevel.NORMAL);
+    return way.state;
+  }
+
+  protected static AIPathfindingComponent Paths(Vehicle truck)
+  {
+    if (!truck) return null;
+    AICarMovementComponent car = AICarMovementComponent.Cast(truck.FindComponent(AICarMovementComponent));
+    if (!car) return null;
+    return car.GetPathfindingComponent();
   }
 
   override void Want(string faction, string taskId, vector sitePos, vector placePos, int supplies)
@@ -832,9 +886,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
       // Every leg leaves with the real leader in this truck: the drive's
       // waypoint completes on the leader (below), and the stock load fills
       // the leader's vehicle.
+      bool waitedOut = delivery.current && Pending(delivery, delivery.current);
       if (LeaderVehicle(delivery) != delivery.truck)
       {
         Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the group leader is not aboard the truck (" + Seats(delivery) + " | " + Access(delivery) + ").", LogLevel.WARNING);
+        if (waitedOut && LeaderNear(delivery) && DriverLeads(delivery)) return;
         if (++delivery.retries >= BOARD_TRIES)
         {
           string leg = "the drive to the site";
@@ -1157,6 +1213,38 @@ class StavkaHqLogistics : StavkaHqTruckSource
     CompartmentAccessComponent access = character.GetCompartmentAccessComponent();
     if (!access) return null;
     return access.GetVehicleIn(character);
+  }
+
+  // The leader stood at the truck to the end of a whole boarding try and did
+  // not get in, while a member of the squad holds the wheel. The game's AI
+  // gives up on a door that opens against a rock or a wall ("Vehicle door
+  // obstructed"), and another try meets the same door. So the driver leads
+  // the squad from here, by the call the game makes when a leader falls
+  // (SCR_AIGroup.SetNewConsciousLeader), and the same get-in order completes
+  // on the leader: the game ends it itself and keeps the truck as the squad's
+  // (removed instead, it drops the truck, and the driver gets out to walk).
+  // Whoever is left outside follows on foot, as the fourth soldier always does.
+  protected static bool DriverLeads(StavkaHqDelivery delivery)
+  {
+    BaseCompartmentSlot pilot = delivery.truck.GetPilotCompartmentSlot();
+    if (!pilot || !pilot.GetOccupant() || !delivery.boardWaypoint) return false;
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent || agent.GetControlledEntity() != pilot.GetOccupant()) continue;
+      string old = MemberId(delivery.group, delivery.group.GetLeaderEntity());
+      string driver = MemberId(delivery.group, agent.GetControlledEntity());
+      delivery.group.SetNewLeader(agent);
+      if (LeaderVehicle(delivery) != delivery.truck) return false;
+      Print(string.Format("[Stavka] Logistics: %1 task %2: adaptation: the driver %3 leads the squad from here; the leader %4 stood at the truck for %5 s and could not get in.", delivery.faction, delivery.taskId, driver, old, delivery.waited), LogLevel.WARNING);
+      delivery.boardWaypoint.SetCompletionType(EAIWaypointCompletionType.Leader);
+      delivery.leaderGate = true;
+      delivery.waited = 0;
+      ResetIdle(delivery);
+      return true;
+    }
+    return false;
   }
 
   protected static bool SquadDriver(StavkaHqDelivery delivery)
@@ -1703,6 +1791,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.issuedPoint = point;
     delivery.issuedAt = StavkaHqSquads.Now();
     delivery.orders++;
+    delivery.jam.Restart();
     AIWaypoint waypoint = SpawnWaypoint(MOVE_WAYPOINT, point);
     if (!waypoint)
     {
@@ -1712,6 +1801,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     float completion = Math.Max(5, radius - vector.DistanceXZ(point, goal));
     if (exact) completion = radius;
+    delivery.issuedRadius = completion;
     waypoint.SetCompletionRadius(completion);
     // The stock move waypoint completes on Any member (AIWaypoint_Move.et):
     // a member on foot could end the truck's drive. Leader ties it to the
@@ -2009,6 +2099,17 @@ class StavkaHqLogistics : StavkaHqTruckSource
   {
     TraceActions(delivery, "actions (" + delivery.stage + ")");
     float distance = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.target);
+    // The game has no way to this order's point, and orders the crew out as
+    // it says so: the squad and the truck are freed at once, for another site.
+    if (delivery.unreachableOrder >= 0 && delivery.unreachableOrder == delivery.orders)
+    {
+      string code = "unreachable";
+      if (delivery.stage != "to_site") code = "stuck";
+      string way = string.Format("the game found no way for the truck to the goal, %1 m short of it and %2 m below it", Math.Round(distance), Math.Round(delivery.target[1] - delivery.truck.GetOrigin()[1]));
+      Halt(delivery, way);
+      Unavailable(delivery, code, way);
+      return;
+    }
     // A drive goes on with a squad driver and the real leader in this truck.
     bool driver = SquadDriver(delivery) && LeaderVehicle(delivery) == delivery.truck;
     float now = StavkaHqSquads.Now();
@@ -2045,6 +2146,24 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     delivery.noDriver = 0;
     if (delivery.why == "no_driver" || delivery.why == "boarding_no_driver") delivery.why = "-";
+    // Jammed on the way, clear of the goal (a stop near it is judged by the
+    // parking and the stall rules).
+    if (distance > NEAR_SITE)
+    {
+      int jammed = delivery.jam.Observe(delivery.truck.GetOrigin(), now);
+      if (jammed == 1)
+      {
+        BackOff(delivery, distance);
+        return;
+      }
+      if (jammed == 2)
+      {
+        string held = string.Format("navigation: the truck is jammed at %1 and did not get free in %2 tries, %3 m from the goal", delivery.truck.GetOrigin(), StavkaHqTruckJam.TRIES, Math.Round(distance));
+        Halt(delivery, held);
+        Unavailable(delivery, "stuck", held);
+        return;
+      }
+    }
     if (distance < delivery.bestDistance - STALL_PROGRESS)
     {
       delivery.bestDistance = distance;
@@ -2111,6 +2230,51 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     Print(string.Format("[Stavka] Logistics: %1 task %2: no progress at %3 m with a squad driver at the wheel; one new move.", delivery.faction, delivery.taskId, Math.Round(distance)), LogLevel.WARNING);
     DriveTo(delivery, delivery.stage, delivery.target, delivery.targetRadius);
+  }
+
+  // A jammed truck backs off: a Move to a point close behind it, which the
+  // game's driver reverses to, from the second try on a Move to a road close
+  // by, then the same drive order again. The order's goal, stall window,
+  // detour allowance and one new move are untouched.
+  protected void BackOff(StavkaHqDelivery delivery, float distance)
+  {
+    vector behind = StavkaHqTruckJam.Behind(delivery.truck, Paths(delivery.truck));
+    AIWaypoint back = SpawnWaypoint(MOVE_WAYPOINT, behind);
+    AIWaypoint onward = SpawnWaypoint(MOVE_WAYPOINT, delivery.issuedPoint);
+    if (!back || !onward) return;
+    AIWaypoint via;
+    vector road;
+    string through = "";
+    if (delivery.jam.Road(delivery.truck, road)) via = SpawnWaypoint(MOVE_WAYPOINT, road);
+    if (via)
+    {
+      through = " by the road at " + road.ToString();
+      via.SetCompletionRadius(StavkaHqTruckJam.ROAD_RADIUS);
+      via.SetCompletionType(EAIWaypointCompletionType.Leader);
+    }
+    string jammed = string.Format("[Stavka] Logistics: %1 task %2: the truck is jammed at %3, bearing %4, %5 m from the goal", delivery.faction, delivery.taskId, delivery.truck.GetOrigin(), Math.Round(delivery.truck.GetYawPitchRoll()[0]), Math.Round(distance));
+    jammed += string.Format("; backing off %1 m, then on%2 (try %3 of %4).", Math.Round(vector.DistanceXZ(behind, delivery.truck.GetOrigin())), through, delivery.jam.tries, StavkaHqTruckJam.TRIES);
+    Print(jammed, LogLevel.WARNING);
+    back.SetCompletionRadius(StavkaHqTruckJam.BACK_RADIUS);
+    back.SetCompletionType(EAIWaypointCompletionType.Leader);
+    onward.SetCompletionRadius(delivery.issuedRadius);
+    onward.SetCompletionType(EAIWaypointCompletionType.Leader);
+    if (!Give(delivery, back))
+    {
+      SCR_EntityHelper.DeleteEntityAndChildren(onward);
+      if (via) SCR_EntityHelper.DeleteEntityAndChildren(via);
+      return;
+    }
+    delivery.orders++;
+    delivery.issuedAt = StavkaHqSquads.Now();
+    if (via)
+    {
+      delivery.mine.Insert(via);
+      delivery.group.AddWaypoint(via);
+    }
+    delivery.mine.Insert(onward);
+    delivery.current = onward;
+    delivery.group.AddWaypoint(onward);
   }
 
   // Another legal parking point for a near-site stall, or false. Candidates
