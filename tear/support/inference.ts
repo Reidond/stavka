@@ -20,7 +20,6 @@ import {
   type ScriptEntry,
   type Stack,
   stavka,
-  TIERS,
   withoutClock,
 } from "./stack.ts";
 
@@ -42,7 +41,10 @@ interface RequestCall {
   readonly upstream?: ReadonlyArray<ScriptEntry>;
   /** A text only this request's model calls contain; the reply lists those calls. */
   readonly marker?: string;
-  /** The reply is `late` when it arrives after this many milliseconds. */
+  /**
+   * The reply is `late` when it arrives after this many milliseconds, and the
+   * time the machine kept the Worker from running (`Stack.lostTime`).
+   */
   readonly withinMs?: number;
   /** Inference only: the caller drops the request after this long (status 0). */
   readonly giveUpAfterMs?: number;
@@ -305,15 +307,17 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   }
   const marker = call.marker === undefined ? null : fill(call.marker, trial.prefix);
   const before = marker === null ? (await trial.stack.modelCallsWith(null, 0)).received : 0;
+  const machine = call.withinMs === undefined ? null : trial.stack.lostTime();
   const started = Date.now();
   const reply = await request(trial, call);
   const elapsed = Date.now() - started;
+  const lost = machine === null ? 0 : await machine.stop();
   const seen = await trial.stack.modelCallsWith(marker, before);
   return {
     status: reply.status,
     body: withoutClock(unfill(reply.body, trial.prefix)),
     upstream: seen.calls.map(({ model, closed }) => ({ model, closed })),
-    late: call.withinMs !== undefined && elapsed > call.withinMs,
+    late: call.withinMs !== undefined && elapsed > call.withinMs + lost,
     opens: opensAt(reply.body),
   };
 };
@@ -385,12 +389,7 @@ export const inferenceHost = (options: { readonly caps?: boolean } = {}) =>
       await Promise.all([stack.clearScript(), stack.modelCallsTo(null)]);
       // The mapping the stack booted with; models a trial changed are probed
       // again here, answered by the stand-in's default.
-      const reset = await stack.operator("PUT", "/models/tiers", TIERS);
-      if (reset.status !== 200) {
-        throw new Error(
-          `resetting the mapping answered ${reset.status}: ${JSON.stringify(reset.body)}`,
-        );
-      }
+      await stack.saveTiers();
       const baseline = new Map((await readUsage(stack)).map((row) => [usageKey(row), row]));
       const { observations: observed } = await readTiers(stack);
       return { stack, prefix: stack.nextSession(), baseline, observed };
