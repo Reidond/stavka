@@ -44,7 +44,7 @@ export interface Invocation {
    * What stdout is, when not a pipe that is read to its end. `closed`: a pipe
    * whose reader is gone before the first byte (`| head -1`, at its worst).
    * `redirected`: a file, with stdin and stderr on a terminal where somebody
-   * types `n` after five seconds.
+   * types `n` five seconds after the first words appear.
    */
   readonly stdout?: "closed" | "redirected";
 }
@@ -135,15 +135,21 @@ const redirected = async (invocation: Invocation, env: NodeJS.ProcessEnv): Promi
   const { Bun } = globalThis as unknown as { readonly Bun: BunRuntime };
   const file = join(mkdtempSync(join(tmpdir(), "tear-cli-")), "stdout");
   let shown = "";
+  // Typed only once the command has said something: the terminal echoes what is typed before it runs.
+  let typing: ReturnType<typeof setTimeout> | undefined;
   const child = Bun.spawn(
     ["sh", "-c", 'out=$1; shift; exec "$@" > "$out"', "sh", file, ...COMMAND, ...invocation.args],
     {
       cwd: REPOSITORY,
       env,
-      terminal: { data: (_, chunk) => (shown += Buffer.from(chunk).toString("utf8")) },
+      terminal: {
+        data: (_, chunk) => {
+          shown += Buffer.from(chunk).toString("utf8");
+          typing ??= setTimeout(() => child.terminal.write("n"), 5000);
+        },
+      },
     },
   );
-  const typing = setTimeout(() => child.terminal.write("n"), 5000);
   const exit = await child.exited;
   clearTimeout(typing);
   child.terminal.close();
