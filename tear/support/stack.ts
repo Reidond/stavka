@@ -318,6 +318,15 @@ export class Stack {
     });
   }
 
+  /**
+   * Every Durable Object is evicted: it stops with whatever it was waiting for
+   * and starts again from its storage, as after a deployment.
+   */
+  async evict(): Promise<void> {
+    const response = await fetch(`${this.info.controlUrl}/__control/evict`, { method: "POST" });
+    if (!response.ok) throw new Error(`the eviction failed: ${await response.text()}`);
+  }
+
   /** Where the app's `HOST_AGENT` binding leads: a host agent's origin, or nowhere (a tunnel that is down). */
   async hostAgentAt(url: string | null): Promise<void> {
     await fetch(`${this.info.controlUrl}/__control/host-target`, {
