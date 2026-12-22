@@ -26,6 +26,12 @@ export const CHECK_PREFIX = "reforger-test-";
  */
 export type Outcome = "passed" | "failed" | "blocked" | "timeout" | "no-result" | "unreadable";
 
+/**
+ * What the next processes of the game server do: load the addon and connect,
+ * run without a word from the addon (it did not load), or crash on the way up.
+ */
+export type Game = "connects" | "no-addon" | "crashes";
+
 export interface Mount {
   readonly type?: string;
   readonly source: string;
@@ -128,6 +134,10 @@ const logStream = (lines: ReadonlyArray<{ atMs: number; text: string }>): Buffer
     }),
   );
 
+/** The game's `-logStats` line. */
+const STATISTICS = (players: number): string =>
+  `DEFAULT      : FPS: 60.0, frame time (avg: 16.7 ms), Mem: 207974 kB, Player: ${players}, AI: 0`;
+
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** How long a lifecycle call of the server takes, so that two of them could overlap. */
@@ -149,6 +159,12 @@ export class FakePodman {
   lastActivity = Date.now();
   /** Podman refuses to create check containers (a full disk, a broken image store). */
   failCreate = false;
+  /** Podman's service drops every connection, as one that is starting or restarting does. */
+  down = false;
+  /** Operations Podman takes and does not answer until `release`. */
+  readonly #held = new Set<string>();
+  #released: Array<() => void> = [];
+  game: Game = "connects";
 
   constructor(socket: string, options: { readonly server?: boolean } = {}) {
     this.socket = socket;
@@ -201,6 +217,7 @@ export class FakePodman {
   }
 
   close(): Promise<void> {
+    this.release();
     for (const waiters of this.#waiting.values()) for (const wake of waiters) wake(137);
     this.#waiting.clear();
     return new Promise((done) => {
@@ -211,6 +228,29 @@ export class FakePodman {
 
   container(name: string): Container | undefined {
     return this.#containers.get(name);
+  }
+
+  /** From now on Podman takes requests of this operation and does not answer them. */
+  hold(op: string): void {
+    this.#held.add(op);
+  }
+
+  /** How many requests of held operations are waiting. */
+  get waitingHeld(): number {
+    return this.#released.length;
+  }
+
+  /** Whether a start, stop or restart of this container is being carried out. */
+  working(name: string): boolean {
+    return (this.#busy.get(name) ?? 0) > 0;
+  }
+
+  /** Podman answers again, the requests it kept waiting included. */
+  release(): void {
+    this.#held.clear();
+    const released = this.#released;
+    this.#released = [];
+    for (const go of released) go();
   }
 
   /** The check containers that are running now: the ones the test may end. */
@@ -332,25 +372,57 @@ export class FakePodman {
     }
   }
 
-  #startServer(entry: Container): void {
+  /**
+   * The game process ends. It writes its log in blocks of 4 KiB, about one in
+   * two minutes on the host, so what it still held appears as it exits, with
+   * the time of the exit.
+   */
+  #endServer(entry: Container, exitCode: number): void {
+    if (entry.state !== "running") return;
     const now = Date.now();
+    if (entry.log.at(-1)?.text.includes("FPS: ")) {
+      entry.log.push(
+        { atMs: now, text: "SCRIPT       : [Stavka] Snapshot acknowledged: tick=60" },
+        { atMs: now, text: STATISTICS(7) },
+      );
+    }
+    entry.state = "exited";
+    entry.exitCode = exitCode;
+  }
+
+  #startServer(entry: Container): void {
+    this.#endServer(entry, 0);
+    // The new process starts a moment after the old one ended, in the same second or not.
+    const now = Date.now() + 5;
     this.#epoch += 1;
     entry.state = "running";
     entry.exitCode = null;
     entry.startedAtMs = now;
-    entry.log.push(
-      { atMs: now, text: `reforger: mission epoch ${this.#epoch} for this game process` },
-      { atMs: now, text: "SCRIPT       : [Stavka] Authority bridge enabled" },
-      { atMs: now, text: `SCRIPT       : [Stavka] Mission epoch ${this.#epoch}.` },
-      { atMs: now, text: "SCRIPT       : [Stavka] Commander connected." },
-      {
-        atMs: now,
-        text: "DEFAULT      : FPS: 60.0, frame time (avg: 16.7 ms), Mem: 207974 kB, Player: 0, AI: 0",
-      },
-    );
+    entry.log.push({
+      atMs: now,
+      text: `reforger: mission epoch ${this.#epoch} for this game process`,
+    });
+    if (this.game === "crashes") {
+      entry.log.push({ atMs: now, text: "ENGINE    (F): Crashed" });
+      entry.state = "exited";
+      entry.exitCode = 139;
+      return;
+    }
+    if (this.game === "connects") {
+      entry.log.push(
+        { atMs: now, text: "SCRIPT       : [Stavka] Authority bridge enabled" },
+        { atMs: now, text: `SCRIPT       : [Stavka] Mission epoch ${this.#epoch}.` },
+        { atMs: now, text: "SCRIPT       : [Stavka] Commander connected." },
+      );
+    }
+    entry.log.push({ atMs: now, text: STATISTICS(0) });
   }
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (this.down) {
+      request.socket.destroy();
+      return;
+    }
     const url = new URL(request.url ?? "/", "http://podman");
     if (url.pathname === "/libpod/_ping" || url.pathname === "/_ping") {
       this.#record("ping", request, url.pathname, null);
@@ -369,6 +441,11 @@ export class FakePodman {
     const verb = named?.[2] ?? "";
     const entry = name === null ? undefined : this.#containers.get(name);
     const method = request.method ?? "GET";
+    const op =
+      verb === "" ? (method === "DELETE" ? "remove" : path.split("/").at(-1)) : verb.slice(1);
+    if (op !== undefined && this.#held.has(op)) {
+      await new Promise<void>((go) => this.#released.push(go));
+    }
 
     if (path === "/info" && method === "GET") {
       this.#record("info", request, path, null);
@@ -501,9 +578,13 @@ export class FakePodman {
       const wasRunning = entry.state === "running";
       await this.#lifecycle(verb.slice(1), request, path, entry.name, () => {
         if (!wasRunning) return;
-        entry.state = "exited";
-        entry.exitCode = verb === "/kill" ? 137 : 0;
-        this.#wake(entry.name, entry.exitCode);
+        const exitCode = verb === "/kill" ? 137 : 0;
+        if (entry.name === SERVER) this.#endServer(entry, exitCode);
+        else {
+          entry.state = "exited";
+          entry.exitCode = exitCode;
+        }
+        this.#wake(entry.name, exitCode);
       });
       return json(response, wasRunning ? 204 : 304);
     }
