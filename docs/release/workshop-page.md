@@ -64,7 +64,7 @@ While the commander runs, the server sends this to the author's service, hosted 
 - how many players each side has;
 - that a player took over a squad, but not which player;
 - the shape of the terrain, and who won.
-The service passes a summary to an AI provider to get a decision. Today that is Anthropic.
+The service passes a summary to AI providers to get decisions. Today these are Anthropic and TypeSafe.
 The addon does not send names, Steam or platform IDs, IP addresses, chat or voice.
 Match records have no automatic deletion yet.
 Like every Arma Reforger server, this one also writes a log with player names and IDs. Only the operator can read it, on the server or through a private web page. Bohemia Interactive and BattlEye handle your data under their own policies.
