@@ -16,8 +16,8 @@ import {
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 /**
  * How long Podman may take over a request, beside the time a stop gives the
- * container. A check makes six such requests around its wait, which is what
- * the margin of its lock covers (`CHECK_LOCK_MARGIN_SECONDS`).
+ * container. A check makes six such requests around its wait, which the margin
+ * of its lock covers (`CHECK_LOCK_MARGIN_SECONDS`).
  */
 const CALL_TIMEOUT_SECONDS = 20;
 

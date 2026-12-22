@@ -133,8 +133,9 @@ to finish it. `serve` ends it before it answers its first request: an addon
 that was being replaced without its build being recorded goes back to the one
 before, a queued or running check becomes `blocked` and its container is
 removed, and the locks are released. If Podman does not answer then, the
-container goes when the next check starts; old runs are kept until it has gone,
-because a leftover container is known by its run.
+container goes when the next check starts, which spends at most 30 s on it; old
+runs are kept until it has gone, because a leftover container is known by its
+run.
 
 ## What the game server image provides
 
@@ -171,7 +172,7 @@ runs the scenario of that name. A run records both, with `timeout_seconds`.
 
 For a run the agent passes the scenario's limit to the command, waits 30 s
 longer for the container, and then records `timeout` and removes it. The
-`check` lock expires 150 s after the limit. Until 0.4.0 there was one wait of
+`check` lock expires 180 s after the limit. Until 0.4.0 there was one wait of
 180 s for every check and the command's own deadline of 150 s, which ended
 `chain` (about 3 min) and a slow `seize` as `timeout`.
 `STAVKA_CHECK_TIMEOUT_SECONDS` is unset by default; set, it replaces the wait

@@ -110,8 +110,10 @@ export class Host extends Context.Service<Host, HostShape>()("@stavka/host-agent
 const SERVER_LOCK = "server";
 const CHECK_LOCK = "check";
 const SERVER_LOCK_TTL_MS = 10 * 60 * 1000;
+/** How long a check may spend, before its own work, on what earlier ones left behind. */
+const CLEANUP_SECONDS = 30;
 /** How long past a check's wait its lock lasts, for the agent's own steps around the container. */
-const CHECK_LOCK_MARGIN_SECONDS = 120;
+const CHECK_LOCK_MARGIN_SECONDS = 120 + CLEANUP_SECONDS;
 /** How many of the newest log lines are searched for a filter or a marker. */
 const LOG_SCAN_LINES = 5000;
 /**
@@ -686,6 +688,8 @@ export const HostLive = Layer.effect(
       removeLeftovers.pipe(
         // Only then: a leftover is known by its run, so its record must not go first.
         Effect.andThen(store.pruneRuns(KEEP_RUNS)),
+        // The lock covers this much and no more; what is left goes at the next check.
+        Effect.timeout(Duration.seconds(CLEANUP_SECONDS)),
         Effect.ignore,
         Effect.andThen(executeCheck(run)),
         // The run releases the slot itself; this covers one that was cut short.
