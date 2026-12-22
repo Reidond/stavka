@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { usd, utcDay } from "../format";
 import { useNow, usePolled } from "../hooks";
-import { serverTone } from "../host-view";
+import { bridgeView, serverTone } from "../host-view";
 import { cn, type Tone } from "../kit/cn";
 import { Dot } from "../kit/feedback";
 import { staleAfterMs } from "../live-view";
@@ -71,6 +71,8 @@ export function useOverview(interval = SESSIONS_MS) {
     now - sessions.updatedAt > staleAfterMs(interval);
 
   const status = host.error === undefined ? host.data : undefined;
+  // The server can run for hours after its bridge gave up: no session is live then.
+  const bridgeStopped = status?.reachable === true && bridgeView(status.server).stopped !== null;
   const rows = usage.error === undefined ? usage.data?.rows : undefined;
   const spend = rows === undefined ? "—" : usd(rows.reduce((sum, row) => sum + row.spend_usd, 0));
   const calls = rows?.reduce((sum, row) => sum + row.calls, 0);
@@ -82,6 +84,7 @@ export function useOverview(interval = SESSIONS_MS) {
     degraded,
     sessionsFailed,
     status,
+    bridgeStopped,
     spend,
     calls,
     refresh: () => {
@@ -100,6 +103,7 @@ export function StatusChips() {
     degraded,
     sessionsFailed,
     status,
+    bridgeStopped,
     spend,
   } = useOverview();
 
@@ -122,14 +126,18 @@ export function StatusChips() {
         tone={
           status === undefined
             ? "neutral"
-            : status.reachable
+            : status.reachable && !bridgeStopped
               ? serverTone[status.server.state]
               : "red"
         }
-        frame={status !== undefined && !status.reachable ? "bad" : "quiet"}
+        frame={status !== undefined && (!status.reachable || bridgeStopped) ? "bad" : "quiet"}
         title="The game server on the host, as the host agent last reported it"
       >
-        {status === undefined ? "—" : status.reachable ? status.server.state : "unreachable"}
+        {status === undefined
+          ? "—"
+          : status.reachable
+            ? `${status.server.state}${bridgeStopped ? ", bridge stopped" : ""}`
+            : "unreachable"}
       </Chip>
       <Chip
         to="/models"

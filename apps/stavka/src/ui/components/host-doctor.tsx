@@ -39,7 +39,11 @@ export function DoctorPanel(props: { readonly now: number }) {
           <FailureBanner title="The doctor report could not be read" error={doctor.error} />
         </div>
       )}
-      {report === undefined ? null : (
+      {report === undefined ? (
+        doctor.error === undefined ? (
+          <p className="m-0 p-3 text-sm text-fg-muted">Reading the doctor report…</p>
+        ) : null
+      ) : (
         <div className="flex flex-col gap-3 p-3">
           <dl className="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
             <Fact label="Host agent">{report.agent_version}</Fact>

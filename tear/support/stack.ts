@@ -88,6 +88,10 @@ const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" } as const;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+/** `Stack.lostTime`: the pause between two beats, and what one takes on a machine that keeps up. */
+const BEAT_MS = 50;
+const BEAT_COST_MS = 20;
+
 /**
  * Keys that hold wall-clock values, and the session id, which is new for every
  * trial of a process: they are left out of what a test compares.
@@ -266,6 +270,59 @@ export class Stack {
   }
 
   /**
+   * Saves the mapping every stack starts with. A save probes each new model,
+   * and the stand-in answers a probe at once: a probe that ran into its 10 s
+   * deadline says that the machine stood still (a CI runner that starts eight
+   * stacks at once), so the mapping is saved once more. Any other answer, and
+   * a second timeout, is an error.
+   */
+  async saveTiers(): Promise<void> {
+    for (let attempt = 1; ; attempt += 1) {
+      const saved = await this.operator("PUT", "/models/tiers", TIERS);
+      if (saved.status === 200) return;
+      const probes = (saved.body as { error?: { probes?: ReadonlyArray<{ status?: string }> } })
+        ?.error?.probes;
+      const stoodStill =
+        probes !== undefined &&
+        probes.some((probe) => probe.status === "timeout") &&
+        probes.every((probe) => probe.status === "timeout" || probe.status === "ok");
+      if (stoodStill && attempt === 1) continue;
+      throw new Error(
+        `saving the tier mapping answered ${saved.status}: ${JSON.stringify(saved.body)}`,
+      );
+    }
+  }
+
+  /**
+   * Measures how long the machine keeps the inference Worker from working,
+   * until `stop`, which returns the milliseconds lost: beside the work under
+   * test, every `BEAT_MS` a request the Worker refuses by its path alone, with
+   * no model, storage or timer behind it. What such a beat takes beyond
+   * `BEAT_COST_MS` the Worker did not get to run, and neither did its deadlines.
+   * Only time before `stop` counts: a pause after the answer did not delay it.
+   */
+  lostTime(): { readonly stop: () => Promise<number> } {
+    let stoppedAt = Number.POSITIVE_INFINITY;
+    let lost = 0;
+    const beats = (async () => {
+      while (Date.now() < stoppedAt) {
+        const started = Date.now();
+        await sleep(BEAT_MS);
+        if (Date.now() < stoppedAt) await this.inference("GET", "/beat");
+        const ended = Math.min(Date.now(), stoppedAt);
+        lost += Math.max(0, ended - started - BEAT_MS - BEAT_COST_MS);
+      }
+    })();
+    return {
+      stop: async () => {
+        stoppedAt = Date.now();
+        await beats;
+        return lost;
+      },
+    };
+  }
+
+  /**
    * Scripts what the Workers AI stand-in answers: each entry answers the next
    * model call whose body contains `contains` (and names `model`, when given),
    * `times` times (default once; 0 for every match). See `ai-script.mjs`.
@@ -415,12 +472,7 @@ const start = async (commanderVars: Readonly<Record<string, string>>): Promise<S
 
   // No tier resolves a model until the owner saves a mapping, and a save
   // probes each model: those probes are answered by the stand-in itself.
-  const saved = await stack.operator("PUT", "/models/tiers", TIERS);
-  if (saved.status !== 200) {
-    throw new Error(
-      `saving the tier mapping answered ${saved.status}: ${JSON.stringify(saved.body)}`,
-    );
-  }
+  await stack.saveTiers();
   return stack;
 };
 

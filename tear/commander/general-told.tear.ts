@@ -3,7 +3,7 @@
 // and answers it with one of two plans: a reinforcement at the headquarters,
 // or an attack on a base the game says cannot be taken. Three facts of the
 // document are held against what the Commander then does:
-// - a reinforcement ordered when the document said `can_reinforce` is not
+// - a reinforcement ordered when `reinforcements_left` is above 0 is not
 //   refused for the reserve or the cap;
 // - a refused order is read back with the squad it was for, so that one of
 //   several can be told from another;
@@ -43,13 +43,13 @@ interface State extends Granted {
   grantEpoch: number;
   /** Plans answered so far. */
   answered: number;
-  /** For each call answered with a reinforcement, by its number: what `can_reinforce` said. */
+  /** For each call answered with a reinforcement, by its number: whether `reinforcements_left` was above 0. */
   told: Record<string, boolean>;
 }
 
 /** What the test reads of the situation document. */
 interface Situation {
-  readonly resources: { readonly can_reinforce: boolean } | null;
+  readonly resources: { readonly reinforcements_left: number } | null;
   readonly groups: ReadonlyArray<{ readonly id: string }>;
   readonly recent_decisions: ReadonlyArray<{
     readonly intent: string;
@@ -118,7 +118,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       const squad = situation.groups[0]?.id ?? "g-nobody";
       state.answered += 1;
       if (action.plan === "reinforce")
-        state.told[number] = situation.resources?.can_reinforce === true;
+        state.told[number] = (situation.resources?.reinforcements_left ?? 0) > 0;
       const decision = {
         // The epoch the plan was written in, and the call it answers.
         intent: `E${epochOf(situation) ?? 0}: ${action.plan} #${number}`,
@@ -189,8 +189,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       );
       assert(
         refused === undefined,
-        "can-reinforce-is-true",
-        `the general was told can_reinforce: true and its reinforcement was refused: ${refused?.reason}`,
+        "reinforcements-left-is-true",
+        `the general was told it could reinforce and its reinforcement was refused: ${refused?.reason}`,
       );
     }
   },

@@ -14,6 +14,8 @@ export type OperatorClient = Effect.Success<typeof makeClient>;
 export interface Failure {
   readonly code: string;
   readonly message: string;
+  /** What is known to have happened, when it is less than the failed call's own title would say. */
+  readonly title?: string;
 }
 
 export type Outcome<A> =
@@ -24,7 +26,7 @@ export type Outcome<A> =
  * The network, or an Access session that expired and redirected the request
  * to the login page, which a reload fixes.
  */
-const BROKEN: Failure = {
+export const BROKEN: Failure = {
   code: "REQUEST_FAILED",
   message: "The request did not complete. If this persists, reload to sign in again.",
 };
