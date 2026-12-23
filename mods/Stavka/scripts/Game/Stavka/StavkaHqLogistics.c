@@ -239,6 +239,8 @@ class StavkaHqDelivery
   // A failed boarding try waits this long (from settleAt) for a stock
   // unsafe-area reaction of a member to end before the next try.
   float settleAt = -1;
+  // Seconds the first boarding waited for the squad to come together.
+  float gathered;
   // Detour evidence for one drive goal: where the truck stood when the
   // stall window last began, and detour time already granted.
   vector stallAnchor;
@@ -325,6 +327,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // How long a failed boarding try waits for a member's stock unsafe-area
   // reaction (SCR_CampaignBuildingLayoutComponent) to settle.
   static const float SETTLE_SECONDS = 45;
+  // How long the first boarding waits for a soldier of a crew that just built
+  // a base and is still far behind the others.
+  static const float GATHER_SECONDS = 120;
   // The stock load waypoint moves supplies every 2 s; no gain for this long
   // ends the load.
   static const float LOAD_SECONDS = 30;
@@ -739,6 +744,14 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // Members are here: boarding starts, once; waiting was no attempt.
     if (delivery.stage == "crew")
     {
+      if (delivery.gathered < GATHER_SECONDS && StavkaHqConstruction.Scattered(delivery.group))
+      {
+        if (delivery.gathered == 0) Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the squad waits up to " + GATHER_SECONDS.ToString() + " s for its last soldier before it boards; not aboard: " + NotAboard(delivery) + ".", LogLevel.NORMAL);
+        delivery.gathered += TICK_SECONDS;
+        delivery.why = "crew_gathering";
+        return;
+      }
+      if (delivery.why == "crew_gathering") delivery.why = "-";
       Board(delivery);
       return;
     }
@@ -1211,6 +1224,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // move to the truck failing or pending (seen: SCR_AIMoveActivity failed,
     // the waypoint completed and get-in never started). No player priority.
     vector gather = delivery.truck.GetOrigin();
+    StavkaHqConstruction.LeadFromBehind(delivery.group, gather);
     SCR_BoardingEntityWaypoint waypoint = SCR_BoardingEntityWaypoint.Cast(SpawnWaypoint(GET_IN_WAYPOINT, gather));
     if (!waypoint)
     {

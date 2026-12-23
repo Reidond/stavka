@@ -1223,14 +1223,14 @@ class StavkaHqSquads
 
   // The idle squad nearest `near` that may be leased, or null. Membership
   // and player precedence are read again now, not from the last tick, so a
-  // squad a player took since is never lent.
-  StavkaHqSquad IdleNear(vector near)
+  // squad a player took since is never lent. Never the squad `avoid`.
+  StavkaHqSquad IdleNear(vector near, string avoid = "")
   {
     StavkaHqSquad best;
     float bestDistance = float.MAX;
     foreach (StavkaHqSquad squad : squads)
     {
-      if (squad.phase != "idle" || !squad.group || !squad.lessee.IsEmpty()) continue;
+      if (squad.phase != "idle" || !squad.group || !squad.lessee.IsEmpty() || squad.id == avoid) continue;
       Track(squad);
       if (squad.alive <= 0 || !PlayerHold(squad).IsEmpty() || OutsideOrder(squad)) continue;
       float distance = vector.DistanceXZ(Position(squad), near);
@@ -1268,8 +1268,8 @@ class StavkaHqSquads
   // selected: the idle squad nearest `near`, or one recruited for it through
   // the same gates and price. One per Establish task. The squad id, or "" and
   // why. The lessee orders the group (LeasedGroup) until it Returns it once,
-  // or the game ends the lease (GetOnLeaseEnded).
-  string Lease(string lessee, vector near, string establishTaskId, out string why)
+  // or the game ends the lease (GetOnLeaseEnded). Never the squad `avoid`.
+  string Lease(string lessee, vector near, string establishTaskId, out string why, string avoid = "")
   {
     // The seat is back and only this file's next tick has not seen it: resume
     // now, so a waiting squad can be leased before it is sent elsewhere.
@@ -1286,7 +1286,7 @@ class StavkaHqSquads
     }
     if (!why.IsEmpty()) { Log("no lease for " + lessee + ": " + why + "."); return ""; }
     float now = Now();
-    StavkaHqSquad squad = IdleNear(near);
+    StavkaHqSquad squad = IdleNear(near, avoid);
     if (!squad)
     {
       if (now < nextRecruit) { why = "the next recruitment is in " + Math.Ceil(nextRecruit - now).ToString() + " s"; return ""; }

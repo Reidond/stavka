@@ -3,6 +3,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqHandback 1
 //   [-stavkaSmokeHqFaction US|USSR]            (default US)
 //   [-stavkaSmokeHqHandbackCase drive|layout]  (default: both, in this order)
+//   [-stavkaSmokeHqHandbackBy outage]          (default: a player takes the role)
 //   [-stavkaSmokeMinutes N]                    (default 40; the wall on world time)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
@@ -20,6 +21,9 @@
 //   layout  the role is taken with a paid layout partly built. Once it is
 //           back, the same layout must be worked on again and be built, with
 //           the one charge it had.
+// With `outage` the seat is not taken but lent: the fixture answers `degraded`
+// (SIMULATED: a Commander without a model) and then `llm` again; nobody is
+// assigned to the task.
 // In both, nothing Stavka does may change while the role is held, and the
 // truck's box may only ever lose the one catalog price. A delivery that fails
 // before anything is placed is followed by another site; a case that never came
@@ -49,6 +53,8 @@ class StavkaHqHandbackSmoke
   string engine = "US";
   bool wantDrive = true;
   bool wantLayout = true;
+  bool outage;
+  float lentAt;
   ref array<string> results = {};
   ref array<string> unproven = {};
   bool failed;
@@ -56,7 +62,7 @@ class StavkaHqHandbackSmoke
   float wall = 40 * 60;
   float startedAt = -1;
   float lastStep;
-  // settle | control | option | task | drive | site | held | assigned | again | built
+  // settle | control | option | task | drive | site | lending | held | assigned | again | built
   string phase = "settle";
   float phaseAt;
   int selections;
@@ -96,6 +102,8 @@ class StavkaHqHandbackSmoke
       wantDrive = named != "layout";
       wantLayout = named != "drive";
     }
+    string by;
+    outage = System.GetCLIParam("stavkaSmokeHqHandbackBy", by) && by == "outage";
     StavkaConfig shared = new StavkaConfig();
     shared.enabled = true;
     shared.hqMode = true;
@@ -208,6 +216,37 @@ class StavkaHqHandbackSmoke
   {
     which = name;
     truck = vehicle;
+    if (outage)
+    {
+      lentAt = now;
+      wire.mode = "degraded";
+      Log("SIMULATED: the Commander has no model (mode degraded).");
+      Enter("lending", now);
+      return;
+    }
+    Read();
+    SetCommander(FAKE_PLAYER_ID);
+    Enter("held", now);
+  }
+
+  // The next reply lends the seat; the squads and construction see it at their
+  // next one-second step, and from then on nothing may change.
+  void Lending(StavkaHq hq, float now)
+  {
+    if (!hq.yielded)
+    {
+      lentAt = now;
+      Late(now, CONTROL_SECONDS, "a tick reply in mode degraded lends the seat to the game");
+      return;
+    }
+    if (now - lentAt < 2) return;
+    Read();
+    Enter("held", now);
+  }
+
+  // What holds from here on.
+  void Read()
+  {
     box = StavkaHqConstruction.Supplies(truck);
     before = StavkaHqPlayerCounters.Read(engine);
     valueAt = StavkaHqConstructionChecks.BuildValue(engine, taskId);
@@ -216,8 +255,6 @@ class StavkaHqHandbackSmoke
     holdFault = "";
     assignedFault = "";
     Log(which + ": the role is taken with " + taskId + " open: box " + Math.Round(box).ToString() + ", build " + Math.Round(valueAt).ToString() + "/" + Math.Round(required).ToString() + "; " + before.Text() + ".");
-    SetCommander(FAKE_PLAYER_ID);
-    Enter("held", now);
   }
 
   // What changed since the takeover that only Stavka could have done, or "".
@@ -236,6 +273,16 @@ class StavkaHqHandbackSmoke
     string changed = Changed();
     if (holdFault.IsEmpty() && !changed.IsEmpty()) holdFault = changed;
     if (now - phaseAt < HOLD_SECONDS) return;
+    if (outage)
+    {
+      Check(hq.yielded && !hq.InControl() && !Establish(hq), which + ": the seat is lent to the game and no Establish option is listed", "seat " + hq.seat);
+      Check(holdFault.IsEmpty(), which + ": while the seat is lent Stavka does nothing: no order, recruitment, build, charge or work", holdFault);
+      wire.mode = "llm";
+      backAt = now;
+      Log("SIMULATED: the Commander has its model back (mode llm).");
+      Enter("again", now);
+      return;
+    }
     Check(hq.seat == "player" && !Establish(hq), which + ": the seat is the player's and no Establish option is listed", "seat " + hq.seat);
     Check(holdFault.IsEmpty(), which + ": while the role is held Stavka does nothing: no order, recruitment, build, charge or work", holdFault);
     string stopped = StavkaHqConstructionChecks.Takeover(engine, taskId);
@@ -377,6 +424,7 @@ class StavkaHqHandbackSmoke
       Enter("task", now);
       return;
     }
+    if (phase == "lending") { Lending(hq, now); return; }
     if (phase == "held") { Held(hq, now); return; }
     if (phase == "assigned") { Assigned(hq, now); return; }
     if (phase == "again") { Again(hq, now); return; }
