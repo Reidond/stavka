@@ -30,6 +30,8 @@ class StavkaHqSiteWay
   vector at;
   // 1: a way in; 2: no road near enough to tell; 0: not judged yet; -1: none.
   int state;
+  // World time from which the verdict is told (StavkaHqLogistics.Way).
+  float tellAt;
   float askedAt = -1;
   string evidence;
   // The places on the ring that join a road.

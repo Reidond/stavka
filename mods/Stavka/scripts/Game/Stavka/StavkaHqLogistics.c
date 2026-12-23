@@ -503,7 +503,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   }
 
   // Judged once per point and match, one point at a time and one a second at
-  // most, a share each frame (Judge).
+  // most, a share each frame (Judge). The verdict is told from the seat's next
+  // refresh on: an order that comes before it finds the options it was given for.
   override int Way(string faction, vector placePos)
   {
     StavkaHqSiteWay way = SiteWay(placePos);
@@ -513,14 +514,16 @@ class StavkaHqLogistics : StavkaHqTruckSource
       way.at = placePos;
       m_Ways.Insert(way);
     }
+    float now = StavkaHqSquads.Now();
+    if (way.state != 0 && now < way.tellAt) return 0;
     if (way.state != 0) return way.state;
     NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
     AIPathfindingComponent paths = Paths(FindTruck(faction));
     // Nothing to judge with: the drive itself will tell.
     if (!mesh || !paths) return 1;
-    float now = StavkaHqSquads.Now();
     if (!way.Loaded(mesh, now) || m_Judging || now - m_JudgedAt < TICK_SECONDS) return 0;
     m_JudgedAt = now;
+    way.tellAt = now + TICK_SECONDS;
     m_Judging = way;
     m_JudgingFor = faction;
     m_JudgingWith = paths;
