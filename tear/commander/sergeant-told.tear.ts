@@ -7,7 +7,7 @@
 // Every call of the tier must show the squad as it is now or, when it was made
 // just before the last report, as it was then. The sergeants are too unsure to
 // be acted on, so nothing but the general and the game changes anything.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, OBJECTIVES, type Receipt, type Vector3 } from "../support/wire.ts";
@@ -19,7 +19,6 @@ import { sergeants } from "./scripted.ts";
 import { report, standing } from "./standing.ts";
 
 const SQUAD = "g-alpha";
-const ISSUE = "https://github.com/Reidond/stavka/issues/287";
 const [, AIRPORT] = OBJECTIVES;
 /** 500 m east of the airport and nearer to it than to any other base. */
 const POST: Vector3 = [AIRPORT.position[0] + 500, 1.2, AIRPORT.position[2]];
@@ -50,8 +49,6 @@ interface Scene {
   readonly soldiers: number;
   readonly order: string;
   readonly airport: Airport;
-  /** The order was carried out, and the squad has had none since. */
-  readonly finished: boolean;
 }
 
 type Act =
@@ -120,7 +117,6 @@ const QUIET: Scene = {
   soldiers: 6,
   order: "none",
   airport: "in sight",
-  finished: false,
 };
 
 export default test<Act, State, { stavka: typeof stack }>({
@@ -197,7 +193,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           ? { command_id, status, reason: "order_timeout" }
           : { command_id, status },
       );
-      state.now = { ...state.now, order: "none", finished: status === "completed" };
+      state.now = { ...state.now, order: "none" };
     } else {
       const { op: _, ...seen } = action;
       state.now = { ...state.now, ...seen };
@@ -223,15 +219,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (state.decided === 0) return;
     const scenes = [state.now, state.before].filter((scene) => scene.enemies !== "none");
     const right = scenes.map((scene) => sorted(facts(scene)));
-    const finished = scenes
-      .filter((scene) => scene.finished)
-      .map((scene) => sorted(facts({ ...scene, order: "attack_group" })));
     for (const call of w.snapshots.stavka.scripted.slice(state.asked)) {
       for (const told of Object.values(askedOf(call).state?.groups ?? {})) {
         const shown = sorted(told as Readonly<Record<string, unknown>>);
-        if (!right.includes(shown) && finished.includes(shown)) {
-          knownBug("a-finished-order-is-told-as-running", { issue: ISSUE });
-        }
         assert(
           right.includes(shown),
           "a-sergeant-is-told-what-the-game-reported",
