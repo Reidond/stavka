@@ -319,6 +319,15 @@ export const Meta = Schema.Struct({
 });
 export type Meta = typeof Meta.Type;
 
+/**
+ * What stays of a forgotten session: the numbers its commands and its model
+ * requests had reached. The game keeps a receipt for every command id and the
+ * inference service an answer for every request id, so the session that
+ * begins afterwards goes on from them.
+ */
+export const Forgotten = Schema.Struct({ next_command: Nat, next_request: Nat });
+export type Forgotten = typeof Forgotten.Type;
+
 export const World = Schema.Struct({
   mission: Schema.NullOr(MissionState),
   resources: Schema.NullOr(Resources),

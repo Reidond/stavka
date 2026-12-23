@@ -22,6 +22,11 @@ const PRUNE_EVERY_MS = 3_600_000;
 export interface RegistryShape {
   readonly upsert: (summary: SessionSummary) => Effect.Effect<void, StorageError>;
   readonly list: Effect.Effect<SessionList, StorageError>;
+  /** Takes a session's row off the list; answers whether there was one. */
+  readonly remove: (address: {
+    readonly session_id: string;
+    readonly faction: string;
+  }) => Effect.Effect<boolean, StorageError>;
 }
 
 /** The small index behind `listSessions`: one summary per session and faction. */
@@ -50,6 +55,7 @@ export const RegistryLive = Layer.effect(
           yield* pruned(now);
           yield* repo.upsert(summary, now);
         }),
+      remove: (address) => repo.remove(address.session_id, address.faction),
       list: Effect.gen(function* () {
         const now = yield* time.now;
         yield* pruned(now);

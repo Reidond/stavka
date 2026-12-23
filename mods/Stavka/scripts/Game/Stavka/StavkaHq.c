@@ -410,6 +410,14 @@ class StavkaHq
     return m_sIntent;
   }
 
+  // Lent to the game for a while under a grant that still runs: the Commander
+  // is silent or has no model, and no player holds the role.
+  bool Lent()
+  {
+    SCR_CampaignFaction faction = OwnFaction();
+    return yielded && granted && !released && faction && faction.IsAICommander();
+  }
+
   void Publish()
   {
     bool control = InControl();
