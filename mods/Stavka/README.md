@@ -897,6 +897,12 @@ file is the disclosed adaptation, and the only one:
    The plain `AIWaypoint_GetOut` first gathers the whole group at the
    point, so one soldier the truck left behind kept the others sitting in
    it for up to three and a half minutes of the 240 s the step has.
+   A crew is out in 6 to 8 s, but about one soldier in thirty never ended
+   his get-out: he sat on in the truck, the walk below was never ordered and
+   no later delivery could use the truck. So 15 s after the order his get-out
+   is ended with the game's `Fail()` and he gets a new one; 15 s later he is
+   put out at the door the way the game's editor does it
+   (`EGetOutType.TELEPORT`); and 15 s after that the crew walks without him.
 
    Once they are out, the soldier with the shortest open way to the spot
    leads the walk. A group walks in formation on its leader, and left alone
@@ -904,7 +910,7 @@ file is the disclosed adaptation, and the only one:
    there first. The game's path does not know parked vehicles either: a
    straight way through the truck ends with the leader stuck against it. If a
    vehicle stands in the way, the walk goes first to the nearest point with an
-   open way past it. Nobody is moved by hand. A crew that goes on to
+   open way past it. Nobody is moved by hand on that walk. A crew that goes on to
    the next delivery first waits, up to 120 s, for a soldier still more than
    60 m from another: he comes to them by himself. Then the soldier farthest
    from the truck leads again: the game's next boarding walks everybody to
@@ -1129,6 +1135,26 @@ These are the game's Move waypoints; nothing else moves the truck. Six tries,
 ends `stuck`. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
+A parked truck needs about 10 s to start: the driver plans its way, releases
+the handbrake and starts the engine first. So after every drive order, the ones
+of a back-off too, standing still is no jam until the truck has moved 1 m or
+20 s have passed. A truck that has still not moved by then gets the same order
+once more, and only after that a back-off. Before this rule the 8 s ran out as
+the truck pulled away, and nearly every delivery began with a needless back-off:
+a turn on the spot that at some headquarters was a jam of its own.
+
+When a boarding ended on the leader alone (below), a soldier left behind on foot
+follows the same order on his own. When he gets stuck, the game ends the order
+for the whole squad, and the truck stops wherever it is. More than 60 m from
+the goal it therefore gets the same order again at once: `the game ended the
+drive order <n> m from the goal; the same drive order again`. A soldier who is
+stuck for good would end that one too, some 9 s later. The game moves a group in
+parts, each vehicle's crew and those on foot, and only the last end the order,
+so from then on he follows as one of the truck's crew
+(`AIGroupMovementComponent.MoveAgentToHandler`, as the game does when a soldier
+gets in) until the drive is over. The 120 s without progress below still bound
+this.
+
 A delivery that cannot happen is reported once per task
 (`StavkaHqConstruction.TruckUnavailable`) with one of `no_truck`, `no_squad`,
 `no_supplies`, `unreachable` (the game's path finding has no way to the site),
@@ -1147,6 +1173,20 @@ the leased squad with its living members (`groups` 1, `members_alive`), which
 `hq.tasks[].activity` carries with stage `moving`. After an accepted offer
 construction counts its own crew.
 
+A squad whose nearest soldier is more than 60 m from the truck walks to it
+first (stage `walk`): its truck may stand a kilometre away, at the last site it
+served. The boarding tries below begin when it is there, so their time is for
+getting in and no new try breaks into the way. The walk is the game's Move to a
+point 10 m beside the truck, done when everybody is within 10 m of that point:
+the get-in order leads to the truck's middle, where whoever comes first is stuck
+against the truck, and that ends the order for all while the others are still on
+their way. The walk has one second for each metre and 60 s more (squads make
+about 3 m/s). It is ordered again when the game ended it early or nobody came
+10 m nearer in 60 s. Once the first soldier is at the truck, the others are
+waited for as long as they come 10 m nearer every 20 s. Logged: `the squad walks
+to the truck, <n> m; ...` and `the walk to the truck ends after <n> s, the squad
+<n> to <n> m from it`.
+
 Boarding uses the game's get-in waypoint as the game's own get-in command
 places it (`SCR_ContextGetInGroupCommand`, `Configs/Commanding/Commands.conf`):
 at the truck, with that command's 20 m completion radius and no player
@@ -1159,14 +1199,18 @@ waypoint asks for the wheel only, so one member boards; the others keep their
 stock orders. A failed try waits, uncounted and for at most 45 s, while a
 non-leader member runs the game's unsafe-area reaction
 (`SCR_AIMoveFromUnsafeAreaBehavior`, which `SCR_CampaignBuildingLayoutComponent`
-broadcasts around a layout being built). The first try always uses the
-prefab's `All` gate. A disclosed adaptation: a retry after `All` failed, with
+broadcasts around a layout being built). The first try uses the prefab's `All`
+gate. A disclosed adaptation: a retry after `All` failed or a try after a walk
+that not everybody ended, with
 the real leader within 20 m of the truck and a non-leader member held by that
 reaction or more than 20 m from the truck, completes on the leader instead
 (`AIWaypoint.SetCompletionType(EAIWaypointCompletionType.Leader)`, which
 `SCR_AIDecoTestIsInVehicleCondition` reads as "the leader sits in a vehicle"),
 asks for the wheel and cargo, and logs who was apart and where. No member is
-detached, moved, or left out of the lease.
+detached, moved, or left out of the lease. Such a try ends as the leader sits
+down, often while the driver is still getting in, and a new order would call the
+driver back: so while the wheel is reserved for a soldier, the next try waits up
+to 30 s for him.
 
 When the game reports a stock `STUCK` for the squad's move on this truck's
 current drive order (the group utility's move-failed event: the truck as the
