@@ -438,22 +438,25 @@ export const HostLive = Layer.effect(
      */
     const follow = (deadline: number, crashEnds: boolean) =>
       Effect.gen(function* () {
-        let current = yield* status;
-        const startedAt = current.started_at_ms;
-        const crashed = () =>
-          current.state === "failed" ||
-          (current.started_at_ms !== null && current.started_at_ms !== startedAt);
+        // The restart before this set Podman's count to 0, so any other is from a crash since.
+        const look = Effect.gen(function* () {
+          const found = yield* podman.inspect(server);
+          const current = yield* status;
+          const again = Option.isSome(found) && (found.value.restarts ?? 0) > 0;
+          return { current, crashed: again || current.state === "failed" };
+        });
+        let seen = yield* look;
         while (
-          current.bridge?.state !== "connected" &&
-          current.bridge?.state !== "stopped" &&
-          isUp(current.state) &&
-          !(crashEnds && crashed()) &&
+          seen.current.bridge?.state !== "connected" &&
+          seen.current.bridge?.state !== "stopped" &&
+          isUp(seen.current.state) &&
+          !(crashEnds && seen.crashed) &&
           (yield* Clock.currentTimeMillis) < deadline
         ) {
           yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
-          current = yield* status;
+          seen = yield* look;
         }
-        return { current, crashed: crashed() };
+        return seen;
       });
 
     /** Go back to the build from before, once, whatever becomes of it; what to say about that. */

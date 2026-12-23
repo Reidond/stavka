@@ -15,13 +15,14 @@ const BAD = [
   "crashes",
   "crashes-once",
   "crashes-then-connects",
+  "crashes-first",
   "unanswered",
   "refused",
 ] as const satisfies ReadonlyArray<Game>;
 
 /** Whether a server that loads such a build ends up connected, if it is left alone. */
 const connectsOn = (game: Game | undefined): boolean =>
-  game === "connects" || game === "crashes-then-connects";
+  game === "connects" || game === "crashes-then-connects" || game === "crashes-first";
 
 type Build = (typeof BUILDS)[number];
 interface InstallAct {

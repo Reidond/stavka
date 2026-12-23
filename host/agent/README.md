@@ -143,8 +143,9 @@ An install that waits (`wait_seconds` above 0) goes back to the build that ran
 before it when
 
 - the server crashed on the new build before the bridge connected: Podman
-  reports it as crashed, or started it again, even if that process has
-  connected by then; or
+  reports it as crashed, or its `RestartCount` is above 0, even if the process
+  it started again has connected by then. A restart by hand or by the agent
+  sets that count to 0 (seen on podman 6.2.1); or
 - the bridge of the new build stopped, or did not connect, and the bridge of the
   build before it was connected when the install began. That it was connected
   shows that the profile, the credentials and the Commander were in order.

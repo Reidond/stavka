@@ -17,7 +17,7 @@ import { Agent, BUILDS, type Reply } from "./support/agent.ts";
 import type { Game } from "./support/fake-podman.ts";
 
 /** The crashes are `install-truth.tear.ts`'s and `way-back.tear.ts`'s. */
-type Up = Exclude<Game, "crashes" | "crashes-once" | "crashes-then-connects">;
+type Up = Exclude<Game, `crashes${string}`>;
 const GAMES: ReadonlyArray<Up> = ["connects", "unanswered", "refused", "no-addon"];
 const STATE: Record<Up, string> = {
   connects: "connected",

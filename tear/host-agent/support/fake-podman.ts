@@ -32,7 +32,8 @@ export type Outcome = "passed" | "failed" | "blocked" | "timeout" | "no-result" 
  * stops its bridge for good, run without a word from the addon (it did not
  * load), crash on the way up until Podman gives up on it, or crash once a
  * moment later, whereupon Podman starts it again (`--restart=on-failure`) and
- * the next process says nothing, or connects.
+ * the next process says nothing, or connects; or do the last of these before
+ * Podman has answered the call that started it.
  */
 export type Game =
   | "connects"
@@ -41,7 +42,8 @@ export type Game =
   | "no-addon"
   | "crashes"
   | "crashes-once"
-  | "crashes-then-connects";
+  | "crashes-then-connects"
+  | "crashes-first";
 
 /**
  * How the game server's unit starts the game: with the addon from the
@@ -94,6 +96,8 @@ export interface Container {
   /** The kernel ended it because its memory ran out. */
   oomKilled?: boolean;
   startedAtMs: number | null;
+  /** How often Podman started it again by itself since someone last did (podman 6.2.1). */
+  restarts?: number;
   readonly createdAtMs: number;
   readonly labels: Readonly<Record<string, string>>;
   readonly create: CreateBody | null;
@@ -486,6 +490,7 @@ export class FakePodman {
     entry.exitCode = null;
     entry.oomKilled = false;
     entry.startedAtMs = now;
+    entry.restarts = game === "crashes" ? 5 : game === "crashes-first" ? 1 : 0;
     entry.log.push({
       atMs: now,
       text: `reforger: mission epoch ${this.#epoch} for this game process`,
@@ -496,15 +501,17 @@ export class FakePodman {
       entry.exitCode = 139;
       return;
     }
+    if (game === "crashes-first") entry.log.push({ atMs: now, text: "ENGINE    (F): Crashed" });
     if (game === "crashes-once" || game === "crashes-then-connects") {
       this.#crash = setTimeout(() => {
         const again = Date.now() + 5;
         entry.log.push({ atMs: Date.now(), text: "ENGINE    (F): Crashed" });
         entry.startedAtMs = again;
+        entry.restarts = 1;
         if (game === "crashes-then-connects") this.#sayBridge(entry, again, "connects");
       }, CRASH_AFTER_MS);
     }
-    this.#sayBridge(entry, now, game);
+    this.#sayBridge(entry, now, game === "crashes-first" ? "connects" : game);
     entry.log.push({ atMs: now, text: STATISTICS(0) });
   }
 
@@ -623,6 +630,7 @@ export class FakePodman {
               ? "0001-01-01T00:00:00Z"
               : new Date(entry.startedAtMs).toISOString(),
         },
+        RestartCount: entry.restarts ?? 0,
         Config: { Labels: entry.labels, Cmd: entry.command ?? entry.create?.command ?? [] },
       });
     }
