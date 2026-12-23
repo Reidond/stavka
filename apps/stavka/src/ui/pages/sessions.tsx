@@ -22,6 +22,7 @@ import {
   TickAge,
 } from "../components/session-controls";
 import { useAlarm, useHostGlance, useOverview } from "../components/status-chips";
+import { StopAllAi } from "../components/stop-all-ai";
 import { ago, count } from "../format";
 import { serverTone } from "../host-view";
 import { Button } from "../kit/button";
@@ -402,6 +403,7 @@ export function SessionsPage() {
             {sessions.updatedAt === undefined ? null : (
               <span>Updated {ago(sessions.updatedAt, now)}</span>
             )}
+            <StopAllAi sessions={sessions} now={now} />
             <Button
               onClick={() => {
                 overview.refresh();

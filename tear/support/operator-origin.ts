@@ -404,6 +404,14 @@ const answers = (
         },
       ],
     ],
+    [
+      "DELETE",
+      "/api/operator/sessions/grants",
+      () => [
+        200,
+        { stopped: [{ summary: summary({ grant: null, mode: "rule" }), grant }], not_stopped: [] },
+      ],
+    ],
     ["GET", session, () => [200, detail]],
     ["GET", native, () => [200, { ...detail, summary: summary(seat) }]],
     ["PUT", `${native}/mode`, (body) => [200, summary({ ...seat, mode: field(body, "mode") })]],

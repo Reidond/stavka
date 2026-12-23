@@ -78,6 +78,12 @@ const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =
         return yield* sessions.list;
       }).pipe(Effect.mapError(only())),
     )
+    .handle("stopAllAi", () =>
+      Effect.gen(function* () {
+        const sessions = yield* Sessions;
+        return yield* sessions.stopAll;
+      }).pipe(Effect.mapError(only())),
+    )
     .handle("getSession", ({ params }) => operator(params, { op: "getSession" }))
     .handle("forgetSession", ({ params }) =>
       Effect.gen(function* () {
