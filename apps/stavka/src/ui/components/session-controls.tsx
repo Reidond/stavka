@@ -256,6 +256,8 @@ export function SessionControls(props: {
           <Button
             size="sm"
             disabled={busy || blocked !== null}
+            // The keyboard reaches it all the same: its title says why it is off.
+            focusableWhenDisabled={blocked !== null}
             loading={setMode.pending}
             title={blocked ?? undefined}
             onClick={() => void setMode.run("llm")}

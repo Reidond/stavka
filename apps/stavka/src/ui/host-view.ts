@@ -19,7 +19,7 @@ import {
 import { Schema } from "effect";
 
 import type { HostUnreachableReason } from "../api";
-import { span } from "./format";
+import { latency, span } from "./format";
 
 type Tone = "green" | "red" | "orange" | "neutral";
 
@@ -76,6 +76,47 @@ export const installEffects = (server: ServerStatus | null, waitSeconds: number)
       ? "The host does not wait for the Stavka bridge, so it keeps the build even if that does not work."
       : `The host then waits up to ${waitSeconds} s for the Stavka bridge to connect. If the server crashes on the build, or the bridge does not connect where it was connected before, the host goes back to the build before, once, which can take some minutes more.`
   }`;
+
+/**
+ * How an install that has ended is told. With a message the host ended the
+ * wait early: the bridge stopped, or the game server did not stay up on the
+ * build. The message says which, so the title says only what holds for both.
+ */
+export const installEnding = (install: {
+  readonly build: string;
+  readonly status: "connected" | "installed" | "failed";
+  readonly waited_ms: number | null;
+  readonly message?: string | null | undefined;
+}): { readonly tone: "ok" | "warn" | "error"; readonly title: string; readonly text: string } => {
+  const { build, status } = install;
+  const waited = latency(install.waited_ms ?? 0);
+  const message = install.message ?? "";
+  if (status === "connected") {
+    return {
+      tone: "ok",
+      title: `Build ${build} is installed and the bridge connected`,
+      text: `The server restarted and the bridge connected after ${waited}.`,
+    };
+  }
+  if (status === "failed") {
+    return {
+      tone: "error",
+      title: `Build ${build} was not installed`,
+      text: message === "" ? "The host reported no reason." : message,
+    };
+  }
+  return message === ""
+    ? {
+        tone: "warn",
+        title: `Build ${build} is installed, but the bridge has not connected`,
+        text: `The server restarted on the build; the bridge's connected marker did not appear within ${waited}. Read the server log.`,
+      }
+    : {
+        tone: "error",
+        title: `Build ${build} is installed, but the bridge did not connect`,
+        text: message,
+      };
+};
 
 /** What the Host page says about the addon's bridge to the Commander. */
 export interface BridgeView {

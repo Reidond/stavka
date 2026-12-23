@@ -11,6 +11,7 @@ import { ReadFailure } from "./components/read-failure";
 import { RevisionBadge } from "./components/revision-badge";
 import { StatusChips } from "./components/status-chips";
 import { usePolled } from "./hooks";
+import { useKeptFocus } from "./kept-focus";
 import { cn } from "./kit/cn";
 import { Empty, LoadingPane } from "./kit/feedback";
 import { PageHeader, Pane } from "./kit/layout";
@@ -80,6 +81,7 @@ export function Shell() {
   const route = matchRoute(path);
   const main = useRef<HTMLElement>(null);
   const shown = useRef(path);
+  useKeptFocus(main);
   const title = titleOf(route);
   // With the page itself, never a moment after it.
   useLayoutEffect(() => {

@@ -1,6 +1,8 @@
 import type {
+  CommandPage,
   Debrief,
   DecisionDetail,
+  DecisionPage,
   EndMissionRequest,
   GrantRequest,
   RewriteDebriefRequest,
@@ -19,7 +21,12 @@ import type {
 } from "@stavka/protocol";
 import { Context, Effect } from "effect";
 
-import type { EngineError, SessionEngineShape } from "../session/engine";
+import type {
+  CommandPageRequest,
+  DecisionPageRequest,
+  EngineError,
+  SessionEngineShape,
+} from "../session/engine";
 
 /** One call to a session, as it crosses into its Durable Object. */
 export type SessionCall =
@@ -32,6 +39,8 @@ export type SessionCall =
   | { readonly op: "revokeAi" }
   | { readonly op: "setMode"; readonly mode: "rule" | "llm" }
   | { readonly op: "getDebrief" }
+  | { readonly op: "listDecisions"; readonly page: DecisionPageRequest }
+  | { readonly op: "listCommands"; readonly page: CommandPageRequest }
   | { readonly op: "getDecision"; readonly decision_id: string }
   | { readonly op: "endMission"; readonly body: EndMissionRequest }
   | { readonly op: "rewriteDebrief"; readonly body: RewriteDebriefRequest };
@@ -46,6 +55,8 @@ export interface SessionReplies {
   readonly revokeAi: SessionSummary;
   readonly setMode: SessionSummary;
   readonly getDebrief: Debrief;
+  readonly listDecisions: DecisionPage;
+  readonly listCommands: CommandPage;
   readonly getDecision: DecisionDetail;
   readonly endMission: SessionSummary;
   readonly rewriteDebrief: Debrief;
@@ -108,6 +119,10 @@ export const runCall = (
         return engine.setMode(call.mode);
       case "getDebrief":
         return engine.getDebrief;
+      case "listDecisions":
+        return engine.listDecisions(call.page);
+      case "listCommands":
+        return engine.listCommands(call.page);
       case "getDecision":
         return engine.getDecision(call.decision_id);
       case "endMission":

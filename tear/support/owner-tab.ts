@@ -15,6 +15,7 @@ import {
   type Group,
   group,
   OBJECTIVES,
+  type Receipt,
   tickReply,
   type Vector3,
 } from "./wire.ts";
@@ -32,8 +33,12 @@ export type Call =
   | { readonly as: "grant" }
   /** The provider refuses the general's calls from now on, or answers them again. */
   | { readonly as: "model"; readonly refuses: boolean }
+  /** The model writes this as the debrief when the mission ends under a grant. */
+  | { readonly as: "debrief"; readonly markdown: string }
   /** A whole company of new squads joins the mission, and the game collects an order for each. */
   | { readonly as: "company" }
+  /** The game answers these commands in one tick: accepted. */
+  | { readonly as: "accept"; readonly commands: ReadonlyArray<string> }
   /** The page has shown this text. */
   | { readonly as: "shows"; readonly text: string }
   /** The game ends the mission and leaves. */
@@ -50,7 +55,7 @@ export interface Snap {
   readonly writes: ReadonlyArray<Write>;
   /** The running mission's epoch; 0 before the first. */
   readonly epoch: number;
-  /** The id of every command the game received, in the order it did. */
+  /** The id of a command each time the game received it or answered it, in that order. */
   readonly commands: ReadonlyArray<string>;
   /** The session as the Commander has it, or `null` before the first mission. */
   readonly summary: Detail["summary"] | null;
@@ -66,8 +71,12 @@ export interface Trial {
   /** The running mission's last tick. */
   tickId: number;
   readonly commands: string[];
+  /** The squads of every company so far. */
+  readonly squads: Group[];
   /** The script entries that refuse the general. */
   refusals: ReadonlyArray<number>;
+  /** The script entry that writes the debrief. */
+  debriefs: ReadonlyArray<number>;
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -150,19 +159,26 @@ export const startMission = async (
   trial.epoch = epoch;
 };
 
-/** Ticks once more, and keeps the commands of the reply. */
-const tick = async (trial: Trial, groups: ReadonlyArray<Group> | null): Promise<number> => {
+/** Ticks once more, and keeps the commands it answers and those of the reply. */
+const tick = async (
+  trial: Trial,
+  groups: ReadonlyArray<Group> | null,
+  receipts: ReadonlyArray<Receipt> = [],
+): Promise<number> => {
   const { epoch, tickId, stack, session } = trial;
   const reply = await stack.game("tick", {
     ...(groups === null
-      ? deltaTick({ epoch, tickId: tickId + 1, sinceTick: tickId })
-      : fullTick({ epoch, tickId: tickId + 1, groups })),
+      ? deltaTick({ epoch, tickId: tickId + 1, sinceTick: tickId, receipts })
+      : fullTick({ epoch, tickId: tickId + 1, groups, receipts })),
     session_id: session,
   });
   const answer = tickReply(reply);
   if (answer === null) throw new Error(`tick ${tickId + 1} answered ${reply.status}`);
   trial.tickId += 1;
-  trial.commands.push(...answer.commands.map((command) => command.command_id));
+  trial.commands.push(
+    ...receipts.map((receipt) => receipt.command_id),
+    ...answer.commands.map((command) => command.command_id),
+  );
   return answer.commands.length;
 };
 
@@ -170,10 +186,12 @@ const tick = async (trial: Trial, groups: ReadonlyArray<Group> | null): Promise<
 const COMPANY = 64;
 
 const company = async (trial: Trial): Promise<void> => {
-  const squads = Array.from({ length: COMPANY }, (_, at) =>
-    group(`g-${trial.epoch}-${trial.tickId}-${at}`, at % 20),
+  trial.squads.push(
+    ...Array.from({ length: COMPANY }, (_, at) =>
+      group(`g-${trial.epoch}-${trial.tickId}-${at}`, at % 20),
+    ),
   );
-  let ordered = await tick(trial, squads);
+  let ordered = await tick(trial, trial.squads);
   while (ordered < COMPANY) {
     await sleep(100);
     ordered += await tick(trial, null);
@@ -215,7 +233,9 @@ export const ownerTabHost = (
         epoch: 0,
         tickId: 0,
         commands: [],
+        squads: [],
         refusals: [],
+        debriefs: [],
       };
       await until(trial, "the shell", (look) => look.text !== "");
       return trial;
@@ -258,8 +278,31 @@ export const ownerTabHost = (
               ])
             : [];
           return true;
+        case "debrief":
+          await stack.clearScript(trial.debriefs);
+          trial.debriefs = await stack.scriptModelCalls([
+            {
+              model: TIERS["stavka/heavy"].model,
+              answer: {
+                status: 200,
+                json: {
+                  content: [{ type: "text", text: JSON.stringify({ markdown: call.markdown }) }],
+                  stop_reason: "end_turn",
+                  usage: { input_tokens: 10, output_tokens: 10 },
+                },
+              },
+            },
+          ]);
+          return true;
         case "company":
-          await company(trial);
+        case "accept":
+          await (call.as === "company"
+            ? company(trial)
+            : tick(
+                trial,
+                null,
+                call.commands.map((command_id) => ({ command_id, status: "accepted" })),
+              ));
           await until(trial, `tick ${trial.tickId}`, (look) =>
             look.text.includes(`(tick ${trial.tickId})`),
           );
@@ -311,7 +354,7 @@ export const ownerTabHost = (
     async close(trial) {
       await trial.tab.close();
       await trial.edge.close();
-      await trial.stack.clearScript(trial.refusals);
+      await trial.stack.clearScript([...trial.refusals, ...trial.debriefs]);
       if (trial.epoch === 0) return;
       await trial.stack.game("disconnect", {
         ...disconnect(trial.epoch, "trial_over"),

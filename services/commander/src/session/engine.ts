@@ -1,4 +1,5 @@
 import {
+  type CommandPage,
   type Debrief,
   type DebriefCause,
   type DebriefWithoutModel,
@@ -7,8 +8,10 @@ import {
   type DecisionDetail,
   type DecisionEntry,
   type DecisionOrderDetail,
+  type DecisionPage,
   type EndMissionRequest,
   type GrantRequest,
+  LIST_PAGE_LIMIT,
   type LoggedJson,
   type ModelPause,
   type ReceiptEntry,
@@ -145,6 +148,20 @@ export type EngineError =
   | BadRequest
   | StorageError;
 
+/** A page asked for, as `listDecisions` of the contract takes it. */
+export interface DecisionPageRequest {
+  readonly actor?: DecisionRecord["actor"];
+  /** The id of the last decision of the page before. */
+  readonly before?: string;
+  readonly limit?: number;
+}
+
+export interface CommandPageRequest {
+  /** What `commandCursor` made of the last command of the page before. */
+  readonly before?: string;
+  readonly limit?: number;
+}
+
 export interface SessionEngineShape {
   readonly connect: (body: ConnectRequest) => Effect.Effect<ConnectResponse, EngineError>;
   readonly map: (body: MapRequest) => Effect.Effect<Acknowledgement, EngineError>;
@@ -155,6 +172,9 @@ export interface SessionEngineShape {
   readonly revokeAi: Effect.Effect<SessionSummary, EngineError>;
   readonly setMode: (mode: "rule" | "llm") => Effect.Effect<SessionSummary, EngineError>;
   readonly getDebrief: Effect.Effect<Debrief, EngineError>;
+  /** A page of the whole log of decisions, or of commands: `getSession` holds only the newest. */
+  readonly listDecisions: (page: DecisionPageRequest) => Effect.Effect<DecisionPage, EngineError>;
+  readonly listCommands: (page: CommandPageRequest) => Effect.Effect<CommandPage, EngineError>;
   /** One decision in full: what it was given, what the model said, what became of each order. */
   readonly getDecision: (decisionId: string) => Effect.Effect<DecisionDetail, EngineError>;
   /** The owner ends the mission: nothing more is decided in this epoch and the debrief is written. */
@@ -216,6 +236,23 @@ const ACTORS: ReadonlyArray<Actor> = ["general", "rule", "sergeant"];
  */
 const DETAIL_DECISIONS: Readonly<Record<Actor, number>> = DECISION_LIST_LIMITS;
 const DETAIL_RECEIPTS = 200;
+
+/** The rows of a list read one past its limit; `last` is the last of them when the list goes on. */
+const pageOf = <Row>(rows: ReadonlyArray<Row>, limit: number) => ({
+  rows: rows.slice(0, limit),
+  last: rows.length > limit ? (rows[limit - 1] ?? null) : null,
+});
+
+/** `CommandCursor` of the contract: where a command stands in the list, which its id alone does not say. */
+const commandCursor = (command: CommandRecord): string => `${command.updated_at_ms}-${command.seq}`;
+
+/** The two numbers of a cursor; the contract has checked its form. */
+const cursorNumbers = (cursor: string | undefined): readonly [number, number] | undefined => {
+  if (cursor === undefined) return undefined;
+  const at = cursor.indexOf("-");
+  return [Number(cursor.slice(0, at).replace(/^d/, "")), Number(cursor.slice(at + 1))];
+};
+
 /**
  * How many of the general's newest decisions an object that starts looks
  * through for calls it lost: one is in flight at a time, and an earlier one
@@ -2201,10 +2238,12 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   // --- debrief ----------------------------------------------------------------
 
+  const newestDecisionFirst = (left: DecisionRecord, right: DecisionRecord) => right.seq - left.seq;
+
   /** The newest decisions of each decider up to its own limit, merged newest first. */
   const listDecisionsByActor = (limits: Readonly<Record<Actor, number>>) =>
     Effect.forEach(ACTORS, (actor) => repo.listDecisions(limits[actor], actor)).pipe(
-      Effect.map((lists) => lists.flat().sort((left, right) => right.seq - left.seq)),
+      Effect.map((lists) => lists.flat().sort(newestDecisionFirst)),
     );
 
   const debriefInput = (state: State) =>
@@ -3172,12 +3211,57 @@ export const makeSessionEngine = Effect.gen(function* () {
     output_tokens: decision.output_tokens,
   });
 
+  const decisionPage = (limit: number, actor?: Actor, before?: number) =>
+    repo.listDecisions(limit + 1, actor, before).pipe(Effect.map((rows) => pageOf(rows, limit)));
+
+  const commandPage = (limit: number, before?: Pick<CommandRecord, "updated_at_ms" | "seq">) =>
+    repo.listRecentCommands(limit + 1, before).pipe(Effect.map((rows) => pageOf(rows, limit)));
+
+  const entriesOf = (decisions: ReadonlyArray<DecisionRecord>) =>
+    repo.listCommandsOfDecisions(decisions.map((item) => item.id)).pipe(
+      Effect.map((commands) => {
+        const byId = new Map(commands.map((command) => [command.command_id, command]));
+        return decisions.map((decision) => entryOf(decision, byId));
+      }),
+    );
+
+  const listDecisions = ({ actor, before, limit = LIST_PAGE_LIMIT }: DecisionPageRequest) =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      const { rows, last } = yield* decisionPage(limit, actor, cursorNumbers(before)?.[1]);
+      const page: DecisionPage = {
+        mission_epoch: state.meta.mission_epoch,
+        decisions: yield* entriesOf(rows),
+        next: last === null ? null : last.id,
+      };
+      return page;
+    });
+
+  const listCommands = ({ before, limit = LIST_PAGE_LIMIT }: CommandPageRequest) =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      const from = cursorNumbers(before);
+      const { rows, last } = yield* commandPage(
+        limit,
+        from === undefined ? undefined : { updated_at_ms: from[0], seq: from[1] },
+      );
+      const page: CommandPage = {
+        mission_epoch: state.meta.mission_epoch,
+        receipts: rows.map(receiptOf),
+        next: last === null ? null : commandCursor(last),
+      };
+      return page;
+    });
+
   const getSession = Effect.gen(function* () {
     const state = yield* requireState;
-    const decisions = yield* listDecisionsByActor(DETAIL_DECISIONS);
-    const commands = yield* repo.listCommandsOfDecisions(decisions.map((item) => item.id));
-    const byId = new Map(commands.map((command) => [command.command_id, command]));
-    const recent = yield* repo.listRecentCommands(DETAIL_RECEIPTS);
+    const byActor = {
+      general: yield* decisionPage(DETAIL_DECISIONS.general, "general"),
+      rule: yield* decisionPage(DETAIL_DECISIONS.rule, "rule"),
+      sergeant: yield* decisionPage(DETAIL_DECISIONS.sergeant, "sergeant"),
+    };
+    const decisions = ACTORS.flatMap((actor) => byActor[actor].rows).sort(newestDecisionFirst);
+    const recent = yield* commandPage(DETAIL_RECEIPTS);
     const unmatched = yield* repo.listUnmatchedReceipts(UNMATCHED_RECEIPT_LIMIT);
     const detail: SessionDetail = {
       summary: summaryOf(state),
@@ -3186,8 +3270,16 @@ export const makeSessionEngine = Effect.gen(function* () {
       groups: state.world.groups,
       objectives: state.world.objectives,
       contacts: state.world.contacts,
-      decisions: decisions.map((decision) => entryOf(decision, byId)),
-      receipts: recent.filter((command) => command.status !== "rejected").map(receiptOf),
+      decisions: yield* entriesOf(decisions),
+      receipts: recent.rows.map(receiptOf),
+      older: {
+        decisions: {
+          general: byActor.general.last?.id ?? null,
+          rule: byActor.rule.last?.id ?? null,
+          sergeant: byActor.sergeant.last?.id ?? null,
+        },
+        receipts: recent.last === null ? null : commandCursor(recent.last),
+      },
       unmatched_receipts: unmatched.map((receipt): UnmatchedReceipt => ({
         command_id: receipt.command_id,
         status: receipt.status,
@@ -3662,6 +3754,8 @@ export const makeSessionEngine = Effect.gen(function* () {
     revokeAi: locked(revokeAi),
     setMode: (mode) => locked(setMode(mode)),
     getDebrief: locked(getDebrief),
+    listDecisions: (page) => locked(listDecisions(page)),
+    listCommands: (page) => locked(listCommands(page)),
     getDecision: (decisionId) => locked(getDecision(decisionId)),
     endMission: (request) =>
       Effect.gen(function* () {
