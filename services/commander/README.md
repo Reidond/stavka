@@ -164,7 +164,7 @@ log, after 60 days, and keeps at most `MATCHES_KEPT` (1000), some 50 MB of the
 
 A session stored before this table had two documents instead: `debrief`, the
 last one of whichever match, and `earlier_matches`. The first start of the
-object moves both into the table (`tear/commander/old-record.tear.ts`).
+object moves both into the table.
 
 ## What the players are told
 

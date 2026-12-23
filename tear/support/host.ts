@@ -42,13 +42,6 @@ export type Call =
     }
   /** The Durable Objects of every side stop and start again from their storage (`Stack.evict`). */
   | { readonly as: "evict"; readonly faction?: never }
-  /** The session starts again from what an older Commander stored (`Stack.olderStorage`). */
-  | {
-      readonly as: "older";
-      readonly documents: Readonly<Record<string, unknown>>;
-      readonly without: ReadonlyArray<string>;
-      readonly faction?: never;
-    }
   /**
    * The clock of the stack moves forward, in a host made with `moves`. An alarm
    * set before still comes after the real time it was set for: the next tick,
@@ -134,11 +127,6 @@ const send = async (trial: Trial, call: Call): Promise<HttpReply> => {
 const request = (trial: Trial, call: Call): Promise<HttpReply> => {
   trial.settled = null;
   if (call.as === "evict") return trial.stack.evict().then(() => ({ status: 0, body: null }));
-  if (call.as === "older") {
-    return trial.stack
-      .olderStorage(trial.session, call.documents, call.without)
-      .then(() => ({ status: 0, body: null }));
-  }
   if (call.as === "clock") {
     if (trial.stack.clock === null) throw new Error("the clock of this host does not move");
     trial.stack.clock.forward(call.seconds);
