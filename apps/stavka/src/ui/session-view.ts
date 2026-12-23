@@ -4,9 +4,10 @@ import {
   DECISION_LIST_LIMITS,
   type DecisionEntry,
   type DecisionOrderDetail,
-  type EarlierMatch,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
+  type Match,
+  type MatchDetail,
   type ModelPause,
   type ReceiptEntry,
   type SessionDetail,
@@ -371,9 +372,9 @@ export const outcomeText = (
     : `${result} · winner ${outcome.winner_factions.join(", ")} · ${outcome.end_reason}`;
 };
 
-/** Over the log of an earlier match: which one it was, and how it ended. */
-export const earlierMatchText = (match: EarlierMatch): string =>
-  `Epoch ${match.mission_epoch} · ${match.map_name} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
+/** A match that is over, in one line: which one it was, and how it ended. */
+export const matchText = (match: Match): string =>
+  `Epoch ${match.mission_epoch} · ${match.map_name ?? "map not kept"} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
 
 /** Above the native task table: a created task is not evidence that anyone carried it out. */
 export const HQ_EXECUTION_NOT_REPORTED =
@@ -1055,16 +1056,35 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
   return notices;
 };
 
+/** Under the title of a match's timeline: what of it is not there; `null` when all of it is. */
+export const timelineGapText = ({ timeline }: Pick<MatchDetail, "timeline">): string | null =>
+  timeline === undefined
+    ? "Not kept for this match."
+    : timeline.facts.length === 0
+      ? "The game reported nothing."
+      : timeline.left_out === 0
+        ? null
+        : `${timeline.left_out} older ${timeline.left_out === 1 ? "entry is" : "entries are"} left out.`;
+
+/** A match without a debrief: every match gets one once it is over. */
+export const NO_DEBRIEF_OF_MATCH =
+  "None: the match is still being played, or it was over before the Commander kept a debrief for each match.";
+
 const DEBRIEF_CAUSES = {
   mission_ended: "Written when the game reported the end of the mission.",
   operator: "Written when the owner ended the mission.",
   disconnected: "Interim: written when the server disconnected without ending the mission.",
   timed_out: "Interim: written when ticks stopped arriving.",
+  next_mission: "Laid out when the next mission began: nothing had ended this one.",
 } as const;
 
-/** Which mission a debrief is of, why it was written, and whether a later one will replace it. */
+/**
+ * Which mission a debrief is of, why it was written, and whether a later one
+ * will replace it. `opened`: it is shown with the match it is of.
+ */
 export const debriefCauseText = (
   debrief: Pick<Debrief, "cause" | "earlier_mission_epoch">,
+  opened = false,
 ): string | null => {
   const { cause, earlier_mission_epoch: earlier } = debrief;
   const interim = cause === "disconnected" || cause === "timed_out";
@@ -1073,7 +1093,7 @@ export const debriefCauseText = (
       ? null
       : `Of an earlier mission, epoch ${earlier}: the current one has no debrief yet.`,
     cause === undefined ? null : DEBRIEF_CAUSES[cause],
-    interim && earlier === undefined ? "Ending the mission writes the final debrief." : null,
+    interim && earlier === undefined && !opened ? "Ending the mission writes the final debrief." : null,
   ].filter((part) => part !== null);
   return parts.length === 0 ? null : parts.join(" ");
 };

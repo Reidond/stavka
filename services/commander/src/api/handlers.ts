@@ -41,6 +41,15 @@ const decisionErrors = only(
   "GRANT_REQUIRED",
 );
 
+const matchErrors = only(
+  "BAD_REQUEST",
+  "SESSION_NOT_FOUND",
+  "MATCH_NOT_FOUND",
+  "STALE_EPOCH",
+  "TICK_REPLAYED",
+  "GRANT_REQUIRED",
+);
+
 const game = <Call extends Extract<SessionCall, { readonly body: SessionAddress }>>(call: Call) =>
   Effect.gen(function* () {
     const sessions = yield* Sessions;
@@ -93,6 +102,15 @@ const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =
         const sessions = yield* Sessions;
         return yield* sessions.call(params, { op: "getDecision", decision_id: params.decision_id });
       }).pipe(Effect.mapError(decisionErrors)),
+    )
+    .handle("listMatches", ({ params, query }) =>
+      operator(params, { op: "listMatches", page: query }),
+    )
+    .handle("getMatch", ({ params }) =>
+      Effect.gen(function* () {
+        const sessions = yield* Sessions;
+        return yield* sessions.call(params, { op: "getMatch", mission_epoch: params.mission_epoch });
+      }).pipe(Effect.mapError(matchErrors)),
     )
     .handle("endMission", ({ params, payload }) =>
       operator(params, { op: "endMission", body: payload }),

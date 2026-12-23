@@ -203,20 +203,16 @@ export const SessionSummary = Schema.Struct({
 });
 export type SessionSummary = typeof SessionSummary.Type;
 
-/** How many earlier matches a session keeps. */
-export const EARLIER_MATCH_LIMIT = 20;
-
-/** What is kept of a match, one mission epoch, after the game has started the next one. */
-export const EarlierMatch = Schema.Struct({
+/** One match of a session, one mission epoch, in the list of those that are over. */
+export const Match = Schema.Struct({
   mission_epoch: Natural,
-  map_name: Text,
+  /** `null` for a match of which an older Commander kept only the debrief. */
+  map_name: Schema.NullOr(Text),
   last_tick_at_ms: Schema.NullOr(EpochMs),
   /** As in `SessionSummary`: absent when the game reported no end. */
   outcome: SessionSummary.fields.outcome,
-  /** The log it had, newest first. */
-  notes: Schema.Array(SessionNote).check(Schema.isMaxLength(SESSION_NOTE_LIMIT)),
 });
-export type EarlierMatch = typeof EarlierMatch.Type;
+export type Match = typeof Match.Type;
 
 export const SessionList = Schema.Struct({ sessions: Schema.Array(SessionSummary) });
 export type SessionList = typeof SessionList.Type;
@@ -509,18 +505,11 @@ export const SessionDetail = Schema.Struct({
   ),
   /**
    * The session's own log, newest first, at most `SESSION_NOTE_LIMIT`: mode
-   * changes with their cause, grants, disconnects. Optional as above.
+   * changes with their cause, grants, disconnects. Of the current epoch only.
+   * Optional as above.
    */
   notes: Schema.optionalKey(
     Schema.Array(SessionNote).check(Schema.isMaxLength(SESSION_NOTE_LIMIT)),
-  ),
-  /**
-   * The matches played before the current mission epoch, newest first, at most
-   * `EARLIER_MATCH_LIMIT`. `notes` above are of the current epoch only.
-   * Optional as above.
-   */
-  earlier_matches: Schema.optionalKey(
-    Schema.Array(EarlierMatch).check(Schema.isMaxLength(EARLIER_MATCH_LIMIT)),
   ),
   /**
    * The native commander seat as the game last reported it: who holds it, the
@@ -537,12 +526,15 @@ export type SessionDetail = typeof SessionDetail.Type;
  * `timed_out`: a granted session that had made decisions went away without
  * saying the mission was over; that debrief is interim, and a later
  * `mission_ended` or `operator` end of the same epoch writes the final one.
+ * `next_mission`: the game started the next mission and nothing had ended this
+ * one; no model was asked.
  */
 export const DebriefCause = Schema.Literals([
   "mission_ended",
   "operator",
   "disconnected",
   "timed_out",
+  "next_mission",
 ]);
 export type DebriefCause = typeof DebriefCause.Type;
 
@@ -569,10 +561,15 @@ export const Debrief = Schema.Struct({
   written_at_ms: Schema.NullOr(EpochMs),
   /** Absent while `unavailable` and from a Commander that predates the key. */
   cause: Schema.optionalKey(DebriefCause),
-  /** Present when the text was written from the decision log without a model. */
+  /** Why the text was written from the decision log without a model, when one could have been asked. */
   without_model: Schema.optionalKey(DebriefWithoutModel),
-  /** True when `rewriteDebrief` would be accepted: a final, model-less debrief not yet rewritten. */
+  /**
+   * True when `rewriteDebrief` would be accepted: a model-less debrief not yet
+   * rewritten, of a match that is over.
+   */
   rewritable: Schema.optionalKey(Schema.Boolean),
+  /** The mission epoch the debrief is of, as `rewriteDebrief` takes it. Absent while `unavailable`. */
+  mission_epoch: Schema.optionalKey(Natural),
   /**
    * The mission epoch the debrief is of, when that is not the session's current
    * one: the current mission has no debrief yet, and this is the last one there is.
@@ -580,3 +577,46 @@ export const Debrief = Schema.Struct({
   earlier_mission_epoch: Schema.optionalKey(Natural),
 });
 export type Debrief = typeof Debrief.Type;
+
+/** A mission epoch in a path or a query. */
+const EpochParam = Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+
+/** `before`: only the matches with a lower mission epoch. */
+export const MatchListQuery = { before: Schema.optionalKey(EpochParam), limit: PageLimit };
+
+/**
+ * One page of the matches of a session that are over, newest first: those
+ * before the current mission epoch, and the current one once it has ended.
+ */
+export const MatchPage = Schema.Struct({
+  /** The session's epoch now. */
+  mission_epoch: Natural,
+  matches: Schema.Array(Match),
+  /** The `before` of the next page, or `null` when nothing older is kept. */
+  next: Schema.NullOr(Natural),
+});
+export type MatchPage = typeof MatchPage.Type;
+
+export const MatchParams = { ...SessionParams, mission_epoch: EpochParam };
+
+/** Everything a session keeps of one match beside its log of decisions and commands. */
+export const MatchDetail = Schema.Struct({
+  ...Match.fields,
+  /** The session's log of that match, newest first. */
+  notes: Schema.Array(SessionNote).check(Schema.isMaxLength(SESSION_NOTE_LIMIT)),
+  /**
+   * What the game reported of it, oldest first: bases that changed hands,
+   * squads lost, native tasks. Absent for a match played under a Commander
+   * that did not keep it, and for one with no snapshot.
+   */
+  timeline: Schema.optionalKey(
+    Schema.Struct({
+      facts: Schema.Array(SessionNote),
+      /** How many older facts are not in the list. */
+      left_out: Natural,
+    }),
+  ),
+  /** Its debrief. `earlier_mission_epoch` is absent: it is of this match. */
+  debrief: Debrief,
+});
+export type MatchDetail = typeof MatchDetail.Type;

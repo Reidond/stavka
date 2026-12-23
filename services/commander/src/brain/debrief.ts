@@ -47,9 +47,19 @@ export const DEBRIEF_OUTPUT_SCHEMA = {
 export const DebriefOutput = Schema.Struct({ markdown: Schema.String.check(Schema.isNonEmpty()) });
 
 export interface DebriefInput {
-  readonly meta: Meta;
+  readonly meta: Pick<
+    Meta,
+    | "mission_id"
+    | "map_name"
+    | "faction"
+    | "doctrine"
+    | "hq_mode"
+    | "last_tick_at_ms"
+    | "outcome"
+    | "notes"
+  >;
   readonly world: World;
-  readonly timeline?: Timeline;
+  readonly timeline?: Pick<Timeline, "facts" | "left_out">;
   /** Oldest first. */
   readonly decisions: ReadonlyArray<DecisionRecord>;
   readonly commands: ReadonlyArray<CommandRecord>;
