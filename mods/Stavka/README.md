@@ -727,11 +727,19 @@ change, the task's completion and the victory.
   - A soldier who leaves the group, for example recruited by a player or moved
     by the game, is not counted, gives no position and takes no task. Stavka
     never pulls them back.
-  - While a player holds such a soldier, the whole squad stays under player
-    precedence.
+  - A soldier a player recruits is that player's. The others keep their task,
+    and no squad is recruited in their place. Only a crew on lease stops: its
+    lease ends, and the others wait for a task. The game leaves a soldier the
+    player lets go without a group, and Stavka does not take them back.
   - A squad with no live soldier left in its group is lost: it takes no task
     and holds no capacity. If the game puts a soldier back in the group, the
     squad works again.
+- **A soldier who hangs.** A soldier's run from an unsafe area should end after
+  10 s, but sometimes one never ends: the soldier stands still in it and takes
+  no order, and the squad goes on without them. After 20 s in one and the same
+  run Stavka ends it with the game's own `Fail()`, as construction does for a
+  crew. It does so for the squads it orders, not for one on lease, under a
+  player or an outside order, or while Stavka is not in control.
 - **Dropped waypoints.** A waypoint the engine drops (the `EMoveError` is
   logged) is given again once from the base's own position. After a second
   drop the squad leaves that task for 300 s.
@@ -741,8 +749,8 @@ change, the task's completion and the victory.
   - A revoke or release stops the executor.
   - In both cases the squads stay in the world as ordinary AI of their
     faction, and nothing is refunded.
-  - A squad a player joins, controls a soldier of, or recruits from gets no
-    order from Stavka while that lasts.
+  - A squad a player joins or controls a soldier of gets no order from Stavka
+    while that lasts.
   - **Outside orders.** A squad that is not leased and whose group holds a
     waypoint Stavka did not give gets no order, task or lease while that
     waypoint stands. Stavka removes only its own, so the outside waypoint

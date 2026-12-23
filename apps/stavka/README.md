@@ -33,6 +33,12 @@ mission restarts while the dialog is open the Commander refuses them (`STALE_EPO
 mission is not touched. A revoke and a mode switch name no epoch. `Switch to LLM` waits for a grant that still has time and budget. An ended
 squad session has no actions; an ended native seat keeps its grant for the debrief.
 
+The grant dialog asks what the grant covers: `This mission only`, chosen each time it opens, or
+`Later missions too`, with one budget and one expiry for all of them. Under the grant the page says
+which it is, the missions covered so far with the requests of each, and, when the grant did not reach
+the running mission, why. While a grant waits for the next mission an ended session keeps its
+actions, so that the grant can be revoked.
+
 A write has a time limit like a read (30 s; longer where the server itself may take longer: 130 s
 to start, stop or restart the server, 75 s for a probe and 225 s for a save of the mapping). Past it
 the controls can be used again. A write whose answer was lost, by the limit or by a broken

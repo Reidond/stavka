@@ -387,7 +387,7 @@ queued commands, the cadence hint and commander status.
 | Mode | Who decides | When |
 |---|---|---|
 | `rule` | Deterministic rule commander | Before a grant; always available |
-| `llm` | The LLM general through `stavka/commander` and model sergeants through `stavka/sergeant`, rules as safety net | Owner has granted AI for this session, epoch and faction |
+| `llm` | The LLM general through `stavka/commander` and model sergeants through `stavka/sergeant`, rules as safety net | Owner has granted AI for this session and faction, for this mission or also for later ones |
 | `degraded` | Rules, while the general's tier is unavailable | `stavka/commander` limited, its key rejected, or three failures in a row |
 
 This section describes the direct-squad path. The native HQ seat differs; see
@@ -598,6 +598,31 @@ charge is returned when inference refused it before calling one (no saved model,
 no price, or the daily cap reached). *Away decision, 2026-12-10.* Before it,
 every request made was charged. On an HQ session with squads or construction the
 grant must also acknowledge them.
+
+**One permission may cover an evening.** While granting, the owner chooses: this
+mission only, which is the default and ends with its epoch, or the missions that
+start later too. *Decided by the owner, 2026-12-23.* Before it, every match end
+and every server restart ended the grant, so the model commanded the first match
+of an evening and nothing told the owner.
+
+- Nothing starts without a grant the owner gave. It still belongs to one session
+  and faction, and one given for an epoch that is over is refused.
+- It ends at the time the owner set. One budget counts for all its missions, and
+  a new mission never refills it; the pace above spreads it over that whole time.
+- When the next epoch starts while the grant has time and requests left, its
+  first tick is answered in `llm`, so the addon takes the native seat as after a
+  new grant.
+- A revoke ends it for every mission. After the owner's switch to rules the next
+  mission starts with rules too, until the owner switches back to `llm` in one.
+- A mission that needs an acknowledgement the grant does not carry (squads or
+  construction on the native seat), or plays the native seat when the grant was
+  given for squads or the other way round, is not covered.
+- When the grant expired or was used up before a mission started, or does not
+  fit it, that mission starts with rules and the grant is over. The war room and
+  the CLI say so and why, and list the missions it covered with what each used.
+- The debrief of a finished mission is charged to that mission, also when its
+  answer comes after the next one began. When it would take the last request,
+  the "End mission" dialog says that later missions get no model.
 
 **The debrief and the grant.** The final debrief may make its one
 `stavka/heavy` call after the grant's expiry: the grant covered the mission the
@@ -1020,8 +1045,10 @@ A player in a squad or in the truck takes that squad or truck.
 
 **When the seat goes back to the game.** On an HTTP 4xx that stops the bridge
 (section 7), and at mission end. The game's own fill resumes; no task is
-cancelled. Each mission needs a grant of its own, also the next one in the same
-process. At mission end the addon reports the game's own result.
+cancelled. The next mission, also one in the same process, needs a grant of its
+own unless this one covers later missions (section 5.3); then the addon takes the
+seat again at that mission's first reply. At mission end the addon reports the
+game's own result.
 
 **When the seat is only lent.** When no grant arrives within 300 s, when the
 grant ends, after three failed requests, and while the Commander has no model

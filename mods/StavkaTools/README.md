@@ -20,6 +20,7 @@ playable one needs no hook:
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
+| `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
 
 Two development files that used to ship with the playable addon are here too,
 with the same resource ids and paths:
@@ -310,6 +311,11 @@ the game's owner change. It checks that:
 
 - the squads leave the HQ a player's loadout and the crew of the next build, and
   that crew can still be recruited;
+- a squad a player recruits a soldier from keeps its task with the others, and
+  that soldier gets no order from Stavka (the player is an id no client holds, as
+  in "A player takes a squad");
+- a soldier of a squad on its way who hangs in a run from danger goes on with the
+  squad (`StavkaHungRun.c` gives the soldier a run that never ends);
 - with an empty engineer truck the HQ keeps a load for it, a full HQ still pays
   a squad then, and with a full truck the supplies kept before pay one;
 - with the truck half empty, as after a build, the squads leave the HQ a crew and
