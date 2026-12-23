@@ -912,9 +912,10 @@ which is retried in the same way for ten minutes before it stops the bridge
 (a key that is being replaced is refused for a while). Each case is one line in
 the server log (`mods/Stavka/README.md`, "When Stavka does not command"). A
 session whose call was refused with a 400 or a 409 says so to the owner, with
-the Commander's message and what to do, until the game is accepted again. In a
-native-seat epoch three failed requests in a row lend the seat to the game's AI
-commander until the Commander answers.
+the Commander's message and what to do, until the game is accepted again. A
+late call of an earlier game is refused without a word while the next one is
+connected. In a native-seat epoch three failed requests in a row lend the seat
+to the game's AI commander until the Commander answers.
 
 ## 8. Addon
 

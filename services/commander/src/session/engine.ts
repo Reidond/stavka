@@ -3412,10 +3412,13 @@ export const makeSessionEngine = Effect.gen(function* () {
       return { ack: ACK, job };
     });
 
-  const keepRefusal = (refusal: Omit<Refusal, "refused_at_ms">) =>
+  /** `earlier`: the call is of an epoch that has passed. */
+  const keepRefusal = (refusal: Omit<Refusal, "refused_at_ms">, earlier = false) =>
     Effect.gen(function* () {
       const state = yield* load;
       if (state === null) return;
+      // A straggler: the game that plays now was not refused.
+      if (earlier && isConnected(state.meta, state.now)) return;
       state.meta = { ...state.meta, refusal: { ...refusal, refused_at_ms: state.now } };
       yield* publish(state);
       yield* commit(state);
@@ -3439,7 +3442,9 @@ export const makeSessionEngine = Effect.gen(function* () {
                 : null;
           return status === null
             ? Effect.void
-            : quiet(keepRefusal({ call, status, message: error.message }));
+            : quiet(
+                keepRefusal({ call, status, message: error.message }, error._tag === "StaleEpoch"),
+              );
         }),
       ),
     );
