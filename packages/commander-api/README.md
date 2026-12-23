@@ -56,6 +56,16 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   `request_budget`, `expires_at_ms`, `granted_by`. `PUT` replaces it, `DELETE`
   removes it, and both return the `SessionSummary`. A grant for another epoch
   than the session's is a 409 `STALE_EPOCH`.
+- **`GrantRequest.later_missions` lets a grant go on to the next epochs.**
+  Absent, the grant ends with its epoch. `true`, its `mission_epoch` moves to
+  each epoch that starts while it has time and budget, `requests_used` counts
+  over all of them, and `AiGrant.missions` lists each one with its own count, at
+  most `GRANT_MISSION_LIMIT` (50). `AiGrant.rules` is set by `setMode` to
+  `rule` and cleared by `llm`: the next epoch starts in that mode. When an epoch
+  starts that the grant does not cover, it stays on its last epoch with
+  `AiGrant.ended` saying why: `expired`, `spent`, or `other_kind` (the native
+  seat, its squads or its construction, not as granted). It covers no epoch
+  after that.
 - **`setMode` accepts `rule` or `llm`.** `degraded` is entered and left by the
   Commander. `llm` without a live grant is a 409 `GRANT_REQUIRED`.
 - **`SessionSummary` says why a model path is paused.** `degraded` is set while
@@ -77,7 +87,7 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   the mission. The last two are interim: one per epoch, replaced by the
   debrief of a later `mission_ended` or `operator` end of the same epoch. A
   session without a grant in the epoch, or without a decision, gets none.
-- **`Debrief.without_model` says why no model wrote it**: `no_grant` (none in
+- **`Debrief.without_model` says why no model wrote it**: `no_grant` (none for
   the epoch, or revoked), `budget_spent`, `grant_expired` (interim debriefs
   only: a final one may make its one `stavka/heavy` call after the grant's
   expiry) or `model_failed`. `Debrief.rewritable` is true for a final,
