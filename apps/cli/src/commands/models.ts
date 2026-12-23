@@ -3,6 +3,7 @@ import {
   capText,
   type Drafts,
   draftsFrom,
+  lostCallsText,
   notStartedText,
   probeLabel,
   probesTodayText,
@@ -92,6 +93,7 @@ const tiersText = (mapping: TierMapping, usage: UsageReport, now: number): strin
       );
     }),
     probesTodayText(usage, utcDay(now)),
+    lostCallsText(usage),
     mapping.updated_at_ms === null
       ? "Nothing is saved yet: these are the proposals. `stavka models save` saves them."
       : `Mapping saved ${ago(mapping.updated_at_ms, now)}.`,
@@ -328,6 +330,7 @@ export const modelsUsage = define({
         const total = rows.reduce((sum, row) => sum + row.spend_usd, 0);
         return blocks(
           `Usage, ${from} to ${to} (UTC): ${usd(total)} in total.`,
+          lostCallsText(report),
           section(
             "Spend by day",
             indent(

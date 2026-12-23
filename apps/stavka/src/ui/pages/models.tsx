@@ -19,6 +19,7 @@ import {
   capText,
   type Draft,
   draftsFrom,
+  lostCallsText,
   notStartedText,
   parseCap,
   probeLabel,
@@ -293,6 +294,7 @@ export function ModelsPage() {
   const report = usage.data ?? { rows: [] };
   const lines = usageLines(report);
   const probesToday = probesTodayText(report, today);
+  const lostCalls = lostCallsText(report);
   const spentToday: Record<Tier, number> = {
     "stavka/sergeant": 0,
     "stavka/commander": 0,
@@ -365,6 +367,9 @@ export function ModelsPage() {
             ) : (
               <>
                 <SpendByDay days={days} />
+                {lostCalls === null ? null : (
+                  <p className="m-0 border-b border-line p-3 text-xs text-fg-muted">{lostCalls}</p>
+                )}
                 <div className="min-h-0 min-w-0 overflow-auto overscroll-contain">
                   <Table>
                     <thead>

@@ -38,8 +38,11 @@ export type Call =
   | { readonly as: "refuse"; readonly model: string | null }
   /** The Commander makes a model call, for which the provider reports these input tokens. */
   | { readonly as: "spend"; readonly tier: Tier; readonly tokens: number }
-  /** The first tier's Probe button is pressed; the provider reports these input tokens. */
-  | { readonly as: "probe"; readonly tokens: number }
+  /**
+   * The first tier's Probe button is pressed; the provider reports these input
+   * tokens, unless the service restarts while it works on them.
+   */
+  | { readonly as: "probe"; readonly tokens: number; readonly restart: boolean }
   /** Another caller of the host agent begins to restart the game server, or is done with it. */
   | { readonly as: "server-taken"; readonly taken: boolean }
   /** What the game server's next processes do. */
@@ -108,6 +111,8 @@ export interface Snap {
   readonly today: string;
   readonly usage: ReadonlyArray<UsageRow>;
   readonly probes: ReadonlyArray<ProbeRow>;
+  /** Of both, the calls that were open when the inference service restarted. */
+  readonly lost: { readonly calls: number; readonly spend_usd: number };
   /** The last install as the operator API has it. */
   readonly install: {
     readonly build: string;
@@ -199,6 +204,23 @@ const jevAnswer = (tokens: number) => ({
   answers: { clear: { type: "noul", noul: 0.4 } },
   usage: { input_tokens: tokens, output_tokens: 0 },
 });
+
+const probe = async (trial: Trial, tokens: number, restart: boolean): Promise<Pressed> => {
+  const { stack } = trial;
+  const { received } = await stack.modelCalls();
+  await stack.scriptModelCalls([
+    {
+      model: "typesafe/jev",
+      answer: { status: 200, json: jevAnswer(tokens), ...(restart ? { delayMs: 1000 } : {}) },
+    },
+  ]);
+  const pressed = press(trial, "Probe");
+  if (restart) {
+    await until(async () => (await stack.modelCalls()).received > received);
+    await stack.evict();
+  }
+  return pressed;
+};
 
 /** One model call as the Commander sends it, to a provider that reports `tokens`. */
 const spend = async (trial: Trial, tier: Tier, tokens: number): Promise<void> => {
@@ -305,10 +327,7 @@ const act = async (trial: Trial, call: Call): Promise<Pressed | Answered | null>
       await spend(trial, call.tier, call.tokens);
       return null;
     case "probe":
-      await stack.scriptModelCalls([
-        { model: "typesafe/jev", answer: { status: 200, json: jevAnswer(call.tokens) } },
-      ]);
-      return press(trial, "Probe");
+      return probe(trial, call.tokens, call.restart);
     case "server-taken": {
       const agent = agentOf(trial);
       if (call.taken) {
@@ -384,6 +403,7 @@ const observe = async (trial: Trial): Promise<Snap> => {
     probes: (usage as { probes: ReadonlyArray<ProbeRow> }).probes.map(
       ({ day, calls, spend_usd }) => ({ day, calls, spend_usd }),
     ),
+    lost: (usage as Pick<Snap, "lost">).lost,
     install: endOf((install as { install: Snap["install"] } | null)?.install ?? null),
   };
 };

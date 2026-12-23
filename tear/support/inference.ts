@@ -48,6 +48,8 @@ interface RequestCall {
   readonly withinMs?: number;
   /** Inference only: the caller drops the request after this long (status 0). */
   readonly giveUpAfterMs?: number;
+  /** The service restarts once the provider has this request's call, if it makes one. */
+  readonly restart?: boolean;
 }
 
 export type Call =
@@ -95,6 +97,8 @@ export interface UsageDelta {
   readonly spend_nano_usd: number;
 }
 
+export type Spent = Pick<UsageDelta, "calls" | "spend_nano_usd">;
+
 export interface SavedTier {
   readonly model: string;
   /** Left out unless the host was made with `caps: true`. */
@@ -106,6 +110,10 @@ export interface SavedTier {
 export interface Snap {
   /** Usage since the trial opened, by `<day> <tier> <model>`. */
   readonly usage: Readonly<Record<string, UsageDelta>>;
+  /** What probes used since then, on any model. */
+  readonly probes: Spent;
+  /** Of both, the calls that were open when the service restarted. */
+  readonly lost: Spent;
   /** The mapping as `GET /models/tiers` shows it. */
   readonly tiers: Readonly<Record<Tier, SavedTier | null>>;
   /**
@@ -132,6 +140,8 @@ export interface Trial {
   readonly stack: Stack;
   readonly prefix: string;
   readonly baseline: ReadonlyMap<string, UsageDelta>;
+  readonly probesBefore: Spent;
+  readonly lostBefore: Spent;
   /** Per provider, its observation when the trial opened. */
   readonly observed: ReadonlyMap<string, string>;
 }
@@ -156,24 +166,46 @@ interface UsageRow extends UsageDelta {
 }
 
 /**
- * Usage rows as the Models page reads them, by a range of days that ends today
- * (from yesterday, for a trial that runs over midnight); spend in whole nano-dollars.
+ * Usage as the Models page reads it, by a range of days that ends today (from
+ * yesterday, for a trial that runs over midnight); spend in whole nano-dollars.
  */
-const readUsage = async (stack: Stack): Promise<ReadonlyArray<UsageRow>> => {
+const readUsage = async (
+  stack: Stack,
+): Promise<{
+  readonly rows: ReadonlyArray<UsageRow>;
+  readonly probes: Spent;
+  readonly lost: Spent;
+}> => {
   const range = `from=${utcDay(Date.now() - DAY_MS)}&to=${today()}`;
   const reply = await stack.operator("GET", `/models/usage?${range}`);
   if (reply.status !== 200) throw new Error(`usage answered ${reply.status}`);
-  const rows = (reply.body as { rows: ReadonlyArray<Record<string, unknown>> }).rows;
-  return rows.map((row) => ({
-    day: row["day"] as string,
-    tier: row["tier"] as Tier,
-    model: row["model"] as string,
-    calls: row["calls"] as number,
-    input_tokens: row["input_tokens"] as number,
-    output_tokens: row["output_tokens"] as number,
-    spend_nano_usd: Math.round((row["spend_usd"] as number) * NANO),
-  }));
+  const { rows, probes, lost } = reply.body as Record<
+    "rows" | "probes",
+    ReadonlyArray<Record<string, unknown>>
+  > & { readonly lost: Record<string, unknown> };
+  const nano = (row: Record<string, unknown>) => Math.round((row["spend_usd"] as number) * NANO);
+  return {
+    rows: rows.map((row) => ({
+      day: row["day"] as string,
+      tier: row["tier"] as Tier,
+      model: row["model"] as string,
+      calls: row["calls"] as number,
+      input_tokens: row["input_tokens"] as number,
+      output_tokens: row["output_tokens"] as number,
+      spend_nano_usd: nano(row),
+    })),
+    probes: {
+      calls: probes.reduce((sum, row) => sum + (row["calls"] as number), 0),
+      spend_nano_usd: probes.reduce((sum, row) => sum + nano(row), 0),
+    },
+    lost: { calls: lost["calls"] as number, spend_nano_usd: nano(lost) },
+  };
 };
+
+const since = (now: Spent, before: Spent): Spent => ({
+  calls: now.calls - before.calls,
+  spend_nano_usd: now.spend_nano_usd - before.spend_nano_usd,
+});
 
 const usageKey = (row: UsageRow): string => `${row.day} ${row.tier} ${row.model}`;
 
@@ -238,7 +270,10 @@ const request = (trial: Trial, call: { readonly as: "inference" | "operator" } &
 
 /** Sets one tier's cap from today's spend, keeping the models: no probe. */
 const setCap = async (trial: Trial, tier: Tier, aboveUsd: number): Promise<HttpReply> => {
-  const [mapping, usage] = await Promise.all([readMapping(trial.stack), readUsage(trial.stack)]);
+  const [mapping, { rows: usage }] = await Promise.all([
+    readMapping(trial.stack),
+    readUsage(trial.stack),
+  ]);
   const day = today();
   const spent = usage
     .filter((row) => row.day === day && row.tier === tier)
@@ -309,24 +344,44 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   const before = marker === null ? (await trial.stack.modelCallsWith(null, 0)).received : 0;
   const machine = call.withinMs === undefined ? null : trial.stack.lostTime();
   const started = Date.now();
-  const reply = await request(trial, call);
+  const asked = request(trial, call);
+  if (call.restart === true) {
+    let answered = false;
+    void asked.finally(() => {
+      answered = true;
+    });
+    // One that is refused is answered without a call: nothing is open then.
+    while (!answered) {
+      if ((await trial.stack.modelCallsWith(marker, before)).calls.length > 0) {
+        await trial.stack.evict();
+        break;
+      }
+      await sleep(5);
+    }
+  }
+  const reply = await asked;
   const elapsed = Date.now() - started;
   const lost = machine === null ? 0 : await machine.stop();
   const seen = await trial.stack.modelCallsWith(marker, before);
   return {
     status: reply.status,
     body: withoutClock(unfill(reply.body, trial.prefix)),
-    upstream: seen.calls.map(({ model, length, closed }) => ({ model, length, closed })),
+    // Whether a call that a restart cut off has closed by now is a race.
+    upstream: seen.calls.map(({ model, length, closed }) => ({
+      model,
+      length,
+      closed: call.restart === true ? null : closed,
+    })),
     late: call.withinMs !== undefined && elapsed > call.withinMs + lost,
     opens: opensAt(reply.body),
   };
 };
 
 const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
-  const [usage, { tiers: mapping, providers: last, answered, observations }] = await Promise.all([
-    readUsage(trial.stack),
-    readTiers(trial.stack),
-  ]);
+  const [
+    { rows: usage, probes, lost },
+    { tiers: mapping, providers: last, answered, observations },
+  ] = await Promise.all([readUsage(trial.stack), readTiers(trial.stack)]);
   const deltas: Record<string, UsageDelta> = {};
   for (const row of usage) {
     const key = usageKey(row);
@@ -370,6 +425,8 @@ const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
   }
   return {
     usage: deltas,
+    probes: since(probes, trial.probesBefore),
+    lost: since(lost, trial.lostBefore),
     tiers,
     headroom,
     providers,
@@ -390,9 +447,10 @@ export const inferenceHost = (options: { readonly caps?: boolean } = {}) =>
       // The mapping the stack booted with; models a trial changed are probed
       // again here, answered by the stand-in's default.
       await stack.saveTiers();
-      const baseline = new Map((await readUsage(stack)).map((row) => [usageKey(row), row]));
+      const { rows, probes: probesBefore, lost: lostBefore } = await readUsage(stack);
+      const baseline = new Map(rows.map((row) => [usageKey(row), row]));
       const { observations: observed } = await readTiers(stack);
-      return { stack, prefix: stack.nextSession(), baseline, observed };
+      return { stack, prefix: stack.nextSession(), baseline, probesBefore, lostBefore, observed };
     },
     async act(trial, call) {
       return run(trial, call, await prepare(trial, call));
