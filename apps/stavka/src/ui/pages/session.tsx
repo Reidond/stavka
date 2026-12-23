@@ -33,6 +33,7 @@ import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { segment, Segmented } from "../kit/form";
 import { PageHeader, Pane, Panel, SectionLabel, Table } from "../kit/layout";
 import { Markdown } from "../kit/markdown";
+import { RowButton, Rows } from "../kit/rows";
 import { finalView, type LiveView, liveView } from "../live-view";
 import { RouteLink } from "../router";
 import {
@@ -63,6 +64,7 @@ import {
   playerHeldCount,
   playerHold,
   playersText,
+  REWRITE_TEXT,
   squadControl,
   triggerText,
 } from "../session-view";
@@ -115,9 +117,8 @@ function Decision(props: {
   }, [onShown]);
   return (
     <li className="border-b border-line last:border-b-0">
-      <button
+      <RowButton
         ref={row}
-        type="button"
         aria-expanded={props.open}
         onClick={props.onToggle}
         className={cn(
@@ -143,7 +144,7 @@ function Decision(props: {
           )}
         </span>
         <span className="text-sm">{decisionIntentText(decision)}</span>
-      </button>
+      </RowButton>
       {props.open ? (
         <div className="flex flex-col gap-3 border-t border-line bg-raised px-3 py-2.5 text-xs">
           <dl className="m-0 grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1">
@@ -312,21 +313,25 @@ function DecisionList(props: {
             description="No decision of this kind is in the session's log. They appear here as they are made."
           />
         ) : (
-          <ol className="m-0 list-none p-0">
-            {rows.map((decision) => (
-              <Decision
-                key={decision.id}
-                sessionId={props.sessionId}
-                faction={props.faction}
-                epoch={detail.summary.mission_epoch}
-                decision={decision}
-                receipts={detail.receipts}
-                open={place.open === decision.id}
-                onToggle={() => onPlace({ open: place.open === decision.id ? null : decision.id })}
-                onShown={place.show === decision.id ? () => onPlace({ show: null }) : null}
-              />
-            ))}
-          </ol>
+          <Rows label="Decisions">
+            <ol className="m-0 list-none p-0">
+              {rows.map((decision) => (
+                <Decision
+                  key={decision.id}
+                  sessionId={props.sessionId}
+                  faction={props.faction}
+                  epoch={detail.summary.mission_epoch}
+                  decision={decision}
+                  receipts={detail.receipts}
+                  open={place.open === decision.id}
+                  onToggle={() =>
+                    onPlace({ open: place.open === decision.id ? null : decision.id })
+                  }
+                  onShown={place.show === decision.id ? () => onPlace({ show: null }) : null}
+                />
+              ))}
+            </ol>
+          </Rows>
         )}
       </div>
       {before === undefined && cut === null ? null : (
@@ -384,6 +389,7 @@ function Debrief(props: {
   }
   const { status, markdown, model, written_at_ms: writtenAt } = debrief.data;
   const cause = debriefCauseText(debrief.data);
+  const rewritable = model === null && debrief.data.rewritable === true;
   // A failed debrief still has text: the decision log, laid out without a model.
   if ((status === "ready" || status === "failed") && markdown !== null) {
     const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export`;
@@ -393,14 +399,16 @@ function Debrief(props: {
           <span>
             {debriefWriterText(debrief.data)} Written {dateTime(writtenAt)}
             {cause === null ? "" : `. ${cause}`}
+            {rewritable ? (
+              <span className="mt-1 block">The model can rewrite it. {REWRITE_TEXT}</span>
+            ) : null}
           </span>
           <span className="flex shrink-0 items-center gap-2">
-            {model === null && debrief.data.rewritable === true ? (
+            {rewritable ? (
               <Button
                 size="sm"
                 loading={rewrite.pending}
                 disabled={rewrite.pending}
-                title="Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once."
                 onClick={() => void rewrite.run(null)}
               >
                 Rewrite the debrief with the model
@@ -571,6 +579,8 @@ function ControlStrip(props: {
       <dl className="m-0 flex min-w-0 flex-1 flex-wrap">
         <Cell label="In control" className="max-w-72">
           <span
+            // Control passes without anyone at the page: a screen reader says to whom.
+            role="status"
             className={cn(
               "block font-mono text-xl font-semibold tracking-label",
               controlColour[holder.tone],
@@ -651,7 +661,7 @@ function Roster(props: {
     );
   }
   return (
-    <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+    <Rows label="Groups" className="min-h-0 flex-1 overflow-auto overscroll-contain">
       <Table>
         <thead>
           <tr>
@@ -677,8 +687,7 @@ function Roster(props: {
                 onClick={() => props.onSelect(chosen ? null : { kind: "group", id: group.id })}
               >
                 <td>
-                  <button
-                    type="button"
+                  <RowButton
                     aria-pressed={chosen}
                     className={cn(
                       "cursor-pointer border-0 bg-transparent p-0 font-mono text-sm font-medium whitespace-nowrap",
@@ -686,7 +695,7 @@ function Roster(props: {
                     )}
                   >
                     {group.id}
-                  </button>
+                  </RowButton>
                 </td>
                 <td>{group.template}</td>
                 <td>
@@ -715,7 +724,7 @@ function Roster(props: {
           })}
         </tbody>
       </Table>
-    </div>
+    </Rows>
   );
 }
 

@@ -213,6 +213,13 @@ Each page names itself in the browser tab's title, a war room by its side and se
 link leaves the keyboard on the link, or on the page's content when the link went away with the
 page it was on. Every control has an accessible name, the markers of the map included.
 
+The war room is worked without a mouse. The map, the groups, the decisions and the commands are each
+one stop for Tab, so a press or two leads past any of them however long it is. Inside, the up and
+down arrows, `Home` and `End` go from marker to marker or from row to row (`src/ui/kit/rows.tsx`);
+on the map typing the start of a name does too, and `Enter` chooses the marker. `Clear selection`
+leads back to it. When the squad or contact the keyboard is on is lost, the keyboard moves to
+another marker.
+
 ## Revision
 
 `GET /api/operator/revision` (owner-only) answers `{ app, commander, inference, state }`: the commit

@@ -1,4 +1,4 @@
-import { Undici } from "@effect/platform-node";
+import * as Undici from "@effect/platform-node/Undici";
 import { ago, bytes, clock, dateTime, latency, serverNow, span } from "@stavka/app/view/format";
 import {
   addonText,
@@ -34,8 +34,8 @@ import {
 } from "@stavka/host-api";
 import type { HostStatus } from "@stavka/operator-api";
 import { Duration, Effect, Option } from "effect";
-import { Argument, Flag } from "effect/unstable/cli";
-import { FetchHttpClient } from "effect/unstable/http";
+import { Argument, Flag } from "effect/cli";
+import { FetchHttpClient } from "effect/http";
 
 import { Operator } from "../client";
 import { define } from "../command";
@@ -250,12 +250,12 @@ const installOutcome = (status: string, build: string): Effect.Effect<void, CliF
         ),
       );
 
-const buildArgument = Argument.string("build").pipe(
+const buildArgument = Argument.String("build").pipe(
   Argument.withSchema(Slug),
   Argument.withDescription("A build id, as `stavka host builds` lists it"),
 );
 
-const waitFlag = Flag.integer("wait-seconds").pipe(
+const waitFlag = Flag.Int("wait-seconds").pipe(
   Flag.withDescription("Wait for the bridge, seconds: a whole number, 0 to 300"),
   Flag.filter(
     (value) => value >= 0 && value <= 300,
@@ -295,10 +295,11 @@ export const hostInstall = define({
   config: {
     build: buildArgument,
     waitSeconds: waitFlag,
-    noFollow: Flag.boolean("no-follow").pipe(
+    noFollow: Flag.Boolean("no-follow").pipe(
       Flag.withDescription(
         "Do not wait for the install to end; read it with `stavka host install-status`",
       ),
+      Flag.withDefault(false),
     ),
   },
   run: (input) =>
@@ -472,16 +473,17 @@ export const hostCheck = define({
     "Exit 0 when the run passed; 1 when it failed, was blocked or timed out.",
   ],
   config: {
-    scenario: Argument.choice("scenario", CHECK_SCENARIO_NAMES).pipe(
+    scenario: Argument.Literals("scenario", CHECK_SCENARIO_NAMES).pipe(
       Argument.withDescription("The scenario to run, as the Check select names it"),
     ),
-    build: Flag.string("build").pipe(
+    build: Flag.String("build").pipe(
       Flag.withSchema(Slug),
       Flag.withDescription("A build on the host to check. Default: the synced sources"),
       Flag.optional,
     ),
-    noWait: Flag.boolean("no-wait").pipe(
+    noWait: Flag.Boolean("no-wait").pipe(
       Flag.withDescription("Do not wait for the result; read it with `stavka host check-result`"),
+      Flag.withDefault(false),
     ),
   },
   run: (input) =>
@@ -549,7 +551,7 @@ export const hostCheckResult = define({
     "Exit 0 when the run passed or is still going; 1 when it failed, was blocked or timed out.",
   ],
   config: {
-    run: Argument.string("run").pipe(
+    run: Argument.String("run").pipe(
       Argument.withSchema(RunId),
       Argument.withDescription("The run id, as `stavka host checks` lists it"),
     ),
@@ -589,15 +591,15 @@ export const hostLogs = define({
     "--source check needs --run-id, as the panel asks for a run.",
   ],
   config: {
-    source: Flag.choice("source", ["server", "check", "agent"]).pipe(
+    source: Flag.Literals("source", ["server", "check", "agent"]).pipe(
       Flag.withDescription("Which log: the game server's, a check run's, or the host agent's"),
       Flag.withDefault(defaultLogFilter.source),
     ),
-    level: Flag.choice("level", ["error", "warning", "all"]).pipe(
+    level: Flag.Literals("level", ["error", "warning", "all"]).pipe(
       Flag.withDescription("error: errors only. warning: errors and warnings. all: unfiltered"),
       Flag.withDefault(defaultLogFilter.level),
     ),
-    limit: Flag.integer("limit").pipe(
+    limit: Flag.Int("limit").pipe(
       Flag.withDescription(`How many lines, newest last: 1 to ${MAX_LOG_LINES}`),
       Flag.filter(
         (value) => value >= 1 && value <= MAX_LOG_LINES,
@@ -605,11 +607,11 @@ export const hostLogs = define({
       ),
       Flag.withDefault(defaultLogFilter.limit),
     ),
-    contains: Flag.string("contains").pipe(
+    contains: Flag.String("contains").pipe(
       Flag.withDescription("Only lines containing this text, case-insensitive. Not a pattern"),
       Flag.withDefault(defaultLogFilter.contains),
     ),
-    runId: Flag.string("run-id").pipe(
+    runId: Flag.String("run-id").pipe(
       Flag.withDescription("The check run whose log to read, with --source check"),
       Flag.withDefault(defaultLogFilter.runId),
     ),

@@ -95,9 +95,11 @@ missions), but that was only shown offline.
 | `There are errors in server config!` | A mistake in `server.json`. The log names the setting                    |
 | The bridge is `stopped`              | The log line after `[Stavka]` gives the reason. Restart the server once  |
 | `Profile refused: <field> …`         | That field in `stavka.json` is missing or wrong. A restart does not help |
+| `Waiting: …`                         | The service does not answer or refuses the keys. The bridge keeps asking |
 | No model in the next match           | The grant was for one match, or ended. The session page says which       |
 | No orders at all in the next match   | Look for a new `Mission epoch` line in the log. If none, restart         |
 | Players cannot find the server       | `visible` is `false`, or the router does not forward the ports           |
 
 **Logs hold personal data.** The server log has player names and IDs. The Host page
-can show it. Do not post raw logs.
+can show it. Do not post raw logs. The game's log files go after 30 days, at the next
+start of the server ([host/README.md](../../host/README.md), "What grows on the host").

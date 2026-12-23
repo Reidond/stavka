@@ -6,6 +6,7 @@ import { useCaughtUp, useLatest, usePolled } from "../hooks";
 import { cn } from "../kit/cn";
 import { Badge, Empty, LoadingPane } from "../kit/feedback";
 import { SectionLabel } from "../kit/layout";
+import { RowButton, Rows } from "../kit/rows";
 import {
   answerText,
   answerTone,
@@ -59,13 +60,12 @@ function CommandRow(props: {
         {decisionId === null ? null : (
           <>
             {" · "}
-            <button
-              type="button"
+            <RowButton
               className="cursor-pointer border-0 bg-transparent p-0 font-mono text-xs text-info underline-offset-2 hover:underline"
               onClick={() => props.onOpenDecision(decisionId)}
             >
               decision {decisionId}
-            </button>
+            </RowButton>
           </>
         )}
       </p>
@@ -142,19 +142,22 @@ export function SessionCommands(props: {
           />
         ) : (
           // A new page starts at its top.
-          <ol
+          <Rows
             key={before ?? "newest"}
-            className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0"
+            label="The decision of each command"
+            className="min-h-0 flex-1 overflow-auto overscroll-contain"
           >
-            {receipts.map((receipt) => (
-              <CommandRow
-                key={receipt.command_id}
-                receipt={receipt}
-                epoch={epoch}
-                onOpenDecision={props.onOpenDecision}
-              />
-            ))}
-          </ol>
+            <ol className="m-0 list-none p-0">
+              {receipts.map((receipt) => (
+                <CommandRow
+                  key={receipt.command_id}
+                  receipt={receipt}
+                  epoch={epoch}
+                  onOpenDecision={props.onOpenDecision}
+                />
+              ))}
+            </ol>
+          </Rows>
         )}
         {before === undefined && cut === null ? null : (
           <Pager

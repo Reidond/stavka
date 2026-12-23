@@ -6,7 +6,7 @@ import {
   sessionGroups,
 } from "@stavka/app/view/session";
 import { Effect } from "effect";
-import { Flag } from "effect/unstable/cli";
+import { Flag } from "effect/cli";
 
 import { Operator } from "../client";
 import { define } from "../command";
@@ -24,7 +24,7 @@ export const sessionsList = define({
     "The session id and faction of a row are the arguments of every `stavka session` command.",
   ],
   config: {
-    search: Flag.string("search").pipe(
+    search: Flag.String("search").pipe(
       Flag.withDescription("Filter by session, mission, map or faction, including live sessions"),
       Flag.withDefault(""),
     ),

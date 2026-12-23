@@ -503,9 +503,10 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
               }
             : changed(body, next.but);
           const aheadMs = "but" in next ? (next.aheadMs ?? 0) : 0;
+          // Not in `writeHead`: Bun would send its own `Date` as well.
+          response.setHeader("date", new Date(Date.now() + aheadMs).toUTCString());
           response.writeHead(refused ? next.status : status, {
             "content-type": "application/json",
-            date: new Date(Date.now() + aheadMs).toUTCString(),
           });
           response.end(JSON.stringify(said));
           return;

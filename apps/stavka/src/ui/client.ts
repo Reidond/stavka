@@ -1,6 +1,6 @@
 import { Cause, Duration, Effect, Exit, Option } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/unstable/http";
-import { HttpApiClient } from "effect/unstable/httpapi";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 
 import { OperatorApi } from "../api";
 import { heardAt } from "./format";

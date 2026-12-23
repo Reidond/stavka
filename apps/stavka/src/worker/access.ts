@@ -1,6 +1,6 @@
 import { errorBody } from "@stavka/operator-api";
 import { Context, Data, Effect, Layer } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 
 import { type AccessIdentity, CurrentIdentity } from "../api/identity";
