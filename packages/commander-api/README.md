@@ -77,6 +77,13 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   `flagged` (a key was rejected; the operator has to act). `SessionDetail.notes`
   is the session's own log of mode changes, newest first, at most 50. All three
   keys are optional on the wire: a Commander from before them sends none.
+- **`SessionDetail.earlier_matches` is what is left of the matches before.** A
+  restart of the game starts a new mission epoch, and `notes` and
+  `summary.outcome` start empty with it. The ended one is kept as an
+  `EarlierMatch`: epoch, map, last tick, outcome and its notes; newest first,
+  at most `EARLIER_MATCH_LIMIT` (20). An epoch with no tick and no outcome
+  is not kept, also under a grant, so a game that dies at every start pushes no
+  match out. Matches from before a Commander that keeps them are not in it.
 - **`endMission` is the owner's end of a mission**: `POST …/end` with the
   `mission_epoch` (another epoch is a 409 `STALE_EPOCH`) and `ended_by`, the
   Access identity the app verified. The Commander marks the mission ended,

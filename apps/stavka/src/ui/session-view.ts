@@ -4,6 +4,7 @@ import {
   DECISION_LIST_LIMITS,
   type DecisionEntry,
   type DecisionOrderDetail,
+  type EarlierMatch,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
   type ModelPause,
@@ -14,7 +15,7 @@ import {
 } from "@stavka/commander-api";
 import type { Command, GroupState, HqState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
-import { clock, duration, span } from "./format";
+import { clock, dateTime, duration, span } from "./format";
 
 /** A disconnected mission may resume. Only an explicit mission end is final. */
 export const sessionGroups = (rows: ReadonlyArray<SessionSummary>) => ({
@@ -348,6 +349,10 @@ export const outcomeText = (
     ? `${result} · ${outcome.end_reason}`
     : `${result} · winner ${outcome.winner_factions.join(", ")} · ${outcome.end_reason}`;
 };
+
+/** Over the log of an earlier match: which one it was, and how it ended. */
+export const earlierMatchText = (match: EarlierMatch): string =>
+  `Epoch ${match.mission_epoch} · ${match.map_name} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
 
 /** Above the native task table: a created task is not evidence that anyone carried it out. */
 export const HQ_EXECUTION_NOT_REPORTED =

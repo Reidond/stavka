@@ -10,6 +10,7 @@ import {
   type DecisionEntry,
   type DecisionOrderDetail,
   type DecisionPage,
+  EARLIER_MATCH_LIMIT,
   type EndMissionRequest,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
@@ -21,6 +22,7 @@ import {
   type ReceiptOrder,
   type RewriteDebriefRequest,
   type SessionDetail,
+  type SessionNote,
   type SessionSummary,
   UNMATCHED_RECEIPT_LIMIT,
   type UnmatchedReceipt,
@@ -807,6 +809,35 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* background.run(registry.publish(summaryOf(state)));
     });
 
+  /** The session's own log as the owner reads it, newest first. */
+  const shownNotes = (meta: Meta): ReadonlyArray<SessionNote> =>
+    meta.notes
+      .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
+      .reverse();
+
+  /** Keeps the log and the result of the match that is over, apart from the next one's. */
+  const keepMatch = (state: State) =>
+    Effect.gen(function* () {
+      const { mission_epoch, map_name, last_tick_at_ms, outcome } = summaryOf(state);
+      // A game that dies at every start must not push out the matches that were
+      // played. Without a tick no model was asked, whatever the grant.
+      if (last_tick_at_ms === null && outcome === undefined) return;
+      const earlier = yield* repo.loadEarlierMatches;
+      const match = {
+        mission_epoch,
+        map_name,
+        last_tick_at_ms,
+        ...(outcome === undefined ? {} : { outcome }),
+        notes: shownNotes(state.meta),
+      };
+      yield* repo.saveEarlierMatches(
+        [match, ...earlier.filter((one) => one.mission_epoch !== mission_epoch)].slice(
+          0,
+          EARLIER_MATCH_LIMIT,
+        ),
+      );
+    });
+
   /**
    * The grant as the next epoch starts, and what the epoch's first note says of
    * it. One for this mission only ends here. One for later missions goes on
@@ -867,6 +898,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
       }
+      yield* keepMatch(state);
       const { grant, told } = grantOfNextEpoch(state, epoch, seat);
       state.meta = {
         ...state.meta,
@@ -3394,9 +3426,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_id: receipt.tick_id,
         received_at_ms: receipt.received_at_ms,
       })),
-      notes: state.meta.notes
-        .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
-        .reverse(),
+      notes: shownNotes(state.meta),
+      earlier_matches: yield* repo.loadEarlierMatches,
       ...(isHq(state.meta) && state.world.hq !== undefined ? { hq: state.world.hq } : {}),
     };
     return detail;
