@@ -400,6 +400,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   static const float SEEN_METRES = 300;
   static const float FIT_METRES = 0.5;
   static const float FIT_ABOVE = 0.6;
+  // The most a frame spends on reading its way out.
+  static const int EXPLORE_MS = 5;
   // Control lapsed this long: the lease goes back, nothing is left working.
   static const float PAUSE_SECONDS = 10;
   // Halted while Stavka is in control this long without construction's Done:
@@ -472,6 +474,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (!s_Instance) return;
     StavkaHqConstruction.RegisterTruckSource(null);
     GetGame().GetCallqueue().Remove(s_Instance.Tick);
+    GetGame().GetCallqueue().Remove(s_Instance.Explore);
     StavkaHq.GetOnSeatChanged().Remove(s_Instance.OnSeatChanged);
     StavkaHq.GetOnReleased().Remove(s_Instance.OnReleased);
     StavkaHqSquads.GetOnLeaseEnded().Remove(s_Instance.OnLeaseEnded);
@@ -573,9 +576,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // to it or boards, once per delivery, a truck that faces away from its way is
   // turned on the spot, when it is empty and on its wheels, no player is near
   // enough to see it and it fits.
-  protected void Face(StavkaHqDelivery delivery)
+  // False: its way out is still being read (Explore).
+  protected bool Face(StavkaHqDelivery delivery)
   {
-    delivery.faced = true;
     Vehicle truck = delivery.truck;
     NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
     AIPathfindingComponent paths = Paths(truck);
@@ -585,6 +588,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
     vector turned[4];
     float yaw;
     string kept = "";
+    if (mesh && paths && way.Loaded(mesh, StavkaHqSquads.Now()) && !way.explored)
+    {
+      GetGame().GetCallqueue().Remove(Explore);
+      GetGame().GetCallqueue().CallLater(Explore, 1, true);
+      return false;
+    }
+    delivery.faced = true;
     if (!mesh || !paths || !way.Loaded(mesh, StavkaHqSquads.Now())) kept = "the vehicle navmesh around it is not loaded";
     else if (!occupants.IsEmpty()) kept = "somebody is in it";
     else if (truck.GetTransformAxis(1)[1] < FACING) kept = "it is not on its wheels";
@@ -592,7 +602,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     else
     {
       vector goal = delivery.placePos;
-      if (delivery.loadBase) goal = delivery.loadBase.GetOwner().GetOrigin();
+      // Within the load base it loads where it stands, and drives from there.
+      if (delivery.loadBase && vector.DistanceXZ(truck.GetOrigin(), delivery.loadBase.GetOwner().GetOrigin()) > delivery.loadBase.GetRadius()) goal = delivery.loadBase.GetOwner().GetOrigin();
       vector exit = way.Out(paths, goal);
       if (exit == vector.Zero) kept = "no way out found";
       else
@@ -602,17 +613,20 @@ class StavkaHqLogistics : StavkaHqTruckSource
         along[1] = 0;
         vector nose = truck.GetTransformAxis(2);
         nose[1] = 0;
-        if (vector.Dot(along.Normalized(), nose.Normalized()) >= FACING) return;
-        Math3D.AnglesToMatrix(Vector(yaw, 0, 0), turned);
-        turned[3] = truck.GetOrigin();
-        SCR_TerrainHelper.SnapAndOrientToTerrain(turned);
-        if (!Fits(truck, turned)) kept = "something stands in the way of turning it to " + Math.Round(yaw).ToString() + " degrees";
+        if (vector.Dot(along.Normalized(), nose.Normalized()) >= FACING) kept = "it faces its way out";
+        else
+        {
+          Math3D.AnglesToMatrix(Vector(yaw, 0, 0), turned);
+          turned[3] = truck.GetOrigin();
+          SCR_TerrainHelper.SnapAndOrientToTerrain(turned);
+          if (!Fits(truck, turned)) kept = "something stands in the way of turning it to " + Math.Round(yaw).ToString() + " degrees";
+        }
       }
     }
     if (kept != "")
     {
       Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the truck at " + truck.GetOrigin().ToString() + " starts as it stands: " + kept + ".", LogLevel.NORMAL);
-      return;
+      return true;
     }
     float before = truck.GetYawPitchRoll()[0];
     truck.Teleport(turned);
@@ -620,6 +634,23 @@ class StavkaHqLogistics : StavkaHqTruckSource
     Physics physics = truck.GetPhysics();
     if (physics) physics.SetVelocity("0 -0.1 0");
     Print(string.Format("[Stavka] Logistics: %1 task %2: the empty truck at %3 is turned from %4 to %5 degrees, its way out.", delivery.faction, delivery.taskId, truck.GetOrigin(), Math.Round(before), Math.Round(yaw)), LogLevel.NORMAL);
+    return true;
+  }
+
+  // Every frame while a delivery waits for it: a bit of one truck's way out.
+  protected void Explore()
+  {
+    NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
+    foreach (string key, StavkaHqDelivery delivery : m_Deliveries)
+    {
+      if (delivery.stage != "crew" || delivery.faced || !delivery.truck) continue;
+      StavkaHqSiteWay way = WayOut(delivery.faction, delivery.truck);
+      AIPathfindingComponent paths = Paths(delivery.truck);
+      if (way.explored || !mesh || !paths || !way.Loaded(mesh, StavkaHqSquads.Now())) continue;
+      way.Explore(paths, EXPLORE_MS);
+      return;
+    }
+    GetGame().GetCallqueue().Remove(Explore);
   }
 
   // Would the truck stand there clear of everything but itself, FIT_METRES to
@@ -922,7 +953,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
         return;
       }
       if (delivery.why == "crew_gathering") delivery.why = "-";
-      if (!delivery.faced) Face(delivery);
+      if (!delivery.faced)
+      {
+        if (!Face(delivery)) return;
+        // The ground changes (a base is built beside it): the next one reads anew.
+        m_WaysOut.Remove(delivery.faction);
+      }
       float nearest;
       float farthest;
       if (Reach(delivery, nearest, farthest) && nearest > WALK_METRES) Walk(delivery, nearest);

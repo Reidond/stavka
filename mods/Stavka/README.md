@@ -1627,13 +1627,17 @@ against a house or a wall, it never got away. So once per delivery, before the
 crew walks to the truck or boards, an empty truck that faces more than about 45
 degrees away from its way is turned on the spot (`Face`). The way is the
 cheapest one over the same grid, read around the truck, towards the site or the
-load base, with open ground three times as dear as road, as the driver AI goes;
-the truck faces the farthest point of it within 24 m in a clear line. It is not
-turned while anybody is in it, when it lies on its side, while a player is within 300 m who could see it,
-or when it would not stand clear of everything by half a metre. The grid takes
-one frame of 30 to 80 ms per delivery. Logged: `the empty truck at <pos> is
-turned from <n> to <m> degrees, its way out`, or `the truck at <pos> starts as
-it stands: <why>`.
+load base (not one the truck already stands in), with open ground three times
+as dear as road, as the driver AI goes; the truck faces the farthest point of
+it within 24 m in a clear line. The grid is read in bits of about 5 ms a frame,
+once the crew is there to go (12 to 112 ms in all, within half a second); the
+crew waits a second for it. The truck is not turned while anybody is in it,
+when it lies on its side, while a player within 300 m could see it, or when it
+would not stand clear of everything by half a metre. Where players live at the
+main base, the turn will seldom happen: then the truck starts as it stands, as
+it did before. Each delivery logs one of `the empty truck at <pos> is turned
+from <n> to <m> degrees, its way out` and `the truck at <pos> starts as it
+stands: <why>`.
 
 **A jammed truck.** Elsewhere too a truck can stand nose against something. The
 driver AI backs off a few metres, drives into it again,
