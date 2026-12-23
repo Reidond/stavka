@@ -87,11 +87,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     // The pace of the grant lets three requests out in this time.
     const soon = choice<Act>({ op: "general", call, seconds: 10 });
     if (pause === null || clock >= pause.until) return [soon];
-    return [
-      soon,
-      choice<Act>({ op: "general", call, seconds: pause.until - clock + 5 }, 2),
-      choice<Act>({ op: "grant" }),
-    ];
+    const again = choice<Act>({ op: "grant" });
+    // A fifth pause in a row would outlast the grant.
+    if (pause.seconds > 8 * PAUSE_SECONDS) return [again];
+    return [soon, choice<Act>({ op: "general", call, seconds: pause.until - clock + 5 }, 2), again];
   },
   act(w, action) {
     const { state } = w;

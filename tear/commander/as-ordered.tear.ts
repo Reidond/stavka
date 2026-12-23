@@ -54,7 +54,7 @@ interface State {
   granted: boolean;
   /** The general's last decision; `null` while the rules still command. */
   last: Plan | null;
-  /** The last command the game got for the squad since the general decides. */
+  /** The last command the game got for the squad: the rules may have given the same order before. */
   held: string | null;
 }
 
@@ -100,7 +100,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const answer = reply as { status: number; body: unknown };
     if (isGrantCall(call)) assert(answer.status === 200, "granted", JSON.stringify(answer));
     const answered = acknowledged(state.game, call, answer);
-    if (answered === null || state.last === null) return;
+    if (answered === null) return;
     const got = answered.commands
       .filter((command) => command.params["group_id"] === SQUAD.id)
       .map(({ type, params }) => {
@@ -108,6 +108,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         return said(type, [to[0], to[2]]);
       });
     state.held = got.at(-1) ?? state.held;
+    if (state.last === null) return;
     const { type, to } = PLANS[state.last];
     assert(
       got.length <= 1 && state.held === said(type, to),
