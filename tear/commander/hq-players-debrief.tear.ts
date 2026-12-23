@@ -3,22 +3,28 @@
 // carries the game's own result holds `commander_status.players_debrief`, never
 // one while the match runs, also after the owner ended the mission. It is at
 // most three plain lines of at most 160 characters: the first plan the model
-// stated in the seat, the game's result for the side, and the last plan when it
-// is another. A match the model decided nothing in has none.
+// stated in the seat, the game's result for the side with the bases its map
+// showed, and the last plan when it is another. A match the model decided
+// nothing in has none. The second line never says less than the map showed:
+// the most bases of any tick since the first plan, also of one between two
+// decisions, and the bases of the tick that ended the game.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { FACTION } from "../support/stack.ts";
+import { OBJECTIVES } from "../support/wire.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { answered, documentOf, GENERAL_ALWAYS_CALLS, type OpenCall } from "./llm.ts";
 import { end } from "./mission.ts";
 import { seatConnect, seatTick, SEIZE_FARM } from "./seat.ts";
 
 type Result = "won" | "lost";
+/** How many bases a tick's map shows as the faction's: its headquarters, and up to two more. */
+type Bases = 1 | 2 | 3;
 
 type Act =
-  | { readonly op: "tick" }
-  | { readonly op: "end"; readonly result: Result }
+  | { readonly op: "tick"; readonly bases: Bases }
+  | { readonly op: "end"; readonly result: Result; readonly bases: Bases }
   | { readonly op: "owner-end" }
   | { readonly op: "answer"; readonly call: string; readonly says: number };
 
@@ -40,6 +46,10 @@ interface State {
   said: string[];
   /** Of each tick with the result: the plans that were surely applied by then, oldest first. */
   known: Record<number, ReadonlyArray<string> | null>;
+  /** Of each tick sent: the bases its map showed as the faction's. */
+  sent: Record<number, Bases>;
+  /** Of each tick the Commander applied: whether its answer already carried a plan of the model. */
+  applied: Record<number, boolean>;
   /** Ticks and answers of one round would race: the first decides which it is. */
   round: { step: number; op: Act["op"] };
 }
@@ -64,6 +74,48 @@ const line = (text: string): string => {
 };
 
 const PLAIN = /^[A-Za-z0-9 .,;:!?'"()/+-]+$/;
+
+const [HQ, AIRPORT, FARM] = OBJECTIVES;
+/** The two bases the side takes and loses; the second is this model's own. */
+const TAKEN = [
+  { id: AIRPORT.id, name: AIRPORT.name, position: AIRPORT.position, capturable: true },
+  { id: "base-Mill", name: "Mill", position: [1620.5, 31.4, 3040.2], capturable: true },
+] as const;
+
+/** Those two as a tick reports them when the faction holds `bases` in all. */
+const ground = (bases: Bases) =>
+  TAKEN.map((base, index) =>
+    index < bases - 1
+      ? { ...base, status: "friendly", capture_progress: 1 }
+      : { ...base, status: "enemy", capture_progress: 0 },
+  );
+
+/** The game's clock in a tick, in minutes: another in every tick. */
+const minuteOf = (tickId: number): number => 2 + 3 * tickId;
+
+/** What the second line says of the ground, after the result. */
+const HIGH = /^Its high point came after (\d+) min with (\d+) bases?\. It ended with (\d+)\.$/;
+const GREW = /^It grew from (\d+) bases? to (\d+) and was never stronger than at the end\.$/;
+const HELD = /^It held (\d+) bases? at its first decision and at the end\.$/;
+
+interface Claim {
+  readonly most: number;
+  readonly end: number;
+  /** When it names a high point: the minute of it. */
+  readonly minute?: number;
+  /** When it says the side grew: from how many. */
+  readonly from?: number;
+}
+
+const claimOf = (said: string): Claim | null => {
+  const high = HIGH.exec(said);
+  if (high !== null)
+    return { most: Number(high[2]), end: Number(high[3]), minute: Number(high[1]) };
+  const grew = GREW.exec(said);
+  if (grew !== null) return { most: Number(grew[2]), end: Number(grew[2]), from: Number(grew[1]) };
+  const held = HELD.exec(said);
+  return held === null ? null : { most: Number(held[1]), end: Number(held[1]) };
+};
 const RESULT: Readonly<Record<Result, string>> = { won: "It won.", lost: "It lost." };
 
 const outcomeOf = (result: Result) => ({
@@ -92,23 +144,31 @@ export default test<Act, State, { stavka: typeof stack }>({
     ownerEnded: false,
     said: [],
     known: {},
+    sent: {},
+    applied: {},
     round: { step: -1, op: "tick" },
   }),
   choices(w): Choice<Act>[] {
     const { step, result, nonce, ownerEnded } = w.state;
-    if (step !== "play") return [choice<Act>({ op: "tick" })];
+    if (step !== "play") return [choice<Act>({ op: "tick", bases: 1 })];
     const answers = w.calls
       .filter((call) => shownIn(call, nonce) !== null)
       .flatMap((call) =>
-        INTENTS.map((_, says) => choice<Act>({ op: "answer", call: call.id, says }, 2)),
+        INTENTS.map((_, says) => choice<Act>({ op: "answer", call: call.id, says }, 6)),
       );
+    const levels: ReadonlyArray<Bases> = [1, 2, 3];
     // The game is over: the addon sends the result until a tick is answered.
-    if (result !== null) return [choice<Act>({ op: "end", result }), ...answers];
+    if (result !== null) {
+      return [...levels.map((bases) => choice<Act>({ op: "end", result, bases })), ...answers];
+    }
     return [
-      choice<Act>({ op: "tick" }, 4),
-      choice<Act>({ op: "end", result: "won" }),
-      choice<Act>({ op: "end", result: "lost" }),
-      ...(ownerEnded ? [] : [choice<Act>({ op: "owner-end" })]),
+      ...levels.map((bases) => choice<Act>({ op: "tick", bases }, 4)),
+      // The tick that ends the game shows its own map: often the base that decided it.
+      ...levels.flatMap((bases) => [
+        choice<Act>({ op: "end", result: "won", bases }),
+        choice<Act>({ op: "end", result: "lost", bases }),
+      ]),
+      ...(ownerEnded ? [] : [choice<Act>({ op: "owner-end" }, 3)]),
       ...answers,
     ];
   },
@@ -140,29 +200,43 @@ export default test<Act, State, { stavka: typeof stack }>({
       state.ownerEnded = true;
       return void send(end(state.game.epoch));
     }
-    const tick = seatTick(state.game, {
+    const built = seatTick(state.game, {
       revision: 1,
       seat: "vacant",
       options: [{ ...SEIZE_FARM, label: `Farm ${state.nonce}` }],
     }) as Extract<Call, { as: "game" }>;
-    if (action.op === "tick") return void send(tick);
-    state.result = action.result;
-    // An open question shows every answer that was applied before it was asked.
-    const open = w.calls.flatMap((call) => shownIn(call, state.nonce) ?? []).at(-1);
-    const applied = open?.recent_decisions
-      .filter((decision) => decision.status === "applied")
-      .map((decision) => readOf(decision.intent));
-    state.known[tick.body["tick_id"] as number] =
-      applied === undefined || applied.length === 0 || applied.length >= 6
-        ? null
-        : (applied.filter((read) => read !== null) as string[]).reverse();
-    const key = "snapshot" in tick.body ? "snapshot" : "changes";
-    const part = tick.body[key] as { readonly mission: Readonly<Record<string, unknown>> };
+    const tickId = built.body["tick_id"] as number;
+    state.sent[tickId] = action.bases;
+    if (action.op === "end") {
+      state.result = action.result;
+      // An open question shows every answer that was applied before it was asked.
+      const open = w.calls.flatMap((call) => shownIn(call, state.nonce) ?? []).at(-1);
+      const applied = open?.recent_decisions
+        .filter((decision) => decision.status === "applied")
+        .map((decision) => readOf(decision.intent));
+      state.known[tickId] =
+        applied === undefined || applied.length === 0 || applied.length >= 6
+          ? null
+          : (applied.filter((read) => read !== null) as string[]).reverse();
+    }
+    // Every tick says where the two bases stand and what the game's clock shows.
+    const key = "snapshot" in built.body ? "snapshot" : "changes";
+    const part = built.body[key] as { readonly mission: Readonly<Record<string, unknown>> };
     send({
-      ...tick,
+      ...built,
       body: {
-        ...tick.body,
-        [key]: { ...part, mission: { ...part.mission, outcome: outcomeOf(action.result) } },
+        ...built.body,
+        [key]: {
+          ...part,
+          mission: {
+            ...part.mission,
+            time_elapsed_seconds: 60 * minuteOf(tickId),
+            ...(action.op === "end" ? { outcome: outcomeOf(action.result) } : {}),
+          },
+          ...(key === "snapshot"
+            ? { objectives: [HQ, ...ground(action.bases), FARM] }
+            : { objectives_upserted: ground(action.bases) }),
+        },
       },
     });
   },
@@ -178,6 +252,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     const lines = told.commander_status.players_debrief;
     const body = (call as Extract<Call, { as: "game" }>).body;
     const part = (body["snapshot"] ?? body["changes"]) as { mission: { outcome?: unknown } };
+    if (!told.request_full_snapshot) {
+      state.applied[tickId] = told.commander_status.intent !== undefined;
+    }
     if (part.mission.outcome === undefined || told.request_full_snapshot) {
       assert(
         lines === undefined,
@@ -191,18 +268,48 @@ export default test<Act, State, { stavka: typeof stack }>({
       line(`Opening plan: ${read}`),
       line(`Last plan: ${read}`),
     ]);
-    const [opening, ground, last, ...more] = lines ?? [];
+    const [opening, second, last, ...more] = lines ?? [];
     assert(
       lines === undefined ||
         (more.length === 0 &&
           lines.every((one) => one.length <= 160 && one === one.trim() && PLAIN.test(one)) &&
           opening?.startsWith("Opening plan: ") === true &&
           plans.includes(opening) &&
-          ground?.startsWith(`${RESULT[result]} `) === true &&
+          second?.startsWith(`${RESULT[result]} `) === true &&
           (last === undefined || (last.startsWith("Last plan: ") && plans.includes(last)))),
       "only-the-model's-own-plans-in-plain-lines",
       `the game ended ${result}; the model said ${JSON.stringify(state.said)}; tick ${tickId} was answered with ${JSON.stringify(lines)}`,
     );
+    if (second !== undefined) {
+      const ended = state.sent[tickId]!;
+      const claim = claimOf(second.slice(RESULT[result].length + 1));
+      const ticks = Object.keys(state.applied)
+        .map(Number)
+        .filter((id) => id <= tickId);
+      // The first plan was applied by the first tick whose answer carried one:
+      // the map of that tick and of every applied one after it counts.
+      const since = Math.min(...ticks.filter((id) => state.applied[id] === true));
+      const most = Math.max(
+        ended,
+        ...ticks.filter((id) => id >= since).map((id) => state.sent[id]!),
+      );
+      const shown = Object.entries(state.sent).filter(([id]) => Number(id) <= tickId);
+      assert(
+        claim !== null &&
+          claim.end === ended &&
+          claim.most >= most &&
+          shown.some(([, bases]) => bases === claim.most) &&
+          (claim.minute === undefined ||
+            (claim.most > claim.end &&
+              shown.some(
+                ([id, bases]) => bases === claim.most && minuteOf(Number(id)) === claim.minute,
+              ))) &&
+          (claim.from === undefined ||
+            (claim.from < claim.end && shown.some(([, bases]) => bases === claim.from))),
+        "the-ground-told-is-what-the-map-showed",
+        `the map showed ${JSON.stringify(state.sent)} (tick: bases; minute ${minuteOf(0)} + 3 a tick), surely ${most} at most since the first plan and ${ended} in tick ${tickId}; it was answered with ${JSON.stringify(second)}`,
+      );
+    }
     const known = state.known[tickId] ?? null;
     if (known === null) return;
     const first = known[0]!;

@@ -694,10 +694,11 @@ order, still open and failed, so the debrief does not call one the other.
 sides. When the game ends a match on the native seat, the Commander answers that
 tick with at most three plain lines of 160 characters: the first plan the model
 stated, the game's result with the bases it held at its high point and at the
-end, and its last plan. They are built from the decision log without a model, so
-they cost nothing and need no grant at that moment. Nothing of it is sent while
-a match runs, also not after the owner's "End mission". A match the model
-decided nothing in has none. **Not built:** the addon does not show it yet, and
+end, and its last plan. They are built without a model from what the session
+kept of the match (the first plan, the last, and the most bases any tick showed
+since the first), so they cost nothing and need no grant at that moment. Nothing
+of it is sent while a match runs, also not after the owner's "End mission". A
+match the model decided nothing in has none. **Not built:** the addon does not show it yet, and
 a squad session (Arland) is not asked for the result, so it gets none.
 
 - The mission ends when the addon says so or when the owner ends it from the
