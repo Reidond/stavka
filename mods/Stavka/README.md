@@ -212,6 +212,11 @@ With `adopt_existing_groups` the mission's own groups of the faction are
 adopted at the bridge's start. One that has no soldier yet is adopted when its
 first is there, and one that never gets any is not.
 
+A `despawn_group` fails with `cannot_despawn_now` while a living player of
+either side is within 300 m of one of the squad's soldiers
+(`StavkaGroups.PlayerSees`), so nobody sees a squad vanish. The squad stays as
+it is, with its order.
+
 In either mode the bridge keeps the receipts of an epoch, so that an order
 given again gets its first answer and does not run twice. Past 8192 of them
 (`MAX_RECEIPTS`) the oldest goes that is final and that the Commander has

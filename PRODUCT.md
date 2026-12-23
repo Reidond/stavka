@@ -964,7 +964,8 @@ owner, 2026-12-22: the published addon holds only the product.*
 - **Waypoints.** Movement uses the forced-move waypoint. Attack, defend, patrol
   and sweep use their native waypoints.
 - **Mission groups** already in the world are adopted only when configured and
-  can never be despawned.
+  can never be despawned. A squad of the commander's own is not despawned while a
+  living player is within 300 m of one of its soldiers: `cannot_despawn_now`.
 - **A player joining a group revokes Commander control of it**, for as long as
   the player has it: a player is in the group or its master or slave group,
   controls one of its characters, or recruited one of its soldiers. The addon
