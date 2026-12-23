@@ -295,7 +295,7 @@ export default test<string, { done: string[] }, { cli: typeof cli }>({
             .split("\n")
             .map((line) => JSON.parse(line) as unknown)
             .reverse()
-        : JSON.parse(json.stdout)
+        : (JSON.parse(json.stdout) as { readonly decisions: unknown }).decisions
     ) as ReadonlyArray<{ readonly id: string }>;
     expect(
       {

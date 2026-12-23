@@ -7,6 +7,7 @@
 //   `--dry-run` nothing is sent.
 // - shown-as-asked: a list holds the entries the flags ask for, and `--out`
 //   the file.
+// - reads-on: `--json` says where a list goes on, or that it does not.
 import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { BUILD, FACTION, SESSION, type Told } from "../support/operator-origin.ts";
@@ -34,6 +35,8 @@ interface Case {
   readonly asked?: { readonly route: string; readonly queries: ReadonlyArray<object> };
   /** What the run shows: the ids of a list, or the text of the file. */
   readonly shows?: unknown;
+  /** Where a list says that it goes on; `null` at the end. */
+  readonly next?: string | null;
 }
 
 const day = (back: number): string =>
@@ -59,7 +62,33 @@ const DECISIONS: Case = {
     },
   ],
   shows: ["d3-5", "d3-4", "d3-3"],
+  next: null,
 };
+/**
+ * The session's own lists, cut: of the rules it left out d3-4 and older, of
+ * the general nothing, and so the log goes on before the last decision shown.
+ */
+const CUT: ReadonlyArray<Told> = [
+  {
+    route: `GET ${S}`,
+    answers: [
+      {
+        but: {
+          decisions: [
+            { id: "d3-6", actor: "rule" },
+            { id: "d3-5", actor: "rule" },
+            { id: "d3-1", actor: "general" },
+          ],
+          receipts: [{ command_id: "c3-9" }],
+          older: {
+            decisions: { general: null, rule: "d3-5", sergeant: null },
+            receipts: "1700-9",
+          },
+        },
+      },
+    ],
+  },
+];
 /** Pages of the decision log, each as [its ids, where the next begins], and what they were asked with. */
 const pages = (
   flags: ReadonlyArray<string>,
@@ -77,6 +106,7 @@ const pages = (
   ],
   asked: { route: `GET ${S}/decisions`, queries: asked },
   shows: answers.flatMap(([ids]) => ids),
+  next: answers.at(-1)?.[1] ?? null,
 });
 const save = (flags: ReadonlyArray<string>, holds: object | null): Case => ({
   args: ["models", "save", ...flags],
@@ -156,6 +186,24 @@ const CASES: Readonly<Record<string, Case>> = {
     args: [...DECISIONS.args, "--actor", "rule"],
     shows: ["d3-5", "d3-3"],
   },
+  "decisions of a cut list": {
+    args: DECISIONS.args,
+    told: CUT,
+    shows: ["d3-6", "d3-5", "d3-1"],
+    next: "d3-5",
+  },
+  "the general's of a cut list": {
+    args: [...DECISIONS.args, "--actor", "general"],
+    told: CUT,
+    shows: ["d3-1"],
+    next: null,
+  },
+  "commands of a cut list": {
+    args: ["session", "commands", ...ONE],
+    told: CUT,
+    shows: ["c3-9"],
+    next: "1700-9",
+  },
   "newest decisions": pages(["--limit", "2"], [[["d3-5", "d3-4"], "d3-4"]], [{ limit: "2" }]),
   "newest of the general": pages(
     ["--actor", "general", "--limit", "2"],
@@ -177,8 +225,16 @@ const CASES: Readonly<Record<string, Case>> = {
     [{ limit: "100" }, { before: "d3-8", limit: "100" }],
   ),
   "older commands": {
-    args: ["session", "commands", ...ONE, "--before", "1700-4", "--limit", "3"],
-    asked: { route: `GET ${S}/commands`, queries: [{ before: "1700-4", limit: "3" }] },
+    args: ["session", "commands", ...ONE, "--before", "1700-4", "--limit", "1"],
+    told: [
+      {
+        route: `GET ${S}/commands`,
+        answers: [{ but: { receipts: [{ command_id: "c3-2" }], next: "1699-2" } }],
+      },
+    ],
+    asked: { route: `GET ${S}/commands`, queries: [{ before: "1700-4", limit: "1" }] },
+    shows: ["c3-2"],
+    next: "1699-2",
   },
   "debrief in a file": {
     args: ["session", "export", ...ONE],
@@ -188,10 +244,16 @@ const CASES: Readonly<Record<string, Case>> = {
 };
 const NAMES = Object.keys(CASES);
 
+interface Listed {
+  readonly decisions?: ReadonlyArray<{ readonly id: string }>;
+  readonly receipts?: ReadonlyArray<{ readonly command_id: string }>;
+  readonly next?: unknown;
+}
+
 const shown = (outcome: Outcome): unknown => {
   if (outcome.written !== null) return outcome.written;
-  const rows = JSON.parse(outcome.stdout) as unknown;
-  return Array.isArray(rows) ? rows.map((row: { id?: unknown }) => row.id) : rows;
+  const { decisions, receipts } = JSON.parse(outcome.stdout) as Listed;
+  return decisions?.map(({ id }) => id) ?? receipts?.map((row) => row.command_id);
 };
 
 const cli = stavkaCli();
@@ -216,7 +278,7 @@ export default test<string, { done: string[] }, { cli: typeof cli }>({
     ]);
   },
   reply(w, _sent, raw) {
-    const { sent, asked, shows } = CASES[w.state.done.at(-1) ?? ""] as Case;
+    const { sent, asked, shows, next } = CASES[w.state.done.at(-1) ?? ""] as Case;
     const [outcome] = raw as ReadonlyArray<Outcome>;
     if (outcome === undefined) return;
     expect(outcome.exit, "run-succeeds").toEqual(0);
@@ -236,6 +298,9 @@ export default test<string, { done: string[] }, { cli: typeof cli }>({
       expect<ReadonlyArray<object>>(queries, "read-page-by-page").toEqual(asked.queries);
     }
     if (shows !== undefined) expect(shown(outcome), "shown-as-asked").toEqual(shows);
+    if (next !== undefined) {
+      expect((JSON.parse(outcome.stdout) as Listed).next, "reads-on").toEqual(next);
+    }
   },
   check() {},
 });

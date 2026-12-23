@@ -446,7 +446,8 @@ export const sessionDecisions = define({
   summary: "Live decisions with their intent, orders and outcomes, newest first",
   details: [
     "The first column after the time is the decision id `stavka session decision` takes.",
-    "A decision of an earlier mission says its epoch. Where the list is cut, the text says so and prints the command that reads on from there.",
+    "A decision of an earlier mission says its epoch.",
+    "Where the list is cut, the text says so and prints the command that reads on from there. With --json, `next` is that place, or null at the end. It need not be the last id: without --limit the list is cut for each decider apart.",
     "A decision the session's timer started reads `trigger scheduled`, as in the war room; --json keeps the stored value, `alarm`.",
     "--follow prints the same decisions oldest first, then each new one and each one that changed, read every 3 s. With --json, one decision per line. It ends when the mission ends (exit 0), and says on stderr who commands when that changes.",
   ],
@@ -472,19 +473,19 @@ export const sessionDecisions = define({
         next: string | null,
         cut: string | null = null,
       ) =>
-        emit(decisions, (rows) =>
-          rows.length === 0
+        emit({ decisions, next }, (value) =>
+          value.decisions.length === 0
             ? Option.isSome(input.before)
               ? "No older decisions."
               : actor === undefined
                 ? "No decisions yet. They appear here as the Commander decides, newest first."
                 : `No decisions of the ${actor} in this list.`
             : blocks(
-                ...rows.map((row) => decisionBlock(row, epoch)),
+                ...value.decisions.map((row) => decisionBlock(row, epoch)),
                 goesOn(
                   "decisions",
                   input,
-                  next,
+                  value.next,
                   cut,
                   actor === undefined ? "" : ` --actor ${actor}`,
                 ),

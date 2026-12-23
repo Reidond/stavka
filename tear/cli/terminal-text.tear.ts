@@ -75,7 +75,7 @@ const CASES: Readonly<Record<string, Case>> = {
     args: ["session", "decisions", ...ONE],
     told: [{ route: S, answers: [{ but: { decisions: [{ intent: INTENT }] } }] }],
     sent: INTENT,
-    read: (answer) => at(answer, 0, "intent"),
+    read: (answer) => at(answer, "decisions", 0, "intent"),
     words: ["Hold the ridge", " and say nothing"],
   },
   "a debrief of a model": {
