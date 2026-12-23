@@ -7,6 +7,8 @@
 // - every-live-grant-is-named: the answer lists as stopped each side that had a
 //   live grant, and as not stopped the side whose session failed or was silent,
 //   with its grant. One broken side keeps the other from nothing.
+// - silence-is-not-waited-for: a session that is silent for 7 s is given up
+//   before it says anything.
 // - stopped-is-stopped: a side that stopped has no grant and is in `rule`, and so
 //   it stays, in the next mission too, until the owner grants anew.
 // - named-or-standing: a grant sent together with the stop is either named by the
@@ -269,8 +271,13 @@ export default test<Act, State, { stavka: typeof stack }>({
         not_stopped.map(({ faction }) => faction),
         "every-live-grant-is-named",
       ).toEqual(broken === undefined ? [] : [broken]);
-      for (const { faction, grant } of not_stopped) {
+      for (const { faction, grant, message } of not_stopped) {
         const { budget } = state.sides[faction];
+        assert(
+          call.broken?.how !== "hangs" || message.includes("no answer within 5 seconds"),
+          "silence-is-not-waited-for",
+          `${faction} was silent, and the answer says: ${message}`,
+        );
         if (state.round.granted.includes(faction)) continue;
         assert(
           (grant?.request_budget ?? null) === budget,
