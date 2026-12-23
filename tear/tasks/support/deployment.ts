@@ -6,14 +6,14 @@
 // files, three services with the names and the settings the contract asks for,
 // and `origin/main`. The stand-in writes down what it made live, so a test
 // knows it from there and not from what the task says.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { host } from "@anomaly/tear/mbt";
 
-import { taskPackage, write } from "./repository.ts";
+import { git, GIT_ENV, taskPackage, write } from "./repository.ts";
 
 /** The three services in the order production is deployed (`AGENTS.md`). */
 export const WORKERS = ["stavka-inference-v2", "stavka-commander-v2", "stavka-app"] as const;
@@ -142,25 +142,6 @@ export interface Trial {
   readonly uploads: string;
   edits: number;
 }
-
-/** Git without this machine's settings and clock, so the same steps give the same commits. */
-const GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_SYSTEM: "/dev/null",
-  GIT_AUTHOR_NAME: "tear",
-  GIT_AUTHOR_EMAIL: "tear@tear.test",
-  GIT_COMMITTER_NAME: "tear",
-  GIT_COMMITTER_EMAIL: "tear@tear.test",
-  GIT_AUTHOR_DATE: "2026-12-22T00:00:00Z",
-  GIT_COMMITTER_DATE: "2026-12-22T00:00:00Z",
-};
-
-const git = (root: string, ...args: ReadonlyArray<string>): string => {
-  const run = spawnSync("git", args, { cwd: root, env: GIT_ENV, encoding: "utf8" });
-  if (run.status !== 0) throw new Error(`git ${args.join(" ")}: ${run.stderr}`);
-  return run.stdout.trim();
-};
 
 const commitAll = (trial: Trial, message: string): void => {
   git(trial.root, "add", "--all");

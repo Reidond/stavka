@@ -7,6 +7,7 @@ import { Config, Console, Data, Effect, FileSystem, Option, Schema } from "effec
 
 import { bundleWorkers, deployProduction } from "./deploy";
 import { modCheck, modDeploy, modDoctor, modLogs } from "./mod";
+import { modPack } from "./mod-pack";
 import { operatorParity } from "./parity";
 import { runReplay } from "./replay";
 import { runSequentially } from "./run";
@@ -32,6 +33,7 @@ const TaskName = Schema.Literals([
   "mod-deploy",
   "mod-logs",
   "mod-doctor",
+  "mod-pack",
   "session-replay",
   "test-tear",
 ]);
@@ -120,6 +122,8 @@ const program = Effect.gen(function* () {
       return yield* modLogs(repositoryRoot, args);
     case "mod-doctor":
       return yield* modDoctor(repositoryRoot);
+    case "mod-pack":
+      return yield* modPack(repositoryRoot, args);
     case "session-replay":
       return yield* sessionReplay(repositoryRoot, args);
     case "test-tear":

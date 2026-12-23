@@ -12,6 +12,7 @@
     "mod:deploy": "node --import tsx src/cli.ts mod-deploy",
     "mod:doctor": "node --import tsx src/cli.ts mod-doctor",
     "mod:logs": "node --import tsx src/cli.ts mod-logs",
+    "mod:pack": "node --import tsx src/cli.ts mod-pack",
     "parity": "node --import tsx src/cli.ts parity",
     "session:replay": "node --import tsx src/cli.ts session-replay",
     "test:tear": "node --import tsx src/cli.ts test-tear",

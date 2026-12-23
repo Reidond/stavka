@@ -18,6 +18,7 @@
     "mod:deploy": "pnpm --filter @stavka/tasks mod:deploy",
     "mod:logs": "pnpm --filter @stavka/tasks mod:logs",
     "mod:doctor": "pnpm --filter @stavka/tasks mod:doctor",
+    "mod:pack": "pnpm --filter @stavka/tasks mod:pack",
     "session:replay": "pnpm --silent --filter @stavka/tasks session:replay"
   },
   "devDependencies": {
