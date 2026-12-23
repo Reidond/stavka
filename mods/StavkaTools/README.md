@@ -489,7 +489,7 @@ would carry them. It checks that:
 ## Losing the seat and having it back
 
 `-stavkaSmoke 1 -stavkaSmokeHqLapse 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqLapseSmoke.c` on Conflict HQ Commander, about nine minutes, with no
+`StavkaHqLapseSmoke.c` on Conflict HQ Commander, about eleven minutes, with no
 player. The seat's own code recruits two squads. One is moved to a base that the
 game's owner change then gives its side; the other is on its way to a base that
 is no control point, and a control point is open. The seat is lent (the fixture
@@ -502,7 +502,8 @@ that:
 - after the takeover a squad does not go back to a base its side lost meanwhile,
   and a squad with somebody else's waypoint keeps only that one;
 - a squad on its way that left its first soldier behind (the others are moved on)
-  keeps its order;
+  keeps its order. It walks out of the base first: when somebody takes a base, the
+  game deletes the soldiers in it whose AI is switched off;
 - a squad on its way that stands still (its soldiers' AI is switched off) gets one
   new order after 120 s and leaves the task after 120 s more.
 
