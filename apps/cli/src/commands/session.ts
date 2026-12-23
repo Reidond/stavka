@@ -1,4 +1,4 @@
-import { ago, clock, count, dateTime, duration } from "@stavka/app/view/format";
+import { ago, clock, count, dateTime, duration, latency, span } from "@stavka/app/view/format";
 import {
   answerText,
   commandsTabLabel,
@@ -31,6 +31,7 @@ import {
   PLAYER_HELD,
   playerHeldCount,
   playerHold,
+  playersText,
   revokeDialog,
   rulesDialog,
   squadControl,
@@ -130,13 +131,8 @@ const stripText = (detail: SessionDetail, now: number): string => {
       `${summary.mission_id} (${summary.map_name}, epoch ${summary.mission_epoch}, ${summary.doctrine})`,
     ],
     ["Last tick", tickText(summary, now)],
-    ["Elapsed", mission === null ? "unknown" : duration(mission.time_elapsed_seconds * 1000)],
-    [
-      "Players",
-      mission === null
-        ? "unknown"
-        : `${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`,
-    ],
+    ["Elapsed", mission === null ? "unknown" : span(mission.time_elapsed_seconds)],
+    ["Players", mission === null ? "unknown" : playersText(mission.player_count)],
     ["Result", outcomeText(summary)],
     summary.hq_mode === true
       ? [
@@ -300,7 +296,7 @@ const decisionBlock = (decision: DecisionEntry, epoch: number, withOrders = true
   const model =
     decision.model === null
       ? null
-      : `${decision.model}${decision.latency_ms === null ? "" : `, ${duration(decision.latency_ms)}`}${
+      : `${decision.model}${decision.latency_ms === null ? "" : `, ${latency(decision.latency_ms)}`}${
           decision.input_tokens === null || decision.output_tokens === null
             ? ""
             : `, ${count(decision.input_tokens)} in / ${count(decision.output_tokens)} out`

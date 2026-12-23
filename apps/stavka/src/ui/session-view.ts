@@ -38,6 +38,10 @@ const HQ_GRANT_WINDOW =
 
 const HQ_RETURN_FINAL = "a new grant does not take it back; that needs a new mission.";
 
+/** While no model answers, the bridge lends the seat and keeps asking (the same section of `mods/Stavka/README.md`). */
+const HQ_LENT =
+  "The seat is lent to the game's AI commander: Stavka takes it back under the same grant once a model answers.";
+
 /** A native-seat session whose mission has ended: the seat is the game's, LLM mode is refused. */
 export const hqEnded = (
   summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "mission_ended">>,
@@ -293,7 +297,8 @@ export const hqEpochGranted = (detail: {
 /**
  * Who holds control of a native-seat session, from what the Commander knows:
  * the mission state, the seat as last reported, the mode, and whether this
- * epoch had a grant (`hqEpochGranted`). The mode is the owner's
+ * epoch had a grant (`hqEpochGranted`). A `degraded` session still has its
+ * grant, and its seat is only lent. The mode is the owner's
  * authorization; it is shown beside this, never as it. Ended or disconnected
  * sessions never claim live control. A revoke clears the grant, so a seat
  * returned before any decision reads as waiting, with the window that limits it.
@@ -341,11 +346,18 @@ export const hqControl = (detail: {
       detail: null,
       tone: "accent",
     };
+  if (summary.mode === "degraded")
+    return {
+      word: "GAME AI",
+      text: "The game's AI commander has the seat while no model answers.",
+      detail: HQ_LENT,
+      tone: "warn",
+    };
   if (hqEpochGranted(detail))
     return {
       word: "GAME AI",
       text: "The game's AI commander has the seat again.",
-      detail: `The seat went back to the game when the grant ended: ${HQ_RETURN_FINAL}`,
+      detail: `The seat went back to the game when the grant ended or the session was switched to rules: ${HQ_RETURN_FINAL}`,
       tone: "muted",
     };
   return {
@@ -387,10 +399,22 @@ export const squadControl = (
   }
 };
 
+/**
+ * How many people play, as far as the game says: it knows its own side, and
+ * reports 0 for the other only because the protocol wants a number
+ * (`mods/Stavka/README.md`, "What it reads").
+ */
+export const playersText = (count: { readonly friendly: number; readonly enemy: number }): string =>
+  `${count.friendly} friendly${count.enemy === 0 ? "" : `, ${count.enemy} enemy`}`;
+
 /** The owner's mode in words, shown beside who holds a native seat. */
 export const modeWord = { llm: "LLM", rule: "Rules", degraded: "Degraded" } as const;
 
-/** The commander seat in words; `live` false (ended, disconnected) reads it as last reported. */
+/**
+ * The commander seat in words; `live` false (ended, disconnected) reads it as
+ * last reported. What Stavka may do with it depends on the grant: `hqControl`
+ * says that.
+ */
 export const hqSeatText = (hq: HqState | undefined, live = true): string =>
   hq === undefined
     ? live
@@ -400,7 +424,7 @@ export const hqSeatText = (hq: HqState | undefined, live = true): string =>
       ? `Last reported: ${hq.seat === "player" ? "a player held the commander seat" : "the game's AI commander slot held the seat"}.`
       : hq.seat === "player"
         ? "A player holds the commander seat: the model selects nothing."
-        : "The game's AI commander slot holds the seat: the model may select under a grant.";
+        : "No player holds the commander seat.";
 
 /**
  * A native-seat session (`hq_mode`) by name, wherever a session is shown: the
@@ -815,7 +839,9 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
         : `Retrying after degraded: ${degraded.reason}`,
       ...words(
         waiting
-          ? "The rule commander has the session."
+          ? summary.hq_mode === true
+            ? HQ_LENT
+            : "The rule commander has the session."
           : "The session is back in LLM mode on probation.",
         retry(degraded, now, "The general's tier"),
         degraded.flagged,

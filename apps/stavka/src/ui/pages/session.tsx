@@ -46,6 +46,7 @@ import {
   nativeHqOf,
   playerHeldCount,
   playerHold,
+  playersText,
   squadControl,
   triggerText,
 } from "../session-view";
@@ -408,9 +409,7 @@ function ControlStrip(props: {
         <Cell label="Elapsed">
           {mission === null ? "—" : span(mission.time_elapsed_seconds)}
           <span className="block text-xs text-fg-muted">
-            {mission === null
-              ? "Players unknown"
-              : `Players: ${mission.player_count.friendly} friendly, ${mission.player_count.enemy} enemy`}
+            {mission === null ? "Players unknown" : `Players: ${playersText(mission.player_count)}`}
           </span>
         </Cell>
         {summary.hq_mode === true ? (
