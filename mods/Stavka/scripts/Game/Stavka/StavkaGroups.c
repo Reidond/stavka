@@ -442,8 +442,15 @@ class StavkaGroups
     Print(order + ".", LogLevel.NORMAL);
     if (hq)
     {
-      if (command.kind == "select_hq_task" && command.valid) hq.Select(command);
-      else Result(command.id, "failed", "hq_mode_legacy_disabled");
+      if (command.kind != "select_hq_task" || !command.valid) { Result(command.id, "failed", "hq_mode_legacy_disabled"); return; }
+      hq.Select(command);
+      // A script error left Select before its answer. Without one the
+      // Commander sends the order again, and it would be carried out again.
+      if (!receipts.Contains(command.id))
+      {
+        Print("[Stavka] Order " + config.engineFaction + " " + command.id + " ended in a script error (above); answered as failed.", LogLevel.ERROR);
+        Result(command.id, "failed", "hq_native_refused");
+      }
       return;
     }
     if (command.kind == "select_hq_task") { Result(command.id, "failed", "invalid_or_unsupported_command"); return; }
@@ -678,8 +685,17 @@ class StavkaGroups
     AIWaypoint waypoint = AIWaypoint.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
     if (!waypoint) return null;
     waypoint.SetCompletionRadius(radius);
+    EndWithLeader(waypoint);
     managed.entity.AddWaypoint(waypoint);
     return waypoint;
+  }
+
+  // The game's own move, sweep and patrol waypoints end when any soldier of the
+  // squad is there: one left behind at the destination would end the order for
+  // all of them. Its attack and defend waypoints ask for more and stay as they are.
+  static void EndWithLeader(AIWaypoint waypoint)
+  {
+    if (waypoint.GetCompletionType() == EAIWaypointCompletionType.Any) waypoint.SetCompletionType(EAIWaypointCompletionType.Leader);
   }
 
   SCR_AIGroupUtilityComponent Utility(StavkaManagedGroup managed)
@@ -739,6 +755,7 @@ class StavkaGroups
     managed.entity.GetWaypoints(previous);
     foreach (AIWaypoint previousWaypoint : previous) managed.entity.RemoveWaypoint(previousWaypoint);
     waypoint.SetCompletionRadius(command.radius);
+    EndWithLeader(waypoint);
     managed.entity.AddWaypoint(waypoint);
     KeepNativeAIActive(managed);
     managed.waypoint = waypoint;

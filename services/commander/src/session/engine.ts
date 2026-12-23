@@ -722,6 +722,17 @@ export const makeSessionEngine = Effect.gen(function* () {
     meta.general_early !== null && meta.general_early_hard === true;
 
   /**
+   * When the pace lets the general's next call out. Only a squad general's
+   * answer to a hard event may run ahead of it. The alarm waits for the time
+   * at which the call may start: one that came earlier would find nothing to
+   * do and come again four times a second.
+   */
+  const generalPacedAt = (meta: Meta): number =>
+    !isHq(meta) && earlyIsHard(meta)
+      ? 0
+      : Math.ceil(pacedBy(meta, (meta.grant?.requests_used ?? 0) + 1));
+
+  /**
    * Wakes the general before its interval. A hard event (an own squad
    * destroyed, a held base lost) replaces a softer trigger that is waiting; any
    * other trigger is kept only when none is waiting.
@@ -1041,24 +1052,21 @@ export const makeSessionEngine = Effect.gen(function* () {
         const settledAt = isHq(meta) ? hqSettledAt(meta) : 0;
         if (meta.general_inflight_since_ms !== null) {
           candidates.push(meta.general_inflight_since_ms + settings.generalDeadlineMs + 30_000);
-        } else if (hqIdle) {
-          // Nothing to ask the model now.
-        } else if (meta.general_last_at_ms === null) {
-          candidates.push(Math.max(now, settledAt));
+        } else if (hqIdle || !meta.baseline) {
+          // Nothing to ask the model now, or nothing to tell it: the first
+          // full snapshot schedules again.
         } else {
-          const hard = earlyIsHard(meta);
+          const last = meta.general_last_at_ms;
           const at =
-            meta.general_early !== null
-              ? meta.general_last_at_ms + generalSpacingMs(state, hard)
-              : Math.max(
-                  (generalLookedAt(meta) ?? meta.general_last_at_ms) + settings.generalIntervalMs,
-                  anyGroupInContact(state)
-                    ? meta.general_last_at_ms + settings.generalUnderFireMs
-                    : 0,
-                );
-          // A call the pace holds back is due when the pace lets one out.
-          const used = meta.grant?.requests_used ?? 0;
-          candidates.push(Math.max(settledAt, hard ? at : Math.max(at, pacedBy(meta, used + 1))));
+            last === null
+              ? now
+              : meta.general_early !== null
+                ? last + generalSpacingMs(state, earlyIsHard(meta))
+                : Math.max(
+                    (generalLookedAt(meta) ?? last) + settings.generalIntervalMs,
+                    anyGroupInContact(state) ? last + settings.generalUnderFireMs : 0,
+                  );
+          candidates.push(Math.max(at, settledAt, generalPacedAt(meta)));
         }
         if (isHq(meta)) {
           // No sergeants on a native seat.
@@ -1713,8 +1721,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           : now - (generalLookedAt(meta) ?? now) >= settings.generalIntervalMs &&
             (!anyGroupInContact(state) || since >= settings.generalUnderFireMs));
       if (!due) return null;
-      // Only the answer to a hard event may run ahead of the grant's pace.
-      if (!hard && (meta.grant?.requests_used ?? 0) + 1 > pacedAllowance(meta, now)) return null;
+      if (now < generalPacedAt(meta)) return null;
       const trigger = meta.general_early ?? SCHEDULED_TRIGGER;
       const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
       const situation: DigestInput = {
@@ -1840,8 +1847,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         (meta.general_early !== null
           ? since >= settings.generalMinSpacingMs
           : now - (generalLookedAt(meta) ?? now) >= settings.generalIntervalMs);
-      if (!due) return null;
-      if ((meta.grant?.requests_used ?? 0) + 1 > pacedAllowance(meta, now)) return null;
+      if (!due || now < generalPacedAt(meta)) return null;
       const trigger = meta.general_early ?? SCHEDULED_TRIGGER;
       const seen = yield* sha256(
         canonicalJson({
@@ -2095,16 +2101,29 @@ export const makeSessionEngine = Effect.gen(function* () {
         return;
       }
       const stillOwned = state.meta.general_inflight_id === job.decisionId;
-      state.meta = {
-        ...state.meta,
-        general_inflight_since_ms: null,
-        general_inflight_id: null,
-        general_last_at_ms: state.now,
-      };
+      // A call that was given up as lost is not the one in flight any more,
+      // and the next one may be: its mark is not this answer's to clear.
+      if (stillOwned || state.meta.general_inflight_id === null) {
+        state.meta = {
+          ...state.meta,
+          general_inflight_since_ms: null,
+          general_inflight_id: null,
+          general_last_at_ms: state.now,
+        };
+      }
       if (job.hq !== undefined) {
         const before = shownMode(state.meta);
         yield* finishHq(state, { ...job, hq: job.hq }, base, result, stillOwned);
         yield* publishIfModeChanged(state, before);
+        yield* commit(state);
+        return;
+      }
+      if (!stillOwned) {
+        yield* repo.saveDecision({
+          ...base,
+          status: "discarded",
+          note: "the answer came after the call had been given up",
+        });
         yield* commit(state);
         return;
       }
@@ -2508,28 +2527,37 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   const debriefInput = (match: MatchOnRecord) =>
     Effect.gen(function* () {
-      const { source, timeline } = match;
+      const { mission_epoch, source, timeline } = match;
       const decisions = yield* listDecisionsOf(match);
       const unanswered = new Set(source.unanswered);
       // An order the end closed is one the game never answered, or took and said
       // no more of; it is not one that failed.
-      const commands = (yield* repo.listCommandsOfEpoch(match.mission_epoch)).map((command) => {
-        if (command.status !== "failed") return command;
-        const { reason, command_id } = command;
-        if (reason !== MISSION_ENDED && reason !== EPOCH_ENDED) return command;
-        const answered = reason === EPOCH_ENDED && !unanswered.has(command_id);
-        return {
-          ...command,
-          status: answered ? ("accepted" as const) : ("sent" as const),
-          reason: null,
-        };
-      });
+      const asLeft = <A extends Pick<CommandRecord, "status" | "reason">>(
+        command: A,
+        answered: boolean,
+      ): A => {
+        const { status, reason } = command;
+        if (status !== "failed" || (reason !== MISSION_ENDED && reason !== EPOCH_ENDED)) {
+          return command;
+        }
+        const open = reason === EPOCH_ENDED && answered;
+        return { ...command, status: open ? "accepted" : "sent", reason: null };
+      };
+      const read = decisions.map((decision) => decision.id);
+      const commands = (yield* repo.listCommandsOfDecisions(read)).map((command) =>
+        asLeft(command, !unanswered.has(command.command_id)),
+      );
+      const others = (yield* repo.countOtherCommands(mission_epoch, read, {
+        reasons: ["superseded", MISSION_ENDED, EPOCH_ENDED],
+        commandIds: source.unanswered,
+      })).map(({ named, ...count }) => asLeft(count, !named));
       const input: DebriefInput = {
         meta: { ...match, ...source },
         world: source.world,
         ...(timeline === undefined ? {} : { timeline }),
         decisions: [...decisions].reverse(),
         commands,
+        others,
         // A decider at its limit may have older entries the debrief did not read.
         capped: ACTORS.filter(
           (actor) =>

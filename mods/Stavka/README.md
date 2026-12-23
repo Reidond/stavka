@@ -189,6 +189,13 @@ drops the waypoint of a defend it cannot walk to as well (issue 73, a squad
 defend whose post the squad reached completes when its waypoint goes,
 wherever the squad stands then.
 
+The waypoints of a move, a sweep and a patrol complete on the squad's leader
+(`EAIWaypointCompletionType.Leader`), whose place is the squad's place here. The
+game's own complete on any member: a soldier left behind at a base ended every
+later move to that base within two seconds, and with the squad still far away
+the order failed as `destination_not_reached`. The game's attack and defend
+waypoints do not complete on any member, and stay as they are.
+
 A spawn that names an objective (`target_objective`) or `behavior: defend`
 gives its squad a first order under the spawn's own command id. The spawn's
 receipt answers for it; the squad reads `moving` or `defending` until that
@@ -224,6 +231,41 @@ acknowledged. The Commander numbers an epoch's orders upwards
 (`c<mission_epoch>-<number>`), so the bridge still knows an older one by its
 number: it neither runs nor answers it. An id of another form is never
 forgotten.
+
+## After a script error
+
+Enforce Script has no `try`. What the server of 1.9.0.42 did after an error, in
+probes and in the errors run of `mods/StavkaTools`:
+
+- The function with the error may be left at once (reading a field of nothing:
+  `x = none.value`) or go on with 0, an empty text or null (calling a method of
+  nothing).
+- **Its caller always went on**, up to the engine's own call. An error in a
+  refresh does not skip the next line of `StavkaRuntime.Update`, the other
+  side's bridge, the next listener of an invoker, or `super` after it. A timer
+  runs again at its next time. So the order of the calls protects nothing here.
+- **A function that is left gives back what it gave last time**, also for
+  another object: text, numbers, bools and `out` parameters. An object comes
+  back as null. A field that was not written keeps its value.
+
+What the bridge does about it:
+
+- A tick and its `hq` part are handed over in a field (`StavkaSnapshot.message`,
+  `StavkaHq.message`) that is emptied first. A return value could be an older
+  tick, whose answer the bridge would refuse for ever, or the other side's
+  options, on which the Commander's 400 stops the bridge. A tick that is cut off
+  is not sent; it is built again under the same tick id after the usual
+  back-off.
+- So is a tick the app could not read (400 `MALFORMED_BODY` or
+  `INVALID_MESSAGE`), as with an empty text in it. Three failures in a row lend
+  the seat, as for a Commander that does not answer; the log then says `HQ: no
+  valid tick after 3 attempts` in place of `HQ: Commander unreachable`.
+- An order without an answer is answered `failed` (`hq_native_refused`) and is
+  not carried out again.
+
+The engine writes an error with its stack to `console.log` as `Virtual Machine
+Exception`; the addon cannot see or count them. It adds one line for each order
+or tick an error cost.
 
 ## Where a squad appears and where its waypoint goes
 
@@ -348,13 +390,15 @@ and `Fail`).
 | A profile with a missing or wrong value | `Profile refused: session_id in $profile:stavka.json is missing or not acceptable; bridge disabled, so this server plays the stock game. Correct it and restart the server.` | The same. A start parameter is named as `the start parameter -stavkaHqSquads, or the key it replaces in $profile:stavka.json` |
 | Keys the service refuses at the first connect | `Bridge stopped after HTTP 401: the service refused api_key. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server. The service gives keys to its author's server only.` | Once; the bridge stops ("When the bridge stops" above). HTTP 403 names `access_client_id and access_client_secret` |
 | Keys the service refuses on a session it had accepted | `Waiting: the service refused api_key (HTTP 401) on a session it had accepted. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.` | Once for an outage. Then, if the keys are still refused after 10 minutes: `Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.` |
-| Any other HTTP 4xx but 408 and 429: a replayed epoch, a body the service refuses | `Bridge stopped after HTTP 409: the service refused the request and would refuse it again. The game goes on without the AI commander. Restart the server to try again.` | Once; the bridge stops |
+| Any other HTTP 4xx but 408 and 429: a replayed epoch, a body the service refuses (but not a tick it could not read, below) | `Bridge stopped after HTTP 409: the service refused the request and would refuse it again. The game goes on without the AI commander. Restart the server to try again.` | Once; the bridge stops |
 | A service that does not answer: no reply within 25 s, HTTP 408, 429 or 5xx, a reply that is not understood, a server started with `-noBackend` | `Waiting: the service at https://stavka.sands.red does not answer (HTTP 503). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.` Without an HTTP status it says `(no usable reply)` | Once for an outage, at its first failed request. Every failed request also says `Request failed; retry in 4 seconds.` |
+| No valid tick to send, after a script error of the addon's own ("After a script error" above) | `No message to send: /api/tick tick 41 could not be built; the script error is above.` or, when the app could not read it, `Tick 41 was not a valid message and is built again; a script error may be above.` | Each time it happens. The tick is built again; the service is not to blame, so no `Waiting: ` line follows |
 
 An outage ends with the first answer the bridge can use. Until then the same
-request is sent again after 2, 4, 8, 16, 32 and then every 60 s. The Commander's
-squads keep the orders they have; in HQ mode the seat is lent to the game after
-three failed requests ("When the Commander does not answer" below).
+request, or the tick built again, is sent after 2, 4, 8, 16, 32 and then every
+60 s. The Commander's squads keep the orders they have; in HQ mode the seat is
+lent to the game after three failed requests ("When the Commander does not
+answer" below).
 
 Refused keys are waited out on a session the service had accepted, and only
 there, because a refusal can be the service's own doing: on 2026-12-23 the
@@ -457,7 +501,7 @@ reports a base one of its squads stands at; HQ mode has no such squads.
   | `hq_seat_held_by_player` | a player holds the commander role |
   | `hq_revision_stale` | the revision is not the current one |
   | `hq_option_unavailable` | the option is not offered now, there is no live grant, or the seat was given back or is lent |
-  | `hq_native_refused` | the game made no task |
+  | `hq_native_refused` | the game made no task, or a script error ended the order |
   | `hq_mode_legacy_disabled` | any other command |
 
 **When the seat goes back to the game.** The addon calls `CheckSeizeTasks`
@@ -583,6 +627,23 @@ server's log and the client's:
 [Stavka] HQ: the players of US read: Take Laruns, then the relay on the hill.
 [Stavka] HQ intent for this player (US): Take Laruns, then the relay on the hill.
 ```
+
+**What the AI does.** Under that line the same players read where their side's
+squads and truck are going and, for three minutes after a purchase, what it cost
+and what the base has left:
+
+```text
+Squads: 2 to Levie, 1 taking Laruns, 1 holding Morton, 1 waiting. Truck: on its way to build a base toward Levie. New squad: 300 supplies from Levie, 585 left there.
+```
+
+The addon puts it together from its own state (`StavkaHqReport`); no word of it
+is the model's, and nothing is marked on the map. An empty line parts it from the
+general's sentence, and both stand in a shaded box at the header's right edge,
+because snow and bare rock are as white on the map as the words. It goes the way of the
+general's line, so the other side's machines never have it, and there is none
+while Stavka is not in control. A squad that a player leads or ordered is left
+out. What is left is the stock right after the purchase; how much of it stays
+for the players is under "What stays for the players".
 
 **What the players are told.** A player whose side Stavka commands, or fights,
 sees the game's own popup (`SCR_PopUpNotification`, the one of a new
@@ -971,11 +1032,24 @@ change, the task's completion and the victory.
   run Stavka ends it with the game's own `Fail()`, as construction does for a
   crew. It does so for the squads it orders, not for one on lease, under a
   player or an outside order, or while Stavka is not in control.
-- **Dropped waypoints.** A waypoint the engine drops (the `EMoveError` is
-  logged) is given again once from the base's own position. After a second
-  drop the squad leaves that task for 300 s. A squad that stands still on its
-  way, its middle no further than 10 m in 120 s, is treated the same, so another
-  squad may have the task. One that stands still inside the seizing area holds there.
+- **Arrived.** The game completes a move waypoint when any one member is
+  there. The squad has then arrived, also when the others are far behind: it
+  gets its Defend waypoint, and they follow.
+- **Dropped waypoints.** A waypoint the engine drops with nobody in the seizing
+  area (the `EMoveError` is logged) is given again, up to three times: to the
+  base's own position, to the side of the area the squad comes from, and to the
+  side next to it. Before that the squad steps aside, because its leader may
+  stand against a tree, where the same order fails again (#333): it is sent 20 m
+  back and to one side, the next time to the other, until its leader is 10 m
+  away, at most 15 s. A squad that got more than 10 m closer to the base since
+  has its three tries again. After the last one it leaves that task for 300 s,
+  or for 60 s when no other task is open for it.
+- **Standing still.** A squad whose middle gets no further than 10 m in 120 s has
+  one new order, after a step aside, and then leaves the task in the same way,
+  so another squad may have it. The time in which it fights does not count (one
+  of it sees an enemy, or is under fire), nor the time in which the engine has its
+  AI switched off because nobody is near. One that stands still inside the seizing
+  area holds there.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same
     tick.
