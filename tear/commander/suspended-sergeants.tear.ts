@@ -121,7 +121,9 @@ export default test<Act, State, { stavka: typeof stack }>({
   choices(w): Choice<Act>[] {
     const { state } = w;
     if (state.plan === null) {
-      return (Object.keys(PLANS) as Plan[]).map((plan) => choice<Act>({ op: "script", plan }));
+      return (Object.keys(PLANS) as Plan[]).map((plan) =>
+        choice<Act>({ op: "script", plan }, plan === "fails four times in a row" ? 2 : 1),
+      );
     }
     if (state.game.acked === null) return [choice<Act>({ op: "report" })];
     const detail = w.snapshots.stavka.detail as Detail | null;

@@ -1,9 +1,10 @@
 // Pass 1. The general decides about every 45 s, and sooner after news: on the
 // native seat other options, a task that is over (a base was taken) or its
-// own choice refused, since nobody else acts there meanwhile; with squads the
-// two hard events of `PRODUCT.md` section 5.3, "answered sooner, 10 s after
-// the last call: a squad destroyed and a held objective lost". When nothing
-// happened it is not asked again: every call is the owner's money.
+// own choice refused, by the Commander or by the game, since nobody else acts
+// there meanwhile; with squads the two hard events of `PRODUCT.md` section
+// 5.3, "answered sooner, 10 s after the last call: a squad destroyed and a
+// held objective lost", under fire too, where softer news waits for 90 s. When
+// nothing happened it is not asked again: every call is the owner's money.
 //
 // Those 10 s pass once a trial, on a clock the model moves, for both kinds of
 // session together: one side of the game has the native seat, the other squads.
@@ -11,19 +12,31 @@ import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, OBJECTIVES, sequence } from "../support/wire.ts";
-import { full } from "./field.ts";
+import { contact, full } from "./field.ts";
 import { acknowledged, type Game, newGame, SQUADS } from "./game.ts";
 import type { OpenCall } from "./llm.ts";
 import { decision, grant, seatDecision, tierOf } from "./provider.ts";
+import { sergeants } from "./scripted.ts";
 import { isSeatCall, type Seat, seatConnect, seatTick, SEIZE_AIRPORT, SEIZE_FARM } from "./seat.ts";
 
 const SIDES = ["BLUFOR", "OPFOR"] as const;
 type Side = (typeof SIDES)[number];
 
 /** What happens on the native seat of BLUFOR after the general decided. */
-const SEAT_NEWS = ["nothing", "other options", "a task over", "its choice refused"] as const;
+const SEAT_NEWS = [
+  "nothing",
+  "other options",
+  "a task over",
+  "its choice refused",
+  "the game refused its choice",
+] as const;
 /** What happens to the squads of OPFOR. */
-const SQUAD_NEWS = ["nothing", "a squad destroyed", "a held base lost"] as const;
+const SQUAD_NEWS = [
+  "nothing",
+  "a squad destroyed",
+  "a squad destroyed under fire",
+  "a held base lost",
+] as const;
 
 interface News {
   readonly BLUFOR: (typeof SEAT_NEWS)[number];
@@ -45,6 +58,8 @@ interface State {
   told: boolean;
   /** The newest call when the general had decided. */
   decided: number;
+  /** The seat's choice, as the game was sent it. */
+  choice: string | null;
   later: boolean;
 }
 
@@ -65,15 +80,34 @@ const FIRST: Seat = {
   ],
 };
 
-const seatReport = (game: Game, news: News["BLUFOR"]): Call => {
+const seatReport = (game: Game, news: News["BLUFOR"], refused: string | null): Call => {
+  if (refused !== null) {
+    const receipt = { command_id: refused, status: "failed", reason: "hq_native_refused" } as const;
+    return seatTick(game, FIRST, { receipts: [receipt] });
+  }
   if (news === "other options") {
     return seatTick(game, { ...FIRST, revision: 2, options: [SEIZE_AIRPORT, SEIZE_FARM] });
   }
   return seatTick(game, news === "a task over" ? { ...FIRST, tasks: [] } : FIRST);
 };
 
-const squadReport = (game: Game, news: News["OPFOR"]): Call => {
+const squadReport = (game: Game, news: News["OPFOR"], later: boolean): Call => {
   const [alpha, bravo] = SQUADS;
+  if (news === "a squad destroyed under fire" && alpha !== undefined && bravo !== undefined) {
+    // First it loses a man, which is softer news, then it is gone and an enemy is seen.
+    const event = { group_id: alpha.id, position: alpha.position, significance: "urgent" } as const;
+    const [x, y, z] = bravo.position;
+    return later
+      ? full(game, {
+          groups: [bravo],
+          contacts: [contact("enemy-1", bravo.id, [x + 100, y, z])],
+          events: [{ ...event, id: "e-3", type: "group_destroyed", timestamp: 1_796_926_040 }],
+        })
+      : full(game, {
+          groups: SQUADS,
+          events: [{ ...event, id: "e-2", type: "casualty", timestamp: 1_796_926_020 }],
+        });
+  }
   if (news === "a squad destroyed" && alpha !== undefined && bravo !== undefined) {
     const { id, position } = alpha;
     const event = { id: "e-1", type: "group_destroyed", significance: "urgent" } as const;
@@ -113,6 +147,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     news: null,
     told: false,
     decided: 0,
+    choice: null,
     later: false,
   }),
   choices(w): Choice<Act>[] {
@@ -145,6 +180,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (action.op === "later") {
       state.later = true;
       w.hosts.stavka.send({ as: "clock", seconds: LATER_SECONDS });
+      // Under fire a sergeant is asked too, and the general after its answer.
+      w.hosts.stavka.send({ as: "wait", ms: 0, provider: [sergeants("hold")] });
     }
     if (action.op === "grant") {
       for (const side of SIDES) send(side, grant(games[side].epoch, 20));
@@ -152,16 +189,26 @@ export default test<Act, State, { stavka: typeof stack }>({
       state.news = action.news;
       state.decided = Math.max(0, ...w.calls.map((call) => sequence(call.id)));
       const open = asked(w.calls);
-      // The general leaves the seat's options alone, or picks one the game never offered.
-      const option = action.news.BLUFOR === "its choice refused" ? "seize:9" : null;
+      // The general leaves the seat's options alone, picks one the game never
+      // offered, or one that the game offers and then does not carry out.
+      const option =
+        action.news.BLUFOR === "its choice refused"
+          ? "seize:9"
+          : action.news.BLUFOR === "the game refused its choice"
+            ? SEIZE_AIRPORT.option_id
+            : null;
       for (const call of open.BLUFOR) {
         w.services["llm"]?.reply(call.id, seatDecision("Go on as before.", option));
       }
       for (const call of open.OPFOR) w.services["llm"]?.reply(call.id, decision([]));
     } else if (state.connected) {
       state.told = state.news !== null;
-      send("BLUFOR", seatReport(games.BLUFOR, state.news?.BLUFOR ?? "nothing"));
-      send("OPFOR", squadReport(games.OPFOR, state.news?.OPFOR ?? "nothing"));
+      send("BLUFOR", seatReport(games.BLUFOR, state.news?.BLUFOR ?? "nothing", state.choice));
+      send("OPFOR", squadReport(games.OPFOR, state.news?.OPFOR ?? "nothing", state.later));
+      // An event waits a second for a sergeant to be asked with it.
+      if (state.news?.OPFOR === "a squad destroyed under fire" && !state.later) {
+        w.hosts.stavka.send({ as: "wait", ms: 1_200 });
+      }
     } else {
       state.connected = true;
       send("BLUFOR", seatConnect(games.BLUFOR.epoch));
@@ -172,7 +219,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     if (call.as !== "game" && call.as !== "operator") return;
     assert(got.status === 200, "accepted", `answered ${JSON.stringify(got)}`);
-    acknowledged(w.state.games[call.faction as Side], call, got);
+    const answered = acknowledged(w.state.games[call.faction as Side], call, got);
+    w.state.choice =
+      answered?.commands.find((one) => one.type === "select_hq_task")?.command_id ?? w.state.choice;
   },
   check(w) {
     const { state } = w;

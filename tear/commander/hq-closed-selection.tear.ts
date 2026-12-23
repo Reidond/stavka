@@ -3,6 +3,9 @@
 // and has not answered yet when the owner renews the grant, revokes it or
 // switches the mode. The Commander closed the order, so the owner's view may
 // not say the addon answered it, and what the game says of it later is kept.
+// The first grant pays for one request (`PRODUCT.md` section 5.3): its choice
+// is sent, and the session keeps the seat until the game has answered, because
+// the addon refuses a selection once a reply is not in `llm`.
 import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -11,17 +14,22 @@ import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
 
 type Act =
   | { readonly op: "connect" }
-  | { readonly op: "tick" }
+  /** `silent`: the game has not answered the selection yet. */
+  | { readonly op: "tick"; readonly silent: boolean }
   | { readonly op: "grant" }
   | { readonly op: "answer"; readonly call: string }
   | { readonly op: "revoke" }
   | { readonly op: "mode-rule" };
 
 interface State {
+  /** Marks this trial's option: the provider also sees calls of an earlier trial's session. */
+  nonce: string;
   connected: boolean;
   granted: boolean;
   next: number;
   acked: number | null;
+  /** The general chose the task. */
+  chosen: boolean;
   /** The selection the game was sent, and whether an owner change came before its receipt. */
   sent: string | null;
   closed: boolean;
@@ -32,13 +40,13 @@ interface State {
 const EPOCH = 1;
 const TASK = "USSR_SeizeCampaignMilitaryBase_1";
 
-const HQ = {
+const seat = (nonce: string) => ({
   revision: 0,
   seat: "vacant",
   options: [
-    { option_id: "seize:1", kind: "seize", target_id: "base-AirportNorth", label: "Airport Base" },
+    { option_id: "seize:1", kind: "seize", target_id: "base-AirportNorth", label: `Base ${nonce}` },
   ],
-};
+});
 
 const SELECTION = {
   content: [
@@ -63,10 +71,12 @@ export default test<Act, State, { stavka: typeof stack }>({
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
+    nonce: `t${Math.random().toString(36).slice(2, 10)}`,
     connected: false,
     granted: false,
     next: 0,
     acked: null,
+    chosen: false,
     sent: null,
     closed: false,
     receipted: false,
@@ -76,10 +86,13 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     if (!state.connected) return [choice<Act>({ op: "connect" })];
     if (!state.granted) return [choice<Act>({ op: "grant" })];
-    const open = w.calls.map((call) => choice<Act>({ op: "answer", call: call.id }, 3));
-    if (state.sent === null) return [choice<Act>({ op: "tick" }), ...open];
+    const open = w.calls
+      .filter((call) => JSON.stringify(call.body).includes(state.nonce))
+      .map((call) => choice<Act>({ op: "answer", call: call.id }, 3));
+    if (state.sent === null) return [choice<Act>({ op: "tick", silent: true }), ...open];
     return [
-      choice<Act>({ op: "tick" }, 2),
+      choice<Act>({ op: "tick", silent: false }, 2),
+      choice<Act>({ op: "tick", silent: true }, 2),
       choice<Act>({ op: "grant" }, 2),
       choice<Act>({ op: "revoke" }),
       choice<Act>({ op: "mode-rule" }),
@@ -94,6 +107,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       case "connect":
         return send({ as: "game", call: "connect", body: { ...connect(EPOCH), hq_mode: true } });
       case "answer":
+        state.chosen = true;
         w.services["llm"]?.reply(action.call, reply.json(200, SELECTION));
         return;
       case "grant":
@@ -101,7 +115,11 @@ export default test<Act, State, { stavka: typeof stack }>({
           as: "operator",
           method: "PUT",
           path: "{session}/grant",
-          body: { mission_epoch: EPOCH, request_budget: 4, expires_in_ms: 600_000 },
+          body: {
+            mission_epoch: EPOCH,
+            request_budget: state.granted ? 4 : 1,
+            expires_in_ms: 600_000,
+          },
         });
       case "revoke":
         return send({ as: "operator", method: "DELETE", path: "{session}/grant" });
@@ -116,7 +134,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         const tickId = state.next;
         state.next += 1;
         const receipts =
-          state.sent === null || state.receipted
+          state.sent === null || state.receipted || action.silent
             ? []
             : [{ command_id: state.sent, status: "completed" as const, reason: TASK }];
         if (state.acked === null) {
@@ -124,14 +142,14 @@ export default test<Act, State, { stavka: typeof stack }>({
           return send({
             as: "game",
             call: "tick",
-            body: { ...full, snapshot: { ...full.snapshot, hq: HQ } },
+            body: { ...full, snapshot: { ...full.snapshot, hq: seat(state.nonce) } },
           });
         }
         const delta = deltaTick({ epoch: EPOCH, tickId, sinceTick: state.acked, receipts });
         return send({
           as: "game",
           call: "tick",
-          body: { ...delta, changes: { ...delta.changes, hq: HQ } },
+          body: { ...delta, changes: { ...delta.changes, hq: seat(state.nonce) } },
         });
       }
     }
@@ -154,8 +172,21 @@ export default test<Act, State, { stavka: typeof stack }>({
     const tick = tickReply(got);
     if (tick === null) return;
     state.acked = call.body["tick_id"] as number;
-    if (state.sent !== null) state.receipted = true;
+    if ((call.body["command_results"] as unknown[]).length > 0) state.receipted = true;
     state.sent ??= tick.commands[0]?.command_id ?? null;
+    assert(
+      !state.chosen || state.sent !== null,
+      "the-last-paid-choice-is-sent",
+      `the grant's one request chose a task, and the next reply, in ${tick.commander_status.mode}, does not carry it`,
+    );
+    assert(
+      state.sent === null ||
+        state.closed ||
+        state.receipted ||
+        tick.commander_status.mode === "llm",
+      "the-seat-is-kept-until-the-game-answers",
+      `the game has not answered ${state.sent} yet, and a reply gives the seat back: ${tick.commander_status.mode}`,
+    );
   },
   check(w) {
     const { state } = w;
