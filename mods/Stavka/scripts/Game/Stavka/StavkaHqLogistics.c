@@ -288,6 +288,8 @@ class StavkaHqDelivery
   RplId loadTruckId = RplId.Invalid();
   float baseBefore = -1;
   float baseAfter = -1;
+  // What the game's regular supplies had brought to that base before it.
+  float incomeBefore;
   float boxBefore = -1;
   float boxAfter = -1;
   // A load is open from Load until its receipt; -1 amounts mean unreadable,
@@ -401,10 +403,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   protected static ref StavkaHqLogistics s_Instance;
   // Set once when a load gave the truck more than its base lost, or a gain
-  // could not be matched to a base debit: no further delivery is offered
-  // (Ready refuses) and the run is not evidence. Scoped to the match: kept
-  // with the world it happened in, never cleared while that world lives, and
-  // dropped (with a log line) only when a new world starts the file again.
+  // could not be matched to a base debit: the run is not evidence. It decides
+  // nothing in the match: that one delivery ends, the next is offered as ever.
+  // Scoped to the match: kept with the world it happened in, never cleared
+  // while that world lives, and dropped (with a log line) only when a new
+  // world starts the file again.
   protected static string s_Invalid;
   protected static IEntity s_InvalidMatch;
   // The game mode entity of the match this file runs in; a deleted entity
@@ -470,11 +473,6 @@ class StavkaHqLogistics : StavkaHqTruckSource
   override bool Ready(string faction, vector placePos, int supplies, out string why)
   {
     why = "";
-    if (!Invalid().IsEmpty())
-    {
-      why = "no_supplies";
-      return false;
-    }
     Vehicle truck = FindTruck(faction);
     if (!truck)
     {
@@ -557,15 +555,6 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // Not in control: nothing is reported now (a player may hold the task);
     // Settle reports it once Stavka is back, unless construction's Done comes.
     if (!Allowed(faction)) return;
-
-    // The match may have been marked invalid since Ready() (another
-    // delivery's load): refused once, before any truck, lease or spend.
-    string invalid = Invalid();
-    if (!invalid.IsEmpty())
-    {
-      Unavailable(delivery, "no_supplies", "the match is marked invalid for victory proof (" + invalid + ")");
-      return;
-    }
 
     delivery.truck = FindTruck(faction);
     if (!delivery.truck)
@@ -681,7 +670,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       s_Invalid = reason;
       s_InvalidMatch = s_Match;
     }
-    Print("[Stavka] Logistics: " + INVALID_MARKER + ": unexplained refill, " + reason + "; no further delivery is offered.", LogLevel.ERROR);
+    Print("[Stavka] Logistics: " + INVALID_MARKER + ": unexplained refill, " + reason + "; this delivery ends.", LogLevel.ERROR);
   }
 
   //------------------------------------------------------------------------------------------------
@@ -2380,7 +2369,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     string jammed = string.Format("[Stavka] Logistics: %1 task %2: the truck is jammed at %3, bearing %4, %5 m from the goal", delivery.faction, delivery.taskId, delivery.truck.GetOrigin(), Math.Round(delivery.truck.GetYawPitchRoll()[0]), Math.Round(distance));
     jammed += string.Format("; backing off %1 m, then on%2 (try %3 of %4).", Math.Round(vector.DistanceXZ(behind, delivery.truck.GetOrigin())), through, delivery.jam.tries, StavkaHqTruckJam.TRIES);
-    Print(jammed, LogLevel.WARNING);
+    // Not the bare variable: Print would write its name before the text.
+    Print("" + jammed, LogLevel.WARNING);
     back.SetCompletionRadius(StavkaHqTruckJam.BACK_RADIUS);
     back.SetCompletionType(EAIWaypointCompletionType.Leader);
     onward.SetCompletionRadius(delivery.issuedRadius);
@@ -2502,6 +2492,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.loadTruckId = Replication.FindId(delivery.truck);
     delivery.boxBefore = BoxLedger(delivery.truck);
     delivery.baseBefore = BaseLedger(delivery.loadBase);
+    delivery.incomeBefore = delivery.loadBase.StavkaIncome();
     delivery.boxAfter = -1;
     delivery.baseAfter = -1;
     delivery.loadOpen = true;
@@ -2525,7 +2516,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // out, or cut short (halt, pause, takeover, lost truck or base, mission
   // end), so a transfer already made is always accounted for. False when the
   // truck gained more than the base lost, or gained while the base's ledger
-  // could not be read: the match is then marked invalid.
+  // could not be read: the match is then marked as no evidence.
   protected bool CloseLoad(StavkaHqDelivery delivery, string how)
   {
     if (!delivery.loadOpen) return delivery.loadVerdict != "invalid";
@@ -2540,24 +2531,26 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (boxRead) gained = delivery.boxAfter - delivery.boxBefore;
     float debited;
     if (baseRead) debited = delivery.baseBefore - delivery.baseAfter;
-    // No gain (<= 0) needs no payer: a base that rose during the load (the
-    // game's regular HQ supply income can land in it) with no truck gain is
-    // no refill. Any positive gain needs a readable, positive base loss, and
-    // may exceed it by less than half a unit (float noise, as the squads'
-    // debit check), so not even the last whole unit comes free. Stock income
-    // landing in the base during the load lowers its measured loss and can
-    // only make this stricter (a false invalid, never a false ok).
+    // The game's regular supplies may land in the base during the load and
+    // hide that much of its loss.
+    float income;
+    if (delivery.loadBase) income = delivery.loadBase.StavkaIncome() - delivery.incomeBefore;
+    if (income > 0) Print(string.Format("[Stavka] Logistics: %1 task %2: the game's regular supplies, up to %3, reached %4 during the load.", delivery.faction, delivery.taskId, income, delivery.loadBaseName), LogLevel.NORMAL);
+    // No gain (<= 0) needs no payer: a base that rose during the load with no
+    // truck gain is no refill. Any positive gain needs a readable base loss,
+    // and may exceed it and that income by less than half a unit (float noise,
+    // as the squads' debit check), so not even the last whole unit comes free.
     if (!boxRead) delivery.loadVerdict = "unverified";
     else if (gained <= 0) delivery.loadVerdict = "ok";
-    else if (!baseRead || debited <= 0)
+    else if (!baseRead || (debited <= 0 && income <= 0))
     {
       delivery.loadVerdict = "invalid";
       MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4 lost no readable supplies (%5 -> %6)", delivery.faction, delivery.taskId, gained, delivery.loadBaseName, delivery.baseBefore, delivery.baseAfter));
     }
-    else if (gained - debited >= 0.5)
+    else if (gained - debited - income >= 0.5)
     {
       delivery.loadVerdict = "invalid";
-      MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4 lost %5", delivery.faction, delivery.taskId, gained, delivery.loadBaseName, debited));
+      MarkInvalid(string.Format("%1 task %2: the truck gained %3 while %4 lost %5 and got at most %6", delivery.faction, delivery.taskId, gained, delivery.loadBaseName, debited, income));
     }
     else delivery.loadVerdict = "ok";
     // One line, parsed by the capacity analyzer (format unchanged): how is
@@ -2637,8 +2630,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (delivery.stage == "done" || delivery.stage == "halted") return;
     string was = delivery.stage;
     // A load cut short still gets its receipt; an invalid one marks the
-    // match (Ready refuses from then on). Nothing is reported from here, so
-    // a player's takeover stays the player's.
+    // match as no evidence. Nothing is reported from here, so a player's
+    // takeover stays the player's.
     if (was == "loading") CloseLoad(delivery, "cut_short");
     delivery.stage = "halted";
     delivery.idle = 0;
@@ -3033,9 +3026,24 @@ modded class SCR_SuppliesTransferWaypoint
   }
 }
 
-// The game's own starting vehicles of a headquarters, read only.
+// The game's own starting vehicles of a headquarters, read only, and what its
+// regular supply packages have brought to a base: each counts in full, also
+// when the base had room for less of it.
 modded class SCR_CampaignMilitaryBaseComponent
 {
+  protected float m_fStavkaIncome;
+
+  float StavkaIncome()
+  {
+    return m_fStavkaIncome;
+  }
+
+  override protected void AddRegularSupplyPackage(notnull SCR_CampaignFaction faction)
+  {
+    super.AddRegularSupplyPackage(faction);
+    m_fStavkaIncome += m_iSupplyRegenAmount;
+  }
+
   void StavkaStartingVehicles(notnull array<IEntity> into)
   {
     foreach (IEntity vehicle : m_aStartingVehicles)

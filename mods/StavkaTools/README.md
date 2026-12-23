@@ -525,6 +525,13 @@ held by the task (`HqRecorded`) and an observed `COMPLETED` (`TaskCompleted`;
 takeover, task-end and lost-truck behaviour; the transmitted activity; and no
 `RUN INVALID` marker.
 
+`-stavkaSmokeHqLogisticsCase <case>` runs the first delivery only and forces one
+case; the head of `StavkaHqLogisticsSmoke.c` lists them. With `income` the game's
+regular supplies arrive during the load at the headquarters: its receipt must be
+ok and the truck drive on. With `gift` the supplies that arrive are nobody's: that
+delivery must end, the marker be logged and another Establish be offered (about
+eight minutes).
+
 ## Seize tasks a player commander leaves
 
 `StavkaHqVisitSmoke.c` checks that a player who visits the commander role does

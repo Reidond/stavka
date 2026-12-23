@@ -1090,19 +1090,30 @@ from Workbench; nothing here does it.
 
 ### BattlEye
 
-**Measured.** The live server does not run BattlEye: a server started with
-`-server <world>` has no server config and logs no BattlEye line. BattlEye is
-a property of the server config (`game.gameProperties.battlEye`), and
-`-config` cannot be combined with a loose addon, so BattlEye with Stavka needs
-the packed addon. In a throwaway container (no network, the volume read-only,
-`-config` with `battlEye: true` and no mods, `-noBackend`) the server logged
-`BattlEye Server: Initialized (v1.220, Arma Reforger 1.9.0.42)`, and the game
-then stopped with `Backend services are not available` and `Unable to
-initialize the game`: a `-config` server needs Bohemia's backend.
+**One line of the server's configuration, once Stavka is on the Workshop.** The image,
+the unit of [server.md](../docs/release/server.md) and the ports stay as they are.
 
-**Not shown.** A `-config` server with outbound network, which registers a
-server with Bohemia's backend and is a live action; and whether BattlEye then
-wants to update its library in the read-only volume.
+| | |
+|---|---|
+| Switch | `game.gameProperties.battlEye` of a `-config` server. A `-server <world>` start, as today, has no configuration and never loads BattlEye |
+| The addon | From the Workshop; Unlisted is enough. `-config` refuses `-addons`, and with `-addonsDir` a packed local copy ends in `Addon was not found on workshop` |
+| Ports | UDP 2001, which BattlEye shares with the game (`MasterPort 2001`), and UDP 17777 for the query. RCON stays off |
+| Container | The library comes with the game and loads from the read-only volume. It connects outwards to BattlEye when the first player joins |
+| A player | Sees nothing of it. One whose game runs without BattlEye is kicked with the reason, usually `Game restart required`, and starts the game through Steam |
+| The log | Gets each player's IP address and Steam ID beside the name: more personal data than today |
+
+**Measured** on 2026-12-16 on a stock `-config` server that was registered with
+Bohemia: BattlEye 1.220 started, connected to its master, and one retail client played
+with it for 12 minutes and was not kicked. Without a network the same configuration, also with
+Stavka's packed copy and the undocumented `-addonsForceLocal`, gets as far as
+`BattlEye Server: Initialized` and then stops with `Backend services are not
+available` (2026-12-23), so a test slot cannot show more.
+
+**Not shown.** Stavka under BattlEye, which is test A of
+[test-plan.md](../docs/release/test-plan.md); and an update of BattlEye itself. The
+library can replace its own file, which the read-only volume does not allow. If
+players are kicked for an outdated BattlEye, update the game with
+`host/bin/host-setup --install-game` while the server is stopped.
 
 ## What is left for the operator
 

@@ -207,13 +207,49 @@ class StavkaHqParkEvidence
 modded class StavkaHqDelivery
 {
   ref StavkaHqParkEvidence offerPark;
+  // What the game's regular supplies really brought to the load base: in all
+  // when the load opened, and during it once it closed.
+  float regularBefore;
+  float regular;
+}
+
+modded class SCR_CampaignMilitaryBaseComponent
+{
+  float regularSupplies;
+
+  override protected void AddRegularSupplyPackage(notnull SCR_CampaignFaction faction)
+  {
+    float before = GetSupplies();
+    super.AddRegularSupplyPackage(faction);
+    regularSupplies += GetSupplies() - before;
+  }
+
+  // For case income of the logistics run (StavkaHqIncome.c).
+  void StavkaPackageNow()
+  {
+    AddRegularSupplyPackage(GetCampaignFaction());
+  }
 }
 
 modded class StavkaHqLogistics
 {
-  // Read-only evidence: the load for this task, base and box before and after.
-  static bool LoadReceipt(string faction, string taskId, out string baseName, out float baseBefore, out float baseAfter, out float boxBefore, out float boxAfter, out string verdict, out RplId loadTruck)
+  override protected void Load(StavkaHqDelivery delivery)
   {
+    if (delivery.loadBase) delivery.regularBefore = delivery.loadBase.regularSupplies;
+    super.Load(delivery);
+  }
+
+  override protected bool CloseLoad(StavkaHqDelivery delivery, string how)
+  {
+    if (delivery.loadOpen && delivery.loadBase) delivery.regular = delivery.loadBase.regularSupplies - delivery.regularBefore;
+    return super.CloseLoad(delivery, how);
+  }
+
+  // Read-only evidence: the load for this task, base and box before and after,
+  // and what the game's regular supplies brought to the base during it.
+  static bool LoadReceipt(string faction, string taskId, out string baseName, out float baseBefore, out float baseAfter, out float boxBefore, out float boxAfter, out string verdict, out RplId loadTruck, out float regular)
+  {
+    regular = 0;
     loadTruck = RplId.Invalid();
     baseName = "";
     verdict = "";
@@ -231,6 +267,7 @@ modded class StavkaHqLogistics
     boxBefore = delivery.boxBefore;
     boxAfter = delivery.boxAfter;
     loadTruck = delivery.loadTruckId;
+    regular = delivery.regular;
     return true;
   }
 
