@@ -42,7 +42,6 @@ class TaskUsageError extends Data.TaggedError("TaskUsageError")<{
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = resolve(packageRoot, "../..");
-const defaultFixtures = resolve(packageRoot, "fixtures/replay");
 
 const runAll = (commands: ReadonlyArray<TaskCommand>) => runSequentially(repositoryRoot, commands);
 
@@ -78,17 +77,15 @@ const evaluate = (args: ReadonlyArray<string>) =>
           "only `pnpm eval -- --replay` exists. Live and record modes call providers and are explicit operator actions that are not built yet.",
       });
     }
-    // pnpm runs this in the package's directory and keeps the caller's in INIT_CWD.
-    const caller = yield* Config.string("INIT_CWD").pipe(Config.withDefault(process.cwd()));
-    const directory =
-      options.fixtures === undefined ? defaultFixtures : resolve(caller, options.fixtures);
-    const report = yield* runReplay(directory);
-    if (options.fixtures !== undefined && report.cases === 0) {
-      return yield* new TaskUsageError({ message: `no replay case under ${directory}` });
+    if (options.fixtures !== undefined) {
+      // pnpm runs this in the package's directory and keeps the caller's in INIT_CWD.
+      const caller = yield* Config.string("INIT_CWD").pipe(Config.withDefault(process.cwd()));
+      const directory = resolve(caller, options.fixtures);
+      const report = yield* runReplay(directory);
+      yield* Console.log(
+        `replay: ${report.cases} case(s), ${report.requests} request(s), 0 misses, 0 provider calls (${directory})`,
+      );
     }
-    yield* Console.log(
-      `replay: ${report.cases} case(s), ${report.requests} request(s), 0 misses, 0 provider calls (${directory})`,
-    );
     yield* runAll(workspaceReplayTask);
   });
 

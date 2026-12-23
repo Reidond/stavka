@@ -53,7 +53,8 @@ const replayFile = (file: string) =>
 /**
  * Check every `*.json` replay case under `directory` (recursively): each
  * recorded request must hash to a recorded result. Nothing here can reach a
- * provider. A missing or empty directory is a pass with zero cases.
+ * provider. A directory that is missing or has no case fails: nothing was
+ * replayed then.
  */
 export const runReplay = (
   directory: string,
@@ -63,13 +64,11 @@ export const runReplay = (
     const path = yield* Path.Path;
     const unreadable = (error: { readonly message: string }) =>
       new ReplayFixturesUnreadable({ directory, reason: String(error.message) });
-    if (!(yield* fs.exists(directory).pipe(Effect.mapError(unreadable)))) {
-      return { cases: 0, requests: 0 };
-    }
     const entries = yield* fs
       .readDirectory(directory, { recursive: true })
       .pipe(Effect.mapError(unreadable));
     const files = entries.filter((entry) => entry.endsWith(".json")).sort();
+    if (files.length === 0) return yield* unreadable({ message: "it has no replay case (*.json)" });
     let requests = 0;
     for (const file of files) requests += yield* replayFile(path.join(directory, file));
     return { cases: files.length, requests };

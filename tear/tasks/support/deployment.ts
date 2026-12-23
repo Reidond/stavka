@@ -7,24 +7,13 @@
 // and `origin/main`. The stand-in writes down what it made live, so a test
 // knows it from there and not from what the task says.
 import { spawn, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { host } from "@anomaly/tear/mbt";
 
-const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
+import { taskPackage, write } from "./repository.ts";
 
 /** The three services in the order production is deployed (`AGENTS.md`). */
 export const WORKERS = ["stavka-inference-v2", "stavka-commander-v2", "stavka-app"] as const;
@@ -122,19 +111,6 @@ const git = (root: string, ...args: ReadonlyArray<string>): string => {
   return run.stdout.trim();
 };
 
-const write = (root: string, file: string, text: string): void => {
-  mkdirSync(dirname(join(root, file)), { recursive: true });
-  writeFileSync(join(root, file), text);
-};
-
-/** A directory whose entries are links to the installed packages of the real one, all but `cf`. */
-const linkModules = (from: string, to: string): void => {
-  mkdirSync(to, { recursive: true });
-  for (const name of readdirSync(from)) {
-    if (!name.startsWith(".") && name !== "cf") symlinkSync(join(from, name), join(to, name));
-  }
-};
-
 const commitAll = (trial: Trial, message: string): void => {
   git(trial.root, "add", "--all");
   git(trial.root, "commit", "--quiet", "--message", message);
@@ -143,26 +119,11 @@ const commitAll = (trial: Trial, message: string): void => {
 const open = (): Trial => {
   const root = mkdtempSync(join(tmpdir(), "tear-deploy-"));
   const trial = { root, uploads: join(root, ".uploads.json"), edits: 0 };
-  // The task, and the packages it reads by path or by name.
-  for (const part of ["package.json", "src"]) {
-    cpSync(join(REPOSITORY, "tools/tasks", part), join(root, "tools/tasks", part), {
-      recursive: true,
-    });
-  }
-  linkModules(join(REPOSITORY, "tools/tasks/node_modules"), join(root, "tools/tasks/node_modules"));
-  // `tsx`, which the task's script names, is the root's.
-  linkModules(join(REPOSITORY, "node_modules"), join(root, "node_modules"));
-  symlinkSync(join(REPOSITORY, "packages"), join(root, "packages"));
+  taskPackage(root);
   write(root, "tools/tasks/node_modules/.bin/cf", CF);
   chmodSync(join(root, "tools/tasks/node_modules/.bin/cf"), 0o755);
 
   write(root, ".gitignore", "node_modules\ndist\n.cloudflare\n.uploads.json\n/packages\n/.*/\n");
-  write(root, "package.json", '{ "name": "production", "private": true }\n');
-  write(
-    root,
-    "pnpm-workspace.yaml",
-    'packages: ["apps/*", "services/*", "tools/*"]\nverifyDepsBeforeRun: false\n',
-  );
   for (const worker of WORKERS) {
     const directory = DIRECTORIES[worker];
     write(root, `${directory}/package.json`, `{ "name": "${worker}", "private": true }\n`);
