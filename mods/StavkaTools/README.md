@@ -22,6 +22,7 @@ playable one needs no hook:
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
 | `StavkaFramesRun.c`, `StavkaFrameCost.c` | What Stavka costs the server's frames: the run, and the clock with the parts it times |
 | `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
+| `StavkaReporter.c` | What a test needs to know about the players ("The report about the players", below) |
 
 Two development files that used to ship with the playable addon are here too,
 with the same resource ids and paths:
@@ -370,6 +371,8 @@ recruit and an idle squad take. It reads the seat's options as the next tick
 would carry them. It checks that:
 
 - the control point comes first until it has its two squads, then the other base;
+- a squad on its way to the other base turns to a control point that is nearer to
+  it, and goes on when that is farther;
 - a base only players can take is not offered while no player is in the game,
   and is offered as `cannot_capture` while one is (a stand-in number, since the
   server has no client);
@@ -412,7 +415,9 @@ the server would send to a US player, to a USSR player and to one of no side.
 
 **The popup itself** takes a client. Start the server with
 `-stavkaSmokeHqNoticeSpeed 1` as well, which makes the run 27 minutes long, and
-join the US side in the first minute. The server's log names each notice as it
+join the US side in the first minute; `pnpm player` does both and checks the
+four (`host/README.md`, "Playing it"). The addon copy needs its
+`resourceDatabase.rdb` (#278). The server's log names each notice as it
 is due; the client must show the same four popups, each within a few seconds of
 its line, and log `[Stavka] HQ notice to this player (US): …`:
 
@@ -476,6 +481,13 @@ held by the task (`HqRecorded`) and an observed `COMPLETED` (`TaskCompleted`;
 `Built` is all three);
 takeover, task-end and lost-truck behaviour; the transmitted activity; and no
 `RUN INVALID` marker.
+
+`-stavkaSmokeHqLogisticsCase <case>` runs the first delivery only and forces one
+case; the head of `StavkaHqLogisticsSmoke.c` lists them. With `income` the game's
+regular supplies arrive during the load at the headquarters: its receipt must be
+ok and the truck drive on. With `gift` the supplies that arrive are nobody's: that
+delivery must end, the marker be logged and another Establish be offered (about
+eight minutes).
 
 ## Seize tasks a player commander leaves
 
@@ -565,6 +577,22 @@ Two things are there for the person or agent at the client, in this run only:
 the time of day is set to 10:00, since the world starts at a random hour, and
 the log gives the player's distance to the sign and the turn toward it.
 Players are written by their session number, never by name.
+
+## The report about the players
+
+`-stavkaReport 1`, beside any run or none, makes the server write
+`<profile>/profile/stavka-report.jsonl` for `pnpm player` (`host/README.md`,
+"Playing it"). A `player` line ten times a second gives a player's side, group,
+place, view, health and vehicle; a `world` line every second gives who has the
+commander role, the live tasks, Stavka's squads, and the soldiers, vehicles and
+command post signs within 60 m of a player. It names players by their session
+number, reads only, and is written by the server, so it says what is, not what
+the player sees. The client prints to its console log what the map's commander
+line reads each time that changes.
+
+`-stavkaReportStart US_8215_2181,USSR_2539_7304` puts the main bases on the
+starting places nearest to these points, first the US one; the game draws them
+at random otherwise.
 
 ## Workbench plugins
 

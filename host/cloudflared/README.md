@@ -70,5 +70,5 @@ with `--token-file`, so it is not in the environment, the process list or
 `podman inspect`. `stavka.network` from `host/agent` must be installed too.
 
 Rotate the token by recreating the secret with `--replace` and restarting the
-unit. Remove the tunnel with `wrangler vpc service delete <service id>` and
-`wrangler tunnel delete stavka-silverblue` after stopping the unit.
+unit. Remove the tunnel with `cf workers-vpc services delete <service id>` and
+`cf tunnels delete <tunnel id>` after stopping the unit.

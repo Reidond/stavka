@@ -23,8 +23,10 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/game-host` | Where the game host is: this machine, or the one `STAVKA_HOST` names (below) |
 | `bin/host-ssh` | How the scripts here and `pnpm mod:*` reach the host: SSH, or directly on the host itself (below) |
 | `bin/test-slot` | Runs one offline game test in one of the host's test slots (below) |
+| `bin/boat-arena` | Runs one offline game test on a Boat machine of its own ("Test runs on Boat", below) |
 | `client/` | The `game-client` image: Steam for Linux, a headless display on the GPU and the tools to drive and record it. No game files, no account. For tests that need a player ("The game client", below) |
 | `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
+| `bin/player-server` | The throwaway server `pnpm player` plays on, run through `test-slot` ("Playing it", below) |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
 | `captures/arma-<version>-seize/` | The `seize` scenario: two squads attack an enemy base and it becomes `friendly`, with the capture progress in between |
@@ -276,6 +278,68 @@ The smoke runner is not in the playable addon. It is in the development-only
 `acceptance_addon` in the document has the development addon's GUID and source
 hash, or null when the run did not load it.
 
+### Test runs on Boat
+
+A throwaway offline run needs nothing of this host, so it can run on a machine
+of [Boat](https://docs.boat.dev) instead of in a test slot, as many at a time as
+there are machines:
+
+```bash
+host/bin/boat-arena --limit 600 -- -stavkaSmoke 1 -stavkaSmokeHqNotice 1
+```
+
+For more than one run, give the first `--keep`: it leaves the machine and prints
+its id. Give every other run `--on <id>`, and end with `boat delete <id> --yes`.
+
+Without `--on` it takes a new Default machine (4 vCPU, 8 GB) from a saved
+snapshot with the game server, copies the two addons of this checkout there,
+starts the server as
+`mods/StavkaTools/README.md` does, waits for the result file, brings the profile
+with the logs back to `out/arena/<run>` and deletes the machine. Its first lines
+say what the options are. Several runs at a time are several calls.
+
+A new machine first waits a minute or two until Boat has fetched the 12 GB of
+the game: a server started before that reads through the network and hangs in
+its frames. A kept machine has them.
+
+The account may start a limited number of machines in 24 hours, for all its
+projects, and a start past that costs money. The script reads what is left and
+starts no machine when it is under 40; only the operator may decide otherwise,
+with `--spend-last-starts`. When Boat has no machine for the moment, it tries
+again each minute, five times in all.
+
+What keeps it apart from everything else:
+
+- The container has no network, and the machine reaches nothing but Boat. The
+  script refuses a `stavka.json` with credentials, and the machine is made
+  without the account's stored secrets.
+- The machine is deleted at the end, also after a signal. If the script itself is
+  killed, Boat erases the machine within 20 minutes of the run's limit, and one
+  that `--keep` left an hour after it.
+- It never takes another size than Default, and stops if Boat reports one.
+- The snapshot `stavka-arena-<build>` holds the game's files. It is private to
+  the account: never make a share code for it.
+
+`host/bin/boat-arena --prepare` makes that snapshot, once for each build in
+`reforger/game.lock`: anonymous SteamCMD install with the image built from this
+directory, which works only while Steam's public branch serves the pinned build.
+It takes up to ten minutes. Remove the snapshot of an old build with
+`boat snapshot rm`.
+
+Measured on 2026-12-23, game 1.9.0.42, the notice smoke (46 assertions):
+
+| | Boat Default | This host |
+|---|---|---|
+| Result | passed, twice | passed |
+| From the world to the last assertion | 212.3 s, 212.5 s | 213.2 s |
+| Frame rate after the start | 60.0 | 57–60 |
+| Memory of the server | 2.5 GiB | 2.5–4 GiB (above) |
+| From the call to the running match | 81 s, 17 s on a kept machine | the wait for a slot |
+
+A machine's processors are shared with others. The script prints the lowest and
+the median frame rate of each run; a run far below 60 says nothing about timing.
+What needs a player, the engine's REST API or the deployment stays on this host.
+
 ### The scenarios and their limits
 
 There is one list, `packages/host-api/src/scenarios.ts`. `pnpm mod:check`,
@@ -298,7 +362,7 @@ The limit is the run's own deadline (`check.sh --timeout`): a run that has
 not finished by then ends as `timeout`. Whoever started the container waits
 30 s longer and then removes it; a run removed that way is `blocked`
 (`check_hung`) from `mod-check` and `timeout` from the agent. The agent holds
-its `check` lock for the limit plus 150 s.
+its `check` lock for the limit plus 180 s.
 
 Measured through the agent (`host-agent check <scenario>`, version 0.4.0) on
 2026-12-11, game 1.9.0.47, while the host also ran the public server and
@@ -684,6 +748,72 @@ host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
   Record every span where it, or anything else of the account, is on screen
   with `capture privacy`.
 
+### Playing it
+
+`pnpm player` plays the real game on a throwaway server of its own and records
+it. It is for an agent, or a person at a terminal: every command looks, does
+one thing, checks the result against the test server and says what it saw. It
+calls no model. It is an explicit operator action on the game host, outside CI
+and `pnpm verify`.
+
+```bash
+pnpm player up                      # server, game, recording; about two minutes
+pnpm player scenario arrive role    # play scenarios through, pass or fail
+pnpm player scenario arrive role escort recruit
+pnpm player down                    # stop all of it, write the timeline and stills
+```
+
+Between `up` and `down` single commands do the same by hand: `pnpm player help`
+lists them. A round of play is `know` (what the server says about you and what
+is near), `see` (a picture, its path printed), then a skill (`walk X Z`,
+`recruit`, `commander take`) or `act STEP...` for anything there is no skill for.
+
+- **Only its own server.** `up` starts `host/bin/player-server` in a test slot
+  ("Test slots", above): this checkout's addons on Everon, the scripted
+  commander of `mods/StavkaTools`, a network of its own, no published port. The
+  client joins that network and nothing else, there is no command that names a
+  server, and nothing is pressed or clicked while no player is on that server,
+  because the game shows its main menu then. `up` refuses while a client runs
+  that it did not start: Steam knows one account, and it may be somebody's.
+  `down` also ends an `up` that still waits for its slot.
+- **What it knows** beside the picture is the report the test server writes
+  (`StavkaReporter.c`, `mods/StavkaTools/README.md`): place, view, side, group,
+  vehicle, the tasks, Stavka's squads, who has the commander role. It is used to
+  check and to steer. Everything the player does goes through the keyboard and
+  the mouse.
+- **Closed loops.** `turn`, `aim`, `walk` and `follow` read the report
+  about eight times a second and correct with the mouse, so the caller names a
+  place and not a movement. `walk` climbs over or goes around what is in the
+  way, but knows no map: from inside a tent it may take a minute.
+- **Driving** is not a skill. `board` and `alight` get in and out; with `act` one
+  can drive, but both tries at a closed loop for it killed the player (a jeep
+  turned over at 55 km/h, another drove into a tent).
+- **Small questions about the picture** are functions with a closed set of
+  answers in `tools/player/src/glance.ts` (whom does the map name as commander,
+  which tab of the task list is open, how many tasks does it show), answered
+  from the colours of a known part of the display.
+- **A session leaves**, in `~/stavka/client/evidence/play/RUN/`: `log.jsonl`
+  (each step with its time, each look, each check), `timeline.txt` (the same at
+  the times of the video), `sheet.jpg` (up to 25 stills with their times), the
+  stills and one `result-SCENARIO.json` each; the video is in
+  `evidence/capture/RUN/`. Steam's account name is in some of the pictures.
+- **The scenarios** are in `tools/player/src/scenarios.ts`. `arrive` comes
+  first, once a session, and `role` before `escort`: it needs the sign at the
+  main base. A check that fails for a filed reason is printed as a
+  known failure and does not fail its scenario.
+- **Another acceptance run** of `mods/StavkaTools` instead of the scripted
+  commander handoff: name its parameters after the run's name. `up popups
+  -stavkaSmokeHqNotice 1 -stavkaSmokeHqNoticeSpeed 1` and `scenario notices`
+  show the popups about who commands the side.
+
+What was taken from other tools that let a model use a screen: from browser-use,
+the loop of inspect, act, verify, and a list of steps in one call; from the
+computer-use tools of Anthropic and OpenAI, pictures of a fixed small size with
+coordinates of one fixed display, and few plain actions; from Cradle, skills
+that are code with a check at their end, so that a look is needed for a
+decision and not for every movement. Not taken: a model inside the loop, memory,
+and support for any other game.
+
 ### The player-takeover test
 
 What `PRODUCT.md` asks ("a player joining a group revokes Commander control
@@ -765,8 +895,7 @@ captured session (`captures/arma-1.9.0.47` by default) against the deployment
 as the addon would, through Cloudflare Access, the app's game ingress and the
 Commander. It runs from a developer machine, not on this host. It is an
 explicit operator action: it sends real requests with the game server's
-credentials, and it is not part of `pnpm verify` or CI, where only its tests
-run, against an in-process fake origin.
+credentials, and it is not part of `pnpm verify` or CI.
 
 ### Once: the service token and the bearer
 
@@ -958,19 +1087,30 @@ from Workbench; nothing here does it.
 
 ### BattlEye
 
-**Measured.** The live server does not run BattlEye: a server started with
-`-server <world>` has no server config and logs no BattlEye line. BattlEye is
-a property of the server config (`game.gameProperties.battlEye`), and
-`-config` cannot be combined with a loose addon, so BattlEye with Stavka needs
-the packed addon. In a throwaway container (no network, the volume read-only,
-`-config` with `battlEye: true` and no mods, `-noBackend`) the server logged
-`BattlEye Server: Initialized (v1.220, Arma Reforger 1.9.0.42)`, and the game
-then stopped with `Backend services are not available` and `Unable to
-initialize the game`: a `-config` server needs Bohemia's backend.
+**One line of the server's configuration, once Stavka is on the Workshop.** The image,
+the unit of [server.md](../docs/release/server.md) and the ports stay as they are.
 
-**Not shown.** A `-config` server with outbound network, which registers a
-server with Bohemia's backend and is a live action; and whether BattlEye then
-wants to update its library in the read-only volume.
+| | |
+|---|---|
+| Switch | `game.gameProperties.battlEye` of a `-config` server. A `-server <world>` start, as today, has no configuration and never loads BattlEye |
+| The addon | From the Workshop; Unlisted is enough. `-config` refuses `-addons`, and with `-addonsDir` a packed local copy ends in `Addon was not found on workshop` |
+| Ports | UDP 2001, which BattlEye shares with the game (`MasterPort 2001`), and UDP 17777 for the query. RCON stays off |
+| Container | The library comes with the game and loads from the read-only volume. It connects outwards to BattlEye when the first player joins |
+| A player | Sees nothing of it. One whose game runs without BattlEye is kicked with the reason, usually `Game restart required`, and starts the game through Steam |
+| The log | Gets each player's IP address and Steam ID beside the name: more personal data than today |
+
+**Measured** on 2026-12-16 on a stock `-config` server that was registered with
+Bohemia: BattlEye 1.220 started, connected to its master, and one retail client played
+with it for 12 minutes and was not kicked. Without a network the same configuration, also with
+Stavka's packed copy and the undocumented `-addonsForceLocal`, gets as far as
+`BattlEye Server: Initialized` and then stops with `Backend services are not
+available` (2026-12-23), so a test slot cannot show more.
+
+**Not shown.** Stavka under BattlEye, which is test A of
+[test-plan.md](../docs/release/test-plan.md); and an update of BattlEye itself. The
+library can replace its own file, which the read-only volume does not allow. If
+players are kicked for an outdated BattlEye, update the game with
+`host/bin/host-setup --install-game` while the server is stopped.
 
 ## What is left for the operator
 

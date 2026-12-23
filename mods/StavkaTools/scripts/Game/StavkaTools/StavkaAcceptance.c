@@ -50,6 +50,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqRecruitSmoke m_StavkaHqRecruitSmoke;
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
   protected ref StavkaFramesRun m_StavkaFramesRun;
+  protected ref StavkaReporter m_StavkaReporter;
   protected bool m_StavkaSmokeChecked;
 
   static bool StavkaSmokeRequested()
@@ -66,6 +67,9 @@ modded class SCR_BaseGameMode
   {
     super.OnGameModeStart();
     if (!Replication.IsServer()) return;
+    // `-stavkaReport 1`: what the player tool needs to know (StavkaReporter.c),
+    // beside any run or none.
+    if (StavkaReporter.Requested()) m_StavkaReporter = new StavkaReporter();
     // `-stavkaSmoke 1 -stavkaSmokeMatches none|grant`: two matches in this
     // process (StavkaMatchesSmoke.c); super has started the bridge.
     if (StavkaSmokeRequested() && StavkaMatchesSmoke.Requested()) { m_StavkaMatchesSmoke = new StavkaMatchesSmoke(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
@@ -123,6 +127,7 @@ modded class SCR_BaseGameMode
       else if (StavkaSmokeRequested() && StavkaCoreSmoke.Requested()) m_StavkaCoreSmoke = new StavkaCoreSmoke();
       else if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
     }
+    if (m_StavkaReporter) m_StavkaReporter.Update();
     if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
     if (m_StavkaMatchesSmoke) m_StavkaMatchesSmoke.Update();
     if (m_StavkaHqSmoke) m_StavkaHqSmoke.Update(timeSlice);

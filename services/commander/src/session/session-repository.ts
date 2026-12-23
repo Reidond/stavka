@@ -8,6 +8,7 @@ import {
   type CommandStatus,
   DebriefDoc,
   type DecisionRecord,
+  Forgotten,
   Meta,
   StoredMap,
   Tactical,
@@ -38,6 +39,10 @@ export interface CommandPatch {
 type Read<A> = Effect.Effect<A, StorageError>;
 
 export interface SessionRepositoryShape {
+  /** Empties every table, then keeps `numbers`: all that stays of the session. */
+  readonly forget: (numbers: Forgotten) => Read<void>;
+  /** What the last forget kept; `null` for a session that never was forgotten. */
+  readonly loadForgotten: Read<Forgotten | null>;
   readonly loadMeta: Read<Meta | null>;
   readonly saveMeta: (meta: Meta) => Read<void>;
   readonly loadWorld: Read<World | null>;
@@ -290,11 +295,22 @@ export const makeSessionRepository = (
     const map = document("map", StoredMap);
     const debrief = document("debrief", DebriefDoc);
     const earlierMatches = document("earlier_matches", Schema.Array(EarlierMatch));
+    const forgotten = document("forgotten", Forgotten);
 
     const decisionOf = (row: SqlRow): DecisionRecord =>
       JSON.parse(text(row, "record")) as DecisionRecord;
 
     return {
+      forget: (numbers) =>
+        Effect.gen(function* () {
+          for (const statement of SCHEMA) {
+            const table = /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1];
+            if (table !== undefined) yield* run("forget", `DELETE FROM ${table}`);
+          }
+          cache.clear();
+          yield* forgotten.save(numbers);
+        }),
+      loadForgotten: forgotten.load,
       loadMeta: meta.load,
       saveMeta: meta.save,
       loadWorld: world.load,

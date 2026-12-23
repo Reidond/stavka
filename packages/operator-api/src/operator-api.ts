@@ -7,6 +7,7 @@ import {
   DecisionPage,
   DecisionParams,
   EndMissionRequest,
+  ForgottenSession,
   GrantRequest,
   ModeRequest,
   RewriteDebriefRequest,
@@ -43,6 +44,8 @@ export const OperatorConflict = errorEnvelope(409, [
   "GRANT_REQUIRED",
   "DEBRIEF_NOT_READY",
 ]);
+/** `DELETE` of a session: its game is connected. */
+export const OperatorSessionConnected = errorEnvelope(409, ["SESSION_CONNECTED"]);
 /** `PUT /models/tiers` saved nothing: these exact models failed their probe. */
 export const OperatorProbeRejected = Schema.Struct({
   error: Schema.Struct({
@@ -58,10 +61,12 @@ export const OperatorBadGateway = errorEnvelope(502, ["UPSTREAM_UNAVAILABLE"]);
 const gateErrors = [AccessRequired, OperatorForbidden, AppUnavailable] as const;
 const upstreamErrors = [OperatorBadRequest, OperatorInternal, OperatorBadGateway] as const;
 const sessionErrors = [...upstreamErrors, OperatorNotFound, OperatorConflict] as const;
+const forgetErrors = [...upstreamErrors, OperatorNotFound, OperatorSessionConnected] as const;
 const modelErrors = [...upstreamErrors, OperatorProbeRejected] as const;
 
 export type GateError = (typeof gateErrors)[number]["Type"];
 export type SessionError = (typeof sessionErrors)[number]["Type"];
+export type ForgetError = (typeof forgetErrors)[number]["Type"];
 export type ModelError = (typeof modelErrors)[number]["Type"];
 
 /** The owner on whose behalf an operator route runs. */
@@ -141,6 +146,15 @@ export const SessionsGroup = HttpApiGroup.make("sessions")
       params: SessionParams,
       success: SessionDetail,
       error: sessionErrors,
+    }),
+    /**
+     * "Forget session": removes a session whose game is not connected, with
+     * everything the Commander stored of it and its row in the list.
+     */
+    HttpApiEndpoint.delete("forget", session, {
+      params: SessionParams,
+      success: ForgottenSession,
+      error: forgetErrors,
     }),
     HttpApiEndpoint.put("grant", `${session}/grant`, {
       params: SessionParams,

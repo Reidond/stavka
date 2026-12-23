@@ -42,6 +42,7 @@ export const ROUTES = {
   "host-stop": { method: "POST", path: "/api/operator/host/server/stop" },
   revoke: { method: "DELETE", path: `${SESSION}/grant` },
   end: { method: "POST", path: `${SESSION}/end`, body: "{}" },
+  forget: { method: "DELETE", path: SESSION },
   tick: { method: "POST", path: "/api/tick", body: "{}", contentType: FORM },
   connect: { method: "POST", path: "/api/connect", body: "{}", contentType: FORM },
   map: { method: "POST", path: "/api/map", body: "{}", contentType: FORM },
@@ -64,6 +65,7 @@ export const OPERATOR_WRITES: ReadonlyArray<RouteName> = [
   "host-stop",
   "revoke",
   "end",
+  "forget",
 ];
 
 export interface Call {
