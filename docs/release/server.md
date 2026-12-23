@@ -172,8 +172,8 @@ side only. It works only with `hq_mode`, so on HQ Commander Everon; use it with
 `hq_dual` and `hq_squads`. Without the key players join any side, as today.
 Whether the public server uses it is the owner's decision.
 
-- The deploy screen offers one side, and the server refuses the others. That is read
-  in the game's code; nobody has seen it on a real client yet.
+- The server refuses a request to join another side. The deploy screen should not
+  offer one: that is read in the game's code, and nobody has seen it on a real client.
 - Without a grant there is almost no enemy: the closed side then has the game's
   own AI commander and no squads. The sides open again only when the bridge
   stops for good.

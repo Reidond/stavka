@@ -15,8 +15,8 @@
 // took on foot, then gives that side the control points it lacks by the
 // game's own owner change, with an HQ radio that reaches them all, as the
 // bases between do in a match, and moves its victory clock, fifteen minutes
-// in a match, to five seconds. Whether a real client can join is not shown:
-// the server has none.
+// in a match, to five seconds. What a real client shows is not seen here: the
+// server has none.
 //
 // `-stavkaSmokePlayerFaction US|USSR` without this run gives the key to any
 // other run that starts bridges.
@@ -24,6 +24,7 @@ class StavkaOneSideSmoke : StavkaHqSquadsSmoke
 {
   static const float STOPPED_SECONDS = 10;
   static const float WIN_SECONDS = 60;
+  static const ResourceName CONTROLLER = "{6F89FDA38F7C3B86}Prefabs/Characters/Core/DefaultPlayerControllerMP_CampaignHQC.et";
 
   // These outlive the first match's world.
   protected static int s_iMatch;
@@ -90,6 +91,27 @@ class StavkaOneSideSmoke : StavkaHqSquadsSmoke
     return "";
   }
 
+  // The first side for which the server's answer to a player's request to join
+  // is not what it must be. It is asked of a player controller of the game's
+  // own with no client behind it. Empty when all answers are right.
+  static string Answer(string only)
+  {
+    IEntity controller = GetGame().SpawnEntityPrefab(Resource.Load(CONTROLLER), GetGame().GetWorld());
+    if (!controller) return "no player controller";
+    string wrong;
+    SCR_PlayerFactionAffiliationComponent player = SCR_PlayerFactionAffiliationComponent.Cast(controller.FindComponent(SCR_PlayerFactionAffiliationComponent));
+    if (!player) wrong = "the player controller has no side";
+    array<string> sides = {"US", "USSR", "FIA"};
+    foreach (string side : sides)
+    {
+      if (!wrong.IsEmpty()) break;
+      bool accepted = player.StavkaAccepts(GetGame().GetFactionManager().GetFactionByKey(side));
+      if (accepted != (only.IsEmpty() || side == only)) wrong = side + " accepted " + accepted.ToString();
+    }
+    SCR_EntityHelper.DeleteEntityAndChildren(controller);
+    return wrong;
+  }
+
   static void LogFactions()
   {
     SCR_FactionManager factions = SCR_FactionManager.Cast(GetGame().GetFactionManager());
@@ -152,6 +174,7 @@ class StavkaOneSideSmoke : StavkaHqSquadsSmoke
       stage = "stopped";
       LogFactions();
       Check(Fault(players).IsEmpty(), "match " + s_iMatch.ToString() + ": at the start a player could join " + players + " only, and the closed sides are still playable for the game", Fault(players));
+      Check(Answer(players).IsEmpty(), "match " + s_iMatch.ToString() + ": the server accepts a request to join " + players + " and refuses one to join another side", Answer(players));
       SCR_Faction side = SCR_Faction.Cast(GetGame().GetFactionManager().GetFactionByKey(closed));
       side.SetIsPlayable(false);
       Check(side.IsPlayable(), "the game's own SetIsPlayable changes nothing in Conflict");
@@ -166,6 +189,7 @@ class StavkaOneSideSmoke : StavkaHqSquadsSmoke
     {
       stage = "again";
       Check(!bridges.Get(closed).active && StavkaHq.ForFaction(closed) == null && Fault("").IsEmpty(), "the " + closed + " bridge stopped for good: a player could join every side again", Fault(""));
+      Check(Answer("").IsEmpty(), "the server then accepts a request to join any side", Answer(""));
       StavkaConfig config = shared.Side(closed);
       config.hqSquads = true;
       StavkaFixtureTransport wire = new StavkaFixtureTransport();
@@ -265,5 +289,14 @@ class StavkaOneSideSmoke : StavkaHqSquadsSmoke
   {
     super.OnGameEnd(endData);
     Check(winner == closed && Fault(players).IsEmpty(), closed + ": the closed side wins the match", winner);
+  }
+}
+
+modded class SCR_PlayerFactionAffiliationComponent
+{
+  // The server's own test of a request to join a side.
+  bool StavkaAccepts(Faction faction)
+  {
+    return CanRequestFaction_S(faction);
   }
 }

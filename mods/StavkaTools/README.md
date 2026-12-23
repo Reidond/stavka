@@ -421,8 +421,9 @@ simulated takeovers. It checks besides that:
 - the key takes `US` and `USSR`, and any other value, the key without `hq_mode` and
   the side of the only seat are refused with the line that names the key;
 - one second into the match a player could join the named side only, while the
-  game still counts the closed sides as playable; `SetIsPlayable(false)` changes
-  nothing in Conflict;
+  game still counts the closed sides as playable; asked by a player controller of
+  the game's own, the server refuses the closed sides; `SetIsPlayable(false)`
+  changes nothing in Conflict;
 - after a scenario restart the second match closes them again; everything below
   is in that match;
 - a bridge of the closed side whose keys are refused opens every side again, and
@@ -436,8 +437,7 @@ simulated takeovers. It checks besides that:
   seconds.
 
 `-stavkaSmokePlayerFaction US|USSR` alone gives the key to any other run that
-starts bridges. What a player sees and whether the server refuses a real request
-needs a real client.
+starts bridges. What a player sees needs a real client.
 
 ## How the seat's tasks end
 
