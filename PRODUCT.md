@@ -681,7 +681,7 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   model, tokens, latency. Stored in the Durable Object. The war room opens one
   decision end to end from it: the facts given, the raw answer, each order with
   the planner's verdict and reason, the command it became and its receipt.
-  The log is kept for 60 days: older entries are dropped when a mission
+  The log is kept for 60 days: older entries and matches are dropped when a mission
   starts, so a server that never stops playing does not fill its object
   (10 GB). Export to R2 is **not built**; it is added when an older log is
   needed.
@@ -719,15 +719,22 @@ a squad session (Arland) is not asked for the result, so it gets none.
   another reason gets one interim debrief per epoch, which a real end replaces.
   A session with no grant or no decisions gets none.
 - The game loads the next mission about a minute after the last one ended. The
-  last debrief stays readable and exportable then, marked with its epoch, until
-  the next one is written.
-- The session keeps the last 20 matches before the current one: how each ended,
-  as the game reported it, and the session's log it had (at most 50 lines). A
-  start of the game with no tick and no result is not kept, also under a grant:
-  a server that crashes at every start would push the real matches out. The log
-  and the result of the current match hold nothing of them. *Away decision,
-  2026-12-23.* Before it a restart emptied both, so after a night of matches the
-  owner saw the last one only.
+  last debrief stays on the Debrief tab then, marked with its epoch, until the
+  current match has one.
+- Every match that is over stays with the session as long as the log: how it
+  ended, as the game reported it, what the game reported meanwhile, the session's
+  log it had (at most 50 lines) and its own debrief. The owner opens each one,
+  also while a later match is played. A debrief the model is still writing when
+  the next match starts lands on the match it is of.
+- A match that nothing ended (the server crashed or was restarted) keeps the
+  interim debrief it has, or none, when the next one starts. No model is asked
+  then. The owner can have the model write the debrief of any match that is over
+  and has no model's words: one call, once for each match, outside any grant.
+- A match takes about 12 KB, and 50 KB with 128 squads; at most 1000 are kept.
+  A start of the game with no tick and no result is not kept, also under a
+  grant. The log and the result of the current match hold nothing of the others.
+  *Away decision, 2026-12-23.* Before it the session had room for one debrief, so
+  after a night of matches the owner read only how the last one went.
 
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
@@ -771,7 +778,7 @@ covering the same endpoints.
 | Page | Shows | Actions |
 |---|---|---|
 | Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session |
-| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log, and the log and result of its earlier matches; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
+| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log; every match that is over, with its result, timeline, log and debrief; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
