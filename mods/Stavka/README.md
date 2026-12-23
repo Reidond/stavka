@@ -1091,9 +1091,10 @@ squads' usual gates, the nearest idle squad first; without a squad it is asked
 again. The release of the seat settles nothing: the task stays with the game.
 
 The former crew may still sit in the truck, which is then not free. An idle
-squad in a vehicle is therefore told to get out (the game's GetOut waypoint,
-up to three times, 30 s apart) before it takes another task, never out of a
-vehicle a player is in.
+squad in a vehicle is therefore told to get out (the game's GetOutInstant
+waypoint, up to three times, 30 s apart) before it takes another task, never
+out of a vehicle a player is in. The plain GetOut waypoint first gathers the
+whole group, so one soldier the truck left behind kept the others in it.
 
 The acceptance run of both cases, and what a native construction run must show,
 are in `mods/StavkaTools/README.md`, "Construction after a takeover".
@@ -1132,10 +1133,13 @@ Everything comes from the game:
   reported `no_supplies` before any squad is leased. A truck short of what construction
   asks for is driven to the nearest friendly base that can cover the rest and
   loaded with the game's AI load waypoint (`SCR_LoadSuppliesWaypoint`), which
-  takes the supplies from that base and fills the truck up to its capacity,
-  not just the shortfall. The base is checked again before the drive, every
+  takes the supplies from that base. It fills the truck, not just the
+  shortfall, but leaves the base what its players need
+  (`StavkaHqSquads.SupplyReserve(base)`, "What stays for the players"): only a
+  base that can spare the shortfall beyond that is a load base, and the one
+  transfer takes no more than it can spare. The base is checked again before the drive, every
   second on the way and before loading (it still exists, is initialized, is
-  the faction's and holds what the truck lacks); a base that fails is replaced
+  the faction's and can spare what the truck lacks); a base that fails is replaced
   once by another. A load starts only with the group leader in this truck
   (the game fills the leader's vehicle), the truck inside the base's radius
   and the base's default consumer consuming, and only when the game's load
@@ -1295,7 +1299,10 @@ waypoint asks for the wheel only, so one member boards; the others keep their
 stock orders. A failed try waits, uncounted and for at most 45 s, while a
 non-leader member runs the game's unsafe-area reaction
 (`SCR_AIMoveFromUnsafeAreaBehavior`, which `SCR_CampaignBuildingLayoutComponent`
-broadcasts around a layout being built). The first try uses the prefab's `All`
+broadcasts around a layout being built). A soldier who hangs in such a run
+from danger can hold up the whole group: with one of them the truck stood
+still, its driver at the wheel, until the delivery was given up. So a delivery,
+like construction, ends a run after 20 s. The first try uses the prefab's `All`
 gate. A disclosed adaptation: a retry after `All` failed or a try after a walk
 that not everybody ended, with
 the real leader within 20 m of the truck and a non-leader member held by that

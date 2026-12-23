@@ -247,6 +247,9 @@ class StavkaHqDelivery
   // A failed boarding try waits this long (from settleAt) for a stock
   // unsafe-area reaction of a member to end before the next try.
   float settleAt = -1;
+  // The run from danger each soldier is on, and since when (EndFlights).
+  ref map<IEntity, SCR_AIMoveFromDangerBehavior> flights = new map<IEntity, SCR_AIMoveFromDangerBehavior>();
+  ref map<IEntity, float> flightSince = new map<IEntity, float>();
   // Seconds the first boarding waited for the squad to come together.
   float gathered;
   // The squad's walk to the truck (Walk): since when, how long it may take,
@@ -790,6 +793,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     // Members are here: the spawn wait is over (progressAt untouched).
     if (delivery.why == "crew_spawning") delivery.why = "-";
+    EndFlights(delivery);
     if (delivery.stage == "paused")
     {
       Resume(delivery);
@@ -912,6 +916,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
         Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the group leader left the truck while loading; the load ends.", LogLevel.WARNING);
         RemoveMine(delivery);
       }
+      // One transfer takes all the base can spare: the game's waypoint would
+      // make another 2 s later, and so on until the truck is full.
+      float loaded = Supplies(delivery.truck);
+      if (loaded > delivery.loadedFrom && loaded >= delivery.needed) RemoveMine(delivery);
       if (delivery.current && Pending(delivery, delivery.current))
       {
         float now = Supplies(delivery.truck);
@@ -1454,6 +1462,21 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return string.Format("m%1/rpl%2", index, Replication.FindId(character));
   }
 
+  // A soldier who hangs in a run from danger, for example since the last
+  // build, can hold up the whole group: the truck stands still with its driver
+  // at the wheel.
+  protected void EndFlights(StavkaHqDelivery delivery)
+  {
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent) continue;
+      IEntity body = agent.GetControlledEntity();
+      if (body && StavkaHqConstruction.EndFlight(delivery.flights, delivery.flightSince, agent, body)) Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": " + MemberId(delivery.group, body) + " hung in one run from danger for " + StavkaHqConstruction.FLIGHT_SECONDS.ToString() + " s (the game's own limit is 10 s); that run is ended.", LogLevel.WARNING);
+    }
+  }
+
   // Non-leader members running the stock unsafe-area reaction, "" if none.
   protected static string Unsafe(StavkaHqDelivery delivery)
   {
@@ -1894,7 +1917,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   // Why the load base can no longer serve this delivery, or "": gone, not
   // initialized, no longer the faction's, or (when `enough`) holding less
-  // than the truck still lacks.
+  // than the truck still lacks beyond what stays there for the players.
   protected static string LoadBaseFault(StavkaHqDelivery delivery, bool enough)
   {
     SCR_CampaignMilitaryBaseComponent base = delivery.loadBase;
@@ -1906,8 +1929,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (!consumer || !consumer.IsConsuming()) return "the load base " + BaseName(base) + " has no consuming supply consumer";
     if (!enough) return "";
     float shortfall = delivery.needed - Supplies(delivery.truck);
-    float held = BaseSupplies(base);
-    if (held < shortfall) return string.Format("the load base %1 holds %2 supplies, %3 short of what the truck lacks", BaseName(base), held, shortfall - held);
+    float spare = Spare(base);
+    if (spare < shortfall) return string.Format("the load base %1 can spare %2 supplies, %3 short of what the truck lacks", BaseName(base), spare, shortfall - spare);
     return "";
   }
 
@@ -2489,6 +2512,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     waypoint.SetBase(delivery.loadBase);
+    waypoint.StavkaTransfer(Math.Max(Spare(delivery.loadBase), delivery.needed - delivery.loadedFrom));
     if (!Give(delivery, waypoint)) return;
     Print(string.Format("[Stavka] Logistics: %1 task %2: loading at %3, which holds %4.", delivery.faction, delivery.taskId, BaseName(delivery.loadBase), BaseSupplies(delivery.loadBase)), LogLevel.NORMAL);
   }
@@ -2849,13 +2873,19 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return consumer.GetAggregatedResourceValue();
   }
 
+  // What a truck may take there: all but the players' reserve.
+  protected static float Spare(SCR_CampaignMilitaryBaseComponent base)
+  {
+    return Math.Max(0, BaseSupplies(base) - StavkaHqSquads.SupplyReserve(base));
+  }
+
   protected static string BaseName(SCR_CampaignMilitaryBaseComponent base)
   {
     if (!base) return "?";
     return base.GetBaseName();
   }
 
-  // The nearest base of the faction whose supplies cover the shortfall.
+  // The nearest base of the faction that can spare the shortfall.
   // `reserved` of `reservedAt`'s supplies are already promised elsewhere.
   protected static SCR_CampaignMilitaryBaseComponent FindLoadBase(string faction, vector from, float shortfall, SCR_CampaignMilitaryBaseComponent reservedAt, float reserved)
   {
@@ -2868,7 +2898,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     foreach (SCR_CampaignMilitaryBaseComponent base : bases)
     {
       if (!base || !base.GetOwner() || !base.IsInitialized() || !base.GetFaction() || base.GetFaction().GetFactionKey() != faction) continue;
-      float free = BaseSupplies(base);
+      float free = Spare(base);
       if (base == reservedAt) free -= reserved;
       if (free < shortfall) continue;
       float distance = vector.DistanceXZ(from, base.GetOwner().GetOrigin());
@@ -2971,6 +3001,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     delivery.mine.Clear();
     delivery.current = null;
+  }
+}
+
+// How much one step of the game's load may take; the game has no setter.
+modded class SCR_SuppliesTransferWaypoint
+{
+  void StavkaTransfer(float amount)
+  {
+    m_fTransferAmount = amount;
   }
 }
 

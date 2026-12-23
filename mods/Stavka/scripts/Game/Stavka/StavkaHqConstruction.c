@@ -1881,21 +1881,22 @@ class StavkaHqConstruction
   }
 
   // The game ends such a run itself after ten seconds. Now and then it does
-  // not: the soldier stands still in it for good, takes no order, and the
-  // crew never returns to the layout. Then it is ended here the game's way.
-  void EndFlight(StavkaHqBuild build, AIAgent agent, IEntity soldier, int index)
+  // not: the soldier stands still in it for good and takes no order. The crew
+  // then never returns to the layout, and a truck it drives may not move.
+  // So it is ended here the game's way. True when that was done.
+  static bool EndFlight(notnull map<IEntity, SCR_AIMoveFromDangerBehavior> flights, notnull map<IEntity, float> since, AIAgent agent, IEntity soldier)
   {
     SCR_AIMoveFromDangerBehavior flight = Flight(agent);
-    if (build.flights.Get(soldier) != flight)
+    if (flights.Get(soldier) != flight)
     {
-      build.flights.Set(soldier, flight);
-      build.flightSince.Set(soldier, Now());
-      return;
+      flights.Set(soldier, flight);
+      since.Set(soldier, StavkaHqSquads.Now());
+      return false;
     }
-    if (Now() - build.flightSince.Get(soldier) < FLIGHT_SECONDS) return;
-    build.flights.Remove(soldier);
+    if (!flight || StavkaHqSquads.Now() - since.Get(soldier) < FLIGHT_SECONDS) return false;
+    flights.Remove(soldier);
     flight.Fail();
-    Print("[Stavka] build " + faction + ": m" + index.ToString() + " of the crew for " + build.taskId + " hung in one run from danger for " + FLIGHT_SECONDS.ToString() + " s (the game's own limit is 10 s); that run is ended.", LogLevel.WARNING);
+    return true;
   }
 
   // The construction value of the building tool a soldier carries, else 0.
@@ -2088,7 +2089,12 @@ class StavkaHqConstruction
       // The stock reach: true 3D distance to the action context, within its radius.
       float distance = vector.Distance(character.GetOrigin(), contextPos);
       if (nearest < 0 || distance < nearest) nearest = distance;
-      if (Fleeing(agent)) { fleeing++; EndFlight(build, agent, character, index); continue; }
+      if (Fleeing(agent))
+      {
+        fleeing++;
+        if (EndFlight(build.flights, build.flightSince, agent, character)) Print("[Stavka] build " + faction + ": m" + index.ToString() + " of the crew for " + build.taskId + " hung in one run from danger for " + FLIGHT_SECONDS.ToString() + " s (the game's own limit is 10 s); that run is ended.", LogLevel.WARNING);
+        continue;
+      }
       if (character.IsInVehicle() || distance > contextRadius) continue;
       int toolValue = ToolValue(character);
       if (toolValue <= 0) continue;
