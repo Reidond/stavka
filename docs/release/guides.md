@@ -20,7 +20,10 @@ play against it, or on its side.
   are there.
 - On its side you can recruit its soldiers. That squad stops taking its orders until
   you let it go.
-- Sometimes a simpler, rule-based commander plays. That is normal.
+- Sometimes a simpler, rule-based commander plays. That is normal. The game does not
+  say which one it is.
+- When a match ends, the server restarts and you are dropped. Rejoin after a
+  few minutes.
 
 **If something goes wrong**
 
@@ -29,7 +32,11 @@ play against it, or on its side.
 | The server is not found         | Check the code. It can change when the server restarts                                        |
 | "Unable to initialize the game" | Your game and the server have different versions. Update, or wait until the server is updated |
 | A BattlEye kick                 | Restart the game through Steam, then rejoin                                                   |
-| You were dropped                | Rejoin. Tell the operator the time it happened                                                |
+| You were dropped                | At the end of a match this is normal. Otherwise rejoin and report it                          |
+
+**Report a problem** at `https://github.com/Reidond/stavka/issues`. The Workshop page
+says what to write. The page is public: no log files, no names or IDs of other
+players.
 
 **Privacy.** The addon sends the author's service the state of the match, not your
 name or ID. The full list is on the Workshop page.
@@ -51,12 +58,15 @@ This is for the owner's own server. Nobody else can run the commander with this 
 **Each match**
 
 1. Session page, **Grant AI**: a request budget and a time limit. A grant covers one
-   match only. Without it the rule commander plays.
+   match only. Without it the rule commander plays. On HQ Commander Everon grant
+   within 5 minutes of the start of the match, or the game's own AI keeps the seat
+   until the next one.
 2. Watch the decisions, their reasons and the results on the same page.
 3. After the end, read or export the debrief.
 
 **Stop the model at once:** **Revoke AI** on the session page. The rule commander
-takes over. To stop everything, use **Stop** on the Host page.
+takes over, or on Everon the game's own AI. To stop everything, use **Stop** on the
+Host page.
 
 **Publish and install a new version**
 
@@ -72,19 +82,21 @@ changes nothing the server loads ([server.md](server.md), "What the host agent
 needs").
 
 **Admin commands in the game chat:** `#login <password>`, then `#players`,
-`#kick <id>`, `#ban create <id> <seconds>`, `#shutdown`. Do not use `#restart`: it reloads the
-match in the same process, and the commander does not come back. Restart from the Host
-page instead.
+`#kick <id>`, `#ban create <id> <seconds>`, `#shutdown`. To restart, use the Host page.
+`#restart` reloads the match in the same process. Since #173 the commander should come
+back after it, as a new match that needs a new grant, but that was only shown offline.
 
 **Problems**
 
-| You see                              | Likely cause                                                            |
-| ------------------------------------ | ----------------------------------------------------------------------- |
-| `Addon was not found on workshop`    | Wrong version, a Private item, or the Workshop is down                  |
-| `There are errors in server config!` | A mistake in `server.json`. The log names the setting                   |
-| The bridge is `stopped`              | The log line after `[Stavka]` gives the reason. Restart the server once |
-| No orders in the second match        | The process did not restart after the first match. Restart it           |
-| Players cannot find the server       | `visible` is `false`, or the router does not forward the ports          |
+| You see                              | Likely cause                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------ |
+| `Addon was not found on workshop`    | Wrong version, a Private item, or the Workshop is down                   |
+| `There are errors in server config!` | A mistake in `server.json`. The log names the setting                    |
+| The bridge is `stopped`              | The log line after `[Stavka]` gives the reason. Restart the server once  |
+| `Profile refused: <field> …`         | That field in `stavka.json` is missing or wrong. A restart does not help |
+| No model in the next match           | Every match needs its own grant                                          |
+| No orders at all in the next match   | Look for a new `Mission epoch` line in the log. If none, restart         |
+| Players cannot find the server       | `visible` is `false`, or the router does not forward the ports           |
 
 **Logs hold personal data.** The server log has player names and IDs. The Host page
 can show it. Do not post raw logs.

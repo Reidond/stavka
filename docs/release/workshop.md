@@ -54,20 +54,41 @@ packed builds load on the Linux server and compile. The command is in
 
 - The publish dialog in that container was never opened. If it does not work
   there, use a Windows PC with Arma Reforger Tools.
-- `main` at `248d24d` has not been packed. The newest pack is `36d5b0b`. Its
-  compile check passed; its Everon squad check was inconclusive.
+- Nothing newer than `36d5b0b` has been packed. That pack still holds the test
+  code and the two development files. Its compile check passed; its Everon squad
+  check was inconclusive.
 
-## What must change in `mods/Stavka`
+## What ships
 
-Checked at `248d24d`. Nothing in `mods/` was edited here.
+Only `mods/Stavka`. Workbench writes three files: `addon.gproj`, `data.pak` and
+`resourceDatabase.rdb`, its index. `data.pak` holds the 18 files below. The older
+packs show that the `README.md` and the `.meta` files stay out of it.
 
-| #   | Finding                                                                                                                                                                                                                                                                                                        | Change                                                                                                                                  |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **No licence that the Workshop accepts.**                                                                                                                                                                                                                                                                      | Choose one, below                                                                                                                       |
-| 2   | **Test code shipped in the addon** at `248d24d`: the smokes, trials, fixture transport and construction checks                                                                                                                                                                                                 | Done: it is in `mods/StavkaTools`. Pack only `mods/Stavka`                                                                              |
-| 3   | **`Missions/Stavka_Conflict.conf` should not ship.** It would list "Stavka - Conflict Arland" for anyone to host, but elsewhere it is plain Conflict. Its description is a note to developers. Its images belong to the base game, and Bohemia's page lists a failed bundle for a mission image it cannot load | Remove it. The server uses the stock Arland mission                                                                                     |
-| 4   | `Worlds/StavkaGM_Arland.ent` is a development world                                                                                                                                                                                                                                                            | Move it to `mods/StavkaTools`, whose smoke plugin opens it, or accept it. Keep `Worlds/StavkaConflict_Arland.ent`: the checks run on it |
-| 5   | No preview image and no screenshots                                                                                                                                                                                                                                                                            | The owner picks them. They stay out of Git                                                                                              |
+| File in `mods/Stavka`                                                                                                                                | Why it ships                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `addon.gproj`                                                                                                                                        | The addon's name, id and its one dependency, the base game                                                                                                                                                                   |
+| `scripts/Game/Stavka/`: `StavkaRuntime.c`, `StavkaConfig.c`, `StavkaWire.c`, `StavkaSnapshot.c`                                                      | The connection to the commander: start and stop, the profile, the messages, the report of the battlefield                                                                                                                    |
+| `StavkaGroups.c`, `StavkaSeizing.c`, `StavkaOpposition.c`, `StavkaTerrain.c`                                                                         | Direct squads (Arland): squads and orders, capture without a player, the FIA patrols, the map                                                                                                                                |
+| `StavkaHq.c`, `StavkaHqSeat.c`, `StavkaHqSquads.c`, `StavkaHqStockHeader.c`, `StavkaHqConstruction.c`, `StavkaHqLogistics.c`, `StavkaHqTruckRoute.c` | HQ Commander (Everon): the commander's seat, its squads, building and supply trucks. Off unless the profile turns it on. Needed even for Arland, because `StavkaRuntime.c` uses these classes and the scripts compile as one |
+| `Prefabs/Stavka/StavkaHqSeat.et`                                                                                                                     | Shows "AI (Stavka)" on every client's map. `StavkaHqSeat.c` spawns it                                                                                                                                                        |
+| `Worlds/StavkaConflict_Arland.ent`, `Worlds/StavkaConflict_Arland_Layers/default.layer`                                                              | The world the live server starts by path. The public server does not need it. The layer is an empty file that belongs to the world                                                                                           |
+
+The `.meta` files stay in the repository: Workbench and a server with loose files
+read the resource ids from them.
+
+In `mods/StavkaTools`, and never packed: all test code, the Game Master world
+`Worlds/StavkaGM_Arland.ent`, which only its Workbench plugin opens, and
+`Missions/Stavka_Conflict.conf`, which nothing uses.
+
+## What had to change in `mods/Stavka`
+
+| #   | Finding                                                                                                                                                                                                                                                                                                        | Change                                                                                                                                             |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **No licence that the Workshop accepts.**                                                                                                                                                                                                                                                                      | Choose one, below                                                                                                                                  |
+| 2   | **Test code shipped in the addon** at `248d24d`: the smokes, trials, fixture transport and construction checks                                                                                                                                                                                                 | Done (#175): it is in `mods/StavkaTools`. Pack only `mods/Stavka`                                                                                  |
+| 3   | **`Missions/Stavka_Conflict.conf` should not ship.** It would list "Stavka - Conflict Arland" for anyone to host, but elsewhere it is plain Conflict. Its description is a note to developers. Its images belong to the base game, and Bohemia's page lists a failed bundle for a mission image it cannot load | Done: it is in `mods/StavkaTools`. The server uses the stock Arland mission                                                                        |
+| 4   | `Worlds/StavkaGM_Arland.ent` is a development world                                                                                                                                                                                                                                                            | Done: it is in `mods/StavkaTools`, whose smoke plugin opens it. `Worlds/StavkaConflict_Arland.ent` stays: the live server and the checks run on it |
+| 5   | No preview image and no screenshots                                                                                                                                                                                                                                                                            | The owner picks them. They stay out of Git                                                                                                         |
 
 **Fine as they are:**
 
@@ -101,20 +122,35 @@ under it.
 
 ## Before the upload
 
-1. Merge the changes above, then pack the release commit and run the packed checks
-   from [host/README.md](../../host/README.md).
-2. `StavkaTest` (`68B1A0F0C0DE0001`) is public, version 1.0.2 for game 1.6, and
-   describes the old design. Publish a version that is Unlisted or says "old test,
-   not Stavka". Or remove it, which is final.
+1. Pack the release commit and run the packed checks from
+   [host/README.md](../../host/README.md). An agent can do this.
+2. **Owner:** `StavkaTest` (`68B1A0F0C0DE0001`) is public, version 1.0.2 for game
+   1.6, and describes the old design. Open
+   `mods/StavkaTest` in Workbench as in "First upload", with the same Bohemia
+   Account. Then either:
+   - in the Resource Manager's top bar choose Workbench, Remove from Workshop.
+     Bohemia: this is
+     [irreversible and permanent](https://community.bistudio.com/wiki/Arma_Reforger:Publishing_Process).
+   - or publish version 1.0.3 as Unlisted, with a description that says "old test,
+     not Stavka".
 
 ## First upload
 
 1. Open the display: `host/bin/game-client start`, then
    `ssh -N -L 6080:127.0.0.1:6080 silverblue` and
    `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale`.
-2. Put a writable copy of `mods/Stavka` at the release commit in
-   `~/stavka/client/home/stavka-publish/Stavka`. Workbench writes into it. Put the
-   images beside it, not inside it.
+2. Put a writable copy of `mods/Stavka` at the release commit, without its
+   `README.md`, in `~/stavka/client/home/stavka-publish/Stavka`. Workbench writes
+   into it. In a checkout on a developer machine:
+
+   ```bash
+   ssh silverblue mkdir -p stavka/client/home/stavka-publish
+   rsync -a --exclude README.md mods/Stavka silverblue:stavka/client/home/stavka-publish/
+   ```
+
+   Never copy `mods/StavkaTools`. Put the images beside the `Stavka` folder, not
+   inside it.
+
 3. Start Workbench without the pack options:
 
    ```bash
@@ -132,7 +168,9 @@ under it.
    licence as chosen, working directory left at its default.
 6. **Publish**, then confirm the upload size.
 7. Check that `https://reforger.armaplatform.com/workshop/6A4B4D6187F605E0` opens
-   and shows version 0.1.0. Then run test A in [test-plan.md](test-plan.md).
+   and shows version 0.1.0.
+8. `host/bin/game-client stop`. While that container exists, the game server's unit
+   cannot restart. Then [server.md](server.md), "Install it".
 
 ## Terms that concern this addon
 

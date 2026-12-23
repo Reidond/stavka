@@ -29,7 +29,7 @@ people. Each person needs their own copy of the game.
   names and IDs. Ask the friends before you keep them.
 
 Save this once on the host as `~/stavka/bin/server-stats.sh`. It prints the numbers
-the pass conditions use:
+the pass conditions use. It was tried on 2026-12-23 on a log of the live server:
 
 ```bash
 #!/bin/sh
@@ -90,16 +90,17 @@ sh ~/stavka/bin/server-stats.sh ~/stavka/logs/release/<test>.log 18:05:00 18:35:
 
 **Pass:**
 
-- `JSON is Valid`, the Stavka GUID loaded from `/profile/addons`, `BattlEye
-  Server: 'Initialized`, a registered address and a Direct Join code. No script
-  errors.
-- The bridge says `Commander connected`.
+- `JSON is Valid`, the Stavka GUID loaded from `/profile/addons`,
+  `BattlEye Server: 'Initialized`, a registered address and a Direct Join code. No
+  script errors.
+- The bridge says `Commander connected`, and there is no `Profile refused` line.
 - `Authenticated player` and `authentication passed` with an identity that is not
   `0x00000000`.
 - The player stays 15 minutes with no kick.
 - The Host page shows one player. Stop, start and restart from the page work.
 - The session page shows Arland's eight bases, as the server with the local addon
-  does.
+  does. A base outside the commander's radio range reads `neutral` until one of its
+  squads is there. That is on purpose.
 
 ## B. From the internet
 
@@ -112,6 +113,7 @@ the server by name in the browser.
 ## C. Several clients
 
 1. Grant AI: `pnpm stavka session grant <session> OPFOR --budget 500 --minutes 60`.
+   The session page has the same control. `pnpm stavka whoami` must work first.
 2. Four or more players join within five minutes. Two on each side. Play 30 minutes.
 3. One player on the commander's side recruits a soldier from one of its squads,
    keeps him two minutes, then lets him go.
@@ -140,24 +142,34 @@ matches the number of people.
 
 1. Let a match end by victory, with AI granted.
 2. Wait. The process should end after about 60 seconds and start again.
+3. Grant AI again. The first grant does not cover the second match.
 
-**Pass:** the session page shows the result and a debrief; the log shows
-`mission epoch` with a higher number and `Starting new playthrough`; the bridge
-connects; the commander gives orders in the second match. Then restart the host's
-unit once and check that no old match comes back.
+**Pass:** the session page shows a debrief; the log shows `Mission epoch` with a
+higher number and `Starting new playthrough`; the bridge connects; the commander
+gives orders in the second match. On Everon the session page also shows who won. On
+Arland it does not: the service does not ask for the result there. Then restart the
+host's unit once and check that no old match comes back.
+
+**Optional, for a later version:** repeat it without `-autoreload 60 -autoshutdown 1`
+in the unit. The world then reloads after 75 seconds in the same process and players
+stay. Pass: a new `Mission epoch` line, `Commander connected`, and orders in the
+second match. Until now this was shown offline only. If it passes, both parameters
+can go ([server.md](server.md), "After a match").
 
 ## F. Twelve groups per side
 
 Only the Everon scenario has a commander on both sides, with `hq_mode`, `hq_dual`
-and `hq_squads` on.
+and `hq_squads` on. Turn `hq_construction` on too. Without it a side cannot build at
+new bases or bring supplies, and stays near its first three teams.
 
 **It cannot work with full squads.** 24 squads of six are 144 soldiers, and the
 server stops at 128. It fits with teams of four: 96, plus the FIA. Supplies limit it
 too. A team costs 300 and a headquarters holds at most 1,000, so each side starts
 with about three teams and gets more only by taking bases.
 
-1. Two or more clients join. Grant AI to both sides with
-   `pnpm stavka session grant <session> BLUFOR` and the same for `OPFOR`.
+1. Two or more clients join. Within 5 minutes of the start of the match, grant AI to
+   both sides with `pnpm stavka session grant <session> BLUFOR` and the same for
+   `OPFOR`. With squads on, the command asks for a confirmation; `--yes` skips it.
 2. Play until the number of teams stops rising for 10 minutes, or 60 minutes pass.
 3. Read the counts:
 
@@ -172,7 +184,8 @@ with about three teams and gets more only by taking bases.
 most 10% `stuck`. **If the game's supplies stop it earlier,** the result is "N per
 side, limited by supplies". That is an answer, not a failure of the server.
 
-This test spends model budget. One recorded Everon decision cost 0.2 US cents. The
+This test spends model budget. One recorded Everon decision cost 0.2 US cents, on
+the model used before 2026-12-22. Today's model has not been measured there. The
 daily cap on the Models page is the upper limit.
 
 ## G. The live group ceiling (question S8)
@@ -184,8 +197,9 @@ and fighting.
 Run it on Arland with the rule commander, so it costs nothing. Do not grant AI.
 
 1. For each step set `max_groups` in `stavka.json` to 8, 12, 16 and then 20, which is
-   the addon's maximum. Set `manpower` to six times that. The default of 48 pays for
-   only eight squads at the start. Restart after each change.
+   the addon's maximum. Set `manpower` to six times that plus 12: 60, 84, 108, 132.
+   The commander always keeps 12 in reserve, so the default of 48 pays for only six
+   squads at the start. Restart after each change.
 2. Four players join and stay near the fighting.
 3. Wait until the session page shows no more new squads. Let 3 minutes pass, then
    measure 10 minutes. Note the lowest number of squads alive in that time.
@@ -206,5 +220,5 @@ limit is in use. So above ten squads the commander meets fewer patrols. Record
 ## After the tests
 
 Put the server back to `-logStats 10000` and the normal `max_groups` and `manpower`.
-Fill in the page, publish 0.1.1, and update S8 and "Not yet accepted" in PRODUCT.md
-section 8.
+Fill in the page, publish 0.1.1, and update S8 and milestone M4 (section 11) in
+PRODUCT.md.
