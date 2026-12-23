@@ -39,17 +39,19 @@ const byPath = (files: ReadonlyArray<Described>): ReadonlyArray<Described> =>
 
 export default test<Call, State, { task: typeof task }>({
   id: "tasks-pack",
-  // A pack takes a few seconds: short trials, most steps a pack.
-  maxSteps: 4,
+  // A pack takes a few seconds: short trials, most steps a pack, and most packs
+  // of an addon that may be packed.
+  maxSteps: 6,
   hosts: { task },
   state: () => ({ leak: null, clean: true }),
   choices: (): Choice<Call>[] => [
-    choice<Call>({ as: "commit", leak: null }),
+    choice<Call>({ as: "commit", leak: null }, 4),
     ...LEAKS.map((leak) => choice<Call>({ as: "commit", leak })),
     choice<Call>({ as: "edit", file: "known" }),
     choice<Call>({ as: "edit", file: "new" }),
     choice<Call>({ as: "open in Workbench" }),
-    choice<Call>({ as: "pack", fault: null, place: "default" }, 6),
+    choice<Call>({ as: "pack", fault: null, place: "default" }, 3),
+    ...FAULTS.map((fault) => choice<Call>({ as: "pack", fault, place: "default" })),
     generated<Call>(
       "pack badly or elsewhere",
       g.object({
@@ -57,7 +59,7 @@ export default test<Call, State, { task: typeof task }>({
         fault: g.element([null, ...FAULTS]),
         place: g.element(PLACES),
       }) as never,
-      6,
+      3,
     ),
   ],
   act(w, call) {
