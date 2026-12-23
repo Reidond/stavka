@@ -58,6 +58,12 @@ export interface ModelCall {
   readonly closed: "answered" | "aborted" | null;
 }
 
+/** One model call a script entry took: the model the binding named, and what it was sent. */
+export interface TakenCall {
+  readonly model: string;
+  readonly body: unknown;
+}
+
 /** An HTTP answer of the app: the status and the body, parsed when it is JSON. */
 export interface HttpReply {
   readonly status: number;
@@ -359,6 +365,15 @@ export class Stack {
       readonly received: number;
       readonly calls: ReadonlyArray<ModelCall>;
     };
+  }
+
+  /** The model calls these script entries took, in arrival order, answered or not. */
+  async callsTakenBy(ids: ReadonlyArray<number>): Promise<ReadonlyArray<TakenCall>> {
+    if (ids.length === 0) return [];
+    const query = `?entries=${ids.join(",")}`;
+    const response = await fetch(`${this.info.controlUrl}/__control/ai-calls${query}`);
+    const { calls } = (await response.json()) as { calls: ReadonlyArray<TakenCall> };
+    return calls.map(({ model, body }) => ({ model, body }));
   }
 
   /** Where the Workers AI stand-in sends model calls: a Tear fake service, or nowhere. */
