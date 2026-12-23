@@ -193,6 +193,12 @@ After the US release, the game's fill made the second task. A copy with the
 `CreateSeizeTask` guard removed fails ("the seat lists bases the game would
 task"), because the game had already filled them.
 
+A server cannot see a client's map. What it can check, and does, is that
+replication has the component with the header's flag (`Replication.FindItemId`):
+without that no client gets it, whatever the server itself reads. That the
+header, the popup and the line then show takes a client ("What players are told
+about who commands").
+
 With the map header (27 assertions), on 1.9.0.42:
 
 - USSR passed twice.
