@@ -9,11 +9,12 @@ import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, OBJECTIVES, sequence, type Vector3 } from "../support/wire.ts";
-import { contact, full, ordered, type Row } from "./field.ts";
+import { contact, ordered, type Row } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
 import { arenaMap, SEA } from "./map.ts";
 import { decision, grant, type Order, tierOf } from "./provider.ts";
+import { report } from "./standing.ts";
 
 const [HQ, AIRPORT, FARM] = OBJECTIVES;
 
@@ -21,8 +22,9 @@ const ORDERS: ReadonlyArray<Order> = [
   { action: "attack", group_id: "g-sound", objective_id: AIRPORT.id },
   // Half its soldiers are left, and somebody defends the airport.
   { action: "attack", group_id: "g-weak", objective_id: AIRPORT.id },
-  // The farm says it cannot be taken now.
+  // The farm says it cannot be taken now. The next order for the squad can be carried out.
   { action: "attack", group_id: "g-farm", objective_id: FARM.id },
+  { action: "move", group_id: "g-farm", position: [1300, 3200] },
   { action: "move", group_id: "g-far", position: [90_000, 90_000] },
   { action: "move", group_id: "g-sea", position: SEA },
   // Nobody ever reported this squad.
@@ -34,6 +36,8 @@ const ORDERS: ReadonlyArray<Order> = [
   { action: "defend", group_id: "g-twice", objective_id: HQ.id },
   { action: "attack", group_id: "g-twice", objective_id: AIRPORT.id },
   { action: "defend", group_id: "g-nowhere", objective_id: "base-Nowhere", position: [1200, 3200] },
+  // The side's own squads are in the airport, and it is still the enemy's.
+  { action: "reinforce", objective_id: AIRPORT.id },
   { action: "reinforce", objective_id: HQ.id },
   { action: "reinforce", objective_id: HQ.id },
 ];
@@ -133,6 +137,9 @@ const wrong = (
     return "the base cannot be taken now";
   }
   if (command.type === "attack_group" && squad === "g-weak") return "the squad is too weak";
+  if (command.type === "spawn_group" && at?.[0] === AIRPORT.position[0]) {
+    return "the base is the enemy's";
+  }
   if (squad === "g-nowhere" && at?.[0] === 1200) return "the order names no known objective";
   if (command.type === "spawn_group" && spawnsAllowed(state.supply) < 1) {
     return `no squad can be raised (${state.supply})`;
@@ -228,7 +235,9 @@ export default test<Act, State, { stavka: typeof stack }>({
         });
         const contacts = [contact("e-1", "g-sound", DEFENDER)];
         const resources = SUPPLIES[action.supply];
-        w.hosts.stavka.send(full(state.game, { groups, contacts, resources }));
+        // The addon says so of a base with squads of both sides, whoever owns it.
+        const bases = { [AIRPORT.id]: { status: "contested" } } as const;
+        w.hosts.stavka.send(report(state.game, { groups, contacts, resources }, bases));
         return;
       }
       case "map":
@@ -331,6 +340,16 @@ export default test<Act, State, { stavka: typeof stack }>({
         attack || !lastDecisionStands(detail),
         "a-sound-order-is-given",
         "g-sound can attack the airport, was told to, and has no such order",
+      );
+    }
+    // "A decision gives a group one order, the first that passes" (section 5.3).
+    if (state.settled) {
+      assert(
+        open.some(
+          (row) => row.order.group_id === "g-farm" && row.order.command.type === "move_group",
+        ) || !lastDecisionStands(detail),
+        "the-first-order-that-passes-counts",
+        "g-farm was sent to a base that cannot be taken, then told to move, and has no such order",
       );
     }
     if (state.decided > 0) {

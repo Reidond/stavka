@@ -4,12 +4,14 @@
 // newer one replaced as `superseded`, as the addon does. The only news is a
 // base that comes into radio range or falls out of it. After its first call
 // the general is asked once for each such change, whatever it ordered itself.
-// Every call is paid for.
+// Every call is paid for. What it is told of its own decisions then calls none
+// of these orders failed: a general that reads so would take back a good plan.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, fullTick, OBJECTIVES, type Receipt, sequence } from "../support/wire.ts";
 import { acknowledged, type Game, newGame, SQUADS } from "./game.ts";
+import { documentOf } from "./llm.ts";
 import { decision, grant, type Order, tierOf } from "./provider.ts";
 
 const [HQ, AIRPORT, FARM] = OBJECTIVES;
@@ -143,6 +145,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     if ((w.snapshots.stavka.detail as Detail | null)?.summary.grant == null) return;
     const open = w.calls.filter((call) => tierOf(call) === "general");
+    for (const call of open) {
+      const { recent_decisions: recent } = documentOf(call) as { recent_decisions: unknown };
+      assert(
+        !JSON.stringify(recent).includes("failed"),
+        "a-replaced-order-is-not-called-failed",
+        `the game only ended orders that newer ones replaced, and ${call.id} is told ${JSON.stringify(recent)}`,
+      );
+    }
     const newer = open.filter((call) => sequence(call.id) > state.top);
     const news = state.told !== state.farm;
     if (newer.length === 0) {
