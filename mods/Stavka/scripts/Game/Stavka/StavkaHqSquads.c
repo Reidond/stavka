@@ -69,6 +69,8 @@ class StavkaHqSquad
   // Where its middle was when it last went on, and when; stuck: too long ago.
   vector wentFrom;
   float lastProgressAt;
+  // When it last fought: a squad that is pinned does not stand still.
+  float foughtAt;
   bool stuck;
   // Orders given again since it last got closer to its target, and how close
   // it was at the last of its orders that found it closer.
@@ -203,6 +205,9 @@ class StavkaHqSquads
   // middle of the squad, not one soldier: one may be left behind.
   static const float STILL_METRES = 10;
   static const float STUCK_SECONDS = 120;
+  // The threat the game counts for a soldier who is shot at, aimed at or near an
+  // explosion, from where it calls them alerted (SCR_AIThreatSystem).
+  static const float UNDER_FIRE = 0.33;
   // A dropped waypoint is given again this often while the squad gets no closer,
   // each time to another point of the seizing area.
   static const int DROP_TRIES = 3;
@@ -570,6 +575,30 @@ class StavkaHqSquads
     return best;
   }
 
+  // One of it sees an enemy, or saw one in the last 10 s (the game's
+  // SCR_AIGroupPerception), or is under fire. Not a wound: that threat stays.
+  bool Fights(StavkaHqSquad squad)
+  {
+    if (!squad.group) return false;
+    SCR_AIGroupUtilityComponent utility = SCR_AIGroupUtilityComponent.Cast(squad.group.FindComponent(SCR_AIGroupUtilityComponent));
+    if (utility && utility.m_Perception)
+    {
+      foreach (SCR_AITargetInfo target : utility.m_Perception.m_aTargets)
+      {
+        if (target && target.m_eCategory == EAITargetInfoCategory.IDENTIFIED) return true;
+      }
+    }
+    array<AIAgent> agents = {};
+    squad.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent) continue;
+      SCR_AIUtilityComponent soldier = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      if (soldier && soldier.m_ThreatSystem && soldier.m_ThreatSystem.GetThreatMeasureWithoutInjuryFactor() >= UNDER_FIRE) return true;
+    }
+    return false;
+  }
+
   // Where the soldier is whom the others follow.
   vector Leader(StavkaHqSquad squad)
   {
@@ -830,7 +859,8 @@ class StavkaHqSquads
         squad.wentFrom = middle;
         squad.lastProgressAt = now;
       }
-      squad.stuck = now - squad.lastProgressAt > STUCK_SECONDS;
+      if (Fights(squad)) squad.foughtAt = now;
+      squad.stuck = now - Math.Max(squad.lastProgressAt, squad.foughtAt) > STUCK_SECONDS;
       squad.dropDistance = vector.DistanceXZ(middle, squad.target.GetOwner().GetOrigin());
       // Without it, the engine completed or dropped it.
       bool given = HasOwnWaypoint(squad);

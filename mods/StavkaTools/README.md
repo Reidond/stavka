@@ -511,7 +511,7 @@ The crew that leaves its truck is checked in the handback run (case `drive`).
 ## A waypoint that goes before the squad is there
 
 `-stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about six minutes, with no
+`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about eleven minutes, with no
 player. The seat's own code recruits one squad. A failed move is simulated with
 the call and the reason the game uses for one; the last case is the game's own.
 It checks that:
@@ -523,7 +523,10 @@ It checks that:
   again within 75 s; with another one open it takes that;
 - when one soldier stands at the waypoint and the others are 200 m behind, the
   game completes the waypoint, the squad has arrived, and the others follow into
-  the seizing area.
+  the seizing area;
+- a squad that an enemy squad pins on its way (nobody can be hurt, and both are put
+  back when they leave their places) still has its task after 270 s. That a squad
+  that only stands still leaves it is checked in the lapse run.
 
 ## Where squads are recruited after the first control point
 

@@ -2,7 +2,7 @@
 // it is there (StavkaHqSquads.c), enabled only by the authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about six minutes.
+// credentials, model or players; about eleven minutes.
 //
 // The seat is a real bridge (StavkaRuntime) that declares hq_squads; only its
 // transport is the acceptance fixture. The run makes its Seize tasks with the
@@ -18,13 +18,16 @@
 //   other   the same with a second task open: the squad takes that one;
 //   ahead   one soldier stands at the waypoint, the others far behind, and the
 //           GAME completes the waypoint: the squad has arrived, and the others
-//           follow.
+//           follow;
+//   pinned  an enemy squad stands between the squad and its base, and it gets no
+//           further (SIMULATED: nobody can be hurt, and both are put back when
+//           they leave their places): it fights, so it keeps its order.
 // The result is $profile:stavka-hq-drops-smoke-result.json.
 class StavkaHqDropsSmoke
 {
   static const float SETTLE_SECONDS = 60;
   static const float CONTROL_SECONDS = 20;
-  static const float WALL_SECONDS = 15 * 60;
+  static const float WALL_SECONDS = 20 * 60;
   static const float SQUAD_SECONDS = 90;
   static const float FAR_ENOUGH = 600;
   // Time for the tick that sees a waypoint gone and the one that gives another.
@@ -40,6 +43,11 @@ class StavkaHqDropsSmoke
   static const float BEHIND_METRES = 200;
   static const float AHEAD_SECONDS = 15;
   static const float FOLLOW_SECONDS = 180;
+  // A squad that stands still has a new order after 120 s and leaves its task
+  // after 120 s more.
+  static const float PINNED_SECONDS = 270;
+  static const float ENEMY_METRES = 60;
+  static const float PLACE_METRES = 6;
 
   ref StavkaRuntime bridge;
   ref StavkaFixtureTransport wire;
@@ -51,7 +59,8 @@ class StavkaHqDropsSmoke
   bool done;
   float startedAt = -1;
   float lastStep;
-  // settle | control | squad | closer | same | back | other | ahead | follow
+  // settle | control | squad | closer | same | back | other | ahead | follow |
+  // pinned
   string phase = "settle";
   float phaseAt;
   SCR_CampaignMilitaryBaseComponent first;
@@ -65,6 +74,12 @@ class StavkaHqDropsSmoke
   string said;
   // The points the squad was sent to while it stood at one place.
   ref array<vector> points = {};
+  // The squad that pins it, where both stand, and how often it was in sight.
+  SCR_AIGroup enemy;
+  vector place;
+  vector enemyPlace;
+  int looks;
+  int seen;
 
   static bool Requested()
   {
@@ -203,6 +218,53 @@ class StavkaHqDropsSmoke
     asked[1] = GetGame().GetWorld().GetSurfaceY(asked[0], asked[2]);
     string note;
     return StavkaHqSquads.NavPoint(squad.group, asked, "30 60 30", note);
+  }
+
+  // A squad of the other side, this far from the squad on its way to the base.
+  void Pin()
+  {
+    string prefab = "{30ED11AA4F0D41E5}Prefabs/Groups/OPFOR/Group_USSR_FireGroup.et";
+    if (engine == "USSR") prefab = "{84E5BBAB25EA23E5}Prefabs/Groups/BLUFOR/Group_US_FireTeam.et";
+    place = executor.Position(squad);
+    enemyPlace = Toward(first, place, vector.DistanceXZ(place, At(first)) - ENEMY_METRES);
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = enemyPlace;
+    enemy = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(Resource.Load(prefab), GetGame().GetWorld(), parameters));
+    if (enemy) enemy.SpawnMembers();
+  }
+
+  // Nobody is hurt and nobody leaves their place.
+  static void Stay(SCR_AIGroup group, vector where)
+  {
+    if (!group) return;
+    array<AIAgent> agents = {};
+    group.GetAgents(agents);
+    foreach (int index, AIAgent agent : agents)
+    {
+      BaseGameEntity soldier = BaseGameEntity.Cast(agent.GetControlledEntity());
+      if (!soldier) continue;
+      SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(soldier.FindComponent(SCR_DamageManagerComponent));
+      if (damage) damage.EnableDamageHandling(false);
+      if (vector.DistanceXZ(soldier.GetOrigin(), where) <= PLACE_METRES) continue;
+      vector transform[4];
+      soldier.GetWorldTransform(transform);
+      vector ground = where + Vector(index, 0, 0);
+      ground[1] = GetGame().GetWorld().GetSurfaceY(ground[0], ground[2]) + 0.2;
+      transform[3] = ground;
+      soldier.Teleport(transform);
+    }
+  }
+
+  bool EnemyInSight()
+  {
+    SCR_AIGroupUtilityComponent utility = SCR_AIGroupUtilityComponent.Cast(squad.group.FindComponent(SCR_AIGroupUtilityComponent));
+    if (!utility || !utility.m_Perception) return false;
+    foreach (SCR_AITargetInfo target : utility.m_Perception.m_aTargets)
+    {
+      if (target && target.m_eCategory == EAITargetInfoCategory.IDENTIFIED) return true;
+    }
+    return false;
   }
 
   // What the game does with a squad whose move on foot failed.
@@ -361,10 +423,24 @@ class StavkaHqDropsSmoke
       Enter("follow", now);
       return;
     }
-    int there;
-    foreach (IEntity member : squad.members) if (StavkaHqSquads.Alive(member) && vector.DistanceXZ(member.GetOrigin(), At(second)) <= StavkaHqSquads.SeizeRadius(second)) there++;
-    if (there < squad.alive && waited < FOLLOW_SECONDS) return;
-    Check(there >= StavkaHqSquads.SQUAD_SOLDIERS, "ahead: the others follow into the seizing area", there.ToString() + " of " + squad.alive.ToString() + " after " + Math.Round(waited).ToString() + " s;" + Say());
+    if (phase == "follow")
+    {
+      int there;
+      foreach (IEntity member : squad.members) if (StavkaHqSquads.Alive(member) && vector.DistanceXZ(member.GetOrigin(), At(second)) <= StavkaHqSquads.SeizeRadius(second)) there++;
+      if (there < squad.alive && waited < FOLLOW_SECONDS) return;
+      Check(there >= StavkaHqSquads.SQUAD_SOLDIERS, "ahead: the others follow into the seizing area", there.ToString() + " of " + squad.alive.ToString() + " after " + Math.Round(waited).ToString() + " s;" + Say());
+      Send(firstTask, first, 400, now);
+      Pin();
+      Enter("pinned", now);
+      return;
+    }
+    Stay(squad.group, place);
+    Stay(enemy, enemyPlace);
+    looks++;
+    if (EnemyInSight()) seen++;
+    if (waited < PINNED_SECONDS && squad.taskId == firstTask) return;
+    Check(seen * 2 > looks, "pinned: the squad has an enemy in sight", "in " + seen.ToString() + " of " + looks.ToString() + " looks, " + ENEMY_METRES.ToString() + " m away");
+    Check(squad.phase == "moving" && squad.taskId == firstTask, "pinned: a squad that fights where it stands keeps its task", "after " + Math.Round(waited).ToString() + " s;" + Say());
     Finish("complete");
   }
 
