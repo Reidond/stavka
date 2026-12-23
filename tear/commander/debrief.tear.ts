@@ -85,8 +85,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       out.push(choice<Act>({ op: "tick" }), choice<Act>({ op: "stop", how: "game" }));
       if (!state.granted) {
         out.push(
-          choice<Act>({ op: "grant", budget: 1, short: false }),
-          choice<Act>({ op: "grant", budget: 3, short: false }, 5),
+          choice<Act>({ op: "grant", budget: 1, short: false }, 3),
+          choice<Act>({ op: "grant", budget: 3, short: false }, 4),
           choice<Act>({ op: "grant", budget: 3, short: true }),
         );
       }
