@@ -13,7 +13,7 @@ import {
 } from "./orders";
 import { SPAWN_COST, SPAWN_TEMPLATES } from "./planner";
 import { coolingDown, DESTINATION_NOT_REACHED, setbacksAfter } from "./setbacks";
-import { isStuck } from "./standstill";
+import { isStuck, STANDSTILL_MS } from "./standstill";
 import {
   DEFENDED_RADIUS_METERS,
   type Defended,
@@ -41,6 +41,8 @@ export interface RuleInput {
   readonly contactRangeMeters: number;
   /** What is remembered of each objective's defenders (`rememberDefenders`); none: only what is in sight. */
   readonly defended?: Defended;
+  /** When a squad was last retired, while no new one has appeared since. */
+  readonly retiredAtMs?: number;
 }
 
 /** Share of the force kept on defence, by doctrine. */
@@ -61,6 +63,17 @@ export const THREAT_RANGE_METERS = DEFENDED_RADIUS_METERS;
 export const ASSAULT_RATIO = 2;
 /** ...and goes on while the squads in it are not outnumbered by its known defenders. */
 export const HOLD_RATIO = 1;
+/**
+ * An objective not held is taken to have at least this many defenders, seen or
+ * not: two sound squads (four soldiers or more each) go together, and one
+ * alone waits for another as long as one can come.
+ */
+export const UNSEEN_DEFENDERS = 4;
+/**
+ * A spent squad is retired only this long after the last one unless a new squad
+ * has appeared since, and one the game would not remove is left alone as long.
+ */
+export const RETIRE_AGAIN_MS = 300_000;
 /** An attacker farther than this from a threatened held objective is not called home. */
 export const RECALL_RANGE_METERS = 1000;
 /** Each group already heading for a target makes it this much less attractive. */
@@ -184,18 +197,56 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
   groups.reduce((sum, group) => sum + group.strength.current, 0);
 
 /**
+ * The squad to retire so that a new one can be raised in its place: a squad
+ * never gets a soldier back, so a cap reached by weak ones is a force that can
+ * attack nothing. It is the weakest at or below half strength that this
+ * Commander raised, at a held objective or standing still, with no known enemy
+ * near. None while a player of the faction is in the game: the wire does not
+ * say where, and an addon from before 2026-12-23 removes a squad before their
+ * eyes instead of answering `cannot_despawn_now`.
+ */
+const spentSquad = (
+  input: RuleInput,
+  controllable: ReadonlyArray<GroupState>,
+  held: ReadonlyArray<ObjectiveState>,
+): GroupState | undefined => {
+  const { world, nowMs } = input;
+  const lately = (atMs: number | undefined) => atMs !== undefined && nowMs - atMs < RETIRE_AGAIN_MS;
+  if (world.mission?.player_count.friendly !== 0 || lately(input.retiredAtMs)) return undefined;
+  if (controllable.some((group) => input.current[group.id]?.type === "despawn_group")) {
+    return undefined;
+  }
+  const candidates = controllable.filter((group) => {
+    const memory = input.groups[group.id];
+    return (
+      isWeak(group) &&
+      memory?.spawned === true &&
+      !lately(memory.despawn_refused_at_ms) &&
+      enemiesNear(world.contacts, group.position, input.threatRangeMeters) === 0 &&
+      (nowMs - (memory.stood?.since_ms ?? nowMs) >= STANDSTILL_MS ||
+        held.some(
+          (objective) => distance(objective.position, group.position) <= DEFENDED_RADIUS_METERS,
+        ))
+    );
+  });
+  return sorted(candidates, (left, right) => left.strength.current - right.strength.current)[0];
+};
+
+/**
  * The deterministic baseline: garrison what is held, defend what is
  * threatened, attack the nearest objective that is not held and can be taken
  * now, and reinforce inside the caps. The same input always yields the same orders.
  *
  * Under fire it counts (`PRODUCT.md` section 5.3). A squad at or below half
  * strength is never sent into an assault and is withdrawn from one. An
- * objective with known defenders is attacked only by squads ordered in
- * together with twice their number, and the assault is given up when the
- * squads in it are outnumbered while no capture runs; until then the squads
- * gather at the held objective nearest to it. A squad fighting elsewhere is
- * not called home, nor one farther than `RECALL_RANGE_METERS`. No
- * reinforcement appears where a known enemy is within the threat range.
+ * objective is attacked only by squads ordered in together with twice the
+ * number of its known defenders, and one with fewer than `UNSEEN_DEFENDERS`
+ * known is taken to have that many. The assault is given up when the squads in
+ * it are outnumbered while no capture runs; until then the squads gather at
+ * the held objective nearest to it. A squad fighting elsewhere is not called
+ * home, nor one farther than `RECALL_RANGE_METERS`. No reinforcement appears
+ * where a known enemy is within the threat range, and with the cap reached a
+ * spent squad is retired to make room for one (`spentSquad`).
  *
  * A group is not sent to an objective it could not get to lately
  * (`brain/setbacks.ts`): after its attack or hold there ended
@@ -208,11 +259,12 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * pending or being carried out and still has a point; only a group without
  * such an order is given one. A squad stuck on its way is one: the objective
  * counts as one it could not get to (`stuckSetbacks`), and with nowhere else to
- * go it goes on as it is. Three things take a group off a kept order: a
+ * go it goes on as it is. Four things take a group off a kept order: a
  * garrison larger than the doctrine's share gives its newest defenders back
  * to the attack, but never one too weak for it, a held objective that is
  * threatened with nobody on it and nobody free calls the nearest attacker
- * home, and an assault that is lost, or a squad too weak for it, withdraws.
+ * home, an assault that is lost, or a squad too weak for it, withdraws, and a
+ * spent squad is retired.
  * None repeats an order or trades two groups' places.
  */
 export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
@@ -335,6 +387,19 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     }
   }
 
+  // Whether a reinforcement can be paid for and has a place to appear at; with
+  // the cap reached a spent squad makes room for it (step 4).
+  const { resources } = world;
+  const affordable =
+    resources !== null &&
+    input.pendingSpawns === 0 &&
+    resources.manpower - SPAWN_COST >= input.reserveManpower &&
+    resources.reinforcement_cooldown_seconds === 0;
+  const full = resources !== null && world.groups.length >= resources.max_active_units;
+  const quiet = held.filter((objective) => !enemyWithin(objective.position));
+  const spent =
+    affordable && full && quiet.length > 0 ? spentSquad(input, controllable, held) : undefined;
+
   const tasks = new Map<string, Task>();
   const assign = (group: GroupState, task: Task) => {
     tasks.set(group.id, task);
@@ -410,6 +475,23 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   //    next-best one; with no target it holds the nearest post it can get to,
   //    and with neither it is given nothing and stays where it is.
   const proposed = new Map<string, Array<GroupState>>();
+  // Whether a squad that waits for company will get it soon: from a new squad,
+  // from one in an assault, or from the others that are free now.
+  const sound = controllable.filter((group) => !isWeak(group));
+  const company =
+    spent !== undefined ||
+    (affordable && !full) ||
+    input.pendingSpawns > 0 ||
+    world.groups.some((group) => group.status === "initializing") ||
+    sound.some((group) => kept.get(group.id)?.type === "attack_group") ||
+    soldiers(sound.filter(isFree)) >= ASSAULT_RATIO * UNSEEN_DEFENDERS;
+  /** Soldiers still missing for an assault on the target, beside those in it and those proposed. */
+  const missing = (target: ObjectiveState, atLeast = company ? UNSEEN_DEFENDERS : 0): number => {
+    const known = defenders(target);
+    const committed = soldiers(keptAttackers(target.id));
+    const needed = committed > 0 ? HOLD_RATIO * known : ASSAULT_RATIO * Math.max(known, atLeast);
+    return needed - committed - soldiers(proposed.get(target.id) ?? []);
+  };
   for (const group of controllable) {
     if (!isFree(group)) continue;
     const canReach = (objective: ObjectiveState) => reachable(group, objective);
@@ -419,9 +501,14 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
       if (post !== undefined) assign(group, { kind: "defend", objective: post, why: "withdraw" });
       continue;
     }
+    // It joins an assault still short of soldiers before it starts another:
+    // two squads that each wait at a base of their own would wait for ever.
+    const short = targets.filter((target) => proposed.has(target.id) && missing(target) > 0);
     const nearest = pickNearest(group.position, targets, load, defenders);
     const instead = nearest !== undefined && !canReach(nearest) ? { instead: nearest } : {};
-    const target = pickNearest(group.position, targets.filter(canReach), load, defenders);
+    const target =
+      pickNearest(group.position, short.filter(canReach), new Map(), defenders) ??
+      pickNearest(group.position, targets.filter(canReach), load, defenders);
     if (target !== undefined) {
       assign(group, { kind: "attack", objective: target, ...instead });
       proposed.set(target.id, [...(proposed.get(target.id) ?? []), group]);
@@ -431,26 +518,23 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
       assign(group, { kind: "defend", objective: post, ...withdraw, ...instead });
     }
   }
-  //    A defended target is attacked only by enough squads at once: twice its
-  //    known defenders to start, as many to join an assault under way. Short
-  //    of that, the squads gather at the held objective nearest to it that
-  //    each can get to; a squad that can get to none waits where it is.
+  //    A target is attacked only by enough squads at once: twice its known
+  //    defenders to start, or `UNSEEN_DEFENDERS` when fewer were seen, and as
+  //    many as are known to join an assault under way. Short of that, the
+  //    squads gather at the held objective nearest to it that each can get to;
+  //    a squad that can get to none goes when nothing but the unseen defenders
+  //    is against it, and waits where it is otherwise.
   for (const [targetId, squads] of proposed) {
     const target = targets.find((candidate) => candidate.id === targetId);
-    if (target === undefined) continue;
-    const known = defenders(target);
-    if (known === 0) continue;
-    const committed = soldiers(keptAttackers(targetId));
-    const needed = (committed > 0 ? HOLD_RATIO : ASSAULT_RATIO) * known;
-    if (committed + soldiers(squads) >= needed) continue;
-    if (held.length === 0) continue;
+    if (target === undefined || missing(target) <= 0 || held.length === 0) continue;
     for (const group of squads) {
-      addLoad(targetId, -1);
       const staging = pickNearest(
         target.position,
         held.filter((objective) => reachable(group, objective)),
         new Map(),
       );
+      if (staging === undefined && missing(target, 0) <= 0) continue;
+      addLoad(targetId, -1);
       if (staging === undefined) {
         tasks.delete(group.id);
         continue;
@@ -466,7 +550,8 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const drafts: Array<OrderDraft> = [];
   for (const group of controllable) {
     const task = tasks.get(group.id);
-    if (task === undefined || !needsOrder(input.groups[group.id], task, nowMs)) continue;
+    if (task === undefined || group.id === spent?.id) continue;
+    if (!needsOrder(input.groups[group.id], task, nowMs)) continue;
     // A group released from an order and given the same one again keeps it:
     // the planner would refuse the copy (`already_ordered`), every cycle, and
     // each refusal is a decision in the log.
@@ -508,17 +593,19 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
 
   // 4. One reinforcement at a time, at the held objective farthest from
   //    trouble that has no known enemy within the threat range, and only when
-  //    the squads already there have work.
-  const resources = world.resources;
+  //    the squads already there have work. With the cap reached the weakest
+  //    spent squad goes first, and the reinforcement follows.
+  if (spent !== undefined) {
+    const { current, max } = spent.strength;
+    drafts.push({
+      body: { type: "despawn_group", params: { group_id: spent.id } },
+      intent: `Retire ${spent.id}, ${current} of ${max} left, to make room for a new squad.`,
+      objective_id: null,
+    });
+  }
   const template = SPAWN_TEMPLATES[0];
-  if (resources !== null && template !== undefined && held.length > 0) {
-    const pending = input.pendingSpawns;
-    const affordable =
-      pending === 0 &&
-      resources.manpower - SPAWN_COST >= input.reserveManpower &&
-      world.groups.length < resources.max_active_units &&
-      resources.reinforcement_cooldown_seconds === 0;
-    if (affordable) {
+  if (template !== undefined && quiet.length > 0) {
+    if (affordable && !full) {
       const dangers: ReadonlyArray<Vector3> = [
         ...notHeld.map((objective) => objective.position),
         ...world.contacts.map((contact) => contact.last_known_position),
@@ -537,7 +624,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
             !targets.some((target) => reachable(group, target)),
         );
       const base = sorted(
-        held.filter((objective) => !enemyWithin(objective.position)),
+        quiet,
         (left, right) =>
           Number(shut(left)) - Number(shut(right)) ||
           safety(right) - safety(left) ||

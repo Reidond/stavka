@@ -126,6 +126,7 @@ export type CommandReceipt = typeof CommandReceipt.Type;
  * ended the same way. The squad could not walk there.
  * `ai_limit`: the engine's limit of active AI has no room for another squad;
  * `max_active_units` then says how many squads there can be.
+ * `cannot_despawn_now`: a living player is near the squad to remove.
  *
  * `hq_*` reasons answer commands of an `hq_mode` epoch: the selection named
  * an older `revision`, its option is no longer legal in the game, a human
@@ -139,6 +140,7 @@ export const KNOWN_FAILURE_REASONS = [
   "group_not_controllable",
   "group_initializing",
   "mission_group_cannot_be_deleted",
+  "cannot_despawn_now",
   "template_or_faction_not_allowed",
   "unknown_target_objective",
   "reinforcement_limit",

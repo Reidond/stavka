@@ -1149,14 +1149,16 @@ export const makeSessionEngine = Effect.gen(function* () {
           continue;
         }
         const spawn = group.id.startsWith("g-") ? yield* repo.findCommand(group.id.slice(2)) : null;
-        groups[group.id] = {
-          ...newGroupMemory(),
-          stood,
-          spawned:
-            spawn !== null &&
-            spawn.mission_epoch === state.meta.mission_epoch &&
-            spawn.command.type === "spawn_group",
-        };
+        const spawned =
+          spawn !== null &&
+          spawn.mission_epoch === state.meta.mission_epoch &&
+          spawn.command.type === "spawn_group";
+        groups[group.id] = { ...newGroupMemory(), stood, spawned };
+        if (spawned) {
+          // It has the place of the squad retired last: the next may go.
+          const { retired_at_ms: _retired, ...tactical } = state.tactical;
+          state.tactical = tactical;
+        }
       }
       state.tactical = { ...state.tactical, groups };
       reconcilePlayerControl(state);
@@ -1415,6 +1417,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         threatRangeMeters: THREAT_RANGE_METERS,
         contactRangeMeters: settings.contactRangeMeters,
         ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
+        ...(state.tactical.retired_at_ms === undefined
+          ? {}
+          : { retiredAtMs: state.tactical.retired_at_ms }),
       };
       for (const { group_id, objective_id, setbacks } of stuckSetbacks(input)) {
         remember(state, group_id, { setbacks });
@@ -2751,6 +2756,9 @@ export const makeSessionEngine = Effect.gen(function* () {
           reason,
           updated_at_ms: state.now,
         });
+        if (receipt.status === "completed" && command.command.type === "despawn_group") {
+          state.tactical = { ...state.tactical, retired_at_ms: state.now };
+        }
         if (receipt.status === "accepted" || command.group_id === null) continue;
         const memory = state.tactical.groups[command.group_id];
         if (memory === undefined) continue;
@@ -2780,6 +2788,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         const last = memory.assignment;
         remember(state, command.group_id, {
           ...(lost ? { uncontrollable: true } : {}),
+          ...(command.command.type === "despawn_group" ? { despawn_refused_at_ms: state.now } : {}),
           ...(receipt.reason !== "superseded" &&
           last !== null &&
           last.at_ms === command.created_at_ms
