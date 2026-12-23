@@ -1,6 +1,6 @@
 import { Config, Effect, Layer, Option, Schema } from "effect";
-import { HttpServer } from "effect/unstable/http";
-import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/unstable/httpapi";
+import { HttpServer } from "effect/http";
+import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
 /**
  * Which commit a deployed service was built from. The production task
@@ -43,13 +43,13 @@ export const REVISION_VARIABLES = {
 /** How many characters of the commit the short form keeps. */
 export const SHORT_COMMIT_LENGTH = 7;
 
-const present = (name: string) => Config.option(Config.nonEmptyString(name));
+const present = (name: string) => Config.option(Config.NonEmptyString(name));
 
 /** The stamp as Effect Config. A variable that is absent is `unknown` or `null`. */
 export const revisionConfig: Config.Config<Revision> = Config.all({
   commit: present(REVISION_VARIABLES.commit),
   commitShort: present(REVISION_VARIABLES.commitShort),
-  dirty: Config.option(Config.boolean(REVISION_VARIABLES.dirty)),
+  dirty: Config.option(Config.Boolean(REVISION_VARIABLES.dirty)),
   deployedAt: present(REVISION_VARIABLES.deployedAt),
 }).pipe(
   Config.map(({ commit, commitShort, dirty, deployedAt }) => {

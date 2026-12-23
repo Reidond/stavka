@@ -25,12 +25,7 @@ import {
   UsageReport,
 } from "@stavka/inference-api";
 import { Context, Schema } from "effect";
-import {
-  HttpApiEndpoint,
-  HttpApiGroup,
-  HttpApiMiddleware,
-  HttpApiSchema,
-} from "effect/unstable/httpapi";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSchema } from "effect/http-api";
 
 import { AccessRequired, AppUnavailable, errorEnvelope } from "./errors";
 

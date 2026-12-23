@@ -29,7 +29,7 @@ An AI language model commands the enemy side in Conflict on Arland. It decides w
 ```text
 Stavka puts an AI language model in command of one side in Conflict on Arland. You can play against it, or on its side.
 
-This is an early test. It is made for one server, run by the author. You can install it anywhere, but on another server you get normal Conflict, because the commander is a service only the author's server can use.
+This is an early test. It is made for one server, run by the author. You can install it anywhere, but on another server you get normal Conflict, because the commander is a service only the author's server can use. There the addon writes one line in the server log that says it is off, and does nothing else.
 
 WHAT YOU SEE
 - Squads of six AI soldiers that attack, take and defend bases on foot.

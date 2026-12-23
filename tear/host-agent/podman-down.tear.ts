@@ -5,11 +5,14 @@
 //
 // - doctor-tells: the report is ok while Podman answers, and names it as the
 //   failed finding while it does not.
+// - doctor-names-the-build: while Podman answers, the report says from which
+//   commit the agent was built.
 // - podman-unavailable: the server's endpoints answer 503 `PODMAN_UNAVAILABLE`
 //   while Podman is down, and 200 again once it is up.
 import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { Agent, type Reply } from "./support/agent.ts";
+import { AGENT_COMMIT } from "./support/fake-podman.ts";
 
 type Act =
   | { readonly op: "podman"; readonly down: boolean }
@@ -54,13 +57,18 @@ export default test<Act, { down: boolean }, { agent: typeof agent }>({
     if (action.op === "doctor") {
       const report = body as {
         ok?: unknown;
-        findings?: ReadonlyArray<{ name: string; status: string }>;
+        findings?: ReadonlyArray<{ name: string; status: string; message: string }>;
       };
       const failed = report.findings?.filter((finding) => finding.status === "failed");
       expect(
         { status, ok: report.ok, failed: failed?.map((finding) => finding.name) },
         "doctor-tells",
       ).toEqual({ status: 200, ok: !w.state.down, failed: w.state.down ? ["podman"] : [] });
+      if (!w.state.down) {
+        const build = report.findings?.find((finding) => finding.name === "agent");
+        const commit = /\bcommit ([0-9a-f]{12})\b/.exec(build?.message ?? "")?.[1];
+        expect(commit, "doctor-names-the-build").toEqual(AGENT_COMMIT.slice(0, 12));
+      }
     } else if (action.op === "server") {
       const { code = null } = body as { code?: string };
       expect({ status, code }, "podman-unavailable").toEqual(

@@ -7,7 +7,8 @@
 // - one-seat-as-told: `bridge` is the state the lines of the only bridge give:
 //   connecting, connected or stopped, its epoch, and the HTTP status it stopped
 //   after, also once the addon has said that the commander seat went back to
-//   the game; there are no sides.
+//   the game; there are no sides. A line that says the bridge waits, for an
+//   answer or for keys the service refuses, changes nothing.
 // - each-side-told: `bridges` has one entry for each side, each with what its
 //   own lines say, whatever the other side does. A stop that names no side, as
 //   an older addon printed some, is an entry of its own, without one.
@@ -34,10 +35,17 @@ const SAID = {
   connects: "Commander connected.",
   ticks: "Snapshot acknowledged: tick=60",
   retries: "Request failed; retry in 2 seconds.",
+  "no answer":
+    "Waiting: the service at https://stavka.sands.red does not answer (HTTP 503). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.",
+  "keys wait":
+    "Waiting: the service refused api_key (HTTP 401) on a session it had accepted. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.",
   terrain: "Native terrain accepted.",
   "too large": "Protocol envelope exceeds native REST limit; bridge stopped.",
   "no headers": "REST headers rejected.",
-  refused: "Bridge stopped after HTTP 403; inspect server configuration.",
+  refused:
+    "Bridge stopped after HTTP 403: the service refused access_client_id and access_client_secret. The game goes on without the AI commander. Check access_client_id and access_client_secret in $profile:stavka.json and restart the server. The service gives keys to its author's server only.",
+  "keys end":
+    "Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.",
   "grant ends": "HQ: last receipts delivered; bridge stopped.",
 } as const;
 type Said = keyof typeof SAID;
@@ -162,15 +170,18 @@ interface Mission {
 }
 
 const stops = (said: Said): boolean =>
-  ["refused", "grant ends", "too large", "no headers"].includes(said);
+  ["refused", "keys end", "grant ends", "too large", "no headers"].includes(said);
+/** What the addon says while it goes on asking: no state of a bridge. */
+const WAITS: ReadonlyArray<Said> = ["retries", "no answer", "keys wait"];
+const STATUS: Partial<Record<Said, number>> = { refused: 403, "keys end": 401 };
 
 const after = (bridge: Bridge, said: Said): Bridge =>
-  said === "retries"
+  WAITS.includes(said)
     ? bridge
     : {
         ...bridge,
         state: stops(said) ? "stopped" : "connected",
-        stopped_http_status: said === "refused" ? 403 : null,
+        stopped_http_status: STATUS[said] ?? null,
       };
 
 /**

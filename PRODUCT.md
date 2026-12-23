@@ -890,14 +890,17 @@ resent until the tick that carried them is acknowledged.
 **Limits.** 900,000 bytes per body; 64 commands per reply; 256 receipts and
 256 events per tick; 32 options and 32 tasks in `hq`; text fields 1–128
 characters (UTF-16 code units) with no control characters, escaped ones
-included, and no leading or trailing whitespace; coordinates finite, within
-±1,000,000, three decimal places. A body over a limit is refused whole (400,
-or 413 for its size).
+included, and no space at either end (the plain one: the game's own `Trim`
+takes no other off); coordinates finite, within ±1,000,000, three decimal
+places. A body over a limit is refused whole (400, or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
 the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
-resent up to three times. In a native-seat epoch three failed requests in a
+resent up to three times, and for a 401 or 403 on a session that was connected,
+which is retried in the same way for ten minutes before it stops the bridge
+(a key that is being replaced is refused for a while). Each case is one line in
+the server log (`mods/Stavka/README.md`, "When Stavka does not command"). In a native-seat epoch three failed requests in a
 row lend the seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
@@ -1047,9 +1050,6 @@ direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
 the model's intent in one line under it, and the side's players get a popup when
 Stavka takes, hands over or takes back the seat. The other side is told neither.
-On a real client all of it works only when the addon has its resource database,
-as a packed one has; from loose files, as on the live host, the header reads
-"AI" and no popup comes (#278).
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.

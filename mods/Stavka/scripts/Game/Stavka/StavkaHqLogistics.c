@@ -501,11 +501,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // navmesh reads take one long frame each).
   override int Way(string faction, vector placePos)
   {
-    StavkaHqSiteWay way;
-    foreach (StavkaHqSiteWay seen : m_Ways)
-    {
-      if (vector.DistanceXZ(seen.at, placePos) < 1) way = seen;
-    }
+    StavkaHqSiteWay way = SiteWay(placePos);
     if (!way)
     {
       way = new StavkaHqSiteWay();
@@ -526,6 +522,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (way.state == 2) verdict = "no road near to tell if a truck can get to";
     Print("[Stavka] Logistics: " + faction + ": " + verdict + " the site at grid " + SCR_MapEntity.GetGridLabel(placePos) + ": " + way.evidence + ".", LogLevel.NORMAL);
     return way.state;
+  }
+
+  protected StavkaHqSiteWay SiteWay(vector placePos)
+  {
+    foreach (StavkaHqSiteWay seen : m_Ways)
+    {
+      if (vector.DistanceXZ(seen.at, placePos) < 1) return seen;
+    }
+    return null;
   }
 
   protected static AIPathfindingComponent Paths(Vehicle truck)
@@ -851,7 +856,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       else
       {
         delivery.loadBase = null;
-        DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+        DriveToPark(delivery);
       }
       return;
     }
@@ -947,7 +952,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       delivery.retries = 0;
       // The load is over: the reason ends with it (progressAt untouched).
       if (delivery.why == "loading") delivery.why = "-";
-      DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+      DriveToPark(delivery);
       return;
     }
 
@@ -1056,7 +1061,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     delivery.loadBase = null;
-    DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+    DriveToPark(delivery);
   }
 
   // Why the squad may not be given an order now, or "": the lease is still
@@ -1948,8 +1953,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return false;
   }
 
-  // Where the truck parks: PARK_OFFSET from the HQ point, toward the truck.
-  protected static vector ParkPoint(StavkaHqDelivery delivery)
+  // Where the truck parks: PARK_OFFSET from the HQ point, toward the truck, or
+  // the nearest place to that which it can get to (StavkaHqSiteWay.Park). Such
+  // a place may lie nearer to the edges of the parking band than PARK_TOLERANCE,
+  // so the truck goes exactly there.
+  protected void DriveToPark(StavkaHqDelivery delivery, bool exact = false)
   {
     vector away = delivery.truck.GetOrigin() - delivery.placePos;
     away[1] = 0;
@@ -1957,7 +1965,17 @@ class StavkaHqLogistics : StavkaHqTruckSource
     away.Normalize();
     vector point = delivery.placePos + away * PARK_OFFSET;
     point[1] = GetGame().GetWorld().GetSurfaceY(point[0], point[2]);
-    return point;
+    StavkaHqSiteWay way = SiteWay(delivery.placePos);
+    vector park = point;
+    if (way) park = way.Park(point);
+    if (park != point)
+    {
+      exact = true;
+      Print(string.Format("[Stavka] Logistics: %1 task %2: no way for the truck to %3, %4 m from the HQ point on its own side; it parks at %5.", delivery.faction, delivery.taskId, point, PARK_OFFSET, park), LogLevel.NORMAL);
+    }
+    float radius = PARK_TOLERANCE;
+    if (exact) radius = ALT_COMPLETION;
+    DriveTo(delivery, "to_site", park, radius, exact);
   }
 
   // Stopped on top of the HQ point: up to two moves clear of it, then given
@@ -1974,7 +1992,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + string.Format(": the truck stopped %1 m from the HQ point; move %2 of 2 clear of it.", fromPoint, delivery.reparks), LogLevel.WARNING);
     // Exactly to the point: within PARK_TOLERANCE of it the truck already
     // stands, and the move would end where it began.
-    DriveTo(delivery, "to_site", ParkPoint(delivery), ALT_COMPLETION, true);
+    DriveToPark(delivery, true);
   }
 
   // The parking standstill starts again from nothing.

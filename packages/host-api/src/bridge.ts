@@ -2,8 +2,9 @@ import type { BridgeStatus, ServerStatus } from "./schemas";
 
 /**
  * The usual cause of a bridge stop, by the HTTP status it stopped after. The
- * addon stops on every 4xx except 408 and 429 and logs the status only, so
- * this is where to look first, not a diagnosis.
+ * addon stops on a 4xx other than 408 and 429 (on a 401 or 403 after the
+ * connect only when it lasts ten minutes) and the agent keeps the status only,
+ * so this is where to look first, not a diagnosis.
  */
 export const bridgeStopCause = (httpStatus: number | null): string => {
   switch (httpStatus) {
