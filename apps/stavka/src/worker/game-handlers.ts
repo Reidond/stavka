@@ -12,8 +12,8 @@ import {
   MAX_BODY_BYTES,
 } from "@stavka/protocol";
 import { Effect, Option, Stream } from "effect";
-import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
 
 import { AppApi, CurrentIdentity, errorBody, type GameError } from "../api";
 import { authorizeMachine } from "./machine";
