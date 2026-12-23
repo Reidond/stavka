@@ -21,7 +21,7 @@
 //   page that started it says so and no longer says it is running. Why the
 //   bridge did not connect is said in the host's words: a server that crashed
 //   on the build is not told as a bridge that stopped.
-import { type Choice, choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+import { type Choice, choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
 
 import type { Game } from "../host-agent/support/fake-podman.ts";
 import { type Call, ownerPages, type Snap, type Tier } from "../support/owner-pages.ts";
