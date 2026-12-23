@@ -731,8 +731,9 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
 - Every tick carries `hq`, and a tick of any other epoch must not: `revision`,
   `seat` (`vacant` while the game's AI commander slot has it, `player` while a
   person does), `options` (the native tasks the game lists as legal now) and,
-  optionally, `tasks` (the tasks Stavka made that are still live). `revision`
-  covers the seat and the options and only goes forward within an epoch.
+  optionally, `tasks` (the tasks Stavka made or took over that are still live).
+  `revision` covers the seat and the options and only goes forward within an
+  epoch.
 - An option holds `option_id`, `kind`, `label` and optionally `target_id`,
   `position` and `squads`. A task holds `task_id`, `kind`, `state` (`created`
   or `assigned`) and optionally `target_id`, `squads` and `activity`.

@@ -788,7 +788,7 @@ stopped one, with its counters.
 - `ledger` holds one `StavkaHqRecruit` per recruitment: `squadId`, `payer`,
   `price`, `before`, `after`, `bootstrap`, and `forTask` (the Seize or
   Establish task).
-- **Activity:** each Seize task Stavka made carries
+- **Activity:** each Seize task Stavka made or took over carries
   `"activity":{"groups":N,"members_alive":N,"stage":"…"}` in the tick.
   `groups` and `members_alive` count the squads working that task. The stage
   is one of:
