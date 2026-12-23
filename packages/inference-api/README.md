@@ -64,9 +64,9 @@ All endpoints are in one group, `inference`.
   not start) are optional keys: a reader must accept a mapping without them.
 - **`UsageReport.probes`** is what probes used, per day and model. A probe
   belongs to no tier, so it is in no row of `rows`. `UsageReport.lost` is the
-  part of both that calls make up which timed out or were open when the service
-  restarted, at the most they can have cost. Both keys are optional: a reader
-  must accept a report without them.
+  part of both that calls make up which timed out, lost their connection or
+  were open when the service restarted, at the most they can have cost. Both
+  keys are optional: a reader must accept a report without them.
 - **Times are epoch milliseconds** in fields ending `_at_ms`; usage days are
   UTC `YYYY-MM-DD`.
 - **Idempotency** by `request_id` is required of the implementation; the
