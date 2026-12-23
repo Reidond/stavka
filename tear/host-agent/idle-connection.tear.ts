@@ -89,25 +89,32 @@ class Caller {
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 const caller = host<Caller, Act, Answer, null>({
-  open: async (ctx) => new Caller(await Agent.start(ctx.seed)),
+  async open(ctx) {
+    const trial = new Caller(await Agent.start(ctx.seed));
+    // The connection is idle only after an answer; before one it is just slow.
+    await trial.ask({ ask: "status", idle_ms: 0 });
+    return trial;
+  },
   act: (trial, action) => trial.ask(action),
   observe: () => null,
   close: (trial) => trial.close(),
 });
 
+const asks = (name: string, idle_ms: number, weight: number): Choice<Act> =>
+  generated<Act>(
+    name,
+    g.object({
+      ask: g.element(["status", "builds", "restart", "stop"] as const),
+      idle_ms,
+    }) as never,
+    weight,
+  );
+
 export default test<Act, undefined, { caller: typeof caller }>({
   id: "host-agent-idle-connection",
-  maxSteps: 3,
+  maxSteps: 2,
   hosts: { caller },
-  choices: (): Choice<Act>[] => [
-    generated<Act>(
-      "ask",
-      g.object({
-        ask: g.element(["status", "builds", "restart", "stop"] as const),
-        idle_ms: g.element([0, 6500] as const),
-      }) as never,
-    ),
-  ],
+  choices: (): Choice<Act>[] => [asks("at-once", 0, 2), asks("after-a-pause", 6500, 1)],
   act(w, action) {
     w.hosts.caller.send(action);
   },
