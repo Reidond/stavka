@@ -420,30 +420,38 @@ export const HostLive = Layer.effect(
           : { build, connected: bridge?.state === "connected" };
       }).pipe(Effect.orElseSucceed(() => null));
 
-    /** Copy a build and restart the server on it; when the restart began. */
+    /**
+     * Copy a build and restart the server on it: when the restart began, and
+     * when the new process was there. Between the two the old one stops, which
+     * may take it as long as a whole wait.
+     */
     const restartOn = (build: string) =>
       Effect.uninterruptible(
-        store.installBuild(build).pipe(
-          Effect.andThen(Clock.currentTimeMillis),
-          Effect.tap(() => podman.restart(server, settings.stopTimeoutSeconds)),
-        ),
+        Effect.gen(function* () {
+          yield* store.installBuild(build);
+          const began = yield* Clock.currentTimeMillis;
+          yield* podman.restart(server, settings.stopTimeoutSeconds);
+          return { began, up: yield* Clock.currentTimeMillis };
+        }),
       );
 
     /**
      * Read the status after a restart until the bridge connected or the time
-     * is over. A server that is no longer up cannot connect: one that refuses
-     * to start without its profile, or one that exited, ends the wait at once.
-     * So does a bridge that stopped, until the next restart, and, when
-     * `crashEnds`, a server that crashed and that Podman started again.
+     * is over; the last look begins no earlier than that. A server that is no
+     * longer up cannot connect: one that refuses to start without its profile,
+     * or one that exited, ends the wait at once. So does a bridge that stopped,
+     * until the next restart, and, when `crashEnds`, a server that crashed and
+     * that Podman started again.
      */
     const follow = (deadline: number, crashEnds: boolean) =>
       Effect.gen(function* () {
         // The restart before this set Podman's count to 0, so any other is from a crash since.
         const look = Effect.gen(function* () {
+          const atMs = yield* Clock.currentTimeMillis;
           const found = yield* podman.inspect(server);
           const current = yield* status;
           const again = Option.isSome(found) && (found.value.restarts ?? 0) > 0;
-          return { current, crashed: again || current.state === "failed" };
+          return { atMs, current, crashed: again || current.state === "failed" };
         });
         let seen = yield* look;
         while (
@@ -451,7 +459,7 @@ export const HostLive = Layer.effect(
           seen.current.bridge?.state !== "stopped" &&
           isUp(seen.current.state) &&
           !(crashEnds && seen.crashed) &&
-          (yield* Clock.currentTimeMillis) < deadline
+          seen.atMs < deadline
         ) {
           yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
           seen = yield* look;
@@ -462,9 +470,9 @@ export const HostLive = Layer.effect(
     /** Go back to the build from before, once, whatever becomes of it; what to say about that. */
     const goBack = (before: Before) =>
       Effect.gen(function* () {
-        const began = yield* restartOn(before.build);
+        const { up } = yield* restartOn(before.build);
         const patience = before.connected ? settings.wayBackSeconds * 1000 : 0;
-        const { current } = yield* follow(began + patience, false);
+        const { current } = yield* follow(up + patience, false);
         const went = `The host went back to build ${before.build}`;
         if (!isUp(current.state)) {
           return `${went}, but the server did not stay up on it either: it is ${current.state}. Read the server log.`;
@@ -489,12 +497,12 @@ export const HostLive = Layer.effect(
           running.wait_seconds === 0 || settings.wayBackSeconds === 0
             ? null
             : yield* runsBefore(running.build);
-        const began = yield* restartOn(running.build);
+        const { began, up } = yield* restartOn(running.build);
         const patience =
           before?.connected === true
             ? Math.max(running.wait_seconds, settings.wayBackSeconds)
             : running.wait_seconds;
-        const { current, crashed } = yield* follow(began + patience * 1000, before !== null);
+        const { current, crashed } = yield* follow(up + patience * 1000, before !== null);
         const bridge = current.bridge?.state;
         const stopped =
           current.bridge?.state === "stopped" ? bridgeStopMessage(current.bridge) : null;
