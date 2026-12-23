@@ -3,7 +3,7 @@ import type { Effect } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BROKEN, type Failure, type OperatorClient, request, TIMED_OUT } from "./client";
-import { serverNow } from "./format";
+import { serverNow, serverTime } from "./format";
 
 export interface PollOptions {
   /**
@@ -122,7 +122,7 @@ export function usePolled<A>(
     const start = () => {
       running?.controller.abort();
       const controller = new AbortController();
-      const mine = { controller, startedAt: serverNow() };
+      const mine = { controller, startedAt: Date.now() };
       running = mine;
       nextAt = undefined;
       publish({ reading: true, nextAt: undefined });
@@ -130,7 +130,7 @@ export function usePolled<A>(
         // A read that was replaced or cancelled reports nothing.
         if (stopped || running !== mine) return;
         running = null;
-        const now = serverNow();
+        const now = Date.now();
         if (outcome.ok) {
           known.failures = 0;
           known.updatedAt = now;
@@ -146,7 +146,7 @@ export function usePolled<A>(
 
     const beat = () => {
       if (stopped || !visible()) return;
-      const now = serverNow();
+      const now = Date.now();
       if (running !== null) {
         if (now - running.startedAt > timeoutMs + STUCK_MARGIN_MS) start();
         return;
@@ -163,7 +163,7 @@ export function usePolled<A>(
       if (stopped || !visible()) return;
       // A value read once is not read again once a read has succeeded.
       if (intervalMs === undefined && known.updatedAt !== undefined) return;
-      const now = serverNow();
+      const now = Date.now();
       if (running !== null) {
         if (replace && now - running.startedAt > FRESH_READ_MS) start();
         return;
@@ -200,10 +200,10 @@ export function usePolled<A>(
     data: current ? view.data : undefined,
     error: current ? view.error : undefined,
     loading: !current || (view.data === undefined && view.error === undefined),
-    updatedAt: current ? view.updatedAt : undefined,
+    updatedAt: current ? serverTime(view.updatedAt) : undefined,
     failures: current ? view.failures : 0,
     reading: current ? view.reading : false,
-    nextAt: current ? view.nextAt : undefined,
+    nextAt: current ? serverTime(view.nextAt) : undefined,
     refresh: useCallback(() => {
       memory.current.failures = 0;
       setGeneration((value) => value + 1);

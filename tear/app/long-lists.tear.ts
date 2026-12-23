@@ -26,7 +26,8 @@ type Act =
   | { readonly op: "turn"; readonly to: "Older" | "Newer" | "Newest" }
   /**
    * The game accepts the first or the last command of the open older page, or
-   * as many at once as the newest list holds, which push all others out of it.
+   * in two ticks as many as the newest list holds, which push all others out
+   * of it.
    */
   | { readonly op: "answer"; readonly which: "first" | "last" | "many" }
   /** The first command of the open older page and then as many others, while the owner is in another tab. */
@@ -157,7 +158,10 @@ export default test<Act, State, { page: typeof page }>({
       if (commands.length === 0) return;
       state.kept = open;
       state.answered = [...state.answered, ...commands];
-      return void tab.send({ as: "accept", commands });
+      for (let at = 0; at < commands.length; at += LISTED / 2) {
+        tab.send({ as: "accept", commands: commands.slice(at, at + LISTED / 2) });
+      }
+      return;
     }
     state.kept = null;
     if (action.op === "tab") {

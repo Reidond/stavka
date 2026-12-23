@@ -10,6 +10,10 @@ export const heardAt = (date: string | undefined): void => {
   if (Math.abs(heard - ahead) > CLOCK_ERROR_MS) ahead = heard;
 };
 
+/** What the deployment's clock said at a time of this computer's. */
+export const serverTime = (own: number | undefined): number | undefined =>
+  own === undefined ? undefined : own + ahead;
+
 /**
  * The time by the deployment's clock, which wrote every time it is compared
  * with: this computer's own may be minutes off.
