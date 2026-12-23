@@ -93,7 +93,7 @@ In this order. 1 to 4 need no preparation.
    [server.md](server.md), "Install it", step 2.
 7. **Forward UDP 2001 and UDP 17777** on the router to the game host.
    [server.md](server.md), "Install it", step 3. An agent can do the rest of that
-   section.
+   section, but for its step 7.
 8. **Sign in for the operator commands:**
    `cloudflared access login https://stavka.sands.red`. Needed again whenever
    `pnpm stavka whoami` says so. Every AI grant needs it.
