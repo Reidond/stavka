@@ -501,11 +501,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // navmesh reads take one long frame each).
   override int Way(string faction, vector placePos)
   {
-    StavkaHqSiteWay way;
-    foreach (StavkaHqSiteWay seen : m_Ways)
-    {
-      if (vector.DistanceXZ(seen.at, placePos) < 1) way = seen;
-    }
+    StavkaHqSiteWay way = SiteWay(placePos);
     if (!way)
     {
       way = new StavkaHqSiteWay();
@@ -526,6 +522,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (way.state == 2) verdict = "no road near to tell if a truck can get to";
     Print("[Stavka] Logistics: " + faction + ": " + verdict + " the site at grid " + SCR_MapEntity.GetGridLabel(placePos) + ": " + way.evidence + ".", LogLevel.NORMAL);
     return way.state;
+  }
+
+  protected StavkaHqSiteWay SiteWay(vector placePos)
+  {
+    foreach (StavkaHqSiteWay seen : m_Ways)
+    {
+      if (vector.DistanceXZ(seen.at, placePos) < 1) return seen;
+    }
+    return null;
   }
 
   protected static AIPathfindingComponent Paths(Vehicle truck)
@@ -1948,8 +1953,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return false;
   }
 
-  // Where the truck parks: PARK_OFFSET from the HQ point, toward the truck.
-  protected static vector ParkPoint(StavkaHqDelivery delivery)
+  // Where the truck parks: PARK_OFFSET from the HQ point, toward the truck, or
+  // the nearest place to that which it can get to (StavkaHqSiteWay.Park).
+  protected vector ParkPoint(StavkaHqDelivery delivery)
   {
     vector away = delivery.truck.GetOrigin() - delivery.placePos;
     away[1] = 0;
@@ -1957,7 +1963,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
     away.Normalize();
     vector point = delivery.placePos + away * PARK_OFFSET;
     point[1] = GetGame().GetWorld().GetSurfaceY(point[0], point[2]);
-    return point;
+    StavkaHqSiteWay way = SiteWay(delivery.placePos);
+    if (!way) return point;
+    vector park = way.Park(point);
+    if (park != point) Print(string.Format("[Stavka] Logistics: %1 task %2: no way for the truck to %3, %4 m from the HQ point on its own side; it parks at %5.", delivery.faction, delivery.taskId, point, PARK_OFFSET, park), LogLevel.NORMAL);
+    return park;
   }
 
   // Stopped on top of the HQ point: up to two moves clear of it, then given

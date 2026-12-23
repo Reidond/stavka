@@ -1273,7 +1273,8 @@ Everything comes from the game:
   (`SCR_ResupplyTaskSolver`): `E_AIWaypoint_GetInSelected`, then
   `E_AIWaypoint_Move` at a road point from
   `RoadNetworkManager.GetReachableWaypointInRoad` when that still ends within
-  reach. It aims 20 m from the HQ point on its own side, since the truck would
+  reach. It aims 20 m from the HQ point on its own side (or for the nearest
+  place to that which it can get to, below), since the truck would
   obstruct the HQ; standing still between 12 and 30 m from the point, with all
   of this file's waypoints removed, the truck and its crew are offered to
   construction; the offer needs unbroken samples, with the squad driver and
@@ -1316,6 +1317,14 @@ the lab runs). It costs one frame of about 40 ms per site, one site a second.
 The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
 road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
 parking cells on the vehicle navmesh join a road ...`.
+
+The same reading says where on the ring the truck may park. The spot 20 m from
+the point on the truck's own side can lie on a ledge although the rest of the
+ring joins a road: every drive to one such site ended `UNREACHABLE`, at the
+foot of the ledge or hundreds of metres before it. The truck then makes for
+the nearest place that joins a road, 16 to 24 m from the point, and the log
+says so: `no way for the truck to <spot>, 20 m from the HQ point on its own
+side; it parks at <place>`.
 
 When the game still reports `UNREACHABLE` for the current drive order (matched
 as a `STUCK` is, below), the delivery ends at that second: `unreachable` on
