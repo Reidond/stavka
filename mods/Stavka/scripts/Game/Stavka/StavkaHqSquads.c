@@ -210,6 +210,9 @@ class StavkaHqSquads
   static const float ASIDE_STEP = 35;
   static const float ASIDE_SEARCH = 15;
   static const float ASIDE_CLEAR = 25;
+  // On the navmesh, from a place on it, the engine always finds a point this
+  // near. From some it finds one 25 m off only most times.
+  static const float ON_NAVMESH = 5;
   // Room for one soldier.
   static const float SOLDIER_CLEAR = 1.5;
   // The approach is a plain move into the seizing area; the squad then
@@ -1045,7 +1048,7 @@ class StavkaHqSquads
       return true;
     }
     vector somewhere;
-    return navmesh.GetReachablePoint(place, ASIDE_CLEAR, somewhere);
+    return navmesh.GetReachablePoint(place, ON_NAVMESH, somewhere);
   }
 
   // The game stands a group up in a wedge, the last ones 8.5 m behind the first
