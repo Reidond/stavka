@@ -60,7 +60,7 @@ const SCRIPTS: Readonly<Record<string, Command>> = {
   },
   "host/bin/game-host": { options: [], before: ["--wrong"] },
   "host/bin/player-server": { options: [], before: [] },
-  "host/bin/test-slot": { options: ["--wait"], before: ["--wait 5", "--wait"] },
+  "host/bin/test-slot": { options: ["--wait"], before: ["--wait 5", "--wait", "--wrong"] },
   "host/bin/host-ssh": { options: [], before: [] },
 };
 
@@ -79,6 +79,8 @@ const ANY_WORD: ReadonlyArray<readonly [string, string]> = [
   ["host/bin/mod-check", "--groups"],
   ["host/bin/player-server", "a-run"],
   ["host/bin/host-ssh", ""],
+  ["host/bin/host-ssh", "-o BatchMode=yes"],
+  ["host/bin/host-ssh", "-T -l somebody"],
 ];
 
 const words = (text: string): ReadonlyArray<string> => text.split(" ").filter(Boolean);
