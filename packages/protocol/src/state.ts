@@ -113,11 +113,11 @@ export const Strength = Schema.Struct({ current: Natural, max: Natural });
 
 /**
  * `controllable` is `false` while a player has the squad: a player is in the
- * group, controls one of its characters, or recruited one of its soldiers
- * (`StavkaGroups.PlayerHold`). The squad then takes no orders (`failed`,
- * `group_not_controllable`). The key is absent otherwise, and from an addon
- * that was not asked for it (`config_updates.report_player_control`): for a
- * Commander that did not ask, such a squad leaves the snapshot instead.
+ * group or controls one of its characters (`StavkaGroups.PlayerHold`). The
+ * squad then takes no orders (`failed`, `group_not_controllable`). The key is
+ * absent otherwise, and from an addon that was not asked for it
+ * (`config_updates.report_player_control`): for a Commander that did not ask,
+ * such a squad leaves the snapshot instead.
  */
 export const GroupState = Schema.Struct({
   id: Text,

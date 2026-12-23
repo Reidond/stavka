@@ -118,24 +118,24 @@ the server by name in the browser.
    The session page has the same control. `pnpm stavka whoami` must work first.
 2. Four or more players join within five minutes. Two on each side. Play 30 minutes.
 3. One player on the commander's side recruits a soldier from one of its squads,
-   keeps him two minutes, then lets him go.
+   keeps them two minutes, then lets them go.
 4. Run `server-stats.sh` for the 30 minutes.
 
 **Pass:** the server limits hold with `players_min` of 4 or more; nobody is kicked
-or dropped; the bridge stays connected; the squad shows as held by a player and
-then takes orders again.
+or dropped; the bridge stays connected; the squad keeps its orders with one
+soldier fewer, and is whole again after the soldier is let go.
 
 Record each player's own FPS and ping, and anything that looked wrong.
 
 ## D. Disconnect and reconnect
 
-| Step                              | How                                                                                                     | Pass                                                                                              |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Normal leave                      | Leave by the menu, rejoin                                                                               | Back in the match within 2 minutes                                                                |
-| Game killed                       | End the game process, start it, rejoin                                                                  | The same. The server drops the old connection                                                     |
-| Network lost                      | On the host's client: `podman pause stavka-game-client`, wait 60 s, `podman unpause stavka-game-client` | The server logs a timeout and keeps running. The player can rejoin                                |
-| Squad held by a player who leaves | Recruit, then end the game process                                                                      | The squad takes orders again within 2 minutes                                                     |
-| Server restarted with players on  | Restart from the Host page                                                                              | The server is back within 3 minutes with a new epoch. Players can rejoin. No old match is resumed |
+| Step                             | How                                                                                                     | Pass                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Normal leave                     | Leave by the menu, rejoin                                                                               | Back in the match within 2 minutes                                                                |
+| Game killed                      | End the game process, start it, rejoin                                                                  | The same. The server drops the old connection                                                     |
+| Network lost                     | On the host's client: `podman pause stavka-game-client`, wait 60 s, `podman unpause stavka-game-client` | The server logs a timeout and keeps running. The player can rejoin                                |
+| Player with a recruited soldier  | Recruit, then end the game process                                                                      | The soldier is back in the squad within 2 minutes                                                 |
+| Server restarted with players on | Restart from the Host page                                                                              | The server is back within 3 minutes with a new epoch. Players can rejoin. No old match is resumed |
 
 After each step check that the bridge is connected and that `Player:` in the log
 matches the number of people.

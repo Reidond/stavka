@@ -4,7 +4,8 @@
 // support, or news that is, has the general asked again at once; anything else
 // waits for its interval, an hour here. A sergeant that chooses the same thing
 // again within its heartbeat gives no second order. The model moves the clock,
-// and scripts what the sergeant will say before it is asked.
+// and scripts what the sergeant will say before it is asked. Every such look
+// at the news is a decision of its own in the log.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -139,6 +140,13 @@ export default test<Act, State, { stavka: typeof stack }>({
       general === called.length > 0,
       "the-general-is-asked-when-the-line-calls",
       `the sergeant said ${JSON.stringify(heard.slice(asked))}, and the general was ${general ? "" : "not "}asked`,
+    );
+    const looks = scripted.filter(triaged).length;
+    const logged = line.filter((entry) => entry.intent.startsWith("triage")).length;
+    assert(
+      logged === looks,
+      "the-log-has-every-look-at-the-news",
+      `the sergeants were asked about the news ${looks} times and the log shows ${logged}`,
     );
     const said = heard.map(({ says }) => says);
     const orders = said.filter(

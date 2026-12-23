@@ -19,6 +19,7 @@ playable one needs no hook:
 | `StavkaTrials.c` | The first-order trials |
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
 | `StavkaOffSmoke.c` | What a bridge does when the service refuses it or does not answer |
+| `StavkaCaptureTime.c` | What the placed antenna costs a capture |
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
 | `StavkaEvening.c` | Hours of matches in one server process |
 | `StavkaWireSmoke.c` | What the bridge writes and reads, at its limits |
@@ -53,6 +54,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeFirstOrder <trials>`, same world | First-order trials | `stavka-smoke-result.json` |
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
 | `-stavkaSmokeOff 1`, same world | A service that refuses or does not answer | `stavka-off-smoke-result.json` |
+| `-stavkaSmokeCaptureTime 1`, same world | What an antenna costs a capture | `stavka-capture-time-result.json` |
 | `-stavkaSmokeMatches none` or `grant` | Two matches in one process | `stavka-matches-smoke-result.json` |
 | `-stavkaSmokeEvening <minutes>`, either world | Matches one after the other for hours | `stavka-evening-smoke-result.json` |
 | `-stavkaSmokeWire 1` | What the bridge writes and reads, at its limits | `stavka-wire-smoke-result.json` |
@@ -62,8 +64,10 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqOff 1` | The seat while the service refuses or does not answer | `stavka-hq-off-smoke-result.json` |
 | `-stavkaSmokeHqNotice 1` | What players are told about who commands | `stavka-hq-notice-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
+| `-stavkaSmokeOneSide 1` | Players may join one side only | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
+| `-stavkaSmokeHqLapse 1` | What squads do when the seat is lost and back | `stavka-hq-lapse-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
@@ -216,6 +220,17 @@ point asked for, as before this change: the "before" counts. The result is
 `first_order` in `stavka-smoke-result.json`. Counts on game 1.9.0.47 are in
 pull request 49.
 
+## What an antenna costs a capture
+
+`-stavkaSmoke 1 -stavkaSmokeCaptureTime 1` runs `StavkaCaptureTime.c`, about ten
+minutes. One squad of six stands in the nearest base it can take, and the base is
+given to the other side before each of five captures: without an antenna, with
+the one the bridge places, with its two nearest bases held by the same owner,
+with an antenna at all three, and without again. The result,
+`stavka-capture-time-result.json`, has the seconds of each, the engine's own
+timer, and the services and radios it counted. It measures and asserts nothing
+about the numbers; `PRODUCT.md` section 8 has them.
+
 ## A player takes a squad
 
 A check has no client, so the smoke (`StavkaSmoke.CheckPlayerControl`) uses a
@@ -228,6 +243,13 @@ dismiss commands end in (`AddAgentFromControlledEntity` with
 `AskRemoveAiMemberFromGroup`). What it cannot show is in pull request 49: a
 real client's group menu and commanding menu, and the Game Master's take
 control. It also asserts that a group of another faction is not controllable.
+
+For recruitment it asserts that the squad keeps its order and waypoint without
+the recruited soldier, that the soldier goes back when dismissed and when the
+player leaves, that a player who joins the group still takes the squad, and
+that a squad whose every soldier is recruited ends as `control_lost`, not as
+destroyed. On the addon before 2026-12-23 these fail: one recruited soldier
+took the whole squad.
 
 ## The native HQ seat
 
@@ -412,6 +434,35 @@ native HQ seat" with these arguments:
 The player takeover in this run is simulated. A real client takeover is a
 separate test.
 
+## Players on one side
+
+`-stavkaSmoke 1 -stavkaSmokeOneSide 1 [-stavkaSmokePlayerFaction US|USSR]
+[-stavkaSmokeMinutes N]` runs `StavkaOneSideSmoke.c` on Conflict HQ Commander
+with no player. It is the squads' run above with both seats, under the profile
+key `player_faction` (default `US`, so the USSR is closed) and without the
+simulated takeovers. It checks besides that:
+
+- the key takes `US` and `USSR`, and any other value, the key without `hq_mode` and
+  the side of the only seat are refused with the line that names the key;
+- one second into the match a player could join the named side only, while the
+  game still counts the closed sides as playable; asked by a player controller of
+  the game's own, the server refuses the closed sides; `SetIsPlayable(false)`
+  changes nothing in Conflict;
+- after a scenario restart the second match closes them again; everything below
+  is in that match;
+- a bridge of the closed side whose keys are refused opens every side again, and
+  a new bridge closes them;
+- the closed side recruits, and its squads take a base on foot; the run waits for
+  that, and is `inconclusive` when it does not come in time or that side's start
+  reaches no base;
+- the closed side wins: the run gives it the control points it lacks by the
+  game's owner change and an HQ radio that reaches them, the game starts its
+  victory clock, and the run moves that clock from fifteen minutes to five
+  seconds.
+
+`-stavkaSmokePlayerFaction US|USSR` alone gives the key to any other run that
+starts bridges. What a player sees needs a real client.
+
 ## How the seat's tasks end
 
 `-stavkaSmoke 1 -stavkaSmokeHqEnds 1` runs `StavkaHqEndsSmoke.c` on Conflict HQ
@@ -489,9 +540,34 @@ would carry them. It checks that:
   deployed or the side has no player. A player who fell before a truck and a
   worker were ready counts too. The match's clock stands still on a server with
   no player, so the run sets what it reads;
+- the label of a site says whether a base there brings its control point into
+  radio reach, by the distance between the two (993 m at most, since the game's
+  base stands up to 7 m from the site);
 - the label of a site that leads to such a base says so, and after one and two
   failed builds the labels of the sites toward that base say how many failed,
   and no others do.
+
+## Losing the seat and having it back
+
+`-stavkaSmoke 1 -stavkaSmokeHqLapse 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqLapseSmoke.c` on Conflict HQ Commander, about nine minutes, with no
+player. The seat's own code recruits two squads. One is moved to a base that the
+game's owner change then gives its side; the other is on its way to a base that
+is no control point, and a control point is open. The seat is lent (the fixture
+answers `degraded`, then `llm`), then taken by an id no player has. It checks
+that:
+
+- while the seat is lent or taken there is no order and no waypoint of Stavka's;
+- after the loan the first squad holds its base again, with the time it had, and
+  the second goes on with its task, not to the control point;
+- after the takeover a squad does not go back to a base its side lost meanwhile,
+  and a squad with somebody else's waypoint keeps only that one;
+- a squad on its way that left its first soldier behind (the others are moved on)
+  keeps its order;
+- a squad on its way that stands still (its soldiers' AI is switched off) gets one
+  new order after 120 s and leaves the task after 120 s more.
+
+The crew that leaves its truck is checked in the handback run (case `drive`).
 
 ## Where squads are recruited after the first control point
 
@@ -599,7 +675,9 @@ its way, `layout` only with a paid layout partly built; without it both run in
 one match. `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
 fixture answers `degraded`, then `llm` again, after 25 s or
 `-stavkaSmokeHqHandbackLent N`. For less than 300 s the same squad must go on
-with the same task. With `visit` a player also takes the role and leaves it
+with the same task. When the control really ends during the drive (a player, or
+more than 300 s lent), the crew must get one order, to leave the truck, and no
+other. With `visit` a player also takes the role and leaves it
 while the seat is lent, and the squad's lease must end at once. `-stavkaSmokeHqFaction US|USSR`
 (default US) and `-stavkaSmokeMinutes N` (default 40) are as in the other runs.
 The result is `<profile>/profile/stavka-hq-handback-smoke-result.json`.

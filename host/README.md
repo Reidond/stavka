@@ -750,9 +750,11 @@ host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
   frames a second, encoded on the GPU by VAAPI at constant QP 24, a keyframe
   every 2 s. `CAPTURE_FPS` and `CAPTURE_QP` change the defaults.
 - **Sound.** AAC, 48 kHz stereo.
-- **Files**, in `~/stavka/client/evidence/capture/<stream-id>/`: `video.mkv`,
-  which plays up to the last moment whatever ends the recorder; `video.mp4`,
-  the same streams for any player, made at the stop without encoding again;
+- **Files**, in `~/stavka/client/evidence/capture/<stream-id>/`: during the
+  recording `video.mkv`, which plays up to the last moment whatever ends the
+  recorder; from the stop on `video.mp4`, the same streams for any player,
+  without encoding again (`video.mkv` goes once every packet of both is the
+  same, and stays, with a warning, when not);
   `capture.json`, with `pts0_host_utc_ns` at the stop: the host UTC of the
   video's time 0; `privacy.json` (spans to hide: UTC from and to, `full` or a
   `WxH+X+Y` rectangle); the recorder's log; and `SHA256SUMS` over all of them.
@@ -805,7 +807,11 @@ is near), `see` (a picture, its path printed), then a skill (`walk X Z`,
 - **Closed loops.** `turn`, `aim`, `walk` and `follow` read the report
   about eight times a second and correct with the mouse, so the caller names a
   place and not a movement. `walk` climbs over or goes around what is in the
-  way, but knows no map: from inside a tent it may take a minute.
+  way, but knows no map: from inside a tent or a yard it may take a minute, and
+  into a house it does not find the door.
+- **`respawn`** gives the life up in the game's menu and deploys again; the game
+  makes a player wait a quarter of a minute for it. Nobody can change sides in
+  one stay: the game closes the other sides after the first choice.
 - **Driving** is not a skill. `board` and `alight` get in and out; with `act` one
   can drive, but both tries at a closed loop for it killed the player (a jeep
   turned over at 55 km/h, another drove into a tent).
@@ -852,7 +858,9 @@ step, memory, and support for any other game.
 
 What `PRODUCT.md` asks ("a player joining a group revokes Commander control
 of it"), with a real client on the live server. Run on 2026-12-11, game
-1.9.0.42; both cycles matched the war room's notes to the second.
+1.9.0.42; both cycles matched the war room's notes to the second. Since
+2026-12-23 a recruited soldier no longer takes the squad; steps 2 to 4 say what
+the addon logs now, and were not repeated with a real client since.
 
 1. `host/bin/game-client start`, `steam`, `play`. On the deployment screen
    choose the Soviet Army (the Commander's side), open its group
@@ -864,29 +872,23 @@ of it"), with a real client on the live server. Run on 2026-12-11, game
    says "AI <name> joined the group", and the server:
 
    ```text
-   [Stavka] Receipt c<epoch>-<n>: failed (control_lost).
-   [Stavka] Group g-c<epoch>-<n>: a player has it (player_recruited_member); its order is cancelled and it takes none until the player lets go.
+   [Stavka] Group g-c<epoch>-<n>: a player recruited 1 of its soldiers; 5 stay in the squad and keep its order.
    ```
 
-   The war room notes "<group>: a player took the squad; no orders to it
-   until the player lets go". The line names the squad the soldier belongs
-   to; both soldiers recruited in the run were the Commander's. While the
-   soldier is held, no `[Stavka] Order` line names the squad.
+   The line names the squad the soldier belongs to; both soldiers recruited in
+   the run were the Commander's. The war room shows the squad with one soldier
+   fewer, and the squad is ordered as before.
 3. **Dismiss.** Crosshair on the soldier, commanding menu, Remove from group:
 
    ```text
-   [Stavka] Group g-c<epoch>-<n>: no player has it any more (was player_recruited_member); 1 soldiers rejoined, the Commander controls it again.
+   [Stavka] Group g-c<epoch>-<n>: a player let 1 of its soldiers go; they rejoined, 6 in the squad.
    ```
-
-   The war room notes "<group>: the player let the squad go; the Commander
-   orders it again", and the squad is named in an order of the next batch
-   (nine seconds later in the run).
 4. **Recruit, then leave.** Recruit a soldier again and leave from the pause
    menu while the soldier is recruited. The server logs `Player disconnected:
-   connectionID=0` and, within a fifth of a second, the same "no player has
-   it any more" line; the next batch orders the squad again.
+   connectionID=0` and, within a fifth of a second, the same "they rejoined"
+   line.
 
-Two of the addon's three reasons are not reachable this way:
+The addon's two reasons to hold a squad are not reachable this way:
 
 - `player_controls_member` is the Game Master's take control. The client has
   no Game Master rights on the server: the Game Master key (Y) answers "No
