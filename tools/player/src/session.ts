@@ -4,12 +4,14 @@ import { fileURLToPath } from "node:url";
 
 import { Clock, Console, Effect } from "effect";
 
+import { EYE_USD } from "./eye";
 import { NotReady, Usage } from "./failure";
 import {
   CLIENT,
   currentSession,
   EVIDENCE,
   logFile,
+  looks,
   note,
   playDirectory,
   reportFile,
@@ -281,6 +283,8 @@ export const down = Effect.gen(function* () {
       .map(([what, path]) => `${what.padEnd(9)} ${path}`)
       .join("\n"),
   );
+  const count = looks(session.run);
+  yield* Console.log(`eye       ${count} looks, ${(count * EYE_USD).toFixed(5)} US dollars`);
   if (trouble !== undefined) {
     return yield* new NotReady({
       message: `all is stopped, but not the recording's part: ${trouble}`,
