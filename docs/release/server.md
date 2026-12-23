@@ -81,6 +81,8 @@ Exec=server -config /config/server.json -profile /profile -maxFPS 60 -logStats 1
 PodmanArgs=--rm=false --restart=always --stop-timeout 30 -d
 ```
 
+- The `/addons` volume line is not needed any more. The `/config` volume and the two
+  `PublishPort` lines are new.
 - `-autoreload 60 -autoshutdown 1`: see "After a match", below.
 - `--restart=always`: a normal exit has code 0, and today's `on-failure` would
   leave the server stopped. A stop from the Host page still holds.
@@ -134,6 +136,35 @@ as the server starts it by path. The public server above does not use it.
 | Real client seen | Yes, on the live server                              | Yes, on test servers                                                                                       |
 | Not shown        | A match the model won                                | A match with the real Commander, squads and building                                                       |
 
+### Proposal: say what the server is (HQ Commander Everon)
+
+**A proposal. The owner accepts, changes or drops it.** None of it is in
+[server-config.example.json](server-config.example.json), and none of it was tried.
+Of 41 Steam reviews that say why the writer left a server, 14 name its mods (download
+time, size, breakage), more than any other reason (counted on 2026-12-23). The name
+"Stavka 0.1 test" does not say that this server has one small mod.
+
+- **Server browser**, `game.name`:
+  `Stavka | AI commander | PvE-friendly | <size> mod`.
+- **Loading screen**, `game.gameProperties.missionHeader.m_sDetails`:
+  `An AI commander leads one side. Its soldiers are the game's own.` With `hq_dual`:
+  `An AI commander leads each side.`
+
+Before the owner decides:
+
+- `<size>` is the size of the pack of the release commit, which nobody has measured.
+  The pack of `f48a2eb` was 161 KB ([host/README.md](../../host/README.md), "Packing
+  for the Workshop").
+- "PvE-friendly" promises more than a setting can keep: nothing closes a side to
+  players.
+- The loading screen shows the mission's `m_sDetails`, and `m_sDescription` only when
+  the details are empty (`SCR_LoadingScreenComponent.c`, game 1.9.0.42). The stock
+  mission sets both, so the sentence has to replace the details. The game's own text
+  about the mode is then no longer shown there.
+- Not shown: that a `missionHeader` text from the server's configuration reaches the
+  loading screen of a client. One join shows it. Keep a picture of the browser row and
+  one of the loading screen.
+
 ## Install it
 
 After the addon is on the Workshop. All commands run in a checkout on the game
@@ -179,6 +210,10 @@ are already on the host. On a new host, first follow "Setup" in
 6. Check it with test A in [test-plan.md](test-plan.md). Published UDP ports of a
    rootless container have never been tried on this host, so test B can fail for
    that reason alone.
+
+7. **Owner, once:** have Cloudflare send an e-mail when a granted session has no
+   model at work, so that nobody has to watch the page
+   ([apps/stavka/README.md](../../apps/stavka/README.md), "An e-mail when nobody looks").
 
 **To go back:** revert the pull request, then repeat step 5. The server then plays
 the installed build again.

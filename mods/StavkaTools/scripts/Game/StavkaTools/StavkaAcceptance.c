@@ -6,11 +6,16 @@
 modded class StavkaRuntime
 {
   // Smoke mode replaces the bridge for the whole process: the runtime is never
-  // created, so a check cannot issue a request to the backend. Only the
-  // two-match run starts its bridge as a server does, on the fixture (Start).
+  // created, so a check cannot issue a request to the backend. Only the runs of
+  // several matches start their bridges as a server does, on the fixture (Start).
+  static bool StavkaAsOnServer()
+  {
+    return StavkaMatchesSmoke.Requested() || StavkaEvening.Requested();
+  }
+
   override static void StartAll(notnull array<ref StavkaRuntime> runtimes)
   {
-    if (SCR_BaseGameMode.StavkaSmokeRequested() && !StavkaMatchesSmoke.Requested()) return;
+    if (SCR_BaseGameMode.StavkaSmokeRequested() && !StavkaAsOnServer()) return;
     super.StartAll(runtimes);
   }
 
@@ -20,7 +25,7 @@ modded class StavkaRuntime
   // same either way.
   override bool Start(notnull StavkaConfig loaded)
   {
-    if (SCR_BaseGameMode.StavkaSmokeRequested() && StavkaMatchesSmoke.Requested()) transport = new StavkaFixtureTransport();
+    if (SCR_BaseGameMode.StavkaSmokeRequested() && StavkaAsOnServer()) transport = new StavkaFixtureTransport();
     if (!transport || (StavkaFixtureTransport.Cast(transport) && !SCR_BaseGameMode.StavkaSmokeRequested()))
     {
       Print("[Stavka] A bridge outside an acceptance run talks only to the Commander; bridge disabled.", LogLevel.ERROR);
@@ -37,6 +42,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaCoreSmoke m_StavkaCoreSmoke;
   protected ref StavkaOffSmoke m_StavkaOffSmoke;
   protected ref StavkaMatchesSmoke m_StavkaMatchesSmoke;
+  protected ref StavkaEvening m_StavkaEvening;
   protected ref StavkaHqSmoke m_StavkaHqSmoke;
   protected ref StavkaHqDualSmoke m_StavkaHqDualSmoke;
   protected ref StavkaHqProviderSmoke m_StavkaHqProviderSmoke;
@@ -51,6 +57,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqRecruitSmoke m_StavkaHqRecruitSmoke;
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
   protected ref StavkaReporter m_StavkaReporter;
+  protected ref StavkaWireSmoke m_StavkaWireSmoke;
   protected bool m_StavkaSmokeChecked;
 
   static bool StavkaSmokeRequested()
@@ -73,6 +80,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeMatches none|grant`: two matches in this
     // process (StavkaMatchesSmoke.c); super has started the bridge.
     if (StavkaSmokeRequested() && StavkaMatchesSmoke.Requested()) { m_StavkaMatchesSmoke = new StavkaMatchesSmoke(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeEvening MINUTES`: matches one after the other
+    // for hours (StavkaEvening.c); super has started the bridges.
+    if (StavkaSmokeRequested() && StavkaEvening.Requested()) { m_StavkaEvening = new StavkaEvening(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqSquads 1`: the squad execution run owns
     // the process (StavkaHqSquadsSmoke.c). It starts here, after the reset,
     // so its seats do not depend on the order of modded game modes.
@@ -107,6 +117,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqOff 1`: what refused keys and a silent
     // service do to the seat (StavkaOffSmoke.c).
     if (StavkaSmokeRequested() && StavkaOffSmoke.SeatRequested()) { m_StavkaOffSmoke = new StavkaOffSmoke(true); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeWire 1`: the texts, numbers, replies and the
+    // largest bodies of the wire, with both seats (StavkaWireSmoke.c).
+    if (StavkaSmokeRequested() && StavkaWireSmoke.Requested()) { m_StavkaWireSmoke = new StavkaWireSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
     // the seat here, before the game's first seize-task fill.
     if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -133,6 +146,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaReporter) m_StavkaReporter.Update();
     if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
     if (m_StavkaMatchesSmoke) m_StavkaMatchesSmoke.Update();
+    if (m_StavkaEvening) m_StavkaEvening.Update();
     if (m_StavkaHqSmoke) m_StavkaHqSmoke.Update(timeSlice);
     if (m_StavkaHqDualSmoke) m_StavkaHqDualSmoke.Update(timeSlice);
     if (m_StavkaHqProviderSmoke) m_StavkaHqProviderSmoke.Update(timeSlice);
@@ -146,6 +160,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqChoicesSmoke) m_StavkaHqChoicesSmoke.Update(timeSlice);
     if (m_StavkaHqRecruitSmoke) m_StavkaHqRecruitSmoke.Update(timeSlice);
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
+    if (m_StavkaWireSmoke) m_StavkaWireSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
     if (m_StavkaOffSmoke) m_StavkaOffSmoke.Update(timeSlice);
@@ -154,6 +169,7 @@ modded class SCR_BaseGameMode
   override protected void OnGameModeEnd(SCR_GameModeEndData endData)
   {
     if (m_StavkaMatchesSmoke) m_StavkaMatchesSmoke.Ended();
+    if (m_StavkaEvening) m_StavkaEvening.Ended(endData);
     if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Finish("the game ended the match");
     if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Finish("the game ended the match");
     if (m_StavkaHqHandbackSmoke) m_StavkaHqHandbackSmoke.Finish("the game ended the match");

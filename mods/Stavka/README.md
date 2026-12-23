@@ -198,9 +198,24 @@ An order to a squad that is still forming up fails with `group_initializing`,
 and its spawn goes on. A spawn that fails for any reason, also because its
 squad was destroyed or despawned meanwhile, returns its manpower.
 
+The engine's active-AI limit (128) is shared with the soldiers players hire at a
+barracks, which the game refuses once it is reached
+(`SCR_SpawnerAIGroupManagerComponent.IsAtAILimit`). `StavkaGroups.AIRoom` keeps
+the rule of the HQ seat's squads ("AI cap" below): no squad of six appears that
+would take the active AI above 90% of the limit (115), or the commander's own
+soldiers above half of it (64), which is what both seats may have. A squad still
+forming up counts whole. Such a spawn fails with `ai_limit` and costs nothing.
+`resources.max_active_units` is the profile's `max_groups`, or fewer while there
+is no room for that many: then the squads there are and those that still fit.
+
 With `adopt_existing_groups` the mission's own groups of the faction are
 adopted at the bridge's start. One that has no soldier yet is adopted when its
 first is there, and one that never gets any is not.
+
+A `despawn_group` fails with `cannot_despawn_now` while a living player of
+either side is within 300 m of one of the squad's soldiers
+(`StavkaGroups.PlayerSees`), so nobody sees a squad vanish. The squad stays as
+it is, with its order.
 
 In either mode the bridge keeps the receipts of an epoch, so that an order
 given again gets its first answer and does not run twice. Past 8192 of them
@@ -1101,16 +1116,34 @@ file is the disclosed adaptation, and the only one:
    point (clear of the finished HQ's objects) and at least 0.5 m inside
    the reach in 3D, so 6.5 to 7.0 m. The spot is chosen before anything is spent, from the
    prefab's stock radius (no spot: no placement), and checked again against
-   the live context before any order or labour. Past half built, the stock
-   layout sends nearby AI away after each action (its unsafe-area danger
-   event); construction keeps that. Before half, if nobody is working,
+   the live context before any order or labour.
+
+   The whole crew works. The game ends the walk as the leader stands on the
+   spot, and the others used to stop 9 to 18 m out, beyond the 7.5 m reach,
+   so that mostly one soldier built. Now each other soldier within 40 m of the
+   HQ point and out of reach walks on to a place of his own (`Join`): chosen
+   by the same rules as the spot, 2 m or more from it and from the others'
+   places, only if no vehicle stands in his way, with the game's move for one soldier
+   (`SCR_AIMoveIndividuallyBehavior`), at most three times each, and leaves
+   the formation. Logged:
+   `m<n> of the crew for <task> walks to a place of his own at the layout`.
+   Whoever is within reach stands still with the game's wait
+   (`SCR_AIWaitBehavior`) until the work or the walk ends: an idle soldier
+   goes back to the formation or into cover after 10 to 15 s.
+
+   Past half built, the stock layout sends nearby AI away after each action
+   (its unsafe-area danger event), so that nobody stands where the finished
+   HQ appears. A soldier of the crew at work on that layout who stands 6.5 m or
+   more from the point is clear of it and goes on working
+   (`SCR_AIDangerReaction_UnsafeArea`); one closer in, and everybody else, still
+   runs. If nobody is working,
    construction's own orders are done and there was no progress for 20 s,
    the crew gets one Move back. If nobody ever worked from the spot it was
    sent to, the Move goes to another spot: every side of the HQ point is
    tried, the one nearest the crew first, and none again before all were.
-   Past half, a Move back follows only real progress since the last one,
-   and only once nobody is still running from the danger. Both share a cap
-   of 8 and 20 s spacing; a Move is never progress.
+   Past half, a Move back also follows real progress since the last one at
+   once, and never while somebody is still running from the danger. Both
+   share a cap of 8 and 20 s spacing; a Move is never progress.
    The game ends such a run after 10 s, but sometimes one never ends: the
    soldier stands still in it, takes no order, and the crew would never go
    back. After 20 s in one and the same run construction ends it with the
