@@ -95,19 +95,21 @@ export default test<Act, State, { page: typeof page }>({
         ...breaks,
         ...[STOP, "Try again", "Cancel", "Close"]
           .filter((name) => controls.includes(name))
-          .map((name) => choice<Act>({ op: "press", name }, name === "Cancel" ? 2 : 4)),
+          .map((name) => choice<Act>({ op: "press", name }, 4)),
       ];
     }
     if (!state.read) return [choice<Act>({ op: "wait" })];
+    if (snap.look.focus === STOP && (state.broken !== null || state.granted)) {
+      // After "Cancel" the button has the focus: above all what makes it go.
+      const goes: Act = state.broken === null ? { op: "revoke" } : { op: "broken", broken: null };
+      return [choice(goes, 6), choice<Act>({ op: "press", name: STOP }, 2)];
+    }
     return [
       ...(state.broken === "session" || state.granted ? [] : [choice<Act>({ op: "grant" }, 6)]),
-      // Above all while the button has the focus, after "Cancel": it goes with the grant.
-      ...(state.broken !== "session" && state.granted
-        ? [choice<Act>({ op: "revoke" }, snap.look.focus === STOP ? 6 : 1)]
-        : []),
+      ...(state.broken !== "session" && state.granted ? [choice<Act>({ op: "revoke" })] : []),
       ...(controls.includes(STOP) ? [choice<Act>({ op: "press", name: STOP }, 6)] : []),
       ...(state.broken !== "session" && controls.includes(other(snap.look.path))
-        ? [choice<Act>({ op: "go" }, snap.look.path === "/" ? 5 : 1)]
+        ? [choice<Act>({ op: "go" }, snap.look.path === "/" ? 8 : 1)]
         : []),
       ...breaks,
     ];
