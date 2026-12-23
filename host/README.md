@@ -969,29 +969,26 @@ wants to update its library in the read-only volume.
 
 ## What is left for the operator
 
-1. **The game profile.** Follow `reforger/profile.example/README.md`: create
-   `~/stavka/server/profile/profile/stavka.json` on the host with the session,
-   the game's machine bearer and the Access service token for
-   `stavka.sands.red`. Then `pnpm mod:deploy`, or
-   `ssh silverblue podman exec stavka-host-agent host-agent start`. The
-   credentials stay on the host; nothing here reads them back. The profile's
-   `mission_epoch` is only what a server started without the image would use;
-   leave it at 1.
-2. **Game ports.** The unit publishes none. To let players in, add
-   `PublishPort=2001:2001/udp` (game) and, if wanted, `PublishPort=17777:17777/udp`
-   (Steam query) to the unit, open the same ports in the host firewall and on
-   the router, and `systemctl --user restart reforger-server`. Rootless
-   published UDP ports are untested on this host (`PRODUCT.md` S14), and a
-   server started with `-server <world>` has no server config, so its name,
-   password and visibility in the server browser are untested too.
-3. **Publishing.** The Tools are installed and the pack works offline
-   ("Packing for the Workshop", above). Publishing to the Workshop is the
-   owner's, from Workbench, and so is the `-config` server that loads the
-   Workshop addon. Nothing in the check loop or the loose-file server depends
-   on it.
-4. **Tailscale SSH policy.** From a developer machine `mod-check` and the
-   `pnpm mod:*` tasks use SSH in batch mode; if the policy asks for a browser
-   check they report `blocked` (`host_unreachable`) or fail rather than wait.
+As of 2026-12-23. The game, the bridge profile, the agent and the tunnel are on
+the host, and the live server plays matches with them; only the operator's own
+game client can join it. What is left makes it a public server, and each step
+is written down where it belongs:
+
+1. **Publish the addon to the Workshop**, from Workbench, with the owner's
+   Bohemia account: [docs/release/workshop.md](../docs/release/workshop.md).
+2. **Open the server to players**: the server configuration with its two
+   passwords, UDP 2001 and 17777 on the router, and the unit that publishes both
+   ports and loads the published addon:
+   [docs/release/server.md](../docs/release/server.md), "Install it". Published
+   UDP ports of a rootless container are untested on this host. The agent installs
+   no build on that server (`agent/README.md`).
+3. **Choose how the commands reach the host.** `STAVKA_HOST=local` works on the
+   host itself (above). From a developer machine they need SSH in batch mode under
+   the name in `STAVKA_HOST`; a Tailscale policy that asks for a browser check
+   makes them report `blocked` (`host_unreachable`) or fail rather than wait.
+
+A new host needs its bridge profile first: `reforger/profile.example/README.md`.
+The credentials in it stay on the host; nothing here reads them back.
 
 ## Findings on game 1.9.0.47
 
