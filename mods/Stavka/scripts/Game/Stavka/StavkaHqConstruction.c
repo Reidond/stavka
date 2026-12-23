@@ -883,7 +883,9 @@ class StavkaHqConstruction
     }
     if (task && system)
     {
+      StavkaHq.s_sCancelling = why;
       system.SetTaskState(task, SCR_ETaskState.CANCELLED);
+      StavkaHq.s_sCancelling = "";
       system.DeleteTask(task);
     }
     Finish(build, doneWhy, why);
@@ -2679,7 +2681,9 @@ class StavkaHqConstruction
         SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
         if (stale && system && !owed.placeAttempted && TaskRefusal(owed).IsEmpty())
         {
+          StavkaHq.s_sCancelling = "the commander seat was not Stavka's for " + LAPSE_SECONDS.ToString() + " s";
           system.SetTaskState(stale, SCR_ETaskState.CANCELLED);
+          StavkaHq.s_sCancelling = "";
           system.DeleteTask(stale);
           Print("[Stavka] build " + faction + ": " + owed.taskId + " cancelled through the game after the seat lapse.", LogLevel.NORMAL);
         }

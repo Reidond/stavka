@@ -88,6 +88,18 @@ class StavkaHq
   // Tasks this seat made or took over, by native task id, with the state last
   // logged.
   ref map<string, string> made = new map<string, string>();
+  // The base of each of them, for what is said when it ends.
+  ref map<string, string> madeTargets = new map<string, string>();
+  // How the reported tasks ended, oldest first (`hq.ended_tasks`), only for a
+  // Commander that asked: each entry is sent until a tick that carried it is
+  // acknowledged. `endedSent` of them are in the tick in flight.
+  static const int MAX_ENDED = 16;
+  bool reportEnded;
+  ref array<string> endedJson = {};
+  int endedSent;
+  // Why Stavka itself is cancelling a task right now, else empty
+  // (StavkaHqConstruction).
+  static string s_sCancelling;
   bool released;
   // Whether the game's AI commander acts in the seat while the Commander
   // cannot (Yield), and the Seize tasks the game's own fill made meanwhile.
@@ -290,6 +302,8 @@ class StavkaHq
     SCR_CampaignFactionCommanderHandlerComponent.StavkaHold(config.engineFaction);
     if (!s_Live) s_Live = new map<string, StavkaHq>();
     s_Live.Set(config.engineFaction, this);
+    SCR_Task.GetOnTaskStateChanged().Remove(OnTaskState);
+    SCR_Task.GetOnTaskStateChanged().Insert(OnTaskState);
     seatView = StavkaHqSeatComponent.Spawn();
     if (!seatView) Print("[Stavka] HQ: the map header flag could not be spawned; the map shows the game's own AI header.", LogLevel.WARNING);
     string squads = " No squads are spawned or ordered in this mode.";
@@ -598,7 +612,14 @@ class StavkaHq
       }
       taskJson.Insert(json + ",\"state\":" + StavkaWire.Quote(state) + squads + SeizeActivity(taskId) + "}");
     }
-    foreach (string ended : gone) made.Remove(ended);
+    foreach (string ended : gone)
+    {
+      // The game sets the final state just before it deletes a task, and
+      // TaskEnded has taken it off the list then: this one had none.
+      if (!released && made.Get(ended) == "ended") Ended(ended, "seize", madeTargets.Get(ended), "deleted", "");
+      made.Remove(ended);
+      madeTargets.Remove(ended);
+    }
     StavkaHqProvider establish = Provider("establish");
     SCR_CampaignFaction faction = OwnFaction();
     establishLive = 0;
@@ -612,6 +633,8 @@ class StavkaHq
       // Conservative: every fragment the provider gives counts toward the
       // live cap, also one dropped below as malformed or a duplicate.
       establishLive = fragments.Count();
+      map<string, string> before = new map<string, string>();
+      before.Copy(reportedEstablishTargets);
       reportedEstablishTargets.Clear();
       map<string, bool> reported = new map<string, bool>();
       foreach (string fragment : fragments)
@@ -627,8 +650,83 @@ class StavkaHq
         reportedEstablishTargets.Set(taskId, TargetOf(fragment));
         taskJson.Insert(fragment);
       }
+      foreach (string left, string leftTarget : before)
+      {
+        if (!reported.Contains(left) && !SCR_TaskSystem.GetTaskFromTaskID(left, false)) Ended(left, "establish", leftTarget, "deleted", "");
+      }
     }
     else if (released) ReleasedTasks(faction);
+  }
+
+  // The game set a state on a task, whoever asked for it: read only.
+  static void OnTaskState(SCR_Task task, SCR_ETaskState state)
+  {
+    if (!task || !s_Live) return;
+    string outcome;
+    if (state == SCR_ETaskState.COMPLETED) outcome = "completed";
+    else if (state == SCR_ETaskState.FAILED) outcome = "failed";
+    else if (state == SCR_ETaskState.CANCELLED) outcome = "cancelled";
+    else return;
+    foreach (string key, StavkaHq live : s_Live)
+    {
+      if (live && live.reportEnded) live.TaskEnded(task.GetTaskID(), outcome);
+    }
+  }
+
+  // A reported task ended. The game deletes it in the same frame, so it leaves
+  // the lists here: the game may make another under the same id at once.
+  void TaskEnded(string taskId, string outcome)
+  {
+    if (made.Contains(taskId))
+    {
+      string targetId = madeTargets.Get(taskId);
+      Ended(taskId, "seize", targetId, outcome, EndReason(outcome, registry.bases.Get(targetId)));
+      made.Remove(taskId);
+      madeTargets.Remove(taskId);
+    }
+    else if (reportedEstablishTargets.Contains(taskId))
+    {
+      Ended(taskId, "establish", reportedEstablishTargets.Get(taskId), outcome, EndReason(outcome, null));
+      reportedEstablishTargets.Remove(taskId);
+    }
+  }
+
+  // What the game shows at the moment it ends a task, or that Stavka does it.
+  // Empty when neither says anything: the game keeps no reason of its own.
+  string EndReason(string outcome, SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!s_sCancelling.IsEmpty()) return "Stavka cancelled it: " + s_sCancelling;
+    SCR_CampaignFaction faction = OwnFaction();
+    if (!faction) return "";
+    if (outcome == "completed" && base && base.GetCampaignFaction() == faction) return "the base is the faction's";
+    string reason;
+    if (outcome == "cancelled" && base && !base.IsHQRadioTrafficPossible(faction)) reason = "the base is out of the faction's radio reach";
+    if (faction.IsAICommander()) return reason;
+    if (!reason.IsEmpty()) reason += "; ";
+    return reason + "a player held the faction's commander role";
+  }
+
+  void Ended(string taskId, string kind, string targetId, string outcome, string reason)
+  {
+    if (!reportEnded) return;
+    string json = "{\"task_id\":" + StavkaWire.Quote(taskId) + ",\"kind\":" + StavkaWire.Quote(kind);
+    if (!targetId.IsEmpty()) json += ",\"target_id\":" + StavkaWire.Quote(targetId);
+    json += ",\"outcome\":" + StavkaWire.Quote(outcome);
+    if (!reason.IsEmpty()) json += ",\"reason\":" + StavkaWire.Quote(StavkaWire.Cut(reason));
+    if (endedJson.Count() >= MAX_ENDED)
+    {
+      endedJson.RemoveOrdered(0);
+      if (endedSent > 0) endedSent--;
+    }
+    endedJson.Insert(json + "}");
+    if (reason.IsEmpty()) reason = "no reason shown";
+    Print("[Stavka] HQ " + config.engineFaction + " task " + taskId + " ended: " + outcome + " (" + reason + ").", LogLevel.NORMAL);
+  }
+
+  void EndedAcknowledged()
+  {
+    for (int i = 0; i < endedSent && endedJson.Count() > 0; i++) endedJson.RemoveOrdered(0);
+    endedSent = 0;
   }
 
   // After the release: each establish task the provider last reported that
@@ -717,8 +815,10 @@ class StavkaHq
   {
     array<string> optionJson = {};
     foreach (StavkaHqOption option : options) optionJson.Insert(OptionJson(option));
+    string ended;
+    if (!endedJson.IsEmpty()) ended = ",\"ended_tasks\":" + StavkaSnapshot.Join(endedJson);
     return "{\"revision\":" + revision.ToString() + ",\"seat\":" + StavkaWire.Quote(seat) + ",\"options\":" + StavkaSnapshot.Join(optionJson)
-      + ",\"tasks\":" + StavkaSnapshot.Join(taskJson) + "}";
+      + ",\"tasks\":" + StavkaSnapshot.Join(taskJson) + ended + "}";
   }
 
   // `select_hq_task`: the Commander picks one option of a revision it saw.
@@ -768,6 +868,7 @@ class StavkaHq
       return;
     }
     made.Set(taskId, "created");
+    madeTargets.Set(taskId, chosen.targetId);
     Print("[Stavka] HQ " + config.engineFaction + " select " + command.id + ": native task " + taskId + " (Seize " + chosen.targetId + ") " + how + " the " + faction.GetFactionKey() + " AI commander seat; visible to the faction's players.", LogLevel.NORMAL);
     registry.Result(command.id, "completed", taskId);
     if (s_OnTaskMade) s_OnTaskMade.Invoke(faction.GetFactionKey(), taskId, base);

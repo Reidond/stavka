@@ -565,6 +565,32 @@ task drops out. After the release no seat-change event fires and nothing
 claims the seat back; the release event alone ends Stavka's work. A player
 in the role is not a release: tasks stay the provider's.
 
+**How a task ended.** The game sets a task's final state and deletes the task in
+the same frame, so a look once a second only finds it gone. The seat therefore
+listens to `SCR_Task.GetOnTaskStateChanged()`. To a Commander that sent
+`config_updates.report_ended_tasks` it says on `hq.ended_tasks` how each task it
+reported ended, on every tick until one is acknowledged, at most the newest 16:
+
+```json
+{"task_id":"US_SeizeCampaignMilitaryBase_47","kind":"seize","target_id":"base-Farm","outcome":"cancelled","reason":"the base is out of the faction's radio reach"}
+```
+
+`outcome` is the state the game set: `completed`, `failed` or `cancelled`.
+`deleted` is a task that is gone with no final state seen. The game keeps no
+reason, so `reason` is only what can be read from it at that moment:
+
+| `reason`                                       | Read from                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------ |
+| `the base is the faction's`                    | A completed Seize task whose base the faction holds          |
+| `the base is out of the faction's radio reach` | A cancelled Seize task: `IsHQRadioTrafficPossible()` is false |
+| `a player held the faction's commander role`   | Any other end while the role was a player's                  |
+| `Stavka cancelled it: <why>`                   | Construction gave the Establish task up (its own section)    |
+
+The second and third can both hold; then both are given, with `; ` between them.
+Anything else, such as a Game Master's cancel, has no reason. A task still live
+when the seat is given back for good is not followed further. In the log:
+`[Stavka] HQ US task US_SeizeCampaignMilitaryBase_47 ended: cancelled (…).`
+
 **For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the
 unreleased seat or null; `InControl()` is false while it is lent to the game. `GetOnTaskMade()` is invoked (faction, task id, base)
 after a Stavka selection is read back, whether it made the task or took one

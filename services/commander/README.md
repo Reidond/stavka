@@ -139,9 +139,13 @@ Models read that as a lost fight, so neither document says it:
   that joined or are no longer reported with the squads and men then alive, and
   on the native seat each task's start, every new step and its end with the
   squads, men, supplies and build last reported. It keeps the newest
-  `TIMELINE_LIMIT` (100) facts and counts the rest. The addon gives no reason for
-  a task's end, so the timeline has none; it says who holds the task's base in
-  that tick, and an earlier holder only as "last known".
+  `TIMELINE_LIMIT` (100) facts and counts the rest. A task's end says how the
+  game ended it when the addon reports that (`hq.ended_tasks`), and never
+  guesses otherwise; it says who holds the task's base in that tick, and an
+  earlier holder only as "last known".
+- The native seat's general is shown the last `ENDED_TASKS_LIMIT` (8) of those
+  ends (`Tactical.ended_tasks`), with a paragraph of instructions about them.
+  An addon that does not report them leaves both prompts as they were.
 
 ## When the general is called
 
