@@ -372,9 +372,15 @@ export const outcomeText = (
     : `${result} · winner ${outcome.winner_factions.join(", ")} · ${outcome.end_reason}`;
 };
 
-/** A match that is over, in one line: which one it was, and how it ended. */
+/**
+ * A match that is over, in one line: which one it was, and how it ended. Of a
+ * match without a map an older Commander kept only the debrief, so nothing is
+ * said of what the game reported.
+ */
 export const matchText = (match: Match): string =>
-  `Epoch ${match.mission_epoch} · ${match.map_name ?? "map not kept"} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
+  match.map_name === null
+    ? `Epoch ${match.mission_epoch} · only its debrief was kept`
+    : `Epoch ${match.mission_epoch} · ${match.map_name} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
 
 /** Above the native task table: a created task is not evidence that anyone carried it out. */
 export const HQ_EXECUTION_NOT_REPORTED =
