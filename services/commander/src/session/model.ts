@@ -1,4 +1,4 @@
-import { AiGrant, DebriefCause, DebriefWithoutModel, Match } from "@stavka/commander-api";
+import { AiGrant, DebriefCause, DebriefWithoutModel, Match, Refusal } from "@stavka/commander-api";
 import {
   type Command,
   CommanderMode,
@@ -331,6 +331,8 @@ export const Meta = Schema.Struct({
   outcome: Schema.optionalKey(
     Schema.NullOr(Schema.Struct({ ...MissionOutcome.fields, reported_at_ms: Nat })),
   ),
+  /** The last refused game call, until a connect or a tick is accepted again. Optional, as above. */
+  refusal: Schema.optionalKey(Schema.NullOr(Refusal)),
 });
 export type Meta = typeof Meta.Type;
 

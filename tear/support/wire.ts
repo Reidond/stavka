@@ -204,6 +204,13 @@ export interface Detail {
     readonly hq_mode?: true;
     readonly hq_squads?: true;
     readonly hq_construction?: true;
+    /** The last refused game call, until the game is accepted again. */
+    readonly refusal?: {
+      readonly call: string;
+      readonly status: number;
+      readonly undecoded: boolean;
+      readonly message: string;
+    };
     /** How the game ended the epoch, as it first reported it. */
     readonly outcome?: {
       readonly winner_factions: ReadonlyArray<string>;

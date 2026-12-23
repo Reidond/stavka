@@ -1,3 +1,4 @@
+import { type GameCall, SessionParams } from "@stavka/commander-api";
 import {
   Acknowledgement,
   decodeConnectRequest,
@@ -8,17 +9,18 @@ import {
   encodeConnectResponse,
   encodeGameReply,
   encodeTickResponse,
+  Envelope,
   type GameBodyError,
   MAX_BODY_BYTES,
 } from "@stavka/protocol";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { AppApi, CurrentIdentity, errorBody, type GameError } from "../api";
 import { authorizeMachine } from "./machine";
 import { type AppSettings, type Misconfigured, Settings } from "./settings";
-import { Commander, describeFailure } from "./upstream";
+import { Commander, type CommanderClient, describeFailure } from "./upstream";
 
 const refuse = (error: GameError): Effect.Effect<never, GameError> => Effect.fail(error);
 
@@ -161,9 +163,34 @@ const reply = (body: string) =>
     headers: { "cache-control": "no-store" },
   });
 
+/** Whose call a body was that does not decode: its epoch too, when that can be read. */
+const NamedSession = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.Struct({ ...SessionParams, mission_epoch: Envelope.mission_epoch }),
+      Schema.Struct(SessionParams),
+    ]),
+  ),
+);
+
+/**
+ * The addon stops for good on a message that does not decode, or builds it
+ * again when it is a tick. When the body still names a session, the Commander
+ * is told, so that the owner sees it there; nothing else of the body goes on.
+ * The game's answer is the same whether or not that worked.
+ */
+const tellSession = (commander: CommanderClient, call: GameCall, bytes: Uint8Array) =>
+  NamedSession(new TextDecoder().decode(bytes)).pipe(
+    Effect.flatMap((session) => commander.game.undecoded({ payload: { ...session, call } })),
+    Effect.catch((error) =>
+      Effect.logWarning(`a refused ${call} was not kept: ${describeFailure(error)}`),
+    ),
+  );
+
 /** Admit, read the raw bytes, decode strictly, forward, encode the reply. */
 const ingress =
   <Message, Reply>(steps: {
+    readonly refused: (bytes: Uint8Array) => Effect.Effect<unknown>;
     readonly settings: Effect.Effect<AppSettings, Misconfigured>;
     readonly decode: (body: Uint8Array) => Effect.Effect<Message, GameBodyError>;
     readonly forward: (message: NoInfer<Message>) => Effect.Effect<Reply, unknown>;
@@ -173,7 +200,10 @@ const ingress =
     Effect.gen(function* () {
       yield* admit(request, steps.settings);
       const bytes = yield* readRawBody(request);
-      const message = yield* steps.decode(bytes).pipe(Effect.mapError(bodyError));
+      const message = yield* steps.decode(bytes).pipe(
+        Effect.tapErrorTag("InvalidMessage", () => steps.refused(bytes)),
+        Effect.mapError(bodyError),
+      );
       const result = yield* steps.forward(message).pipe(Effect.catch(commanderError));
       const body = yield* steps.encode(result).pipe(Effect.mapError(replyError));
       return reply(body);
@@ -185,11 +215,13 @@ export const GameHandlersLive = HttpApiBuilder.group(AppApi, "game", (handlers) 
   Effect.gen(function* () {
     const commander = yield* Commander;
     const settings = (yield* Settings).get;
+    const refused = (call: GameCall) => (bytes: Uint8Array) => tellSession(commander, call, bytes);
     return handlers
       .handleRaw(
         "connect",
         ingress({
           settings,
+          refused: refused("connect"),
           decode: decodeConnectRequest,
           forward: (payload) => commander.game.connect({ payload }),
           encode: encodeConnectResponse,
@@ -199,6 +231,7 @@ export const GameHandlersLive = HttpApiBuilder.group(AppApi, "game", (handlers) 
         "map",
         ingress({
           settings,
+          refused: refused("map"),
           decode: decodeMapRequest,
           forward: (payload) => commander.game.map({ payload }),
           encode: encodeAcknowledgement,
@@ -208,6 +241,7 @@ export const GameHandlersLive = HttpApiBuilder.group(AppApi, "game", (handlers) 
         "tick",
         ingress({
           settings,
+          refused: refused("tick"),
           decode: decodeTickRequest,
           // The client's argument is a union per tick type, so narrow before calling.
           forward: (payload) =>
@@ -221,6 +255,7 @@ export const GameHandlersLive = HttpApiBuilder.group(AppApi, "game", (handlers) 
         "disconnect",
         ingress({
           settings,
+          refused: refused("disconnect"),
           decode: decodeDisconnectRequest,
           forward: (payload) => commander.game.disconnect({ payload }),
           encode: encodeAcknowledgement,
