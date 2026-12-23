@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bundle": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/host-agent.mjs --banner:js=\"import{createRequire}from'node:module';const require=createRequire(import.meta.url);\"",
+    "bundle": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/host-agent.mjs --banner:js=\"import{createRequire as bannerRequire}from'node:module';const require=bannerRequire(import.meta.url);\"",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
