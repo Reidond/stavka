@@ -260,6 +260,26 @@ modded class SCR_CampaignMilitaryBaseComponent
   {
     AddRegularSupplyPackage(GetCampaignFaction());
   }
+
+  // The radio range an antenna built at the base would give it, set the way
+  // the game's RecalculateRadioRange ends: the transceivers, the range the
+  // base itself reports, the coverage. For a run that needs a base's radio to
+  // reach farther than it does at the start.
+  void StavkaRangeNow(float range)
+  {
+    if (m_RadioComponent)
+    {
+      for (int i = 0, count = m_RadioComponent.TransceiversCount(); i < count; i++)
+      {
+        RelayTransceiver transceiver = RelayTransceiver.Cast(m_RadioComponent.GetTransceiver(i));
+        if (transceiver) transceiver.SetRange(range);
+      }
+    }
+    m_fRadioRange = range;
+    Replication.BumpMe();
+    OnRadioRangeChanged();
+    SCR_RadioCoverageSystem.UpdateAll(true);
+  }
 }
 
 modded class StavkaHqLogistics

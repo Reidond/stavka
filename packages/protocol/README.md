@@ -171,9 +171,12 @@ a mission the key is left out, never sent as 0. No enemy positions or counts.
 
 The label of a `seize` option says `Seize control point <name>` when the base
 is one of the control points that win the game, as the faction's map marks
-them, and `Seize <name>` for any other. It is part of the option, so the
-revision covers it. A label without the mark, from an older addon, only leaves
-the model to choose by distance.
+them, and `Seize <name>` for any other. A note may follow with the base's own
+radio range, as the game has it: `; relays radio <n> m around it`, so taking the
+base brings the bases within that distance into reach, or `; relays no radio`
+(harbours, piers and the airport). It is part of the option, so the
+revision covers it. A label without the mark or the note, from an older addon,
+only leaves the model to choose by distance.
 
 The label of an `establish` option names the site and the base it leads to:
 `Establish base at grid <grid> toward <name> (<distance> m)`. Three facts may
