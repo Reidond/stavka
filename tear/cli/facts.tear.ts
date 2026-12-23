@@ -173,8 +173,8 @@ const CASES: Readonly<Record<string, Case>> = {
   "the matches before this one": {
     args: ["session", "matches", ...ONE],
     told: answer(`${S}/matches`, { matches: NIGHT }),
-    says: ["Epoch 2 · Arland", "Won · winner OPFOR · SCORE", "Epoch 1", "Not reported"],
-    never: ["null", "--before"],
+    says: ["Epoch 2 · Arland", "Won · winner OPFOR · SCORE", "Epoch 1 · only its debrief was kept"],
+    never: ["null", "--before", "Not reported"],
   },
   "a page of matches": {
     args: ["session", "matches", ...ONE, "--limit", "1"],

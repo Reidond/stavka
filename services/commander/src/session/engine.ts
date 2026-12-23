@@ -2216,7 +2216,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   };
 
   const startSergeants = (state: State) =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
       const { meta, now } = state;
       if (
         meta.mode !== "llm" ||
@@ -2243,6 +2243,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       // for the next one, events for triage included.
       const roundAt = meta.sergeant_round_at_ms ?? null;
       if (roundAt !== null && now - roundAt < settings.sergeantRoundMs) return null;
+      const orders = currentOrders(yield* repo.listCommands(meta.mission_epoch, OPEN));
       const cases: Array<SergeantCase> = [];
       for (const group of state.world.groups) {
         const memory = memoryOf(state, group.id);
@@ -2256,6 +2257,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         const entry = sergeantCase(
           group,
           memory,
+          orders[group.id],
           state.world,
           now,
           settings,
