@@ -4,15 +4,18 @@
 // trial is one game session and one tab.
 import { host } from "@anomaly/tear/mbt";
 
-import { FACTION, type Stack, stavka } from "./stack.ts";
+import { FACTION, type Stack, stavka, TIERS } from "./stack.ts";
 import { Edge, type Link, type Look, Tab, type Write } from "./war-room.ts";
 import {
   connect,
+  deltaTick,
   type Detail,
   disconnect,
   fullTick,
+  type Group,
   group,
   OBJECTIVES,
+  tickReply,
   type Vector3,
 } from "./wire.ts";
 
@@ -27,6 +30,12 @@ export type Call =
   | { readonly as: "mission"; readonly seat: Seat }
   /** The owner grants AI for the running mission, from elsewhere. */
   | { readonly as: "grant" }
+  /** The provider refuses the general's calls from now on, or answers them again. */
+  | { readonly as: "model"; readonly refuses: boolean }
+  /** A whole company of new squads joins the mission, and the game collects an order for each. */
+  | { readonly as: "company" }
+  /** The page has shown this text. */
+  | { readonly as: "shows"; readonly text: string }
   /** The game ends the mission and leaves. */
   | { readonly as: "mission-ends" }
   /** Presses the control with this name, in the open dialog when there is one. */
@@ -41,6 +50,8 @@ export interface Snap {
   readonly writes: ReadonlyArray<Write>;
   /** The running mission's epoch; 0 before the first. */
   readonly epoch: number;
+  /** The id of every command the game received, in the order it did. */
+  readonly commands: ReadonlyArray<string>;
   /** The session as the Commander has it, or `null` before the first mission. */
   readonly summary: Detail["summary"] | null;
 }
@@ -52,6 +63,11 @@ export interface Trial {
   readonly speed: number;
   readonly tab: Tab;
   epoch: number;
+  /** The running mission's last tick. */
+  tickId: number;
+  readonly commands: string[];
+  /** The script entries that refuse the general. */
+  refusals: ReadonlyArray<number>;
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -65,6 +81,18 @@ const until = async (trial: Trial, what: string, met: (look: Look) => boolean): 
     const look = await trial.tab.look();
     if (met(look)) return look;
     if (Date.now() > deadline) throw new Error(`the tab never showed ${what}: ${look.text}`);
+    await sleep(50);
+  }
+};
+
+/**
+ * The page has read what a press made it read, however long the machine takes
+ * over it. One that never says so is left to the model's own check.
+ */
+const read = async (trial: Trial): Promise<void> => {
+  const deadline = Date.now() + SHOWN_WITHIN_MS;
+  while (/Loading|Reading (older|the) /.test((await trial.tab.look()).text)) {
+    if (Date.now() > deadline) return;
     await sleep(50);
   }
 };
@@ -122,6 +150,36 @@ export const startMission = async (
   trial.epoch = epoch;
 };
 
+/** Ticks once more, and keeps the commands of the reply. */
+const tick = async (trial: Trial, groups: ReadonlyArray<Group> | null): Promise<number> => {
+  const { epoch, tickId, stack, session } = trial;
+  const reply = await stack.game("tick", {
+    ...(groups === null
+      ? deltaTick({ epoch, tickId: tickId + 1, sinceTick: tickId })
+      : fullTick({ epoch, tickId: tickId + 1, groups })),
+    session_id: session,
+  });
+  const answer = tickReply(reply);
+  if (answer === null) throw new Error(`tick ${tickId + 1} answered ${reply.status}`);
+  trial.tickId += 1;
+  trial.commands.push(...answer.commands.map((command) => command.command_id));
+  return answer.commands.length;
+};
+
+/** As many squads as one tick reply has room for orders. */
+const COMPANY = 64;
+
+const company = async (trial: Trial): Promise<void> => {
+  const squads = Array.from({ length: COMPANY }, (_, at) =>
+    group(`g-${trial.epoch}-${trial.tickId}-${at}`, at % 20),
+  );
+  let ordered = await tick(trial, squads);
+  while (ordered < COMPANY) {
+    await sleep(100);
+    ordered += await tick(trial, null);
+  }
+};
+
 const summaryOf = async (trial: Trial): Promise<Detail["summary"] | null> => {
   if (trial.epoch === 0) return null;
   const reply = await trial.stack.operator("GET", `/sessions/${trial.session}/factions/${FACTION}`);
@@ -133,17 +191,32 @@ const inWarRoom = (look: Look): boolean => look.path.startsWith("/sessions/");
 /**
  * The tab opens on `page`; `{session}` is the war room of the trial's
  * session, which then has a mission from the start. `speed`: how many times
- * faster than the wall the tab's clock runs.
+ * faster than the wall the tab's clock runs. `commanderVars`: the Commander's
+ * tuning variables, as for `stavka`.
  */
-export const ownerTabHost = (page: string, speed: number) =>
+export const ownerTabHost = (
+  page: string,
+  speed: number,
+  commanderVars: Readonly<Record<string, string>> = {},
+) =>
   host<Trial, Call, boolean, Snap>({
     async open() {
-      const stack = await stavka();
+      const stack = await stavka(commanderVars);
       const session = stack.nextSession();
       const path = page.replace("{session}", `/sessions/${session}/${FACTION}`);
       const edge = await Edge.open(stack, session);
       const tab = await Tab.open(`${edge.origin}${path}`, speed);
-      const trial: Trial = { stack, session, edge, speed, tab, epoch: 0 };
+      const trial: Trial = {
+        stack,
+        session,
+        edge,
+        speed,
+        tab,
+        epoch: 0,
+        tickId: 0,
+        commands: [],
+        refusals: [],
+      };
       await until(trial, "the shell", (look) => look.text !== "");
       return trial;
     },
@@ -152,6 +225,7 @@ export const ownerTabHost = (page: string, speed: number) =>
       switch (call.as) {
         case "mission":
           await startMission(trial, call.seat);
+          trial.tickId = 0;
           await until(
             trial,
             `mission epoch ${trial.epoch}`,
@@ -169,6 +243,30 @@ export const ownerTabHost = (page: string, speed: number) =>
           );
           await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
           return true;
+        case "model":
+          await stack.clearScript(trial.refusals);
+          trial.refusals = call.refuses
+            ? await stack.scriptModelCalls([
+                {
+                  model: TIERS["stavka/commander"].model,
+                  times: 0,
+                  answer: {
+                    status: 401,
+                    json: { errors: [{ code: 2009, message: "invalid key" }] },
+                  },
+                },
+              ])
+            : [];
+          return true;
+        case "company":
+          await company(trial);
+          await until(trial, `tick ${trial.tickId}`, (look) =>
+            look.text.includes(`(tick ${trial.tickId})`),
+          );
+          return true;
+        case "shows":
+          await until(trial, `"${call.text}"`, (look) => look.text.includes(call.text));
+          return true;
         case "mission-ends":
           await accepted(
             "disconnect",
@@ -183,6 +281,7 @@ export const ownerTabHost = (page: string, speed: number) =>
           const pressed = await trial.tab.press(call.name);
           // The page answers a press at once; a write it sends comes back within this.
           await sleep(250);
+          await read(trial);
           return pressed;
         }
         case "fault": {
@@ -205,12 +304,14 @@ export const ownerTabHost = (page: string, speed: number) =>
         look: await trial.tab.look(),
         writes: [...trial.edge.writes],
         epoch: trial.epoch,
+        commands: [...trial.commands],
         summary: await summaryOf(trial),
       };
     },
     async close(trial) {
       await trial.tab.close();
       await trial.edge.close();
+      await trial.stack.clearScript(trial.refusals);
       if (trial.epoch === 0) return;
       await trial.stack.game("disconnect", {
         ...disconnect(trial.epoch, "trial_over"),
