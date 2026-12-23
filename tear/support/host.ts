@@ -14,6 +14,7 @@ import {
   type TakenCall,
   withoutClock,
 } from "./stack.ts";
+import type { Detail } from "./wire.ts";
 
 /**
  * One request. The host fills in what only it knows: the trial's `session_id`
@@ -72,6 +73,8 @@ export interface Trial {
   readonly openedAt: number;
   /** Whether a look opens every match of the session (`Snap.matches`). */
   readonly opensMatches: boolean;
+  /** Whether a look reads what the general's tier has spent (`Snap.spentUsd`). */
+  readonly readsSpend: boolean;
   /** The scripted provider answers of the trial, dropped when it closes. */
   readonly scripted: number[];
 }
@@ -94,6 +97,11 @@ export interface Snap {
   readonly matches: Readonly<Record<number, HttpReply>>;
   /** The epochs of the list of matches that are over, read two at a time to its end, in such a host. */
   readonly listed: ReadonlyArray<number>;
+  /**
+   * What the general's tier has spent, those of earlier trials included, in a host made with
+   * `spend`. It is read after all of the above, and only grows: a cap above it was not reached.
+   */
+  readonly spentUsd: number;
   /** Every faction's view, by faction, in a host of several factions; the first is also above. */
   readonly sides: Readonly<Record<string, { readonly detail: unknown; readonly debrief: unknown }>>;
 }
@@ -217,6 +225,15 @@ const listMatches = async (trial: Trial, detail: unknown): Promise<ReadonlyArray
   }
 };
 
+const spentUsd = async (trial: Trial): Promise<number> => {
+  if (!trial.readsSpend) return 0;
+  const { body } = await trial.stack.operator("GET", "/models/usage");
+  const { rows } = body as { rows: ReadonlyArray<{ tier: string; spend_usd: number }> };
+  return rows
+    .filter((row) => row.tier === "stavka/commander")
+    .reduce((sum, row) => sum + row.spend_usd, 0);
+};
+
 const observe = async (trial: Trial): Promise<Snap> => {
   const [views, scripted] = await Promise.all([
     Promise.all(trial.factions.map((faction) => observeSide(trial, faction))),
@@ -228,6 +245,7 @@ const observe = async (trial: Trial): Promise<Snap> => {
     scripted,
     matches: await openMatches(trial, first.detail),
     listed: await listMatches(trial, first.detail),
+    spentUsd: await spentUsd(trial),
     resendDue: trial.stack.now() - trial.openedAt >= RESEND_MS,
     sides: Object.fromEntries(
       trial.factions.map((faction, index) => [
@@ -250,18 +268,44 @@ const progress = async (trial: Trial): Promise<string> => {
   return JSON.stringify([sides, calls, Object.values(snap.matches).map(debriefOf)]);
 };
 
+/** How long a trial that is over waits for its model calls. */
+const CALLS_END_MS = 10_000;
+
+/**
+ * Waits until no model call of the trial's sessions is open. The stand-in
+ * answers all of them once the trial's fake service is gone, but the general is
+ * asked once more after an answer that fails its schema, and a disconnect
+ * starts a debrief. Such a call would reach the next trial's service, which
+ * does not know it, and end there at the most it can cost.
+ */
+const callsEnd = async (trial: Trial): Promise<void> => {
+  const deadline = Date.now() + CALLS_END_MS;
+  while (Date.now() < deadline) {
+    const sides = await Promise.all(trial.factions.map((faction) => observeSide(trial, faction)));
+    const open = sides.some(({ detail, debrief }) => {
+      const { decisions } = (detail ?? { decisions: [] }) as Pick<Detail, "decisions">;
+      const written = debrief as { readonly status: string } | null;
+      return decisions.some(({ status }) => status === "pending") || written?.status === "writing";
+    });
+    if (!open) return;
+    await sleep(20);
+  }
+};
+
 /**
  * The deployment as one host. `commanderVars` are the Commander's tuning
  * variables for this test's stack. A test that declares the fake service
  * `llm` gets every model call of the trial as an open call on it. `moves`: a
  * test can move the clock of the stack forward. `matches`: every look opens
- * every match of the session and reads their list, too.
+ * every match of the session and reads their list, too. `spend`: and reads what
+ * the general's tier has spent.
  */
 export const stavkaHost = (
   commanderVars: Readonly<Record<string, string>> = {},
   factions: ReadonlyArray<string> = [FACTION],
   moves = false,
   matches = false,
+  spend = false,
 ) =>
   host<Trial, Call, HttpReply, Snap>({
     async open(ctx) {
@@ -274,6 +318,7 @@ export const stavkaHost = (
         settled: null,
         openedAt: stack.now(),
         opensMatches: matches,
+        readsSpend: spend,
         scripted: [],
       };
     },
@@ -300,5 +345,6 @@ export const stavkaHost = (
           reason: "trial_over",
         });
       }
+      await callsEnd(trial);
     },
   });
