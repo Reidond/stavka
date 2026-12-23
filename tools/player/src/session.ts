@@ -46,20 +46,25 @@ const running = (container: string) =>
     Effect.map((names) => names.split("\n").includes(container)),
   );
 
-/**
- * Whether the process `up` left behind still waits for a slot or runs this
- * session's server. Its number may be another process's by now; the run's name
- * after `player-server` is this session's alone.
- */
-const launched = ({ run, launcher }: Session) =>
+/** When a process began, in the kernel's ticks since the machine did; `undefined` once it has ended. */
+const beganAt = (pid: number) =>
   Effect.try({
-    try: () => readFileSync(`/proc/${launcher}/cmdline`, "utf8").split("\0"),
-    catch: () => new NotReady({ message: `process ${launcher} has ended` }),
+    try: () => readFileSync(`/proc/${pid}/stat`, "utf8"),
+    catch: () => new NotReady({ message: `process ${pid} has ended` }),
   }).pipe(
-    Effect.map((words) =>
-      words.some((word, at) => word.endsWith("/player-server") && words[at + 1] === run),
-    ),
-    Effect.catchTag("NotReady", () => Effect.succeed(false)),
+    // The name in brackets may hold anything; the state and the times come after it.
+    Effect.map((stat) => stat.slice(stat.lastIndexOf(")") + 2).split(" ")),
+    Effect.map(([state, ...rest]) => (state === "Z" ? undefined : rest[18])),
+    Effect.catchTag("NotReady", () => Effect.succeed(undefined)),
+  );
+
+/**
+ * Whether the process `up` left behind still waits for a slot or runs the
+ * server. Its number may be another process's by now, but not with its beginning.
+ */
+const launched = ({ launcher }: Session) =>
+  beganAt(launcher.pid).pipe(
+    Effect.map((began) => began !== undefined && began === launcher.began),
   );
 
 /** End it, and the server's container, whose name carries the run too. True when both are gone. */
@@ -106,7 +111,7 @@ export const up = (name: string | undefined, parameters: ReadonlyArray<string>) 
     const slotLog = join(playDirectory(run), "slot.log");
     const detached = 'log="$1"; shift; setsid "$@" >"$log" 2>&1 < /dev/null & echo $!';
     const server = [bin("test-slot"), "--wait", String(SLOT_SECONDS), bin("player-server"), run];
-    const launcher = Number(
+    const pid = Number(
       yield* captureOutput("bash", [
         "-c",
         detached,
@@ -116,6 +121,7 @@ export const up = (name: string | undefined, parameters: ReadonlyArray<string>) 
         ...parameters,
       ]),
     );
+    const launcher = { pid, began: (yield* beganAt(pid)) ?? "" };
     const session: Session = { run, recording: run, launcher };
     writeFileSync(SESSION_FILE, JSON.stringify(session), { mode: 0o600 });
     yield* Console.error(`player: starting the server of '${run}' in a test slot`);
@@ -256,11 +262,11 @@ export const down = Effect.gen(function* () {
   }
   // The server runs, starts this moment or still waits for its slot.
   if (yield* launched(session)) {
-    yield* captureOutput("kill", ["-TERM", "--", `-${session.launcher}`]).pipe(Effect.ignore);
+    yield* captureOutput("kill", ["-TERM", "--", `-${session.launcher.pid}`]).pipe(Effect.ignore);
   }
   if (!(yield* until(ends(session), (gone) => gone, 30)).ok) {
     return yield* new NotReady({
-      message: `process ${session.launcher} still runs the server of '${session.run}'; \`pnpm player down\` again`,
+      message: `process ${session.launcher.pid} still runs the server of '${session.run}'; \`pnpm player down\` again`,
     });
   }
   rmSync(SESSION_FILE, { force: true });

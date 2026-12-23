@@ -1,7 +1,7 @@
 import { unreachableAdvice } from "@stavka/app/view/host";
 import { operatorErrorStatus } from "@stavka/operator-api";
 import { Data, Runtime, Schema } from "effect";
-import { HttpClientError } from "effect/unstable/http";
+import { HttpClientError } from "effect/http";
 
 /**
  * How a command ended when it did not succeed.

@@ -43,7 +43,7 @@ That is on the host itself; from a developer machine, through `ssh`.
   volume read-only). `/addons/StavkaTools` is left out while `tools/` does not
   exist.
   The container has no network, except for the scenarios the list marks
-  `outbound` (`seize`, `capture`, `stats`), which get rootless `pasta` as
+  `outbound` (`seize`, `combat`, `capture`, `stats`), which get rootless `pasta` as
   `host/reforger/run-check.sh` gives them. It never touches a container with
   another name, including a plain `reforger-test`.
 - Every HTTP request needs `Authorization: Bearer <machine bearer>`. The
@@ -372,7 +372,8 @@ builds `localhost/stavka/host-agent:<first 12 characters of the commit>` with
 the label `stavka.commit`, keeps the image the agent runs as `:previous` if
 that agent answers (after an update that failed, the `:previous` before it
 stays), moves `:latest` to the new image, restarts `stavka-host-agent.service` and
-prints the agent's `doctor` report, whose `agent_version` says what answers.
+prints the agent's `doctor` report, whose `agent` finding says what answers: the
+version and the commit the image was built from.
 Only that unit is restarted: the game server and the tunnel keep running, and
 an install or a check in progress is cut short ("When the agent stops in the
 middle", above).

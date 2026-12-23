@@ -6,7 +6,7 @@ plans, reacts, adapts and can explain itself.
 
 | | |
 |---|---|
-| **Written** | 2026-12-10. Checked against the code, the merged pull requests and the recorded runs on 2026-12-22 |
+| **Written** | 2026-12-10. Checked against the code, the merged pull requests and the recorded runs on 2026-12-23 |
 | **Status** | Milestones M0 to M3 are built, with gaps listed in section 11. M4, the public release, is not done |
 | **Previous design and code** | `git show f4efa4d:PRODUCT.md`; implementation at `f4efa4d` |
 | **Engine findings** | [ENGINE_RESEARCH.md](ENGINE_RESEARCH.md) |
@@ -37,9 +37,10 @@ model key or a local model. Stavka differs where a player can check it: nobody
 but the operator sets up, hosts or pays for anything; on the HQ path the model
 sits in the game's own commander seat, changes none of the mode's rules and
 tasks players through the game's own task list; and the commander's debrief
-says what it saw, what it intended and what failed. **Not built:** a debrief or
-an intent that a player can read. Today the war room and the debrief are shown
-to the operator only.
+says what it saw, what it intended and what failed. **Not built:** a debrief
+that a player can read. Today the war room and the debrief are shown to the
+operator only; on the HQ path the side's players read the model's intent on
+their map (section 8).
 
 **Release 0.1 ships three things and nothing else.**
 
@@ -789,7 +790,8 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
   `known_enemies_upserted`, `known_enemies_expired` and `resources`, and `hq`
   in a native-seat epoch.
 - `commander_status` holds `mode` (`rule`, `llm` or `degraded`), `connected`,
-  `decision_pending`, `active_groups` and `doctrine`.
+  `decision_pending`, `active_groups` and `doctrine`, and optionally `intent`,
+  the HQ general's line for its side's players (section 8).
 - `config_updates` may set `full_snapshot_interval`,
   `delta_movement_threshold_meters`, `contact_expiry_seconds` and
   `detection_range_meters`, and may ask for `capturable` with
@@ -895,7 +897,10 @@ or 413 for its size).
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
 the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
-resent up to three times. In a native-seat epoch three failed requests in a
+resent up to three times, and for a 401 or 403 on a session that was connected,
+which is retried in the same way for ten minutes before it stops the bridge
+(a key that is being replaced is refused for a while). Each case is one line in
+the server log (`mods/Stavka/README.md`, "When Stavka does not command"). In a native-seat epoch three failed requests in a
 row lend the seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
@@ -1045,9 +1050,6 @@ direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
 the model's intent in one line under it, and the side's players get a popup when
 Stavka takes, hands over or takes back the seat. The other side is told neither.
-On a real client all of it works only when the addon has its resource database,
-as a packed one has; from loose files, as on the live host, the header reads
-"AI" and no popup comes (#278).
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.
@@ -1108,9 +1110,12 @@ player` (`host/README.md`, "Playing it") a real client played the US side under
 the scripted commander on 2026-12-23, twice each: it joined, deployed and found
 the commander's tasks in the map's list; took one of Stavka's soldiers and let
 them go; took the role and gave it back; and went on foot with an AI squad to
-the base it seized. With the deployed Commander and a live model, one retail client and no squads: USSR and
-US runs on 2026-12-15 (section 11). **Not shown:** the deployed Commander and a
-live model with squads and construction in a real game.
+the base it seized. With the deployed Commander and a live model, one retail
+client and no squads: USSR and US runs on 2026-12-15 (section 11). With the
+deployed Commander, Opus 5.6, squads and construction on both seats and no
+player: 48 minutes on 2026-12-23, ended by the operator; the US took four bases
+and built three, the USSR took three and built two. **Not shown:** the same with
+players.
 
 ### Scale
 
@@ -1131,9 +1136,8 @@ build 26634883, game 1.9.0.42. Run data lives under `~/stavka`. `host/README.md`
 is the operating manual.
 
 The live server plays the addon's Conflict Arland world with the profile's
-credentials and publishes no port. It still runs the addon build of 2026-12-11
-(`b-20261211T195647-f2c24c095ed8`), which has neither the HQ seat nor anything
-merged since.
+credentials and publishes no port. Since 2026-12-23 it runs the addon build
+`b-20261223T121446-6c9e3fcde2b0`.
 
 **The server runs the game version players have.** The pin in
 `host/reforger/game.lock` follows Steam's public branch. *Away decision,
@@ -1295,8 +1299,8 @@ codes.
 Each milestone ends on evidence from the real system, with the commit and game
 version recorded.
 
-On 2026-12-22 the three Cloudflare services run commit `4feebc1`. What `main` has
-beyond it is only addon code. The live game server is further behind (section 9).
+On 2026-12-23 the three Cloudflare services and the live game server's addon run
+commit `6c9e3fc`. What `main` has beyond it is not deployed.
 
 | | Milestone | Done when | Status on 2026-12-22 |
 |---|---|---|---|
@@ -1334,7 +1338,8 @@ live match (PR 36). `pnpm eval -- --replay` runs with no provider call.
   the headquarters stayed held. The general sent the same squads to Moss Hill
   again and again: 41 orders were superseded and 3 ended
   `destination_not_reached`.
-- No live match on Opus 5.6, the model in use since 2026-12-22.
+- No live match of the squad general on Opus 5.6, the model in use since
+  2026-12-22.
 - Jev's accuracy is not measured (S11).
 
 **M3. Evidence.** Intents, orders, verdicts and outcomes are stored for every
@@ -1352,9 +1357,9 @@ recorded a walk through the war room in a browser during a live match.
 | Controlled from the Host page through the tunnel | Status is read through it | Any start, stop, restart, install or check through it |
 | Live group ceiling on the Workshop page | 128 AI characters is the engine's limit; the live match peaked at 10 groups | A measured ceiling with players and combat, and the page |
 
-Also missing before a release: a current addon build on the live server, and a
-full match, played to its own end, with the deployed Commander and a live model.
-The nearest runs so far are two short ones on the HQ seat on 2026-12-15, each
+Also missing before a release: a full match, played to its own end, with the
+deployed Commander and a live model. The nearest runs so far are the 48 minutes
+of 2026-12-23 without a player (section 8) and two short ones on 2026-12-15, each
 with one retail client and no squads. For USSR the model chose its one option in
 1.5 s and the native task existed 3.6 s after the grant; the server then shut
 down after about six minutes for a reason nobody found, and two comparison runs
@@ -1405,7 +1410,7 @@ the HQ seat on Everon, which has no sergeants.
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner | **Open.** No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
 | S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. With one client and up to 89 AI characters the live server held 59–60 FPS. Open: where the 128 is set, and a full load with combat and several players | M4 |
 | S9 | Should the commander act through Conflict's native HQ seat and spend real supplies? | **Mostly answered: it can.** The seat, real supplies, squads, building and truck delivery work under a scripted commander, and a live model has chosen tasks (section 8). Open: a full live match, and whether this path or direct squads is release 0.1 | Release path |
-| S10 | Where does release 0.1 visibly differ from the other AI commanders? | **Answered from public pages on 2026-12-23**, without playing them. It differs in two things: no setup, key or cost for anyone but the operator; and, on the HQ path, a model in the stock commander seat with the mode's rules unchanged. A debrief of the commander's reasoning would be a third, but players cannot read it yet. It does not differ visibly in model sergeants or in the operator's war room, and rivals explain themselves to players in the game, which Stavka does not. **Open:** play AI Conflict and General Staff on the host, and Clausewitz if it runs on 1.9 | Positioning and release path |
+| S10 | Where does release 0.1 visibly differ from the other AI commanders? | **Answered from public pages on 2026-12-23**, without playing them. It differs in two things: no setup, key or cost for anyone but the operator; and, on the HQ path, a model in the stock commander seat with the mode's rules unchanged. A debrief of the commander's reasoning would be a third, but players cannot read it yet. It does not differ visibly in model sergeants or in the operator's war room, and rivals explain themselves to players in the game, which Stavka does only with a one-line intent on the HQ seat. **Open:** play AI Conflict and General Staff on the host, and Clausewitz if it runs on 1.9 | Positioning and release path |
 | S11 | The sergeant model in practice | **Partly answered.** Jev is served when the call starts from the service's timer; from the operator's request it was refused with HTTP 451. In a live match its 41 rounds took a median of 313 ms, at most 1,232 ms, and cost $0.0037 at the listed price. Open: accuracy on recorded squad situations, whether its probabilities can be trusted as thresholds, how many options a `choice` can carry, rate limits, and whether the calls use a TypeSafe key or bill through Cloudflare | – |
 | S12 | Anthropic models through `env.AI.run`: where is the key, and how does structured output behave? | **Partly answered.** The key is a Secrets Store secret named `<gateway>_anthropic_default` plus a provider entry on the gateway. A JSON answer asked for in the prompt and checked against the schema works. Open: Anthropic's own `output_config.format` on this path | – |
 | S13 | Can a Worker reach a tunnel-published service with no public hostname? | **Answered: yes**, through a Workers VPC service binding | – |

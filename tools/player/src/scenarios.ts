@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Clock, Console, Effect } from "effect";
 
 import { type Failure, SkillFailed } from "./failure";
-import { logFrom, says } from "./gamelog";
+import { type GameLog, logFrom, says } from "./gamelog";
 import { mapHeader } from "./glance";
 import { type Play, playDirectory } from "./play";
 import { distance, type World } from "./report";
@@ -66,6 +66,22 @@ const firstTask = (play: Play) =>
     return { task, squad };
   });
 
+/** Keep the map open until the server says that the seat changes hands: its header must follow. */
+const headerFollows = (play: Play, server: GameLog, line: RegExp, reads: "AI" | "AI (Stavka)") =>
+  Effect.gen(function* () {
+    yield* map(play, true);
+    yield* says(play, server, `the seat changes, to ${reads}`, line, 420);
+    yield* expect(
+      play,
+      `the open map changes to ${reads}`,
+      play.ask(mapHeader),
+      (header) => header === reads,
+      (header) => `the map's commander line is "${header}"`,
+      3,
+    );
+    yield* map(play, false);
+  });
+
 export const scenarios: Readonly<Record<string, Scenario>> = {
   arrive: {
     does: "choose a side and a group, deploy, find the commander's task and Stavka's name on the map",
@@ -89,12 +105,17 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
           (header) => header === "AI (Stavka)",
           3,
         );
-        const check = "the map names Stavka";
-        yield* play.note({ what: "check", skill: check, ok, saw: value });
         yield* play.see("map-header", { area: { x: 1520, y: 40, width: 400, height: 110 } });
         yield* play.act("key j", "wait 400");
         yield* map(play, false);
-        return ok ? [] : [{ check, saw: `"${value}"`, issue: HEADER_ISSUE }];
+        yield* expect(
+          play,
+          "the map names Stavka",
+          Effect.succeed(value),
+          () => ok,
+          (header) => `the header reads "${header}"`,
+        );
+        return [];
       }),
   },
   role: {
@@ -204,13 +225,14 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
       }),
   },
   notices: {
-    does: "read each popup about who commands the side, and the intent on the map; only on `up RUN -stavkaSmokeHqNotice 1 -stavkaSmokeHqNoticeSpeed 1`, straight after it, and 25 minutes long",
+    does: "read each popup about who commands the side, and the commander and the intent on the map; only on `up RUN -stavkaSmokeHqNotice 1 -stavkaSmokeHqNoticeSpeed 1`, straight after it, and 25 minutes long",
     play: (play) =>
       Effect.gen(function* () {
         const server = yield* logFrom(play);
         const client = yield* logFrom(play, "client");
         yield* joinSide(play, SIDE, "assault");
         yield* deploy(play);
+        yield* headerFollows(play, server, /the US map header reads AI \(Stavka\)/, "AI (Stavka)");
         for (const [index, { title, intent, holder }] of NOTICES.entries()) {
           const due = new RegExp(`\\[StavkaHqNoticeSmoke\\] step .*: ${title}\\.`);
           yield* says(play, server, `notice ${index + 1} is due`, due, 600);
@@ -231,6 +253,9 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
           yield* map(play, true);
           yield* play.see(`header-${index + 1}`, { area: HEADER_AREA });
           yield* map(play, false);
+          if (index !== 2) continue;
+          const later = yield* logFrom(play);
+          yield* headerFollows(play, later, /the US map header is the game's own again/, "AI");
         }
         yield* says(play, server, "the server's own run", /NoticeSmoke\] DONE passed/, 300);
         yield* expect(
@@ -266,8 +291,6 @@ const HEADER_AREA = { x: 1480, y: 20, width: 440, height: 260 };
 
 /** At a base: the area a squad seizes it in reaches about this far from its middle. */
 const NEAR_TASK = 60;
-/** The addon is loaded from this checkout as loose files, without its resource database. */
-const HEADER_ISSUE = "#278";
 
 /** Play a scenario and leave its result beside the session's log. */
 export const perform = (play: Play, name: string, scenario: Scenario) =>

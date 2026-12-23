@@ -17,13 +17,13 @@ export interface AppSettings {
 }
 
 const settingsConfig = Config.all({
-  teamDomain: Config.nonEmptyString("ACCESS_TEAM_DOMAIN").pipe(
+  teamDomain: Config.NonEmptyString("ACCESS_TEAM_DOMAIN").pipe(
     Config.withDefault(DEFAULT_ACCESS_TEAM_DOMAIN),
   ),
-  audience: Config.nonEmptyString("ACCESS_AUD"),
-  ownerEmails: Config.string("OWNER_EMAILS").pipe(Config.withDefault("")),
-  gameBearer: Config.option(Config.redacted("GAME_BEARER")),
-  hostAgentBearer: Config.option(Config.redacted("HOST_AGENT_BEARER")),
+  audience: Config.NonEmptyString("ACCESS_AUD"),
+  ownerEmails: Config.String("OWNER_EMAILS").pipe(Config.withDefault("")),
+  gameBearer: Config.option(Config.Redacted("GAME_BEARER")),
+  hostAgentBearer: Config.option(Config.Redacted("HOST_AGENT_BEARER")),
 });
 
 export class Misconfigured extends Data.TaggedError("Misconfigured") {}

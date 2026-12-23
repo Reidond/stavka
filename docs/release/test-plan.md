@@ -96,7 +96,9 @@ sh ~/stavka/bin/server-stats.sh ~/stavka/logs/release/<test>.log 18:05:00 18:35:
 - The bridge says `Commander connected`, and there is no `Profile refused` line.
 - `Authenticated player` and `authentication passed` with an identity that is not
   `0x00000000`.
-- The player stays 15 minutes with no kick.
+- `BattlEye Server: 'Connected to BE Master'` once the player is in. The player stays 15
+  minutes with no kick, and no BattlEye line says `update`: the library cannot replace
+  itself in the read-only volume ([host/README.md](../../host/README.md), "BattlEye").
 - The Host page shows one player. Stop, start and restart from the page work.
 - The session page shows Arland's eight bases, as the server with the local addon
   does. A base outside the commander's radio range reads `neutral` until one of its
