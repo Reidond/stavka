@@ -11,7 +11,9 @@
 // - A repeat of a `request_id` returns the stored result without a call, and
 //   a concurrent repeat waits for the first: one `request_id` causes at most
 //   one model call (a decide: at most two, with its one repair).
-import { assert, type Choice, g, generated, test } from "@anomaly/tear/mbt";
+// - cancelled-at-the-provider: a call whose caller is told it was cancelled is
+//   closed at the provider too, which would otherwise go on and bill it.
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -126,6 +128,13 @@ export default test<Act, State, { inference: typeof inference }>({
       "one-call-per-request",
       `${id} caused ${reply.upstream.length} model calls`,
     );
+    const { message = "" } = (reply.body ?? {}) as { message?: string };
+    if (message.includes("the call was cancelled")) {
+      expect(
+        reply.upstream.map(({ closed }) => closed).filter((closed) => closed !== "aborted"),
+        "cancelled-at-the-provider",
+      ).toEqual([]);
+    }
     assert(
       !reply.late,
       "deadline-kept",

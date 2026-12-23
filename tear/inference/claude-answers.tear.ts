@@ -7,6 +7,8 @@
 //   probability inside 0..1, or `invalid` and no answers at all when a label
 //   was not offered, a level is outside the criteria, a probability is missing
 //   or the reply was cut off.
+// - no-thinking-on-haiku: the call switches thinking off and asks for no more
+//   output than the answers need, about 200 tokens for three questions.
 import { type Choice, choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
@@ -159,6 +161,11 @@ export default test<Act, { act: Act | null; sent: number }, { inference: typeof 
       expect(reply.status, "mapping-saved").toEqual(200);
       return;
     }
+    const [limits] = reply.upstream.map((call) => call.limits);
+    expect(
+      { thinking: limits?.thinking, short: Number(limits?.max_tokens) <= 400 },
+      "no-thinking-on-haiku",
+    ).toEqual({ thinking: "disabled", short: true });
     const { status, answers } = reply.body as { status: string; answers?: object };
     expect({ status, answers: answers ?? null }, "answers-as-written").toEqual(expected(act));
   },

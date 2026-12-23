@@ -353,6 +353,10 @@ const control = createServer((request, response) => {
       .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
       .catch((cause) => json(response, 500, { error: String(cause) }));
   }
+  if (url.pathname === "/__control/logs" && request.method === "GET") {
+    const contains = url.searchParams.get("contains") ?? "";
+    return json(response, 200, { lines: logged.filter((line) => line.includes(contains)) });
+  }
   if (url.pathname === "/__control/stats") return json(response, 200, { ai, hostAgent });
   if (scriptControl(url, request, response, readBody, json)) return;
   return json(response, 404, { error: "no such stand-in route" });
@@ -365,6 +369,13 @@ const controlUrl = `http://127.0.0.1:${control.address().port}`;
 // carries the one line the parent reads, so the log goes to stderr.
 const verbose = process.env.STACK_VERBOSE === "1";
 if (verbose) console.log = console.error;
+/** What the Workers logged last, one entry a line: `/__control/logs` searches it. */
+const logged = [];
+const keepLog = ({ message }) => {
+  if (verbose) console.error(message);
+  logged.push(String(message));
+  if (logged.length > 5000) logged.splice(0, logged.length - 5000);
+};
 
 // workerd flushes each write of a Durable Object to the disk and does nothing
 // else meanwhile. Setting the alarm that starts a model call is such a write,
@@ -380,6 +391,7 @@ const options = {
   host: "127.0.0.1",
   port: 0,
   ...(verbose ? { log: new Log(LogLevel.DEBUG) } : {}),
+  handleStructuredLogs: keepLog,
   workers: [
     {
       ...app.worker,

@@ -1,18 +1,25 @@
 // Pass 1. Calls side by side under a spend cap (`PRODUCT.md` 4.5,
 // `services/inference/README.md` "Spend cap"): the owner leaves a tier a
-// little to spend, and several sessions ask it at the same moment.
+// little to spend, and several sessions ask it at the same moment, beside
+// others that ask a tier with room for all of them.
 //
 // - cap-holds-side-by-side: however many calls are made together, the day's
-//   spend ends above the cap by less than one call.
+//   spend ends above the cap by less than one call, a call that needs its one
+//   repair included.
 // - closed-only-when-reached: a refusal names the next UTC midnight only once
 //   the spend itself has reached the cap. Room that other calls hold comes
 //   back when they end.
+// - a-cap-is-for-one-tier: the tier with room is always answered, and a call
+//   that is alone on the other one is too, until that one's own spend has
+//   reached its cap, whatever the first tier spends or has open.
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
 const HEAVY = "stavka/heavy";
-/** Nano-dollars per token of `anthropic/claude-opus-5.6`. */
+/** Keeps the cap of the stack's own mapping, far above what these trials spend. */
+const COMMANDER = "stavka/commander";
+/** Nano-dollars per token of `anthropic/claude-opus-5.6`, the heavy tier's model. */
 const NANO = { input: 4_000, output: 20_000 };
 /** What every reply reports: far less than its request's text and its `max_tokens` allow. */
 const INPUT = 100;
@@ -21,7 +28,15 @@ type Act =
   /** The owner sets the tier's cap to today's spend plus this many dollars. */
   | { readonly op: "cap"; readonly above: number }
   /** Sessions ask the tier together. */
-  | { readonly op: "ask"; readonly sessions: number; readonly output: number };
+  | {
+      readonly op: "ask";
+      readonly tier: typeof HEAVY | typeof COMMANDER;
+      readonly sessions: number;
+      /** The tokens of each reply; `max_tokens` is 8192. */
+      readonly output: number;
+      /** The first reply does not match the schema, so the call is two replies. */
+      readonly repaired: boolean;
+    };
 
 interface State {
   step: number;
@@ -32,6 +47,9 @@ interface State {
   dearest: number;
   /** Refusals of this step that named the next midnight. */
   untilMidnight: number;
+  /** The calls of this step to the capped tier, and whether it had reached its cap before. */
+  heavy: number;
+  closed: boolean;
 }
 
 const inference = inferenceHost();
@@ -41,13 +59,21 @@ export default test<Act, State, { inference: typeof inference }>({
   maxSteps: 6,
   concurrency: 2,
   hosts: { inference },
-  state: () => ({ step: -1, sent: 0, limit: null, dearest: 0, untilMidnight: 0 }),
+  state: () => ({
+    step: -1,
+    sent: 0,
+    limit: null,
+    dearest: 0,
+    untilMidnight: 0,
+    heavy: 0,
+    closed: false,
+  }),
   choices(w): Choice<Act>[] {
     if (w.state.limit === null) {
       return [
         generated<Act>(
           "cap",
-          g.object({ op: "cap" as const, above: g.element([0.001, 0.05, 1, 5]) }) as never,
+          g.object({ op: "cap" as const, above: g.element([0.001, 0.2, 0.2, 0.2, 1]) }) as never,
         ),
       ];
     }
@@ -56,8 +82,10 @@ export default test<Act, State, { inference: typeof inference }>({
         "ask",
         g.object({
           op: "ask" as const,
+          tier: g.element([HEAVY, HEAVY, COMMANDER] as const),
           sessions: g.int(1, 4),
-          output: g.element([50, 1500, 8000]),
+          output: g.element([50, 1500, 8000, 8000, 8000]),
+          repaired: g.element([false, true, true]),
         }) as never,
       ),
     ];
@@ -67,6 +95,8 @@ export default test<Act, State, { inference: typeof inference }>({
     if (state.step !== w.step) {
       state.step = w.step;
       state.untilMidnight = 0;
+      state.heavy = 0;
+      state.closed = w.snapshots.inference.headroom[HEAVY] === 0;
     }
     if (action.op === "cap") {
       // One save: a second one in the same round would race it.
@@ -75,7 +105,12 @@ export default test<Act, State, { inference: typeof inference }>({
       w.hosts.inference.send({ as: "cap", tier: HEAVY, aboveUsd: action.above });
       return;
     }
-    state.dearest = Math.max(state.dearest, INPUT * NANO.input + action.output * NANO.output);
+    const texts = action.repaired ? ['{"ok": 1}', '{"ok": true}'] : ['{"ok": true}'];
+    if (action.tier === HEAVY) {
+      const costs = texts.length * (INPUT * NANO.input + action.output * NANO.output);
+      state.heavy += action.sessions;
+      state.dearest = Math.max(state.dearest, costs);
+    }
     for (let session = 0; session < action.sessions; session += 1) {
       state.sent += 1;
       const id = `{trial}-side-${state.sent}`;
@@ -84,24 +119,22 @@ export default test<Act, State, { inference: typeof inference }>({
         method: "POST",
         path: "/v1/decide",
         marker: id,
-        upstream: [
-          {
-            contains: id,
-            answer: {
-              status: 200,
-              // Long enough for the calls of a round to be out together.
-              delayMs: 150,
-              json: {
-                content: [{ type: "text", text: '{"ok": true}' }],
-                stop_reason: "end_turn",
-                usage: { input_tokens: INPUT, output_tokens: action.output },
-              },
+        upstream: texts.map((text) => ({
+          contains: id,
+          answer: {
+            status: 200,
+            // Long enough for the calls of a round to be out together.
+            delayMs: 150,
+            json: {
+              content: [{ type: "text", text }],
+              stop_reason: "end_turn",
+              usage: { input_tokens: INPUT, output_tokens: action.output },
             },
           },
-        ],
+        })),
         body: {
           request_id: id,
-          tier: HEAVY,
+          tier: action.tier,
           instructions: "Answer with an object whose `ok` is true.",
           input: { marker: id },
           output_schema: {
@@ -124,7 +157,11 @@ export default test<Act, State, { inference: typeof inference }>({
     expect(
       [body.status, body.reason ?? null, reply.upstream.length],
       "asked-once-or-refused",
-    ).toEqual(refused ? ["limited", "spend_cap", 0] : ["ok", null, 1]);
+    ).toEqual(refused ? ["limited", "spend_cap", 0] : ["ok", null, call.upstream?.length]);
+    const { tier } = call.body as { readonly tier: string };
+    if (tier === COMMANDER || (w.state.heavy === 1 && !w.state.closed)) {
+      expect([tier, body.status], "a-cap-is-for-one-tier").toEqual([tier, "ok"]);
+    }
     if (refused && reply.opens === "next midnight") w.state.untilMidnight += 1;
   },
   check(w) {

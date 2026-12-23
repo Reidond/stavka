@@ -56,6 +56,12 @@ export interface ModelCall {
   readonly path: string;
   /** The characters of its body. */
   readonly length: number;
+  /** What the request allows an Anthropic model; each `null` where it does not say. */
+  readonly limits: {
+    readonly max_tokens: number | null;
+    readonly effort: string | null;
+    readonly thinking: string | null;
+  };
   readonly entry: number | null;
   readonly closed: "answered" | "aborted" | null;
 }
@@ -384,6 +390,13 @@ export class Stack {
       readonly received: number;
       readonly calls: ReadonlyArray<ModelCall>;
     };
+  }
+
+  /** The lines of the Workers' logs that contain this text. */
+  async logged(contains: string): Promise<ReadonlyArray<string>> {
+    const query = new URLSearchParams({ contains });
+    const response = await fetch(`${this.info.controlUrl}/__control/logs?${query}`);
+    return ((await response.json()) as { lines: ReadonlyArray<string> }).lines;
   }
 
   /** The model calls these script entries took, in arrival order, answered or not. */

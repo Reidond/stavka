@@ -6,8 +6,8 @@
 // - outcome-named: the result and the Models page's provider line say what
 //   the provider did: a rejected key, a limit, a refused region or location,
 //   or a failure.
-// - no-credential: no text of a result or of the Models page holds a key the
-//   provider quoted, in whatever form it quoted it.
+// - no-credential: no text of a result, of the Models page or of a Worker's log
+//   holds a key the provider quoted, in whatever form it quoted it.
 // - last-answer-kept: the page says when a provider last answered, also after
 //   it refused.
 import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
@@ -147,6 +147,7 @@ export default test<Act, State, { inference: typeof inference }>({
       method: "POST",
       path: jev ? "/v1/classify" : "/v1/decide",
       marker: id,
+      secrets: [KEY, SECRET],
       upstream: [{ contains: id, answer: { status, ...said(action.quote) } }],
       body: jev
         ? {
@@ -178,6 +179,7 @@ export default test<Act, State, { inference: typeof inference }>({
       [KEY, SECRET].filter((secret) => text.includes(secret)),
       "no-credential",
     ).toEqual([]);
+    expect(reply.logged ?? [], "no-credential").toEqual([]);
     if (act.op === "call") {
       const { status, failure, message } = reply.body as {
         status: string;
