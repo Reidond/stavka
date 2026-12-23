@@ -363,6 +363,8 @@ export const DebriefDoc = Schema.Struct({
   request_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Why the text has no model's words; absent when a model wrote it or is writing it. */
   without_model: Schema.optionalKey(DebriefWithoutModel),
+  /** What inference answered when the model did not write it. */
+  model_error: Schema.optionalKey(Schema.String),
   /** The owner's one authorization to have the model write a model-less debrief again. */
   rewrite: Schema.optionalKey(Schema.Struct({ requested_by: Schema.String, at_ms: Nat })),
 });

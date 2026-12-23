@@ -1507,6 +1507,14 @@ export const makeSessionEngine = Effect.gen(function* () {
     result: Exclude<ClassifyResult | DecideResult, { readonly status: "ok" }>,
   ): void => {
     if (state.meta.mode !== "llm") return;
+    // The cap is not reached: other calls hold the rest of it until they end.
+    if (
+      result.status === "limited" &&
+      result.reason === "spend_cap" &&
+      result.reset_at_ms === null
+    ) {
+      return;
+    }
     if (path === "sergeant") {
       if (result.status === "limited") {
         suspendSergeants(state, `limited (${result.reason})`, { untilMs: retryAt(result) });
@@ -2494,7 +2502,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       const decoded = result.status === "ok" ? decodeDebrief(result.output) : null;
       if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
-        const { without_model: _, ...written } = doc;
+        const { without_model: _, model_error: _error, ...written } = doc;
         yield* repo.saveDebrief({
           ...written,
           status: "ready",
@@ -2515,6 +2523,10 @@ export const makeSessionEngine = Effect.gen(function* () {
         model: null,
         written_at_ms: state.now,
         without_model: "model_failed",
+        model_error: (result.status === "ok"
+          ? "the output did not match the debrief schema"
+          : result.message
+        ).slice(0, 400),
       });
     });
 
@@ -3734,6 +3746,9 @@ export const makeSessionEngine = Effect.gen(function* () {
           ...(doc.without_model === undefined || doc.status === "writing"
             ? {}
             : { without_model: doc.without_model }),
+          ...(doc.model_error === undefined || doc.status === "writing"
+            ? {}
+            : { model_error: doc.model_error }),
           rewritable: rewritable(doc, epoch),
           ...(doc.mission_epoch === epoch ? {} : { earlier_mission_epoch: doc.mission_epoch }),
         };
@@ -3904,6 +3919,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         model: null,
         written_at_ms: now,
         without_model: "model_failed",
+        model_error: "no result came back from inference",
       });
     }
     const live = isConnected(state.meta, now) && !state.meta.mission_ended;
