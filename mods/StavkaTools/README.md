@@ -636,6 +636,9 @@ made on the base nearest that point. The seat's own code recruits. It checks tha
 - a control point that is short, out of radio contact, or that somebody fights
   for is left out; a far one pays when the HQ cannot, but no crew for a truck
   nearer to the HQ;
+- the side's players read where its squads are going and, after a purchase, what
+  it cost and what the base has left; the other side's players read nothing of
+  it, and nobody does while a player commands;
 - the game's own barracks sells no squad;
 - a refusal for supplies names every base that was asked.
 
