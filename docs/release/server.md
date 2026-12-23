@@ -1,5 +1,8 @@
 # The public server
 
+For the author's own server. Another server gets no commander from this addon
+([README.md](README.md), "Can I run Stavka on my own server?").
+
 [server-config.example.json](server-config.example.json) is the configuration.
 The real file lives on the host, because it holds two passwords.
 
@@ -16,24 +19,27 @@ file with the stock Everon scenario, BattlEye on, hidden, with a password.
   workshop`. Adding a local copy did not help, and `-config` refuses `-addons`.
 
 So the configuration path works, and Stavka on it needs the Workshop upload
-first. The example file itself has not been started. It adds saving, player
-query and platform settings that the tested file did not have.
+first.
+
+On 2026-12-23 the game read the example file of this directory, offline: `JSON is
+Valid`, and BattlEye started. It then stopped, because a `-config` server needs
+Bohemia's services. So the settings are accepted, and the rest waits for the upload.
 
 ## The settings
 
-| Setting                          | Value                    | Why                                                                                                                                                                |
-| -------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mods[].version`                 | A fixed version          | Without it every start takes the newest upload. Bohemia keeps old versions, so going back is an edit                                                               |
-| `scenarioId`                     | The stock Arland mission | Same world as today. The addon's own mission header adds only a name ([workshop.md](workshop.md))                                                                  |
-| `maxPlayers`                     | 16                       | A cautious start, not a measurement. The game allows 1 to 128                                                                                                      |
-| `visible`                        | `false`                  | Players join by Direct Join code until the tests pass. Then `true`                                                                                                 |
-| `password`                       | Set on the host          | Empty means anyone can join                                                                                                                                        |
-| `passwordAdmin`, `admins`        | Set on the host          | An admin types `#login <password>` in chat. Identity IDs in `admins` can log in without the password. At most 20, and they are personal data, so never commit them |
-| `crossPlatform`                  | `false`                  | Console players were never tested. On a modded server `true` adds Xbox but not PlayStation                                                                         |
-| `battlEye`                       | `true`                   | Required by M4                                                                                                                                                     |
-| `fastValidation`                 | `true`                   | Bohemia: always on for a public server                                                                                                                             |
-| `persistence`, `m_eSaveTypes: 0` | Saving off               | Otherwise the server saves on stop and resumes that match on start                                                                                                 |
-| `publicAddress`                  | Left out                 | Bohemia detects it. If the log's `Server registered with address` is wrong, set it in the host's copy                                                              |
+| Setting                          | Value                    | Why                                                                                                                                                                            |
+| -------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mods[].version`                 | A fixed version          | Without it every start takes the newest upload. Bohemia keeps old versions, so going back is an edit                                                                           |
+| `scenarioId`                     | The stock Arland mission | The addon brings no mission of its own. Its world is a child of this mission's world, so the bases are the same. The base smoke passed on that world too (2026-12-23, offline) |
+| `maxPlayers`                     | 16                       | A cautious start, not a measurement. The game allows 1 to 128                                                                                                                  |
+| `visible`                        | `false`                  | Players join by Direct Join code until the tests pass. Then `true`                                                                                                             |
+| `password`                       | Set on the host          | Empty means anyone can join                                                                                                                                                    |
+| `passwordAdmin`, `admins`        | Set on the host          | An admin types `#login <password>` in chat. Identity IDs in `admins` can log in without the password. At most 20, and they are personal data, so never commit them             |
+| `crossPlatform`                  | `false`                  | Console players were never tested. On a modded server `true` adds Xbox but not PlayStation                                                                                     |
+| `battlEye`                       | `true`                   | Required by M4                                                                                                                                                                 |
+| `fastValidation`                 | `true`                   | Bohemia: always on for a public server                                                                                                                                         |
+| `persistence`, `m_eSaveTypes: 0` | Saving off               | Otherwise the server saves on stop and resumes that match on start                                                                                                             |
+| `publicAddress`                  | Left out                 | Bohemia detects it. If the log's `Server registered with address` is wrong, set it in the host's copy                                                                          |
 
 RCON stays off. The Host page already covers start, stop and logs.
 
@@ -53,6 +59,7 @@ for the `persistence` defaults.
 | BattlEye       | Not running                                        | On                                    |
 | Server browser | Not registered with Bohemia, so nobody can find it | Registered. Hidden first, then listed |
 | Ports          | None published                                     | UDP 2001 (game) and UDP 17777 (query) |
+| World          | `Worlds/StavkaConflict_Arland.ent` from the addon  | The stock mission's own world         |
 | After a match  | World reloads in the same process                  | Process ends, Podman starts a new one |
 | Bridge profile | `stavka.json`                                      | The same file, unchanged              |
 
@@ -68,43 +75,108 @@ Exec=server -config /config/server.json -profile /profile -maxFPS 60 -logStats 1
 PodmanArgs=--rm=false --restart=always --stop-timeout 30 -d
 ```
 
-- `-autoreload 60 -autoshutdown 1`: 60 seconds after a match the game exits
-  instead of reloading. The addon needs up to 30 of them to deliver the result.
+- `-autoreload 60 -autoshutdown 1`: see "After a match", below.
 - `--restart=always`: a normal exit has code 0, and today's `on-failure` would
   leave the server stopped. A stop from the Host page still holds.
 - With `always`, a missing bridge profile makes the container restart in a loop,
   because the image exits 0 in that case. Check the profile before the switch.
 
+### After a match
+
+With no parameter the game loads its world again in the same process, 75 seconds
+after a Conflict match ends, and players stay connected. Until #173 that second
+match had no commander. Now each world takes the next mission epoch and connects
+as a new mission. Shown offline only: one process loaded the world three times
+and used three epochs. Nobody has seen the second match connect to the real
+Commander.
+
+So the unit above still ends the process: 60 seconds after a match the game exits
+and Podman starts a new one. Every restart of the live server already takes that
+path. The price is that all players are dropped and have to rejoin. The addon
+needs up to 30 of the 60 seconds to deliver the result. When test E in
+[test-plan.md](test-plan.md) has shown the reload with the real Commander, remove
+both parameters and players can stay.
+
+## The live server and the next deploy
+
+The live server needs **no configuration change** for the addon of this release.
+Checked on 2026-12-23, read only:
+
+- The installed unit is the one in this repository. It starts
+  `-server Worlds/StavkaConflict_Arland.ent` with the playable addon alone. That
+  world is still in the playable addon.
+- `Missions/Stavka_Conflict.conf` and `Worlds/StavkaGM_Arland.ent` moved to
+  `mods/StavkaTools`. Neither the unit, the profile nor the last log names them.
+  The profile's `mission_id` is `stavka-gm-arland`. That is only a label on the
+  Sessions page, not a world.
+
+`Worlds/StavkaConflict_Arland.ent` has to stay in the playable addon for as long
+as the server starts it by path. The public server above does not use it.
+
 ## Which scenario
 
-|                  | Arland, direct squads                                | HQ Commander Everon                                                        |
-| ---------------- | ---------------------------------------------------- | -------------------------------------------------------------------------- |
-| `scenarioId`     | `{C41618FD18E9D714}Missions/23_Campaign_Arland.conf` | `{0220741028718E7F}Missions/23_Campaign_HQC_Everon.conf`                   |
-| `stavka.json`    | As today                                             | `hq_mode` and `hq_squads` on, `hq_dual` for both sides, `map_name` changed |
-| Commander        | One side                                             | One side or both                                                           |
-| Without a grant  | The rule commander plays                             | The game's own AI gets the seat back after 300 s                           |
-| Real client seen | Yes, on the live server                              | Yes, on test servers                                                       |
+|                  | Arland, direct squads                                | HQ Commander Everon                                                                                        |
+| ---------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `scenarioId`     | `{C41618FD18E9D714}Missions/23_Campaign_Arland.conf` | `{0220741028718E7F}Missions/23_Campaign_HQC_Everon.conf`                                                   |
+| `stavka.json`    | As today                                             | `hq_mode` and `hq_squads` on, `hq_construction` for building, `hq_dual` for both sides, `map_name` changed |
+| Commander        | One side                                             | One side or both                                                                                           |
+| A squad          | Six soldiers from an abstract reserve                | A team of four, bought with the base's supplies                                                            |
+| Squad reactions  | A second, fast model                                 | The game's own AI. No second model                                                                         |
+| Without a grant  | The rule commander plays                             | After 300 s the game's own AI has the seat until the next match                                            |
+| Service is down  | Squads get no new orders until it answers            | The game's own AI commands until it answers                                                                |
+| Who won          | Not sent to the service, not on the session page     | On the session page                                                                                        |
+| Real client seen | Yes, on the live server                              | Yes, on test servers                                                                                       |
+| Not shown        | A match the model won                                | A match with the real Commander, squads and building                                                       |
 
 ## Install it
 
-The owner's steps, after the addon is on the Workshop.
+After the addon is on the Workshop. All commands run in a checkout on a developer
+machine that reaches the host over SSH as `silverblue`.
 
-1. Copy the example and set both passwords. No spaces in the admin password.
+The game and the bridge profile (`~/stavka/server/profile/profile/stavka.json`)
+are already on the host. On a new host, first follow "Setup" in
+[host/README.md](../../host/README.md) and
+[the profile template](../../host/reforger/profile.example/README.md).
+
+1. Copy the example to the host:
 
    ```bash
-   mkdir -p ~/stavka/server/config && chmod 700 ~/stavka/server/config
-   cp docs/release/server-config.example.json ~/stavka/server/config/server.json
-   chmod 600 ~/stavka/server/config/server.json
+   ssh silverblue 'mkdir -p ~/stavka/server/config && chmod 700 ~/stavka/server/config'
+   scp docs/release/server-config.example.json silverblue:stavka/server/config/server.json
+   ssh silverblue 'chmod 600 ~/stavka/server/config/server.json'
    ```
 
-2. Forward UDP 2001 and UDP 17777 on the router to the game host. The host's
-   firewall already allows UDP 1025 to 65535. If the router's own WAN address
-   differs from the address a "what is my IP" page shows, the provider shares the
-   address and forwarding cannot work.
-3. Change the unit as above in `host/reforger/reforger-server.container` through a
-   pull request. Then run `host/bin/host-setup --server` from a developer machine.
-   It installs the unit and restarts the server on it.
-4. Check it with test A in [test-plan.md](test-plan.md).
+   In the copy, `mods[].version` must be a version that is on the Workshop.
+
+2. **Owner:** open the file on the host and replace both `SET-ON-THE-HOST` values,
+   `password` (players) and `passwordAdmin`. No spaces in the admin password. This
+   must then print 0:
+
+   ```bash
+   ssh silverblue grep -c SET-ON stavka/server/config/server.json
+   ```
+
+3. **Owner:** forward UDP 2001 and UDP 17777 on the router to the game host. The
+   host's firewall already allows UDP 1025 to 65535. If the router's own WAN
+   address differs from the address a "what is my IP" page shows, the provider
+   shares the address and forwarding cannot work.
+4. Change the unit as above in `host/reforger/reforger-server.container` through a
+   pull request and merge it.
+5. Nobody should be playing. Stop the game client first, or the server's unit
+   cannot restart, then install the unit. This rebuilds the image and restarts the
+   server:
+
+   ```bash
+   host/bin/game-client stop
+   host/bin/host-setup --server
+   ```
+
+6. Check it with test A in [test-plan.md](test-plan.md). Published UDP ports of a
+   rootless container have never been tried on this host, so test B can fail for
+   that reason alone.
+
+**To go back:** revert the pull request, then repeat step 5. The server then plays
+the installed build again.
 
 ## What the host agent needs
 
@@ -113,8 +185,8 @@ and doctor. They act on the container by name and read its log.
 
 **Wrong on a Workshop server:** the build list and Install. Install copies a build
 to a directory the Workshop server does not load, restarts, sees the bridge
-connect and reports success (`host/agent/src/host.ts:350`). Status then names that
-build (`host.ts:265`), while the Workshop version is what runs.
+connect and reports success (`performInstall` in `host/agent/src/host.ts`). Status
+then names that build (`addon_build`), while the Workshop version is what runs.
 
 **Proposal**, small and for the agent's owner to accept or change:
 

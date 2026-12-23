@@ -1,74 +1,122 @@
 # Release 0.1: checklist
 
-State on 2026-12-22, game 1.9.0.42, repository at `248d24d`. Release 0.1 is
-milestone M4 in [PRODUCT.md](../../PRODUCT.md) section 11.
+State on 2026-12-23, game 1.9.0.42, repository at `9aeedad` plus the change that
+last edited this file. Release 0.1 is milestone M4 in
+[PRODUCT.md](../../PRODUCT.md) section 11.
 
 **Nothing is published yet.** The first upload to the Workshop is the step that
 unblocks most of the rest, and only the owner can do it.
 
+## Can I run Stavka on my own server?
+
+**Not with this release.** 0.1 is one server, run by the author. If you host a
+server and add the Stavka addon, you get normal Conflict and nothing else:
+
+- The commander is a web service, not part of the addon. The addon talks to one
+  address, `https://stavka.sands.red`, and the address is not a setting
+  (`PINNED_ORIGIN` in `mods/Stavka/scripts/Game/Stavka/StavkaConfig.c`).
+- That service lets in one game server, by credentials in that server's own
+  profile. They are not given out.
+- Without that profile (`stavka.json`) the addon starts nothing. Every player
+  still has to download it, so there is no reason to add it.
+
+The source is public under GPLv3, so you can build your own. Nobody has done it
+and there is no guide. You would need at least:
+
+| What                                                                    | Where the author's own values are                                                                                                           |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your own copy of the addon, with your address and a new project GUID    | `StavkaConfig.c`, `mods/Stavka/addon.gproj`                                                                                                 |
+| A Cloudflare account with Access, and the three services deployed there | `wrangler.jsonc` in `apps/stavka`, `services/commander` and `services/inference`; [app settings](../../apps/stavka/README.md#configuration) |
+| Your own keys for the AI models. You pay for every decision             | [services/inference](../../services/inference/README.md)                                                                                    |
+| A Linux game host with Podman                                           | [host/README.md](../../host/README.md)                                                                                                      |
+
+Support for other operators is planned for after 0.1 (PRODUCT.md, section 11).
+**The rest of this directory is for the author's server.**
+
 ## Done
 
-| What                                                                               | Where                                                              |
-| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| The addon packs with Workbench in a container on the game host, and the pack loads | [host/README.md](../../host/README.md), "Packing for the Workshop" |
-| A stock `-config` server with BattlEye registers, and one real client joins it     | [server.md](server.md), "What is proven"                           |
-| The Host page reaches the game host with no public hostname (question S13)         | [server.md](server.md), "Question S13"                             |
-| Workshop rules, terms and publishing steps, with sources                           | [workshop.md](workshop.md)                                         |
+| What                                                                                                                                 | Where                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Test code and development files are out of the playable addon                                                                        | [workshop.md](workshop.md), "What ships"                           |
+| The addon packs with Workbench in a container on the game host, and the pack loads. The newest pack is `36d5b0b`, before that change | [host/README.md](../../host/README.md), "Packing for the Workshop" |
+| A stock `-config` server with BattlEye registers, and one real client joins it                                                       | [server.md](server.md), "What is proven"                           |
+| The next match in the same server process gets a commander (#173). Shown offline only                                                | [server.md](server.md), "After a match"                            |
+| The Host page reaches the game host with no public hostname (question S13)                                                           | [server.md](server.md), "Question S13"                             |
+| Workshop rules, terms and publishing steps, with sources                                                                             | [workshop.md](workshop.md)                                         |
 
 ## Prepared
 
-| What                                                       | Where                                                                            |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Public server configuration, no secrets                    | [server-config.example.json](server-config.example.json), [server.md](server.md) |
-| Test plan with commands and pass conditions                | [test-plan.md](test-plan.md)                                                     |
-| Workshop page text, with gaps for numbers not measured yet | [workshop-page.md](workshop-page.md)                                             |
-| Player guide and operator guide                            | [guides.md](guides.md)                                                           |
+| What                                                         | Where                                                                            |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Public server configuration, no secrets                      | [server-config.example.json](server-config.example.json), [server.md](server.md) |
+| Test plan with commands and pass conditions                  | [test-plan.md](test-plan.md)                                                     |
+| Workshop page text, ready for 0.1.0. Numbers follow in 0.1.1 | [workshop-page.md](workshop-page.md)                                             |
+| Player guide and operator guide                              | [guides.md](guides.md)                                                           |
+
+## Next, without the owner
+
+Operator commands, run from a developer machine that reaches the game host.
+
+1. `host/bin/host-setup`, then `host/bin/agent-update`. The image and the agent on
+   the host are from before #175. Until then `pnpm mod:check` answers `blocked`
+   (`invalid_arguments`).
+2. `pnpm mod:check`, then `pnpm mod:deploy`. The live server still runs the addon
+   of 11 December. Its configuration does not change
+   ([server.md](server.md), "The live server and the next deploy").
+3. Pack the release commit and run the packed checks
+   ([host/README.md](../../host/README.md), "Packing for the Workshop"). The game
+   client's container must be running with Steam signed in.
 
 ## Needs the owner
 
-In this order.
+In this order. 1 to 4 need no preparation.
 
-1. **Choose the scenario.** Arland with direct squads is what the live server
-   plays today and what these documents assume. The other choice is HQ Commander
-   Everon. [server.md](server.md), "Which scenario", lists what changes.
+1. **Choose the scenario:** Arland with direct squads, or HQ Commander Everon.
+   These documents and the page text assume Arland, which the live server plays
+   today. [server.md](server.md), "Which scenario", compares them and lists what
+   changes.
 2. **Choose the Workshop licence.** The repository's GPLv3 does not meet the
-   Workshop terms. Recommended: APL-SA. [workshop.md](workshop.md), "Licence".
+   Workshop terms. Recommended: APL-SA. It cannot be taken back.
+   [workshop.md](workshop.md), "Licence".
 3. **Relabel or remove `StavkaTest`.** It is public on the Workshop with a
    description of the old design. [workshop.md](workshop.md), "Before the upload".
 4. **Pick a preview image and at least one screenshot.** JPG or PNG, 2 MB at
-   most each.
-5. **Publish 0.1.0 as Unlisted** from Workbench. [workshop.md](workshop.md),
-   "First upload", step by step.
-6. **Put the server configuration on the host** with a join password and an admin
-   password, and forward UDP 2001 and 17777 on the router.
-   [server.md](server.md), "Install it".
-7. **Bring at least three friends** for one evening. [test-plan.md](test-plan.md),
-   tests C to G.
-8. **Fill in the measured numbers and publish 0.1.1.** Every change to the page
-   needs a new version. Choose Public or stay Unlisted.
+   most each. Keep them outside the addon folder and outside Git.
+5. **Publish 0.1.0 as Unlisted** from Workbench, with your Bohemia Account.
+   [workshop.md](workshop.md), "First upload", step by step.
+6. **Set the two passwords** in `~/stavka/server/config/server.json` on the host.
+   [server.md](server.md), "Install it", step 2.
+7. **Forward UDP 2001 and UDP 17777** on the router to the game host.
+   [server.md](server.md), "Install it", step 3. An agent can do the rest of that
+   section.
+8. **Sign in for the operator commands:**
+   `cloudflared access login https://stavka.sands.red`. Needed again whenever
+   `pnpm stavka whoami` says so. Every AI grant needs it.
+9. **Join from another internet connection**, for example a phone hotspot.
+   [test-plan.md](test-plan.md), test B.
+10. **Bring at least three friends** for one evening, each with their own copy of
+    the game. [test-plan.md](test-plan.md), tests C, D and G. Ask them before you
+    keep logs: the logs hold their names and IDs.
+11. **Publish 0.1.1** with the measured numbers on the page, and choose Public or
+    stay Unlisted. Every change to the page needs a new version. Before Public,
+    consider the one question to Bohemia at the end of [workshop.md](workshop.md).
 
 ## Blocked
 
-| What                                                | By                                                                                 |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Any test of Stavka with BattlEye                    | Step 5. A `-config` server refuses an addon that is not on the Workshop            |
-| Several clients at once                             | Steps 5 to 7. The host has one game client and one Steam account                   |
-| The numbers on the Workshop page                    | Tests C, F and G                                                                   |
-| Installing or updating the addon from the Host page | A small host agent change. [server.md](server.md), "What the host agent needs"     |
-| Packing the release                                 | `mods/acceptance-addon`, which moves the test code out of the addon, is not merged |
+| What                                                | By                                                                             |
+| --------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Any test of Stavka with BattlEye                    | Step 5. A `-config` server refuses an addon that is not on the Workshop        |
+| Several clients at once                             | Steps 5 to 10. The host has one game client and one Steam account              |
+| The numbers on the Workshop page                    | Tests C, F and G                                                               |
+| Installing or updating the addon from the Host page | A small host agent change. [server.md](server.md), "What the host agent needs" |
 
-## Two things that would break the public server
+## Things that can spoil a public match
 
-Both were found by reading the game's scripts, our code and old logs. Neither has
-been tried with Stavka on a server.
-
-- **The second match has no commander.** 75 seconds after a Conflict match ends,
-  the game reloads the world in the same process. The epoch stays the same, and
-  an ended mission stays ended for its epoch. The proposed unit ends the process
-  instead, so each match gets a new epoch.
 - **A restart can resume a saved match.** The stock `-config` server saved its
   world when it stopped, and by default the next start loads that save. The bridge
-  has never met a resumed world. The proposed configuration turns saving off.
-
-A third is by design: **an AI grant covers one match.** After every match the
-owner has to grant AI again, or the model does not command.
+  has never met a resumed world. The proposed configuration turns saving off. Not
+  tried with Stavka.
+- **An AI grant covers one match.** That is by design. After every match the owner
+  has to grant AI again, or the model does not command.
+- **On HQ Commander Everon the grant has to come within 5 minutes** of the start of
+  a match. Later than that, the game's own AI has the seat until the next match.

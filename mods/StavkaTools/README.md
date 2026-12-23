@@ -20,6 +20,14 @@ playable one needs no hook:
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
 
+Two development files that used to ship with the playable addon are here too,
+with the same resource ids and paths:
+
+| File | What it is |
+|---|---|
+| `Worlds/StavkaGM_Arland.ent` | A child of Game Master Arland: no campaign, so no bases and no objectives. `StavkaSmokePlugin` opens it; no server run needs it |
+| `Missions/Stavka_Conflict.conf` | A mission header on the base game's Conflict Arland. Nothing uses it: a public server names the base game's own mission |
+
 The script directory is `scripts/`, lower case: the Linux server ignores
 `Scripts/`.
 

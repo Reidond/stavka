@@ -18,8 +18,11 @@ development-only addon `mods/StavkaTools`, loaded beside this one by
 | File | What it is |
 |---|---|
 | `Worlds/StavkaConflict_Arland.ent` | The world the server and the checks play: a child of the base game's Conflict on Arland (`worlds/MP/CTI_Campaign_Arland.ent`), started on the live server with `-server Worlds/StavkaConflict_Arland.ent`, by path, because a joining client opens that string as a plain path (`host/README.md`, "The world"); the checks name it `{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent` |
-| `Worlds/StavkaGM_Arland.ent` | A child of Game Master Arland: no campaign, so no bases and no objectives |
-| `Missions/Stavka_Conflict.conf` | A mission header on the base game's Conflict Arland, for a server started with `-config`. The engine refuses `-config` with a loose addon, so it is unused until the addon is packed; it names no world of its own, because a loose addon's world GUID does not resolve from a header |
+| `Prefabs/Stavka/StavkaHqSeat.et` | What `StavkaHqSeat.c` spawns to show "AI (Stavka)" on every client's map (HQ mode) |
+
+The development world `Worlds/StavkaGM_Arland.ent` and the unused mission header
+`Missions/Stavka_Conflict.conf` are in `mods/StavkaTools`. What ships, file by
+file: `docs/release/workshop.md`, "What ships".
 
 Start parameters the addon reads: `-stavkaEpoch <n>`, the mission epoch of this
 game process (1 to 2147483647), which replaces the profile's `mission_epoch`
