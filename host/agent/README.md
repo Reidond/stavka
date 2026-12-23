@@ -43,7 +43,7 @@ That is on the host itself; from a developer machine, through `ssh`.
   volume read-only). `/addons/StavkaTools` is left out while `tools/` does not
   exist.
   The container has no network, except for the scenarios the list marks
-  `outbound` (`seize`, `capture`, `stats`), which get rootless `pasta` as
+  `outbound` (`seize`, `combat`, `capture`, `stats`), which get rootless `pasta` as
   `host/reforger/run-check.sh` gives them. It never touches a container with
   another name, including a plain `reforger-test`.
 - Every HTTP request needs `Authorization: Bearer <machine bearer>`. The
