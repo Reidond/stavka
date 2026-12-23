@@ -52,7 +52,7 @@ const runAll = (commands: ReadonlyArray<TaskCommand>) => runSequentially(reposit
  * Without it there is no list and Tear finds every model itself.
  */
 const modelFiles = Effect.gen(function* () {
-  const part = yield* Config.option(Config.string("TEAR_PART"));
+  const part = yield* Config.option(Config.String("TEAR_PART"));
   if (Option.isNone(part)) return [];
   const [index = NaN, total = NaN] = part.value.split("/").map(Number);
   const files = (yield* (yield* FileSystem.FileSystem).readDirectory(
@@ -81,7 +81,7 @@ const evaluate = (args: ReadonlyArray<string>) =>
     }
     if (options.fixtures !== undefined) {
       // pnpm runs this in the package's directory and keeps the caller's in INIT_CWD.
-      const caller = yield* Config.string("INIT_CWD").pipe(Config.withDefault(process.cwd()));
+      const caller = yield* Config.String("INIT_CWD").pipe(Config.withDefault(process.cwd()));
       const directory = resolve(caller, options.fixtures);
       const report = yield* runReplay(directory);
       yield* Console.log(

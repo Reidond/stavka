@@ -5,7 +5,7 @@ import {
   ModelsGroup,
   SessionsGroup,
 } from "@stavka/operator-api";
-import { HttpApi } from "effect/unstable/httpapi";
+import { HttpApi } from "effect/http-api";
 
 import { GameIngressGroup } from "./game-api";
 

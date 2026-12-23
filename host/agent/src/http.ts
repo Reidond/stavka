@@ -1,6 +1,6 @@
 import { HostAgentRefusedRequest, HostApi } from "@stavka/host-api";
 import { Effect, Fiber, Layer } from "effect";
-import { HttpApiBuilder, HttpApiMiddleware } from "effect/unstable/httpapi";
+import { HttpApiBuilder, HttpApiMiddleware } from "effect/http-api";
 
 import {
   type AddonFromWorkshop,

@@ -1,8 +1,8 @@
 import { CommanderApi } from "@stavka/commander-api";
 import { readRevision, revisionRoutes } from "@stavka/inference-api";
 import { Effect, Layer } from "effect";
-import { HttpRouter, HttpServer } from "effect/unstable/http";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpRouter, HttpServer } from "effect/http";
+import { HttpApiBuilder } from "effect/http-api";
 
 import { type CallError, type SessionAddress, type SessionCall, Sessions } from "./sessions";
 

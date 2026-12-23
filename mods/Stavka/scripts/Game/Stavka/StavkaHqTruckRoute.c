@@ -9,7 +9,8 @@
 // So the vehicle navmesh around the site is read as a grid: from every road
 // cell outwards, neighbours join when both lie on the mesh and a navmesh ray
 // between them is clear. A truck parks on the ring around the HQ point, so a
-// ring (almost) none of which joins a road has no way in.
+// ring (almost) none of which joins a road has no way in, and it parks only
+// where the ring joins one.
 class StavkaHqSiteWay
 {
   static const string NAVMESH = "BTRlike";
@@ -29,6 +30,8 @@ class StavkaHqSiteWay
   int state;
   float askedAt = -1;
   string evidence;
+  // The places on the ring that join a road.
+  ref array<vector> parks = {};
 
   static NavmeshWorldComponent Mesh()
   {
@@ -108,13 +111,33 @@ class StavkaHqSiteWay
       float away = vector.DistanceXZ(ground, at);
       if (marks[index] == 0 || away < RING_MIN || away > RING_MAX) continue;
       ring++;
-      if (marks[index] == 2) joined++;
+      if (marks[index] != 2) continue;
+      joined++;
+      parks.Insert(ground);
     }
     state = 1;
     if (starts == 0) state = 2;
     else if (joined < ring * RING_SHARE) state = -1;
     if (ring == 0) state = -1;
     evidence = string.Format("%1 of %2 parking cells on the vehicle navmesh join a road (%3 road cells within %4 m)", joined, ring, starts, CELL * HALF);
+  }
+
+  // The point itself when the ring joins a road there (or nothing is known),
+  // otherwise the nearest place that does, a cell inside the ring's edges.
+  vector Park(vector point)
+  {
+    vector best = point;
+    float nearest = float.MAX;
+    foreach (vector park : parks)
+    {
+      float away = vector.DistanceXZ(park, point);
+      if (away <= CELL * 0.75) return point;
+      float middle = vector.DistanceXZ(park, at);
+      if (away >= nearest || middle < RING_MIN + CELL || middle > RING_MAX - CELL) continue;
+      nearest = away;
+      best = park;
+    }
+    return best;
   }
 
   // The cells roads run through, on the mesh: marked joined and queued.

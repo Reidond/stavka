@@ -139,7 +139,7 @@ const outputDirectory = (repositoryRoot: string, commit: string, args: ReadonlyA
     if (args.length !== 0 && (args.length !== 2 || args[0] !== "--out" || !args[1])) {
       return yield* new ModUsageError({ message: USAGE });
     }
-    const caller = yield* Config.string("INIT_CWD").pipe(Config.withDefault(process.cwd()));
+    const caller = yield* Config.String("INIT_CWD").pipe(Config.withDefault(process.cwd()));
     const directory =
       args[1] === undefined
         ? path.join(repositoryRoot, "out/pack", commit.slice(0, 12))

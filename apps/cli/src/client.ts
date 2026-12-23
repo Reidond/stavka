@@ -1,8 +1,8 @@
 import { OperatorApi } from "@stavka/operator-api";
 import { Context, Effect, Layer, Redacted } from "effect";
-import { FetchHttpClient, Headers, HttpClient, HttpClientRequest } from "effect/unstable/http";
-import { HttpApiClient } from "effect/unstable/httpapi";
-import { ChildProcessSpawner } from "effect/unstable/process";
+import { FetchHttpClient, Headers, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { ChildProcessSpawner } from "effect/process";
 
 import { ACCESS_TOKEN_HEADER, accessToken } from "./access";
 import { type CliFailure, fromCallError } from "./failure";

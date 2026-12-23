@@ -101,4 +101,5 @@ missions), but that was only shown offline.
 | Players cannot find the server       | `visible` is `false`, or the router does not forward the ports           |
 
 **Logs hold personal data.** The server log has player names and IDs. The Host page
-can show it. Do not post raw logs.
+can show it. Do not post raw logs. The game's log files go after 30 days, at the next
+start of the server ([host/README.md](../../host/README.md), "What grows on the host").
