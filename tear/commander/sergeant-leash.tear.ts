@@ -11,7 +11,8 @@ import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { FACTION } from "../support/stack.ts";
-import { fullTick, type Group, OBJECTIVES, type Receipt } from "../support/wire.ts";
+import { type Detail, fullTick, type Group, OBJECTIVES, type Receipt } from "../support/wire.ts";
+import { ordered } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { script } from "./scripted.ts";
 
@@ -32,14 +33,14 @@ interface State {
   unaccepted: string[];
 }
 
-const AIRPORT = OBJECTIVES[1].position;
+const [HQ, { position: AIRPORT }] = OBJECTIVES;
 
-/** One squad on its way to the airport, 500 m east of it, in a fight. */
+/** One squad on its way to the airport, 500 m west of it, in a fight. */
 const SQUAD: Group = {
   id: "g-alpha",
   faction: FACTION,
   template: "infantry_squad",
-  position: [AIRPORT[0] + 500, AIRPORT[1], AIRPORT[2]],
+  position: [446.642, AIRPORT[1], AIRPORT[2]],
   strength: { current: 6, max: 6 },
   behavior: "native",
   status: "engaged",
@@ -52,7 +53,7 @@ const ENEMIES = [0, 1, 2].map((index) => ({
   type: "infantry",
   estimated_count: 1,
   last_known_position: [
-    SQUAD.position[0] + 80 + index * 4,
+    SQUAD.position[0] - 80 - index * 4,
     SQUAD.position[1],
     SQUAD.position[2] - 60,
   ],
@@ -136,10 +137,19 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answered = acknowledged(state.game, call, answer as { status: number; body: unknown });
     for (const command of answered?.commands ?? []) state.unaccepted.push(command.command_id);
-    const detail = w.snapshots.stavka.detail as {
-      readonly decisions?: ReadonlyArray<{ readonly id: string; readonly actor: string }>;
-    } | null;
-    for (const decision of detail?.decisions ?? []) {
+    const detail = w.snapshots.stavka.detail as Detail | null;
+    if (detail === null) return;
+    // Only a sergeant moves a squad here; the general's next order may replace it unsent.
+    for (const { command_id: id, order } of ordered(detail)) {
+      if (order.command.type !== "move_group") continue;
+      const to = JSON.stringify(order.command.params["destination"]);
+      assert(
+        to === JSON.stringify(HQ.position),
+        "a-squad-falls-back-to-ground-the-faction-holds",
+        `${id} withdraws the squad to ${to}`,
+      );
+    }
+    for (const decision of detail.decisions) {
       if (decision.actor !== "sergeant") continue;
       const refusal = /outside_leash: (hold|fall_back)/.exec(JSON.stringify(decision));
       assert(
