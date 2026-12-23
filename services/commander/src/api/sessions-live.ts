@@ -2,11 +2,19 @@ import type { SessionList, SessionSummary } from "@stavka/commander-api";
 import { Effect, Layer } from "effect";
 
 import { type Env, type ObjectNamespace, REGISTRY_NAME, sessionName } from "../env";
-import { type CallError, type CallResult, type SessionCall, Sessions } from "./sessions";
+import {
+  type CallError,
+  type CallResult,
+  forgetting,
+  type SessionCall,
+  Sessions,
+} from "./sessions";
 
 /** What the registry object accepts. */
 export type RegistryCall =
   | { readonly op: "upsert"; readonly summary: SessionSummary }
+  /** Answers whether there was a row. */
+  | { readonly op: "remove"; readonly session_id: string; readonly faction: string }
   | { readonly op: "list" };
 
 const unavailable = (cause: unknown): CallError => ({
@@ -32,6 +40,18 @@ export const makeSessions = (env: Env): typeof Sessions.Service => ({
   call: (address, call) =>
     invoke<never>(env.SESSION, sessionName(address.session_id, address.faction), call),
   list: invoke<SessionList>(env.REGISTRY, REGISTRY_NAME, { op: "list" }),
+  forget: (address) =>
+    forgetting(
+      address,
+      invoke<never>(env.SESSION, sessionName(address.session_id, address.faction), {
+        op: "forgetSession",
+      }),
+      invoke<boolean>(env.REGISTRY, REGISTRY_NAME, {
+        op: "remove",
+        session_id: address.session_id,
+        faction: address.faction,
+      }),
+    ),
 });
 
 export const layerSessions = (env: Env) => Layer.succeed(Sessions, makeSessions(env));
