@@ -2,7 +2,7 @@ import type { ReceiptEntry, SessionDetail, UnmatchedReceipt } from "@stavka/comm
 import { Effect } from "effect";
 
 import { clock } from "../format";
-import { useLatest, usePolled } from "../hooks";
+import { useCaughtUp, useLatest, usePolled } from "../hooks";
 import { cn } from "../kit/cn";
 import { Badge, Empty, LoadingPane } from "../kit/feedback";
 import { SectionLabel } from "../kit/layout";
@@ -120,6 +120,7 @@ export function SessionCommands(props: {
         }),
   );
   const paged = useLatest(page.data?.receipts, detail.receipts, (entry) => entry.command_id);
+  useCaughtUp(detail.receipts, page.refresh);
   const receipts = before === undefined ? detail.receipts : paged;
   const older = before === undefined ? (detail.older?.receipts ?? null) : (page.data?.next ?? null);
   const cut = commandsCutText(detail);

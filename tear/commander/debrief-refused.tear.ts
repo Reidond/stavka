@@ -1,0 +1,121 @@
+// Pass 1. A final debrief the model did not write says why (`PRODUCT.md`
+// section 5.3, "The debrief and the grant"). `stavka/heavy` has a daily spend
+// cap of its own, and at the cap it is not asked at all; or the provider is
+// down. The owner reads which it was, and a rewrite the cap refused can be
+// asked for again once there is a higher cap.
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
+
+import { type Call, stavkaHost } from "../support/host.ts";
+import { TIERS } from "../support/stack.ts";
+import { acknowledged, type Game, newGame, tick } from "./game.ts";
+import { end } from "./mission.ts";
+import { debrief, grant, outage, tierOf } from "./provider.ts";
+
+type Act =
+  /** The owner saves the cap of `stavka/heavy`: nothing may be spent, or 50 USD. */
+  | { readonly op: "cap"; readonly usd: 0 | 50 }
+  | { readonly op: "tick" | "grant" | "end" | "rewrite" }
+  | { readonly op: "answer"; readonly call: string; readonly how: "well" | "down" };
+
+interface State {
+  game: Game;
+  /** `null` until saved in this trial: the stack keeps the last trial's. */
+  cap: 0 | 50 | null;
+  granted: boolean;
+  ended: boolean;
+  /** What the debrief's last call came to: the cap refused it, the provider was down, or it wrote. */
+  last: "cap" | "down" | "well" | null;
+}
+
+/** What the owner has to find in the debrief's own state. */
+const WHY = { cap: "daily spend cap", down: "Internal error" } as const;
+
+const stack = stavkaHost();
+
+export default test<Act, State, { stavka: typeof stack }>({
+  id: "commander-debrief-refused",
+  maxSteps: 9,
+  hosts: { stavka: stack },
+  services: ["llm"],
+  state: () => ({ game: newGame(), cap: null, granted: false, ended: false, last: null }),
+  choices(w): Choice<Act>[] {
+    const { game, cap, granted, ended, last } = w.state;
+    if (cap === null) {
+      return [choice<Act>({ op: "cap", usd: 0 }, 2), choice<Act>({ op: "cap", usd: 50 })];
+    }
+    if (game.acked === null) return [choice<Act>({ op: "tick" })];
+    if (!granted) return [choice<Act>({ op: "grant" })];
+    const heavy = w.calls.find((call) => tierOf(call) === "heavy");
+    if (heavy !== undefined) {
+      return [
+        choice<Act>({ op: "answer", call: heavy.id, how: "down" }, 2),
+        choice<Act>({ op: "answer", call: heavy.id, how: "well" }),
+      ];
+    }
+    if (!ended) return [choice<Act>({ op: "end" })];
+    return [
+      choice<Act>({ op: "cap", usd: cap === 0 ? 50 : 0 }),
+      ...(last === "cap" ? [choice<Act>({ op: "rewrite" }, 2)] : []),
+    ];
+  },
+  act(w, action) {
+    const { state } = w;
+    const { epoch } = state.game;
+    if (action.op === "answer") {
+      state.last = action.how;
+      w.services["llm"]?.reply(action.call, action.how === "well" ? debrief() : outage());
+      return;
+    }
+    if (action.op === "cap") {
+      state.cap = action.usd;
+      const heavy = { ...TIERS["stavka/heavy"], daily_spend_cap_usd: action.usd };
+      w.hosts.stavka.send({
+        as: "operator",
+        method: "PUT",
+        path: "/models/tiers",
+        body: { ...TIERS, "stavka/heavy": heavy },
+      });
+      return;
+    }
+    if (action.op === "tick") {
+      w.hosts.stavka.send(tick(state.game, {}));
+      return;
+    }
+    if (action.op === "grant") {
+      state.granted = true;
+      w.hosts.stavka.send(grant(epoch, 6));
+      return;
+    }
+    state.ended = true;
+    if (state.cap === 0) state.last = "cap";
+    w.hosts.stavka.send(
+      action.op === "end"
+        ? end(epoch)
+        : {
+            as: "operator",
+            method: "POST",
+            path: "{session}/debrief/rewrite",
+            body: { mission_epoch: epoch },
+          },
+    );
+  },
+  reply(w, sent, reply) {
+    const call = sent.action as Call;
+    const answer = reply as { status: number; body: unknown };
+    // A rewrite the cap refused was not the owner's one: the next is accepted too.
+    assert(answer.status === 200, "accepted", `answered ${JSON.stringify(answer)}`);
+    acknowledged(w.state.game, call, answer);
+  },
+  check(w) {
+    const { ended, last } = w.state;
+    if (!ended || last === null || last === "well") return;
+    if (w.calls.some((call) => tierOf(call) === "heavy")) return;
+    const shown = JSON.stringify(w.snapshots.stavka.debrief);
+    const { markdown: _markdown, ...rest } = w.snapshots.stavka.debrief as { markdown: unknown };
+    assert(
+      JSON.stringify(rest).includes(WHY[last]),
+      "a-debrief-without-a-model-says-why",
+      `nothing in it says "${WHY[last]}": ${shown}`,
+    );
+  },
+});

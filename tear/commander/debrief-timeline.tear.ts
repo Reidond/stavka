@@ -2,7 +2,8 @@
 // "The debrief"): each time a base is known to change hands, and each squad
 // that is no longer reported, in the order it happened. A base out of radio
 // range reads `neutral` and says nothing about who holds it
-// (`packages/protocol/README.md`), so going out of range is no change. Nobody
+// (`packages/protocol/README.md`), so going out of range is no change. Each
+// entry has the squads and the men there were then. Nobody
 // grants AI, so the text is the one written without a model; the owner then
 // asks for the model's, and its log says the same.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
@@ -42,12 +43,19 @@ interface State {
 
 const stack = stavkaHost();
 
+/** g-alpha has lost a man, and g-bravo four. */
+const ALIVE: Readonly<Record<string, number>> = { "g-alpha": 5, "g-bravo": 2 };
+const force = (bravo: boolean): string => (bravo ? "2 squads, 7 men" : "1 squad, 5 men");
+
 /** The entries of the timeline this test knows about, in order. */
 const read = (lines: ReadonlyArray<string>): string[] =>
   lines.flatMap((line) => {
+    const left = /\d+ squads?, \d+ m[ae]n/.exec(line)?.[0] ?? "nobody counted";
     const farm = /Farm \(base-Farm\) is (ours|the enemy's)/.exec(line);
-    if (farm !== null) return [`the farm is ${farm[1]}`];
-    return line.includes("squad g-bravo is no longer reported") ? ["g-bravo is gone"] : [];
+    if (farm !== null) return [`the farm is ${farm[1]} (${left})`];
+    return line.includes("squad g-bravo is no longer reported")
+      ? [`g-bravo is gone (${left})`]
+      : [];
   });
 
 export default test<Act, State, { stavka: typeof stack }>({
@@ -82,7 +90,10 @@ export default test<Act, State, { stavka: typeof stack }>({
       case "tick": {
         const tickId = game.next;
         game.next += 1;
-        const groups = squads("g-alpha", ...(action.bravo ? ["g-bravo"] : []));
+        const groups = squads("g-alpha", ...(action.bravo ? ["g-bravo"] : [])).map((squad) => ({
+          ...squad,
+          strength: { current: ALIVE[squad.id] ?? 6, max: 6 },
+        }));
         const body = fullTick({ epoch: game.epoch, tickId, groups });
         const objectives = OBJECTIVES.map((objective) => {
           if (objective.id !== FARM.id) return objective;
@@ -93,11 +104,11 @@ export default test<Act, State, { stavka: typeof stack }>({
         if (action.farm !== "out of range" && action.farm !== state.holder) {
           // One whose holder was not known is told once it is ours.
           if (!first && (state.holder !== null || action.farm === "ours")) {
-            state.told.push(`the farm is ${action.farm}`);
+            state.told.push(`the farm is ${action.farm} (${force(action.bravo)})`);
           }
           state.holder = action.farm;
         }
-        if (state.bravo && !action.bravo) state.told.push("g-bravo is gone");
+        if (state.bravo && !action.bravo) state.told.push(`g-bravo is gone (${force(false)})`);
         state.bravo = action.bravo;
         w.hosts.stavka.send({
           as: "game",
