@@ -11,7 +11,7 @@ import { type Answered, type Call, ownerPages, type Pressed } from "../support/o
 const build = BUILDS[2];
 const body = { build, wait_seconds: 0 };
 const WAYS = {
-  page: { as: "press", name: "Install" },
+  page: { as: "press", name: "Install", begins: true },
   start: { as: "operator", path: "/host/server/addon/start", body },
   wait: { as: "operator", path: "/host/server/addon", body },
   install: { as: "stavka", args: ["host", "install", build, "--yes"] },

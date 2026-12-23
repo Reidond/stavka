@@ -42,6 +42,8 @@ export function Modal(props: {
  */
 export function ConfirmAction(props: {
   readonly label: string;
+  /** The button's accessible name where several have the same label: the label, and which one it is. */
+  readonly name?: string;
   readonly title: string;
   readonly description: ReactNode;
   readonly confirmLabel: string;
@@ -55,6 +57,7 @@ export function ConfirmAction(props: {
       <Button
         size="sm"
         variant="danger"
+        aria-label={props.name}
         disabled={props.disabled === true || props.pending}
         loading={props.pending}
         onClick={() => setOpen(true)}

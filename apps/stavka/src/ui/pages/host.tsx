@@ -334,6 +334,7 @@ function InstallPanel(props: {
                   <td className="cell-end">
                     <ConfirmAction
                       label={build.installed ? "Reinstall" : "Install"}
+                      name={`${build.installed ? "Reinstall" : "Install"} build ${build.build}`}
                       title={`Install build ${build.build}?`}
                       description={installEffects(props.server, parsedWait ?? 0)}
                       confirmLabel="Install and restart"
