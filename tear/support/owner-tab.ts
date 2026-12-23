@@ -51,6 +51,15 @@ export type Call =
   | { readonly as: "losses" }
   /** The game answers these commands in one tick: accepted. With none it only ticks. */
   | { readonly as: "accept"; readonly commands: ReadonlyArray<string> }
+  /**
+   * The game is refused with a 400, and the tab has read on: by the app, for a key the protocol does
+   * not have, or by the Commander, for an epoch more than a day ahead of the clock.
+   */
+  | {
+      readonly as: "refused";
+      readonly call: "connect" | "tick";
+      readonly by: "app" | "commander";
+    }
   /** The same for each of these in turn, while the owner looks at another tab. */
   | { readonly as: "accept-unseen"; readonly ticks: ReadonlyArray<ReadonlyArray<string>> }
   /** The game reports who holds each of the mission's three bases now, in one tick. */
@@ -276,6 +285,20 @@ const isSession = (path: string): boolean => path.endsWith(`/factions/${FACTION}
 
 const inWarRoom = (look: Look): boolean => look.path.startsWith("/sessions/");
 
+/** The tab has read what its page shows, the session or the list of them, once more than it had. */
+const readOn = async (trial: Trial, before: number): Promise<void> => {
+  const deadline = Date.now() + SHOWN_WITHIN_MS;
+  // The war room's frame reads the list as well.
+  const read = inWarRoom(await trial.tab.look())
+    ? isSession
+    : (path: string): boolean => path === "/api/operator/sessions";
+  while (!trial.edge.asked.slice(before).some((asked) => read(asked.path) && !asked.open)) {
+    if (Date.now() > deadline) throw new Error("the tab never read the session again");
+    await sleep(50);
+  }
+  await trial.tab.rest();
+};
+
 /**
  * The tab opens on `page`; `{session}` is the war room of the trial's
  * session, which then has a mission from the start. `speed`: how many times
@@ -406,6 +429,20 @@ export const ownerTabHost = (
             look.text.includes(`(tick ${trial.tickId})`),
           );
           return true;
+        case "refused": {
+          const { tickId } = trial;
+          const epoch = call.by === "app" ? trial.epoch : 2_147_483_647;
+          const { status } = await stack.game(call.call, {
+            ...(call.call === "connect"
+              ? connect(epoch)
+              : deltaTick({ epoch, tickId: tickId + 1, sinceTick: tickId })),
+            session_id: session,
+            ...(call.by === "app" ? { unknown_key: 1 } : {}),
+          });
+          if (status !== 400) throw new Error(`the ${call.call} answered ${status}, not 400`);
+          await readOn(trial, edge.asked.length);
+          return true;
+        }
         case "accept-unseen":
           await trial.tab.visibility(true);
           for (const commands of call.ticks) await tick(trial, null, receiptsOf(commands));
@@ -466,12 +503,7 @@ export const ownerTabHost = (
           const before = edge.asked.length;
           if (call.as === "later") edge.aheadMs += call.ms;
           await trial.tab.later(call.ms);
-          const deadline = Date.now() + SHOWN_WITHIN_MS;
-          while (!edge.asked.slice(before).some((read) => isSession(read.path) && !read.open)) {
-            if (Date.now() > deadline) throw new Error("the tab never read the session again");
-            await sleep(50);
-          }
-          await trial.tab.rest();
+          await readOn(trial, before);
           return true;
         }
       }

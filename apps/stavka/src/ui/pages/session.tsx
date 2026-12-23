@@ -64,7 +64,7 @@ import {
   orderOutcomeText,
   playerHeldCount,
   playerHold,
-  playersText,
+  playersLine,
   REWRITE_TEXT,
   squadControl,
   timelineGapText,
@@ -802,7 +802,7 @@ function ControlStrip(props: {
           <span className="block text-xs text-fg-muted">
             {mission === null
               ? ""
-              : `${span(mission.time_elapsed_seconds)} · ${playersText(mission.player_count)} · `}
+              : `${span(mission.time_elapsed_seconds)} · ${playersLine(mission.player_count)} · `}
             last tick <TickAge summary={summary} now={props.now} />
           </span>
         </Cell>

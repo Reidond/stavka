@@ -6,6 +6,8 @@
 // - one-request: it sends the stop once, and nothing else that changes something.
 // - each-session-is-told: stdout names every session of the answer, with what its
 //   grant had used, and every one that did not stop apart from those, with why.
+// - who-commands-is-told: of a stopped session it says that the rule commander goes
+//   on, but not of one whose game was refused: nobody commands that.
 // - exit-says-all-stopped: 0 only when every session stopped; else 1, with
 //   `AI_NOT_STOPPED` and what helps on stderr.
 // - the-game-goes-on-is-said: before it acts it says that the game does.
@@ -21,14 +23,29 @@ interface Session {
   readonly id: string;
   readonly side: string;
   readonly used: number;
+  readonly refused?: true;
 }
 const RED: Session = { id: "night-1", side: "OPFOR", used: 37 };
 const BLUE: Session = { id: "night-1", side: "BLUFOR", used: 4 };
+const REFUSED: Session = { id: "night-2", side: "OPFOR", used: 12, refused: true };
 const STUCK: Session = { id: "old-match", side: "OPFOR", used: 91 };
 const WHY = "no answer within 5 seconds";
 
-const stopped = ({ id, side, used }: Session) => ({
-  summary: { session_id: id, faction: side },
+const stopped = ({ id, side, used, refused }: Session) => ({
+  summary: {
+    session_id: id,
+    faction: side,
+    connected: true,
+    ...(refused && {
+      refusal: {
+        call: "tick",
+        status: 409,
+        undecoded: false,
+        message: "stale mission epoch",
+        refused_at_ms: 1_797_995_000_000,
+      },
+    }),
+  },
   grant: { requests_used: used },
 });
 const stuck = ({ id, side, used }: Session, known: boolean) => ({
@@ -50,6 +67,7 @@ const stuck = ({ id, side, used }: Session, known: boolean) => ({
 /** What the origin answers, and so what the command must say. */
 const ANSWERS = {
   all: { stopped: [RED, BLUE], stuck: [], known: true },
+  "one of a refused game": { stopped: [RED, REFUSED], stuck: [], known: true },
   "all but one": { stopped: [RED], stuck: [STUCK], known: true },
   "none, one unknown": { stopped: [], stuck: [STUCK], known: false },
   nothing: { stopped: [], stuck: [], known: true },
@@ -139,6 +157,13 @@ export default test<Case, { asked: Case }, { cli: typeof cli }>({
         "each-session-is-told",
         `${each.id} · ${each.side} stopped with ${each.used} used, and stdout says: ${text.stdout}`,
       );
+      expect(
+        {
+          rules: line(each)?.includes("The rule commander goes on"),
+          refused: line(each)?.includes("The game was refused"),
+        },
+        "who-commands-is-told",
+      ).toEqual({ rules: each.refused !== true, refused: each.refused === true });
     }
     for (const each of answer.stuck) {
       assert(
