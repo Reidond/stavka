@@ -2,10 +2,11 @@
 // section 5.3). The only squad has one base to attack. An attack the game says
 // was carried out is not repeated for two minutes; one that ended
 // `destination_not_reached`, or `order_timeout` twice in a row, not for
-// fifteen; after a single `order_timeout` it is given at once, and an attack
-// that was carried out in between makes the next `order_timeout` a first one
-// again. `unreachable` holds the ban in the minutes it lasts; here the clock
-// moves past it.
+// fifteen while the squad stays where it is, as here (`way-there` moves it);
+// after a single `order_timeout` it is given at once, and an attack that was
+// carried out in between makes the next `order_timeout` a first one again.
+// `unreachable` holds the ban in the minutes it lasts; here the clock moves
+// past it.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
