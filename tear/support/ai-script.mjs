@@ -217,7 +217,14 @@ export const scriptControl = (url, request, response, readBody, json) => {
       received,
       calls: calls
         .filter((call) => call.n > after && (contains === null || call.text.includes(contains)))
-        .map(({ n, model, path, entry, closed }) => ({ n, model, path, entry, closed })),
+        .map(({ n, model, path, text, entry, closed }) => ({
+          n,
+          model,
+          path,
+          length: text.length,
+          entry,
+          closed,
+        })),
     });
     return true;
   }

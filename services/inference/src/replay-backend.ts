@@ -70,5 +70,8 @@ export const replayBackendLayer = (cases: ReadonlyArray<ReplayCase>): Layer.Laye
       if (result.status !== "ok") return yield* recordedFailure(result);
       return { text: JSON.stringify(result.output), usage: result.usage };
     }),
+    // A recording costs nothing.
+    classifyCeiling: () => NO_USAGE,
+    decideCeiling: () => NO_USAGE,
   });
 };

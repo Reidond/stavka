@@ -7,6 +7,8 @@
 //   `max_tokens` or that Anthropic could not hold to its schema
 //   (`schema_enforcement_failed`) is asked again once, with the problems; the
 //   decision is `ok` when the second reply matches and `invalid` otherwise.
+// - What the repair says beside the request and the rejected reply is bounded,
+//   however long the names are that the model made up.
 // - What asking again cannot change ends the decision as `invalid` without a
 //   second call: a refusal (`refusal`), a full context window
 //   (`model_context_window_exceeded`: the repair's prompt is longer) and a
@@ -18,11 +20,25 @@ import { type Call, inferenceHost, type Reply, type UsageDelta } from "../suppor
 
 const COMMANDER = "stavka/commander";
 
-type First = "ok" | "wrong" | "cut" | "unenforced" | "refusal" | "window" | "no message";
+type First =
+  | "ok"
+  | "wrong"
+  | "long names"
+  | "cut"
+  | "unenforced"
+  | "refusal"
+  | "window"
+  | "no message";
 type Second = "ok" | "wrong" | "refusal";
 
 /** The replies that are asked again, and those whose `stop_reason` is not `end_turn`. */
-const REPAIRED: ReadonlyArray<First> = ["wrong", "cut", "unenforced"];
+const REPAIRED: ReadonlyArray<First> = ["wrong", "long names", "cut", "unenforced"];
+/** An object with fields the schema has no room for, of 1,500 characters each. */
+const LONG_NAMES = JSON.stringify(
+  Object.fromEntries(["a", "b", "c", "d"].map((letter) => [letter.repeat(1500), "no"])),
+);
+/** The problems the repair quotes (`services/inference/README.md`, "Repair"), and room for its own words. */
+const QUOTED_AT_MOST = 2_000 + 500;
 const STOPS: Partial<Record<First, string>> = {
   cut: "max_tokens",
   unenforced: "schema_enforcement_failed",
@@ -64,9 +80,11 @@ const message = (kind: First | Second, input: number, output: number) => ({
                     text:
                       kind === "wrong"
                         ? '{"ok": "no"}'
-                        : kind === "cut" || kind === "window"
-                          ? '{"ok": tr'
-                          : '{"ok": true}',
+                        : kind === "long names"
+                          ? LONG_NAMES
+                          : kind === "cut" || kind === "window"
+                            ? '{"ok": tr'
+                            : '{"ok": true}',
                   },
                 ],
           stop_reason: STOPS[kind] ?? "end_turn",
@@ -108,6 +126,7 @@ export default test<Act, State, { inference: typeof inference }>({
           first: g.element<First>([
             "ok",
             "wrong",
+            "long names",
             "cut",
             "unenforced",
             "refusal",
@@ -145,6 +164,7 @@ export default test<Act, State, { inference: typeof inference }>({
           type: "object",
           properties: { ok: { type: "boolean" } },
           required: ["ok"],
+          additionalProperties: { type: "boolean" },
         },
         deadline_ms: 5000,
       },
@@ -159,6 +179,15 @@ export default test<Act, State, { inference: typeof inference }>({
     assert(reply.status === 200, "decide-answered", `decide answered HTTP ${reply.status}`);
     const repaired = REPAIRED.includes(first);
     expect(reply.upstream.length, repaired ? "one-repair" : "asked-once").toEqual(repaired ? 2 : 1);
+    if (first === "long names") {
+      const [asked, repair] = reply.upstream.map(({ length }) => length);
+      const quoted = Number(repair) - Number(asked) - LONG_NAMES.length;
+      assert(
+        quoted <= QUOTED_AT_MOST,
+        "repair-is-bounded",
+        `the repair says ${quoted} characters beside the request and the reply`,
+      );
+    }
     expect(body.status, "decision-status").toEqual(
       first === "ok" || (repaired && second === "ok") ? "ok" : "invalid",
     );

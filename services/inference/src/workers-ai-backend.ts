@@ -1,7 +1,7 @@
 import type { Answer, ClassifyRequest, Question, Usage } from "@stavka/inference-api";
 import { Context, Effect, Layer, Schema } from "effect";
 
-import { classifyAnswers, classifyInputs } from "./anthropic-classify";
+import { type AnthropicBody, classifyAnswers, classifyInputs } from "./anthropic-classify";
 import { type Effort, InferenceConfig } from "./config";
 import { DetachedStartTimeout } from "./detached-calls";
 import {
@@ -14,6 +14,7 @@ import {
   type ClassifyCall,
   type DecideCall,
   ModelBackend,
+  REPAIR_PROBLEMS_LIMIT,
 } from "./model-backend";
 import { redactCredentials } from "./redact";
 
@@ -378,7 +379,7 @@ export const anthropicInputs = (
     readonly effort: Effort;
     readonly structuredOutput: "prompt" | "output_config";
   },
-): Record<string, unknown> => {
+): AnthropicBody => {
   const { request, repair } = call;
   const schema = JSON.stringify(request.output_schema);
   const system = [
@@ -391,7 +392,10 @@ export const anthropicInputs = (
   const correction =
     repair === undefined
       ? undefined
-      : `Your previous reply was rejected:\n${repair.problems.map((problem) => `- ${problem}`).join("\n")}\n\n` +
+      : `Your previous reply was rejected:\n${repair.problems
+          .map((problem) => `- ${problem}`)
+          .join("\n")
+          .slice(0, REPAIR_PROBLEMS_LIMIT)}\n\n` +
         "Reply again with only the corrected JSON value.";
   const messages =
     correction === undefined
@@ -415,6 +419,16 @@ export const anthropicInputs = (
     },
   };
 };
+
+/**
+ * The most tokens a request can be charged with: a token stands for at least
+ * one byte of the body, and a reply ends at `max_tokens`, thinking included.
+ * Jev's body has none, and its answers are not charged as output.
+ */
+const ceilingOf = (body: Record<string, unknown> & { readonly max_tokens?: number }): Usage => ({
+  input_tokens: new TextEncoder().encode(JSON.stringify(body)).length,
+  output_tokens: body.max_tokens ?? 0,
+});
 
 // --- layer ------------------------------------------------------------------
 
@@ -481,13 +495,26 @@ export const WorkersAiBackendLive = Layer.effect(
       return { text, usage };
     });
 
+    const classifyBody = (call: ClassifyCall) =>
+      classifyInputs(call.request, {
+        structuredOutput: config.structuredOutput,
+        thinking: THINKING_CAN_BE_OFF.test(call.model) ? config.classifyThinking : "model",
+      });
+    const jevBody = (call: ClassifyCall) => ({
+      state: call.request.state,
+      questions: jevQuestions(call.request.questions),
+    });
+    const decideBody = (call: DecideCall) =>
+      anthropicInputs(call, {
+        maxOutputTokens: config.decideMaxOutputTokens,
+        effort: config.decideEffort,
+        structuredOutput: config.structuredOutput,
+      });
+
     const classifyAnthropic = Effect.fnUntraced(function* (call: ClassifyCall) {
       const { text, usage } = yield* anthropicTurn(
         call.model,
-        classifyInputs(call.request, {
-          structuredOutput: config.structuredOutput,
-          thinking: THINKING_CAN_BE_OFF.test(call.model) ? config.classifyThinking : "model",
-        }),
+        classifyBody(call),
         call.request.deadline_ms,
       );
       const reply = classifyAnswers(text, call.request.questions);
@@ -508,11 +535,7 @@ export const WorkersAiBackendLive = Layer.effect(
             "(expected typesafe/jev-<version> or anthropic/claude-<model>)",
         });
       }
-      const raw = yield* runDetached(
-        target.id,
-        { state: call.request.state, questions: jevQuestions(call.request.questions) },
-        call.request.deadline_ms,
-      );
+      const raw = yield* runDetached(target.id, jevBody(call), call.request.deadline_ms);
       const unwrapped = jevResponseBody(raw, target.id);
       if ("failure" in unwrapped) return yield* unwrapped.failure;
       const usage = usageOf(unwrapped.body);
@@ -552,17 +575,15 @@ export const WorkersAiBackendLive = Layer.effect(
           message: `${call.model} is not a decide model (expected anthropic/claude-<model>)`,
         });
       }
-      return yield* anthropicTurn(
-        call.model,
-        anthropicInputs(call, {
-          maxOutputTokens: config.decideMaxOutputTokens,
-          effort: config.decideEffort,
-          structuredOutput: config.structuredOutput,
-        }),
-        call.request.deadline_ms,
-      );
+      return yield* anthropicTurn(call.model, decideBody(call), call.request.deadline_ms);
     });
 
-    return { classify, decide };
+    return {
+      classify,
+      decide,
+      classifyCeiling: (call) =>
+        ceilingOf(jevTarget(call.model) === undefined ? classifyBody(call) : jevBody(call)),
+      decideCeiling: (call) => ceilingOf(decideBody(call)),
+    };
   }),
 );

@@ -28,7 +28,6 @@ is never resolved.
 | `src/workers-ai-backend.ts` | Layer over `env.AI.run` for Jev and Anthropic models                            |
 | `src/anthropic-classify.ts` | Classify on an Anthropic model: the prompt, the token bound, reading the reply  |
 | `src/replay-backend.ts`     | Layer that answers only from `ReplayCase` recordings                            |
-| `src/scripted-backend.ts`   | Scripted backend                                                                |
 | `src/detached-calls.ts`     | Starts Anthropic calls from the alarm, with a bounded wait                      |
 | `src/*-repository.ts`       | All SQL: tier mapping, idempotency records, daily usage, provider observations  |
 | `src/config.ts`             | Effect Config, with the proposed tiers and the price table                      |
@@ -266,15 +265,15 @@ every `classify` and `decide` answers `failed`.
   aborts the `AbortSignal` given to `env.AI.run`, and the result is `timeout`.
 - **Repair.** A decision whose output is not valid JSON for `output_schema`
   (JSON Schema 2020-12, checked with `@cfworker/json-schema`) is retried once
-  with the rejected reply and the validation errors, then `invalid`. Both
-  attempts count as one call in usage and their tokens are summed. Three
-  replies are not asked again, and the decision is `invalid` after one call:
-  one that stopped with `refusal`, because the same model usually refuses the
-  same request again; one that stopped with `model_context_window_exceeded`,
-  because the repair's request is longer still; and a response that is not a
-  Messages reply, because nothing in it can be corrected. A response that
-  cannot be used is charged with the tokens it reports. An `output_schema`
-  that cannot be compiled is HTTP 400.
+  with the rejected reply and the validation errors, cut to 2,000 characters,
+  then `invalid`. Both attempts count as one call in usage and their tokens are
+  summed. Three replies are not asked again, and the decision is `invalid` after
+  one call: one that stopped with `refusal`, because the same model usually
+  refuses the same request again; one that stopped with
+  `model_context_window_exceeded`, because the repair's request is longer still;
+  and a response that is not a Messages reply, because nothing in it can be
+  corrected. A response that cannot be used is charged with the tokens it
+  reports. An `output_schema` that cannot be compiled is HTTP 400.
 - **Idempotency.** Results are stored per operation and `request_id` for 24
   hours, whatever their status, and a repeat returns the stored result without
   a call. Requests with the same `request_id` that arrive while its call is
@@ -293,9 +292,18 @@ every `classify` and `decide` answers `failed`.
 - **Spend cap.** Spend is tokens times the configured price, kept in
   nano-dollars per tier and UTC day. A call is refused with `limited`,
   `reason: "spend_cap"` and `reset_at_ms` at the next UTC midnight once the
-  day's spend has reached the cap; a cap of 0 closes the tier. The check is
-  before the call, so the day can end above the cap by the calls in flight.
-- **Prices are required.** A model without a price cannot be saved to a tier.
+  day's spend has reached the cap; a cap of 0 closes the tier. What a call
+  costs is known only when it ends, so until then the most it can cost counts
+  against the calls that come after it: one input token per byte of the body,
+  `max_tokens` of output, and for a decision its repair as well, with the first
+  reply and the longest errors it can quote ($0.4 to $0.5 on Opus 5.6). A call
+  that could pass the cap only together with those is refused with
+  `reset_at_ms: null`, because the cap has not been reached and the room comes
+  back when they end. A call with no other beside it starts whenever the cap is
+  not reached, so a cap smaller than that most still works, and the day ends
+  above the cap by less than one call.
+- **Prices are required.** A model without a price cannot be saved to a tier or
+  probed.
 - **Classify has no retry and no repair.** One call per request, on either
   backend. The specification's target is 2 seconds and the caller sets
   `deadline_ms`; on an Anthropic model the wait for the alarm that starts the
@@ -309,8 +317,12 @@ every `classify` and `decide` answers `failed`.
   with a new `request_id`.
 - **Probes.** One minimal call with no repair: a `noul` question for classify
   (about 100 `max_tokens` on an Anthropic model),
-  a `{"ok": true}` object for decide. Probes are not counted in usage, because
-  a usage row needs a tier and `POST /v1/probe` has none.
+  a `{"ok": true}` object for decide. A probe is of a model and not of a tier,
+  so probes are counted apart, per day and model, and reported as `probes` by
+  `GET /v1/usage`. All probes of a day, those of a save included, share a cap of
+  their own of $1 (`PROBE_DAILY_SPEND_CAP_USD` in `@stavka/inference-api`)
+  under the rule above: a probe over it is `limited`. They are not held to a
+  tier's cap, so a closed tier can still be probed and saved.
 - **No fall-through.** One backend layer is provided; a failure is returned.
 - **Score answers.** Jev's `score` is a probability-weighted level and can be
   fractional. The contract's `score` is a level index, so it is rounded.
@@ -322,9 +334,9 @@ every `classify` and `decide` answers `failed`.
 One SQLite database in the Durable Object. Every table is created with
 `CREATE TABLE IF NOT EXISTS` when the object starts, and nothing is dropped or
 rewritten: `tier_mapping`, `tier_mapping_meta`, `usage_daily` and the
-idempotency table are as they were; `provider_observation` and
-`service_counter` were added empty next to them. An object that already holds
-a mapping and usage keeps both.
+idempotency table are as they were; `provider_observation`, `service_counter`
+and `probe_usage_daily` were added empty next to them. An object that already
+holds a mapping and usage keeps both.
 
 ## What is known about a call left waiting
 

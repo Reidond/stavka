@@ -13,6 +13,9 @@ export interface ClassifyCall {
   readonly request: ClassifyRequest;
 }
 
+/** The most characters of a repair's `problems` that are sent: the first few correct a reply. */
+export const REPAIR_PROBLEMS_LIMIT = 2_000;
+
 /**
  * One decide call to an exact model. `repair` is set on the single repair
  * attempt and carries the output that failed and why.
@@ -102,6 +105,9 @@ export type BackendError =
 export interface ModelBackendShape {
   readonly classify: (call: ClassifyCall) => Effect.Effect<ClassifyOutput, BackendError>;
   readonly decide: (call: DecideCall) => Effect.Effect<DecideOutput, BackendError>;
+  /** The most tokens the call can be charged with, known before it is made. */
+  readonly classifyCeiling: (call: ClassifyCall) => Usage;
+  readonly decideCeiling: (call: DecideCall) => Usage;
 }
 
 export class ModelBackend extends Context.Service<ModelBackend, ModelBackendShape>()(

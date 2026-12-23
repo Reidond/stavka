@@ -8,7 +8,12 @@
 //
 // - spend-of-the-day: a tier's spend against its cap is the sum of the day's
 //   rows of that tier (UTC), and the header's the sum of the day's rows,
-//   whatever the days before cost; the usage panel's total is the seven days.
+//   whatever the days before cost; the usage panel's total is the seven days,
+//   probes included.
+// - probes-of-the-day: the page says how many probes the day had and what they
+//   cost of the 1 dollar they may cost together, and says that there was no
+//   usage only when there were no probes either. Every trial begins with a
+//   probe, so the first one sees a day on which nothing else was called.
 // - install-as-recorded: once the host has recorded how an install ended, the
 //   page that started it says so and no longer says it is running.
 // - a-crash-is-no-bridge-stop: a server that crashed on the build is not told
@@ -22,6 +27,7 @@ const TIERS: ReadonlyArray<Tier> = ["stavka/sergeant", "stavka/commander", "stav
 
 type Act =
   | { readonly op: "spend"; readonly tier: Tier; readonly tokens: number }
+  | { readonly op: "probe"; readonly tokens: number }
   /** The page is opened this many days after a call of the Commander's. */
   | { readonly op: "days"; readonly days: number }
   /** An install that waits for no bridge that is not there at once. */
@@ -46,33 +52,41 @@ const USD = String.raw`\$([\d,.]*\d)`;
 
 const page = ownerPages({ speed: 3, noon: true });
 
-export default test<Act, Record<string, never>, { page: typeof page }>({
+const PROBE = generated<Act>(
+  "probe",
+  g.object({ op: "probe" as const, tokens: g.element([100_000, 300_000]) }) as never,
+);
+
+const OTHERS: ReadonlyArray<Choice<Act>> = [
+  generated<Act>(
+    "spend",
+    g.object({
+      op: "spend" as const,
+      tier: g.element(TIERS),
+      tokens: g.element([100_000, 300_000, 700_000]),
+    }) as never,
+    3,
+  ),
+  choice<Act>({ op: "days", days: 1 }),
+  choice<Act>({ op: "days", days: 6 }),
+  generated<Act>(
+    "install",
+    g.object({
+      op: "install" as const,
+      game: g.element(["connects", "refused", "no-addon", "crashes"] as const),
+    }) as never,
+    2,
+  ),
+];
+
+export default test<Act, { probed: boolean }, { page: typeof page }>({
   id: "app-page-facts",
-  maxSteps: 7,
+  maxSteps: 8,
   hosts: { page },
-  state: () => ({}),
-  choices: (): Choice<Act>[] => [
-    generated<Act>(
-      "spend",
-      g.object({
-        op: "spend" as const,
-        tier: g.element(TIERS),
-        tokens: g.element([100_000, 300_000, 700_000]),
-      }) as never,
-      3,
-    ),
-    choice<Act>({ op: "days", days: 1 }),
-    choice<Act>({ op: "days", days: 6 }),
-    generated<Act>(
-      "install",
-      g.object({
-        op: "install" as const,
-        game: g.element(["connects", "refused", "no-addon", "crashes"] as const),
-      }) as never,
-      2,
-    ),
-  ],
+  state: () => ({ probed: false }),
+  choices: (w): Choice<Act>[] => [PROBE, ...(w.state.probed ? OTHERS : [])],
   act(w, action) {
+    w.state.probed = true;
     const calls: ReadonlyArray<Call> =
       action.op === "install"
         ? [
@@ -83,21 +97,26 @@ export default test<Act, Record<string, never>, { page: typeof page }>({
             { as: "press", name: "Install and restart" },
             { as: "install-ends" },
           ]
-        : [
-            ...(action.op === "spend"
-              ? [{ as: "spend", tier: action.tier, tokens: action.tokens } as const]
-              : [
-                  { as: "spend", tier: "stavka/commander", tokens: 100_000 } as const,
-                  { as: "days", days: action.days } as const,
-                ]),
-            { as: "open", page: "models" },
-          ];
+        : action.op === "probe"
+          ? [
+              { as: "open", page: "models" },
+              { as: "probe", tokens: action.tokens },
+            ]
+          : [
+              ...(action.op === "spend"
+                ? [{ as: "spend", tier: action.tier, tokens: action.tokens } as const]
+                : [
+                    { as: "spend", tier: "stavka/commander", tokens: 100_000 } as const,
+                    { as: "days", days: action.days } as const,
+                  ]),
+              { as: "open", page: "models" },
+            ];
     for (const call of calls) w.hosts.page.send(call);
   },
   check(w) {
-    const { look, today, usage, tiers, install } = w.snapshots.page;
+    const { look, today, usage, probes, tiers, install } = w.snapshots.page;
     if (look.path === "/models") {
-      const spent = (rows: typeof usage) =>
+      const spent = (rows: ReadonlyArray<{ readonly spend_usd: number }>) =>
         Math.round(rows.reduce((sum, row) => sum + row.spend_usd, 0) * 10_000);
       const ofToday = usage.filter(({ day }) => day === today);
       const shown = (pattern: string) =>
@@ -114,7 +133,23 @@ export default test<Act, Record<string, never>, { page: typeof page }>({
         tiers: TIERS.filter((tier) => tiers[tier] !== null).map((tier) =>
           spent(ofToday.filter((row) => row.tier === tier)),
         ),
-        week: [spent(usage)],
+        week: [spent([...usage, ...probes])],
+      });
+      const probed = probes.filter(({ day }) => day === today);
+      const told = /Probes today \(UTC\): ([\d,]+) calls?, \$([\d,.]*\d) of the \$1\.00/.exec(
+        look.text,
+      );
+      expect(
+        {
+          calls: Number(told?.[1]?.replaceAll(",", "")),
+          spent: units(told?.[2]),
+          noUsage: look.text.includes("No usage"),
+        },
+        "probes-of-the-day",
+      ).toEqual({
+        calls: probed.reduce((sum, { calls }) => sum + calls, 0),
+        spent: spent(probed),
+        noUsage: usage.length + probes.length === 0,
       });
     }
     if (look.path !== "/host" || install === null) return;

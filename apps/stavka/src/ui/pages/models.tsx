@@ -22,6 +22,7 @@ import {
   notStartedText,
   parseCap,
   probeLabel,
+  probesTodayText,
   probeTone,
   providerStates,
   saveStep,
@@ -29,6 +30,7 @@ import {
   saveSummary,
   settingsFrom,
   TIERS,
+  usageLines,
 } from "../models-view";
 
 /** Above the service's own limit for one probe (60 s); a save probes up to three tiers. */
@@ -288,22 +290,21 @@ export function ModelsPage() {
     );
   }
   const unread = usage.data === undefined;
-  const rows = usage.data?.rows ?? [];
+  const report = usage.data ?? { rows: [] };
+  const lines = usageLines(report);
+  const probesToday = probesTodayText(report, today);
   const spentToday: Record<Tier, number> = {
     "stavka/sergeant": 0,
     "stavka/commander": 0,
     "stavka/heavy": 0,
   };
-  for (const row of rows) if (row.day === today) spentToday[row.tier] += row.spend_usd;
-  const sorted = [...rows].sort((left, right) =>
-    left.day === right.day ? left.tier.localeCompare(right.tier) : left.day < right.day ? 1 : -1,
-  );
-  const total = rows.reduce((sum, row) => sum + row.spend_usd, 0);
+  for (const row of report.rows) if (row.day === today) spentToday[row.tier] += row.spend_usd;
+  const total = lines.reduce((sum, row) => sum + row.spend_usd, 0);
   const days = [6, 5, 4, 3, 2, 1, 0].map((back) => {
     const day = utcDay(now, back);
     return {
       day,
-      spend: rows.reduce((sum, row) => (row.day === day ? sum + row.spend_usd : sum), 0),
+      spend: lines.reduce((sum, row) => (row.day === day ? sum + row.spend_usd : sum), 0),
     };
   });
   const refresh = () => {
@@ -335,6 +336,9 @@ export function ModelsPage() {
                 now={now}
                 onChanged={refresh}
               />
+              {probesToday === null ? null : (
+                <p className="m-0 border-t border-line p-3 text-xs text-fg-muted">{probesToday}</p>
+              )}
             </Panel>
           )}
         </div>
@@ -353,7 +357,7 @@ export function ModelsPage() {
                   ? "Reading the usage…"
                   : "Not known: usage was not read."}
               </p>
-            ) : sorted.length === 0 ? (
+            ) : lines.length === 0 ? (
               <Empty
                 title="No usage"
                 description="Model calls appear here by day, tier and model."
@@ -374,7 +378,7 @@ export function ModelsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {sorted.map((row) => (
+                      {lines.map((row) => (
                         <tr key={`${row.day}/${row.tier}/${row.model}`}>
                           <td className="font-mono whitespace-nowrap">{row.day}</td>
                           <td className="font-mono">

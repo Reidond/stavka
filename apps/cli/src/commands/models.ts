@@ -5,12 +5,14 @@ import {
   draftsFrom,
   notStartedText,
   probeLabel,
+  probesTodayText,
   providerStates,
   saveStep,
   saveStepText,
   saveSummary,
   settingsFrom,
   TIERS,
+  usageLines,
 } from "@stavka/app/view/models";
 import {
   Day,
@@ -89,6 +91,7 @@ const tiersText = (mapping: TierMapping, usage: UsageReport, now: number): strin
         ]),
       );
     }),
+    probesTodayText(usage, utcDay(now)),
     mapping.updated_at_ms === null
       ? "Nothing is saved yet: these are the proposals. `stavka models save` saves them."
       : `Mapping saved ${ago(mapping.updated_at_ms, now)}.`,
@@ -300,7 +303,10 @@ export const modelsUsage = define({
   page: "Models",
   control: "the Usage panel (last 7 days) and its spend-by-day bars",
   summary: "Model calls, tokens and spend by day, tier and model",
-  details: ["Default: the last seven UTC days, as the panel shows."],
+  details: [
+    "Default: the last seven UTC days, as the panel shows.",
+    "What probes used has lines of its own, because a probe belongs to no tier.",
+  ],
   config: {
     from: dayFlag("from", "First UTC day, YYYY-MM-DD. Default: six days before --to"),
     to: dayFlag("to", "Last UTC day, YYYY-MM-DD. Default: today"),
@@ -312,19 +318,13 @@ export const modelsUsage = define({
       const to = Option.getOrElse(input.to, () => utcDay(now));
       const from = Option.getOrElse(input.from, () => utcDay(Date.parse(`${to}T00:00:00Z`), 6));
       const usage = yield* operator.call((api) => api.models.usage({ query: { from, to } }));
-      yield* emit(usage, ({ rows }) => {
+      yield* emit(usage, (report) => {
+        const rows = usageLines(report);
         if (rows.length === 0) {
           return `No usage from ${from} to ${to} (UTC). Model calls appear here by day, tier and model.`;
         }
         const byDay = new Map<string, number>();
         for (const row of rows) byDay.set(row.day, (byDay.get(row.day) ?? 0) + row.spend_usd);
-        const sorted = [...rows].sort((left, right) =>
-          left.day === right.day
-            ? left.tier.localeCompare(right.tier)
-            : left.day < right.day
-              ? 1
-              : -1,
-        );
         const total = rows.reduce((sum, row) => sum + row.spend_usd, 0);
         return blocks(
           `Usage, ${from} to ${to} (UTC): ${usd(total)} in total.`,
@@ -340,7 +340,7 @@ export const modelsUsage = define({
           ),
           table(
             ["Day", "Tier", "Model", "Calls", "Input tokens", "Output tokens", "Spend"],
-            sorted.map((row) => [
+            rows.map((row) => [
               row.day,
               row.tier,
               row.model,

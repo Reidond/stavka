@@ -30,6 +30,8 @@ All endpoints are in one group, `inference`.
 - **Results are discriminated on `status`.** `ok` carries the answer plus
   `model` (the exact model used), `latency_ms` and `usage`. `limited` carries
   `reason` (`rate_limit`, `usage`, `spend_cap`) and `reset_at_ms` (or `null`).
+  A `spend_cap` without a time means that the calls being made now can reach the
+  cap; the room comes back when they end.
   The other four carry a `message`; a `failed` result may also carry
   `failure` (`region_refused`, `location_refused`, `not_started`) when the
   service knows the cause. The field is optional and absent otherwise, so the
@@ -60,6 +62,9 @@ All endpoints are in one group, `inference`.
   statement and is the fallback while `providers` has no `anthropic` entry.
   `providers` and `TierMapping.detached_calls` (calls the service's timer did
   not start) are optional keys: a reader must accept a mapping without them.
+- **`UsageReport.probes`** is what probes used, per day and model. A probe
+  belongs to no tier, so it is in no row of `rows`. The key is optional: a
+  reader must accept a report without it.
 - **Times are epoch milliseconds** in fields ending `_at_ms`; usage days are
   UTC `YYYY-MM-DD`.
 - **Idempotency** by `request_id` is required of the implementation; the

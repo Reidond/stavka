@@ -1,12 +1,14 @@
-import type {
-  ProbeResult,
-  ProviderObservation,
-  Tier,
-  TierMapping,
-  TierSettings,
+import {
+  PROBE_DAILY_SPEND_CAP_USD,
+  type ProbeResult,
+  type ProviderObservation,
+  type Tier,
+  type TierMapping,
+  type TierSettings,
+  type UsageReport,
 } from "@stavka/inference-api";
 
-import { ago } from "./format";
+import { ago, count, usd } from "./format";
 
 type Tone = "green" | "red" | "orange" | "neutral";
 
@@ -123,6 +125,29 @@ const failureText: Record<NonNullable<ProbeResult["failure"]>, string> = {
 /** The badge of a probe: its status, or the known cause of a failure. */
 export const probeLabel = (probe: ProbeResult): string =>
   probe.failure === undefined ? probe.status : failureText[probe.failure];
+
+// --- usage --------------------------------------------------------------------
+
+/** The lines of a usage table, the newest day first. A probe belongs to no tier. */
+export const usageLines = ({ rows, probes = [] }: UsageReport) =>
+  [...rows, ...probes.map((row) => ({ ...row, tier: "Probes" as const }))].sort((left, right) =>
+    left.day === right.day ? left.tier.localeCompare(right.tier) : left.day < right.day ? 1 : -1,
+  );
+
+/** What the day's probes used of their cap, or `null` from a service that does not count them. */
+export const probesTodayText = (usage: UsageReport, today: string): string | null => {
+  if (usage.probes === undefined) return null;
+  const rows = usage.probes.filter((row) => row.day === today);
+  const calls = rows.reduce((sum, row) => sum + row.calls, 0);
+  const spent = rows.reduce((sum, row) => sum + row.spend_usd, 0);
+  return (
+    `Probes today (UTC): ${count(calls)} ${calls === 1 ? "call" : "calls"}, ${usd(spent)} of the ` +
+    `${usd(PROBE_DAILY_SPEND_CAP_USD)} that all probes of a day may cost.` +
+    (spent >= PROBE_DAILY_SPEND_CAP_USD
+      ? " Cap reached: until 00:00 UTC probes are refused, and with them a save that changes a model."
+      : "")
+  );
+};
 
 // --- providers ------------------------------------------------------------------
 
