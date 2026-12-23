@@ -17,7 +17,6 @@ import {
   ConnectionBadge,
   EndMission,
   GrantSummary,
-  ModeBadge,
   NativeHqBadge,
   OutcomeBadge,
   PauseNotices,
@@ -35,7 +34,7 @@ import { segment, Segmented } from "../kit/form";
 import { PageHeader, Pane, Panel, SectionLabel, Table } from "../kit/layout";
 import { Markdown } from "../kit/markdown";
 import { RowButton, Rows } from "../kit/rows";
-import { finalView, type LiveView, liveView } from "../live-view";
+import { type LiveView, liveView } from "../live-view";
 import { RouteLink } from "../router";
 import {
   commandsTabLabel,
@@ -763,10 +762,13 @@ function ControlStrip(props: {
   const holder =
     summary.hq_mode === true ? hqControl(props.detail, props.readAt) : squadControl(summary);
   const mode = modeWord[summary.mode];
+  // An ended mission whose grant pays for nothing any more has nothing left to steer.
+  const over =
+    summary.mission_ended && summary.hq_mode !== true && !grantGoesOn(summary.grant, props.now);
   return (
     <section
       aria-label="Control"
-      className="flex shrink-0 flex-col overflow-hidden rounded-md border border-line bg-panel lg:flex-row"
+      className="flex shrink-0 flex-col overflow-hidden rounded-md border border-line bg-panel xl:flex-row"
     >
       <dl className="m-0 flex min-w-0 flex-1 flex-wrap">
         <Cell label="In control" className="max-w-72">
@@ -786,24 +788,26 @@ function ControlStrip(props: {
               : `${holder.text} Mode: ${mode}.`}
           </span>
         </Cell>
-        <LiveCell view={props.live} onReconnect={props.onChanged} />
+        {/* While the view is current the header's "Updated" says so. */}
+        {props.live.state === "stale" || props.live.state === "disconnected" ? (
+          <LiveCell view={props.live} onReconnect={props.onChanged} />
+        ) : null}
         <Cell label="Mission">
-          <span className="wrap-anywhere">{summary.mission_id}</span>
-          <span className="block text-xs text-fg-muted">
-            {summary.map_name}, epoch {summary.mission_epoch}, {summary.doctrine}
+          <span
+            className="wrap-anywhere"
+            title={`${summary.map_name}, epoch ${summary.mission_epoch}, ${summary.doctrine}`}
+          >
+            {summary.mission_id}
           </span>
-        </Cell>
-        <Cell label="Last tick">
-          <TickAge summary={summary} now={props.now} />
-        </Cell>
-        <Cell label="Elapsed">
-          {mission === null ? "—" : span(mission.time_elapsed_seconds)}
           <span className="block text-xs text-fg-muted">
-            {mission === null ? "Players unknown" : `Players: ${playersText(mission.player_count)}`}
+            {mission === null
+              ? ""
+              : `${span(mission.time_elapsed_seconds)} · ${playersText(mission.player_count)} · `}
+            last tick <TickAge summary={summary} now={props.now} />
           </span>
         </Cell>
         {summary.hq_mode === true ? (
-          <Cell label={nativeHqOf(summary)!.word}>
+          <Cell label="Commander seat">
             <span title={nativeHqOf(summary)!.text}>
               {summary.mission_ended || !summary.connected ? "Last: " : ""}
               {hqSeatParts(props.detail.hq, !summary.mission_ended && summary.connected).seat}
@@ -824,21 +828,21 @@ function ControlStrip(props: {
           <GrantSummary summary={summary} now={props.now} />
         </Cell>
       </dl>
-      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line px-3 py-2 lg:flex-col lg:items-end lg:justify-center lg:border-t-0 lg:border-l">
-        {summary.mission_ended &&
-        summary.hq_mode !== true &&
-        !grantGoesOn(summary.grant, props.now) ? null : (
-          <>
-            <SessionControls
-              summary={summary}
-              now={props.now}
-              onChanged={props.onChanged}
-              grantOpener={props.grantOpener}
-            />
-            <EndMission summary={summary} onChanged={props.onChanged} />
-          </>
+      {/* On a phone the buttons are as tall as a finger needs; a dialog they open keeps its own sizes. */}
+      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line px-3 py-2 xl:flex-col xl:items-end xl:justify-center xl:border-t-0 xl:border-l max-sm:[&_button:not([role=dialog]_*)]:h-10 max-sm:[&_button:not([role=dialog]_*)]:px-3">
+        {over ? null : (
+          <SessionControls
+            summary={summary}
+            now={props.now}
+            onChanged={props.onChanged}
+            grantOpener={props.grantOpener}
+          />
         )}
-        <ForgetSession summary={summary} />
+        {/* What ends the mission and what forgets it, apart from what steers the AI. */}
+        <div className="flex gap-1.5">
+          {over ? null : <EndMission summary={summary} onChanged={props.onChanged} />}
+          <ForgetSession summary={summary} />
+        </div>
       </div>
     </section>
   );
@@ -1198,7 +1202,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
   const data = detail.data;
   const readAt = detail.updatedAt ?? now;
   const { summary } = data;
-  const read = liveView(
+  const live = liveView(
     {
       updatedAt: detail.updatedAt,
       failures: detail.failures,
@@ -1209,18 +1213,18 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
     LIVE_INTERVAL_MS,
     now,
   );
-  const live = summary.mission_ended ? finalView(read) : read;
 
   return (
     <>
       <PageHeader
-        title={`${summary.session_id} · ${summary.faction}`}
+        title={`${summary.map_name} · ${summary.faction}`}
         lead={back}
         aside={<span>Updated {ago(detail.updatedAt, now)}</span>}
       >
-        {summary.mission_ended ? null : <ModeBadge mode={summary.mode} />}
+        <span className="font-mono text-xs wrap-anywhere text-fg-subtle">{summary.session_id}</span>
         <NativeHqBadge summary={summary} />
-        <ConnectionBadge summary={summary} />
+        {/* Who has control is the strip's first word; a link that is up is no news. */}
+        {summary.mission_ended || !summary.connected ? <ConnectionBadge summary={summary} /> : null}
         <OutcomeBadge summary={summary} />
       </PageHeader>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 overflow-auto overscroll-contain p-2.5">

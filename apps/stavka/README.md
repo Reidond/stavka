@@ -254,12 +254,12 @@ API could not be reached, or that the account is not an owner, with the reason a
 again; `Try again now` reads at once.
 
 Every read of the war room is the whole `SessionDetail`, so the first read after a gap brings the
-whole view up to date. The control strip's View cell says how current it is (`src/ui/live-view.ts`):
-`LIVE`, `STALE` once the last good read is older than two intervals and two seconds or one read
-failed, `DISCONNECTED` after two failed reads in a row, each with the time of the read shown and
-when the next try is; `Reconnect now` reads at once. An ended session reads `FINAL` instead of
-`LIVE`, and the strip says `ENDED`, not who had control; a session whose server is gone says
-`LAST KNOWN`.
+whole view up to date. While the view is current the header says when it was read ("Updated 3 s
+ago"). Once it is not, the control strip gets a View cell (`src/ui/live-view.ts`): `STALE` once the
+last good read is older than two intervals and two seconds or one read failed, `DISCONNECTED` after
+two failed reads in a row, each with the time of the read shown and when the next try is;
+`Reconnect now` reads at once. Of an ended session the strip says `ENDED`, not who had control; a
+session whose server is gone says `LAST KNOWN`.
 
 Ages, the time a grant has left and a seat that reads `SILENT` go by the deployment's clock, which its
 answers carry (`serverNow` in `src/ui/format.ts`), on the page and in the CLI: the owner's own clock

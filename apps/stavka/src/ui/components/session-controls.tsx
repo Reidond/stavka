@@ -1,9 +1,10 @@
 import type { SessionSummary } from "@stavka/commander-api";
 import { type Ref, useImperativeHandle, useState } from "react";
 
-import { ago, clock, dateTime, serverNow } from "../format";
+import { ago, dateTime, serverNow } from "../format";
 import { useAction } from "../hooks";
 import { Button } from "../kit/button";
+import { Disclosure } from "../kit/disclosure";
 import { Badge, Banner, Bar, FailureBanner } from "../kit/feedback";
 import { Segmented, TextField } from "../kit/form";
 import { ConfirmAction, Modal } from "../kit/overlay";
@@ -15,6 +16,7 @@ import {
   grantAcknowledgesSquads,
   grantActionLabel,
   grantDialog,
+  grantHint,
   grantNotice,
   GRANT_REACH,
   type GrantReach,
@@ -42,7 +44,8 @@ export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
  * Why no model, or not every model, plays the session: it is degraded or its
  * sergeants are suspended, each with the control that mends it. `room` is the
  * war room, which also says that the game server stopped reporting and that
- * the grant ran out; `onRenew` opens its grant dialog. Elsewhere a notice is
+ * the grant ran out; `onRenew` opens its grant dialog, from the page's one
+ * main button while that notice stands. Elsewhere a notice is
  * its title and its control: on the Sessions page the alarm line has the
  * sentence. `compact` is one line per notice for a table cell; otherwise a
  * banner each.
@@ -103,7 +106,7 @@ export function PauseNotices(props: {
                   {notice.action.label}
                 </RouteLink>
               ) : (
-                <Button size="sm" onClick={() => props.onRenew?.()}>
+                <Button size="sm" variant="primary" onClick={() => props.onRenew?.()}>
                   {notice.action.label}
                 </Button>
               )
@@ -171,7 +174,11 @@ export function GrantSummary(props: { readonly summary: SessionSummary; readonly
     >
       <span className="whitespace-nowrap">
         {grant.requests_used} / {grant.request_budget} requests
-        {standing === "expired" || standing === "spent" ? `, ${standing}` : ""}
+        {standing === "expired" || standing === "spent"
+          ? `, ${standing}`
+          : grant.ended === undefined
+            ? ` · ${timeLeft(grant.expires_at_ms - props.now)} left`
+            : ""}
       </span>
       <Bar
         share={grant.request_budget > 0 ? grant.requests_used / grant.request_budget : 0}
@@ -185,13 +192,6 @@ export function GrantSummary(props: { readonly summary: SessionSummary; readonly
                 : "accent"
         }
       />
-      {standing === "expired" || grant.ended !== undefined ? null : (
-        <span
-          className={warn ? "text-xs whitespace-nowrap" : "text-xs whitespace-nowrap text-fg-muted"}
-        >
-          {timeLeft(grant.expires_at_ms - props.now)} left, until {clock(grant.expires_at_ms)}
-        </span>
-      )}
       <span className={warn ? "max-w-72 text-xs" : "max-w-72 text-xs text-fg-muted"}>
         {grantReachText(grant, props.now)}
       </span>
@@ -218,7 +218,9 @@ const useAsked = (summary: SessionSummary): readonly [SessionSummary, () => void
 /**
  * Grant or revoke AI and switch mode for one session and faction. A grant is
  * bounded: this mission epoch, or the later ones too when the owner says so in
- * the dialog, a request budget, and an expiry.
+ * the dialog, a request budget, and an expiry. The button that grants is the
+ * main one while there is no grant or the grant ran out; where the page's
+ * notice of that has it (`grantOpener`), it is not here a second time.
  */
 export function SessionControls(props: {
   readonly summary: SessionSummary;
@@ -228,6 +230,8 @@ export function SessionControls(props: {
   readonly grantOpener?: Ref<() => void>;
 }) {
   const { summary, onChanged } = props;
+  const ranOut = grantNotice(summary, props.now) !== null;
+  const above = ranOut && props.grantOpener !== undefined;
   const params = { session_id: summary.session_id, faction: summary.faction };
   const [asked, ask] = useAsked(summary);
   const [reach, setReach] = useState<GrantReach>("this");
@@ -286,24 +290,15 @@ export function SessionControls(props: {
   return (
     <div className="flex flex-col items-end gap-1.5">
       <div className="flex flex-wrap items-center justify-end gap-1.5">
-        <Button
-          size="sm"
-          variant={summary.grant === null ? "primary" : "default"}
-          disabled={busy}
-          onClick={openGrant}
-        >
-          {summary.grant === null ? "Grant AI" : "Renew grant"}
-        </Button>
-        {summary.grant === null ? null : (
-          <ConfirmAction
-            label={dialog.action}
-            title={dialog.title}
-            description={dialog.description}
-            confirmLabel={dialog.action}
+        {above ? null : (
+          <Button
+            size="sm"
+            variant={summary.grant === null || ranOut ? "primary" : "default"}
             disabled={busy}
-            pending={revoke.pending}
-            onConfirm={() => void revoke.run(null)}
-          />
+            onClick={openGrant}
+          >
+            {summary.grant === null ? "Grant AI" : "Renew grant"}
+          </Button>
         )}
         {hqEnded(summary) ? null : summary.mode === "rule" ? (
           <Button
@@ -337,6 +332,17 @@ export function SessionControls(props: {
             Switch to rules
           </Button>
         )}
+        {summary.grant === null ? null : (
+          <ConfirmAction
+            label={dialog.action}
+            title={dialog.title}
+            description={dialog.description}
+            confirmLabel={dialog.action}
+            disabled={busy}
+            pending={revoke.pending}
+            onConfirm={() => void revoke.run(null)}
+          />
+        )}
       </div>
       {failure === undefined ? null : (
         // No wider than the buttons, however long the sentence: it wraps under them.
@@ -348,25 +354,7 @@ export function SessionControls(props: {
         open={open}
         onOpenChange={setOpen}
         title={granting.title}
-        description={
-          <>
-            {granting.description}
-            {squads === null ? null : (
-              <span className="mt-3 block">
-                <strong className="block text-sm font-semibold text-fg">{squads.title}</strong>
-                {squads.text}
-              </span>
-            )}
-            {construction === null ? null : (
-              <span className="mt-3 block">
-                <strong className="block text-sm font-semibold text-fg">
-                  {construction.title}
-                </strong>
-                {construction.text}
-              </span>
-            )}
-          </>
-        }
+        description={granting.lead}
         actions={
           <>
             <Button onClick={() => setOpen(false)}>Cancel</Button>
@@ -386,20 +374,42 @@ export function SessionControls(props: {
         }
       >
         <Segmented label="Covers" value={reach} options={GRANT_REACH} onChange={setReach} />
-        <TextField
-          label="Request budget"
-          inputMode="numeric"
-          value={budget}
-          onChange={setBudget}
-          error={parsedBudget === undefined ? "A whole number above 0" : undefined}
-        />
-        <TextField
-          label="Expires after (minutes)"
-          inputMode="numeric"
-          value={minutes}
-          onChange={setMinutes}
-          error={parsedMinutes === undefined ? "A whole number above 0" : undefined}
-        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <TextField
+            label="Request budget"
+            inputMode="numeric"
+            value={budget}
+            onChange={setBudget}
+            error={parsedBudget === undefined ? "A whole number above 0" : undefined}
+          />
+          <TextField
+            label="Expires after (minutes)"
+            inputMode="numeric"
+            value={minutes}
+            onChange={setMinutes}
+            error={parsedMinutes === undefined ? "A whole number above 0" : undefined}
+          />
+        </div>
+        <p className="m-0 text-xs text-fg-muted">{grantHint(asked, props.now)}</p>
+        {granting.renewal === null ? null : (
+          <p className="m-0 text-sm text-fg-muted">{granting.renewal}</p>
+        )}
+        <Disclosure
+          label="What this grant authorizes"
+          hint={[squads, construction]
+            .flatMap((section) => (section === null ? [] : [section.title]))
+            .join(" · ")}
+        >
+          <p className="m-0">{granting.contract}</p>
+          {[squads, construction].map((section) =>
+            section === null ? null : (
+              <p key={section.title} className="m-0">
+                <strong className="block font-semibold text-fg">{section.title}</strong>
+                {section.text}
+              </p>
+            ),
+          )}
+        </Disclosure>
         {grant.error === undefined ? null : (
           <FailureBanner title="The grant was not saved" error={grant.error} />
         )}
@@ -490,7 +500,7 @@ export function TickAge(props: { readonly summary: SessionSummary; readonly now:
   const { last_tick_at_ms: at, last_tick_id: id } = props.summary;
   const stale = !props.summary.mission_ended && at !== null && props.now - at > 60_000;
   return (
-    <span className={stale ? "text-warn" : "text-fg"}>
+    <span className={stale ? "text-warn" : undefined}>
       {ago(at, props.now)}
       {id === null ? "" : ` (tick ${id})`}
     </span>

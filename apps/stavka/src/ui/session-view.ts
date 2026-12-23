@@ -317,10 +317,70 @@ export const grantActionLabel = (
         : "Grant";
 
 /**
- * The grant dialog: what a grant authorizes, for this mission only or for the
- * `later` ones too, when it ends, and what a renewal does to the grant before
- * it. The squads and construction sections
- * (`hqSquadsGrant`, `hqConstructionGrant`) follow it.
+ * The grant dialog's first line, and `stavka session grant`'s: what the grant
+ * lets the model do, in which missions, and that its requests are paid for.
+ * Whatever costs money or gives the model a power is said here; the contract
+ * under it says how.
+ */
+const grantLead = (
+  summary: Pick<SessionSummary, "hq_mode"> &
+    Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
+  later: boolean,
+): string => {
+  if (hqEnded(summary) && !later) {
+    return "The mission has ended: this grant only pays for the model that writes the debrief.";
+  }
+  const missions = !later
+    ? "in this mission"
+    : hqEnded(summary)
+      ? "in every later mission, without asking again"
+      : "in this mission and every later one, without asking again";
+  const squads = hqSquadsGrant(summary, later) !== null;
+  const builds = hqConstructionGrant(summary, later) !== null;
+  const does =
+    summary.hq_mode === true
+      ? `takes the commander seat ${missions}: it creates HQ tasks${
+          squads && builds
+            ? ", recruits AI squads and builds bases, both from your bases' supplies"
+            : squads
+              ? " and recruits AI squads from your bases' supplies"
+              : builds
+                ? " and builds bases from your bases' supplies"
+                : ""
+        }`
+      : `commands this faction's squads ${missions}`;
+  return `The model ${does}. Each request is a paid model call${
+    later ? "; one budget covers every mission, debriefs included" : ""
+  }.`;
+};
+
+/**
+ * Under the grant dialog's fields: what a request is, how fast the current
+ * grant went, and the other limit on spending.
+ */
+export const grantHint = (summary: Pick<SessionSummary, "grant">, now: number): string => {
+  const { grant } = summary;
+  return [
+    "One request is one model call.",
+    ...(grant === null || grant.requests_used === 0
+      ? []
+      : [
+          `The current grant used ${grant.requests_used} of ${grant.request_budget} in ${duration(
+            Math.min(now, grant.expires_at_ms) - grant.granted_at_ms,
+          )}.`,
+        ]),
+    "Spending also stops at the tier's daily cap on Models.",
+  ].join(" ");
+};
+
+/**
+ * The grant dialog. `lead` says at once what the grant lets the model do and
+ * that it costs money. `description` is the contract: what a grant authorizes,
+ * for this mission only or for the `later` ones too, when it ends, and what a
+ * renewal does to the grant before it. The page shows that last sentence
+ * (`renewal`) beside the fields and the rest (`contract`) under "What this
+ * grant authorizes". The squads and construction sections (`hqSquadsGrant`,
+ * `hqConstructionGrant`) follow the contract.
  */
 export const grantDialog = (
   session: string,
@@ -330,22 +390,27 @@ export const grantDialog = (
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
   later: boolean,
   now: number,
-) => ({
-  title: summary.grant === null ? "Grant AI" : "Renew the AI grant",
-  description: [
-    later
-      ? `Authorizes model use for ${session}, faction ${faction}, in mission epoch ${epoch} and in every mission that starts after it, without asking again. One budget counts for all of them, debriefs included; a new mission does not refill it. The grant ends when the budget is spent, at the expiry, or when you revoke it. If you switch to rules, later missions start with rules.`
-      : `Authorizes model use for ${session}, faction ${faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the next mission starts: a new match or a server restart.`,
+) => {
+  const authorizes = later
+    ? `Authorizes model use for ${session}, faction ${faction}, in mission epoch ${epoch} and in every mission that starts after it, without asking again. One budget counts for all of them, debriefs included; a new mission does not refill it. The grant ends when the budget is spent, at the expiry, or when you revoke it. If you switch to rules, later missions start with rules.`
+    : `Authorizes model use for ${session}, faction ${faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the next mission starts: a new match or a server restart.`;
+  const renewal =
     summary.grant === null
       ? null
       : `It replaces the current grant${
           grantGoesOn(summary.grant, now) && !later ? ", which covers later missions too" : ""
-        }, and its count of requests starts at 0.`,
-    hqGrantNote(summary, later),
-  ]
-    .filter((line) => line !== null)
-    .join(" "),
-});
+        }, and its count of requests starts at 0.`;
+  const seat = hqGrantNote(summary, later);
+  const told = (lines: ReadonlyArray<string | null>): string =>
+    lines.filter((line) => line !== null).join(" ");
+  return {
+    title: summary.grant === null ? `Grant AI for ${faction}` : `Renew the AI grant for ${faction}`,
+    lead: grantLead(summary, later),
+    renewal,
+    contract: told([authorizes, seat]),
+    description: told([authorizes, renewal, seat]),
+  };
+};
 
 /** Whether a grant on this session must acknowledge squads (`GrantRequest.hq_squads`). */
 export const grantAcknowledgesSquads = (

@@ -322,7 +322,7 @@ export const ownerTabHost = (
           await until(
             trial,
             `mission epoch ${trial.epoch}`,
-            (look) => !inWarRoom(look) || look.text.includes(`epoch ${trial.epoch},`),
+            (look) => !inWarRoom(look) || look.mission?.includes(`epoch ${trial.epoch},`) === true,
           );
           return true;
         case "grant":
