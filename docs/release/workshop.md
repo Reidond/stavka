@@ -58,7 +58,9 @@ container has to be signed in, so it does not run in CI
 - The release commit itself is not packed yet. The newest pack is `f48a2eb` of
   23 December: 17 files, no test code, and it passes the compile check on an offline
   server. The smokes passed with the pack before it, `bad9559`, which still had the
-  prefab that #289 removed. No real client has loaded a pack that new.
+  prefab that #289 removed. A real client and a test server loaded `f48a2eb` the same
+  day. Of the `pnpm player` scenarios `arrive` and `role` passed; `escort` failed,
+  because a squad got stuck at its start ([host/README.md](../../host/README.md)).
 
 ## What ships
 

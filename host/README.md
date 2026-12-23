@@ -1144,7 +1144,12 @@ else that is not chance, such as where the headquarters starts.
 
 The pack of `f48a2eb`, made the same day after #289 took the one prefab out, has 17
 files in a `data.pak` of 160,917 bytes. `compile` passed with it; the smokes were not
-repeated.
+repeated. The real client joined a test server that ran this pack (`pnpm player`, run
+`s20`): both loaded it as packed, the map named "AI (Stavka)", and `arrive` and `role`
+passed. `escort` failed there, after it had passed with loose files earlier that day:
+the engine dropped the squad's waypoint twice in its first 25 s (`move error STUCK`),
+so the squad left its task for 300 s. Nothing in the logs points at the pack, but
+`escort` has not passed with a pack yet.
 
 **A pack has an index, loose files do not.** The engine finds a resource that
 only its GUID names through the addon's `resourceDatabase.rdb`. `mods/Stavka` in
