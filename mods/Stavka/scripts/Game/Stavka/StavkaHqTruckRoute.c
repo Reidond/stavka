@@ -23,12 +23,22 @@ class StavkaHqSiteWay
   static const float RING_MAX = 28;
   // The least share of the ring's navmesh cells that must join a road.
   static const float RING_SHARE = 0.1;
+  // The survey takes some 50 ms: this much of it in one frame.
+  static const int FRAME_MS = 2;
 
   vector at;
   // 1: a way in; 2: no road near enough to tell; 0: not judged yet; -1: none.
   int state;
   float askedAt = -1;
   string evidence;
+  // The survey so far, dropped with the verdict: every cell's place, its mark
+  // (0: off the mesh, 1: on it, 2: on it and joined to a road), and the joined
+  // cells in the order they were found.
+  protected ref array<vector> m_Spots = {};
+  protected ref array<int> m_Marks = {};
+  protected ref array<int> m_Open;
+  protected int m_Starts;
+  protected int m_Next;
 
   static NavmeshWorldComponent Mesh()
   {
@@ -58,63 +68,69 @@ class StavkaHqSiteWay
     return all;
   }
 
+  // One frame's share of the survey; `state` tells when it is done.
   void Judge(notnull AIPathfindingComponent paths)
   {
+    int until = System.GetTickCount() + FRAME_MS;
     BaseWorld world = GetGame().GetWorld();
     int side = HALF * 2 + 1;
-    array<vector> spots = {};
-    // 0: off the mesh, 1: on it, 2: on it and joined to a road.
-    array<int> marks = {};
-    for (int a = 0; a < side; a++)
+    for (int cell = m_Spots.Count(); cell < side * side; cell++)
     {
-      for (int b = 0; b < side; b++)
-      {
-        vector spot = at + Vector((a - HALF) * CELL, 0, (b - HALF) * CELL);
-        spot[1] = world.GetSurfaceY(spot[0], spot[2]);
-        vector snapped = spot;
-        int mark = 0;
-        if (paths.GetClosestPositionOnNavmesh(spot, "1 4 1", snapped)) mark = 1;
-        marks.Insert(mark);
-        spots.Insert(snapped);
-      }
+      if (System.GetTickCount() >= until) return;
+      int a = cell / side;
+      int b = cell % side;
+      vector spot = at + Vector((a - HALF) * CELL, 0, (b - HALF) * CELL);
+      spot[1] = world.GetSurfaceY(spot[0], spot[2]);
+      vector snapped = spot;
+      int mark = 0;
+      if (paths.GetClosestPositionOnNavmesh(spot, "1 4 1", snapped)) mark = 1;
+      m_Marks.Insert(mark);
+      m_Spots.Insert(snapped);
     }
-    array<int> open = {};
-    RoadCells(side, marks, open);
-    int starts = open.Count();
+    if (!m_Open)
+    {
+      m_Open = {};
+      RoadCells(side, m_Marks, m_Open);
+      m_Starts = m_Open.Count();
+    }
     array<int> stepA = {1, -1, 0, 0, 1, 1, -1, -1};
     array<int> stepB = {0, 0, 1, -1, 1, -1, 1, -1};
-    for (int next = 0; next < open.Count(); next++)
+    for (; m_Next < m_Open.Count(); m_Next++)
     {
-      int cell = open[next];
-      int cellA = cell / side;
-      int cellB = cell % side;
+      if (System.GetTickCount() >= until) return;
+      int from = m_Open[m_Next];
+      int fromA = from / side;
+      int fromB = from % side;
       for (int m = 0; m < 8; m++)
       {
-        int besideA = cellA + stepA[m];
-        int besideB = cellB + stepB[m];
+        int besideA = fromA + stepA[m];
+        int besideB = fromB + stepB[m];
         if (besideA < 0 || besideB < 0 || besideA >= side || besideB >= side) continue;
         int beside = besideA * side + besideB;
-        if (marks[beside] != 1) continue;
+        if (m_Marks[beside] != 1) continue;
         vector hit;
-        if (!paths.RayTrace(spots[cell], spots[beside], hit)) continue;
-        marks[beside] = 2;
-        open.Insert(beside);
+        if (!paths.RayTrace(m_Spots[from], m_Spots[beside], hit)) continue;
+        m_Marks[beside] = 2;
+        m_Open.Insert(beside);
       }
     }
     int ring;
     int joined;
-    foreach (int index, vector ground : spots)
+    foreach (int index, vector ground : m_Spots)
     {
       float away = vector.DistanceXZ(ground, at);
-      if (marks[index] == 0 || away < RING_MIN || away > RING_MAX) continue;
+      if (m_Marks[index] == 0 || away < RING_MIN || away > RING_MAX) continue;
       ring++;
-      if (marks[index] == 2) joined++;
+      if (m_Marks[index] == 2) joined++;
     }
     state = 1;
-    if (starts == 0) state = 2;
+    if (m_Starts == 0) state = 2;
     else if (joined < ring * RING_SHARE) state = -1;
     if (ring == 0) state = -1;
-    evidence = string.Format("%1 of %2 parking cells on the vehicle navmesh join a road (%3 road cells within %4 m)", joined, ring, starts, CELL * HALF);
+    evidence = string.Format("%1 of %2 parking cells on the vehicle navmesh join a road (%3 road cells within %4 m)", joined, ring, m_Starts, CELL * HALF);
+    m_Spots = null;
+    m_Marks = null;
+    m_Open = null;
   }
 
   // The cells roads run through, on the mesh: marked joined and queued.

@@ -413,6 +413,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
   static const string INVALID_MARKER = "RUN INVALID FOR VICTORY PROOF";
   protected ref array<ref StavkaHqSiteWay> m_Ways = {};
   protected float m_JudgedAt = -1;
+  // The point being judged, for whom, and the truck's way of reading the mesh.
+  protected ref StavkaHqSiteWay m_Judging;
+  protected string m_JudgingFor;
+  protected AIPathfindingComponent m_JudgingWith;
   protected ref map<string, ref StavkaHqDelivery> m_Deliveries = new map<string, ref StavkaHqDelivery>();
   // Task ids already answered with a reason: reported once, never retried.
   protected ref map<string, string> m_Refused = new map<string, string>();
@@ -449,6 +453,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (!s_Instance) return;
     StavkaHqConstruction.RegisterTruckSource(null);
     GetGame().GetCallqueue().Remove(s_Instance.Tick);
+    GetGame().GetCallqueue().Remove(s_Instance.Judge);
     StavkaHq.GetOnSeatChanged().Remove(s_Instance.OnSeatChanged);
     StavkaHq.GetOnReleased().Remove(s_Instance.OnReleased);
     StavkaHqSquads.GetOnLeaseEnded().Remove(s_Instance.OnLeaseEnded);
@@ -499,8 +504,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return true;
   }
 
-  // Judged once per point and match, one point a second at most (the
-  // navmesh reads take one long frame each).
+  // Judged once per point and match, one point at a time and one a second at
+  // most, a share each frame (Judge).
   override int Way(string faction, vector placePos)
   {
     StavkaHqSiteWay way;
@@ -520,14 +525,29 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // Nothing to judge with: the drive itself will tell.
     if (!mesh || !paths) return 1;
     float now = StavkaHqSquads.Now();
-    if (!way.Loaded(mesh, now) || now - m_JudgedAt < TICK_SECONDS) return 0;
+    if (!way.Loaded(mesh, now) || m_Judging || now - m_JudgedAt < TICK_SECONDS) return 0;
     m_JudgedAt = now;
-    way.Judge(paths);
+    m_Judging = way;
+    m_JudgingFor = faction;
+    m_JudgingWith = paths;
+    GetGame().GetCallqueue().CallLater(Judge, 0, true);
+    return 0;
+  }
+
+  // Every frame while a point is being judged. The truck may be lost first:
+  // the rest is judged when the point is asked about again.
+  protected void Judge()
+  {
+    if (m_JudgingWith) m_Judging.Judge(m_JudgingWith);
+    if (m_JudgingWith && m_Judging.state == 0) return;
+    GetGame().GetCallqueue().Remove(Judge);
+    StavkaHqSiteWay way = m_Judging;
+    m_Judging = null;
+    if (way.state == 0) return;
     string verdict = "a truck can get to";
     if (way.state < 0) verdict = "no way for a truck to";
     if (way.state == 2) verdict = "no road near to tell if a truck can get to";
-    Print("[Stavka] Logistics: " + faction + ": " + verdict + " the site at grid " + SCR_MapEntity.GetGridLabel(placePos) + ": " + way.evidence + ".", LogLevel.NORMAL);
-    return way.state;
+    Print("[Stavka] Logistics: " + m_JudgingFor + ": " + verdict + " the site at grid " + SCR_MapEntity.GetGridLabel(way.at) + ": " + way.evidence + ".", LogLevel.NORMAL);
   }
 
   protected static AIPathfindingComponent Paths(Vehicle truck)
