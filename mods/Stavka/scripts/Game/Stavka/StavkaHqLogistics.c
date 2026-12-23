@@ -11,9 +11,9 @@
 // - The truck is the one the game itself gives the faction at its
 //   headquarters at match start (SCR_CampaignMilitaryBaseComponent
 //   SpawnStartingVehicles: Ural4320_engineer_filled / M923A1_engineer_MERDC_filled,
-//   800 supplies in the box). It is taken only while it is intact, empty, owned
-//   by no player (SCR_VehicleSpawnProtectionComponent) and not selected by the
-//   game's own transport groups (SCR_SuppliesTransportSystem). Nothing is
+//   800 supplies in the box). It is taken only while it is intact, nobody alive
+//   is in it, no player owns it (SCR_VehicleSpawnProtectionComponent) and the
+//   game's transport groups did not select it (SCR_SuppliesTransportSystem). Nothing is
 //   bought: the depot (SCR_CatalogEntitySpawnerComponent.GetRequestState, its
 //   RankCheck and CooldownCheck) refuses a requester that is not a player, so an
 //   AI commander has no request to make. Losing the truck ends Establish.
@@ -389,8 +389,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // Stavka last stopped it, somebody else drove the truck there.
   static const float HOME_METRES = 150;
   static const float LEFT_METRES = 50;
-  // A truck that ended stuck this often within STUCK_METRES of one place (on
-  // its side, in water, without wheels) is left alone until it has moved.
+  // A truck that ended stuck this often within STUCK_METRES of one place (say
+  // in water, without a gearbox) is left alone until it has moved.
   static const int STUCK_TIMES = 2;
   static const float STUCK_METRES = 20;
   // An empty truck this far off its way (the cosine, about 45 degrees) is
@@ -440,6 +440,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // Where a truck last ended stuck, and how often in a row it did there.
   protected ref map<IEntity, vector> m_StuckAt = new map<IEntity, vector>();
   protected ref map<IEntity, int> m_StuckTimes = new map<IEntity, int>();
+  // The trucks held back from the game's clean-up (Keep).
+  protected ref set<IEntity> m_Kept = new set<IEntity>();
 
   //------------------------------------------------------------------------------------------------
   // Life cycle: the game mode starts and stops it on the server (bottom of this file).
@@ -674,7 +676,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.truck = FindTruck(faction);
     if (!delivery.truck)
     {
-      Unavailable(delivery, "no_truck", "no engineer truck the game gave " + faction + " at its headquarters is free (intact, empty, where the game or Stavka left it, not stuck there twice, no player beside it, owned by no player, not used by a transport group)");
+      Unavailable(delivery, "no_truck", "no engineer truck the game gave " + faction + " at its headquarters is free (intact, nobody alive in it, where the game or Stavka left it, not stuck there twice, no player beside it, owned by no player, not used by a transport group)");
       return;
     }
 
@@ -723,6 +725,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     Print(string.Format("[Stavka] Logistics: %1 task %2: starter truck %3 with %4 supplies, %5 m from the placement point; squad %6 boards it once a member of it is alive.", faction, taskId, delivery.truck.GetPrefabData().GetPrefabName(), Amounts(delivery.truck), vector.DistanceXZ(delivery.truck.GetOrigin(), placePos), delivery.squadId), LogLevel.NORMAL);
     // No order yet: the first one goes out from Step once the squad has a
     // living member (a recruit may still be in the engine's spawn queue).
+    PutOutDead(delivery.truck);
     delivery.stage = "crew";
   }
 
@@ -832,6 +835,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   protected void Tick()
   {
     Follow();
+    KeepTrucks();
     array<string> keys = {};
     foreach (string key, StavkaHqDelivery delivery : m_Deliveries) keys.Insert(key);
     foreach (string key : keys)
@@ -2839,8 +2843,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   protected static string Unusable(Vehicle truck)
   {
     if (PlayerAboard(truck)) return "a player got into the truck";
-    SCR_VehicleSpawnProtectionComponent protection = SCR_VehicleSpawnProtectionComponent.Cast(truck.FindComponent(SCR_VehicleSpawnProtectionComponent));
-    if (protection && protection.GetVehicleOwner() > 0) return "a player owns the truck";
+    if (PlayerOwned(truck)) return "a player owns the truck";
     SCR_SuppliesTransportSystem transport = SCR_SuppliesTransportSystem.GetInstance();
     if (transport && transport.IsVehicleSelected(truck)) return "a transport group of the game selected the truck";
     return "";
@@ -2874,6 +2877,47 @@ class StavkaHqLogistics : StavkaHqTruckSource
       IEntity occupant = slot.GetOccupant();
       if (occupant) into.Insert(occupant);
     }
+  }
+
+  // Somebody living sits in it. The game leaves the dead in their seats for ten
+  // minutes and more.
+  protected static bool Manned(Vehicle truck)
+  {
+    array<IEntity> occupants = {};
+    Occupants(truck, occupants);
+    foreach (IEntity occupant : occupants) if (Alive(occupant)) return true;
+    return false;
+  }
+
+  // The dead in its seats are put out at the door, as a soldier does it
+  // (SCR_RemoveCasualtyUserAction); its new crew could not sit there.
+  protected static void PutOutDead(Vehicle truck)
+  {
+    array<IEntity> occupants = {};
+    Occupants(truck, occupants);
+    int dead;
+    foreach (IEntity occupant : occupants)
+    {
+      ChimeraCharacter body = ChimeraCharacter.Cast(occupant);
+      if (!body || Alive(body)) continue;
+      CompartmentAccessComponent access = body.GetCompartmentAccessComponent();
+      if (!access || !access.GetCompartment()) continue;
+      access.KickFromVehicle(access.GetCompartment().PickDoorIndexForPoint(body.GetOrigin()));
+      dead++;
+    }
+    if (dead > 0) Print("[Stavka] Logistics: " + dead.ToString() + " dead soldier(s) put out of the truck at " + truck.GetOrigin().ToString() + " for its new crew.", LogLevel.NORMAL);
+  }
+
+  protected static bool PlayerOwned(Vehicle truck)
+  {
+    SCR_VehicleSpawnProtectionComponent protection = SCR_VehicleSpawnProtectionComponent.Cast(truck.FindComponent(SCR_VehicleSpawnProtectionComponent));
+    return protection && protection.GetVehicleOwner() > 0;
+  }
+
+  // It ended stuck too often where it stands (CountStuck).
+  protected bool GivenUp(Vehicle truck)
+  {
+    return m_StuckTimes.Get(truck) >= STUCK_TIMES && vector.DistanceXZ(truck.GetOrigin(), m_StuckAt.Get(truck)) <= STUCK_METRES;
   }
 
   protected static bool Alive(IEntity entity)
@@ -2935,6 +2979,47 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
   }
 
+  // The game deletes a vehicle 20 to 40 minutes after its crew got out
+  // (SCR_GarbageSystem), and a side gets no second engineer truck. So one it can
+  // still use is held back from that, as the game does for its own transport
+  // groups (SCR_TransportUnitComponent).
+  protected void KeepTrucks()
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    if (!campaign || !campaign.GetBaseManager()) return;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.IsHQ()) continue;
+      array<IEntity> vehicles = {};
+      base.StavkaStartingVehicles(vehicles);
+      foreach (IEntity entity : vehicles)
+      {
+        Vehicle truck = Vehicle.Cast(entity);
+        if (!truck || !StavkaHqConstruction.Provider(truck)) continue;
+        Keep(truck, !Destroyed(truck) && !PlayerOwned(truck) && !GivenUp(truck) && (Claimed(truck) || !DrivenOff(truck, base)));
+      }
+    }
+  }
+
+  protected void Keep(Vehicle truck, bool keep)
+  {
+    if (keep == m_Kept.Contains(truck)) return;
+    SCR_SuppliesTransportSystem transport = SCR_SuppliesTransportSystem.GetInstance();
+    SCR_GarbageSystem garbage = SCR_GarbageSystem.GetByEntityWorld(truck);
+    if (!garbage || (transport && transport.IsVehicleSelected(truck))) return;
+    garbage.UpdateBlacklist(truck, keep);
+    if (keep)
+    {
+      m_Kept.Insert(truck);
+      return;
+    }
+    m_Kept.RemoveItem(truck);
+    // The game puts a vehicle on its list as somebody leaves it: that is past.
+    if (!Manned(truck)) garbage.Insert(truck);
+  }
+
   // It stands neither at its headquarters nor where Stavka left it: somebody
   // drove it there, perhaps with a load of his own.
   protected bool DrivenOff(IEntity truck, SCR_CampaignMilitaryBaseComponent home)
@@ -2960,14 +3045,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
       {
         Vehicle truck = Vehicle.Cast(entity);
         if (!truck || BoxFault(truck, false) != "" || Claimed(truck) || Destroyed(truck)) continue;
-        array<IEntity> occupants = {};
-        Occupants(truck, occupants);
-        if (!occupants.IsEmpty()) continue;
-        SCR_VehicleSpawnProtectionComponent protection = SCR_VehicleSpawnProtectionComponent.Cast(truck.FindComponent(SCR_VehicleSpawnProtectionComponent));
-        if (protection && protection.GetVehicleOwner() > 0) continue;
+        if (Manned(truck) || PlayerOwned(truck) || GivenUp(truck)) continue;
         if (transport && transport.IsVehicleSelected(truck)) continue;
         if (PlayerNear(truck) || DrivenOff(truck, base)) continue;
-        if (m_StuckTimes.Get(truck) >= STUCK_TIMES && vector.DistanceXZ(truck.GetOrigin(), m_StuckAt.Get(truck)) <= STUCK_METRES) continue;
         return truck;
       }
     }

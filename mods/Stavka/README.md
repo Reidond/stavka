@@ -1493,7 +1493,7 @@ Everything comes from the game:
   headquarters at match start (`SCR_CampaignMilitaryBaseComponent`
   `SpawnStartingVehicles`; `Ural4320_engineer_filled.et` or
   `M923A1_engineer_MERDC_filled.et`, 800 supplies in its box). It is used only
-  while it is intact, nobody is in it, no living player stands within 15 m of
+  while it is intact, nobody alive is in it, no living player stands within 15 m of
   it when it is chosen, it stands within 150 m of its headquarters or within
   50 m of where Stavka last stopped it, or where a squad that had not got out
   yet then took it (anywhere else somebody drove it, perhaps with a load of
@@ -1503,6 +1503,16 @@ Everything comes from the game:
   (`SCR_CatalogEntitySpawnerComponent.GetRequestState`) refuses a requester that
   is not a player, so an AI commander has no request to make. Losing the truck
   ends Establish for the match.
+- The game deletes a vehicle some time after its crew got out
+  (`SCR_GarbageSystem`: 40 minutes with supplies in it, 20 almost empty; only a
+  crew or a player within 35 m stops that). A truck the side may still use is
+  held back from it (`Keep`), as the game does for its own transport groups. The
+  game has it back once it is destroyed, a player owns it or drove it off, or it
+  is given up as stuck (below).
+- The dead stay in their seats for ten minutes and more. They do not make a truck
+  taken, and are put out at the door before the new crew comes (`PutOutDead`, as
+  the game's own action for a soldier does it). Logged:
+  `<n> dead soldier(s) put out of the truck at <pos> for its new crew`.
 - Supplies are what the truck's box holds: the resource container of the
   building provider construction places from (`SERVICE_HQ` trait), read the
   same way construction reads it, with the pool the game's budget charges
@@ -1635,11 +1645,11 @@ to, and then the same drive order again. From the second try on it drives to a
 road in between (the nearest road point at least 20 m off, 40 and 60 m on
 later tries), since its own way to the goal may lead back into the same place.
 These are the game's Move waypoints; but for the turn above nothing else moves
-the truck. Six tries,
-12 s apart at least, counted afresh once it is 60 m clear; then the delivery
-ends `stuck`. The game does not call a truck on its side, in water or without
-wheels destroyed. So one that ended `stuck` twice within 20 m of one place, for
-any reason, is left alone (`no_truck`: no Establish is offered) until it stands
+the truck. Six tries, 12 s apart at least, counted afresh once it is 60 m clear;
+then the delivery ends `stuck`. For the game a truck that stands in water or has
+no working gearbox is not a destroyed one, and would be sent again and again. So
+one that ended `stuck` twice within 20 m of one place, for any reason, is left
+alone (`no_truck`: no Establish is offered) until it stands
 more than 20 m from there. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
