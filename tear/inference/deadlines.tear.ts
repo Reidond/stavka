@@ -13,7 +13,12 @@
 //   one model call (a decide: at most two, with its one repair).
 // - cancelled-at-the-provider: a call whose caller is told it was cancelled is
 //   closed at the provider too, which would otherwise go on and bill it.
-import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+// - one-id-one-request: another request under a `request_id` that is out or
+//   was used is HTTP 400, and never gets the answer of the first.
+//
+// Known bug (#304): when another request arrives together with a repeat of one
+// that has ended, the repeat is refused too.
+import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -21,11 +26,17 @@ import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 const SLACK_MS = 600;
 /** When a caller that gives up drops its request. */
 const GIVE_UP_MS = 200;
+/** What only the other request of an id asks. */
+const OTHER = "Is the objective lost?";
+
+const ISSUE = "https://github.com/Reidond/stavka/issues/304";
 
 interface Act {
   readonly op: "classify" | "decide";
   /** Two ids per operation, so that repeats are common. The deadline is not part of the request. */
   readonly id: "a" | "b";
+  /** The request asks something else than the others with its id. */
+  readonly other: boolean;
   readonly deadline: number;
   /** How the provider answers the call this request causes, if it causes one. */
   readonly upstream: "fast" | "slow" | "hold";
@@ -33,10 +44,12 @@ interface Act {
   readonly givesUp: boolean;
 }
 
-/** The ids sent in this step: a request is a concurrent repeat when its id is there twice. */
 interface State {
   step: number;
-  ids: string[];
+  /** The requests of this step: two with one id are concurrent. */
+  sent: Array<{ readonly id: string; readonly other: boolean }>;
+  /** Per id that was used: whether the request that took it is the other one. */
+  taken: Record<string, boolean>;
 }
 
 const answer = (act: Act) => {
@@ -51,13 +64,15 @@ const body = (act: Act, id: string) =>
         request_id: id,
         tier: "stavka/sergeant",
         state: { marker: id },
-        questions: { clear: { type: "noul", text: "Is the objective clear?" } },
+        questions: {
+          clear: { type: "noul", text: act.other ? OTHER : "Is the objective clear?" },
+        },
         deadline_ms: act.deadline,
       }
     : {
         request_id: id,
         tier: "stavka/commander",
-        instructions: "Answer with an object whose `ok` is true.",
+        instructions: `Answer with an object whose \`ok\` is true. ${act.other ? OTHER : ""}`,
         input: { marker: id },
         output_schema: {
           type: "object",
@@ -75,7 +90,7 @@ export default test<Act, State, { inference: typeof inference }>({
   // The Commander retries while its first call is still out.
   concurrency: 2,
   hosts: { inference },
-  state: () => ({ step: -1, ids: [] }),
+  state: () => ({ step: -1, sent: [], taken: {} }),
   choices(): Choice<Act>[] {
     return [
       generated(
@@ -83,6 +98,7 @@ export default test<Act, State, { inference: typeof inference }>({
         g.object({
           op: g.element(["classify", "decide"] as const),
           id: g.element(["a", "b"] as const),
+          other: g.frequency<boolean>([3, g.constant(false)], [1, g.constant(true)]),
           deadline: g.element([600, 1200]),
           upstream: g.frequency<"fast" | "slow" | "hold">(
             [3, g.constant("fast")],
@@ -97,10 +113,10 @@ export default test<Act, State, { inference: typeof inference }>({
   act(w, action) {
     if (w.state.step !== w.step) {
       w.state.step = w.step;
-      w.state.ids = [];
+      w.state.sent = [];
     }
     const id = `{trial}-deadline-${action.op}-${action.id}`;
-    w.state.ids.push(id);
+    w.state.sent.push({ id, other: action.other });
     w.hosts.inference.send({
       as: "inference",
       method: "POST",
@@ -119,10 +135,22 @@ export default test<Act, State, { inference: typeof inference }>({
     const deadline = (call.body as { deadline_ms: number }).deadline_ms;
     const calls = call.path === "/v1/decide" ? 2 : 1;
     assert(
-      reply.status === 200 || (reply.status === 0 && call.giveUpAfterMs !== undefined),
+      [200, 400].includes(reply.status) || (reply.status === 0 && call.giveUpAfterMs !== undefined),
       "answered",
       `${id} answered HTTP ${reply.status}`,
     );
+    const other = JSON.stringify(call.body).includes(OTHER);
+    const refused = reply.status === 400;
+    const rivals = w.state.sent.some((one) => one.id === id && one.other !== other);
+    // Of two that arrive together either may be the first; the one that is refused is not.
+    if (rivals && reply.status !== 0) w.state.taken[id] ??= refused ? !other : other;
+    if (!rivals) w.state.taken[id] ??= other;
+    if (rivals && refused && w.state.taken[id] === other) {
+      knownBug("a-repeat-is-refused-beside-another-request", { issue: ISSUE });
+    }
+    if (reply.status !== 0) {
+      expect([id, refused], "one-id-one-request").toEqual([id, w.state.taken[id] !== other]);
+    }
     assert(
       reply.upstream.length <= calls,
       "one-call-per-request",
