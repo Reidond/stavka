@@ -70,24 +70,26 @@ stays a contact until it expires. The number of enemy players never leaves the
 addon: `player_count.enemy` is always 0, because the protocol requires the
 field.
 
-The radio network follows captured bases (`StavkaGroups.EnsureAntenna`). A
-base is in a faction's network when a chain of radios with the faction's
-encryption key reaches it from the headquarters, each link within the sending
-base's range (`SCR_RadioCoverageSystem`, `SCR_CoverageRadioComponent`). A
-base's own `RelayTransceiver` sends 1000 m (`ConflictMilitaryBase.et`); an
-antenna service in the base (`SCR_AntennaServicePointComponent`,
-`RADIO_ANTENNA`) raises that to the antenna's 2000 m
+The radio network follows captured bases (`StavkaGroups.EnsureAntenna`). A base
+is in a faction's network when a chain of radios with the faction's encryption
+key reaches it from the headquarters, each link within the sending base's range
+(`SCR_RadioCoverageSystem`, `SCR_CoverageRadioComponent`). A base's own
+`RelayTransceiver` sends 1000 m (`ConflictMilitaryBase.et`); an antenna service
+in the base (`SCR_AntennaServicePointComponent`, `RADIO_ANTENNA`) raises that
+to the antenna's 2000 m
 (`SCR_CampaignMilitaryBaseComponent.RecalculateRadioRange`), and in a played
-match players build it. On Arland the bases after the first one or two are
-1084 to 1333 m apart, so AI squads alone stop there. While the bridge runs
-(the same switch as seizing), the addon spawns the antenna of the buildable
-composition, `Prefabs/Props/Military/Compositions/USSR/Antenna_01_USSR.et` or
+match players build it. On Arland the bases after the first one or two are 1084
+to 1333 m apart, so AI squads alone stop there. While the bridge runs (the same
+switch as seizing), the addon spawns the antenna of the buildable composition,
+`Prefabs/Props/Military/Compositions/USSR/Antenna_01_USSR.et` or
 `.../US/Antenna_01_US.et`, on empty ground within 40 m of every base that a
 playable faction holds and that has no antenna service, for either faction,
-once. It sets no range and no coverage itself: the service registers with the
-base and the engine recalculates. A headquarters and an FIA base get none; a
-base that changes hands keeps its antenna, as it keeps services players
-built. The log:
+once: one that is destroyed is not placed again. A base with no empty ground
+gets none for now and is looked at again every 30 s (`ANTENNA_RETRY_SECONDS`).
+It sets no range and no coverage itself: the service registers with the base
+and the engine recalculates. A headquarters and an FIA base get none; a base
+that changes hands keeps its antenna, as it keeps services players built. The
+log:
 
 ```text
 [Stavka] Base base-AirportNorth: owner FIA -> USSR.
@@ -191,9 +193,21 @@ gives its squad a first order under the spawn's own command id. The spawn's
 receipt answers for it; the squad reads `moving` or `defending` until that
 waypoint goes, or a move has run 900 s, and `idle` from then on.
 
-In either mode the 8193rd order of a mission epoch and every one after it
-fails with `receipt_limit`: an order id is never forgotten, so that none runs
-twice.
+An order to a squad that is still forming up fails with `group_initializing`,
+and its spawn goes on. A spawn that fails for any reason, also because its
+squad was destroyed or despawned meanwhile, returns its manpower.
+
+With `adopt_existing_groups` the mission's own groups of the faction are
+adopted at the bridge's start. One that has no soldier yet is adopted when its
+first is there, and one that never gets any is not.
+
+In either mode the bridge keeps the receipts of an epoch, so that an order
+given again gets its first answer and does not run twice. Past 8192 of them
+(`MAX_RECEIPTS`) the oldest goes that is final and that the Commander has
+acknowledged. The Commander numbers an epoch's orders upwards
+(`c<mission_epoch>-<number>`), so the bridge still knows an older one by its
+number: it neither runs nor answers it. An id of another form is never
+forgotten.
 
 ## Where a squad appears and where its waypoint goes
 
@@ -376,10 +390,8 @@ reports a base one of its squads stands at; HQ mode has no such squads.
 
 **When the seat goes back to the game.** The addon calls `CheckSeizeTasks`
 for the faction, and from then on the AI commander is the game's again, in
-three cases:
+two cases:
 
-- No tick reply says `commander_status.mode` `llm` within 300 s of the bridge
-  starting (`HQ_GRANT_WINDOW_SECONDS`).
 - A reply after a grant says `rule`: the grant expired, was revoked, spent its
   requests or was switched to rules. The seat goes back before that reply's
   commands run. The bridge sends one more tick with their receipts and stops.
@@ -387,17 +399,25 @@ three cases:
 
 No task is cancelled or deleted then.
 
+**When no grant comes.** If no tick reply says `commander_status.mode` `llm`
+within 300 s of the bridge starting (`HQ_GRANT_WINDOW_SECONDS`), the seat is
+lent to the game's AI commander (`StavkaHq.Yield`): its own fill makes the
+tasks and a player may take the role, as in a game without the addon. The
+bridge goes on with one tick every 30 s (`HQ_GRANT_WAIT_SECONDS`), so a grant
+given at any time of the match still takes the seat, within half a minute. Each
+mission needs its own grant, and a world the process loads again is a new
+mission, so this is also what a second match of an evening does.
+
 **When the Commander does not answer.** After three failed requests in a row
 (`HQ_FAILURES`; a reply late by 25 s is one), about six seconds of quick
-errors, the seat is lent to the game's AI commander in the same way
-(`StavkaHq.Yield`), so the faction is not left waiting. The bridge does not
-stop: it sends the same request again after 8, 16, 32 and then every 60 s.
-Squads, construction and logistics pause as in any lapse of control. The
-Commander keeps a silent session, its epoch and its grant, and answers a tick
-it already took with the stored reply, so no new connect is needed. A reply
-that says `rule` after a grant ends the bridge as above. A seat lent before
-any grant stays the game's until one comes; the 300 s window does not stop its
-bridge.
+errors, the seat is lent to the game's AI commander in the same way, so the
+faction is not left waiting. The bridge does not stop: it sends the same
+request again after 8, 16, 32 and then every 60 s. Squads, construction and
+logistics pause as in any lapse of control. The Commander keeps a silent
+session, its epoch and its grant, and answers a tick it already took with the
+stored reply, so no new connect is needed. A reply that says `rule` after a
+grant ends the bridge as above. A seat lent before any grant stays the game's
+until one comes, and the bridge asks for it every 30 s as above.
 
 **When the Commander has no model.** After three failed model calls, a rate
 limit or a rejected key the Commander answers `degraded` for two minutes or

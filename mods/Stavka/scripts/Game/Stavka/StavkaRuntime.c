@@ -88,8 +88,12 @@ class StavkaRuntime
   float endDeadline;
   static const float END_SECONDS = 30;
   // How long the seat waits for a first grant before the game's AI commander
-  // has it back: time for players to join before the Commander is granted.
+  // acts in it: time for players to join before the Commander is granted.
   static const float HQ_GRANT_WINDOW_SECONDS = 300;
+  // Seconds between ticks from then on, while the bridge waits for a grant
+  // that may come at any time of the match. Under the 60 s after which the
+  // Commander calls a session disconnected.
+  static const float HQ_GRANT_WAIT_SECONDS = 30;
   // Failed requests in a row after which the game's AI commander acts in the
   // seat, until the Commander answers again.
   static const int HQ_FAILURES = 3;
@@ -194,10 +198,8 @@ class StavkaRuntime
       if (hq) hq.Refresh();
       if (hq && !hq.granted && !hq.released && !hq.yielded && !hqStopAfterAck && now > hqStartedAt + HQ_GRANT_WINDOW_SECONDS)
       {
-        active = false;
-        Print(Tag() + "HQ: no grant within " + HQ_GRANT_WINDOW_SECONDS.ToString() + " s of the bridge starting; bridge stopped.", LogLevel.NORMAL);
-        hq.Release("no grant within " + HQ_GRANT_WINDOW_SECONDS.ToString() + " s");
-        return;
+        Print(Tag() + "HQ: no grant within " + HQ_GRANT_WINDOW_SECONDS.ToString() + " s of the bridge starting; the bridge goes on asking every " + HQ_GRANT_WAIT_SECONDS.ToString() + " s.", LogLevel.NORMAL);
+        hq.Yield("no grant within " + HQ_GRANT_WINDOW_SECONDS.ToString() + " s");
       }
       refreshAt = now + 1;
     }
@@ -394,6 +396,9 @@ class StavkaRuntime
     failures = 0;
     emptyBodyFailures = 0;
     nextRequest = registry.Now() + config.interval;
+    // The game has the seat and nothing has been granted: the next tick only
+    // asks for a grant.
+    if (pendingPath == "/api/tick" && hq && hq.yielded && !hq.released && !hq.granted) nextRequest = registry.Now() + Math.Max(config.interval, HQ_GRANT_WAIT_SECONDS);
   }
 
   void Fail(int status)
@@ -542,8 +547,11 @@ modded class SCR_BaseGameMode
     // Seats, holds and providers are per world. Other modded game modes that
     // register a provider do it after super.OnGameModeStart, so after this.
     StavkaHq.ResetWorld();
-    // A bridge of the last world that never ended must not decide this one's.
+    // A bridge of the last world that never ended must not decide this one's,
+    // nor what this one's Commander is told before it has asked.
     SCR_CampaignSeizingComponent.s_bStavkaAISeizing = false;
+    StavkaObjectiveState.s_bReportCapturable = false;
+    StavkaGroupState.s_bReportPlayerControl = false;
     // Squad execution follows the seats' events; it keeps no state across
     // worlds that the reset above would need to clear.
     StavkaHqSquads.Subscribe();

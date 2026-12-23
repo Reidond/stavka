@@ -118,5 +118,5 @@ In this order. 1 to 4 need no preparation.
   tried with Stavka.
 - **An AI grant covers one match.** That is by design. After every match the owner
   has to grant AI again, or the model does not command.
-- **On HQ Commander Everon the grant has to come within 5 minutes** of the start of
-  a match. Later than that, the game's own AI has the seat until the next match.
+- **On HQ Commander Everon the game's own AI acts from 5 minutes after the start of
+  a match** until a grant comes. A later grant takes the seat within half a minute.

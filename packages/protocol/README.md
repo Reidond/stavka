@@ -9,6 +9,29 @@ Bodies are decoded closed: a key the schema does not name is refused (HTTP 400,
 which stops the addon's bridge), not stripped. A new key is therefore additive
 only together with a way to ask for it.
 
+## The session a game names
+
+Added 2026-12-23, protocol version unchanged, no new key.
+
+- `mission_epoch` is at most a day ahead of the Commander's clock in seconds
+  (`MAX_EPOCH_AHEAD_SECONDS`): a connect or a tick with a greater one is
+  refused (400). The host image stamps every game process with its clock in
+  seconds, kept above the last epoch it gave out, and a reloaded world adds one
+  (`host/README.md`, "The mission epoch"), so an honest epoch is the time or
+  a few seconds more; a server that is not stamped counts from 1. A session
+  never goes back to a lower epoch, so one far ahead would shut every later
+  game process out of it. The day is for a game host whose clock is wrong: it
+  covers a clock set to local time (at most 14 hours ahead) and the epochs the
+  image keeps above one it gave out while the clock was ahead. A host further
+  ahead than a day is refused until its clock is right.
+- A session starts only under a `session_id` and a `faction` that a path of
+  the operator API can name: each at most 100 characters
+  (`MAX_ADDRESS_LENGTH`), not `.` or `..`, and with no half of a surrogate
+  pair. A connect that would start a session under any other is refused (400):
+  the owner could not open it, grant it AI command or end it. Every other text
+  keeps the 128 characters of `StavkaWire.IsText`. A session that exists keeps
+  its id and faction, whatever they are.
+
 ## Whether an objective can be taken now
 
 Added 2026-12-10, protocol version unchanged.

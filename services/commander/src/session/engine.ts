@@ -97,6 +97,7 @@ import { raiseDefenders, rememberDefenders } from "../brain/strength";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
+import { epochAhead, unaddressable } from "./guard";
 import {
   type Assignment,
   type CommandBody,
@@ -2647,6 +2648,8 @@ export const makeSessionEngine = Effect.gen(function* () {
               tactical: (yield* repo.loadTactical) ?? emptyTactical,
               now,
             };
+      const ahead = epochAhead(body.mission_epoch, now);
+      if (ahead !== null) return yield* new BadRequest({ message: ahead });
       if (body.mission_epoch < state.meta.mission_epoch) {
         return yield* new StaleEpoch({
           message: `tick is from mission epoch ${body.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
@@ -2867,6 +2870,10 @@ export const makeSessionEngine = Effect.gen(function* () {
     Effect.gen(function* () {
       const now = yield* time.now;
       const existing = yield* load;
+      // A session that exists keeps its id, whatever it is.
+      const refused =
+        epochAhead(body.mission_epoch, now) ?? (existing === null ? unaddressable(body) : null);
+      if (refused !== null) return yield* new BadRequest({ message: refused });
       const state: State = existing ?? {
         meta: newMeta(body, body, now),
         world: emptyWorld,

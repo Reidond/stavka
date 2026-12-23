@@ -9,6 +9,11 @@ export const MAX_EVENTS_PER_TICK = 256;
 export const MAX_TEXT_LENGTH = 128;
 export const MAX_COORDINATE = 1_000_000;
 
+/** A new session's `session_id` and `faction`: what a path of the operator API can name. */
+export const MAX_ADDRESS_LENGTH = 100;
+/** How far a `mission_epoch` may be ahead of the Commander's clock in seconds: a day. */
+export const MAX_EPOCH_AHEAD_SECONDS = 86_400;
+
 const hasNoControlCharacters = Schema.makeFilter<string>((value) => {
   for (let index = 0; index < value.length; index += 1) {
     if (value.charCodeAt(index) < 32) return "text must not contain control characters";

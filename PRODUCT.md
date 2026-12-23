@@ -764,7 +764,10 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
   addon takes any mode but `llm` as the end of the grant and gives the seat
   back for the rest of the game process (`mods/Stavka/README.md`).
 
-**Commands.** Each has a unique `command_id`, a `type` and `params`.
+**Commands.** Each has a unique `command_id`, a `type` and `params`. The id is
+`c<mission_epoch>-<number>`, the number growing with every command of the
+session's epoch: the addon tells by it an old command whose receipt it no
+longer keeps.
 
 | Type | Params |
 |---|---|
@@ -809,7 +812,7 @@ or 413 for its size).
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
 the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
 resent up to three times. In a native-seat epoch three failed requests in a
-row stop the bridge.
+row lend the seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
 
@@ -851,7 +854,8 @@ owner, 2026-12-22: the published addon holds only the product.*
   prefabs. Each costs six manpower, under a group cap (default 12, maximum 20:
   the server stops at 128 AI characters, and 20 squads of six leave eight for
   the mission's own). A spawn that ends in a failed receipt deletes its squad
-  and returns the six.
+  and returns the six. A squad that is still forming up takes no order: it fails
+  with `group_initializing`.
 - **Income.** Every campaign base the faction holds, its headquarters
   included, returns one manpower a minute, never above the manpower the mission
   started with (48 by default). With the Commander's reserve of 12 that is six
@@ -891,11 +895,11 @@ owner, 2026-12-22: the published addon holds only the product.*
 - **The radio network follows the bases a faction takes.** A base's own radio
   reaches 1000 m, and on Arland the next bases are 1084 to 1333 m away. In a
   played match players build an antenna, which gives the base 2000 m. No player
-  builds for AI squads, so the bridge places that antenna at every base a
-  playable faction holds that has none, for either faction, at no supply cost. A
-  headquarters gets nothing. *Away decision, 2026-12-10.* Before it, the
-  commander stopped after one or two bases. To undo it, remove the
-  `EnsureAntenna(id, base)` call in `StavkaGroups.RefreshBases`.
+  builds for AI squads, so the bridge places that antenna, once, on open ground
+  at every base a playable faction holds that has none, for either faction, at
+  no supply cost. A headquarters gets nothing. *Away decision, 2026-12-10.*
+  Before it, the commander stopped after one or two bases. To undo it, remove
+  the `EnsureAntenna(id, base)` call in `StavkaGroups.RefreshBases`.
 - **The enemy is the game's own**: the FIA's ambient patrols, 87 patrol points
   on Arland, two of them in every campaign base. On a server started from the
   world alone none appears, because the `SpawnAI` game flag is off and no
@@ -977,7 +981,11 @@ A player in a squad or in the truck takes that squad or truck.
 **When the seat goes back to the game.** When the grant ends or the Commander
 leaves mode `llm`, when no grant arrives within 300 s, after three failed
 requests, on an HTTP 4xx, and at mission end. The game's own fill resumes; no
-task is cancelled. At mission end the addon reports the game's own result.
+task is cancelled. A grant that arrives after the 300 s still takes the seat,
+within half a minute and at any time of the match: the bridge goes on asking,
+and meanwhile the game's AI commander acts and players may take the role. Each
+mission needs a grant of its own, also the next one in the same process. At
+mission end the addon reports the game's own result.
 
 **Known limits:**
 
