@@ -155,8 +155,8 @@ Before the owner decides:
 - `<size>` is the size of the pack of the release commit, which nobody has measured.
   The pack of `f48a2eb` was 161 KB ([host/README.md](../../host/README.md), "Packing
   for the Workshop").
-- "PvE-friendly" promises more than a setting can keep: nothing closes a side to
-  players.
+- "PvE-friendly" is only true with `player_faction` (next section). Without it
+  nothing closes a side to players.
 - The loading screen shows the mission's `m_sDetails`, and `m_sDescription` only when
   the details are empty (`SCR_LoadingScreenComponent.c`, game 1.9.0.42). The stock
   mission sets both, so the sentence has to replace the details. The game's own text
@@ -164,6 +164,25 @@ Before the owner decides:
 - Not shown: that a `missionHeader` text from the server's configuration reaches the
   loading screen of a client. One join shows it. Keep a picture of the browser row and
   one of the loading screen.
+
+### Players on one side, against Stavka
+
+`"player_faction": "US"` (or `"USSR"`) in `stavka.json` lets players join that
+side only. It works only with `hq_mode`, so on HQ Commander Everon; use it with
+`hq_dual` and `hq_squads`. Without the key players join any side, as today.
+Whether the public server uses it is the owner's decision.
+
+- The server refuses a request to join another side. The deploy screen should not
+  offer one: that is read in the game's code, and nobody has seen it on a real client.
+- Without a grant there is almost no enemy: the closed side then has the game's
+  own AI commander and no squads. The sides open again only when the bridge
+  stops for good.
+- Expect "too easy". Stavka has not been shown to beat or hold a team of players
+  (`PRODUCT.md`, section 8, "Players on one side"). Say in the server's name or
+  description that it is players against AI: the server browser does not show it.
+- `-playerLimits "USSR:0,FIA:0"` is the game's own start parameter for the same
+  limit. The key is checked at start, says in the log what it did, and lets the
+  sides go when Stavka stops.
 
 ## Install it
 
