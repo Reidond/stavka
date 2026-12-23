@@ -235,6 +235,12 @@ class StavkaHqBuild
   // build actions done when it was last sent to the present one.
   ref array<vector> triedSpots = {};
   int actionsAtOrder = -1;
+  // The soldier who leads the walk to it. Every other one has a place of his
+  // own beside it, the walk that takes him there, and a count of them (Join).
+  AIAgent lead;
+  ref map<IEntity, vector> places = new map<IEntity, vector>();
+  ref map<IEntity, ref SCR_AIMoveIndividuallyBehavior> walks = new map<IEntity, ref SCR_AIMoveIndividuallyBehavior>();
+  ref map<IEntity, int> joins = new map<IEntity, int>();
   // The crew was told to get out of the truck; the walk is ordered after it.
   // Since when it is getting out, and what was done about it (HelpOut).
   bool gotOut;
@@ -344,6 +350,10 @@ class StavkaHqConstruction
   // one to lead the walk is chosen, and half the width a walk needs.
   static const float DETOUR_METRES = 15;
   static const float WALK_CLEAR = 0.6;
+  // How near the layout a soldier must be to be sent to a place of his own (the
+  // truck parks up to 30 m from it), and how often.
+  static const float JOIN_METRES = 40;
+  static const int JOIN_LIMIT = 3;
   // Clear ground around the spot itself, both sides.
   static const float WORK_SPOT_CLEAR = 1;
   static const float LAPSE_SECONDS = 10;
@@ -1816,6 +1826,7 @@ class StavkaHqConstruction
         if (vector.Distance(snapped, centre) > far) { note = "spot_out_of_reach"; continue; }
         if (vector.DistanceXZ(snapped, centre) < WORK_CLEAR) { note = "spot_too_close"; continue; }
         if (Tried(build, snapped)) { note = "spot_tried"; continue; }
+        if (Taken(build, snapped)) { note = "spot_taken"; continue; }
         if (!SpotClear(snapped)) { note = "spot_obstructed"; continue; }
         spot = snapped;
         note = "angle " + angle.ToString() + ", " + Math.Round(distance * 10).ToString() + " dm";
@@ -1828,6 +1839,14 @@ class StavkaHqConstruction
   static bool Tried(StavkaHqBuild build, vector position)
   {
     foreach (vector tried : build.triedSpots) if (vector.DistanceXZ(tried, position) < SPOT_METRES) return true;
+    return false;
+  }
+
+  // The crew's work spot, or the place of one of its soldiers.
+  static bool Taken(StavkaHqBuild build, vector position)
+  {
+    if (build.workPosLive && vector.DistanceXZ(build.workPos, position) < SPOT_METRES) return true;
+    foreach (IEntity soldier, vector place : build.places) if (vector.DistanceXZ(place, position) < SPOT_METRES) return true;
     return false;
   }
 
@@ -2167,6 +2186,7 @@ class StavkaHqConstruction
     if (progressed) Progress(build);
     if (present != build.contributors) Print("[Stavka] build " + faction + ": " + present.ToString() + " soldier(s) working on " + build.taskId + "; build " + Math.Round(buildValue).ToString() + "/" + layout.GetToBuildValue().ToString() + ".", LogLevel.NORMAL);
     build.contributors = present;
+    if (build.moved) Join(build, contextPos, contextRadius, agents);
     // Return to the site: only when nobody is working, construction's own
     // waypoints are all done, and there was no real progress for
     // REAPPROACH_SECONDS; one Move to the layout, bounded and spaced, so it
@@ -2509,11 +2529,61 @@ class StavkaHqConstruction
     }
     if (!lead) return false;
     Lead(build.crew, lead);
+    build.lead = lead;
     if (!s_Led.Contains(build.crew)) s_Led.Insert(build.crew);
     vector round;
     if (!open && WayRound(build, leadAt, round) && Give(build, MOVE_WAYPOINT, round, 1, true)) Print("[Stavka] build " + faction + ": a vehicle stands between the crew and the work spot of " + build.taskId + "; it goes round it, " + Math.Round(vector.Distance(leadAt, round) + vector.Distance(round, build.workPos)).ToString() + " m.", LogLevel.NORMAL);
     build.actionsAtOrder = build.actions;
     return Give(build, MOVE_WAYPOINT, build.workPos, WORK_WAYPOINT_RADIUS);
+  }
+
+  // The game ends the crew's walk as its leader stands on the work spot, and
+  // the others stop where they are, out of reach of the layout. So every other
+  // soldier who came with the truck and has an open way walks to a place of his
+  // own beside that spot, with the game's move for one soldier.
+  void Join(StavkaHqBuild build, vector contextPos, float contextRadius, notnull array<AIAgent> agents)
+  {
+    foreach (int index, AIAgent agent : agents)
+    {
+      SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (agent == build.lead || !Able(character) || PlayerControlled(character) || character.IsInVehicle() || Fleeing(agent)) continue;
+      float distance = vector.Distance(character.GetOrigin(), contextPos);
+      if (distance <= contextRadius || distance > JOIN_METRES || Walking(build.walks.Get(character)) || build.joins.Get(character) >= JOIN_LIMIT) continue;
+      SCR_AIUtilityComponent utility = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      vector place;
+      string note;
+      build.places.Remove(character);
+      if (!utility || !WorkSpot(build, contextPos, contextRadius, character.GetOrigin(), place, note) || !WalkClear(character.GetOrigin(), place)) continue;
+      SCR_AIMoveIndividuallyBehavior walk = new SCR_AIMoveIndividuallyBehavior(utility, null, place, radius: WORK_WAYPOINT_RADIUS);
+      utility.AddAction(walk);
+      build.places.Set(character, place);
+      build.walks.Set(character, walk);
+      build.joins.Set(character, build.joins.Get(character) + 1);
+      Print("[Stavka] build " + faction + ": m" + (index + 1).ToString() + " of the crew for " + build.taskId + " walks to a place of his own at the layout, " + Math.Round(vector.Distance(character.GetOrigin(), place)).ToString() + " m (" + note + ").", LogLevel.NORMAL);
+    }
+  }
+
+  static bool Walking(SCR_AIMoveIndividuallyBehavior walk)
+  {
+    return walk && walk.GetActionState() != EAIActionState.COMPLETED && walk.GetActionState() != EAIActionState.FAILED;
+  }
+
+  // Is this soldier of a crew building the layout at `at`, and clear of where
+  // its composition will stand?
+  static bool Builds(IEntity soldier, vector at)
+  {
+    if (!s_Live || !soldier || vector.DistanceXZ(soldier.GetOrigin(), at) < WORK_CLEAR) return false;
+    foreach (string key, StavkaHqConstruction live : s_Live)
+    {
+      foreach (StavkaHqBuild build : live.builds)
+      {
+        if (build.done || !build.crew || !build.composition || vector.DistanceXZ(build.composition.GetOrigin(), at) > 1) continue;
+        array<AIAgent> agents = {};
+        build.crew.GetAgents(agents);
+        foreach (AIAgent agent : agents) if (agent && agent.GetControlledEntity() == soldier) return true;
+      }
+    }
+    return false;
   }
 
   // Makes one soldier the one the group walks behind. The game sets that only
@@ -2635,10 +2705,15 @@ class StavkaHqConstruction
     return false;
   }
 
-  // Take back and delete construction's own waypoints; every other order on
-  // the group stays.
+  // Take back and delete construction's own waypoints, and end its soldiers'
+  // own walks; every other order on the group stays.
   void RemoveOwnWaypoints(StavkaHqBuild build)
   {
+    foreach (IEntity soldier, SCR_AIMoveIndividuallyBehavior walk : build.walks) if (soldier && Walking(walk)) walk.Fail();
+    build.walks.Clear();
+    build.places.Clear();
+    build.joins.Clear();
+    build.lead = null;
     foreach (AIWaypoint waypoint : build.waypoints)
     {
       if (!waypoint) continue;
@@ -3054,6 +3129,18 @@ modded class SCR_EstablishBaseTaskEntity
       m_fProviderBuildingRadius = radius;
       return;
     }
+  }
+}
+
+// Past half built the game sends every AI away from a layout, so that nobody
+// stands where its composition will appear. The crew at work on it stands clear
+// of that already and goes on working; everyone else still runs.
+modded class SCR_AIDangerReaction_UnsafeArea
+{
+  override bool PerformReaction(notnull SCR_AIUtilityComponent utility, notnull SCR_AIThreatSystem threatSystem, AIDangerEvent dangerEvent, int dangerEventCount)
+  {
+    if (dangerEvent && StavkaHqConstruction.Builds(utility.m_OwnerEntity, dangerEvent.GetPosition())) return false;
+    return super.PerformReaction(utility, threatSystem, dangerEvent, dangerEventCount);
   }
 }
 
