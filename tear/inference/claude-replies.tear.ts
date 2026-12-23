@@ -14,6 +14,9 @@
 //   (`model_context_window_exceeded`: the repair's prompt is longer) and a
 //   response that is no Anthropic message.
 // - Usage counts the request once, with the tokens of every reply received.
+// - asks-as-set: every call, the repair too, may cost what the service's
+//   settings allow and no more: `max_tokens` 8192, effort `medium`, and no
+//   word about thinking, which this model would refuse.
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply, type UsageDelta } from "../support/inference.ts";
@@ -179,6 +182,9 @@ export default test<Act, State, { inference: typeof inference }>({
     assert(reply.status === 200, "decide-answered", `decide answered HTTP ${reply.status}`);
     const repaired = REPAIRED.includes(first);
     expect(reply.upstream.length, repaired ? "one-repair" : "asked-once").toEqual(repaired ? 2 : 1);
+    for (const { limits } of reply.upstream) {
+      expect(limits, "asks-as-set").toEqual({ max_tokens: 8192, effort: "medium", thinking: null });
+    }
     if (first === "long names") {
       const [asked, repair] = reply.upstream.map(({ length }) => length);
       const quoted = Number(repair) - Number(asked) - LONG_NAMES.length;

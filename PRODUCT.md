@@ -520,14 +520,14 @@ rule commander leaves a group on its order while that order still has a point.
 It orders only groups without one: idle, finished, failed, or stale (the group
 idle two minutes after the order, or a move, attack or sweep older than sixteen
 minutes, one more than the addon's own deadline). It gives up a kept order in
-three cases only: a garrison above the doctrine's share returns its newest
+four cases only: a garrison above the doctrine's share returns its newest
 defenders to the attack, a held objective threatened with nobody on it and
-nobody free calls the nearest attacker home, and an assault that is lost or a
-squad too weak for it withdraws. A squad at or below half strength is not
-returned to the attack: it stays as the garrison, and a sound one goes. *Away
-decision, 2026-12-23.* Before it, the weak squads of a beaten attack came home
-and the sound ones there never left. The rules reinforce one squad at a time: none
-while another is still forming, wherever it is, and none while a squad stands
+nobody free calls the nearest attacker home, an assault that is lost or a
+squad too weak for it withdraws, and a spent squad is retired (below). A squad
+at or below half strength is not returned to the attack: it stays as the
+garrison, and a sound one goes. *Away decision, 2026-12-23.* Before it, the weak
+squads of a beaten attack came home and the sound ones there never left. The
+rules reinforce one squad at a time: none while another is still forming, wherever it is, and none while a squad stands
 idle within 150 m of where the new one would appear. A squad the rules have
 nothing for, because it could get nowhere, does not count. The new one appears
 at the held objective farthest from any enemy or objective not held; one where a
@@ -543,9 +543,15 @@ that pulls back would find every defended base empty. The rule commander:
 
 - never sends a squad at or below half strength into an assault, and withdraws
   one that falls to it to the nearest held objective;
-- attacks an objective with known defenders only with squads ordered in
-  together that count at least twice the defenders (`ASSAULT_RATIO`); until it
-  has them it gathers its squads at the held objective nearest the target;
+- attacks an objective only with squads ordered in together that count at least
+  twice its known defenders (`ASSAULT_RATIO`), and takes one with fewer than
+  four known to have four (`UNSEEN_DEFENDERS`): two sound squads go together,
+  and one alone waits for another. A free squad joins an assault that is still
+  short of soldiers before it starts another. Until there are enough they gather
+  at the held objective nearest the target. Only the known defenders count for a squad
+  that can reach no such objective, and for one that gets no company soon: no
+  squad can be raised now or is on its way, no spent one can make room, no sound
+  one is attacking, and the free ones count fewer than eight soldiers together;
 - withdraws the whole assault when its squads are outnumbered by the known
   defenders while no capture is running;
 - calls an attacker home to a threatened held objective (a known enemy within
@@ -555,7 +561,31 @@ that pulls back would find every defended base empty. The rule commander:
 
 *Away decision, 2026-12-11.* Before it, the rule commander sent squads of one
 soldier out of six against a defended base, and called a squad in contact back
-across the map for an enemy 600 m from a headquarters.
+across the map for an enemy 600 m from a headquarters. *Away decision,
+2026-12-23:* a base nobody has seen counts as defended by four. Before it, squads
+went one at a time against bases whose defenders they had not seen yet, and each
+was worn down alone. To undo it, set `UNSEEN_DEFENDERS` to 0.
+
+**A spent squad makes room for a new one.** A squad never gets a soldier back,
+and the cap counts squads, not soldiers. With the cap reached, manpower for a
+squad and a quiet base for it to appear at, the rule commander sends the weakest
+squad at or below half strength away (`despawn_group`), and the reinforcement
+follows. Only a squad that this Commander raised, that is at a held objective or
+has stood still for two minutes, with no known enemy within 300 m. One at a
+time: the next goes once a new squad has appeared, or after five minutes
+(`RETIRE_AGAIN_MS`). A squad the game would not remove keeps its post for as
+long, and another is tried.
+
+No squad vanishes before a player's eyes. A squad a player holds is never
+ordered at all, a despawn included, and the addon refuses to remove one with a
+living player of either side near it (section 8). An addon from before
+2026-12-23 does not refuse, and the wire does not say where the players are, so
+the rules also retire none while the snapshot counts a player of the faction in
+the game. A full cap of worn squads then stays as it is for as long as one is.
+That check can go once the live server runs the newer addon. *Away decision,
+2026-12-23.* Before it, on the live Arland server, worn squads filled the cap
+after 0.5 to 2.6 hours of a match and no order was given again, for up to 62
+hours. To undo it, let `spentSquad` in `brain/rules.ts` return nothing.
 
 **An attack that is held up ends.** An accepted attack or sweep whose squad has
 stood within 300 m of the objective for five minutes while no capture ran is
@@ -674,7 +704,9 @@ general is the only decider. No rules, no sergeants and no squad orders run.
 ### 5.4 Memory, log and replay
 
 - **Working** — a compact rendering of current state: objectives, groups,
-  contacts with age and confidence, reserve, pending orders.
+  contacts with age and confidence, reserve, pending orders. Of more than 64
+  contacts the general is shown the 64 nearest to its squads and a count of
+  the others; the counts near a base and a squad are of all of them.
 - **Short-term** — recent decisions and their outcomes.
 - **Log** — every decision in full, for the general and the sergeants:
   trigger, input, raw output, intent, validated orders, rejections, exact
@@ -970,6 +1002,11 @@ owner, 2026-12-22: the published addon holds only the product.*
   of six) or all active AI above 90% of it, the rule of the native seat's squads
   below. Such a spawn fails with `ai_limit`, and the group cap on the wire is
   then the number of squads there are, so the Commander does not ask for more.
+- **The players know who commands.** The side's own players read in the game's
+  popup that Stavka's AI commands their squads, that simple rules do while no
+  model does, and that nobody does any more. The other side reads once a match
+  that Stavka commands its enemy. The texts and when they come are in
+  `mods/Stavka/README.md` ("What the players are told").
 - **Income.** Every campaign base the faction holds, its headquarters
   included, returns one manpower a minute, never above the manpower the mission
   started with (48 by default). With the Commander's reserve of 12 that is six
@@ -1100,7 +1137,7 @@ only the seat.
 
 | Option | What it adds |
 |---|---|
-| `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and the last tenth of the engine's 128 AI limit is left to the soldiers players recruit. A squad stands up beside the players' respawn point, at least 25 m from every place they spawn at. One squad holds a base that was taken, until it is lost or a task finds no other squad |
+| `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and the last tenth of the engine's 128 AI limit is left to the soldiers players recruit. The engine switches off soldiers more than about 1 km from every player; a seat's squads stay awake. A squad stands up beside the players' respawn point, at least 25 m from every place they spawn at. One squad holds a base that was taken, until it is lost or a task finds no other squad |
 | `hq_construction` | A second kind of task, Establish. The faction's starter engineer truck (800 supplies) is driven to a site by an AI crew, the game's own HQ composition is placed for 500 supplies from the truck, and the crew builds it. That extends the radio network, which harbours never do. Where the game's rules allow it, the site is one from which the new base's own radio reaches a control point, and the option says so. A short truck is loaded at a held base first. One live Establish task per side. Once a player of the side has deployed, the starter truck is left to the players for the first five minutes of the match, or two when the side has no base in reach. |
 | `hq_dual` | Two commanders in one game process: the US seat as `BLUFOR` and the USSR seat as `OPFOR`, each with its own grant, state and stop |
 
@@ -1477,7 +1514,7 @@ the HQ seat on Everon, which has no sergeants.
 | S5 | How long does a general's decision take? | **Answered for one session.** On the deployment Sonnet 5.5 took 2.7 to 9.1 s, median 5.4 s, over 49 calls (median 3,529 tokens in, 704 out), and 5.5 s in the live match. Opus 5.6 took 9.1 to 10.7 s from a workstation and has not been measured in a live match. A general that decides every 45 to 60 s fits; nothing supports one faster than about 10 s. Open: several simultaneous sessions | – |
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | **Open** | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner | **Open.** No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
-| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. With one client and up to 89 AI characters the live server held 59–60 FPS. The 128 is the AI world's limit on active AI, and a script call raises it (`SetLimitOfActiveAIs`): offline on a Boat machine with 4 vCPU and no players, 128 in combat ran at 45–60 FPS and 200 at 23–45 (`docs/design/far-groups.md`). Open: a full load with combat and several players | M4 |
+| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. Beside 128 AI, Stavka on both seats took under 0.1 ms of a frame on average (offline, 25 minutes, 2026-12-23). With one client and up to 89 AI characters the live server held 59–60 FPS. The 128 is the AI world's limit on active AI, and a script call raises it (`SetLimitOfActiveAIs`): offline on a Boat machine with 4 vCPU and no players, 128 in combat ran at 45–60 FPS and 200 at 23–45 (`docs/design/far-groups.md`). Open: a full load with combat and several players | M4 |
 | S9 | Should the commander act through Conflict's native HQ seat and spend real supplies? | **Mostly answered: it can.** The seat, real supplies, squads, building and truck delivery work under a scripted commander, and a live model has chosen tasks (section 8). Open: a full live match, and whether this path or direct squads is release 0.1 | Release path |
 | S10 | Where does release 0.1 visibly differ from the other AI commanders? | **Answered from public pages on 2026-12-23**, without playing them. It differs in two things: no setup, key or cost for anyone but the operator; and, on the HQ path, a model in the stock commander seat with the mode's rules unchanged. A debrief of the commander's reasoning would be a third, but players cannot read it yet. It does not differ visibly in model sergeants or in the operator's war room, and rivals explain themselves to players in the game, which Stavka does only with a one-line intent on the HQ seat. **Open:** play AI Conflict and General Staff on the host, and Clausewitz if it runs on 1.9 | Positioning and release path |
 | S11 | The sergeant model in practice | **Partly answered.** Jev is served when the call starts from the service's timer; from the operator's request it was refused with HTTP 451. In a live match its 41 rounds took a median of 313 ms, at most 1,232 ms, and cost $0.0037 at the listed price. Open: accuracy on recorded squad situations, whether its probabilities can be trusted as thresholds, how many options a `choice` can carry, rate limits, and whether the calls use a TypeSafe key or bill through Cloudflare | – |

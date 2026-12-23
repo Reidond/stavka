@@ -41,6 +41,11 @@ export interface CommandPatch {
 type Read<A> = Effect.Effect<A, StorageError>;
 
 export interface SessionRepositoryShape {
+  /**
+   * Forgets the documents held in memory, so that the next load reads storage:
+   * after a transaction was rolled back they are not what is stored.
+   */
+  readonly reread: Effect.Effect<void>;
   /** Empties every table, then keeps `kept`: all that stays of the session. */
   readonly forget: (kept: Forgotten) => Read<void>;
   /** What the last forget kept; `null` for a session that never was forgotten. */
@@ -399,6 +404,9 @@ export const makeSessionRepository = (
       JSON.parse(text(row, "record")) as DecisionRecord;
 
     return {
+      reread: Effect.sync(() => {
+        cache.clear();
+      }),
       forget: (kept) =>
         Effect.gen(function* () {
           for (const statement of SCHEMA) {

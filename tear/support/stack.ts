@@ -58,6 +58,12 @@ export interface ModelCall {
   readonly path: string;
   /** The characters of its body. */
   readonly length: number;
+  /** What the request allows an Anthropic model; each `null` where it does not say. */
+  readonly limits: {
+    readonly max_tokens: number | null;
+    readonly effort: string | null;
+    readonly thinking: string | null;
+  };
   readonly entry: number | null;
   readonly closed: "answered" | "aborted" | null;
 }
@@ -388,6 +394,13 @@ export class Stack {
     };
   }
 
+  /** The lines of the Workers' logs that contain this text. */
+  async logged(contains: string): Promise<ReadonlyArray<string>> {
+    const query = new URLSearchParams({ contains });
+    const response = await fetch(`${this.info.controlUrl}/__control/logs?${query}`);
+    return ((await response.json()) as { lines: ReadonlyArray<string> }).lines;
+  }
+
   /** The model calls these script entries took, in arrival order, answered or not. */
   async callsTakenBy(ids: ReadonlyArray<number>): Promise<ReadonlyArray<TakenCall>> {
     if (ids.length === 0) return [];
@@ -418,7 +431,8 @@ export class Stack {
 
   /**
    * Every Durable Object is evicted: it stops with whatever it was waiting for
-   * and starts again from its storage, as after a deployment.
+   * and starts again from its storage, as after a deployment. An alarm this
+   * interrupted has run again when it returns (`stack-process.mjs`).
    */
   async evict(): Promise<void> {
     const response = await fetch(`${this.info.controlUrl}/__control/evict`, { method: "POST" });

@@ -2,7 +2,8 @@
 // (`apps/cli/README.md`): every command `stavka --help` lists reaches the
 // endpoint of the operator API it stands for, as the signed-in owner and
 // without printing the Access token; a destructive command that is not
-// confirmed changes nothing; and without a `cloudflared` login nothing is sent.
+// confirmed changes nothing, the help names all of those, and no other asks;
+// and without a `cloudflared` login nothing is sent.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { BUILD, DECISION, FACTION, NATIVE, RUN, SESSION } from "../support/operator-origin.ts";
@@ -84,15 +85,18 @@ const DESTRUCTIVE = [
   "host stop",
   "host restart",
   "host install",
+  "host install-wait",
   "session end",
   "session forget",
   "session revoke",
   "session rewrite",
   "session mode",
 ];
+/** A grant asks on a native seat with squads only, which the session of this table is not. */
+const GRANTS = ["session grant", "session renew"];
 
 type Act =
-  /** The next few commands of the table, each confirmed with `--yes`. */
+  /** The next few commands of the table; the ones that ask are confirmed with `--yes`. */
   | { readonly op: "commands"; readonly group: number }
   /** A destructive command without `--yes` and without a terminal to ask on. */
   | { readonly op: "unconfirmed"; readonly command: string }
@@ -126,14 +130,14 @@ const batchOf = (action: Act): Batch => {
     return [{ args: [...words(action.command), "--yes"], signedIn: false }];
   }
   return NAMES.slice(action.group * TOGETHER, (action.group + 1) * TOGETHER).map((command) => ({
-    args: [...words(command), "--yes"],
+    args: [...words(command), ...(DESTRUCTIVE.includes(command) ? ["--yes"] : [])],
     signedIn: true,
   }));
 };
 
-/** The table's entry of a run: the longest command name its arguments start with. */
-const entryOf = (args: ReadonlyArray<string>): Entry | undefined =>
-  COMMANDS[`${args[0]} ${args[1]}`] ?? COMMANDS[String(args[0])];
+/** The command of a run: the longest name of the table its arguments start with. */
+const commandOf = ([one = "", two = ""]: ReadonlyArray<string>): string =>
+  `${one} ${two}` in COMMANDS ? `${one} ${two}` : one;
 
 const said = (outcome: Outcome): string =>
   `\`stavka ${outcome.args.join(" ")}\` exited ${String(outcome.exit)}: ${outcome.stderr.trim().slice(0, 300)}`;
@@ -177,7 +181,8 @@ export default test<Act, State, { cli: typeof cli }>({
         );
         return;
       }
-      if (!invocation.args.includes("--yes")) {
+      const command = commandOf(invocation.args);
+      if (DESTRUCTIVE.includes(command) && !invocation.args.includes("--yes")) {
         const changes = sentTo.filter((request) => !request.startsWith("GET "));
         assert(
           outcome.exit === 5 && changes.length === 0,
@@ -186,7 +191,7 @@ export default test<Act, State, { cli: typeof cli }>({
         );
         return;
       }
-      const endpoint = entryOf(invocation.args)?.endpoint ?? "";
+      const endpoint = COMMANDS[command]?.endpoint ?? "";
       assert(
         sentTo.includes(endpoint),
         "reaches-its-endpoint",
@@ -203,6 +208,9 @@ export default test<Act, State, { cli: typeof cli }>({
   check(w) {
     expect([...w.snapshots.cli.commands].sort(), "help-lists-these-commands").toEqual(
       [...NAMES].sort(),
+    );
+    expect([...w.snapshots.cli.asking].sort(), "help-names-what-asks").toEqual(
+      [...DESTRUCTIVE, ...GRANTS].sort(),
     );
   },
 });
