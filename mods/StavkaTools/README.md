@@ -18,6 +18,7 @@ playable one needs no hook:
 | `StavkaSmoke.c`, `StavkaOppositionSmoke.c` | The base smoke |
 | `StavkaTrials.c` | The first-order trials |
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
+| `StavkaOffSmoke.c` | What a bridge does when the service refuses it or does not answer |
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
 | `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
@@ -48,10 +49,12 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeChain 1`, same world | Base smoke, then two more bases | `stavka-smoke-result.json` |
 | `-stavkaSmokeFirstOrder <trials>`, same world | First-order trials | `stavka-smoke-result.json` |
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
+| `-stavkaSmokeOff 1`, same world | A service that refuses or does not answer | `stavka-off-smoke-result.json` |
 | `-stavkaSmokeMatches none` or `grant` | Two matches in one process | `stavka-matches-smoke-result.json` |
 | `-stavkaSmokeHq 1` | HQ seat | `stavka-hq-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
+| `-stavkaSmokeHqOff 1` | The seat while the service refuses or does not answer | `stavka-hq-off-smoke-result.json` |
 | `-stavkaSmokeHqNotice 1` | What players are told about who commands | `stavka-hq-notice-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
@@ -81,6 +84,28 @@ a player again and is not taken in the next 45 s. Then a registry of its own
 places antennas: at a base where the engine finds no clear ground for ten
 seconds, and at one whose antenna is deleted. No client is connected, so an
 enemy player's absence from `player_count` is not shown.
+
+## A service that refuses or does not answer
+
+`-stavkaSmoke 1 -stavkaSmokeOff 1` runs `StavkaOffSmoke.c`, about a minute and
+a half on Conflict Arland. Direct-squad bridges, one after the other, talk to
+`StavkaFixtureTransport.c`. An HTTP 401 and a 403 at the first connect each stop
+a bridge after one request, and bases need a player again. A third bridge gets
+no status at all three times and connects once the fixture answers; then a 503
+and a 401 at its ticks leave it running, with AI squads alone still able to take
+a base, and it goes on with the same session and no new connect. Last, a 403 at
+a tick is waited out too, the run moves the start of that wait ten minutes back
+(not the clock), and the next 403 stops the bridge.
+
+`-stavkaSmoke 1 -stavkaSmokeHqOff 1` is the same file on the HQ world, about two
+minutes: one bridge in the US commander seat under a grant. Three ticks answered
+503 lend the seat to the game and the next answer takes it again; three answered
+401 do the same, on the same session.
+
+The run checks what the bridges do. What the owner reads is in the server log
+of the same run, after `[Stavka] ` (`mods/Stavka/README.md`, "When Stavka does
+not command"). The lines for a missing or refused profile need no run of this
+addon: start the playable addon alone with `-noBackend` and that profile.
 
 ## Two matches in one process
 

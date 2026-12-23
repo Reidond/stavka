@@ -62,8 +62,10 @@ export type AddonSource = keyof typeof SERVER_COMMANDS;
 /** What the bridge says last on the way up, where the addon loads. */
 const BRIDGE: Partial<Record<Game, string>> = {
   connects: "Commander connected.",
-  unanswered: "Request failed; retry in 5 s.",
-  refused: "Bridge stopped after HTTP 401.",
+  unanswered:
+    "Waiting: the service at https://stavka.sands.red does not answer (no usable reply). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.",
+  refused:
+    "Bridge stopped after HTTP 401: the service refused api_key. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server. The service gives keys to its author's server only.",
 };
 
 export interface Mount {
