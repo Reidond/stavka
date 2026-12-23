@@ -96,13 +96,8 @@ JSON
 # because they cannot reach the backend at all: `-noBackend` (the engine then
 # has no REST API) and the check-only capture mode above.
 require_profile() {
-  dir=/profile; previous=""
-  for arg in "$@"; do
-    [ "$arg" = "-noBackend" ] && return 0
-    [ "$previous" = "-profile" ] && dir="$arg"
-    previous="$arg"
-  done
-  file="$dir/profile/stavka.json"
+  has_arg -noBackend "$@" && return 0
+  file="$(profile_dir "$@")/profile/stavka.json"
   [ -f "$file" ] || {
     echo "reforger: $file does not exist; not starting the server (see host/README.md)" >&2
     exit 0
@@ -123,11 +118,7 @@ require_profile() {
 # the addon's 32-bit integer. It is passed as `-stavkaEpoch`; the profile file
 # is never read or rewritten for it.
 process_epoch() {
-  dir=/profile; previous=""
-  for arg in "$@"; do
-    [ "$previous" = "-profile" ] && dir="$arg"
-    previous="$arg"
-  done
+  dir="$(profile_dir "$@")"
   epoch="$(date +%s)"; last=""
   if [ -f "$dir/stavka-epoch" ]; then last="$(head -c 16 "$dir/stavka-epoch" | tr -cd '0-9')"; fi
   if [ -n "$last" ] && [ "$epoch" -le "$last" ]; then epoch=$((last + 1)); fi
@@ -140,6 +131,27 @@ process_epoch() {
     return 1
   fi
   echo "$epoch"
+}
+
+# The game writes a directory of logs for every process and removes none. They
+# hold the names and ids of players, so each start removes the ones in which
+# nothing was written for this long.
+LOG_DAYS=30
+prune_logs() {
+  for log in "$(profile_dir "$@")"/logs/logs_*/; do
+    [ -d "$log" ] || continue
+    recent="$(find "$log" -type f -mtime "-$LOG_DAYS" -print -quit)" || continue
+    [ -n "$recent" ] || rm -rf "$log" || echo "reforger: cannot remove $log" >&2
+  done
+}
+
+profile_dir() { # the server's arguments
+  dir=/profile; previous=""
+  for arg in "$@"; do
+    [ "$previous" = "-profile" ] && dir="$arg"
+    previous="$arg"
+  done
+  echo "$dir"
 }
 
 has_arg() { # name, args...
@@ -192,6 +204,7 @@ case "$cmd" in
       start_capture
     else
       require_profile "$@"
+      prune_logs "$@"
       if ! has_arg -stavkaEpoch "$@"; then
         epoch="$(process_epoch "$@")" || exit 78
         echo "reforger: mission epoch $epoch for this game process"
