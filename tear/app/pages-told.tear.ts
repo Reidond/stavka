@@ -67,6 +67,8 @@ const LOST = {
   own_result: "lost",
   reported_at_ms: NOW,
 };
+/** The line of the grant dialog that opens the whole contract. */
+const CONTRACT = "What this grant authorizes";
 const GRANT_OVER = { mode: "rule", grant: { expires_at_ms: NOW - MINUTE, later_missions: true } };
 
 const debrief = (change: unknown, rest: Omit<Case, keyof Visit>): Case => ({
@@ -140,7 +142,9 @@ const BUILDS = but(`GET ${O}/host/builds`, {
 
 const CASES: Readonly<Record<string, Case>> = {
   "who is in control: the model": room({}, [], {
-    says: ["In controlLLM", "ViewLIVE"],
+    says: ["In controlLLM"],
+    // The strip has that cell only while the view is not current.
+    never: ["ViewSTALE", "ViewDISCONNECTED"],
     offers: ["Switch to rules", "End mission", "Revoke AI"],
   }),
   "who is in control: the rules": room({ summary: { mode: "rule" } }, [], {
@@ -150,7 +154,6 @@ const CASES: Readonly<Record<string, Case>> = {
   "who is in control: nobody's model": room({ summary: DEGRADED }, [], {
     says: [
       "In controlDEGRADED",
-      "OPFORDegraded",
       "The rule commander has the session.",
       "check the tier on the Models page",
       "The general's tier is tried again in",
@@ -174,8 +177,8 @@ const CASES: Readonly<Record<string, Case>> = {
     },
   ),
   "a session whose mission ended": room({ summary: { mission_ended: true, outcome: LOST } }, [], {
-    says: ["In controlENDED", "ViewFINAL", "OPFORMission ended", "Lost · winner BLUFOR"],
-    never: ["ViewLIVE", "OPFORConnected"],
+    says: ["In controlENDED", `${SESSION}Mission ended`, "Lost · winner BLUFOR"],
+    never: ["In controlLLM", `${SESSION}Connected`],
     withholds: ["End mission", "Switch to"],
   }),
   "a native seat whose mission ended": seat({ summary: { mission_ended: true } }, [], {
@@ -190,7 +193,7 @@ const CASES: Readonly<Record<string, Case>> = {
   "the numbers of the strip": room(
     { mission: { player_count: { friendly: 2, enemy: 3 }, time_elapsed_seconds: 3900 } },
     [],
-    { says: ["Manpower40", "Cap 12 groups", "2 friendly, 3 enemy", "Elapsed1 h 5 min"] },
+    { says: ["Manpower40", "Cap 12 groups", "1 h 5 min · 2 friendly, 3 enemy"] },
   ),
   "a grant that expired": room({ summary: GRANT_OVER }, [], {
     says: ["expired", "Later missions are not covered any more."],
@@ -300,17 +303,17 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["The commander seat goes back to the game's own AI commander"],
     never: ["groups keep their last orders"],
   }),
-  "renew for this mission": room({}, ["Renew grant"], {
+  "renew for this mission": room({}, ["Renew grant", CONTRACT], {
     says: ["mission epoch 3 only"],
     never: ["in every mission that starts after it"],
   }),
-  "renew for later missions": room({}, ["Renew grant", "Later missions too"], {
+  "renew for later missions": room({}, ["Renew grant", "Later missions too", CONTRACT], {
     says: ["in every mission that starts after it"],
     never: ["mission epoch 3 only"],
   }),
   "a grant after the end on the commander seat": seat(
     { summary: { mission_ended: true, grant: null, mode: "rule" } },
-    ["Grant AI"],
+    ["Grant AI", CONTRACT],
     { says: ["this grant only pays for the debrief"], never: ["the model only creates"] },
   ),
   "a grant on a seat with squads": seat(
