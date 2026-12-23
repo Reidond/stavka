@@ -7,6 +7,8 @@
 # runs the command here as sshd would: with bash, in the home directory, the
 # words joined by spaces. Every other host goes to ssh unchanged.
 set -eu
+# As the first word only: what follows a host is a command line of its own.
+case "${1:-}" in -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;; esac
 # The options of ssh(1), to find the host behind them.
 while getopts ':1246ab:c:e:fgi:kl:m:no:p:qstvxAB:CD:E:F:GI:J:KL:MNO:P:Q:R:S:TVw:W:XYy' _; do :; done
 [ "${!OPTIND:-}" = local ] || exec ssh "$@"

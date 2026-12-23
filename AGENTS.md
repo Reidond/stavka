@@ -42,6 +42,7 @@
 
 - Keep every root `package.json` script as a short single-command alias. Do not embed file lists, configuration matrices, or shell control operators such as `&&` and `||` in package scripts.
 - Put multi-step repository orchestration in the Effect-first `@stavka/tasks` package. Execute child processes with Effect's scoped process APIs, inherited stdio, and typed nonzero-exit failures.
+- `--help` never acts. Every task of `@stavka/tasks` and every script in `host/bin` answers it before anything else, wherever it stands among the command's own words, with its purpose, its options and, for a task, whether it changes anything live, and exits 0; a flag the command does not have is refused. A task's help and the options it accepts are its entry in `tools/tasks/src/help.ts`; a script's help is its header comment.
 
 ## Production deployment
 

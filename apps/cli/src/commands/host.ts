@@ -142,6 +142,7 @@ export const hostRestart = define({
     "Prints the dialog's text, with the number of connected players, and asks for confirmation unless --yes.",
     TIMEOUT_NOTE,
   ],
+  confirms: true,
   config: {},
   run: () =>
     Effect.gen(function* () {
@@ -170,6 +171,7 @@ export const hostStop = define({
   control: "the Stop button and its dialog",
   summary: "Stop the game server",
   details: ["Prints the dialog's text and asks for confirmation unless --yes.", TIMEOUT_NOTE],
+  confirms: true,
   config: {},
   run: () =>
     Effect.gen(function* () {
@@ -292,6 +294,7 @@ export const hostInstall = define({
     "Stopping the command does not stop the install.",
     "Exit 0 when the bridge connected; 1 when the build was not installed or the bridge did not connect.",
   ],
+  confirms: true,
   config: {
     build: buildArgument,
     waitSeconds: waitFlag,
@@ -370,6 +373,7 @@ export const hostInstallWait = define({
     "Prefer `stavka host install`: no request of it waits longer than a read.",
     "Prints the dialog's text and asks for confirmation unless --yes.",
   ],
+  confirms: true,
   config: { build: buildArgument, waitSeconds: waitFlag },
   run: (input) =>
     Effect.gen(function* () {

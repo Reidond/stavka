@@ -7,7 +7,10 @@ import { Usage } from "./failure";
 
 const program = Effect.gen(function* () {
   const [name, ...args] = process.argv.slice(2).filter((word) => word !== "--");
-  if (name === undefined || name === "help") return yield* Console.log(usage);
+  // Wherever it stands: `down --help` must not end somebody's session.
+  if (name === undefined || name === "help" || [name, ...args].includes("--help")) {
+    return yield* Console.log(usage);
+  }
   const command = commands[name];
   if (command === undefined) {
     return yield* new Usage({ message: `there is no command '${name}'\n\n${usage}` });

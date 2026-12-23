@@ -55,6 +55,7 @@ while [ "$#" -gt 0 ]; do
     --config) config="${2:-}"; shift 2 ;;
     --until) until="${2:-}"; shift 2 ;;
     --out) out="${2:-}"; shift 2 ;;
+    -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;;
     --) shift; break ;;
     *) die "unknown argument $1 (the game's parameters come after --)" ;;
   esac
