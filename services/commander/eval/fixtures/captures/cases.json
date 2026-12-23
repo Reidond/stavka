@@ -1829,7 +1829,7 @@
     },
     {
       "name": "arma-1.9.0.47-conflict-rules-every-5s",
-      "description": "The Conflict bodies with RULE_INTERVAL_SECONDS=5. The rule commander orders the captured group against the nearest base and keeps it on that order when a nearer objective appears; the capture cannot answer, and when tick 37 reports the group gone the order is closed (`group_gone`) and never sent again. One reinforcement is on order at a time.",
+      "description": "The Conflict bodies with RULE_INTERVAL_SECONDS=5. The rule commander keeps the captured group, the only squad, at the headquarters until a second one can go with it, and leaves it on that order when a nearer objective appears; the capture cannot answer, and when tick 37 reports the group gone the order is closed (`group_gone`) and never sent again. One reinforcement is on order at a time.",
       "capture": "arma-1.9.0.47-conflict",
       "settings": {
         "ruleIntervalMs": 5000
@@ -1881,10 +1881,10 @@
                 {
                   "command_id": "c1-2",
                   "group_id": "g-capture-spawn",
-                  "intent": "Take Military Training Area with g-capture-spawn.",
+                  "intent": "Gather g-capture-spawn at Main Operating Base USSR for a stronger assault.",
                   "outcome": "failed",
                   "reason": "group_gone",
-                  "type": "attack_group"
+                  "type": "defend_group"
                 }
               ],
               "status": "applied",
@@ -2010,7 +2010,7 @@
               "reason": "group_gone",
               "sent_tick_id": 23,
               "status": "failed",
-              "type": "attack_group"
+              "type": "defend_group"
             }
           ],
           "resources": {
@@ -2273,14 +2273,15 @@
               {
                 "command_id": "c1-2",
                 "params": {
-                  "destination": [
-                    1413.433,
-                    10.959,
-                    1857.548
+                  "group_id": "g-capture-spawn",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
                   ],
-                  "group_id": "g-capture-spawn"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               }
             ],
             "mode": "rule",
@@ -2412,14 +2413,15 @@
               {
                 "command_id": "c1-2",
                 "params": {
-                  "destination": [
-                    1413.433,
-                    10.959,
-                    1857.548
+                  "group_id": "g-capture-spawn",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
                   ],
-                  "group_id": "g-capture-spawn"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               }
             ],
             "mode": "rule",
@@ -2582,7 +2584,7 @@
     },
     {
       "name": "arma-1.9.0.47-seize-defaults",
-      "description": "The 31 bodies of the seize script on the Conflict world, under the release defaults: two squads the scripted endpoint spawned take Moss Hill, which goes from `enemy` through `contested` with rising capture progress to `friendly` at tick 24. The session lasts about a minute, so the rule commander decides twice: a reinforcement at the headquarters, then one captured squad to take Moss Hill and one to hold it.",
+      "description": "The 31 bodies of the seize script on the Conflict world, under the release defaults: two squads the scripted endpoint spawned take Moss Hill, which goes from `enemy` through `contested` with rising capture progress to `friendly` at tick 24. The session lasts about a minute, so the rule commander decides twice: a reinforcement at the headquarters, then one captured squad to hold Moss Hill and the other, which would attack alone, to gather at the headquarters.",
       "capture": "arma-1.9.0.47-seize",
       "settings": {},
       "expect": {
@@ -2624,10 +2626,10 @@
                 {
                   "command_id": "c1-2",
                   "group_id": "g-seize-spawn-a",
-                  "intent": "Take Moss Hill with g-seize-spawn-a.",
+                  "intent": "Gather g-seize-spawn-a at Main Operating Base USSR for a stronger assault.",
                   "outcome": "queued",
                   "reason": null,
-                  "type": "attack_group"
+                  "type": "defend_group"
                 },
                 {
                   "command_id": "c1-3",
@@ -2783,7 +2785,7 @@
               "reason": null,
               "sent_tick_id": 22,
               "status": "pending",
-              "type": "attack_group"
+              "type": "defend_group"
             },
             {
               "command_id": "c1-3",
@@ -3126,14 +3128,15 @@
               {
                 "command_id": "c1-2",
                 "params": {
-                  "destination": [
-                    2292.761,
-                    89.208,
-                    1223.622
+                  "group_id": "g-seize-spawn-a",
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
                   ],
-                  "group_id": "g-seize-spawn-a"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               },
               {
                 "command_id": "c1-3",
@@ -3207,7 +3210,7 @@
     },
     {
       "name": "arma-1.9.0.47-seize-rules-every-5s",
-      "description": "The seize bodies with RULE_INTERVAL_SECONDS=5, so the rule commander decides while the base is being taken and after it is held. While Moss Hill is contested it sends one captured squad to take it and one to hold it; in the cycle after the base is reported `friendly` it reinforces again and sends the first squad on to the next base, Arleville. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
+      "description": "The seize bodies with RULE_INTERVAL_SECONDS=5, so the rule commander decides while the base is being taken and after it is held. While Moss Hill is contested it orders one captured squad to hold it and gathers the other, which would attack alone, at the headquarters; in the cycle after the base is reported `friendly` it reinforces again and gathers that squad at Moss Hill, for the next base. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
       "capture": "arma-1.9.0.47-seize",
       "settings": {
         "ruleIntervalMs": 5000
@@ -3261,10 +3264,10 @@
                 {
                   "command_id": "c1-2",
                   "group_id": "g-seize-spawn-a",
-                  "intent": "Take Moss Hill with g-seize-spawn-a.",
+                  "intent": "Gather g-seize-spawn-a at Main Operating Base USSR for a stronger assault.",
                   "outcome": "failed",
                   "reason": "receipt_timeout",
-                  "type": "attack_group"
+                  "type": "defend_group"
                 },
                 {
                   "command_id": "c1-3",
@@ -3303,10 +3306,10 @@
                 {
                   "command_id": "c1-5",
                   "group_id": "g-seize-spawn-a",
-                  "intent": "Take Arleville with g-seize-spawn-a.",
+                  "intent": "Gather g-seize-spawn-a at Moss Hill for a stronger assault.",
                   "outcome": "queued",
                   "reason": null,
-                  "type": "attack_group"
+                  "type": "defend_group"
                 }
               ],
               "status": "applied",
@@ -3454,7 +3457,7 @@
               "reason": "receipt_timeout",
               "sent_tick_id": 19,
               "status": "failed",
-              "type": "attack_group"
+              "type": "defend_group"
             },
             {
               "command_id": "c1-3",
@@ -3478,7 +3481,7 @@
               "reason": null,
               "sent_tick_id": 26,
               "status": "pending",
-              "type": "attack_group"
+              "type": "defend_group"
             }
           ],
           "resources": {
@@ -3649,14 +3652,15 @@
               {
                 "command_id": "c1-2",
                 "params": {
-                  "destination": [
-                    2292.761,
-                    89.208,
-                    1223.622
+                  "group_id": "g-seize-spawn-a",
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
                   ],
-                  "group_id": "g-seize-spawn-a"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               },
               {
                 "command_id": "c1-3",
@@ -3745,14 +3749,15 @@
               {
                 "command_id": "c1-2",
                 "params": {
-                  "destination": [
-                    2292.761,
-                    89.208,
-                    1223.622
+                  "group_id": "g-seize-spawn-a",
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
                   ],
-                  "group_id": "g-seize-spawn-a"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               },
               {
                 "command_id": "c1-3",
@@ -3841,14 +3846,15 @@
               {
                 "command_id": "c1-2",
                 "params": {
-                  "destination": [
-                    2292.761,
-                    89.208,
-                    1223.622
+                  "group_id": "g-seize-spawn-a",
+                  "position": [
+                    1621.769,
+                    4.045,
+                    902.667
                   ],
-                  "group_id": "g-seize-spawn-a"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               },
               {
                 "command_id": "c1-3",
@@ -3937,14 +3943,15 @@
               {
                 "command_id": "c1-5",
                 "params": {
-                  "destination": [
-                    2727.073,
-                    77.531,
-                    1680.716
+                  "group_id": "g-seize-spawn-a",
+                  "position": [
+                    2292.761,
+                    89.208,
+                    1223.622
                   ],
-                  "group_id": "g-seize-spawn-a"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               }
             ],
             "mode": "rule",
@@ -3973,7 +3980,7 @@
     },
     {
       "name": "arma-1.9.0.47-capturable-defaults",
-      "description": "The 36 bodies of the seize script recorded once the endpoint asked for `capturable`: from tick 1 every base the faction does not hold says whether it can be taken now, and only Airport Base can. Under the release defaults the rule commander decides twice: a reinforcement at the headquarters, then one captured squad to hold the headquarters and one to take Airport Base, the only target it has.",
+      "description": "The 36 bodies of the seize script recorded once the endpoint asked for `capturable`: from tick 1 every base the faction does not hold says whether it can be taken now, and only Airport Base can. Under the release defaults the rule commander decides twice: a reinforcement at the headquarters, then both captured squads at the headquarters, one to hold it and one to gather for Airport Base, the only target it has, which one squad does not attack alone.",
       "capture": "arma-1.9.0.47-capturable",
       "settings": {},
       "expect": {
@@ -4023,10 +4030,10 @@
                 {
                   "command_id": "c1-3",
                   "group_id": "g-seize-spawn-b",
-                  "intent": "Take Airport Base with g-seize-spawn-b.",
+                  "intent": "Gather g-seize-spawn-b at Main Operating Base USSR for a stronger assault.",
                   "outcome": "queued",
                   "reason": null,
-                  "type": "attack_group"
+                  "type": "defend_group"
                 }
               ],
               "status": "applied",
@@ -4188,7 +4195,7 @@
               "reason": null,
               "sent_tick_id": 29,
               "status": "pending",
-              "type": "attack_group"
+              "type": "defend_group"
             }
           ],
           "resources": {
@@ -4536,14 +4543,15 @@
               {
                 "command_id": "c1-3",
                 "params": {
-                  "destination": [
-                    946.642,
-                    38.24,
-                    2895.52
+                  "group_id": "g-seize-spawn-b",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
                   ],
-                  "group_id": "g-seize-spawn-b"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               }
             ],
             "mode": "rule",
@@ -4618,14 +4626,15 @@
               {
                 "command_id": "c1-3",
                 "params": {
-                  "destination": [
-                    946.642,
-                    38.24,
-                    2895.52
+                  "group_id": "g-seize-spawn-b",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
                   ],
-                  "group_id": "g-seize-spawn-b"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               }
             ],
             "mode": "rule",
@@ -4670,7 +4679,7 @@
     },
     {
       "name": "arma-1.9.0.47-capturable-rules-every-5s",
-      "description": "The same bodies with RULE_INTERVAL_SECONDS=5. The rule commander sends one captured squad against Airport Base and keeps the other at the headquarters; once Airport Base is reported `friendly` the six bases left all say `capturable: false`, so it attacks none of them and holds the two bases it has. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
+      "description": "The same bodies with RULE_INTERVAL_SECONDS=5. The rule commander keeps both captured squads at the headquarters, one to hold it and one to gather for an assault on Airport Base; once Airport Base is reported `friendly` the six bases left all say `capturable: false`, so it attacks none of them and holds the two bases it has. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
       "capture": "arma-1.9.0.47-capturable",
       "settings": {
         "ruleIntervalMs": 5000
@@ -4735,10 +4744,10 @@
                 {
                   "command_id": "c1-3",
                   "group_id": "g-seize-spawn-b",
-                  "intent": "Take Airport Base with g-seize-spawn-b.",
+                  "intent": "Gather g-seize-spawn-b at Main Operating Base USSR for a stronger assault.",
                   "outcome": "failed",
                   "reason": "receipt_timeout",
-                  "type": "attack_group"
+                  "type": "defend_group"
                 }
               ],
               "status": "applied",
@@ -4764,20 +4773,12 @@
             {
               "actor": "rule",
               "id": "d1-4",
-              "intent": "Rule commander (balanced): 2 order(s).",
+              "intent": "Rule commander (balanced): 1 order(s).",
               "orders": [
                 {
                   "command_id": "c1-5",
                   "group_id": "g-seize-spawn-a",
                   "intent": "Hold Airport Base with g-seize-spawn-a.",
-                  "outcome": "queued",
-                  "reason": null,
-                  "type": "defend_group"
-                },
-                {
-                  "command_id": "c1-6",
-                  "group_id": "g-seize-spawn-b",
-                  "intent": "Hold Main Operating Base USSR with g-seize-spawn-b.",
                   "outcome": "queued",
                   "reason": null,
                   "type": "defend_group"
@@ -4942,7 +4943,7 @@
               "reason": "receipt_timeout",
               "sent_tick_id": 22,
               "status": "failed",
-              "type": "attack_group"
+              "type": "defend_group"
             },
             {
               "command_id": "c1-4",
@@ -4956,15 +4957,7 @@
               "command_id": "c1-5",
               "decision_id": "d1-4",
               "reason": null,
-              "sent_tick_id": 31,
-              "status": "pending",
-              "type": "defend_group"
-            },
-            {
-              "command_id": "c1-6",
-              "decision_id": "d1-4",
-              "reason": null,
-              "sent_tick_id": 31,
+              "sent_tick_id": 29,
               "status": "pending",
               "type": "defend_group"
             }
@@ -5187,14 +5180,15 @@
               {
                 "command_id": "c1-3",
                 "params": {
-                  "destination": [
-                    946.642,
-                    38.24,
-                    2895.52
+                  "group_id": "g-seize-spawn-b",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
                   ],
-                  "group_id": "g-seize-spawn-b"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               }
             ],
             "mode": "rule",
@@ -5282,14 +5276,15 @@
               {
                 "command_id": "c1-3",
                 "params": {
-                  "destination": [
-                    946.642,
-                    38.24,
-                    2895.52
+                  "group_id": "g-seize-spawn-b",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
                   ],
-                  "group_id": "g-seize-spawn-b"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               }
             ],
             "mode": "rule",
@@ -5364,14 +5359,15 @@
               {
                 "command_id": "c1-3",
                 "params": {
-                  "destination": [
-                    946.642,
-                    38.24,
-                    2895.52
+                  "group_id": "g-seize-spawn-b",
+                  "position": [
+                    1157.665,
+                    1.156,
+                    3282.457
                   ],
-                  "group_id": "g-seize-spawn-b"
+                  "radius": 50
                 },
-                "type": "attack_group"
+                "type": "defend_group"
               }
             ],
             "mode": "rule",
@@ -5443,7 +5439,21 @@
           },
           {
             "active_groups": 2,
-            "commands": [],
+            "commands": [
+              {
+                "command_id": "c1-5",
+                "params": {
+                  "group_id": "g-seize-spawn-a",
+                  "position": [
+                    946.642,
+                    38.24,
+                    2895.52
+                  ],
+                  "radius": 50
+                },
+                "type": "defend_group"
+              }
+            ],
             "mode": "rule",
             "request_full_snapshot": false,
             "tick_id": 29,
@@ -5472,32 +5482,6 @@
                   "template": "infantry_squad"
                 },
                 "type": "spawn_group"
-              },
-              {
-                "command_id": "c1-5",
-                "params": {
-                  "group_id": "g-seize-spawn-a",
-                  "position": [
-                    946.642,
-                    38.24,
-                    2895.52
-                  ],
-                  "radius": 50
-                },
-                "type": "defend_group"
-              },
-              {
-                "command_id": "c1-6",
-                "params": {
-                  "group_id": "g-seize-spawn-b",
-                  "position": [
-                    1157.665,
-                    1.156,
-                    3282.457
-                  ],
-                  "radius": 50
-                },
-                "type": "defend_group"
               }
             ],
             "mode": "rule",
@@ -8198,7 +8182,7 @@
     },
     {
       "name": "arma-1.9.0.47-combat-rules-every-5s",
-      "description": "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, seventeen decisions in all. Only the first, before any contact, sends squads against Airport Base; after it every order follows from the contacts and casualties the bodies carry: weak squads withdraw to the headquarters, the others gather there for a stronger assault, and a squad is raised there while manpower allows. No squad reported at one soldier of six is sent in.",
+      "description": "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, sixteen decisions in all. Two squads go against Airport Base before any contact, and while their attack runs the headquarters' squad joins it, because a weak one that came back holds its post; after that every order follows from the contacts and casualties the bodies carry: weak squads withdraw to the headquarters, the others gather there for a stronger assault, and a squad is raised there while manpower allows. No squad reported at one soldier of six is sent in.",
       "capture": "arma-1.9.0.47-combat",
       "settings": {
         "ruleIntervalMs": 5000

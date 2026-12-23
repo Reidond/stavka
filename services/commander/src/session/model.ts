@@ -122,6 +122,8 @@ export const GroupMemory = Schema.Struct({
       since_ms: Nat,
     }),
   ),
+  /** When the game last refused to remove the group (`brain/rules.ts` `RETIRE_AGAIN_MS`). */
+  despawn_refused_at_ms: Schema.optionalKey(Nat),
 });
 export type GroupMemory = typeof GroupMemory.Type;
 
@@ -167,6 +169,11 @@ export const Tactical = Schema.Struct({
    * for the same reason.
    */
   held_up: Schema.optionalKey(Schema.Record(Schema.String, Nat)),
+  /**
+   * When the rules' last retired squad left, until a new squad has appeared
+   * (`brain/rules.ts` `RETIRE_AGAIN_MS`).
+   */
+  retired_at_ms: Schema.optionalKey(Nat),
   /**
    * What the game reported since the mission began, for the debrief
    * (`brain/timeline.ts`): the facts, how many older ones were left out, who

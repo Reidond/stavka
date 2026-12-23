@@ -42,7 +42,8 @@ pnpm eval -- --replay   # scripted and captured sessions, without calling a mode
 ```
 
 [CI](.github/workflows/ci.yml) runs both. Neither starts the game. After a change to the addon run
-`pnpm mod:check`, which needs SSH access to the game host.
+`pnpm mod:check`, on the game host itself or with SSH access to it. `--help` after any of
+these commands explains it and does nothing else.
 
 ## Operate it
 

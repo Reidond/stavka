@@ -42,7 +42,7 @@ HOW THE COMMANDER WORKS
 - A second, faster model picks how each squad reacts.
 - Ordinary code checks every order before it reaches the game.
 - The commander does not see the whole map. It knows about you only when one of its squads notices you, and it forgets after a while.
-- The author switches the model on for each match. When it is off or does not answer, a simple rule-based commander plays instead, and nothing in the game tells you which one is playing.
+- The author switches the model on for each match. When it is off or does not answer, a simple rule-based commander plays instead. A message on your screen tells you which of the two commands your side. If you play against it, a message tells you once that your enemy has such a commander, but not which one is playing.
 - If the author's whole service is down, the squads get no new orders until it is back.
 
 WHAT IT DOES NOT DO

@@ -687,6 +687,20 @@ base. Over an open map it is drawn too, but pale and hard to read there; the
 same sentence is then in the header. The client's log has the line
 `[Stavka] HQ notice to this player (US): …`.
 
+**On Arland**, where Stavka holds no seat and orders the squads itself, the
+players get the same popup by the same rules. Two more values per faction on the
+same component say whether its AI squads get orders and whether a language model
+decides them (`StavkaGroups.Say`, from the `commander_status.mode` of each tick
+reply). The map header stays the game's own. For a side `US`:
+
+| When                                                  | Popup                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The model gives the orders                            | **Stavka's AI commands US squads** A language model gives the game's AI soldiers their orders. You get none. The next time with "again" |
+| Only the rules do                                     | **Stavka commands US squads** Simple rules give the orders, not a language model. You get none.         |
+| The model stopped, the rules go on                    | **Stavka's AI has stopped commanding** Simple rules give US squads their orders now.                    |
+| The bridge stopped, or three requests in a row failed | **Stavka has stopped commanding** US AI squads get no new orders.                                       |
+| The player fights that side; once in a match          | **Stavka commands the enemy's AI squads** A language model decides, or simple rules while it is off.    |
+
 **Start parameters.** These override the profile for one game process, so an
 isolated server can use the operator's profile read-only: `-stavkaHqMode 1`,
 `-stavkaSessionId`, `-stavkaMissionId`, `-stavkaMapName`, `-stavkaFaction`

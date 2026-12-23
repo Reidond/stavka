@@ -23,6 +23,14 @@ const NANO_PER_TOKEN = { input: 4_000, output: 20_000 };
 const REPLIES = ["valid", "wrong type", "prose", "cut", "refused"] as const;
 type Kind = (typeof REPLIES)[number];
 
+/** What a repeat says otherwise than the first request, if anything. */
+const CHANGES = {
+  nothing: {},
+  instructions: { instructions: "Answer the other question." },
+  tier: { tier: "stavka/commander" },
+} as const;
+type Changed = keyof typeof CHANGES;
+
 type Act =
   | {
       readonly op: "decide";
@@ -30,7 +38,7 @@ type Act =
       readonly second: Kind;
       readonly tokens: number;
     }
-  | { readonly op: "repeat"; readonly of: number; readonly changed: boolean };
+  | { readonly op: "repeat"; readonly of: number; readonly changed: Changed };
 
 interface Sent {
   readonly body: Readonly<Record<string, unknown>>;
@@ -95,7 +103,7 @@ export default test<Act, State, { inference: typeof inference }>({
         g.object({
           op: "repeat" as const,
           of: g.int(0, w.state.sent.length - 1),
-          changed: g.bool(),
+          changed: g.element<Changed>(["nothing", "nothing", "instructions", "tier"]),
         }) as never,
       ),
     ];
@@ -109,7 +117,7 @@ export default test<Act, State, { inference: typeof inference }>({
         method: "POST",
         path: "/v1/decide",
         marker: String(body["request_id"]),
-        body: action.changed ? { ...body, instructions: "Answer the other question." } : body,
+        body: { ...body, ...CHANGES[action.changed] },
       } satisfies Call);
       return;
     }
@@ -143,10 +151,11 @@ export default test<Act, State, { inference: typeof inference }>({
     const reply = raw as Reply;
     if (act.op === "repeat") {
       const before = w.state.sent[act.of] as Sent;
+      const same = act.changed === "nothing";
       expect(
-        act.changed ? reply.status : { status: reply.status, result: reply.body },
+        same ? { status: reply.status, result: reply.body } : reply.status,
         "repeat-from-store",
-      ).toEqual(act.changed ? 400 : { status: 200, result: before.result });
+      ).toEqual(same ? { status: 200, result: before.result } : 400);
       return;
     }
     const got = replies(act);

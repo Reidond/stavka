@@ -66,6 +66,7 @@ export const sessionsStopAi = define({
     "Every session is asked at once and has 5 seconds to answer. One that does not is named with what its grant had used, the others have stopped, and the exit code is 1.",
     "A grant made while this runs is ended if its session took it before the stop, and stands if it came after.",
   ],
+  confirms: true,
   config: {},
   run: () =>
     Effect.gen(function* () {
