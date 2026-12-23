@@ -16,7 +16,7 @@
 // - forget-as-the-session-stands: a forget is answered by what the session
 //   shows: 200 when it is not connected, 409 when it is, 404 when it is gone,
 //   as after a forget that was taken.
-import { assert, type Choice, choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, type Snap, stavkaHost } from "../support/host.ts";
 import {
@@ -69,12 +69,7 @@ interface State {
   again: boolean;
   /** What the forget in flight must answer, from what the session showed before it. */
   expected: { status: number; code: string | null };
-  /** A forget was taken since the game connected. */
-  forgotten: boolean;
 }
-
-/** The session a tick starts after a forget knows nothing of the connect. */
-const ISSUE = "https://github.com/Reidond/stavka/issues/294";
 
 const EPOCH = 1;
 const SILENCE_SECONDS = 61;
@@ -117,7 +112,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     last: null,
     again: false,
     expected: { status: 404, code: "SESSION_NOT_FOUND" },
-    forgotten: false,
   }),
   choices(w): Choice<Act>[] {
     const { game, last } = w.state;
@@ -191,10 +185,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         state.expected,
       );
       // What the game sent before went to the session that is gone.
-      if (got.status === 200) {
-        state.last = null;
-        state.forgotten = true;
-      }
+      if (got.status === 200) state.last = null;
       return;
     }
     if (call.as !== "game") return;
@@ -208,9 +199,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       return;
     }
     if (state.last !== null) state.last.answer = got;
-    if (state.forgotten && got.status === 400) {
-      knownBug("a-forgotten-game-loses-its-connect", { issue: ISSUE });
-    }
     assert(
       got.status === 200,
       "the-game-goes-on",
@@ -228,9 +216,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const summary = (shown.detail as Detail).summary as Detail["summary"] & {
       readonly doctrine: string;
     };
-    if (w.state.forgotten && summary.doctrine !== game.doctrine) {
-      knownBug("a-forgotten-game-loses-its-connect", { issue: ISSUE });
-    }
     expect(
       {
         doctrine: summary.doctrine,

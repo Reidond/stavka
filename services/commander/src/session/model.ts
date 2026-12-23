@@ -320,12 +320,24 @@ export const Meta = Schema.Struct({
 export type Meta = typeof Meta.Type;
 
 /**
- * What stays of a forgotten session: the numbers its commands and its model
- * requests had reached. The game keeps a receipt for every command id and the
+ * What stays of a forgotten session. The numbers its commands and its model
+ * requests had reached: the game keeps a receipt for every command id and the
  * inference service an answer for every request id, so the session that
- * begins afterwards goes on from them.
+ * begins afterwards goes on from them. And what its game connected with in
+ * its mission epoch: a game that was only silent connects no second time, so
+ * the session that its next tick begins is the one it connected as.
  */
-export const Forgotten = Schema.Struct({ next_command: Nat, next_request: Nat });
+export const Forgotten = Schema.Struct({
+  next_command: Nat,
+  next_request: Nat,
+  connect: Schema.Struct({
+    mission_epoch: Nat,
+    doctrine: Doctrine,
+    hq_mode: Schema.Boolean,
+    hq_squads: Schema.Boolean,
+    hq_construction: Schema.Boolean,
+  }),
+});
 export type Forgotten = typeof Forgotten.Type;
 
 export const World = Schema.Struct({
@@ -363,6 +375,8 @@ export const DebriefDoc = Schema.Struct({
   request_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Why the text has no model's words; absent when a model wrote it or is writing it. */
   without_model: Schema.optionalKey(DebriefWithoutModel),
+  /** What inference answered when the model did not write it. */
+  model_error: Schema.optionalKey(Schema.String),
   /** The owner's one authorization to have the model write a model-less debrief again. */
   rewrite: Schema.optionalKey(Schema.Struct({ requested_by: Schema.String, at_ms: Nat })),
 });

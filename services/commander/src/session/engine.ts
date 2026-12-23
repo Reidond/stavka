@@ -1507,6 +1507,14 @@ export const makeSessionEngine = Effect.gen(function* () {
     result: Exclude<ClassifyResult | DecideResult, { readonly status: "ok" }>,
   ): void => {
     if (state.meta.mode !== "llm") return;
+    // The cap is not reached: other calls hold the rest of it until they end.
+    if (
+      result.status === "limited" &&
+      result.reason === "spend_cap" &&
+      result.reset_at_ms === null
+    ) {
+      return;
+    }
     if (path === "sergeant") {
       if (result.status === "limited") {
         suspendSergeants(state, `limited (${result.reason})`, { untilMs: retryAt(result) });
@@ -2494,7 +2502,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       const decoded = result.status === "ok" ? decodeDebrief(result.output) : null;
       if (result.status === "ok" && decoded !== null && Exit.isSuccess(decoded)) {
-        const { without_model: _, ...written } = doc;
+        const { without_model: _, model_error: _error, ...written } = doc;
         yield* repo.saveDebrief({
           ...written,
           status: "ready",
@@ -2515,6 +2523,10 @@ export const makeSessionEngine = Effect.gen(function* () {
         model: null,
         written_at_ms: state.now,
         without_model: "model_failed",
+        model_error: (result.status === "ok"
+          ? "the output did not match the debrief schema"
+          : result.message
+        ).slice(0, 400),
       });
     });
 
@@ -2958,16 +2970,34 @@ export const makeSessionEngine = Effect.gen(function* () {
       const stored = yield* repo.loadMeta;
       const mission = body.type === "full" ? body.snapshot.mission : body.changes.mission;
       // A tick for a session this object has never seen: adopt it rather than
-      // answer a 4xx the operator could do nothing about.
+      // answer a 4xx the operator could do nothing about. After a forget it is
+      // the game of the forgotten session, which was only silent and connects
+      // no second time: the session is the one it connected as in this epoch.
+      const forgotten = stored === null ? yield* repo.loadForgotten : null;
+      const asConnected =
+        forgotten?.connect.mission_epoch === body.mission_epoch ? forgotten.connect : null;
       const state: State =
         stored === null
           ? {
-              meta: newMeta(
-                body,
-                { mission_id: mission.id, map_name: mission.map, doctrine: "balanced" },
-                now,
-                yield* repo.loadForgotten,
-              ),
+              meta: {
+                ...newMeta(
+                  body,
+                  {
+                    mission_id: mission.id,
+                    map_name: mission.map,
+                    doctrine: asConnected?.doctrine ?? "balanced",
+                  },
+                  now,
+                  forgotten,
+                ),
+                ...(asConnected === null
+                  ? {}
+                  : {
+                      hq_mode: asConnected.hq_mode,
+                      hq_squads: asConnected.hq_squads,
+                      hq_construction: asConnected.hq_construction,
+                    }),
+              },
               world: emptyWorld,
               tactical: emptyTactical,
               now,
@@ -3734,6 +3764,9 @@ export const makeSessionEngine = Effect.gen(function* () {
           ...(doc.without_model === undefined || doc.status === "writing"
             ? {}
             : { without_model: doc.without_model }),
+          ...(doc.model_error === undefined || doc.status === "writing"
+            ? {}
+            : { model_error: doc.model_error }),
           rewritable: rewritable(doc, epoch),
           ...(doc.mission_epoch === epoch ? {} : { earlier_mission_epoch: doc.mission_epoch }),
         };
@@ -3836,6 +3869,13 @@ export const makeSessionEngine = Effect.gen(function* () {
     yield* repo.forget({
       next_command: state.meta.next_command,
       next_request: state.meta.next_request,
+      connect: {
+        mission_epoch: state.meta.mission_epoch,
+        doctrine: state.meta.doctrine,
+        hq_mode: isHq(state.meta),
+        hq_squads: hqSquads(state.meta),
+        hq_construction: hqConstruction(state.meta),
+      },
     });
     // A model call still out is dropped when it answers.
     forgets += 1;
@@ -3904,6 +3944,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         model: null,
         written_at_ms: now,
         without_model: "model_failed",
+        model_error: "no result came back from inference",
       });
     }
     const live = isConnected(state.meta, now) && !state.meta.mission_ended;

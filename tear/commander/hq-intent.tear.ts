@@ -76,9 +76,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       return [choice<Act>(game.acked === null ? { op: "tick", seat: "vacant" } : { op: "grant" })];
     }
     return [
-      choice<Act>({ op: "tick", seat: "vacant" }, 3),
+      choice<Act>({ op: "tick", seat: "vacant" }, 5),
       choice<Act>({ op: "tick", seat: "player" }),
-      choice<Act>({ op: "grant" }),
+      choice<Act>({ op: "grant" }, w.state.said.length > 0 ? 3 : 1),
       choice<Act>({ op: "match" }),
       ...w.calls
         .filter((call) => shownIn(call, nonce) !== null)
