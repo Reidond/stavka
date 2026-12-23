@@ -523,10 +523,17 @@ minutes, one more than the addon's own deadline). It gives up a kept order in
 three cases only: a garrison above the doctrine's share returns its newest
 defenders to the attack, a held objective threatened with nobody on it and
 nobody free calls the nearest attacker home, and an assault that is lost or a
-squad too weak for it withdraws. The rules reinforce one squad at a time: none
+squad too weak for it withdraws. A squad at or below half strength is not
+returned to the attack: it stays as the garrison, and a sound one goes. *Away
+decision, 2026-12-23.* Before it, the weak squads of a beaten attack came home
+and the sound ones there never left. The rules reinforce one squad at a time: none
 while another is still forming, wherever it is, and none while a squad stands
 idle within 150 m of where the new one would appear. A squad the rules have
-nothing for, because it could get nowhere, does not count.
+nothing for, because it could get nowhere, does not count. The new one appears
+at the held objective farthest from any enemy or objective not held; one where a
+squad stands that could get to no target comes last. *Away decision,
+2026-12-23.* Before it, a base with no way out was given one squad after another,
+and none of them ever fought.
 
 **The rules fight by strength.** The only measure of the enemy is the contacts:
 one per enemy soldier a squad has seen (section 8). An objective's known
@@ -1006,9 +1013,10 @@ owner, 2026-12-22: the published addon holds only the product.*
   engine then creates patrols within 776 m of a squad and runs them. The addon
   places no enemy and gives none an order. *Away decision, 2026-12-11.* Before
   it, six live matches met no enemy. To undo it, set `"opposition": false` in
-  the server profile. The patrols share the 128 AI characters with the
-  commander's squads, and by the engine's own comments no new one appears once
-  half of them are in use, which is eleven squads of six (S17).
+  the server profile. The patrols share the 128 active AI characters with
+  the commander's squads. The engine's own comments say no new patrol appears
+  once half of them are in use; measured, new ones still appeared with 64 of
+  128 in use (`docs/design/far-groups.md`).
 - **Capture progress.** `capture_progress` is the share of the engine's seizing
   timer that has run while a capture is running (at most 0.99), 1 on a held
   base, 0 otherwise. A capture runs only while the attackers in the 50 m seizing
@@ -1066,7 +1074,7 @@ only the seat.
 | Option | What it adds |
 |---|---|
 | `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and the last tenth of the engine's 128 AI limit is left to the soldiers players recruit. A squad stands up beside the players' respawn point, at least 25 m from every place they spawn at. One squad holds a base that was taken, until it is lost or a task finds no other squad |
-| `hq_construction` | A second kind of task, Establish. The faction's starter engineer truck (800 supplies) is driven to a site by an AI crew, the game's own HQ composition is placed for 500 supplies from the truck, and the crew builds it. That extends the radio network, which harbours never do. A short truck is loaded at a held base first. One live Establish task per side. Once a player of the side has deployed, the starter truck is left to the players for the first five minutes of the match, or two when the side has no base in reach. |
+| `hq_construction` | A second kind of task, Establish. The faction's starter engineer truck (800 supplies) is driven to a site by an AI crew, the game's own HQ composition is placed for 500 supplies from the truck, and the crew builds it. That extends the radio network, which harbours never do. Where the game's rules allow it, the site is one from which the new base's own radio reaches a control point, and the option says so. A short truck is loaded at a held base first. One live Establish task per side. Once a player of the side has deployed, the starter truck is left to the players for the first five minutes of the match, or two when the side has no base in reach. |
 | `hq_dual` | Two commanders in one game process: the US seat as `BLUFOR` and the USSR seat as `OPFOR`, each with its own grant, state and stop |
 
 **A player always comes first.** A player who takes the commander role through
@@ -1101,6 +1109,10 @@ goes on when the seat is back.
   extends the network. At the start no control point is in range. Without
   Establish a side can stay stuck there.
 - The start is random. In about one start in four a side has no base in reach.
+- A base built more than 1000 m from the one it hangs on has one-way radio.
+  Bases in its range can be taken and count for the win, but players cannot
+  respawn there and no squad is recruited there until a nearer base closes the
+  gap.
 - Saules needs a player to capture it; its option says `cannot_capture`.
 - Losing the starter truck ends Establish for that side: the game sells a truck
   only to a player.
@@ -1419,7 +1431,7 @@ the HQ seat on Everon, which has no sergeants.
 | S5 | How long does a general's decision take? | **Answered for one session.** On the deployment Sonnet 5.5 took 2.7 to 9.1 s, median 5.4 s, over 49 calls (median 3,529 tokens in, 704 out), and 5.5 s in the live match. Opus 5.6 took 9.1 to 10.7 s from a workstation and has not been measured in a live match. A general that decides every 45 to 60 s fits; nothing supports one faster than about 10 s. Open: several simultaneous sessions | – |
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | **Open** | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner | **Open.** No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
-| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. With one client and up to 89 AI characters the live server held 59–60 FPS. Open: where the 128 is set, and a full load with combat and several players | M4 |
+| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. With one client and up to 89 AI characters the live server held 59–60 FPS. The 128 is the AI world's limit on active AI, and a script call raises it (`SetLimitOfActiveAIs`): offline on a Boat machine with 4 vCPU and no players, 128 in combat ran at 45–60 FPS and 200 at 23–45 (`docs/design/far-groups.md`). Open: a full load with combat and several players | M4 |
 | S9 | Should the commander act through Conflict's native HQ seat and spend real supplies? | **Mostly answered: it can.** The seat, real supplies, squads, building and truck delivery work under a scripted commander, and a live model has chosen tasks (section 8). Open: a full live match, and whether this path or direct squads is release 0.1 | Release path |
 | S10 | Where does release 0.1 visibly differ from the other AI commanders? | **Answered from public pages on 2026-12-23**, without playing them. It differs in two things: no setup, key or cost for anyone but the operator; and, on the HQ path, a model in the stock commander seat with the mode's rules unchanged. A debrief of the commander's reasoning would be a third, but players cannot read it yet. It does not differ visibly in model sergeants or in the operator's war room, and rivals explain themselves to players in the game, which Stavka does only with a one-line intent on the HQ seat. **Open:** play AI Conflict and General Staff on the host, and Clausewitz if it runs on 1.9 | Positioning and release path |
 | S11 | The sergeant model in practice | **Partly answered.** Jev is served when the call starts from the service's timer; from the operator's request it was refused with HTTP 451. In a live match its 41 rounds took a median of 313 ms, at most 1,232 ms, and cost $0.0037 at the listed price. Open: accuracy on recorded squad situations, whether its probabilities can be trusted as thresholds, how many options a `choice` can carry, rate limits, and whether the calls use a TypeSafe key or bill through Cloudflare | – |
@@ -1428,4 +1440,4 @@ the HQ seat on Everon, which has no sergeants.
 | S14 | Podman in place of Docker Engine: any gap? | **Mostly answered.** Images, volumes, bind mounts and rootless servers work. A stock quadlet service does not see a container started through the API, so the server's unit is a oneshot with `--rm=false --restart=on-failure:5 -d`. The game client's container uses the GPU. Open: published UDP ports | M4 |
 | S15 | Can AI squads take a Conflict base with no player present? | **Answered: not as shipped, yes with one rule lifted** (section 8). Two squads then took Moss Hill in about 30 s and one squad in 103 s. Open: whether a base should cost supplies on the direct path, as it does for players | – |
 | S16 | Can AI squads extend the radio network past the first base or two? | **Answered: not as shipped, yes with antennas** (section 8). With them every base of Arland is within 2000 m of one before it, and the live rule commander took all six in 21 min 24 s: Moss Hill at 7 min 16 s, Arleville at 12 min 05 s, Military Training Area at 15 min 11 s, Beauregard at 19 min 49 s, Airport Base at 21 min 17 s and Farm at 21 min 24 s. Before, the same start ended at Arleville. Open: whether the antenna should cost supplies | – |
-| S17 | Why did live matches meet no enemy, and what does the game give a commander to fight? | **Answered:** the FIA's ambient patrols, once they are woken (section 8). They defend well. In the `combat` check without the strength rules, squads lost 17 of 30 soldiers and killed 9; with them, 18 of 42 and killed 9, on 1.9.0.42. In both the seizing timer never ran and the base stayed the enemy's, because the attackers never outnumbered the defenders in its 50 m area. The same script without defenders takes the base in 56 s. Not measured: whether patrols really stop appearing with eleven or more squads alive | – |
+| S17 | Why did live matches meet no enemy, and what does the game give a commander to fight? | **Answered:** the FIA's ambient patrols, once they are woken (section 8). They defend well. In the `combat` check without the strength rules, squads lost 17 of 30 soldiers and killed 9; with them, 18 of 42 and killed 9, on 1.9.0.42. In both the seizing timer never ran and the base stayed the enemy's, because the attackers never outnumbered the defenders in its 50 m area. The same script without defenders takes the base in 56 s. Patrols do not stop appearing at half of the 128 (`docs/design/far-groups.md`) | – |

@@ -1,7 +1,7 @@
 // `pnpm player` as a Tear host: the real command line between a stand-in for
 // the client's keyboard and mouse (the JSON lines of `host/client/hand.py`) and
 // a small world that obeys them: a mouse movement turns the player, a held W
-// moves them the way they look. The world writes the report the test server
+// moves them the way they look, and a wall stops them. The world writes the report the test server
 // writes (`mods/StavkaTools/README.md`, "The report about the players").
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -20,6 +20,8 @@ const POINTS_PER_DEGREE = 12.6;
 const HIGHEST = 80;
 const METRES_PER_SECOND = 4;
 const TICK_MS = 50;
+/** On the straight way north from where the player starts; a body slides along it. */
+const WALL = { north: 207, west: 98.5, east: 101.5, body: 0.3 };
 
 /** `left`: the report has stopped, as it does when they leave or the server ends. */
 export type Player = "alive" | "dead" | "left";
@@ -70,7 +72,12 @@ const tick = (trial: Trial): void => {
   if (trial.player === "alive" && trial.down.has("w")) {
     const way = (trial.looks * Math.PI) / 180;
     const far = (METRES_PER_SECOND * TICK_MS) / 1000;
-    trial.at = [trial.at[0] + far * Math.sin(way), trial.at[1] + far * Math.cos(way)];
+    const [east, before] = [trial.at[0] + far * Math.sin(way), trial.at[1]];
+    const north = before + far * Math.cos(way);
+    const side = before < WALL.north ? -WALL.body : WALL.body;
+    const through = (north - WALL.north - side) * side < 0;
+    const beside = east > WALL.west - WALL.body && east < WALL.east + WALL.body;
+    trial.at = [east, through && beside ? WALL.north + side : north];
   }
   if (trial.player === "left") return;
   const body = {
