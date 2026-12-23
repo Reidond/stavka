@@ -44,13 +44,15 @@ type Act =
   | { readonly op: "start" }
   | { readonly op: "tick"; readonly side: Side }
   | { readonly op: "grant"; readonly side: Side }
-  /** The next mission of the running game. */
+  /** The next mission of the running game; its connect again when the last one met a broken session. */
   | { readonly op: "restart"; readonly side: Side }
   | { readonly op: "stop"; readonly broken: Side | null; readonly how: Fault }
   | { readonly op: "answer"; readonly call: string };
 
 interface SideState {
   game: Game;
+  /** The connect of the running mission did not reach the session: until it does, the game sends nothing else. */
+  refused: boolean;
   /** The budget of the grant that stands, as far as the answers so far tell. */
   budget: number | null;
   /** A grant the last round took while it also stopped everything: what the session shows says which came first. */
@@ -99,6 +101,7 @@ const SEAT = { revision: 1, seat: "vacant", options: [SEIZE_AIRPORT] } as const;
 
 const newSide = (): SideState => ({
   game: newGame(),
+  refused: false,
   budget: null,
   raced: null,
   since: null,
@@ -154,12 +157,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (!state.started) return [choice<Act>({ op: "start" })];
     const live = SIDES.filter((side) => state.sides[side].budget !== null);
     const out: Choice<Act>[] = SIDES.flatMap((side) => {
-      const { game, budget } = state.sides[side];
+      const { game, budget, refused } = state.sides[side];
+      const stop = choice<Act>({ op: "stop", broken: side, how: "fails" }, 1 + live.length);
+      if (refused) return [choice<Act>({ op: "restart", side }, 6), stop];
       return [
         choice<Act>({ op: "tick", side }, game.acked === null ? 6 : 2),
         choice<Act>({ op: "grant", side }, budget === null ? 5 : 1),
         choice<Act>({ op: "restart", side }),
-        choice<Act>({ op: "stop", broken: side, how: "fails" }, 1 + live.length),
+        stop,
       ];
     });
     out.push(choice<Act>({ op: "stop", broken: null, how: "fails" }, 1 + 2 * live.length));
@@ -227,9 +232,16 @@ export default test<Act, State, { stavka: typeof stack }>({
       case "restart": {
         // The mission a grant names, or a tick counts for, must be the running one.
         if (state.round.granted.includes(action.side)) return;
-        const { game } = state.sides[action.side];
-        const call = restart(game);
-        return send(from(action.side, action.side === "BLUFOR" ? seatConnect(game.epoch) : call));
+        const { game, refused } = state.sides[action.side];
+        if (!refused) restart(game);
+        return send(
+          from(
+            action.side,
+            action.side === "BLUFOR"
+              ? seatConnect(game.epoch)
+              : { as: "game", call: "connect", body: connect(game.epoch) },
+          ),
+        );
       }
       case "grant":
         if (state.round.granted.includes(action.side)) return;
@@ -333,7 +345,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       return;
     }
     // A connect or a tick may meet the session while it is broken.
-    if (got.status === 500 && state.round.stops) return;
+    const met = got.status === 500 && state.round.stops;
+    if (call.call === "connect") own.refused = met;
+    if (met) return;
     assert(got.status === 200, "the-game-goes-on", `${side}'s ${call.call} answered ${got.status}`);
     const told = acknowledged(own.game, call, got);
     if (told === null || own.budget !== null) return;
