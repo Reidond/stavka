@@ -14,6 +14,7 @@ import {
   type SessionSummary,
   type StoppedAi,
   StoppedSession,
+  type UndecodedCall,
 } from "@stavka/commander-api";
 import type {
   Acknowledgement,
@@ -41,6 +42,7 @@ export type SessionCall =
   | { readonly op: "map"; readonly body: MapRequest }
   | { readonly op: "tick"; readonly body: TickRequest }
   | { readonly op: "disconnect"; readonly body: DisconnectRequest }
+  | { readonly op: "undecoded"; readonly body: UndecodedCall }
   | { readonly op: "getSession" }
   | { readonly op: "grantAi"; readonly body: GrantRequest }
   | { readonly op: "revokeAi" }
@@ -61,6 +63,7 @@ export interface SessionReplies {
   readonly map: Acknowledgement;
   readonly tick: TickResponse;
   readonly disconnect: Acknowledgement;
+  readonly undecoded: Acknowledgement;
   readonly getSession: SessionDetail;
   readonly grantAi: SessionSummary;
   readonly revokeAi: SessionSummary;
@@ -144,6 +147,8 @@ export const runCall = (
         return engine.tick(call.body);
       case "disconnect":
         return engine.disconnect(call.body);
+      case "undecoded":
+        return engine.undecoded(call.body);
       case "getSession":
         return engine.getSession;
       case "grantAi":

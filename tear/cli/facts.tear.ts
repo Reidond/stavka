@@ -42,6 +42,15 @@ const LENT = {
   hq: { revision: 4, seat: "vacant", options: [] },
 };
 
+/** The Commander's own answer to a game call it did not take. */
+const REFUSAL = {
+  call: "tick",
+  status: 409,
+  undecoded: false,
+  message: "tick 7 was already answered",
+  refused_at_ms: 1_700_000_000_000,
+};
+
 /** Inference's words for a tier that may spend nothing more today. */
 const REFUSED = "tier stavka/heavy reached its daily spend cap of 5 USD";
 
@@ -167,6 +176,43 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(N, { summary: { last_tick_at_ms: { ago_ms: 30_000 } } }),
     says: ["sends no ticks"],
     never: ["Stavka can create HQ tasks"],
+  },
+  "a game that was refused": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { refusal: REFUSAL } }),
+    says: ["REFUSED", "HTTP 409: tick 7 was already answered", "Restart the game server"],
+    never: ["Connected", "commander commands"],
+  },
+  "a tick the app could not read": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { refusal: { ...REFUSAL, status: 400, undecoded: true } } }),
+    says: ["TICK REFUSED", "builds the tick again by itself", "look at the server's log first"],
+    never: ["Connected", "commander commands", "has stopped", "does not connect again"],
+  },
+  "a refused game that has been silent since": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { refusal: REFUSAL, connected: false } }),
+    says: ["The game was refused at", "Restart the game server"],
+    never: ["stopped sending ticks"],
+  },
+  "a refused game whose grant ran out": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, {
+      summary: { refusal: REFUSAL, mode: "rule", grant: { requests_used: 500 } },
+    }),
+    says: ["The game was refused at", "Restart the game server"],
+    never: ["The AI is not playing", "commander has the session"],
+  },
+  "a refused game in the list": {
+    args: ["sessions", "list"],
+    told: answer(`GET ${O}/sessions`, { sessions: [{ refusal: REFUSAL }] }),
+    says: [
+      "Refused",
+      "last mode",
+      "HTTP 409: tick 7 was already answered",
+      "Restart the game server",
+    ],
+    never: [],
   },
   "an order nobody answered yet": {
     args: ["session", "decisions", ...ONE],

@@ -201,7 +201,7 @@ rules: the Commander records that switch only for a grant that covers later miss
 | `server`    | The game server is not running.                                               |
 | `bridge`    | A bridge of the server has stopped, which only a restart of the server mends. |
 | `disk`      | `doctor` warns about the host's disk (less than 10 GiB free).                 |
-| `session`   | The game has stopped sending, in a mission that has not ended.                |
+| `session`   | The game stopped sending or was refused, in a mission that has not ended.     |
 | `grant`     | The grant's requests are used up, or it does not cover the running mission.   |
 | `model`     | No model answers, a reached spend cap included: rules or the game command.    |
 | `sergeants` | The squads' fast model is off for the same reasons.                           |
@@ -261,6 +261,12 @@ failed, `DISCONNECTED` after two failed reads in a row, each with the time of th
 when the next try is; `Reconnect now` reads at once. An ended session reads `FINAL` instead of
 `LIVE`, and the strip says `ENDED`, not who had control; a session whose server is gone says
 `LAST KNOWN`.
+
+A game whose last call was refused reads `REFUSED` in the strip and `Refused` in the list of
+sessions, and a banner on both says when, the Commander's message and what to do (`refusalNotice` in
+`src/ui/session-view.ts`, also in the CLI): the addon stops on a refusal and does not try again. The
+one exception is a tick the app could not read (`refusal.undecoded`): the addon builds it again, so
+the strip reads `TICK REFUSED` and the banner says to look at the server's log before a restart.
 
 Ages, the time a grant has left and a seat that reads `SILENT` go by the deployment's clock, which its
 answers carry (`serverNow` in `src/ui/format.ts`), on the page and in the CLI: the owner's own clock

@@ -52,7 +52,11 @@ const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Tr
     troubles.push({
       name: "session",
       session,
-      message: `${name}: the game has stopped sending.`,
+      message: `${name}: ${
+        summary.refusal === undefined
+          ? "the game has stopped sending"
+          : `the game was refused: ${summary.refusal.message}`
+      }.`,
       since_ms: summary.last_tick_at_ms,
     });
   }
