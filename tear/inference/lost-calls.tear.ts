@@ -1,21 +1,22 @@
 // Pass 1. Calls whose answer never comes (`PRODUCT.md` 4.5,
 // `services/inference/README.md` "Decisions"): the service restarts, as in a
-// deployment, or the deadline passes, or the gateway gives up on the provider.
+// deployment, or the deadline passes, or the gateway gives up on the provider, or
+// the connection is lost before the answer or in the middle of it.
 // The provider has the request and may charge for it, and nobody learns that.
 // Or the deadline passes while the call waits for a late alarm to send it, and the
-// provider never has it: that costs nothing.
+// provider never has it: that costs nothing. Nor does a call answered with an error.
 //
 // - lost-calls-counted: the day's usage has every call and every probe that
 //   the provider received, at no less than it charged, and says how many of them
 //   were lost; without those it is exactly what the provider charged for the rest.
 // - answered: a call says how it ended; one that no alarm has sent after half its
 //   deadline ends there, as `not_started`.
-// - counted-at-most: a call that timed out counts as no more than its attempts
+// - counted-at-most: a call that was lost counts as no more than its attempts
 //   can have cost: what was learned of an answered one, and the bytes and
 //   `max_tokens` of the one without an answer. One not sent costs nothing.
 // - cap-remembers: what the provider charged a tier ends above its cap by less
-//   than one call, however often the service restarted or a call timed out.
-import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+//   than one call, however often the service restarted or a call was lost.
+import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
 
 import { type Call, calledAs, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -40,11 +41,26 @@ const most = (model: Model, length: number): number =>
  * How a call ends: a `repair` is one whose second attempt the gateway gives up
  * on, the deadline of an `unsent` one passes before the alarm sends it, and an
  * `unstarted` one is given up before its deadline because the alarm does not run.
+ * The connection of an `unanswered` or `halfway` one is lost, and an `error` is
+ * answered with one.
  */
-const ENDS = ["answer", "restart", "gateway"] as const;
+const ENDS = ["answer", "restart", "gateway", "unanswered", "halfway", "error"] as const;
 type End = (typeof ENDS)[number] | "deadline" | "repair" | "unsent" | "unstarted";
 /** The deadline of a call that ends by it or is not sent; for the rest it is far away. */
 const DEADLINES: Partial<Record<End, number>> = { deadline: 1000, unsent: 100, unstarted: 1200 };
+/** What the caller is told; one that asks a service that restarts may be told nothing. */
+const SAID = {
+  answer: "ok",
+  restart: "ok",
+  gateway: "timeout",
+  deadline: "timeout",
+  repair: "timeout",
+  unsent: "timeout",
+  unstarted: "failed",
+  unanswered: "failed",
+  halfway: "failed",
+  error: "failed",
+} as const satisfies Record<End, string>;
 
 type Act =
   /** The owner sets the tier's cap to today's spend plus this many dollars. */
@@ -155,8 +171,16 @@ export default test<Act, State, { inference: typeof inference }>({
               usage,
             },
     };
+    const drop = end === "unanswered" || end === "halfway" ? { drop: end } : {};
     const gaveUp = { status: 504, text: "the request to the provider timed out" };
-    const script = end === "gateway" ? [gaveUp] : end === "repair" ? [answers, gaveUp] : [answers];
+    const script =
+      end === "gateway"
+        ? [gaveUp]
+        : end === "error"
+          ? [{ status: 500, text: "upstream connect error" }]
+          : end === "repair"
+            ? [answers, gaveUp]
+            : [{ ...answers, ...drop }];
     w.hosts.inference.send(
       (action.op === "probe"
         ? {
@@ -198,8 +222,7 @@ export default test<Act, State, { inference: typeof inference }>({
     // A call the cap refused was not sent; there is nothing to lose then.
     const attempts = upstream.length;
     const sent = attempts > 0 ? 1 : 0;
-    const charged = attempts * charge(act.model, act.output);
-    const timedOut = act.end !== "answer" && act.end !== "restart";
+    const charged = act.end === "error" ? 0 : attempts * charge(act.model, act.output);
     const { status: said, failure } = (body ?? {}) as { status?: string; failure?: string };
     const tally = act.op === "ask" ? ask : probe;
     if (
@@ -213,25 +236,22 @@ export default test<Act, State, { inference: typeof inference }>({
       return;
     }
     if (act.end !== "restart" || sent === 0) {
-      expect([status, said], "answered").toEqual([
-        200,
-        sent === 0 ? "limited" : timedOut ? "timeout" : "ok",
-      ]);
+      expect([status, said], "answered").toEqual([200, sent === 0 ? "limited" : SAID[act.end]]);
     }
     tally.calls += sent;
     tally.charged += charged;
-    if (act.end !== "answer") {
+    if (act.end !== "answer" && act.end !== "error") {
       tally.lost += sent;
       tally.lostCharge += charged;
     }
     const last = upstream.at(-1);
-    if (timedOut && last !== undefined) {
+    if (SAID[act.end] !== "ok" && last !== undefined) {
       w.state.most = (attempts - 1) * charge(act.model, act.output) + most(act.model, last.length);
     }
     if (act.op === "ask") w.state.dearest = Math.max(w.state.dearest, charged);
   },
   check(w) {
-    const { ask, probe, limit, dearest } = w.state;
+    const { act, ask, probe, limit, dearest } = w.state;
     const { usage, probes, lost } = w.snapshots.inference;
     const heavy = Object.entries(usage)
       .filter(([key]) => key.includes(` ${HEAVY} `))
@@ -248,6 +268,12 @@ export default test<Act, State, { inference: typeof inference }>({
     }
     if (limit !== null) {
       expect(ask.charged - limit < Math.max(1, dearest), "cap-remembers").toEqual(true);
+    }
+    const dropped = act !== null && act.op !== "cap" && /unanswered|halfway/.test(act.end);
+    if (dropped && lost.calls < ask.lost + probe.lost) {
+      knownBug("a-lost-connection-is-free", {
+        issue: "https://github.com/Reidond/stavka/issues/271",
+      });
     }
     expect(
       {

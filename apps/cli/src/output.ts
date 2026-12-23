@@ -1,19 +1,21 @@
 import { Console, Effect } from "effect";
-import { Flag, GlobalFlag, Prompt } from "effect/unstable/cli";
+import { Flag, GlobalFlag, Prompt } from "effect/cli";
 
 import { type CliFailure, failure } from "./failure";
 
 /** `--json`: the API's answer as JSON on stdout, for a program to read. */
-export const Json = GlobalFlag.setting("json")({
-  flag: Flag.boolean("json").pipe(
+export const Json = GlobalFlag.Setting("json")({
+  flag: Flag.Boolean("json").pipe(
     Flag.withDescription("Print the operator API's answer as JSON instead of text"),
+    Flag.withDefault(false),
   ),
 });
 
 /** `--yes`: the confirmation a dialog of the web UI asks for, given up front. */
-export const Yes = GlobalFlag.setting("yes")({
-  flag: Flag.boolean("yes").pipe(
+export const Yes = GlobalFlag.Setting("yes")({
+  flag: Flag.Boolean("yes").pipe(
     Flag.withDescription("Confirm a destructive action without being asked"),
+    Flag.withDefault(false),
   ),
 });
 
@@ -145,7 +147,7 @@ export const confirm = (dialog: {
       );
     }
     const confirmed = yield* Prompt.run(
-      Prompt.confirm({ message: `${dialog.action}?`, initial: false }),
+      Prompt.Confirm({ message: `${dialog.action}?`, initial: false }),
     ).pipe(Effect.catchTag("QuitError", () => Effect.succeed(false)));
     if (!confirmed) {
       return yield* failure("refused", "NOT_CONFIRMED", "Cancelled; nothing was sent.");

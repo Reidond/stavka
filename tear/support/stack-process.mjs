@@ -441,6 +441,8 @@ const options = {
     },
   ],
 };
+// APP_WITHOUT: a variable of the app the operator has not set.
+delete options.workers[0].bindings[process.env.APP_WITHOUT];
 const miniflare = new Miniflare(convertV4MiniflareOptions(options));
 
 const appUrl = String(await miniflare.ready).replace(/\/$/, "");

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Clock, Console, Effect } from "effect";
 
 import { type Failure, SkillFailed } from "./failure";
-import { logFrom, says } from "./gamelog";
+import { type GameLog, logFrom, says } from "./gamelog";
 import { mapHeader } from "./glance";
 import { type Play, playDirectory } from "./play";
 import { distance, type World } from "./report";
@@ -64,6 +64,22 @@ const firstTask = (play: Play) =>
       return yield* new SkillFailed({ skill: "first task", message: "Stavka sent no squad" });
     }
     return { task, squad };
+  });
+
+/** Keep the map open until the server says that the seat changes hands: its header must follow. */
+const headerFollows = (play: Play, server: GameLog, line: RegExp, reads: "AI" | "AI (Stavka)") =>
+  Effect.gen(function* () {
+    yield* map(play, true);
+    yield* says(play, server, `the seat changes, to ${reads}`, line, 420);
+    yield* expect(
+      play,
+      `the open map changes to ${reads}`,
+      play.ask(mapHeader),
+      (header) => header === reads,
+      (header) => `the map's commander line is "${header}"`,
+      3,
+    );
+    yield* map(play, false);
   });
 
 export const scenarios: Readonly<Record<string, Scenario>> = {
@@ -204,13 +220,14 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
       }),
   },
   notices: {
-    does: "read each popup about who commands the side, and the intent on the map; only on `up RUN -stavkaSmokeHqNotice 1 -stavkaSmokeHqNoticeSpeed 1`, straight after it, and 25 minutes long",
+    does: "read each popup about who commands the side, and the commander and the intent on the map; only on `up RUN -stavkaSmokeHqNotice 1 -stavkaSmokeHqNoticeSpeed 1`, straight after it, and 25 minutes long",
     play: (play) =>
       Effect.gen(function* () {
         const server = yield* logFrom(play);
         const client = yield* logFrom(play, "client");
         yield* joinSide(play, SIDE, "assault");
         yield* deploy(play);
+        yield* headerFollows(play, server, /the US map header reads AI \(Stavka\)/, "AI (Stavka)");
         for (const [index, { title, intent, holder }] of NOTICES.entries()) {
           const due = new RegExp(`\\[StavkaHqNoticeSmoke\\] step .*: ${title}\\.`);
           yield* says(play, server, `notice ${index + 1} is due`, due, 600);
@@ -231,6 +248,9 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
           yield* map(play, true);
           yield* play.see(`header-${index + 1}`, { area: HEADER_AREA });
           yield* map(play, false);
+          if (index !== 2) continue;
+          const later = yield* logFrom(play);
+          yield* headerFollows(play, later, /the US map header is the game's own again/, "AI");
         }
         yield* says(play, server, "the server's own run", /NoticeSmoke\] DONE passed/, 300);
         yield* expect(

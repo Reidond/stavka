@@ -15,6 +15,8 @@ import { join } from "node:path";
 export const API_VERSION = "5.4.0";
 export const SERVER = "reforger-server";
 export const AGENT_CONTAINER = "stavka-host-agent";
+/** The label `host/bin/agent-update` builds the image with. */
+export const AGENT_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 export const IMAGE = "localhost/stavka/reforger-server:latest";
 export const GAME_VERSION = "1.9.0.47";
 export const CHECK_PREFIX = "reforger-test-";
@@ -256,7 +258,7 @@ export class FakePodman {
       exitCode: null,
       startedAtMs: Date.now() - 60_000,
       createdAtMs: Date.now() - 60_000,
-      labels: {},
+      labels: { "stavka.commit": AGENT_COMMIT },
       create: null,
       outcome: null,
       log: [{ atMs: Date.now() - 60_000, text: "agent started" }],
