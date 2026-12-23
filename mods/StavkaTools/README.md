@@ -360,7 +360,7 @@ the game's owner change. It checks that:
 ## Offers and the order of tasks
 
 `-stavkaSmoke 1 -stavkaSmokeHqChoices 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqChoicesSmoke.c` on Conflict HQ Commander, about two minutes, with no
+`StavkaHqChoicesSmoke.c` on Conflict HQ Commander, about six minutes, with no
 player. The seat is a real bridge with `hq_squads` and `hq_construction` on. The
 run gives a squads' executor of its own, for a faction with no seat, two live
 tasks, a near base and a control point far away, and asks which one the next
@@ -371,6 +371,10 @@ would carry them. It checks that:
 - a base only players can take is not offered while no player is in the game,
   and is offered as `cannot_capture` while one is (a stand-in number, since the
   server has no client);
+- once a player of the side has deployed (the same stand-in) no build is offered
+  in the first five minutes of the match (two when the side has no base in
+  reach), and from then on it is; it is offered at any time while nobody has
+  deployed or the side has no player;
 - the label of a site that leads to such a base says so, and after one and two
   failed builds the labels of the sites toward that base say how many failed,
   and no others do.
@@ -386,6 +390,8 @@ made on the base nearest that point. The seat's own code recruits. It checks tha
 - the side still recruits at its HQ, with nothing in the control point's store;
 - with supplies there, the next squad is paid and stands up at the control point,
   which keeps what its players need, and its four soldiers walk to the task;
+- that squad and the one from the HQ stand up beside the players' respawn point,
+  25 to 80 m from it, and not on it;
 - a control point that is short, out of radio contact, or that somebody fights
   for is left out; a far one pays when the HQ cannot, but no crew for a truck
   nearer to the HQ;

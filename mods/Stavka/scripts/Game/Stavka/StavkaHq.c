@@ -410,6 +410,13 @@ class StavkaHq
     return m_sIntent;
   }
 
+  // Has the side a base to go for: one on offer now, or a live Seize task?
+  bool AnyToSeize()
+  {
+    foreach (StavkaHqOption option : options) if (option.kind == "seize") return true;
+    return !made.IsEmpty();
+  }
+
   // Lent to the game for a while under a grant that still runs: the Commander
   // is silent or has no model, and no player holds the role.
   bool Lent()

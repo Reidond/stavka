@@ -178,6 +178,14 @@ modded class StavkaSnapshot
 
 modded class StavkaHqConstruction
 {
+  // And whether one of those players has deployed.
+  static bool s_bStavkaPretendDeployed;
+
+  override bool PlayerDeployed()
+  {
+    return s_bStavkaPretendDeployed || super.PlayerDeployed();
+  }
+
   // Evidence for the smoke: the faction's state without creating it, and any
   // build (finished ones included) by task id.
   static StavkaHqConstruction Peek(string engineFaction)

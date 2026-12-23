@@ -737,9 +737,12 @@ change, the task's completion and the victory.
   fails, nothing is spawned or charged.
 - **Where it recruits.** A Conflict HQ has no barracks, and no barracks of
   Everon's control points sells a squad (1.9.0.42). So a squad is recruited at
-  the players' respawn point (`SCR_SpawnPoint`) of the HQ or of a held base with
-  a barracks, at the same price, from that base's supplies. Of those that can
-  pay and keep what stays for the players, it is the one nearest to the task.
+  the HQ or at a held base with a barracks, at the same price, from that base's
+  supplies. Of those that can pay and keep what stays for the players, it is the
+  one nearest to the task. It stands up beside the players' respawn point
+  (`SCR_SpawnPoint`), on open ground 30 to 60 m from it, on the side toward the
+  task if there is room (`StavkaHqSquads.Aside`), so that nobody spawns among
+  its soldiers.
   - Only where the game lets the faction's players respawn now: a base in radio
     contact with the HQ that nobody is capturing.
   - A barracks that does sell the squad, for example another addon's, comes
@@ -985,6 +988,14 @@ file is the disclosed adaptation, and the only one:
    position, label and target for the whole match. Options are listed only
    while no Stavka Establish task lives, outside a back-off, and while the
    truck source says a stock starter engineer truck and a worker can serve it.
+   Once a player of the side has deployed, none is listed in the first five
+   minutes of the match (`StavkaHqConstruction.LeftToPlayers`): that truck is
+   the side's only one, and a crew would drive it off before a player can get to
+   it. At a start with no base in reach it is two minutes: only a new base gets
+   that side further. It does not hold while nobody has deployed, nor after the
+   side's last player left. Meanwhile the seat goes on with its Seize tasks, the sites are
+   judged, and the HQ keeps the price of the build's crew
+   (`StavkaHqSquads.BuildNeeds`), so the build can start when the time is up.
 2. **Task.** A select makes the game's Establish task exactly as the commander
    menu does (`EstablishBaseTaskEntity.et`, executor ownership, group
    visibility, the AI commander's group) and reads it back. The truck source

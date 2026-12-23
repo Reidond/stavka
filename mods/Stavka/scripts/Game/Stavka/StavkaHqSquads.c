@@ -203,6 +203,10 @@ class StavkaHqSquads
   static const float LENT_SECONDS = 300;
   static const float SPAWN_SEARCH = 40;
   static const float SPAWN_CLEAR = 4;
+  // A squad stands up this far from the players' respawn point, on open ground
+  // found this near to that spot.
+  static const float ASIDE_METRES = 45;
+  static const float ASIDE_SEARCH = 15;
   // The approach is a plain move into the seizing area; the squad then
   // defends the base, where the engine's seizing counts it. A search and
   // destroy waypoint completes on its own timer (m_holdingTime 600).
@@ -965,6 +969,27 @@ class StavkaHqSquads
     return asked;
   }
 
+  // Where a squad stands up that is recruited at the players' respawn point:
+  // clear of it, on the side toward `target` if there is room, so that nobody
+  // spawns among its soldiers and it does not leave through them. Without room
+  // all around, the respawn point.
+  static vector Aside(vector respawn, vector target)
+  {
+    vector forward = target - respawn;
+    forward[1] = 0;
+    if (forward.Length() < 1) forward = "0 0 1";
+    forward.Normalize();
+    array<float> turns = {0, 45, -45, 90, -90, 135, -135, 180};
+    foreach (float turn : turns)
+    {
+      vector asked = respawn + StavkaHqConstruction.Rotate(forward, turn) * ASIDE_METRES;
+      asked[1] = GetGame().GetWorld().GetSurfaceY(asked[0], asked[2]);
+      vector place;
+      if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, ASIDE_SEARCH, SPAWN_CLEAR, 2)) return place;
+    }
+    return respawn;
+  }
+
   // The point a squad is sent to near a base, on the soldiers' navmesh as
   // the engine places group members (SCR_AIGroup.SpawnGroupMember): open
   // ground first; a reissue after a drop takes the base's own position
@@ -1203,8 +1228,8 @@ class StavkaHqSquads
   // GetRequestState and PerformSpawn): the entry is in its asset list, supplies
   // consumption is on, and a spawn slot is free, where the squad appears. If one
   // of these fails, that base recruits nothing. The stock barracks sell no squad
-  // on 1.9.0.42. Where none is sold it is the base's respawn point, while the
-  // game lets the faction's players respawn there
+  // on 1.9.0.42. Where none is sold it is beside the base's respawn point
+  // (Aside), while the game lets the faction's players respawn there
   // (SCR_CampaignMilitaryBaseComponent.HandleSpawnPointFaction: the base is in
   // radio contact with the HQ and nobody is capturing it).
   // `bootstrap` says that it is the HQ.
@@ -1270,7 +1295,11 @@ class StavkaHqSquads
     bootstrap = best.IsHQ();
     vector angles;
     if (bestSlot) at = bestSlot.GetOwner().GetOrigin();
-    else best.GetSpawnPoint().GetPositionAndRotation(at, angles);
+    else
+    {
+      best.GetSpawnPoint().GetPositionAndRotation(at, angles);
+      at = Aside(at, target);
+    }
     return best;
   }
 
