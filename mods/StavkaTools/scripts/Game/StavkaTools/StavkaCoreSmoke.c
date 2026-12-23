@@ -6,6 +6,7 @@
 // mission's groups are adopted; more orders in one epoch than the bridge keeps
 // receipts for, and old ones asked again; the manpower of a spawn that fails
 // because its squad was destroyed, ordered or despawned while it formed up;
+// that the squads leave room under the engine's AI limit for players' soldiers;
 // what a base out of radio range says, with and without a squad at it;
 // the status of a squad at its first objective; a contact who dies out of
 // sight; what the bridge leaves behind when a 409 stops it in the middle of a
@@ -17,6 +18,11 @@ class StavkaCoreSmoke
   // The orders of the epoch, numbered as the Commander numbers them
   // (`c<epoch>-<number>`): one more than the bridge keeps receipts for.
   static const int LAST_ORDER = 8193;
+  // The engine's active-AI limit while the squads run into it, and how many are
+  // asked for: more soldiers than the limit holds.
+  static const int LOW_LIMIT = 40;
+  static const int LIMIT_SQUADS = 8;
+  static const int SOLDIERS = 6;
 
   ref StavkaRuntime bridge;
   ref StavkaFixtureTransport wire;
@@ -37,6 +43,8 @@ class StavkaCoreSmoke
   int order;
   int manpowerBefore;
   int squadsBefore;
+  int engineLimit;
+  ref array<SCR_AIGroup> others = {};
   // Registries of their own, for what the bridge does only at its start and
   // for antennas.
   ref StavkaGroups adopter;
@@ -178,6 +186,7 @@ class StavkaCoreSmoke
       return;
     }
     if (phase >= 20 && phase < 30) { Orders(now); return; }
+    if (phase >= 40) { Limit(now); return; }
     if (phase >= 30) { Antennas(now); return; }
     if (phase == 2)
     {
@@ -498,7 +507,112 @@ class StavkaCoreSmoke
     if (now - phaseAt < 2) return;
     Check(wire.Saw("/api/tick", Receipt("core-dropped", "failed", "despawned")) && Completed("core-dropped-end"), "a squad despawned while it forms up fails its spawn");
     CheckManpower("its manpower comes back too");
+    Go(40, 0.5);
+  }
+
+  // Whether the game would still give a player a soldier at a barracks.
+  static bool PlayersCanHire()
+  {
+    SCR_SpawnerAIGroupManagerComponent barracks = SCR_SpawnerAIGroupManagerComponent.Cast(GetGame().GetGameMode().FindComponent(SCR_SpawnerAIGroupManagerComponent));
+    return barracks && !barracks.IsAtAILimit();
+  }
+
+  bool ToldCap(int cap)
+  {
+    return wire.Last("/api/tick").Contains("\"max_active_units\":" + cap.ToString() + "}");
+  }
+
+  // The engine's active-AI limit: first the Commander asks for more squads than
+  // it holds, then for one while others have it nearly full.
+  void Limit(float now)
+  {
+    AIWorld aiWorld = GetGame().GetAIWorld();
+    int spawned, refused, soldiers, open;
+    if (phase == 40)
+    {
+      engineLimit = aiWorld.GetLimitOfActiveAIs();
+      aiWorld.SetLimitOfActiveAIs(LOW_LIMIT);
+      manpowerBefore = bridge.config.manpower;
+      for (int i = 0; i < LIMIT_SQUADS; i++)
+      {
+        int row = i / 3;
+        int column = i - row * 3;
+        wire.queued.Insert(SpawnAt("core-limit-" + i.ToString(), At(home) + Vector(90 + 30 * row, 0, 30 * column - 30)));
+      }
+      Go(41, 3);
+      return;
+    }
+    if (phase == 41)
+    {
+      for (int j = 0; j < LIMIT_SQUADS; j++)
+      {
+        StavkaCommandReceipt receipt = bridge.registry.receipts.Get("core-limit-" + j.ToString());
+        if (!receipt || receipt.status == "accepted") open++;
+        else if (receipt.status == "failed" && receipt.reason == "ai_limit") refused++;
+        StavkaManagedGroup asked = Squad("core-limit-" + j.ToString());
+        if (!asked) continue;
+        spawned++;
+        soldiers += asked.entity.GetAgentsCount();
+      }
+      if (open > 0 && now - phaseAt < 45) return;
+      string counts = spawned.ToString() + " squads of " + LIMIT_SQUADS.ToString() + " with " + soldiers.ToString() + " soldiers, " + refused.ToString() + " refused with ai_limit; active " + aiWorld.GetCurrentNumOfActiveAIs().ToString() + " of " + LOW_LIMIT.ToString();
+      Check(PlayersCanHire() && spawned > 0, "asked for more squads than the engine's AI limit holds, the commander leaves room for the soldiers players hire", counts);
+      Check(soldiers <= LOW_LIMIT / 2 && spawned + refused == LIMIT_SQUADS, "its squads are at most half of that limit", counts);
+      Check(ToldCap(bridge.registry.groups.Count()), "the Commander is told that no other squad fits", bridge.registry.groups.Count().ToString() + " squads");
+      Check(bridge.config.manpower == manpowerBefore - spawned * StavkaGroups.SPAWN_COST, "a squad refused for the limit costs no manpower", bridge.config.manpower.ToString() + " of " + manpowerBefore.ToString());
+      foreach (string id, StavkaManagedGroup managed : bridge.registry.groups) wire.queued.Insert(Order("end-" + id, "despawn_group", "\"group_id\":" + StavkaWire.Quote(id)));
+      aiWorld.SetLimitOfActiveAIs(engineLimit);
+      others.Insert(MissionGroup(At(home) + Vector(120, 0, 30), false));
+      others.Insert(MissionGroup(At(home) + Vector(120, 0, -30), false));
+      Go(42, 12);
+      return;
+    }
+    if (phase == 42)
+    {
+      foreach (SCR_AIGroup other : others) KeepAwake(other);
+      Go(43, 1);
+      return;
+    }
+    if (phase == 43)
+    {
+      int active = aiWorld.GetCurrentNumOfActiveAIs();
+      aiWorld.SetLimitOfActiveAIs(active + SOLDIERS);
+      if (active < SOLDIERS || !bridge.registry.groups.IsEmpty()) Unproven("in the last tenth of the engine's limit no squad appears", active.ToString() + " active, " + bridge.registry.groups.Count().ToString() + " squads");
+      wire.queued.Insert(SpawnAt("core-limit-last", At(home) + Vector(90, 0, 0)));
+      Go(44, 1.5);
+      return;
+    }
+    if (phase == 44)
+    {
+      Check(PlayersCanHire() && wire.Saw("/api/tick", Receipt("core-limit-last", "failed", "ai_limit")) && ToldCap(0), "in the last tenth of the engine's limit, where the game still gives players soldiers, no squad appears",
+        aiWorld.GetCurrentNumOfActiveAIs().ToString() + " active of " + aiWorld.GetLimitOfActiveAIs().ToString() + ", none of them the commander's");
+      aiWorld.SetLimitOfActiveAIs(engineLimit);
+      foreach (SCR_AIGroup gone : others) if (gone) DeleteSquad(gone);
+      others.Clear();
+      // The old addon has a squad here.
+      if (Squad("core-limit-last")) wire.queued.Insert(Order("core-limit-end", "despawn_group", "\"group_id\":\"g-core-limit-last\""));
+      Go(45, 1.5);
+      return;
+    }
+    // Half of the engine's limit holds ten squads of six, fewer than the
+    // profile's twelve.
+    int fits = Math.Min(bridge.config.maxGroups, engineLimit / 2 / SOLDIERS);
+    Check(ToldCap(fits), "with room again the Commander is told how many squads fit", fits.ToString() + " of " + bridge.config.maxGroups.ToString());
     Go(2, 0.5);
+  }
+
+  // Without a player near, the engine puts a group's soldiers to sleep.
+  static void KeepAwake(SCR_AIGroup group)
+  {
+    if (!group) return;
+    group.ActivateAI();
+    array<AIAgent> agents = {};
+    group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      agent.SetPermanentLOD(0);
+      agent.ActivateAI();
+    }
   }
 
   void Form(string id)

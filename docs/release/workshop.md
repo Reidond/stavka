@@ -45,24 +45,29 @@ The field limits come from the 2024 page. The dialog shows the current ones.
 
 ## Question S1: what is solved
 
-**Packing is solved.** Workbench packs the addon under Proton in the game client's
-container, with no input. Five packs were made between 15 and 18 December, and
-packed builds load on the Linux server and compile. The command is in
-[host/README.md](../../host/README.md), "Packing for the Workshop".
+**Packing is solved.** `pnpm mod:pack` packs `mods/Stavka` of a commit with
+Workbench under Proton in the game client's container, checks the pack against the
+commit and publishes nothing. Nobody has to be at the screen, but Steam in that
+container has to be signed in, so it does not run in CI
+([host/README.md](../../host/README.md), "Packing for the Workshop").
 
 **Not solved:**
 
 - The publish dialog in that container was never opened. If it does not work
   there, use a Windows PC with Arma Reforger Tools.
-- Nothing newer than `36d5b0b` has been packed. That pack still holds the test
-  code and the two development files. Its compile check passed; its Everon squad
-  check was inconclusive.
+- The release commit itself is not packed yet. The newest pack is `f48a2eb` of
+  23 December: 17 files, no test code, and it passes the compile check on an offline
+  server. The smokes passed with the pack before it, `bad9559`, which still had the
+  prefab that #289 removed. A real client and a test server loaded `f48a2eb` the same
+  day. Of the `pnpm player` scenarios `arrive` and `role` passed; `escort` failed,
+  because a squad got stuck at its start ([host/README.md](../../host/README.md)).
 
 ## What ships
 
 Only `mods/Stavka`. Workbench writes three files: `addon.gproj`, `data.pak` and
-`resourceDatabase.rdb`, its index. `data.pak` holds the 18 files below. The older
-packs show that the `README.md` and the `.meta` files stay out of it.
+`resourceDatabase.rdb`, its index. `data.pak` holds the other 17 files below. The
+`README.md` and the `.meta` files stay out of it; `pnpm mod:pack` checks that, and
+its `manifest.json` lists every file with its SHA-256.
 
 | File in `mods/Stavka`                                                                                                                                | Why it ships                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -70,7 +75,6 @@ packs show that the `README.md` and the `.meta` files stay out of it.
 | `scripts/Game/Stavka/`: `StavkaRuntime.c`, `StavkaConfig.c`, `StavkaWire.c`, `StavkaSnapshot.c`                                                      | The connection to the commander: start and stop, the profile, the messages, the report of the battlefield                                                                                                                    |
 | `StavkaGroups.c`, `StavkaSeizing.c`, `StavkaOpposition.c`, `StavkaTerrain.c`                                                                         | Direct squads (Arland): squads and orders, capture without a player, the FIA patrols, the map                                                                                                                                |
 | `StavkaHq.c`, `StavkaHqSeat.c`, `StavkaHqSquads.c`, `StavkaHqStockHeader.c`, `StavkaHqConstruction.c`, `StavkaHqLogistics.c`, `StavkaHqTruckRoute.c` | HQ Commander (Everon): the commander's seat, its squads, building and supply trucks. Off unless the profile turns it on. Needed even for Arland, because `StavkaRuntime.c` uses these classes and the scripts compile as one |
-| `Prefabs/Stavka/StavkaHqSeat.et`                                                                                                                     | Shows "AI (Stavka)" on every client's map. `StavkaHqSeat.c` spawns it                                                                                                                                                        |
 | `Worlds/StavkaConflict_Arland.ent`, `Worlds/StavkaConflict_Arland_Layers/default.layer`                                                              | The world the live server starts by path. The public server does not need it. The layer is an empty file that belongs to the world                                                                                           |
 
 The `.meta` files stay in the repository: Workbench and a server with loose files
@@ -122,8 +126,10 @@ under it.
 
 ## Before the upload
 
-1. Pack the release commit and run the packed checks from
-   [host/README.md](../../host/README.md). An agent can do this.
+1. Pack the release commit with `pnpm mod:pack` and run the packed checks from
+   [host/README.md](../../host/README.md), "Packing for the Workshop". An agent
+   can do this. The pack is for these checks and for a server that loads it from a
+   directory; **Publish Project** packs once more by itself.
 2. **Owner:** `StavkaTest` (`68B1A0F0C0DE0001`) is public, version 1.0.2 for game
    1.6, and describes the old design. Open
    `mods/StavkaTest` in Workbench as in "First upload", with the same Bohemia

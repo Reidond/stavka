@@ -124,6 +124,8 @@ export type CommandReceipt = typeof CommandReceipt.Type;
  * defend while the squad was still far from where it was sent (a defend only
  * before the squad reached its post), and the addon's one repeat of the order
  * ended the same way. The squad could not walk there.
+ * `ai_limit`: the engine's limit of active AI has no room for another squad;
+ * `max_active_units` then says how many squads there can be.
  *
  * `hq_*` reasons answer commands of an `hq_mode` epoch: the selection named
  * an older `revision`, its option is no longer legal in the game, a human
@@ -140,6 +142,7 @@ export const KNOWN_FAILURE_REASONS = [
   "template_or_faction_not_allowed",
   "unknown_target_objective",
   "reinforcement_limit",
+  "ai_limit",
   "receipt_limit",
   "invalid_position",
   "prefab_unavailable",
