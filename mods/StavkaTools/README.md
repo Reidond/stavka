@@ -20,6 +20,7 @@ playable one needs no hook:
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
 | `StavkaOffSmoke.c` | What a bridge does when the service refuses it or does not answer |
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
+| `StavkaWireSmoke.c` | What the bridge writes and reads, at its limits |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
 | `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
 | `StavkaReporter.c` | What a test needs to know about the players ("The report about the players", below) |
@@ -51,6 +52,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
 | `-stavkaSmokeOff 1`, same world | A service that refuses or does not answer | `stavka-off-smoke-result.json` |
 | `-stavkaSmokeMatches none` or `grant` | Two matches in one process | `stavka-matches-smoke-result.json` |
+| `-stavkaSmokeWire 1` | What the bridge writes and reads, at its limits | `stavka-wire-smoke-result.json` |
 | `-stavkaSmokeHq 1` | HQ seat | `stavka-hq-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
@@ -112,6 +114,28 @@ of the same run, after `[Stavka] ` (`mods/Stavka/README.md`, "When Stavka does
 not command"). To see a server say the lines for a profile, start it with
 `-noBackend`, that profile and no `-stavkaSmoke`; one whose keys are the word
 `placeholder` connects to nothing and says that the service does not answer.
+
+## What the bridge writes and reads
+
+`-stavkaSmoke 1 -stavkaSmokeWire 1` runs `StavkaWireSmoke.c`, about two minutes
+on the HQ world. No request leaves it: the run calls `StavkaWire`, the snapshot
+and the bridge's builders and reads what they return.
+
+- How the engine reads and writes what the wire rests on: escapes, characters
+  of several bytes at the end of a text and at the cut, the spaces `Trim` takes
+  off, numbers with many digits, too large, or not numbers.
+- Replies: every optional key present and absent, unknown keys at each level,
+  another order of keys, 64 orders with the longest texts, and an order the
+  bridge cannot read between two it can.
+- The end of a match for each side under each name `stavka.json` may give it: the
+  winner is never named as this side when this side lost.
+- The largest bodies, each under the 900,000 bytes the bridge may send:
+  Everon's terrain, both HQ seats with every list full, and the direct squad
+  bridge at its own ceilings.
+
+The bodies are left in the profile as `stavka-wire-<bridge>-<body>.json`, to be
+sent to a built Commander. What the Commander takes is held by
+`tear/commander/addon-limits.tear.ts` and `addon-recorded.tear.ts`.
 
 ## Two matches in one process
 
