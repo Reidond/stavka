@@ -1,4 +1,4 @@
-import { availableParallelism, totalmem } from "node:os";
+import { availableParallelism, freemem } from "node:os";
 
 export interface TaskCommand {
   readonly label: string;
@@ -44,11 +44,13 @@ const GIB = 1024 ** 3;
 /**
  * How many models run at once. A model mostly waits for its Workers to go
  * quiet, so two per CPU still leave it time, against Tear's own default of one.
- * Each keeps a stack of Workers of about 0.8 GB in memory; 2 GB stay free. The
- * limit of 16 is for a large workstation, which does other work as well.
+ * With its stack of Workers nine of ten take under 0.7 GB, and the largest 1.3
+ * (measured on 2026-12-23). `available` is what other work on the machine
+ * leaves, such as a game server; 1 GB of it stays free. The limit of 16 is for
+ * a large workstation, which does other work as well.
  */
-const tearJobs = (cpus: number, memory: number): string =>
-  String(Math.max(1, Math.min(16, 2 * cpus, Math.floor((memory / GIB - 2) / 0.8))));
+const tearJobs = (cpus: number, available: number): string =>
+  String(Math.max(1, Math.min(16, 2 * cpus, Math.floor((available / GIB - 1) / 0.7))));
 
 /**
  * How long Tear lets one step take before it calls the host hung. Its default
@@ -81,7 +83,7 @@ const tearModels = (files: ReadonlyArray<string>): ReadonlyArray<TaskCommand> =>
       "--runs",
       TEAR_RUNS,
       "--jobs",
-      tearJobs(availableParallelism(), totalmem()),
+      tearJobs(availableParallelism(), freemem()),
     ),
     environment: { TEAR_CALL_TIMEOUT_MS: TEAR_STEP_LIMIT_MS },
   },

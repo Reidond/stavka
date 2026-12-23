@@ -2,22 +2,33 @@
 // same as the session's own page: which game it is, who decides, whether the
 // game is there and has ticked, how many groups it has, whether the mission is
 // over and which grant stands. The list is a copy that every change must reach.
-// A game that has sent nothing for a minute counts as gone in both; the model
-// moves the clock past it.
+// A game that has sent nothing for a minute counts as gone in both. A session
+// leaves the list 60 days after its last change, and one that never ticked
+// after a day (`packages/commander-api/README.md`). The model moves the clock.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { type Detail, disconnect } from "../support/wire.ts";
+import { type Detail, disconnect, fullTick } from "../support/wire.ts";
+import { VICTORY } from "./field.ts";
 import { acknowledged, type Game, newGame, restart, tick } from "./game.ts";
 import { end } from "./mission.ts";
 import { grant } from "./provider.ts";
 
+/** Three hours, two days and 61 days. */
+const HOURS = [3, 48, 1_464] as const;
+type Hours = (typeof HOURS)[number];
+const DAY = 24;
+
 type Act =
   | { readonly op: "tick" }
+  /** The game says on a tick that it is won. */
+  | { readonly op: "won" }
   | { readonly op: "restart" }
   /** The game process stops, and says so or not. */
   | { readonly op: "leave" }
   | { readonly op: "vanish" }
+  /** Nobody plays or looks for so long. */
+  | { readonly op: "later"; readonly hours: Hours }
   | { readonly op: "owner"; readonly does: "grant" | "revoke" | "rule" | "end" }
   | { readonly op: "look" };
 
@@ -27,6 +38,8 @@ interface State {
   changed: boolean;
   /** The game was heard within the last minute, and has not left. */
   heard: boolean;
+  /** The hours since anything of the session changed. */
+  hours: number;
 }
 
 type Summary = Detail["summary"];
@@ -48,7 +61,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   maxSteps: 10,
   hosts: { stavka: stack },
   services: ["llm"],
-  state: () => ({ game: newGame(), changed: false, heard: false }),
+  state: () => ({ game: newGame(), changed: false, heard: false, hours: 0 }),
   choices(w): Choice<Act>[] {
     const { state } = w;
     if (state.game.epoch === 1 && state.game.next === 0) {
@@ -56,13 +69,27 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
     if (state.changed) return [choice<Act>({ op: "look" })];
     const { grant: shown, mission_ended: over } = (w.snapshots.stavka.detail as Detail).summary;
-    if (over) return [choice<Act>({ op: "restart" }, 3), choice<Act>({ op: "leave" })];
+    // With a grant the Commander itself looks again when that is over.
+    const rest =
+      shown === null
+        ? HOURS.map((hours) =>
+            // A game that never ticked has a day, not a minute.
+            choice<Act>({ op: "later", hours }, state.game.next === 0 && hours < DAY ? 6 : 1),
+          )
+        : [];
+    if (over) return [choice<Act>({ op: "restart" }, 3), choice<Act>({ op: "leave" }), ...rest];
     return [
-      // A game that has just connected ticks at once.
-      choice<Act>({ op: "tick" }, state.game.next === 0 ? 8 : 1),
+      // A game that has just connected ticks at once, and one that was gone comes back.
+      choice<Act>({ op: "tick" }, state.game.next === 0 ? 4 : state.heard ? 1 : 12),
       choice<Act>({ op: "restart" }),
-      choice<Act>({ op: "leave" }),
-      ...(state.heard ? [choice<Act>({ op: "vanish" }, 2)] : []),
+      ...rest,
+      ...(state.heard
+        ? [
+            choice<Act>({ op: "leave" }, 2),
+            choice<Act>({ op: "vanish" }, 2),
+            ...(state.game.next === 0 ? [] : [choice<Act>({ op: "won" }, 5)]),
+          ]
+        : []),
       choice<Act>({ op: "owner", does: "end" }),
       choice<Act>({ op: "owner", does: "grant" }, 3),
       ...(shown === null
@@ -77,12 +104,26 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.hosts.stavka.send(call);
     };
     state.changed = action.op !== "look";
-    if (action.op === "tick" || action.op === "restart") state.heard = true;
+    // Time that passes changes nothing of the session.
+    if (state.changed && action.op !== "vanish" && action.op !== "later") state.hours = 0;
+    if (["tick", "won", "restart"].includes(action.op)) state.heard = true;
     if (action.op === "leave" || action.op === "vanish") state.heard = false;
     if (action.op === "look") return send({ as: "operator", method: "GET", path: "/sessions" });
     if (action.op === "tick") return send(tick(game, {}));
+    if (action.op === "won") {
+      const body = fullTick({ epoch: game.epoch, tickId: game.next, groups: [] });
+      game.next += 1;
+      const mission = { ...body.snapshot.mission, outcome: VICTORY };
+      const snapshot = { ...body.snapshot, mission };
+      return send({ as: "game", call: "tick", body: { ...body, snapshot } });
+    }
     if (action.op === "restart") return send(restart(game));
     if (action.op === "vanish") return send({ as: "clock", seconds: 65 });
+    if (action.op === "later") {
+      state.heard = false;
+      state.hours += action.hours;
+      return send({ as: "clock", seconds: action.hours * 3_600 });
+    }
     if (action.op === "leave") {
       return send({ as: "game", call: "disconnect", body: disconnect(game.epoch, "shutdown") });
     }
@@ -103,7 +144,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (call.as !== "operator" || call.path !== "/sessions") return;
     const own = (w.snapshots.stavka.detail as { summary: Summary }).summary;
     const { sessions } = got.body as { sessions: ReadonlyArray<Summary> };
-    expect(sessions.map(said), "the-list-says-what-the-session-says").toEqual([said(own)]);
+    const kept = w.state.hours < (own.last_tick_id === null ? DAY : 60 * DAY);
+    expect(sessions.length, "a-session-stays-listed-for-its-time").toEqual(kept ? 1 : 0);
+    if (kept)
+      expect(sessions.map(said), "the-list-says-what-the-session-says").toEqual([said(own)]);
   },
   check(w) {
     const detail = w.snapshots.stavka.detail as Detail | null;

@@ -1,8 +1,9 @@
 // Pass 1. The player tool (`host/README.md` "Playing it") in a small world
 // that obeys the keyboard and mouse: `turn` and `walk` end where they were
-// asked to and have let go of the keys by then; words that make no sense move
-// nothing, and neither does `--help`; and while the test server has no player, when the game shows its
-// main menu, no command types or clicks anything, but keys can be let go.
+// asked to, also when a wall is in the way, and have let go of the keys by
+// then; words that make no sense move nothing, and neither does `--help`; and
+// while the test server has no player, when the game shows its main menu, no
+// command types or clicks anything, but keys can be let go.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, player } from "./support/player.ts";
@@ -11,7 +12,7 @@ const game = player();
 
 const run = (...args: ReadonlyArray<string>): Call => ({ as: "run", args });
 const BEARINGS = ["5", "181"];
-/** The player starts at 100 200. */
+/** The player starts at 100 200, and a wall is between there and the first of them. */
 const PLACES = [
   ["100", "214"],
   ["88", "191"],

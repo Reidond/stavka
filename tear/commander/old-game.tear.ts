@@ -1,7 +1,8 @@
 // Pass 1. `mission_epoch` fences out a previous game process (`PRODUCT.md`
 // section 5.1): whatever a game or a page that still lives in an earlier epoch
 // sends is refused with `STALE_EPOCH` (`packages/commander-api/src/api.ts`,
-// HTTP 409) and changes nothing the owner sees of the new game.
+// HTTP 409) and changes nothing the owner sees of the new game. A game of a
+// later epoch that goes away before anything of it arrived closes nothing either.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -18,7 +19,9 @@ type Act =
   /** The owner grants on the epoch that runs, so there is something to lose. */
   | { readonly op: "grant" }
   /** The process or the page of the epoch before sends `what`. */
-  | { readonly op: "late"; readonly what: (typeof LATE)[number] };
+  | { readonly op: "late"; readonly what: (typeof LATE)[number] }
+  /** The next process goes away; its connect never arrived. */
+  | { readonly op: "unheard"; readonly what: "leave" | "game-over" };
 
 interface State {
   game: Game;
@@ -61,7 +64,12 @@ export default test<Act, State, { stavka: typeof stack }>({
   choices(w): Choice<Act>[] {
     const { game } = w.state;
     if (game.acked === null) return [choice<Act>({ op: "full" })];
-    const out: Choice<Act>[] = [choice<Act>({ op: "restart" }, 2), choice<Act>({ op: "grant" })];
+    const out: Choice<Act>[] = [
+      choice<Act>({ op: "restart" }, 2),
+      choice<Act>({ op: "grant" }),
+      choice<Act>({ op: "unheard", what: "leave" }),
+      choice<Act>({ op: "unheard", what: "game-over" }),
+    ];
     if (game.epoch > 1) out.push(...LATE.map((what) => choice<Act>({ op: "late", what }, 2)));
     return out;
   },
@@ -80,6 +88,9 @@ export default test<Act, State, { stavka: typeof stack }>({
         return;
       case "late":
         w.hosts.stavka.send(late(action.what, game.epoch - 1));
+        return;
+      case "unheard":
+        w.hosts.stavka.send(late(action.what, game.epoch + 1));
     }
   },
   reply(w, sent, reply) {
@@ -87,13 +98,18 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answer = reply as { status: number; body: unknown };
     acknowledged(state.game, call, answer);
-    if (epochOf(call) === state.game.epoch) return;
+    const epoch = Number(epochOf(call));
+    if (epoch === state.game.epoch) return;
+    const shown: unknown = (w.snapshots.stavka.detail as Detail | null)?.summary;
+    if (epoch > state.game.epoch) {
+      expect(shown, "a-game-never-heard-of-closes-nothing").toEqual(state.before);
+      return;
+    }
     assert(
       answer.status === 409 && errorCode(answer) === "STALE_EPOCH",
       "earlier-epoch-refused",
-      `a call of epoch ${String(epochOf(call))} was answered ${answer.status} ${String(errorCode(answer))} in epoch ${state.game.epoch}`,
+      `a call of epoch ${epoch} was answered ${answer.status} ${String(errorCode(answer))} in epoch ${state.game.epoch}`,
     );
-    const shown: unknown = (w.snapshots.stavka.detail as Detail | null)?.summary;
     expect(shown, "earlier-epoch-changes-nothing").toEqual(state.before);
   },
 });
