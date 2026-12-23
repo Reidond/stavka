@@ -105,10 +105,19 @@ const groupOf = ({ group }: Player) =>
     ? "the player has no group"
     : `the player is in group ${group.id}, ${group.leader ? "its leader" : "not its leader"}`;
 
-/** Deploy at the base the map offers first: the main operating base at the start of a match. */
+/** After a death the game holds the button back for a quarter of a minute. */
+const HELD_BACK = 25;
+
+/** Deploy at the base the map offers first: the main operating base at the start of a match, and after a death. */
 export const deploy = (play: Play) =>
   Effect.gen(function* () {
-    yield* play.act(...click(1680, 1015));
+    // A click on the button does nothing while it counts down.
+    const pressed = play.player.pipe(
+      Effect.tap(({ alive }) =>
+        alive ? Effect.void : play.act(...click(1680, 1015), "wait 1500"),
+      ),
+    );
+    yield* until(pressed, ({ alive }) => alive, HELD_BACK);
     yield* expect(
       play,
       "deploy",
@@ -119,6 +128,23 @@ export const deploy = (play: Play) =>
     );
     // The view fades in; before that the game takes no input.
     yield* Effect.sleep(1500);
+  });
+
+/** Give this life up in the game's own menu, and come back at the main base. */
+export const respawn = (play: Play) =>
+  Effect.gen(function* () {
+    yield* play.body;
+    yield* play.act("key esc", "wait 900", ...click(118, 279), "wait 900", "key enter 200");
+    yield* expect(
+      play,
+      "give up",
+      play.player,
+      (player) => !player.alive,
+      (player) => (player.alive ? "the player is still alive" : "the player is dead"),
+    );
+    // The view stays with the dead for a moment before the map comes up.
+    yield* play.act("wait 2500");
+    yield* deploy(play);
   });
 
 // --- the map -----------------------------------------------------------------
@@ -155,8 +181,9 @@ export const tasks = (play: Play) =>
     // The panel takes no click while it slides in.
     for (let now = opened; now !== "closed" && now.tab !== "All"; now = yield* panel) {
       if (tries++ > 3) break;
-      // And the pointer off the panel, where it would cover what is asked next.
-      yield* play.act("wait 300", ...click(now.all.x, now.all.y), "move 960 900 150", "wait 200");
+      yield* play.act("wait 300", ...click(now.all.x, now.all.y), "wait 200");
+      // The pointer would cover what is asked next. If it left with the button, the click is lost.
+      yield* play.act("move 960 900 150", "wait 200");
     }
     const all = yield* expect(
       play,
@@ -398,8 +425,16 @@ const BESIDE = 12;
 /**
  * Go after a squad, along its own track, until it is at a place and the player
  * beside it, on foot. The squad found the way; the player only has to keep to it.
+ * With a task, it also ends when the squad loses that task on the way (`lost`).
  */
-export const follow = (play: Play, id: string, place: Place, near: number, seconds: number) =>
+export const follow = (
+  play: Play,
+  id: string,
+  place: Place,
+  near: number,
+  seconds: number,
+  task?: string,
+) =>
   Effect.gen(function* () {
     const start = yield* Clock.currentTimeMillis;
     const track = yield* play.track(id);
@@ -411,7 +446,6 @@ export const follow = (play: Play, id: string, place: Place, near: number, secon
         }),
       ),
     );
-    const arrived = squad.pipe(Effect.map(({ at }) => distance(at, place) < near));
     const began = yield* play.body;
     const gaps = track.map((point) => distance(began.at, point));
     let next = Math.max(0, gaps.indexOf(Math.min(...gaps)));
@@ -422,10 +456,12 @@ export const follow = (play: Play, id: string, place: Place, near: number, secon
       return track[next] ?? leader;
     });
     while (true) {
-      const { at: leader } = yield* squad;
+      const { at: leader, task: has } = yield* squad;
       const left = Math.round(distance((yield* play.body).at, leader));
       const took = Math.round(((yield* Clock.currentTimeMillis) - start) / 1000);
-      if (left <= BESIDE && (yield* arrived)) return { seconds: took, left };
+      const there = distance(leader, place) < near;
+      if (left <= BESIDE && there) return { seconds: took, left, lost: false };
+      if (task !== undefined && has !== task && !there) return { seconds: took, left, lost: true };
       if (took > seconds) {
         return yield* new SkillFailed({
           skill: "follow",

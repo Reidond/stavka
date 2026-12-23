@@ -5,7 +5,7 @@
 // the farm has no way out (issue 73): an order that sends a squad from there to
 // another base ends `destination_not_reached`, and only a hold of the farm
 // itself is carried out. One more squad there is one more that never fights.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, OBJECTIVES, type Receipt, type Vector3 } from "../support/wire.ts";
@@ -14,7 +14,6 @@ import { acknowledged, type Game, newGame } from "./game.ts";
 import { report } from "./standing.ts";
 
 const [HQ, , FARM] = OBJECTIVES;
-const ISSUE = "https://github.com/Reidond/stavka/issues/285";
 
 /** Out of the 300 m that would close the farm, and nearer to it than the airport is to the headquarters. */
 const ENEMY: Vector3 = [FARM.position[0] - 350, 1.2, FARM.position[2]];
@@ -136,9 +135,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       if (state.judged.includes(id)) continue;
       const at = order.command.params["position"] as Vector3;
       if (state.told) {
-        if (near(at, FARM.position)) {
-          knownBug("squads-are-raised-where-none-can-leave", { issue: ISSUE });
-        }
         assert(
           !near(at, FARM.position),
           "no-squad-is-raised-where-squads-cannot-leave",
