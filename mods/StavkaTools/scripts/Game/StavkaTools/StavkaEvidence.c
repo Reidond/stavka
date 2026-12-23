@@ -64,6 +64,15 @@ modded class StavkaGroups
     return error;
   }
 
+  // A character a run without a client pretends a player controls.
+  static IEntity s_StavkaPretendBody;
+
+  override void PlayerBodies(notnull array<IEntity> bodies)
+  {
+    super.PlayerBodies(bodies);
+    if (s_StavkaPretendBody) bodies.Insert(s_StavkaPretendBody);
+  }
+
   static string ClassOf(string instance)
   {
     int cut = instance.IndexOf("<");
