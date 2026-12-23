@@ -289,6 +289,12 @@ export const ProbeUsageRow = Schema.Struct({
   output_tokens: Natural,
   spend_usd: NonNegative,
 });
+/**
+ * What all probes of one UTC day may cost together. They have a cap of their
+ * own, so a tier that is closed or has spent its cap can still be probed. A
+ * probe normally costs a fraction of a cent.
+ */
+export const PROBE_DAILY_SPEND_CAP_USD = 1;
 export const UsageReport = Schema.Struct({
   rows: Schema.Array(UsageRow),
   /** Absent from a service that does not count probes. */

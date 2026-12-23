@@ -319,7 +319,7 @@ every `classify` and `decide` answers `failed`.
   a `{"ok": true}` object for decide. A probe is of a model and not of a tier,
   so probes are counted apart, per day and model, and reported as `probes` by
   `GET /v1/usage`. All probes of a day, those of a save included, share a cap of
-  their own of $1 (`PROBE_DAILY_SPEND_CAP_USD` in `src/inference-service.ts`)
+  their own of $1 (`PROBE_DAILY_SPEND_CAP_USD` in `@stavka/inference-api`)
   under the rule above: a probe over it is `limited`. They are not held to a
   tier's cap, so a closed tier can still be probed and saved.
 - **No fall-through.** One backend layer is provided; a failure is returned.

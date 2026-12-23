@@ -6,6 +6,7 @@ import {
   DecideResult,
   type FailureKind,
   type Operation,
+  PROBE_DAILY_SPEND_CAP_USD,
   type ProbeRequest,
   type ProbeResult,
   type ProviderOutcome,
@@ -60,13 +61,6 @@ export class InferenceService extends Context.Service<InferenceService, Inferenc
 
 /** Probes are one minimal call; they get more room than a live classify. */
 export const PROBE_DEADLINE_MS = { classify: 10_000, decide: 60_000 } as const;
-
-/**
- * What all probes of one UTC day may cost together. They have a cap of their
- * own, so a tier that is closed or has spent its cap can still be probed. A
- * probe normally costs a fraction of a cent.
- */
-export const PROBE_DAILY_SPEND_CAP_USD = 1;
 
 /**
  * A repeat whose deadline ends less than this after the call's does not move

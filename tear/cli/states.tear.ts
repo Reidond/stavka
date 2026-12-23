@@ -1,8 +1,9 @@
 // Pass 1. What the text of `stavka` says of a state that the bare numbers do
 // not (`apps/cli/README.md`, "Output and exit codes"), in the words of the war
 // room and the Models page: where a grant stands, that a tier refuses calls,
-// why a decision has no intent, what is from an earlier mission, and that a
-// full list has left the older decisions out.
+// what the day's probes cost of their cap, that there was no usage, why a
+// decision has no intent, what is from an earlier mission, and that a full
+// list has left the older decisions out.
 //
 // - state-said: each thing shown carries the marks of its state, and no other.
 // - cut-said: the text says that older decisions are not listed when the
@@ -32,6 +33,9 @@ const MARKS = [
   "No stated intent",
   "epoch 2",
   "epoch 3",
+  "No usage",
+  "2 calls, $0.42 of the $1.00",
+  "2 calls, $1.00 of the $1.00",
 ] as const;
 type Mark = (typeof MARKS)[number];
 const CUT = "Older decisions are not listed";
@@ -100,6 +104,32 @@ const tier = (cap: number, spent: number, marks: ReadonlyArray<Mark>): Case => (
   marks: { "stavka/sergeant ·": [], "stavka/commander ·": marks, "stavka/heavy ·": [] },
 });
 
+/** A day on which only probes called a model: two of one model, for this many dollars. */
+const probed = (command: "tiers" | "usage", spent: number, shown: Case["marks"]): Case => ({
+  args: ["models", command],
+  told: [
+    {
+      route: `GET ${O}/models/usage`,
+      answers: [
+        {
+          but: {
+            probes: [NOW, NOW + 1440 * MINUTE].map((at) => ({
+              day: new Date(at).toISOString().slice(0, 10),
+              model: "anthropic/claude-x-1",
+              calls: 2,
+              input_tokens: 10,
+              output_tokens: 5,
+              spend_usd: spent,
+            })),
+          },
+        },
+      ],
+    },
+  ],
+  by: command === "tiers" ? "\n\n" : "\n",
+  marks: shown,
+});
+
 /** Ids are `d<epoch>-<n>`; the stand-in's mission is epoch 3. */
 const MIXED = [
   { id: "d3-5", status: "pending", intent: "", inference_status: null, orders: [] },
@@ -147,6 +177,22 @@ const CASES: Readonly<Record<string, Case>> = {
   "a tier under its cap": tier(10, 9.5, []),
   "a tier at its cap": tier(10, 10, ["Cap reached"]),
   "a closed tier": tier(0, 0, ["The cap is $0"]),
+  "probes under their cap": probed("tiers", 0.42, {
+    "Probes today": ["2 calls, $0.42 of the $1.00"],
+    "stavka/commander ·": [],
+  }),
+  "probes at their cap": probed("tiers", 1, {
+    "Probes today": ["Cap reached", "2 calls, $1.00 of the $1.00"],
+    "stavka/commander ·": [],
+  }),
+  "usage of probes alone": probed("usage", 0.42, { "Usage, ": [], "Probes ": [] }),
+  /** The stand-in's own report has no `probes`, as one of a service that does not count them. */
+  "no usage": {
+    args: ["models", "usage"],
+    told: [],
+    by: "\n",
+    marks: { "(UTC)": ["No usage"] },
+  },
   decisions: decisions(MIXED, [], MIXED_MARKS, false),
   "decisions, followed": decisions(MIXED, ["--follow"], MIXED_MARKS, false),
   "a full list": decisions(FULL, [], { "d3-200": [], "d3-101": [] }, true),
