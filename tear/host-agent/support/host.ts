@@ -34,6 +34,16 @@ export type Call =
    * app does after its timeout, and asks for a restart of the server at once.
    */
   | { readonly as: "give-up"; readonly path: string; readonly body?: unknown }
+  /**
+   * An install is started and its record read until it says that the install is
+   * over; the next operation goes out at once, as from a page that offers it then.
+   */
+  | {
+      readonly as: "install-then";
+      readonly build: string;
+      readonly path: string;
+      readonly body?: unknown;
+    }
   /** Lets wall-clock time pass: nothing is sent. */
   | { readonly as: "wait"; readonly ms: number };
 
@@ -152,6 +162,20 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
     await sleep(20);
     agent.podman.release();
     const next = await agent.request("POST", "/v1/server/restart");
+    return { status: next.status, body: stable(trial, next.body) };
+  }
+  if (call.as === "install-then") {
+    const body = { build: call.build, wait_seconds: 0 };
+    const started = await agent.request("POST", "/v1/server/addon/start", { body });
+    if (started.status !== 202) throw new Error(`the install was answered ${started.status}`);
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const read = await agent.request("GET", "/v1/server/addon");
+      const { install } = read.body as { install: { status: string } | null };
+      if (install?.status !== "running") break;
+      if (Date.now() > deadline) throw new Error("the install did not end within 5 s");
+    }
+    const next = await agent.request("POST", call.path, { body: call.body ?? {} });
     return { status: next.status, body: stable(trial, next.body) };
   }
   if (call.as === "cli") {
