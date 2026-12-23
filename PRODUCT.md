@@ -1045,6 +1045,9 @@ direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
 the model's intent in one line under it, and the side's players get a popup when
 Stavka takes, hands over or takes back the seat. The other side is told neither.
+On a real client all of it works only when the addon has its resource database,
+as a packed one has; from loose files, as on the live host, the header reads
+"AI" and no popup comes (#278).
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.
@@ -1099,8 +1102,12 @@ withdrawn then.
 
 **What is shown.** On game 1.9.0.42: both sides with squads and construction
 under a scripted commander, 56 of 56 assertions (PR 100); a real client that
-took the role and gave it back, on the US side (PRs 101 and 104). With the
-deployed Commander and a live model, one retail client and no squads: USSR and
+took the role and gave it back, on the US side (PRs 101 and 104). With `pnpm
+player` (`host/README.md`, "Playing it") a real client played the US side under
+the scripted commander on 2026-12-23, twice each: it joined, deployed and found
+the commander's tasks in the map's list; took one of Stavka's soldiers and let
+them go; took the role and gave it back; and went on foot with an AI squad to
+the base it seized. With the deployed Commander and a live model, one retail client and no squads: USSR and
 US runs on 2026-12-15 (section 11). **Not shown:** the deployed Commander and a
 live model with squads and construction in a real game.
 
