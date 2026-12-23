@@ -73,21 +73,30 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     if (state.game.acked === null) return [choice<Act>({ op: "tick" })];
     const out: Choice<Act>[] = [];
-    if (state.over === null) {
-      out.push(
-        choice<Act>({ op: "tick" }),
-        choice<Act>({ op: "grant", budget: 1, short: false }),
-        choice<Act>({ op: "grant", budget: 3, short: false }),
-        choice<Act>({ op: "grant", budget: 3, short: true }),
-        choice<Act>({ op: "stop", how: "game" }),
-      );
+    // An interim debrief still being written when the end comes is answered next.
+    const { over } = state;
+    const late = w.calls.filter(
+      (call) => over !== null && tierOf(call) === "heavy" && sequence(call.id) <= over.at,
+    );
+    if (late.length > 0) {
+      return late.map(({ id: call }) => choice<Act>({ op: "answer", call, well: true }));
+    }
+    if (over === null) {
+      out.push(choice<Act>({ op: "tick" }), choice<Act>({ op: "stop", how: "game" }));
+      if (!state.granted) {
+        out.push(
+          choice<Act>({ op: "grant", budget: 1, short: false }),
+          choice<Act>({ op: "grant", budget: 3, short: false }, 5),
+          choice<Act>({ op: "grant", budget: 3, short: true }),
+        );
+      }
     } else out.push(choice<Act>({ op: "rewrite" }, 5));
-    if (!state.left) out.push(choice<Act>({ op: "stop", how: "leaves" }, 2));
-    out.push(choice<Act>({ op: "stop", how: "owner" }));
+    const leaving = state.granted && over === null ? 8 : 2;
+    if (!state.left) out.push(choice<Act>({ op: "stop", how: "leaves" }, leaving));
+    const interim = over === null && w.calls.some((call) => tierOf(call) === "heavy");
+    out.push(choice<Act>({ op: "stop", how: "owner" }, interim ? 12 : 1));
     for (const call of w.calls) {
-      // An interim debrief still being written when the end comes is answered late.
-      const late = state.over !== null && sequence(call.id) <= state.over.at;
-      const well = choice<Act>({ op: "answer", call: call.id, well: true }, late ? 8 : 2);
+      const well = choice<Act>({ op: "answer", call: call.id, well: true }, 2);
       out.push(...(tierOf(call) === "heavy" ? [well] : []));
       out.push(choice<Act>({ op: "answer", call: call.id, well: false }, 2));
     }

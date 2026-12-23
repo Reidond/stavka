@@ -3,10 +3,11 @@
 // leash (400 m from the objective of the squad's order) bounds where a press
 // or a flank may lead, not whether the squad may stop or withdraw. The squad
 // here was ordered by the general to take the airport and meets the enemy
-// 500 m short of it, farther from the airport than the leash, and farther
-// still from the headquarters it would fall back to. Its sergeant answers
-// "hold" or "fall back" with confidence; the provider's answers are scripted,
-// because a sergeant's call is cancelled after 2 s.
+// 420 m short of it, farther from the airport than the leash; the headquarters
+// it would fall back to is farther still from the airport, and farther from
+// the squad than the airport is. Its sergeant answers "hold" or "fall back"
+// with confidence; the provider's answers are scripted, because a sergeant's
+// call is cancelled after 2 s.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -36,12 +37,12 @@ interface State {
 
 const [HQ, { position: AIRPORT }] = OBJECTIVES;
 
-/** One squad on its way to the airport, 500 m west of it, in a fight. */
+/** One squad on its way to the airport, 420 m west of it, in a fight. */
 const SQUAD: Group = {
   id: "g-alpha",
   faction: FACTION,
   template: "infantry_squad",
-  position: [446.642, AIRPORT[1], AIRPORT[2]],
+  position: [526.642, AIRPORT[1], AIRPORT[2]],
   strength: { current: 6, max: 6 },
   behavior: "native",
   status: "engaged",
