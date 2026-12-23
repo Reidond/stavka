@@ -20,6 +20,7 @@ playable one needs no hook:
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
+| `StavkaFramesRun.c`, `StavkaFrameCost.c` | What Stavka costs the server's frames: the run, and the clock with the parts it times |
 | `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
 
 Two development files that used to ship with the playable addon are here too,
@@ -60,6 +61,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
+| `-stavkaSmokeFrames match`, `stock` or `sites` | What Stavka costs the server's frames; a measurement, no verdict | `stavka-frames-result.json` |
 | `-stavkaSmokeHqPlayer 1` | A real player takes the role | `stavka-hq-player-smoke-result.json` |
 
 The HQ runs use `{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent`.
@@ -576,3 +578,27 @@ The repository's `mod:smoke` and `mod:resources` commands drove these plugins.
 They provided unique native profiles and logs, validated completion identity and
 owned process cleanup. Both were removed in the 2026-12-10 workspace reset; read
 their guide with `git show f4efa4d:docs/arma/cli-tooling.md`.
+
+## What Stavka costs the frames
+
+`-stavkaSmokeFrames match` plays both seats with squads and construction on the
+fixture, sends the terrain, and fills the world with patrols up to the engine's
+limit of active AI. `stock` is the same world and as many soldiers without a
+bridge. The log gets, every five minutes and at the end, one `[Frames]` line per
+part of the addon (calls, mean, 99th percentile, longest), one for the whole
+frames and one for Stavka's share of them, and each frame of 33 ms or more with
+the parts that ran in it. Compare runs with the same headquarters:
+
+```
+-stavkaSmoke 1 -stavkaSmokeFrames match -stavkaSmokeMinutes 30 -stavkaSmokeFramesUs 2539_7304 -stavkaSmokeFramesUssr 7536_6058
+```
+
+- `-stavkaSmokeFramesStorm 1`: ten times the usual ticks and orders.
+- `-stavkaSmokeFramesFine 1`: times each call in microseconds. The script clock
+  has whole milliseconds, so this waits for its next step before and after each
+  call: such a run tells nothing about the frames.
+- `sites` asks whether a truck can get to each point of a fixed grid. Its
+  `Logistics:` lines are the same before and after a change that only makes the
+  answer cheaper.
+
+`-logStats 1000` beside it gives the engine's own frame times and memory.

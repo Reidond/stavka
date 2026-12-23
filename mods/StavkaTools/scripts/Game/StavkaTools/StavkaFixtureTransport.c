@@ -11,6 +11,8 @@ class StavkaFixtureTransport : StavkaRestTransport
   int connectStatus = 200;
   static const string VALID_CONNECT = "{\"protocol_version\":1,\"accepted\":true,\"request_full_snapshot\":true,\"tick_rate_hint\":250}";
   string connectBody = VALID_CONNECT;
+  // `tick_rate_hint` of every tick reply.
+  int tickMs = 250;
   static const int HISTORY = 64;
   int tickStatus = 200;
   // What tick replies say: commander_status.mode ("rule" or "llm", a grant),
@@ -75,7 +77,7 @@ class StavkaFixtureTransport : StavkaRestTransport
       if (reportFields) updates = "{\"report_capturable\":true,\"report_player_control\":true}";
       string intent;
       if (!intentJson.IsEmpty()) intent = ",\"intent\":" + intentJson;
-      string reply = "{\"protocol_version\":1,\"tick_id\":" + tickId.ToString() + ",\"tick_rate_hint\":250,\"request_full_snapshot\":" + requestFull.ToString()
+      string reply = "{\"protocol_version\":1,\"tick_id\":" + tickId.ToString() + ",\"tick_rate_hint\":" + tickMs.ToString() + ",\"request_full_snapshot\":" + requestFull.ToString()
         + ",\"config_updates\":" + updates + ",\"commander_status\":{\"mode\":" + StavkaWire.Quote(mode)
         + ",\"connected\":true,\"decision_pending\":false,\"active_groups\":0,\"doctrine\":\"balanced\"" + intent + "},\"commands\":" + StavkaSnapshot.Join(queued) + "}";
       queued.Clear();
