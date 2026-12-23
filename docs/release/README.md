@@ -17,8 +17,11 @@ server and add the Stavka addon, you get normal Conflict and nothing else:
   (`PINNED_ORIGIN` in `mods/Stavka/scripts/Game/Stavka/StavkaConfig.c`).
 - That service lets in one game server, by credentials in that server's own
   profile. They are not given out.
-- Without that profile (`stavka.json`) the addon starts nothing. Every player
-  still has to download it, so there is no reason to add it.
+- Without that profile (`stavka.json`) the addon starts nothing, and says so once
+  in the server log: `[Stavka] Off: no profile …`. With a profile of your own
+  making it stops at the first request, and the log names the keys the service
+  refused. Every player still has to download it, so there is no reason to add
+  it.
 
 The source is public under GPLv3, so you can build your own. Nobody has done it
 and there is no guide. You would need at least:

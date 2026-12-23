@@ -391,7 +391,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--scenario capture` | Run the unmodified bridge against the loopback capture endpoint and keep every request body |
 | `--scenario seize` | The same endpoint with another script: two squads are spawned beside the enemy base nearest the headquarters and ordered to attack it. Passes when that base is reported `friendly`; `capture.seize` in the document has the objective and the seconds it took |
 | `--scenario combat` | The same endpoint with the opposition on (`"opposition": true` in the check's profile; the other scenarios run with it off): four squads spawn at the held base nearest the enemy base nearest the headquarters and attack that base together while the engine's FIA patrols defend it; as the Commander's rules do (`PRODUCT.md` section 5.3), a squad at half strength or less withdraws to that base, the assault withdraws when it is outnumbered by the defenders seen or held up for five minutes without a capture, and goes in again only with twice the defenders seen, while one replacement at a time is raised above the manpower reserve. Passes when a patrol appeared, a tick body carried a contact and either side lost a member; whether the base fell is reported, not required. `combat` in the document has the contacts seen, the casualties on both sides, whether the base fell, the timings and `plan`: the staging base, the defenders known, the waves, withdrawals and stalls, the orders that failed and the seconds to take the base |
-| `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures |
+| `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures. At most ten of six soldiers stand at once (`mods/Stavka/README.md`, `ai_limit`) |
 | `--timeout S` | Hard deadline. Through `pnpm mod:check` the default is the limit of the scenario (above); the script run directly defaults to 240 |
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |
 | `--host NAME` | The game host's SSH name, or `local`, in the place of what `bin/game-host` finds |
@@ -530,6 +530,23 @@ The server does not start without credentials. Until
 prints why and exits 0, and the container is `stopped`. Only two starts skip
 that test, because they cannot reach a backend: `-noBackend`, and the
 check-only capture mode.
+
+### What grows on the host
+
+Measured on 2026-12-23, after two weeks. Nothing that grows by itself can fill the
+disk within months. `doctor` warns below 10 GiB.
+
+| What | Size | What removes it |
+|---|---|---|
+| The game's logs: `~/stavka/server/profile/logs/logs_<start>`, one directory for each process | 27 MB. About 3 MB a day without players, 1.4 MB an hour on Everon with both seats commanded | Each start of the server, once nothing was written in the directory for 30 days (`LOG_DAYS` in `reforger/entrypoint.sh`) |
+| The same lines in the system's journal, where `podman logs` and the agent read them | 3.9 GB, shared with everything else on the machine; systemd's own limit is 4 GB | systemd: the oldest entries, whoever wrote them |
+| Builds, check runs, their results and sources | 36 MB | The agent keeps the newest 5 builds and 100 runs, `mod-check` the newest 20 of `~/stavka/runs` |
+| Images of the agent and the game server | A few MB for each build, because they share their layers | Nobody. Do not prune `localhost/stavka/host-agent`: `--rollback` needs `:previous` |
+| `~/stavka/client` (Steam, the game, recordings) and `~/stavka/backups` | 80 GB, and 12 GB for each archived game | The operator |
+
+**Both logs hold player names and ids.** The 30 days hold for the game's own files
+only. How far the journal goes back depends on what else the machine writes: 11
+days on the day of the measurement.
 
 ## The game client
 

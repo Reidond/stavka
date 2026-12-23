@@ -867,7 +867,7 @@ longer keeps.
 
 **Receipts.** `command_results` entries carry `command_id`, a `status` of
 `accepted`, `completed` or `failed`, and a `reason` on failure such as
-`invalid_position`, `reinforcement_limit`, `group_not_controllable`,
+`invalid_position`, `reinforcement_limit`, `ai_limit`, `group_not_controllable`,
 `destination_not_reached`, `native_capture_is_engine_owned` or `control_lost`
 (a player took the squad). A `select_hq_task` fails with `hq_revision_stale`,
 `hq_option_unavailable`, `hq_seat_held_by_player`, `hq_native_refused` or
@@ -890,14 +890,17 @@ resent until the tick that carried them is acknowledged.
 **Limits.** 900,000 bytes per body; 64 commands per reply; 256 receipts and
 256 events per tick; 32 options and 32 tasks in `hq`; text fields 1–128
 characters (UTF-16 code units) with no control characters, escaped ones
-included, and no leading or trailing whitespace; coordinates finite, within
-±1,000,000, three decimal places. A body over a limit is refused whole (400,
-or 413 for its size).
+included, and no space at either end (the plain one: the game's own `Trim`
+takes no other off); coordinates finite, within ±1,000,000, three decimal
+places. A body over a limit is refused whole (400, or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
 the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
-resent up to three times. In a native-seat epoch three failed requests in a
+resent up to three times, and for a 401 or 403 on a session that was connected,
+which is retried in the same way for ten minutes before it stops the bridge
+(a key that is being replaced is refused for a while). Each case is one line in
+the server log (`mods/Stavka/README.md`, "When Stavka does not command"). In a native-seat epoch three failed requests in a
 row lend the seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
@@ -937,11 +940,16 @@ owner, 2026-12-22: the published addon holds only the product.*
 ### Direct squads: what the backend can rely on
 
 - **Squads and manpower.** Squads are spawned from an allowlist of native
-  prefabs. Each costs six manpower, under a group cap (default 12, maximum 20:
-  the server stops at 128 AI characters, and 20 squads of six leave eight for
-  the mission's own). A spawn that ends in a failed receipt deletes its squad
-  and returns the six. A squad that is still forming up takes no order: it fails
-  with `group_initializing`.
+  prefabs. Each costs six manpower, under a group cap (default 12, maximum 20).
+  A spawn that ends in a failed receipt deletes its squad and returns the six. A
+  squad that is still forming up takes no order: it fails with
+  `group_initializing`.
+- **Room for players' soldiers.** The engine stops at 128 active AI, and then
+  refuses the soldiers a player asks for at a barracks. No squad appears that
+  would take the commander's soldiers above half of that limit (ten whole squads
+  of six) or all active AI above 90% of it, the rule of the native seat's squads
+  below. Such a spawn fails with `ai_limit`, and the group cap on the wire is
+  then the number of squads there are, so the Commander does not ask for more.
 - **Income.** Every campaign base the faction holds, its headquarters
   included, returns one manpower a minute, never above the manpower the mission
   started with (48 by default). With the Commander's reserve of 12 that is six
@@ -1047,9 +1055,6 @@ direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
 the model's intent in one line under it, and the side's players get a popup when
 Stavka takes, hands over or takes back the seat. The other side is told neither.
-On a real client all of it works only when the addon has its resource database,
-as a packed one has; from loose files, as on the live host, the header reads
-"AI" and no popup comes (#278).
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.
@@ -1408,7 +1413,7 @@ the HQ seat on Everon, which has no sergeants.
 | S5 | How long does a general's decision take? | **Answered for one session.** On the deployment Sonnet 5.5 took 2.7 to 9.1 s, median 5.4 s, over 49 calls (median 3,529 tokens in, 704 out), and 5.5 s in the live match. Opus 5.6 took 9.1 to 10.7 s from a workstation and has not been measured in a live match. A general that decides every 45 to 60 s fits; nothing supports one faster than about 10 s. Open: several simultaneous sessions | – |
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | **Open** | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner | **Open.** No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
-| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. With one client and up to 89 AI characters the live server held 59–60 FPS. Open: where the 128 is set, and a full load with combat and several players | M4 |
+| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. Beside 128 AI, Stavka on both seats took under 0.1 ms of a frame on average (offline, 25 minutes, 2026-12-23). With one client and up to 89 AI characters the live server held 59–60 FPS. Open: where the 128 is set, and a full load with combat and several players | M4 |
 | S9 | Should the commander act through Conflict's native HQ seat and spend real supplies? | **Mostly answered: it can.** The seat, real supplies, squads, building and truck delivery work under a scripted commander, and a live model has chosen tasks (section 8). Open: a full live match, and whether this path or direct squads is release 0.1 | Release path |
 | S10 | Where does release 0.1 visibly differ from the other AI commanders? | **Answered from public pages on 2026-12-23**, without playing them. It differs in two things: no setup, key or cost for anyone but the operator; and, on the HQ path, a model in the stock commander seat with the mode's rules unchanged. A debrief of the commander's reasoning would be a third, but players cannot read it yet. It does not differ visibly in model sergeants or in the operator's war room, and rivals explain themselves to players in the game, which Stavka does only with a one-line intent on the HQ seat. **Open:** play AI Conflict and General Staff on the host, and Clausewitz if it runs on 1.9 | Positioning and release path |
 | S11 | The sergeant model in practice | **Partly answered.** Jev is served when the call starts from the service's timer; from the operator's request it was refused with HTTP 451. In a live match its 41 rounds took a median of 313 ms, at most 1,232 ms, and cost $0.0037 at the listed price. Open: accuracy on recorded squad situations, whether its probabilities can be trusted as thresholds, how many options a `choice` can carry, rate limits, and whether the calls use a TypeSafe key or bill through Cloudflare | – |

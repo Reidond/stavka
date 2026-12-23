@@ -16,8 +16,8 @@ export interface CliSettings {
 }
 
 const config = Config.all({
-  origin: Config.string(ORIGIN_VARIABLE).pipe(Config.withDefault(DEFAULT_ORIGIN)),
-  cloudflared: Config.string(CLOUDFLARED_VARIABLE).pipe(Config.withDefault("cloudflared")),
+  origin: Config.String(ORIGIN_VARIABLE).pipe(Config.withDefault(DEFAULT_ORIGIN)),
+  cloudflared: Config.String(CLOUDFLARED_VARIABLE).pipe(Config.withDefault("cloudflared")),
 });
 
 const parseOrigin = (text: string): string | undefined => {

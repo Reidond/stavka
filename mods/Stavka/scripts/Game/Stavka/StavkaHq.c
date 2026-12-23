@@ -119,8 +119,7 @@ class StavkaHq
   // What the general wants, as the last tick reply said it (`commander_status.intent`).
   protected string m_sIntent;
   ref map<string, bool> ambiguous = new map<string, bool>();
-  // The replicated flag behind the map header's "AI (Stavka)", and what it says now.
-  StavkaHqSeatComponent seatView;
+  // What the replicated flag behind the map header's "AI (Stavka)" says now.
   bool shown;
 
   // The seats held now, by engine faction: two in dual mode, one otherwise.
@@ -306,8 +305,6 @@ class StavkaHq
     s_Live.Set(config.engineFaction, this);
     SCR_Task.GetOnTaskStateChanged().Remove(OnTaskState);
     SCR_Task.GetOnTaskStateChanged().Insert(OnTaskState);
-    seatView = StavkaHqSeatComponent.Spawn();
-    if (!seatView) Print("[Stavka] HQ: the map header flag could not be spawned; the map shows the game's own AI header.", LogLevel.WARNING);
     string squads = " No squads are spawned or ordered in this mode.";
     if (config.hqSquads) squads = " AI squads work Stavka's tasks only if the Commander accepts hq_squads for this epoch.";
     Print("[Stavka] HQ: Stavka holds the " + config.engineFaction + " AI commander seat while the bridge runs; the game's own seize tasks for it are paused." + squads, LogLevel.NORMAL);
@@ -421,7 +418,8 @@ class StavkaHq
   void Publish()
   {
     bool control = InControl();
-    if (seatView) seatView.SetControl(OwnFaction(), control);
+    SCR_CampaignFactionCommanderHandlerComponent handler = Handler();
+    if (handler) handler.StavkaSetControl(OwnFaction(), control);
     if (control == shown) return;
     shown = control;
     if (control) Print("[Stavka] HQ: takeover; the " + config.engineFaction + " map header reads AI (Stavka) at r" + revision.ToString() + ".", LogLevel.NORMAL);

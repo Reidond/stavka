@@ -111,6 +111,15 @@ class StavkaRuntime
   float watchdog;
   float refreshAt;
 
+  // This process has said why it starts no bridge. A static outlives its world.
+  protected static bool s_bSaidOff;
+  // How long a session the service had accepted goes on asking while its keys
+  // are refused (401, 403), before the bridge stops for good; whether this
+  // outage has had such an answer, and when the first came.
+  static const int KEYS_WAIT_MINUTES = 10;
+  bool keysRefused;
+  float keysRefusedAt;
+
   // The bridges this process runs: one, or in dual HQ mode one per seat (US
   // as BLUFOR, USSR as OPFOR) on the same session, mission, epoch and
   // credentials. Each has its own registry, snapshot, REST context, grant,
@@ -121,8 +130,13 @@ class StavkaRuntime
     StavkaConfig loaded = new StavkaConfig();
     if (!loaded.Load())
     {
-      // Names the refused field only; a profile value is never printed.
-      if (!loaded.rejected.IsEmpty()) Print("[Stavka] Profile refused: " + loaded.rejected + " is missing or not acceptable; bridge disabled.", LogLevel.ERROR);
+      // Names the file, the refused field or the start parameter only; a
+      // profile value is never printed. A refusal is said for every world,
+      // which the host agent reads; that there is nothing to start, once.
+      if (!loaded.rejected.IsEmpty()) { Print("[Stavka] " + loaded.Off(), LogLevel.ERROR); return; }
+      if (s_bSaidOff) return;
+      s_bSaidOff = true;
+      Print("[Stavka] " + loaded.Off(), LogLevel.NORMAL);
       return;
     }
     if (!loaded.hqDual)
@@ -411,12 +425,30 @@ class StavkaRuntime
     // request; invalidate its callback generation instead of pretending to cancel.
     // Auth, stale epoch and semantic errors require operator correction. Never
     // silently invent a new epoch, reset tick ids or replay under a new identity.
-    if (status >= 400 && status < 500 && status != 408 && status != 429)
+    // An outage begins with the first request that fails after an answer, which
+    // set `failures` to 0.
+    if (failures == 0) keysRefused = false;
+    // Keys refused on a session the service had accepted are not final at
+    // once: while a key is replaced, part of the service still refuses the
+    // new one for about a minute. The session is kept and asked again like in
+    // any other outage, for KEYS_WAIT_MINUTES. At the first connect it is final.
+    bool keys = connected && (status == 401 || status == 403);
+    if (keys && !keysRefused)
+    {
+      keysRefused = true;
+      keysRefusedAt = registry.Now();
+      Print(Tag() + StavkaConfig.KeysRefused(status, KEYS_WAIT_MINUTES), LogLevel.WARNING);
+    }
+    bool waited = keys && registry.Now() - keysRefusedAt >= KEYS_WAIT_MINUTES * 60;
+    if (status >= 400 && status < 500 && status != 408 && status != 429 && (!keys || waited))
     {
       active = false;
-      Print(Tag() + "Bridge stopped after HTTP " + status.ToString() + "; inspect server configuration.", LogLevel.ERROR);
+      if (waited) Print(Tag() + StavkaConfig.Stopped(status, KEYS_WAIT_MINUTES), LogLevel.ERROR);
+      else Print(Tag() + StavkaConfig.Stopped(status), LogLevel.ERROR);
       return;
     }
+    // Once for an outage, not for every retry.
+    if (failures == 0 && !keys) Print(Tag() + config.Waiting(status), LogLevel.WARNING);
     failures++;
     float delay = Math.Min(60, Math.Pow(2, Math.Min(failures, 6)));
     nextRequest = registry.Now() + delay;
@@ -463,7 +495,9 @@ class StavkaRuntime
       string key = winner.GetFactionKey();
       string name = StavkaConfig.DualFaction(key);
       if (key == settings.engineFaction) name = settings.faction;
-      if (name.IsEmpty()) name = key;
+      // The other side goes by its own key where this one has the name it is
+      // usually known by: the Commander reads that name as this side winning.
+      if (name.IsEmpty() || (key != settings.engineFaction && name == settings.faction)) name = key;
       if (!StavkaConfig.StartText(name) || names.Count() >= 8) { summary = "winner " + key + " not reportable"; return ""; }
       if (names.Contains(name)) continue;
       names.Insert(name);
