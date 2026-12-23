@@ -1153,8 +1153,7 @@ parts, each vehicle's crew and those on foot, and only the last end the order,
 so from then on he follows as one of the truck's crew
 (`AIGroupMovementComponent.MoveAgentToHandler`, as the game does when a soldier
 gets in) until the drive is over. The 120 s without progress below still bound
-this. Nearer than that, a truck that stands 6 s
-without an order and without having arrived is stalled at once, not after 120 s.
+this.
 
 A delivery that cannot happen is reported once per task
 (`StavkaHqConstruction.TruckUnavailable`) with one of `no_truck`, `no_squad`,
