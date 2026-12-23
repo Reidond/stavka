@@ -1,8 +1,9 @@
 // Pass 1. The scripts an operator runs against the host (`host/README.md`
 // "mod-check", "Setup"): `mod-check` prints the result of a check that
 // finished on the host, also when the link dropped before it was printed;
-// it removes no container of anybody else; it gives the host agent the new
-// sources and leaves the ones a check of the agent has mounted as they are; it
+// it removes no container of anybody else; it checks the addon it was
+// given, the checkout's or a pack; it gives the host agent the new sources, but
+// not a pack, and leaves the ones a check of the agent has mounted as they are; it
 // keeps the newest 20 runs and any that has no result yet; and `host-setup
 // --install-game` never changes the game volume while a container uses it. All
 // of it from a developer machine and on the host itself, which they find out by
@@ -22,10 +23,12 @@ import {
 
 const scripts = hostScripts();
 
-export default test<Script, undefined, { scripts: typeof scripts }>({
+export default test<Script, { synced: boolean }, { scripts: typeof scripts }>({
   id: "host-scripts",
   maxSteps: 2,
   hosts: { scripts },
+  // Whether a check of this trial has given the agent the checkout's addons.
+  state: () => ({ synced: false }),
   choices: (): Choice<Script>[] => [
     generated<Script>(
       "mod-check",
@@ -33,6 +36,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
         script: "mod-check" as const,
         link: g.element<Link>(["holds", "drops", "none", "nowhere"]),
         verdict: g.element(["passed", "failed"] as const),
+        pack: g.element([false, true] as const),
         other: g.element<Other>(["none", "server", "agent-check"]),
       }) as never,
       2,
@@ -44,6 +48,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
         script: "mod-check" as const,
         link: "is-gone" as const,
         verdict: "passed" as const,
+        pack: false as const,
         other: g.element<Other>(["none", "mod-check"]),
       }) as never,
     ),
@@ -59,7 +64,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
   act(w, action) {
     w.hosts.scripts.send(action);
   },
-  reply(_w, sent, raw) {
+  reply(w, sent, raw) {
     const script = sent.action as Script;
     const ran = raw as Ran;
     assert(
@@ -90,7 +95,13 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
         ? { status: "blocked", exit: 2 }
         : { status: script.verdict, exit: script.verdict === "passed" ? 0 : 1 },
     );
-    assert(ran.synced, "the-agent-gets-the-sources", "sources/ or tools/ is not this checkout's");
+    expect(ran.checked, "checks-the-addon-it-was-given").toEqual(
+      script.link === "is-gone" ? null : script.pack ? "pack" : "checkout",
+    );
+    if (!script.pack) w.state.synced = true;
+    expect(ran.agentHas, "the-agent-gets-the-sources-and-no-pack").toEqual(
+      w.state.synced ? "checkout" : "yesterday",
+    );
     assert(
       ran.mountedStay,
       "mounted-sources-stay",

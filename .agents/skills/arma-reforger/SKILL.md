@@ -15,7 +15,9 @@ description: |
 The native CLI tooling below was removed in the 2026-12-10 workspace reset and
 exists only in git history at `f4efa4d` (`tools/tasks`, with its guide at
 `docs/arma/cli-tooling.md`). Once it is rebuilt, prefer it over desktop
-automation. The following paths were exercised on Windows with 1.8.0.13:
+automation. `pnpm mod:check`, `mod:deploy`, `mod:logs`, `mod:doctor` and
+`mod:pack` are rebuilt and work differently: `host/README.md` describes them. The
+following paths were exercised on Windows with 1.8.0.13:
 
 - `pnpm mod:doctor` checks the installed game/Tools and conflicting editors.
 - `pnpm mod:validate -- --target PC` provides fast native compilation;

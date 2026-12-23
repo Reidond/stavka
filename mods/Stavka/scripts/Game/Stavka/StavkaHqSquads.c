@@ -210,6 +210,11 @@ class StavkaHqSquads
   static const float ASIDE_STEP = 35;
   static const float ASIDE_SEARCH = 15;
   static const float ASIDE_CLEAR = 25;
+  // On the navmesh, from a place on it, the engine always finds a point this
+  // near. From some it finds one 25 m off only most times.
+  static const float ON_NAVMESH = 5;
+  // Room for one soldier.
+  static const float SOLDIER_CLEAR = 1.5;
   // The approach is a plain move into the seizing area; the squad then
   // defends the base, where the engine's seizing counts it. A search and
   // destroy waypoint completes on its own timer (m_holdingTime 600).
@@ -1006,6 +1011,7 @@ class StavkaHqSquads
     if (forward.Length() < 1) forward = "0 0 1";
     forward.Normalize();
     array<float> turns = {0, 45, -45, 90, -90, 135, -135, 180};
+    vector spare;
     for (int ring = 0; ring < 3; ring++)
     {
       foreach (float turn : turns)
@@ -1013,9 +1019,12 @@ class StavkaHqSquads
         vector asked = middle + StavkaHqConstruction.Rotate(forward, turn) * (ASIDE_METRES + ring * ASIDE_STEP);
         asked[1] = GetGame().GetWorld().GetSurfaceY(asked[0], asked[2]);
         vector place;
-        if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, ASIDE_SEARCH, SPAWN_CLEAR, 2) && ClearOfSpawns(place) && CanLeave(place)) return place;
+        if (!SCR_WorldTools.FindEmptyTerrainPosition(place, asked, ASIDE_SEARCH, SPAWN_CLEAR, 2) || !ClearOfSpawns(place) || !CanLeave(place)) continue;
+        if (RoomForAll(place)) return place;
+        if (spare == vector.Zero) spare = place;
       }
     }
+    if (spare != vector.Zero) return spare;
     vector angles;
     vector at;
     respawn.GetPositionAndRotation(at, angles);
@@ -1039,7 +1048,25 @@ class StavkaHqSquads
       return true;
     }
     vector somewhere;
-    return navmesh.GetReachablePoint(place, ASIDE_CLEAR, somewhere);
+    return navmesh.GetReachablePoint(place, ON_NAVMESH, somewhere);
+  }
+
+  // The game stands a group up in a wedge, the last ones 8.5 m behind the first
+  // (SCR_AIGroup.SpawnGroupMember; to the south, as the group is not turned), and
+  // puts each on the nearest navmesh. Beside something low that can be the top of
+  // it, and the soldier never gets down. Room for five: the squads of both sides
+  // (SquadEntry) have four.
+  static bool RoomForAll(vector place)
+  {
+    array<vector> wedge = {"3 0 -3", "-3 0 -3", "6 0 -6", "-6 0 -6"};
+    foreach (vector offset : wedge)
+    {
+      vector spot = place + offset;
+      spot[1] = GetGame().GetWorld().GetSurfaceY(spot[0], spot[2]);
+      vector room;
+      if (!SCR_WorldTools.FindEmptyTerrainPosition(room, spot, SOLDIER_CLEAR, SOLDIER_CLEAR, 2)) return false;
+    }
+    return true;
   }
 
   static bool ClearOfSpawns(vector place)

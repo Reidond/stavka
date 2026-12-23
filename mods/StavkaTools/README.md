@@ -20,6 +20,7 @@ playable one needs no hook:
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
 | `StavkaOffSmoke.c` | What a bridge does when the service refuses it or does not answer |
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
+| `StavkaEvening.c` | Hours of matches in one server process |
 | `StavkaWireSmoke.c` | What the bridge writes and reads, at its limits |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
 | `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
@@ -52,6 +53,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
 | `-stavkaSmokeOff 1`, same world | A service that refuses or does not answer | `stavka-off-smoke-result.json` |
 | `-stavkaSmokeMatches none` or `grant` | Two matches in one process | `stavka-matches-smoke-result.json` |
+| `-stavkaSmokeEvening <minutes>`, either world | Matches one after the other for hours | `stavka-evening-smoke-result.json` |
 | `-stavkaSmokeWire 1` | What the bridge writes and reads, at its limits | `stavka-wire-smoke-result.json` |
 | `-stavkaSmokeHq 1` | HQ seat | `stavka-hq-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
@@ -153,6 +155,49 @@ grant after a minute. With `none` it gets none until after the 300 s window
 and a player can take the role meanwhile, the bridge ticks about every 30 s, and
 the late grant takes the seat. A random start may offer the US no base; such a
 run is `inconclusive`.
+
+## A long evening
+
+`-stavkaSmoke 1 -stavkaSmokeEvening <minutes>` plays matches one after the other
+in one server process until that many minutes have passed since its start, as a
+server does that nobody plays on. It is for what only time shows: things that
+grow, squads that stop, a second match unlike the first.
+
+- It needs a `stavka.json` in the profile with the word `placeholder` for each
+  credential. The profile decides what is played: `hq_mode`, `hq_dual`,
+  `hq_squads` and `hq_construction` on the HQ world for both seats with
+  construction, or none of them on `StavkaConflict_Arland` for direct squads.
+- Every match starts its bridges from that profile, on `StavkaFixtureTransport.c`.
+  After a minute the fixture grants, and a scripted commander gives orders every
+  ten seconds. A seat gets a building site as soon as one is offered and two live
+  Seize tasks; direct squads are raised to the profile's limit, go in threes and
+  more to the nearest base that can be taken, hold up to four taken bases, and are
+  replaced at half strength. It is no model and not the Commander's own rules: what
+  it leaves undone says nothing about them.
+- A match ends as the game ends it, or after `-stavkaSmokeEveningMatch <minutes>`
+  (default 120) with the game's own end for a time limit. The game then loads the
+  world again by itself, after 75 s or as `-autoreload` says.
+
+Only the start of each match is asserted: every side the profile asks for has its
+bridge, connected in the next epoch and in control of its seat. The rest is for
+reading. Each minute the console log gets these lines, all with `min=` (since
+the server's start) and `match=`:
+
+| Line | What it says |
+|---|---|
+| `server` | Frames of the minute in whole milliseconds (`p50`, `p99`, `max`, `over50` their number above 50 ms), active AI of the engine's limit, all tasks of the game |
+| `bridge` | One a side: ticks, bytes of the last one, failed requests, orders given, receipts and other records kept, bases and control points held |
+| `seat` | The seat: who has it, options offered, supplies of the headquarters, builds begun and `built`, deliveries by stage, what the truck source says |
+| `squads` | Live tasks of all kept, how many have a squad (`manned`), squads and soldiers, squads by phase, and the executor's counters since the match began |
+| `task`, `squad` | Every live task as `id:state:squads:recruited`, every squad as `id:phase:soldiers:x,z:task` |
+| `bases` | Every ten minutes and at the end: each base as `id:owner:kind:verdict:supplies` |
+
+How to read it: a number in `server` or `bridge` that is higher at the same
+minute of a later match grows with the process; one that rises all through a
+match grows with the match. A squad whose place does not change while its phase
+is `moving` has stopped. A task with no squad for long is `manned` below `tasks`.
+Order lines name every base anybody was sent to; the others in `bases` nobody
+went for. The engine's own `-logStats` lines beside them have its memory.
 
 ## First-order trials
 
@@ -473,8 +518,8 @@ the bases do not fight, stands up at the place the addon picks beside the
 respawn point of every base, eight bases at a time, and is sent to the nearest
 other base. It checks for each that the place is dry, not steep, on the soldiers'
 navmesh, at least 20 m from every place the game spawns players at and within
-130 m of the respawn point, and that within two minutes nobody is within 20 m
-of the place and at least four of the five are 60 m on the way. One may hang on
+130 m of the respawn point, and that within two minutes all five soldiers left
+the place, by 20 m, and at least four got 60 m on the way. One may hang on
 something farther on, which the log shows with the soldier's position: at the
 St Philippe harbour one climbs 3 m up by the fuel pump, 28 m on, and stays there.
 A team that does not set out may have no way to that base: it is sent to
