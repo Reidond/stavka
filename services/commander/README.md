@@ -140,7 +140,8 @@ Models read that as a lost fight, so neither document says it:
   on the native seat each task's start, every new step and its end with the
   squads, men, supplies and build last reported. It keeps the newest
   `TIMELINE_LIMIT` (100) facts and counts the rest. The addon gives no reason for
-  a task's end, so the timeline has none.
+  a task's end, so the timeline has none; it says who holds the task's base in
+  that tick, and an earlier holder only as "last known".
 
 ## When the general is called
 

@@ -31,6 +31,14 @@ const holderOf = (objective: ObjectiveState): Holder =>
       ? "neutral"
       : "unknown";
 
+/** Who holds a base this tick; when that is unknown, `known` is said to be old. */
+const holderText = (objective: ObjectiveState, known: Holder = "unknown"): string => {
+  const is = holderOf(objective);
+  return is === "unknown" && known !== "unknown"
+    ? `${HOLDER.unknown}, last known ${HOLDER[known]}`
+    : HOLDER[is];
+};
+
 const count = (number: number, one: string, many = `${one}s`) =>
   `${number} ${number === 1 ? one : many}`;
 
@@ -133,11 +141,11 @@ export const rememberFacts = (
   for (const task of before.hq?.tasks ?? []) {
     const known = timeline?.tasks[task.task_id];
     if (known === undefined || tasks[task.task_id] !== undefined) continue;
-    const target = task.target_id === undefined ? undefined : holders[task.target_id];
+    const target = world.objectives.find((objective) => objective.id === task.target_id);
     const most =
       task.activity === undefined ? "" : `, at most ${count(known.most_men, "man", "men")} at once`;
     facts.push(
-      `task over after ${Math.round((nowMs - known.since_ms) / 1000)} s, last ${taskText(world, task)}${most}${target === undefined ? "" : `; the base: ${HOLDER[target]}`}`,
+      `task over after ${Math.round((nowMs - known.since_ms) / 1000)} s, last ${taskText(world, task)}${most}${target === undefined ? "" : `; the base: ${holderText(target, holders[target.id])}`}`,
     );
   }
 
