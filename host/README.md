@@ -722,7 +722,11 @@ is near), `see` (a picture, its path printed), then a skill (`walk X Z`,
 - **Closed loops.** `turn`, `aim`, `walk` and `follow` read the report
   about eight times a second and correct with the mouse, so the caller names a
   place and not a movement. `walk` climbs over or goes around what is in the
-  way, but knows no map: from inside a tent it may take a minute.
+  way, but knows no map: from inside a tent or a yard it may take a minute, and
+  into a house it does not find the door.
+- **`respawn`** gives the life up in the game's menu and deploys again; the game
+  makes a player wait a quarter of a minute for it. Nobody can change sides in
+  one stay: the game closes the other sides after the first choice.
 - **Driving** is not a skill. `board` and `alight` get in and out; with `act` one
   can drive, but both tries at a closed loop for it killed the player (a jeep
   turned over at 55 km/h, another drove into a tent).

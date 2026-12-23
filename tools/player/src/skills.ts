@@ -105,10 +105,19 @@ const groupOf = ({ group }: Player) =>
     ? "the player has no group"
     : `the player is in group ${group.id}, ${group.leader ? "its leader" : "not its leader"}`;
 
-/** Deploy at the base the map offers first: the main operating base at the start of a match. */
+/** After a death the game holds the button back for a quarter of a minute. */
+const HELD_BACK = 25;
+
+/** Deploy at the base the map offers first: the main operating base at the start of a match, and after a death. */
 export const deploy = (play: Play) =>
   Effect.gen(function* () {
-    yield* play.act(...click(1680, 1015));
+    // A click on the button does nothing while it counts down.
+    const pressed = play.player.pipe(
+      Effect.tap(({ alive }) =>
+        alive ? Effect.void : play.act(...click(1680, 1015), "wait 1500"),
+      ),
+    );
+    yield* until(pressed, ({ alive }) => alive, HELD_BACK);
     yield* expect(
       play,
       "deploy",
@@ -119,6 +128,23 @@ export const deploy = (play: Play) =>
     );
     // The view fades in; before that the game takes no input.
     yield* Effect.sleep(1500);
+  });
+
+/** Give this life up in the game's own menu, and come back at the main base. */
+export const respawn = (play: Play) =>
+  Effect.gen(function* () {
+    yield* play.body;
+    yield* play.act("key esc", "wait 900", ...click(118, 279), "wait 900", "key enter 200");
+    yield* expect(
+      play,
+      "give up",
+      play.player,
+      (player) => !player.alive,
+      (player) => (player.alive ? "the player is still alive" : "the player is dead"),
+    );
+    // The view stays with the dead for a moment before the map comes up.
+    yield* play.act("wait 2500");
+    yield* deploy(play);
   });
 
 // --- the map -----------------------------------------------------------------
