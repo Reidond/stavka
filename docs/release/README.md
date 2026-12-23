@@ -64,9 +64,10 @@ reaches it ([host/README.md](../../host/README.md), "Where the commands run").
 2. `pnpm mod:check`, then `pnpm mod:deploy`. The live server still runs the addon
    of 11 December. Its configuration does not change
    ([server.md](server.md), "The live server and the next deploy").
-3. Pack the release commit and run the packed checks
+3. Pack the release commit with `pnpm mod:pack` and run the packed checks
    ([host/README.md](../../host/README.md), "Packing for the Workshop"). The game
-   client's container must be running with Steam signed in.
+   client's container must be running with Steam signed in, so this cannot run in
+   CI.
 
 ## Needs the owner
 

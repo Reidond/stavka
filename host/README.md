@@ -23,7 +23,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/game-host` | Where the game host is: this machine, or the one `STAVKA_HOST` names (below) |
 | `bin/host-ssh` | How the scripts here and `pnpm mod:*` reach the host: SSH, or directly on the host itself (below) |
 | `bin/test-slot` | Runs one offline game test in one of the host's test slots (below) |
-| `client/` | The `game-client` image: Steam for Linux, a headless display on the GPU and the tools to drive and record it. No game files, no account. For tests that need a player ("The game client", below) |
+| `client/` | The `game-client` image: Steam for Linux, a headless display on the GPU and the tools to drive and record it. No game files, no account. For tests that need a player ("The game client", below). `client/pack.sh` is not in the image: `pnpm mod:pack` brings it ("Packing for the Workshop", below) |
 | `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
@@ -917,14 +917,42 @@ opening ("What is left for the operator", below).
 
 ### Packing for the Workshop
 
-**Measured.** The dedicated server has no pack mode; Workbench, in Arma
-Reforger Tools (Steam app 1874910), writes a Workshop addon: `addon.gproj`,
-`data.pak` and `resourceDatabase.rdb`, the layout of the game's own
-`addons/core`. On 2026-12-15 the Tools (build 26634956, about 726 MB) were
-installed under Steam in the game client's library, and Workbench packed
-`mods/Stavka` at
-`f2c24c0` offline under Proton in the game client's container, started
-through Steam with no input on the display:
+```bash
+host/bin/game-client start && host/bin/game-client steam   # wait until Steam is up, signed in
+pnpm mod:pack                                              # or: -- --out <new directory>
+host/bin/game-client stop
+```
+
+`pnpm mod:pack` packs `mods/Stavka` of the checked-out commit into
+`out/pack/<commit>/`, a directory Git ignores:
+
+| | |
+|---|---|
+| `Stavka/` | The packed addon: `addon.gproj`, `data.pak` and its index `resourceDatabase.rdb`, the layout of the game's own `addons/core`. This is what a server and a player load |
+| `manifest.json` | The commit, the engine's version, and path, size and SHA-256 of the three files and of every file inside `data.pak`. It is printed too |
+| `workbench.log` | What Workbench said |
+
+It publishes nothing. It stops, and leaves no output, when
+
+- `mods/Stavka` has changes that are not in a commit: the addon comes from Git,
+  not from the working tree, and without its `README.md`;
+- a file of `mods/StavkaTools` is in the addon, or its project as a dependency,
+  or a start parameter that only `StavkaTools` reads;
+- the output directory is there already, or Git would take it in;
+- Workbench does not report success, or the pack is not the commit: the task
+  unpacks `data.pak` and compares every file with Git.
+
+**It needs the game client with a Steam session, so it cannot run in CI.** Only
+Workbench packs, in Arma Reforger Tools (Steam app 1874910, about 726 MB, in the
+game client's Steam library); the dedicated server has no pack mode. And
+Workbench packs only when a running, signed-in Steam started it. Nobody has to
+be at the screen: the session of the client is kept ("The game client", "Signing
+in to Steam"), and only when Steam has ended it does the owner scan a QR code
+again. The task signs in nowhere. It refuses while the game or Workbench runs in
+the client, and it needs no game server but the one whose network the client
+joins.
+
+What it runs in the client's container is `client/pack.sh`:
 
 ```bash
 steam -applaunch 1874910 -wbModule=ResourceManager \
@@ -933,29 +961,39 @@ steam -applaunch 1874910 -wbModule=ResourceManager \
   -packAddon -packAddonDir 'Z:\<output>\Stavka'
 ```
 
-Workbench started in about 6 s, logged `Packaging project successful` with
-15 files in one `data.pak` of 52,021 bytes, and exited by itself. It also
-writes `resourceDatabase.rdb` into the source directory, so it packs a
-writable copy, never the repository. The game's own `addons` (game build
-26639613, the same 1.9.0.42 as the server) supplies the base game it
-depends on.
+Bohemia documents `-packAddon` and `-packAddonDir`
+([Startup Parameters](https://community.bistudio.com/wiki/Arma_Reforger:Startup_Parameters)).
+Seen, not documented: `-wbModule` is needed; Workbench ends by itself, with 0
+whatever happened, so its log says whether it packed (`Packaging project
+successful`); it writes `resourceDatabase.rdb` into the source directory, so it
+gets a copy. `-publishAddon` and its relatives publish an update; the task never
+gives them.
 
-The packed build loads on the dedicated server with the same `-addonsDir`
-and `-addons 6A4B4D6187F605E0` as the loose one: the log names the project
-`(packed)` with `pak count: 1`, and the GUID of the Conflict world resolves
-from the packed database. Through the image's `check` command in a throwaway
-container with no network, `compile` passed, and `smoke` passed on
-`StavkaConflict_Arland.ent` with all 134 assertions, as the loose sources do.
-`check.sh` now treats a directory with `data.pak` as a packed build of today's
-addon, so it runs on the Conflict world rather than the Game Master world it
-keeps for builds older than that world, and the result says
-`"loaded_from": "packed"`. Only `mods/Stavka` is packed. That pack still had
-the smoke runner in it; a pack made since needs `mods/StavkaTools`, as loose
-files, at `/addons/StavkaTools` for `smoke` ("Two ways to run a check").
+**Measured on 2026-12-23: no Steam, no pack.** In a container of the same image
+with no network and no Steam, Workbench (build 26634956) read the addon, wrote
+its index beside the sources and compiled the scripts. Then it logged
+`Steamworks: SteamAPI_Init failed. Is Steam running?`, showed "Could not
+initialize Steam platform." with an OK button, and ended with 255 and no
+`data.pak`; with `-wbSilent` the same without the dialog. The task does not
+write `data.pak` itself: the file's header holds a scrambled checksum, and a
+pack that only looks like Workbench's is no use for the Workshop.
+
+**A pack has an index, loose files do not.** The engine finds a resource that
+only its GUID names through the addon's `resourceDatabase.rdb`. `mods/Stavka` in
+Git has none, so a server that loads it as loose files logs `could not open the
+cache file '/addons/Stavka/resourceDatabase.rdb'`, and for a prefab of our own
+`Wrong GUID/name for resource` and `Attempting to insert an entity with invalid
+prefab resource GUID`: the server spawns it, a client does not find it (#278).
+**A new prefab or other resource of our own would meet the same wall wherever the
+addon runs as loose files**, on the live server too. Two offline runs of the
+notice smoke on 2026-12-23, which differed only in that file beside
+`addon.gproj`, both passed all 46 assertions; with the file both errors were
+gone.
 
 **Not shown.** A Workshop-installed addon on a `-config` server, BattlEye
 with it, and players who download it (see below). Publishing is the owner's,
-from Workbench; nothing here does it.
+from Workbench ([docs/release/workshop.md](../docs/release/workshop.md));
+nothing here does it.
 
 ### BattlEye
 

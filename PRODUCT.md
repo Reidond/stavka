@@ -1169,8 +1169,9 @@ the host itself.
   operator opens them.
 - **Built differently:** the plan had a `workbench` container. The Tools live in
   the game client's Steam library instead, and Workbench runs in that container
-  under Proton. Packing is a manual run described in `host/README.md`; no `pnpm`
-  command does it.
+  under Proton. `pnpm mod:pack` packs with it, started through the Steam of that
+  container, which has to be signed in, so packing cannot run in CI
+  (`host/README.md`, "Packing for the Workshop").
 
 ### 9.2 Connectivity
 
