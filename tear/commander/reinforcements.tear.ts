@@ -1,18 +1,21 @@
 // Pass 1. When a squad is raised (`PRODUCT.md` section 5.3, "Orders are
 // stable"): "The rules reinforce one squad at a time, and not while a squad
 // stands idle [...] within 150 m of where the new one would appear". Once the
-// squad has appeared and has its order, the next one is raised.
+// squad has appeared and has its order, the next one is raised. Of two bases the
+// new squad appears at the one farther from the enemy's.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, OBJECTIVES, type Receipt, type Vector3 } from "../support/wire.ts";
-import { full, ordered, type Row } from "./field.ts";
+import { ordered, type Row } from "./field.ts";
 import { acknowledged, type Game, newGame, receiptsOf } from "./game.ts";
+import { report } from "./standing.ts";
 
-const [HQ] = OBJECTIVES;
+/** The faction holds the headquarters and the farm; the enemy's airport is near the first. */
+const [HQ, , FARM] = OBJECTIVES;
 
 type Act =
-  /** `idle`: a squad nobody gave work stands at the headquarters. */
+  /** `idle`: a squad nobody gave work stands at the farm. */
   | { readonly op: "tick"; readonly idle: boolean }
   /** The squad on its way appears and marches off. */
   | { readonly op: "appears"; readonly id: string };
@@ -34,12 +37,10 @@ const march = (id: string, index: number): Row => ({
   status: "moving",
 });
 
-const spawns = (detail: Detail | null): string[] =>
-  detail === null
-    ? []
-    : ordered(detail)
-        .filter((row) => row.order.command.type === "spawn_group")
-        .map((row) => row.command_id);
+const spawnRows = (detail: Detail | null) =>
+  detail === null ? [] : ordered(detail).filter((row) => row.order.command.type === "spawn_group");
+
+const spawns = (detail: Detail | null): string[] => spawnRows(detail).map((row) => row.command_id);
 
 const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
 
@@ -71,9 +72,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
     if (state.idle) state.born += 1;
     // A squad the Commander never saw: nobody has given it an order yet.
-    const idle = state.idle ? [group(`g-idle-${state.born}`)] : [];
+    const idle = state.idle ? [{ ...group(`g-idle-${state.born}`), position: FARM.position }] : [];
     const groups = [march("g-1", 0), march("g-2", 1), ...state.raised, ...idle];
-    w.hosts.stavka.send(full(state.game, { groups, receipts }));
+    w.hosts.stavka.send(
+      report(state.game, { groups, receipts }, { [FARM.id]: { status: "friendly" } }),
+    );
   },
   reply(w, sent, reply) {
     const { state } = w;
@@ -86,6 +89,15 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     const detail = w.snapshots.stavka.detail as Detail | null;
     if (detail === null || state.game.acked === null) return;
+    for (const { command_id: id, order } of spawnRows(detail)) {
+      const at = order.command.params["position"] as Vector3;
+      const away = Math.hypot(at[0] - FARM.position[0], at[2] - FARM.position[2]);
+      assert(
+        away <= 150,
+        "a-squad-is-raised-at-the-safest-base",
+        `${id} raises one at ${at.join()}`,
+      );
+    }
     const all = spawns(detail);
     const coming = all.filter((id) => !state.done.includes(id));
     const now = all.filter((id) => !state.judged.includes(id));
@@ -93,7 +105,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     assert(
       state.idle ? now.length === 0 : coming.length === 1,
       "a-squad-is-raised-when-the-last-one-has-work",
-      `${state.idle ? "an idle squad stands at the headquarters" : "every squad is on the march"}; ${now.length} squad(s) were ordered now, ${coming.length} are on their way`,
+      `${state.idle ? "an idle squad stands at the farm" : "every squad is on the march"}; ${now.length} squad(s) were ordered now, ${coming.length} are on their way`,
     );
   },
 });

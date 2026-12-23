@@ -119,9 +119,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       if (said === undefined || closed(w.state, one)) continue;
       const row = ordered(detail).find((one) => one.command_id === id);
       assert(
-        row?.status === said.status && (row.reason ?? undefined) === said.reason,
+        row?.status === said.status &&
+          row.order.state === said.status &&
+          (row.reason ?? undefined) === said.reason,
         "the-first-end-of-an-order-stands",
-        `${id} shows ${String(row?.status)} (${String(row?.reason)}); the game said ${said.status} (${String(said.reason)})`,
+        `${id} shows ${String(row?.status)}, ${String(row?.order.state)} (${String(row?.reason)}); the game said ${said.status} (${String(said.reason)})`,
       );
     }
   },
