@@ -30,12 +30,13 @@ so.
   alarm reads the bridges from the agent, and an agent older than 0.6.0 reports
   none for a server with both HQ seats on.
 - **A Commander from #378 on: deploy the addon first, or both while nobody
-  plays.** Its rules retire a worn squad when the game reports no living player
-  of the faction. They rely on the addon to refuse beside a player
+  plays.** Its rules retire worn squads, also with players in the game (the
+  Commander of #378 itself only when the game reports no living player of the
+  faction). They rely on the addon to refuse beside a player
   (`cannot_despawn_now`, #332). An addon from before #332 removes the squad at
-  once, and it counts neither players of the other side nor those who are dead
-  or on the deploy screen. So a squad can vanish in front of a player (read, not
-  run). For the same reason do not roll such an addon back alone.
+  once, so squads vanish in front of players (read, not run). For the same
+  reason roll the addon back past #332 behind this Commander only on a server
+  without players.
 
 ## Before you roll back
 
