@@ -681,7 +681,7 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   model, tokens, latency. Stored in the Durable Object. The war room opens one
   decision end to end from it: the facts given, the raw answer, each order with
   the planner's verdict and reason, the command it became and its receipt.
-  The log is kept for 60 days: older entries are dropped when a mission
+  The log is kept for 60 days: older entries and matches are dropped when a mission
   starts, so a server that never stops playing does not fill its object
   (10 GB). Export to R2 is **not built**; it is added when an older log is
   needed.
@@ -708,15 +708,22 @@ order, still open and failed, so the debrief does not call one the other.
   another reason gets one interim debrief per epoch, which a real end replaces.
   A session with no grant or no decisions gets none.
 - The game loads the next mission about a minute after the last one ended. The
-  last debrief stays readable and exportable then, marked with its epoch, until
-  the next one is written.
-- The session keeps the last 20 matches before the current one: how each ended,
-  as the game reported it, and the session's log it had (at most 50 lines). A
-  start of the game with no tick and no result is not kept, also under a grant:
-  a server that crashes at every start would push the real matches out. The log
-  and the result of the current match hold nothing of them. *Away decision,
-  2026-12-23.* Before it a restart emptied both, so after a night of matches the
-  owner saw the last one only.
+  last debrief stays on the Debrief tab then, marked with its epoch, until the
+  current match has one.
+- Every match that is over stays with the session as long as the log: how it
+  ended, as the game reported it, what the game reported meanwhile, the session's
+  log it had (at most 50 lines) and its own debrief. The owner opens each one,
+  also while a later match is played. A debrief the model is still writing when
+  the next match starts lands on the match it is of.
+- A match that nothing ended (the server crashed or was restarted) keeps the
+  interim debrief it has, or none, when the next one starts. No model is asked
+  then. The owner can have the model write the debrief of any match that is over
+  and has no model's words: one call, once for each match, outside any grant.
+- A match takes about 12 KB, and 50 KB with 128 squads; at most 1000 are kept.
+  A start of the game with no tick and no result is not kept, also under a
+  grant. The log and the result of the current match hold nothing of the others.
+  *Away decision, 2026-12-23.* Before it the session had room for one debrief, so
+  after a night of matches the owner read only how the last one went.
 
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
@@ -760,7 +767,7 @@ covering the same endpoints.
 | Page | Shows | Actions |
 |---|---|---|
 | Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session |
-| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log, and the log and result of its earlier matches; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
+| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log; every match that is over, with its result, timeline, log and debrief; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
@@ -974,15 +981,22 @@ owner, 2026-12-22: the published addon holds only the product.*
   can never be despawned. A squad of the commander's own is not despawned while a
   living player is within 300 m of one of its soldiers: `cannot_despawn_now`.
 - **A player joining a group revokes Commander control of it**, for as long as
-  the player has it: a player is in the group or its master or slave group,
-  controls one of its characters, or recruited one of its soldiers. The addon
+  the player has it: a player is in the group or its master or slave group, or
+  controls one of its characters. The addon
   fails the squad's order with `control_lost`, removes its waypoint, refuses
   every order to it with `group_not_controllable`, sends `group_control_lost`,
   and reports it `controllable: false`. The Commander stops ordering it, notes it
   and calls the general, whose situation marks the squad `player_controlled`.
-  When the player lets go, recruited soldiers still alive go back to the squad,
-  the addon sends `group_control_returned`, and the squad is ordered as any
-  other.
+  When the player lets go, the addon sends `group_control_returned`, and the
+  squad is ordered as any other.
+- **A player who recruits a soldier of a squad gets that soldier only.** The
+  others keep the squad's order and the squad stays the Commander's, as with the
+  AI squads of the headquarters rule. The recruited soldier no longer counts in
+  the squad's strength and is no casualty. When the player lets the soldier go,
+  or leaves, a soldier still alive goes back to the squad. A squad whose every
+  soldier is recruited is gone for the Commander: its order fails with
+  `control_lost`, and it is not reported destroyed. Before 2026-12-23 one
+  recruited soldier froze the other five and kept the squad's slot.
 - **Where a squad appears.** A new squad, and the waypoint of every order, is
   put on the nearest open ground to the point asked for, at most 40 m from it,
   by the engine's own search. A base's origin is inside its command post, and a
@@ -1005,6 +1019,13 @@ owner, 2026-12-22: the published addon holds only the product.*
   no supply cost. A headquarters gets nothing. *Away decision, 2026-12-10.*
   Before it, the commander stopped after one or two bases. To undo it, remove
   the `EnsureAntenna(id, base)` call in `StavkaGroups.RefreshBases`.
+  **It makes held bases slower to take, for either side.** The game lengthens a
+  capture for every service in the base and for every radio of its owner that
+  reaches it, and the antenna adds to both. Measured offline on 2026-12-23
+  (Arland's airport, game 1.9.0.42, the same six soldiers and no defender): 56 s
+  without an antenna, 89 s with the one the bridge places, and 179 s when the
+  owner's two nearest bases have theirs too. A base only the FIA holds gets no
+  antenna and keeps its 56 s.
 - **The enemy is the game's own**: the FIA's ambient patrols, 87 patrol points
   on Arland, two of them in every campaign base. On a server started from the
   world alone none appears, because the `SpawnAI` game flag is off and no
@@ -1102,6 +1123,25 @@ the match, and under a live grant the addon takes the seat again, at most once a
 minute. The Seize tasks the game made meanwhile, and no player took, are
 withdrawn then. A truck under way or a build waits up to 300 s with its crew and
 goes on when the seat is back.
+
+**Players on one side.** `"player_faction": "US"` or `"USSR"` in the profile,
+off by default, lets players join that side only; the other sides are closed by
+the game's own player limit and the enemy side goes on under Stavka. It is for a
+server where people play together against the AI, the AI wish with the most voices
+in 11,200 Steam reviews of the game (2026-12-23). What it does not give is a
+strong enemy, and "too easy" is the known complaint about such servers:
+
+- the general completed no attack in the live match of 2026-12-15 (section 11, M2);
+- in the 48 minutes on Everon on 2026-12-23 it played both sides and no player was
+  there, so that match says nothing about players;
+- a seat has at most 32 soldiers, in teams of four, on foot;
+- without a grant the closed side has no squads at all.
+
+Shown offline on 2026-12-23 on Everon, with no player: while the USSR was closed
+to players, its squads were recruited and took a base, an AI crew built one,
+and the game gave the USSR the match; a restarted match closed it again. **Not
+shown:** the deploy screen on a real client, and a match with players. Whether the
+public server uses the key is the owner's decision.
 
 **Known limits:**
 

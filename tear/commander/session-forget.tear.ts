@@ -61,11 +61,7 @@ const stood = (detail: Detail): Stood => ({
 const seen = (snap: Snap | undefined): Pick<Snap, "status" | "detail"> =>
   snap ?? { status: 404, detail: null };
 
-/** The matches of earlier epochs that the session shows (`earlier_matches`). */
-const earlierMatches = (detail: Detail): number =>
-  (detail as { readonly earlier_matches?: ReadonlyArray<unknown> }).earlier_matches?.length ?? 0;
-
-const stack = stavkaHost();
+const stack = stavkaHost({}, undefined, false, true);
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-session-forget",
@@ -94,7 +90,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     // forgotten: a tick, then a second epoch, then the game leaves.
     const detail = shown.detail as Detail;
     const { connected, last_tick_id: ticked } = detail.summary;
-    const played = earlierMatches(detail) > 0;
+    const played = w.snapshots.stavka.listed.length > 0;
     return [
       choice<Act>({ op: "tick" }, connected && ticked === null && !played ? 6 : 1),
       choice<Act>({ op: "restart" }, connected && ticked !== null && !played ? 6 : 1),
@@ -182,7 +178,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           decisions: detail.decisions.length,
           commands: detail.receipts.length,
           unmatched: detail.unmatched_receipts.length,
-          earlier: earlierMatches(detail),
+          earlier: shown.listed.length,
         },
         "a-game-starts-anew",
       ).toEqual({ tick: null, decisions: 0, commands: 0, unmatched: 0, earlier: 0 });

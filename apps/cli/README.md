@@ -18,14 +18,14 @@ pnpm stavka host logs --level all --contains Stavka --json
 `pnpm stavka --help` is the list of commands; it is printed from the same table the commands are
 built from, so it cannot fall behind. The groups are the web UI's pages:
 
-| Group                | Page                       | Covers                                                                                                                                                                                           |
-| -------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sessions`           | Sessions                   | The list of sessions.                                                                                                                                                                            |
-| `alarm`              | Sessions                   | What keeps the models from commanding a session you granted.                                                                                                                                     |
-| `session`            | Session (the war room)     | Control strip and map, decisions, one decision end to end, commands, unmatched receipts, log, earlier matches, debrief; grant, renew, revoke, switch mode, end mission, export, rewrite, forget. |
-| `models`             | Models                     | Tiers and mapping, provider state, probe, save mapping and caps, usage.                                                                                                                          |
-| `host`               | Host                       | Status, start, stop, restart, builds, install, checks and their results, logs, doctor.                                                                                                           |
-| `whoami`, `revision` | The shell around the pages | Who the deployment says you are; which commit each service runs.                                                                                                                                 |
+| Group                | Page                       | Covers                                                                                                                                                                                                     |
+| -------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions`           | Sessions                   | The list of sessions.                                                                                                                                                                                      |
+| `alarm`              | Sessions                   | What keeps the models from commanding a session you granted.                                                                                                                                               |
+| `session`            | Session (the war room)     | Control strip and map, decisions, one decision end to end, commands, unmatched receipts, log, the matches that are over, debrief; grant, renew, revoke, switch mode, end mission, export, rewrite, forget. |
+| `models`             | Models                     | Tiers and mapping, provider state, probe, save mapping and caps, usage.                                                                                                                                    |
+| `host`               | Host                       | Status, start, stop, restart, builds, install, checks and their results, logs, doctor.                                                                                                                     |
+| `whoami`, `revision` | The shell around the pages | Who the deployment says you are; which commit each service runs.                                                                                                                                           |
 
 The dashboard keeps live sessions visible when you search history. The CLI's
 `sessions list --search <text>` filters all sessions, including live ones, in both text and JSON.
