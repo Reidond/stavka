@@ -54,12 +54,18 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   again when its game comes back. A session that is not connected can still
   be past the 200: it is listed again when its game connects.
 - **`forgetSession` removes a session that is not connected**: everything its
-  object stored and its row in the list. While its game is connected (the
-  summary's `connected`) it is a 409 `SESSION_CONNECTED` and nothing is
-  touched. A session and faction that stored nothing is a 404, unless only a
-  row was left of it: that row goes and the answer is the 200. A model call
-  still out when a session is forgotten is dropped when it answers. A game
-  that connects under the same names afterwards starts a new session.
+  object stored, its earlier matches included, and its row in the list. While
+  its game is connected (the summary's `connected`) it is a 409
+  `SESSION_CONNECTED` and nothing is touched. A session and faction that
+  stored nothing is a 404, unless only a row was left of it: that row goes and
+  the answer is the 200. A game that connects under the same names afterwards
+  starts a new session, also in the same mission epoch. All the object keeps
+  is the numbers the session's commands and model requests had reached. The
+  new session goes on from them, because the game holds a receipt for every
+  command id and the inference service an answer for every request id: no
+  `c<epoch>-<seq>` and no request id of these names comes twice. The answer
+  to a model call that was still out when the session was forgotten is
+  dropped, whether or not a new session has begun by then.
 - **A grant is one object per session and faction**: `mission_epoch`,
   `request_budget`, `expires_at_ms`, `granted_by`. `PUT` replaces it, `DELETE`
   removes it, and both return the `SessionSummary`. A grant for another epoch

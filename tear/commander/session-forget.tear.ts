@@ -13,7 +13,7 @@
 //   counted; a model's stack has no other game.
 // - a-game-starts-anew: a game that connects afterwards is accepted, also with
 //   an epoch below the forgotten session's, and the session shows that epoch
-//   and no decision, command or receipt of the one before.
+//   and no decision, command, receipt or earlier match of the one before.
 import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, type Snap, stavkaHost } from "../support/host.ts";
@@ -61,6 +61,10 @@ const stood = (detail: Detail): Stood => ({
 const seen = (snap: Snap | undefined): Pick<Snap, "status" | "detail"> =>
   snap ?? { status: 404, detail: null };
 
+/** The matches of earlier epochs that the session shows (`earlier_matches`). */
+const earlierMatches = (detail: Detail): number =>
+  (detail as { readonly earlier_matches?: ReadonlyArray<unknown> }).earlier_matches?.length ?? 0;
+
 const stack = stavkaHost();
 
 export default test<Act, State, { stavka: typeof stack }>({
@@ -77,19 +81,25 @@ export default test<Act, State, { stavka: typeof stack }>({
     anew: false,
   }),
   choices(w): Choice<Act>[] {
-    if (seen(w.snapshots.stavka).status !== 200) {
+    const shown = seen(w.snapshots.stavka);
+    if (shown.status !== 200) {
       // No session: a game starts one, and a forget finds none.
       return [
-        choice<Act>({ op: "restart" }, 3),
+        choice<Act>({ op: "restart" }, 6),
         choice<Act>({ op: "forget" }),
         choice<Act>({ op: "look" }),
       ];
     }
+    // Weighted towards a session that has something to lose when it is
+    // forgotten: a tick, then a second epoch, then the game leaves.
+    const detail = shown.detail as Detail;
+    const { connected, last_tick_id: ticked } = detail.summary;
+    const played = earlierMatches(detail) > 0;
     return [
-      choice<Act>({ op: "tick" }, 2),
-      choice<Act>({ op: "restart" }),
-      choice<Act>({ op: "leave" }, 2),
-      choice<Act>({ op: "forget" }, 3),
+      choice<Act>({ op: "tick" }, connected && ticked === null && !played ? 6 : 1),
+      choice<Act>({ op: "restart" }, connected && ticked !== null && !played ? 6 : 1),
+      choice<Act>({ op: "leave" }, connected && played ? 6 : 2),
+      choice<Act>({ op: "forget" }, connected ? 2 : 6),
       choice<Act>({ op: "look" }),
     ];
   },
@@ -172,9 +182,10 @@ export default test<Act, State, { stavka: typeof stack }>({
           decisions: detail.decisions.length,
           commands: detail.receipts.length,
           unmatched: detail.unmatched_receipts.length,
+          earlier: earlierMatches(detail),
         },
         "a-game-starts-anew",
-      ).toEqual({ tick: null, decisions: 0, commands: 0, unmatched: 0 });
+      ).toEqual({ tick: null, decisions: 0, commands: 0, unmatched: 0, earlier: 0 });
     }
   },
 });

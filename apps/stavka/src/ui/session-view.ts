@@ -94,7 +94,7 @@ const endMissionConsequences = (
 export const forgetDialog = (session: string, faction: string) => ({
   title: `Forget ${session} · ${faction}?`,
   description:
-    "Removes everything the Commander stored of this session: its decisions, commands and receipts, its log, its debrief, its map, its grant and its row in the list of sessions. Nothing is exported first, and this cannot be undone. The game server is not touched: when a game connects under this session id and faction again, a new session starts.",
+    "Removes everything the Commander stored of this session: its decisions, commands and receipts, its log, its debrief, its earlier matches, its map, its grant and its row in the list of sessions. Nothing is exported first, and this cannot be undone. The game server is not touched: when a game connects under this session id and faction again, a new session starts.",
   action: "Forget session",
 });
 

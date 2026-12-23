@@ -9,7 +9,8 @@
 //   in the dialog, and none before.
 // - off-while-connected: while the game is connected, the button cannot be
 //   pressed.
-// - says-what-goes: the dialog names the decisions and the debrief.
+// - says-what-goes: the dialog names the decisions, the debrief and the
+//   earlier matches.
 // - gone-when-confirmed: confirmed while the game is away, the session is
 //   gone from the Commander and the tab has left its page.
 // - connected-is-kept: confirmed after the game came back, the session is
@@ -118,7 +119,9 @@ export default test<Act, State, { page: typeof page }>({
     }
     if (look.dialog?.title.startsWith("Forget ") === true) {
       assert(
-        look.dialog.text.includes("decisions") && look.dialog.text.includes("debrief"),
+        ["decisions", "debrief", "earlier matches"].every((lost) =>
+          look.dialog?.text.includes(lost),
+        ),
         "says-what-goes",
         `the dialog says: ${look.dialog.text}`,
       );

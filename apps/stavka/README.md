@@ -40,7 +40,7 @@ the running mission, why. While a grant waits for the next mission an ended sess
 actions, so that the grant can be revoked.
 
 `Forget session` removes a session whose game is not connected: everything the Commander stored of
-it (decisions, commands and receipts, log, debrief, map, grant) and its row in the list. Its dialog
+it (decisions, commands and receipts, log, debrief, earlier matches, map, grant) and its row in the list. Its dialog
 says so, nothing is exported first and it cannot be undone. While the game is connected the button
 is off and the Commander refuses (`SESSION_CONNECTED`). The game server is not touched: a game that
 connects under the same session id and faction starts a new session.
