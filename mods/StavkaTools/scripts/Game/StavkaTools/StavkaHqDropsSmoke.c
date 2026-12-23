@@ -2,7 +2,7 @@
 // it is there (StavkaHqSquads.c), enabled only by the authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about fourteen minutes.
+// credentials, model or players; about twelve minutes.
 //
 // The seat is a real bridge (StavkaRuntime) that declares hq_squads; only its
 // transport is the acceptance fixture. The run makes its Seize tasks with the
@@ -19,8 +19,6 @@
 //   ahead   one soldier stands at the waypoint, the others far behind, and the
 //           GAME completes the waypoint: the squad has arrived, and the others
 //           follow;
-//   off     the engine has the squad's AI switched off, as with nobody near
-//           (SIMULATED: the maximum LOD is set): it keeps the order it has;
 //   pinned  an enemy squad stands between the squad and its base, and it gets no
 //           further (SIMULATED: nobody can be hurt, and both are put back when
 //           they leave their places): it fights, so it keeps its order.
@@ -48,7 +46,6 @@ class StavkaHqDropsSmoke
   // A squad that stands still has a new order after 120 s and leaves its task
   // after 120 s more.
   static const float PINNED_SECONDS = 270;
-  static const float OFF_SECONDS = 135;
   static const float PLACE_METRES = 6;
 
   ref StavkaRuntime bridge;
@@ -62,7 +59,7 @@ class StavkaHqDropsSmoke
   float startedAt = -1;
   float lastStep;
   // settle | control | squad | closer | same | back | other | ahead | follow |
-  // off | pinned
+  // pinned
   string phase = "settle";
   float phaseAt;
   SCR_CampaignMilitaryBaseComponent first;
@@ -76,7 +73,6 @@ class StavkaHqDropsSmoke
   string said;
   // The points the squad was sent to while it stood at one place.
   ref array<vector> points = {};
-  AIWaypoint order;
   // The squad that pins it, where both stand, and how often it was in sight.
   SCR_AIGroup enemy;
   vector place;
@@ -223,19 +219,12 @@ class StavkaHqDropsSmoke
     return StavkaHqSquads.NavPoint(squad.group, asked, "30 60 30", note);
   }
 
-  void SwitchOff()
-  {
-    array<AIAgent> agents = {};
-    squad.group.GetAgents(agents);
-    foreach (AIAgent agent : agents) agent.SetPermanentLOD(AIAgent.GetMaxLOD());
-  }
-
   // Dry ground on the way to the first base, and a place ahead of it in plain view
-  // for the enemy squad.
+  // for the enemy squad. Near first: at 60 m neither squad saw the other.
   bool Field()
   {
     array<float> distances = {400, 500, 600, 300};
-    array<float> aheads = {60, 50, 40, 30};
+    array<float> aheads = {40, 30, 50, 60};
     foreach (float metres : distances)
     {
       for (int turn = 0; turn < 8; turn++)
@@ -502,18 +491,6 @@ class StavkaHqDropsSmoke
       Check(there >= StavkaHqSquads.SQUAD_SOLDIERS, "ahead: the others follow into the seizing area", there.ToString() + " of " + squad.alive.ToString() + " after " + Math.Round(waited).ToString() + " s;" + Say());
       if (!Check(Field(), "there is open ground near the first base")) { Finish("no open ground"); return; }
       squad.bannedTask = "";
-      Put(place);
-      executor.Seize(squad, firstTask, now, false);
-      order = squad.waypoint;
-      SwitchOff();
-      Enter("off", now);
-      return;
-    }
-    if (phase == "off")
-    {
-      if (waited < OFF_SECONDS) return;
-      Check(squad.phase == "moving" && squad.taskId == firstTask && order && squad.waypoint == order, "off: a squad the engine has switched off keeps its order", "after " + Math.Round(waited).ToString() + " s;" + Say());
-      StavkaCoreSmoke.KeepAwake(squad.group);
       Put(place);
       executor.Seize(squad, firstTask, now, false);
       Pin();

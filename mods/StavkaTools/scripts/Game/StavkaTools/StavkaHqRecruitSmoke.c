@@ -29,6 +29,7 @@ class StavkaHqRecruitSmoke
   static const float CLEAR_METRES = 20;
   static const float SPAWN_METRES = 130;
   static const float WALL_SECONDS = 10 * 60;
+  static const int FAKE_PLAYER_ID = 4247;
   // Pays a fire team, but not also the soldiers a player may want there.
   static const int SHORT = 500;
   // Half a loadout and four soldiers.
@@ -297,6 +298,8 @@ class StavkaHqRecruitSmoke
       {
         first = executor.squads[executor.squads.Count() - 1];
         firstFrom = first.group.GetOrigin();
+        string cost = StavkaHqReport.For(engine);
+        Check(cost.Contains("New squad: " + first.cost.ToString() + " supplies from the main base, "), "to the side's players that base is the main base", cost);
       }
       home.SetSupplies(home.GetSuppliesMax());
       point.SetSupplies(point.GetSuppliesMax());
@@ -312,6 +315,9 @@ class StavkaHqRecruitSmoke
       if (Check(bought && bought.payer == StavkaHqSquads.BaseLabel(point) && bought.before - bought.after == bought.price && home.GetSupplies() == home.GetSuppliesMax(), "the control point nearer to the task pays the catalog price for the next squad, and the HQ nothing", second))
       {
         Check(point.GetSupplies() >= KEPT, "and keeps what its players need", Name(point));
+        string told = StavkaHqReport.For(engine);
+        string wanted = "New squad: " + bought.price.ToString() + " supplies from " + StavkaGroups.BaseName(point, "") + ", " + Math.Round(point.GetSupplies()).ToString() + " left there.";
+        Check(told.EndsWith(wanted), "the side's players read what it cost and what is left", told);
         marcher = executor.squads[executor.squads.Count() - 1];
         marchFrom = marcher.group.GetOrigin();
         Enter("march", now);
@@ -328,9 +334,42 @@ class StavkaHqRecruitSmoke
       if (waited < MARCH_SECONDS && !there) return;
       March(marcher, marchFrom, point, "its four soldiers stand up there, clear of where players spawn, and walk to the task");
       if (first) March(first, firstFrom, home, "so do those of the squad recruited at the HQ");
+      Words();
       Choices();
+      StavkaHq.Handler().SetFactionCommander(hq.OwnFaction(), FAKE_PLAYER_ID);
+      Check(StavkaHqSeatView.ReportFor(hq.OwnFaction()).IsEmpty(), "nothing is told while a player commands the side", StavkaHqSeatView.ReportFor(hq.OwnFaction()));
       Finish("complete");
     }
+  }
+
+  // What the side's players read of its squads. The second one's state is set
+  // for the length of a question.
+  void Words()
+  {
+    string there = StavkaGroups.BaseName(target, "");
+    Said("Squads: 2 to " + there + ".", "the side's players read where its squads are going");
+    string taskId = marcher.taskId;
+    string was = marcher.phase;
+    marcher.phase = "holding";
+    Said("Squads: 1 to " + there + ", 1 taking " + there + ".", "one at the base of its task takes it");
+    marcher.taskId = "";
+    Said("Squads: 1 to " + there + ", 1 holding " + there + ".", "one that stayed at a taken base holds it");
+    marcher.phase = "idle";
+    Said("Squads: 1 to " + there + ", 1 waiting.", "one with no task waits");
+    marcher.phase = "player";
+    Said("Squads: 1 to " + there + ".", "one a player has is not told of");
+    marcher.taskId = taskId;
+    marcher.phase = was;
+    string enemy = "USSR";
+    if (engine == "USSR") enemy = "US";
+    string read = StavkaHqSeatView.ReportFor(GetGame().GetFactionManager().GetFactionByKey(enemy));
+    Check(read.IsEmpty() && StavkaHqSeatView.ReportFor(null).IsEmpty(), "the other side's players read nothing of it, nor does one of no side", read);
+  }
+
+  void Said(string expected, string label)
+  {
+    string got = StavkaHqReport.Squads(executor);
+    Check(got == expected && StavkaHqReport.For(engine).StartsWith(expected), label, StavkaHqReport.For(engine));
   }
 
   void March(StavkaHqSquad squad, vector from, SCR_CampaignMilitaryBaseComponent base, string label)

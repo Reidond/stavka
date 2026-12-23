@@ -6,7 +6,7 @@
 // the faction does not stand still. A server with a small cap on squads gets
 // there soonest: with four squads mostly within 40 minutes, with twelve in one
 // to five hours.
-import { assert, choice, type Choice, host, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, host, test } from "@anomaly/tear/mbt";
 
 import { type Stack, stavka } from "../support/stack.ts";
 import { connect, disconnect, fullTick, tickReply } from "../support/wire.ts";
@@ -20,9 +20,6 @@ const DECISION_MS = 300;
 const DECISIONS = 8;
 /** Well above the ten minutes the rules remember a base's defenders and gather for it. */
 const STANDSTILL_MINUTES = 15;
-
-/** Worn squads fill the cap and stand guard for good. */
-const ISSUE = "https://github.com/Reidond/stavka/issues/300";
 
 type Act =
   | {
@@ -47,6 +44,7 @@ interface Match {
 
 interface View {
   readonly still: number;
+  readonly squads: string;
   readonly refused: string | null;
 }
 
@@ -108,6 +106,9 @@ const long = host<Match, Act, null, View>({
   },
   observe: (match) => ({
     still: match.longest,
+    squads: (match.game?.squads ?? [])
+      .map(({ strength, status }) => `${strength} ${status}`)
+      .join(", "),
     refused: match.refused,
   }),
   async close(match) {
@@ -144,11 +145,13 @@ export default test<Act, { started: boolean }, { stavka: typeof long }>({
     w.hosts.stavka.send(action);
   },
   check(w) {
-    const { still, refused } = w.snapshots.stavka;
+    const { still, squads, refused } = w.snapshots.stavka;
     assert(refused === null, "the-game-is-answered", `a tick was answered ${refused}`);
-    // A base could be taken, manpower was at its cap, and nobody was ordered anywhere or attacked.
-    if ((still * DECISION_SECONDS) / 60 >= STANDSTILL_MINUTES) {
-      knownBug("the-commander-keeps-playing", { issue: ISSUE });
-    }
+    const minutes = Math.round((still * DECISION_SECONDS) / 60);
+    assert(
+      minutes < STANDSTILL_MINUTES,
+      "the-commander-keeps-playing",
+      `for ${minutes} minutes a base could be taken, manpower was at its cap, and nobody was ordered anywhere or attacked; the squads now: ${squads}`,
+    );
   },
 });

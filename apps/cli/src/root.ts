@@ -63,6 +63,14 @@ const pageList = (page: Page, commands: ReadonlyArray<ListedCommand>): string =>
   ].join("\n");
 };
 
+/** The commands that ask before they act, as the table marks them. */
+const confirmed = (commands: ReadonlyArray<ListedCommand>): string =>
+  commands
+    .flatMap(({ command: { path, confirms } }) =>
+      confirms === false ? [] : [`${path.join(" ")}${confirms === true ? "" : ` (${confirms})`}`],
+    )
+    .join(", ");
+
 const rootDescription = (commands: ReadonlyArray<ListedCommand>): string =>
   [
     "The operator's command line for Stavka: every view and action of the web UI, over the same operator API, as the signed-in owner.",
@@ -74,7 +82,7 @@ const rootDescription = (commands: ReadonlyArray<ListedCommand>): string =>
     "`stavka <command> --help` says which page and control a command matches, which endpoint it calls, and what it confirms.",
     "",
     "Output: text on stdout; --json prints the operator API's answer instead. What a dialog of the web UI would say, and every failure, goes to stderr; with --json as one JSON document per line, { note } or { error }.",
-    "Destructive actions (stop, restart, install, end mission, revoke, rewrite) print their dialog and ask; --yes confirms. Without --yes they are refused when stdin or stdout is not a terminal.",
+    `These print their dialog and ask; --yes confirms: ${confirmed(commands)}. Without --yes they are refused when stdin or stdout is not a terminal.`,
     `Exit codes: 0 done; ${EXIT_CODES.failure} failed; ${EXIT_CODES.usage} wrong usage; ${EXIT_CODES.unauthorized} unauthorized (no Access token, or not the owner); ${EXIT_CODES.not_found} not found; ${EXIT_CODES.refused} refused (a conflict, a rejected probe, or not confirmed).`,
     "",
     `Origin: ${DEFAULT_ORIGIN}, or ${ORIGIN_VARIABLE}. Authentication: the owner's Cloudflare Access token from \`cloudflared access token -app=<origin>\`; sign in once with \`cloudflared access login <origin>\`. ${CLOUDFLARED_VARIABLE} names another cloudflared.`,

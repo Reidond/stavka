@@ -54,6 +54,9 @@ so.
   every run fails, and the monitor
   ([apps/stavka/README.md](../../apps/stavka/README.md), "The alarm") sends its
   e-mail after ten minutes.
+- **Restart the game servers after the Commander went back past a protocol
+  addition.** A running game keeps sending the reports the newer Commander asked
+  it for, and the older one refuses every tick that carries one (400).
 - **A rollback reaches a running match in the same two steps as a deployment.**
   The Worker is the older one at once, the object up to five minutes later, with
   the same restart.

@@ -12,8 +12,8 @@ fast enough but break the 50 ms frame rule (S7). Three things found on the way m
 2. The engine already rests far soldiers. Once anyone is on the server, a soldier more than about
    1 km from every observer has his AI switched off and no longer counts against the 128, unless he
    is pinned. He keeps his wounds, ammunition and place. That is most of step 1, for free.
-3. The same rule stops the HQ seat's own squads, which nobody pins. That needs a fix before any
-   work on scale.
+3. The same rule stopped the HQ seat's own squads, which nobody pinned. Fixed the same day: the seat
+   now keeps its squads awake (`mods/Stavka/README.md`, "Awake far from the players").
 
 Every claim is marked by how it is known:
 
@@ -448,9 +448,14 @@ for 20 s at a time:
 | 1000 m                   | One stands, the three nearer ones walk | Walk                       | 20 of 24                  |
 | 700, 400 m               | Walk                                   | Walk                       | 24 of 24                  |
 
-`StavkaGroups` pins the direct squads. Nothing pins the HQ seat's. With the seat's own code, four
-squads on the march stopped (0 m in 30 s) when the only observer was 4 km away, and walked again
+`StavkaGroups` pins the direct squads. Nothing pinned the HQ seat's then. With the seat's own code,
+four squads on the march stopped (0 m in 30 s) when the only observer was 4 km away, and walked again
 with it at 400 m. None of the three live matches of 2026-12-23 had a player, so none could show this.
+`StavkaHqSquads.StayAwake` pins them since.
+
+A soldier at rest is not safe either: when a side captures a base, the game deletes every resting
+soldier in its area (`SCR_SeizingComponent.IsDisabledAI`; measured, 0 of 4 left). A plan that lets
+squads rest must keep them out of base areas, or despawn them itself.
 
 **The limit can be raised.** `SetLimitOfActiveAIs(200)` gave 202 active soldiers. Standing and walking:
 56 to 60 FPS. In a fight kept going everywhere at once: 45 to 60 FPS with 128, 23 to 45 with 200.

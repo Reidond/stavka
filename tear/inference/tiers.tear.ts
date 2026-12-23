@@ -26,6 +26,7 @@ import {
 const CANDIDATES: Record<Tier, ReadonlyArray<string | null>> = {
   "stavka/sergeant": [
     "typesafe/jev-1.13.0",
+    "typesafe/jev-1.14.0",
     "anthropic/claude-haiku-5.5",
     "anthropic/claude-opus-5.6",
     null,
@@ -43,6 +44,7 @@ const CANDIDATES: Record<Tier, ReadonlyArray<string | null>> = {
 /** The README's price table. */
 const PRICED = new Set([
   "typesafe/jev-1.13.0",
+  "typesafe/jev-1.14.0",
   "anthropic/claude-haiku-5.5",
   "anthropic/claude-sonnet-5.5",
   "anthropic/claude-opus-5.5",
@@ -52,6 +54,8 @@ const isAlias = (model: string): boolean => /latest$/i.test(model);
 
 type Setting = { readonly model: string; readonly daily_spend_cap_usd: number } | null;
 type Mapping = Record<Tier, Setting>;
+/** How the provider answers the probes of a save: all of them, or all but those of the last model. */
+type Probes = "ok" | "rejected" | "last-rejected";
 
 type Act =
   | {
@@ -60,8 +64,7 @@ type Act =
       readonly commander: number;
       readonly heavy: number;
       readonly cap: number;
-      /** How the provider answers the probes this save causes. */
-      readonly probes: "ok" | "rejected";
+      readonly probes: Probes;
     }
   | { readonly op: "classify" }
   | { readonly op: "decide"; readonly tier: "stavka/commander" | "stavka/heavy" };
@@ -73,7 +76,7 @@ interface State {
   start: Mapping;
   /** What the saves of this step asked for, how their probes were answered, and the ones saved. */
   saves: Mapping[];
-  probes: Array<"ok" | "rejected">;
+  probes: Probes[];
   accepted: Mapping[];
 }
 
@@ -106,13 +109,13 @@ const probeAnswer = (probes: "ok" | "rejected") =>
       };
 
 /** The documented outcome of a save that is alone in its step. */
-const expectedSave = (start: Mapping, wanted: Mapping, probes: "ok" | "rejected"): number => {
+const expectedSave = (start: Mapping, wanted: Mapping, probes: Probes): number => {
   const changed = TIER_NAMES.flatMap((tier) => {
     const model = wanted[tier]?.model;
     return model === undefined || model === start[tier]?.model ? [] : [model];
   });
   if (changed.some((model) => isAlias(model) || !PRICED.has(model))) return 400;
-  if (changed.length > 0 && probes === "rejected") return 409;
+  if (changed.length > 0 && probes !== "ok") return 409;
   return 200;
 };
 
@@ -131,13 +134,14 @@ export default test<Act, State, { inference: typeof inference }>({
         "save",
         g.object({
           op: "save" as const,
-          sergeant: g.int(0, 4),
+          sergeant: g.int(0, 5),
           commander: g.int(0, 3),
           heavy: g.int(0, 2),
           cap: g.element([0, 1, 50]),
-          probes: g.frequency<"ok" | "rejected">(
+          probes: g.frequency<Probes>(
             [3, g.constant("ok")],
             [1, g.constant("rejected")],
+            [2, g.constant("last-rejected")],
           ),
         }),
         2,
@@ -185,7 +189,13 @@ export default test<Act, State, { inference: typeof inference }>({
         upstream: probed.map((model) => ({
           lacks: "{trial}",
           model: calledAs(model),
-          answer: probeAnswer(action.probes),
+          answer: probeAnswer(
+            action.probes === "last-rejected"
+              ? model === probed.at(-1)
+                ? "rejected"
+                : "ok"
+              : action.probes,
+          ),
         })),
       } satisfies Call);
       state.probes.push(action.probes);
