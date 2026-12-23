@@ -4,7 +4,7 @@
 // trial is one game session and one tab.
 import { host } from "@anomaly/tear/mbt";
 
-import { FACTION, type Stack, stavka, TIERS } from "./stack.ts";
+import { FACTION, LIST_OF_SESSIONS, type Stack, stavka, TIERS } from "./stack.ts";
 import { Edge, type Link, type Look, settled, Tab, type Write } from "./war-room.ts";
 import {
   connect,
@@ -32,8 +32,8 @@ export type Call =
   | { readonly as: "mission"; readonly seat: Seat }
   /** The owner grants AI for the running mission, or the later ones too, from elsewhere. */
   | { readonly as: "grant"; readonly later?: true; readonly lastsMs?: number }
-  /** The Commander's session fails every call from now on, or works again. */
-  | { readonly as: "broken"; readonly broken: boolean }
+  /** The Commander's object for the session, or for the list of sessions, fails every call from now on; `null`: none. */
+  | { readonly as: "broken"; readonly broken: "session" | "list" | null }
   /** The provider refuses the general's calls from now on, or answers them again. */
   | { readonly as: "model"; readonly refuses: boolean }
   /** The model writes this as the debrief when the mission ends under a grant. */
@@ -331,7 +331,16 @@ export const ownerTabHost = (
           await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
           return true;
         case "broken":
-          await stack.broken(call.broken ? [{ named: [session, FACTION], how: "fails" }] : []);
+          await stack.broken(
+            call.broken === null
+              ? []
+              : [
+                  {
+                    named: call.broken === "list" ? [LIST_OF_SESSIONS] : [session, FACTION],
+                    how: "fails",
+                  },
+                ],
+          );
           return true;
         case "model":
           await stack.clearScript(trial.refusals);
