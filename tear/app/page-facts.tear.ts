@@ -12,7 +12,8 @@
 //   probes included.
 // - probes-of-the-day: the page says how many probes the day had and what they
 //   cost of the 1 dollar they may cost together, and says that there was no
-//   usage only when there were no probes either. Every trial begins with a
+//   usage only when there were no probes either, also right after a probe that
+//   failed and after a save that was refused for one. Every trial begins with a
 //   probe, so the first one sees a day on which nothing else was called.
 // - lost-calls-are-told: the page says how many calls were open when the service
 //   restarted and what is counted for them, and nothing while there were none.
@@ -25,11 +26,14 @@ import { type Choice, choice, expect, g, generated, test } from "@anomaly/tear/m
 import type { Game } from "../host-agent/support/fake-podman.ts";
 import { type Call, ownerPages, type Snap, type Tier } from "../support/owner-pages.ts";
 
+const OPUS = "anthropic/claude-opus-5.6";
 const TIERS: ReadonlyArray<Tier> = ["stavka/sergeant", "stavka/commander", "stavka/heavy"];
 
 type Act =
   | { readonly op: "spend"; readonly tier: Tier; readonly tokens: number }
   | { readonly op: "probe"; readonly tokens: number; readonly restart: boolean }
+  /** The owner saves another model for the general, which the provider refuses. */
+  | { readonly op: "refused-save" }
   /** The page is opened this many days after a call of the Commander's. */
   | { readonly op: "days"; readonly days: number }
   /** An install that waits for no bridge that is not there at once. */
@@ -69,6 +73,7 @@ const OTHERS: ReadonlyArray<Choice<Act>> = [
     }) as never,
     3,
   ),
+  choice<Act>({ op: "refused-save" }),
   choice<Act>({ op: "days", days: 1 }),
   choice<Act>({ op: "days", days: 6 }),
   generated<Act>(
@@ -81,14 +86,14 @@ const OTHERS: ReadonlyArray<Choice<Act>> = [
   ),
 ];
 
-export default test<Act, { probed: boolean }, { page: typeof page }>({
+export default test<Act, { last: Act | null }, { page: typeof page }>({
   id: "app-page-facts",
   maxSteps: 8,
   hosts: { page },
-  state: () => ({ probed: false }),
-  choices: (w): Choice<Act>[] => [PROBE, ...(w.state.probed ? OTHERS : [])],
+  state: () => ({ last: null }),
+  choices: (w): Choice<Act>[] => [PROBE, ...(w.state.last === null ? [] : OTHERS)],
   act(w, action) {
-    w.state.probed = true;
+    w.state.last = action;
     const calls: ReadonlyArray<Call> =
       action.op === "install"
         ? [
@@ -103,18 +108,24 @@ export default test<Act, { probed: boolean }, { page: typeof page }>({
           ? [
               { as: "open", page: "models" },
               { as: "probe", tokens: action.tokens, restart: action.restart },
-              // Its probe failed, and the page reads the usage after an answer.
-              ...(action.restart ? [{ as: "open", page: "models" } as const] : []),
             ]
-          : [
-              ...(action.op === "spend"
-                ? [{ as: "spend", tier: action.tier, tokens: action.tokens } as const]
-                : [
-                    { as: "spend", tier: "stavka/commander", tokens: 100_000 } as const,
-                    { as: "days", days: action.days } as const,
-                  ]),
-              { as: "open", page: "models" },
-            ];
+          : action.op === "refused-save"
+            ? [
+                { as: "open", page: "models" },
+                { as: "refuse", model: OPUS },
+                { as: "fill", name: "Exact model", nth: 1, value: OPUS },
+                { as: "press", name: "Save mapping" },
+                { as: "refuse", model: null },
+              ]
+            : [
+                ...(action.op === "spend"
+                  ? [{ as: "spend", tier: action.tier, tokens: action.tokens } as const]
+                  : [
+                      { as: "spend", tier: "stavka/commander", tokens: 100_000 } as const,
+                      { as: "days", days: action.days } as const,
+                    ]),
+                { as: "open", page: "models" },
+              ];
     for (const call of calls) w.hosts.page.send(call);
   },
   check(w) {
@@ -125,6 +136,17 @@ export default test<Act, { probed: boolean }, { page: typeof page }>({
       const ofToday = usage.filter(({ day }) => day === today);
       const shown = (pattern: string) =>
         [...look.text.matchAll(new RegExp(pattern, "g"))].map((match) => units(match[1]));
+      const probed = probes.filter(({ day }) => day === today);
+      const told = /Probes today \(UTC\): ([\d,]+) calls?, \$([\d,.]*\d) of the \$1\.00/.exec(
+        look.text,
+      );
+      const calls = Number(told?.[1]?.replaceAll(",", ""));
+      const made = probed.reduce((sum, row) => sum + row.calls, 0);
+      const { last } = w.state;
+      const failed = last?.op === "refused-save" || (last?.op === "probe" && last.restart);
+      if (failed && calls < made) {
+        knownBug("probes-of-the-day", { issue: "https://github.com/Reidond/stavka/issues/236" });
+      }
       expect(
         {
           header: shown(`Spend today${USD}`),
@@ -139,19 +161,15 @@ export default test<Act, { probed: boolean }, { page: typeof page }>({
         ),
         week: [spent([...usage, ...probes])],
       });
-      const probed = probes.filter(({ day }) => day === today);
-      const told = /Probes today \(UTC\): ([\d,]+) calls?, \$([\d,.]*\d) of the \$1\.00/.exec(
-        look.text,
-      );
       expect(
         {
-          calls: Number(told?.[1]?.replaceAll(",", "")),
+          calls,
           spent: units(told?.[2]),
           noUsage: look.text.includes("No usage"),
         },
         "probes-of-the-day",
       ).toEqual({
-        calls: probed.reduce((sum, { calls }) => sum + calls, 0),
+        calls: made,
         spent: spent(probed),
         noUsage: usage.length + probes.length === 0,
       });
