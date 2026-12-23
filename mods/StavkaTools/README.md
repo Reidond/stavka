@@ -476,7 +476,7 @@ navmesh, at least 20 m from every place the game spawns players at and within
 130 m of the respawn point, and that within two minutes nobody is within 20 m
 of the place and at least four of the five are 60 m on the way. One may hang on
 something farther on, which the log shows with the soldier's position: at the
-St Philippe harbour one climbs a wall by the fuel pump, 28 m on, and stays there.
+St Philippe harbour one climbs 3 m up by the fuel pump, 28 m on, and stays there.
 A team that does not set out may have no way to that base: it is sent to
 a place players respawn at, and must get there within a minute. Nothing harms the
 teams, so the map's own mines on the way do not count. It also logs how many of
