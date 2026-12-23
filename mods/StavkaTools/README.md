@@ -51,6 +51,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
+| `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqPlayer 1` | A real player takes the role | `stavka-hq-player-smoke-result.json` |
@@ -290,6 +291,32 @@ native HQ seat" with these arguments:
 
 The player takeover in this run is simulated. A real client takeover is a
 separate test.
+
+## What squads may take and hold
+
+`-stavkaSmoke 1 -stavkaSmokeHqLimits 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqLimitsSmoke.c` on Conflict HQ Commander, about thirteen minutes, with
+no player. The seat is a real bridge with `hq_squads` and `hq_construction` on.
+The run makes Seize tasks with the game's own call on the three bases nearest
+the HQ, and the seat's own code recruits, sends and holds. What takes a match
+hours is made: supplies are filled or emptied, the engine's AI limit is lowered,
+squads are deleted, a squad is moved to its target, and a base changes hands by
+the game's owner change. It checks that:
+
+- the squads leave the HQ a player's loadout and the crew of the next build, and
+  that crew can still be recruited;
+- with an empty engineer truck the HQ keeps a load for it, a full HQ still pays
+  a squad then, and with a full truck the supplies kept before pay one;
+- with the truck half empty, as after a build, the squads leave the HQ a crew and
+  what the truck lacks, and the next build is still offered;
+- in the last tenth of the AI limit Stavka recruits none while the game's own
+  test for a player's barracks still passes;
+- a seat's soldiers stay within a quarter of the limit;
+- one squad stays at a base the side took, the one that stood there; it does not
+  leave in the first five minutes, leaves later for a task no other squad can be
+  had for, and does not go on holding a base the side lost;
+- squads that die at one task are replaced twice, the other task gets its squads
+  too, and after the wait the first gets squads again.
 
 ## Construction after a takeover
 
