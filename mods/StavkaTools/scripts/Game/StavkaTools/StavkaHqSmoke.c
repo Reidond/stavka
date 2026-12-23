@@ -129,8 +129,11 @@ class StavkaHqSmoke
     Check(hiddenWrong == 0, "bases out of radio range read as the map draws them", hidden.ToString() + " out of range");
 
     Faction rival = GetGame().GetFactionManager().GetFactionByKey(Other());
-    Check(hq.seatView != null && StavkaHqSeatComponent.GetInstance() == hq.seatView, "the map header flag entity is spawned");
-    Check(!StavkaHqSeatComponent.Controls(faction) && !StavkaHqSeatComponent.Controls(rival), "no grant: the map header is the game's own");
+    // As far as a server can tell that a client gets the flag: replication has
+    // the component it stands on. That a client then shows it, only a client says.
+    RplId flag = Replication.FindItemId(handler);
+    Check(flag != RplId.Invalid() && Replication.FindItem(flag) == handler, "replication has the map header's flag, so clients can get it");
+    Check(!StavkaHqSeatView.Controls(faction) && !StavkaHqSeatView.Controls(rival), "no grant: the map header is the game's own");
 
     if (hq.options.IsEmpty()) { CheckNoAction(faction, rival); Finish(); return; }
     int offered = hq.options.Count();
@@ -141,7 +144,7 @@ class StavkaHqSmoke
     Check(receipt == "failed:hq_option_unavailable" && own == SeizeTasks(config.engineFaction), "no grant, no selection", receipt);
     hq.granted = true;
     hq.Publish();
-    Check(StavkaHqSeatComponent.Controls(faction) && !StavkaHqSeatComponent.Controls(rival), "a live grant: the map header reads AI (Stavka) for this faction only");
+    Check(StavkaHqSeatView.Controls(faction) && !StavkaHqSeatView.Controls(rival), "a live grant: the map header reads AI (Stavka) for this faction only");
     receipt = Run("spawn_group", "", 0);
     Check(receipt == "failed:hq_mode_legacy_disabled" && registry.groups.IsEmpty(), "a squad order is refused in HQ mode", receipt);
     receipt = Run("select_hq_task", first.id, hq.revision + 7);
@@ -168,17 +171,17 @@ class StavkaHqSmoke
     receipt = Run("select_hq_task", "seize:1", hq.revision);
     Check(receipt == "failed:hq_seat_held_by_player", "a player commander: selection refused", receipt);
     Check(SeizeTasks(config.engineFaction) == 1 && SCR_TaskSystem.GetTaskFromTaskID(expectedId, false) != null, "a player commander: no task added or removed");
-    Check(!StavkaHqSeatComponent.Controls(faction), "a player commander: the map header shows the game's own name");
+    Check(!StavkaHqSeatView.Controls(faction), "a player commander: the map header shows the game's own name");
 
     handler.SetFactionCommander(faction, SCR_Faction.AI_COMMANDER_ID);
     hq.Refresh();
     Check(hq.seat == "vacant" && SeizeTasks(config.engineFaction) == 1, "the role vacant again: the seat is Stavka's and the fill stays paused");
-    Check(StavkaHqSeatComponent.Controls(faction), "the role vacant again: the map header reads AI (Stavka) again");
+    Check(StavkaHqSeatView.Controls(faction), "the role vacant again: the map header reads AI (Stavka) again");
 
     // The bridge stops: the game's AI commander is the game's again.
     hq.Release("smoke");
     int after = SeizeTasks(config.engineFaction);
-    Check(!StavkaHqSeatComponent.Controls(faction), "release: the map header is the game's own");
+    Check(!StavkaHqSeatView.Controls(faction), "release: the map header is the game's own");
     Check(after >= 1 && SCR_TaskSystem.GetTaskFromTaskID(expectedId, false) != null, "release keeps the selected task", after.ToString() + " seize tasks");
     Check(after == offered, "release resumes the game's own fill on every base it offered", offered.ToString() + " offered, " + after.ToString() + " seize tasks");
     Finish();
@@ -194,7 +197,7 @@ class StavkaHqSmoke
     int own = SeizeTasks(config.engineFaction);
     hq.granted = true;
     hq.Publish();
-    Check(StavkaHqSeatComponent.Controls(faction) && !StavkaHqSeatComponent.Controls(rival), "no action: a live grant still reads AI (Stavka)");
+    Check(StavkaHqSeatView.Controls(faction) && !StavkaHqSeatView.Controls(rival), "no action: a live grant still reads AI (Stavka)");
     string receipt = Run("select_hq_task", "seize:1", hq.revision);
     Check(receipt == "failed:hq_option_unavailable" && SeizeTasks(config.engineFaction) == own, "no action: a selection with nothing offered is refused and adds no task", receipt);
     hq.Refresh();
@@ -202,7 +205,7 @@ class StavkaHqSmoke
     hq.Release("smoke");
     int after = SeizeTasks(config.engineFaction);
     Check(after == own, "no action: the game's own fill also finds nothing to task", own.ToString() + " before, " + after.ToString() + " after release");
-    Check(!StavkaHqSeatComponent.Controls(faction), "release: the map header is the game's own");
+    Check(!StavkaHqSeatView.Controls(faction), "release: the map header is the game's own");
   }
 
   // With `-stavkaSmokeHqStart 1` the run directory holds a placeholder

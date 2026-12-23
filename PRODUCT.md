@@ -752,12 +752,15 @@ covering the same endpoints.
 
 | Page | Shows | Actions |
 |---|---|---|
-| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend | Open a session |
+| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session |
 | Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log, and the log and result of its earlier matches; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
-The shell shows the deployed commit and warns when the three services differ.
+The shell shows the deployed commit and warns when the three services differ, and while the
+alarm has something to say. The app makes the alarm's check every two minutes on its own; a
+monitor in the Cloudflare account can send the owner an e-mail when it fails
+(`apps/stavka/README.md`, "The alarm").
 
 There is one origin. Test sessions are separated by `session_id` and by AI
 being off until granted, not by a staging hostname: the addon refuses any
@@ -867,7 +870,7 @@ longer keeps.
 
 **Receipts.** `command_results` entries carry `command_id`, a `status` of
 `accepted`, `completed` or `failed`, and a `reason` on failure such as
-`invalid_position`, `reinforcement_limit`, `group_not_controllable`,
+`invalid_position`, `reinforcement_limit`, `ai_limit`, `group_not_controllable`,
 `destination_not_reached`, `native_capture_is_engine_owned` or `control_lost`
 (a player took the squad). A `select_hq_task` fails with `hq_revision_stale`,
 `hq_option_unavailable`, `hq_seat_held_by_player`, `hq_native_refused` or
@@ -890,14 +893,17 @@ resent until the tick that carried them is acknowledged.
 **Limits.** 900,000 bytes per body; 64 commands per reply; 256 receipts and
 256 events per tick; 32 options and 32 tasks in `hq`; text fields 1–128
 characters (UTF-16 code units) with no control characters, escaped ones
-included, and no leading or trailing whitespace; coordinates finite, within
-±1,000,000, three decimal places. A body over a limit is refused whole (400,
-or 413 for its size).
+included, and no space at either end (the plain one: the game's own `Trim`
+takes no other off); coordinates finite, within ±1,000,000, three decimal
+places. A body over a limit is refused whole (400, or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
 the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
-resent up to three times. In a native-seat epoch three failed requests in a
+resent up to three times, and for a 401 or 403 on a session that was connected,
+which is retried in the same way for ten minutes before it stops the bridge
+(a key that is being replaced is refused for a while). Each case is one line in
+the server log (`mods/Stavka/README.md`, "When Stavka does not command"). In a native-seat epoch three failed requests in a
 row lend the seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
@@ -937,11 +943,16 @@ owner, 2026-12-22: the published addon holds only the product.*
 ### Direct squads: what the backend can rely on
 
 - **Squads and manpower.** Squads are spawned from an allowlist of native
-  prefabs. Each costs six manpower, under a group cap (default 12, maximum 20:
-  the server stops at 128 AI characters, and 20 squads of six leave eight for
-  the mission's own). A spawn that ends in a failed receipt deletes its squad
-  and returns the six. A squad that is still forming up takes no order: it fails
-  with `group_initializing`.
+  prefabs. Each costs six manpower, under a group cap (default 12, maximum 20).
+  A spawn that ends in a failed receipt deletes its squad and returns the six. A
+  squad that is still forming up takes no order: it fails with
+  `group_initializing`.
+- **Room for players' soldiers.** The engine stops at 128 active AI, and then
+  refuses the soldiers a player asks for at a barracks. No squad appears that
+  would take the commander's soldiers above half of that limit (ten whole squads
+  of six) or all active AI above 90% of it, the rule of the native seat's squads
+  below. Such a spawn fails with `ai_limit`, and the group cap on the wire is
+  then the number of squads there are, so the Commander does not ask for more.
 - **Income.** Every campaign base the faction holds, its headquarters
   included, returns one manpower a minute, never above the manpower the mission
   started with (48 by default). With the Commander's reserve of 12 that is six
@@ -1047,9 +1058,6 @@ direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
 the model's intent in one line under it, and the side's players get a popup when
 Stavka takes, hands over or takes back the seat. The other side is told neither.
-On a real client all of it works only when the addon has its resource database,
-as a packed one has; from loose files, as on the live host, the header reads
-"AI" and no popup comes (#278).
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.
