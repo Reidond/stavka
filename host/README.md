@@ -308,11 +308,14 @@ starts no machine when it is under 40; only the operator may decide otherwise,
 with `--spend-last-starts`. When Boat has no machine for the moment, it tries
 again each minute, five times in all.
 
+A run of hours (`mods/StavkaTools/README.md`, "A long evening") goes on when the
+connection to the machine breaks, and the script finds it again.
+
 What keeps it apart from everything else:
 
 - The container has no network, and the machine reaches nothing but Boat. The
-  script refuses a `stavka.json` with credentials, and the machine is made
-  without the account's stored secrets.
+  script refuses a `stavka.json` with any other credential than the word
+  `placeholder`, and the machine is made without the account's stored secrets.
 - The machine is deleted at the end, also after a signal. If the script itself is
   killed, Boat erases the machine within 20 minutes of the run's limit, and one
   that `--keep` left an hour after it.
@@ -1002,7 +1005,8 @@ document says `"ok": true`.
   the tick id echoed. The first reply it would not accept ends the run.
 - Follows the addon on retries (5xx, 408, 429, a timeout and an empty-body 400
   are retried with the identical body and its 2, 4, 8 … s backoff; any other
-  4xx stops), on the full snapshot interval a reply sets, and on
+  4xx stops, also the 401 or 403 that the addon waits out for 10 minutes on a
+  session it had connected), on the full snapshot interval a reply sets, and on
   `request_full_snapshot`: where the capture holds a delta, it sends a full
   snapshot folded from the bodies so far (`"body": "synthesized_full"`).
 - Always sends the disconnect last, also after a failure or Ctrl-C.
