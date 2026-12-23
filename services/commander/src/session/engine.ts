@@ -1267,6 +1267,14 @@ export const makeSessionEngine = Effect.gen(function* () {
     );
   };
 
+  /**
+   * When a limit is over, if anyone can say. The owner can raise the spend cap
+   * at any time, so its reset at midnight is not waited for: the tier is tried
+   * on the usual backoff, and a request over the cap reaches no provider.
+   */
+  const retryAt = (result: Extract<DecideResult, { readonly status: "limited" }>): number | null =>
+    result.reason === "spend_cap" ? null : result.reset_at_ms;
+
   /** What an inference result that is not `ok` does to the mode. */
   const onModelFailure = (
     state: State,
@@ -1276,7 +1284,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     if (state.meta.mode !== "llm") return;
     if (path === "sergeant") {
       if (result.status === "limited") {
-        suspendSergeants(state, `limited (${result.reason})`, { untilMs: result.reset_at_ms });
+        suspendSergeants(state, `limited (${result.reason})`, { untilMs: retryAt(result) });
       } else if (result.status === "unauthenticated") {
         suspendSergeants(state, "unauthenticated", { flagged: true });
       } else if (state.meta.sergeants_suspended != null) {
@@ -1292,7 +1300,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       return;
     }
     if (result.status === "limited") {
-      enterDegraded(state, `limited (${result.reason})`, { untilMs: result.reset_at_ms });
+      enterDegraded(state, `limited (${result.reason})`, { untilMs: retryAt(result) });
       return;
     }
     if (result.status === "unauthenticated") {

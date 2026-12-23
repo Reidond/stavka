@@ -3,7 +3,7 @@
 // owner can raise the cap at any time, and a refusal costs no request, so the
 // session asks again on the usual backoff (section 5.3: 120 s, doubling to 900
 // s) and does not stay with the rules until the cap's day ends at midnight UTC.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { TIERS } from "../support/stack.ts";
@@ -96,7 +96,6 @@ export default test<Act, State, { stavka: typeof stack }>({
   check(w) {
     const { degradedForMs } = w.snapshots.stavka;
     if (degradedForMs === null || degradedForMs <= LONGEST_MS) return;
-    knownBug("degraded-until-midnight", { issue: "https://github.com/Reidond/stavka/issues/180" });
     assert(
       false,
       "a-reached-cap-is-tried-again-within-the-backoff",
