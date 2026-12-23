@@ -49,7 +49,6 @@ class StavkaHqDropsSmoke
   // after 120 s more.
   static const float PINNED_SECONDS = 270;
   static const float OFF_SECONDS = 135;
-  static const float ENEMY_METRES = 60;
   static const float PLACE_METRES = 6;
 
   ref StavkaRuntime bridge;
@@ -233,13 +232,49 @@ class StavkaHqDropsSmoke
     foreach (AIAgent agent : agents) agent.SetPermanentLOD(lod);
   }
 
-  // A squad of the other side, this far from the squad on its way to the base.
+  // Dry ground on the way to the first base, and a place ahead of it in plain view
+  // for the enemy squad.
+  bool Field()
+  {
+    array<float> distances = {400, 500, 600, 300};
+    array<float> aheads = {60, 50, 40, 30};
+    foreach (float metres : distances)
+    {
+      for (int turn = 0; turn < 8; turn++)
+      {
+        vector way = StavkaHqConstruction.Rotate("0 0 1", turn * 45);
+        place = Ground(At(first) + way * metres);
+        if (!StavkaHqSquads.CanLeave(place)) continue;
+        foreach (float ahead : aheads)
+        {
+          enemyPlace = Ground(At(first) + way * (metres - ahead));
+          if (StavkaHqSquads.CanLeave(enemyPlace) && InView(place, enemyPlace)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  static vector Ground(vector point)
+  {
+    point[1] = GetGame().GetWorld().GetSurfaceY(point[0], point[2]);
+    return point;
+  }
+
+  static bool InView(vector from, vector to)
+  {
+    TraceParam trace = new TraceParam();
+    trace.Flags = TraceFlags.WORLD | TraceFlags.ENTS;
+    trace.Start = from + "0 1.5 0";
+    trace.End = to + "0 1.5 0";
+    return GetGame().GetWorld().TraceMove(trace, null) == 1;
+  }
+
+  // A squad of the other side there.
   void Pin()
   {
     string prefab = "{30ED11AA4F0D41E5}Prefabs/Groups/OPFOR/Group_USSR_FireGroup.et";
     if (engine == "USSR") prefab = "{84E5BBAB25EA23E5}Prefabs/Groups/BLUFOR/Group_US_FireTeam.et";
-    place = executor.Position(squad);
-    enemyPlace = Toward(first, place, vector.DistanceXZ(place, At(first)) - ENEMY_METRES);
     EntitySpawnParams parameters = new EntitySpawnParams();
     parameters.TransformMode = ETransformMode.WORLD;
     parameters.Transform[3] = enemyPlace;
@@ -442,7 +477,10 @@ class StavkaHqDropsSmoke
       foreach (IEntity member : squad.members) if (StavkaHqSquads.Alive(member) && vector.DistanceXZ(member.GetOrigin(), At(second)) <= StavkaHqSquads.SeizeRadius(second)) there++;
       if (there < squad.alive && waited < FOLLOW_SECONDS) return;
       Check(there >= StavkaHqSquads.SQUAD_SOLDIERS, "ahead: the others follow into the seizing area", there.ToString() + " of " + squad.alive.ToString() + " after " + Math.Round(waited).ToString() + " s;" + Say());
-      Send(firstTask, first, 400, now);
+      if (!Check(Field(), "there is open ground near the first base")) { Finish("no open ground"); return; }
+      squad.bannedTask = "";
+      Put(place);
+      executor.Seize(squad, firstTask, now, false);
       order = squad.waypoint;
       SwitchOff(true);
       Enter("off", now);
@@ -453,7 +491,8 @@ class StavkaHqDropsSmoke
       if (waited < OFF_SECONDS) return;
       Check(squad.phase == "moving" && squad.taskId == firstTask && order && squad.waypoint == order, "off: a squad the engine has switched off keeps its order", "after " + Math.Round(waited).ToString() + " s;" + Say());
       SwitchOff(false);
-      Send(firstTask, first, 400, now);
+      Put(place);
+      executor.Seize(squad, firstTask, now, false);
       Pin();
       Enter("pinned", now);
       return;
@@ -463,7 +502,7 @@ class StavkaHqDropsSmoke
     looks++;
     if (EnemyInSight()) seen++;
     if (waited < PINNED_SECONDS && squad.taskId == firstTask) return;
-    Check(seen * 2 > looks, "pinned: the squad has an enemy in sight", "in " + seen.ToString() + " of " + looks.ToString() + " looks, " + ENEMY_METRES.ToString() + " m away");
+    Check(seen * 2 > looks, "pinned: the squad has an enemy in sight", "in " + seen.ToString() + " of " + looks.ToString() + " looks, " + Math.Round(vector.DistanceXZ(place, enemyPlace)).ToString() + " m away");
     Check(squad.phase == "moving" && squad.taskId == firstTask, "pinned: a squad that fights where it stands keeps its task", "after " + Math.Round(waited).ToString() + " s;" + Say());
     Finish("complete");
   }
