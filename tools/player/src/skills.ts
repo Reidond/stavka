@@ -181,8 +181,9 @@ export const tasks = (play: Play) =>
     // The panel takes no click while it slides in.
     for (let now = opened; now !== "closed" && now.tab !== "All"; now = yield* panel) {
       if (tries++ > 3) break;
-      // And the pointer off the panel, where it would cover what is asked next.
-      yield* play.act("wait 300", ...click(now.all.x, now.all.y), "move 960 900 150", "wait 200");
+      yield* play.act("wait 300", ...click(now.all.x, now.all.y), "wait 200");
+      // The pointer would cover what is asked next. If it left with the button, the click is lost.
+      yield* play.act("move 960 900 150", "wait 200");
     }
     const all = yield* expect(
       play,
@@ -424,8 +425,16 @@ const BESIDE = 12;
 /**
  * Go after a squad, along its own track, until it is at a place and the player
  * beside it, on foot. The squad found the way; the player only has to keep to it.
+ * With a task, it also ends when the squad loses that task on the way (`lost`).
  */
-export const follow = (play: Play, id: string, place: Place, near: number, seconds: number) =>
+export const follow = (
+  play: Play,
+  id: string,
+  place: Place,
+  near: number,
+  seconds: number,
+  task?: string,
+) =>
   Effect.gen(function* () {
     const start = yield* Clock.currentTimeMillis;
     const track = yield* play.track(id);
@@ -437,7 +446,6 @@ export const follow = (play: Play, id: string, place: Place, near: number, secon
         }),
       ),
     );
-    const arrived = squad.pipe(Effect.map(({ at }) => distance(at, place) < near));
     const began = yield* play.body;
     const gaps = track.map((point) => distance(began.at, point));
     let next = Math.max(0, gaps.indexOf(Math.min(...gaps)));
@@ -448,10 +456,12 @@ export const follow = (play: Play, id: string, place: Place, near: number, secon
       return track[next] ?? leader;
     });
     while (true) {
-      const { at: leader } = yield* squad;
+      const { at: leader, task: has } = yield* squad;
       const left = Math.round(distance((yield* play.body).at, leader));
       const took = Math.round(((yield* Clock.currentTimeMillis) - start) / 1000);
-      if (left <= BESIDE && (yield* arrived)) return { seconds: took, left };
+      const there = distance(leader, place) < near;
+      if (left <= BESIDE && there) return { seconds: took, left, lost: false };
+      if (task !== undefined && has !== task && !there) return { seconds: took, left, lost: true };
       if (took > seconds) {
         return yield* new SkillFailed({
           skill: "follow",
