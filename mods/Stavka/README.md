@@ -884,8 +884,7 @@ change, the task's completion and the victory.
   other task is open for it.
 - **Standing still.** A squad whose middle gets no further than 10 m in 120 s has
   one new order and then leaves the task in the same way, so another squad may
-  have it.
-  One that stands still inside the seizing area holds there.
+  have it. One that stands still inside the seizing area holds there.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same
     tick.

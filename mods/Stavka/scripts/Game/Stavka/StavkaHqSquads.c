@@ -819,7 +819,7 @@ class StavkaHqSquads
         squad.lastProgressAt = now;
       }
       squad.stuck = now - squad.lastProgressAt > STUCK_SECONDS;
-      squad.dropDistance = distance;
+      squad.dropDistance = vector.DistanceXZ(middle, squad.target.GetOwner().GetOrigin());
       // Without it, the engine completed or dropped it.
       bool given = HasOwnWaypoint(squad);
       if (!given) squad.waypoint = null;
@@ -1141,7 +1141,7 @@ class StavkaHqSquads
     if (!again)
     {
       squad.tries = 0;
-      squad.closest = vector.DistanceXZ(Position(squad), base.GetOwner().GetOrigin());
+      squad.closest = vector.DistanceXZ(Middle(squad), base.GetOwner().GetOrigin());
     }
     vector point = Approach(squad, base, squad.tries, note);
     if (!Give(squad, WP_SEIZE, point, SeizeRadius(base) * 0.4)) { Log(squad.id + " could not be given its waypoint.", LogLevel.WARNING); return; }
