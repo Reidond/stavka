@@ -381,6 +381,15 @@ class StavkaHqHandbackSmoke
       wentOn = true;
       Check(!crew.IsEmpty() && work.StartsWith(crew + " "), which + ": after " + hold.ToString() + " s lent the same squad goes on with the same task", "was " + crew + " for " + taskId + "; now: " + work);
     }
+    // Four soldiers finish a layout in seconds: it may be built by now.
+    StavkaHqBuild finished = Build();
+    if (which == "layout" && finished && finished.doneWhy == "placed_built")
+    {
+      Check(true, label, Math.Round(now - phaseAt).ToString() + " s: " + taskId + " is built");
+      Check(finished.composition == layout && finished.charges == 1, "layout: it is the same layout, with its one charge", finished.charges.ToString() + " charge(s), " + finished.charged.ToString());
+      Enter("built", now);
+      return;
+    }
     if (option && !TaskLive() && hq.InControl())
     {
       // The tick that says so follows the end.
