@@ -11,7 +11,7 @@ import { type Call, stavkaHost } from "../support/host.ts";
 import type { Detail } from "../support/wire.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
-import { grant, refusal, seatDecision } from "./provider.ts";
+import { debrief, grant, refusal, seatDecision } from "./provider.ts";
 import { type Seat, seatCalls, seatConnect, seatTick, SEIZE_AIRPORT } from "./seat.ts";
 
 const ISSUE = "https://github.com/Reidond/stavka/issues/256";
@@ -20,7 +20,9 @@ type Act =
   | { readonly op: "connect" | "grant" | "tick" }
   /** Time passes, and the game reports again. */
   | { readonly op: "later" }
-  | { readonly op: "general"; readonly call: string; readonly how: "well" | "refused" };
+  | { readonly op: "general"; readonly call: string; readonly how: "well" | "refused" }
+  /** An earlier trial's session still asks for its debrief. */
+  | { readonly op: "debrief"; readonly call: string };
 
 interface State {
   game: Game;
@@ -51,11 +53,14 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({ game: newGame(), connected: false, refused: null, lent: false, revision: 1 }),
   choices(w): Choice<Act>[] {
     const { state } = w;
+    const seats = seatCalls(w.calls).map(({ call }) => call.id);
+    const other = w.calls.find(({ id }) => !seats.includes(id));
+    if (other !== undefined) return [choice<Act>({ op: "debrief", call: other.id })];
     if (!state.connected) return [choice<Act>({ op: "connect" })];
     if (state.game.acked === null) return [choice<Act>({ op: "tick" })];
     const detail = w.snapshots.stavka.detail as Detail | null;
     if (detail?.summary.grant === null) return [choice<Act>({ op: "grant" })];
-    const asked = seatCalls(w.calls)[0]?.call.id;
+    const [asked] = seats;
     return [
       choice<Act>({ op: "tick" }),
       ...(asked === undefined
@@ -77,6 +82,10 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.hosts.stavka.send(grant(state.game.epoch, 1000, 3_500_000));
       return;
     }
+    if (action.op === "debrief") {
+      w.services["llm"]?.reply(action.call, debrief());
+      return;
+    }
     if (action.op === "general") {
       state.refused = action.how === "refused" ? 0 : null;
       const answer = action.how === "refused" ? refusal() : seatDecision("Wait.", null);
@@ -86,6 +95,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (action.op === "later") {
       if (state.refused !== null) state.refused += STEP_SECONDS;
       w.hosts.stavka.send({ as: "clock", seconds: STEP_SECONDS });
+      // The Commander looks a quarter second after the report, and nothing shows before.
+      w.hosts.stavka.send({ as: "wait", ms: 500 });
     }
     w.hosts.stavka.send(seatTick(state.game, seat(state)));
   },
