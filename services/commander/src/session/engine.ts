@@ -3870,8 +3870,9 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * The owner's explicit authorization of one `stavka/heavy` call, outside any
-   * grant and charged to none, for the debrief of the match it names. The model-less text stays readable while the
-   * model writes, and comes back if the model fails.
+   * grant and charged to none, for the debrief of the match it names. The text
+   * without a model stays readable while the model writes, and comes back if it
+   * fails; a match that had none gets one here.
    */
   const rewriteDebrief = (request: RewriteDebriefRequest) =>
     Effect.gen(function* () {
