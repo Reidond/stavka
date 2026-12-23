@@ -1015,7 +1015,7 @@ class StavkaHqSquads
     }
     squad.bannedTask = squad.taskId;
     squad.bannedUntil = now + BAN_SECONDS;
-    Idle(squad, what + " after " + squad.tries.ToString() + " more orders and got no closer");
+    Idle(squad, what + "; tried again " + squad.tries.ToString() + "x, it got no closer");
     float rest = BAN_SECONDS;
     if (NeediestTask(squad, now).IsEmpty()) rest = ONLY_TASK_BAN_SECONDS;
     squad.bannedUntil = now + rest;
