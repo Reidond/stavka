@@ -665,9 +665,11 @@ host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
   frames a second, encoded on the GPU by VAAPI at constant QP 24, a keyframe
   every 2 s. `CAPTURE_FPS` and `CAPTURE_QP` change the defaults.
 - **Sound.** AAC, 48 kHz stereo.
-- **Files**, in `~/stavka/client/evidence/capture/<stream-id>/`: `video.mkv`,
-  which plays up to the last moment whatever ends the recorder; `video.mp4`,
-  the same streams for any player, made at the stop without encoding again;
+- **Files**, in `~/stavka/client/evidence/capture/<stream-id>/`: during the
+  recording `video.mkv`, which plays up to the last moment whatever ends the
+  recorder; from the stop on `video.mp4`, the same streams for any player,
+  without encoding again (`video.mkv` goes once every packet of both is the
+  same, and stays, with a warning, when not);
   `capture.json`, with `pts0_host_utc_ns` at the stop: the host UTC of the
   video's time 0; `privacy.json` (spans to hide: UTC from and to, `full` or a
   `WxH+X+Y` rectangle); the recorder's log; and `SHA256SUMS` over all of them.
