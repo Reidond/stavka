@@ -237,7 +237,10 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
           const due = new RegExp(`\\[StavkaHqNoticeSmoke\\] step .*: ${title}\\.`);
           yield* says(play, server, `notice ${index + 1} is due`, due, 600);
           // The first may be due while the player is still in the menus: it comes 30 s later then.
-          const told = new RegExp(`HQ notice to this player \\(${SIDE}\\): ${title}\\. (.*?)\\r?$`, "m");
+          const told = new RegExp(
+            `HQ notice to this player \\(${SIDE}\\): ${title}\\. (.*?)\\r?$`,
+            "m",
+          );
           yield* says(play, client, `notice ${index + 1} is shown`, told, index === 0 ? 45 : 5);
           yield* expect(
             play,
