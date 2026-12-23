@@ -27,31 +27,18 @@ class StavkaHttpCallback : RestCallback
   }
 }
 
-// Where a bridge's requests go. The game's REST client in production
-// (StavkaRestTransport); an acceptance run may give a runtime a stand-in
-// before Start, and Start refuses one in any other process. Everything above
-// the transport, connect, tick, receipts and stop, is the same either way.
-class StavkaTransport
+// Where a bridge's requests go: the Commander, through the game's REST client.
+class StavkaRestTransport
 {
   static const int SENT = 0;
   static const int NO_CONTEXT = 1;
   static const int HEADERS_REJECTED = 2;
 
-  // Send one request; its answer comes to owner.Response(generation, ...).
-  int Post(StavkaRuntime owner, int generation, StavkaConfig config, string path, string body) { return NO_CONTEXT; }
-  // Forget the answer of the request in flight.
-  void Abandon() {}
-  // Best effort, no answer awaited.
-  void Disconnect(StavkaConfig config, string body) {}
-  bool IsProduction() { return false; }
-}
-
-class StavkaRestTransport : StavkaTransport
-{
   ref StavkaHttpCallback callback;
   RestContext context;
 
-  override int Post(StavkaRuntime owner, int generation, StavkaConfig config, string path, string body)
+  // Send one request; its answer comes to owner.Response(generation, ...).
+  int Post(StavkaRuntime owner, int generation, StavkaConfig config, string path, string body)
   {
     context = GetGame().GetRestApi().GetContext(config.origin);
     if (!context) return NO_CONTEXT;
@@ -62,20 +49,20 @@ class StavkaRestTransport : StavkaTransport
     return SENT;
   }
 
-  override void Abandon()
+  // Forget the answer of the request in flight.
+  void Abandon()
   {
     if (callback) callback.owner = null;
   }
 
-  override void Disconnect(StavkaConfig config, string body)
+  // Best effort, no answer awaited.
+  void Disconnect(StavkaConfig config, string body)
   {
     if (!context) return;
     // No callbacks into world state that may be gone.
     callback = new StavkaHttpCallback(null, 0);
     context.POST(callback, "/api/disconnect", body);
   }
-
-  override bool IsProduction() { return true; }
 }
 
 class StavkaRuntime
@@ -103,7 +90,7 @@ class StavkaRuntime
   // How long the seat waits for a first grant before the game's AI commander
   // has it back: time for players to join before the Commander is granted.
   static const float HQ_GRANT_WINDOW_SECONDS = 300;
-  ref StavkaTransport transport = new StavkaRestTransport();
+  ref StavkaRestTransport transport = new StavkaRestTransport();
   bool active;
   bool connected;
   bool busy;
@@ -164,11 +151,6 @@ class StavkaRuntime
   bool Start(notnull StavkaConfig loaded)
   {
     if (!Replication.IsServer()) return false;
-    if (!transport || (!transport.IsProduction() && !SCR_BaseGameMode.StavkaSmokeRequested()))
-    {
-      Print("[Stavka] A bridge outside an acceptance run talks only to the Commander; bridge disabled.", LogLevel.ERROR);
-      return false;
-    }
     config = loaded;
     registry = new StavkaGroups(config);
     snapshot = new StavkaSnapshot(registry);
@@ -271,8 +253,8 @@ class StavkaRuntime
     busy = true;
     watchdog = registry.Now() + 25;
     int sent = transport.Post(this, generation, config, pendingPath, pendingBody);
-    if (sent == StavkaTransport.NO_CONTEXT) { Fail(0); return; }
-    if (sent == StavkaTransport.HEADERS_REJECTED)
+    if (sent == StavkaRestTransport.NO_CONTEXT) { Fail(0); return; }
+    if (sent == StavkaRestTransport.HEADERS_REJECTED)
     { busy = false; active = false; Print("[Stavka] REST headers rejected.", LogLevel.ERROR); return; }
   }
 
@@ -510,24 +492,6 @@ class StavkaRuntime
 modded class SCR_BaseGameMode
 {
   protected ref array<ref StavkaRuntime> m_aStavkaRuntimes = {};
-  protected ref StavkaSmoke m_StavkaSmoke;
-  protected ref StavkaTrials m_StavkaTrials;
-  protected ref StavkaHqSmoke m_StavkaHqSmoke;
-  protected ref StavkaHqDualSmoke m_StavkaHqDualSmoke;
-  protected ref StavkaHqProviderSmoke m_StavkaHqProviderSmoke;
-  protected ref StavkaHqSquadsSmoke m_StavkaHqSquadsSmoke;
-  protected ref StavkaHqLogisticsSmoke m_StavkaHqLogisticsSmoke;
-  protected ref StavkaHqPlayerSmoke m_StavkaHqPlayerSmoke;
-  protected ref StavkaHqHandbackSmoke m_StavkaHqHandbackSmoke;
-  protected bool m_StavkaSmokeChecked;
-
-  // Smoke mode replaces the bridge for the whole process: the runtime is never
-  // created, so a check cannot issue a request to the backend.
-  static bool StavkaSmokeRequested()
-  {
-    string mode;
-    return System.GetCLIParam("stavkaSmoke", mode) && mode == "1";
-  }
 
   override protected void OnGameModeStart()
   {
@@ -540,48 +504,12 @@ modded class SCR_BaseGameMode
     // worlds that the reset above would need to clear.
     StavkaHqSquads.Subscribe();
     StavkaHqSquads.RegisterActivity();
-    // `-stavkaSmoke 1 -stavkaSmokeHqSquads 1`: the squad execution run owns
-    // the process (StavkaHqSquadsSmoke.c). It starts here, after the reset,
-    // so its seats do not depend on the order of modded game modes.
-    // `-stavkaSmoke 1 -stavkaSmokeHqLogistics 1`: the integrated construction
-    // and logistics run (StavkaHqLogisticsSmoke.c) owns the process.
-    if (StavkaSmokeRequested() && StavkaHqLogisticsSmoke.Requested()) { m_StavkaHqLogisticsSmoke = new StavkaHqLogisticsSmoke(); m_StavkaSmokeChecked = true; return; }
-    if (StavkaSmokeRequested() && StavkaHqSquadsSmoke.Requested()) { m_StavkaHqSquadsSmoke = new StavkaHqSquadsSmoke(); m_StavkaSmokeChecked = true; return; }
-    // `-stavkaSmoke 1 -stavkaSmokeHqPlayer 1`: the commander handoff with a
-    // real player (StavkaHqPlayerSmoke.c) owns the process.
-    if (StavkaSmokeRequested() && StavkaHqPlayerSmoke.Requested()) { m_StavkaHqPlayerSmoke = new StavkaHqPlayerSmoke(); m_StavkaSmokeChecked = true; return; }
-    // `-stavkaSmoke 1 -stavkaSmokeHqHandback 1`: a simulated takeover with an
-    // Establish task open (StavkaHqHandbackSmoke.c) owns the process.
-    if (StavkaSmokeRequested() && StavkaHqHandbackSmoke.Requested()) { m_StavkaHqHandbackSmoke = new StavkaHqHandbackSmoke(); m_StavkaSmokeChecked = true; return; }
-    // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
-    // the seat here, before the game's first seize-task fill.
-    if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
-    if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqDualSmoke.Requested()) { m_StavkaHqDualSmoke = new StavkaHqDualSmoke(); m_StavkaSmokeChecked = true; return; }
-    if (StavkaSmokeRequested() && StavkaHqSmoke.Requested()) { m_StavkaHqSmoke = new StavkaHqSmoke(); m_StavkaSmokeChecked = true; return; }
-    if (StavkaSmokeRequested()) return;
     StavkaRuntime.StartAll(m_aStavkaRuntimes);
   }
 
   override protected void EOnFrame(IEntity owner, float timeSlice)
   {
     super.EOnFrame(owner, timeSlice);
-    if (!m_StavkaSmokeChecked && Replication.IsServer())
-    {
-      m_StavkaSmokeChecked = true;
-      // `-stavkaSmokeFirstOrder <trials>` runs the first-order trials in
-      // place of the smoke's assertions.
-      if (StavkaSmokeRequested() && StavkaTrials.Requested() > 0) m_StavkaTrials = new StavkaTrials();
-      else if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
-    }
-    if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
-    if (m_StavkaHqSmoke) m_StavkaHqSmoke.Update(timeSlice);
-    if (m_StavkaHqDualSmoke) m_StavkaHqDualSmoke.Update(timeSlice);
-    if (m_StavkaHqProviderSmoke) m_StavkaHqProviderSmoke.Update(timeSlice);
-    if (m_StavkaHqSquadsSmoke) m_StavkaHqSquadsSmoke.Update(timeSlice);
-    if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Update(timeSlice);
-    if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Update(timeSlice);
-    if (m_StavkaHqHandbackSmoke) m_StavkaHqHandbackSmoke.Update(timeSlice);
-    if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     foreach (StavkaRuntime runtime : m_aStavkaRuntimes) runtime.Update(timeSlice);
   }
 
@@ -590,10 +518,6 @@ modded class SCR_BaseGameMode
     // Each bridge ends on its own; one that has an outcome to deliver keeps
     // running until it is acknowledged (StavkaRuntime.End).
     foreach (StavkaRuntime runtime : m_aStavkaRuntimes) runtime.End(endData);
-    if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Finish("the game ended the match");
-    if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Finish("the game ended the match");
-    if (m_StavkaHqHandbackSmoke) m_StavkaHqHandbackSmoke.Finish("the game ended the match");
-    if (m_StavkaHqSquadsSmoke) { m_StavkaHqSquadsSmoke.OnGameEnd(endData); m_StavkaHqSquadsSmoke.Finish("the game ended the match"); }
     super.OnGameModeEnd(endData);
   }
 }

@@ -788,7 +788,7 @@ row stop the bridge.
 | Addon | Role |
 |---|---|
 | `mods/Stavka` | The playable bridge, project id `6A4B4D6187F605E0`, depends only on the base game |
-| `mods/StavkaTools` | Workbench-only plugins for smoke runs and resource lookup; never packaged |
+| `mods/StavkaTools` | Development only, project id `FC679038AE413B23`, depends on `mods/Stavka`: the acceptance runs with their scripted transport, and Workbench plugins; never packaged or deployed |
 | `mods/StavkaTest` | The historical research harness behind `ENGINE_RESEARCH.md` |
 
 The bridge runs on the server authority only and stays disabled until
@@ -813,9 +813,9 @@ The addon has two paths, and only one runs at a time.
 model in the place of the faction's commander, and have it work only with what
 the game exposes, adding a missing piece only where one is needed.*
 
-The addon still carries its own acceptance runs and scripted transports.
-*Decision of the owner, 2026-12-22: they move to a separate test addon, so the
-published one holds only the product.* Not done yet.
+The acceptance runs and their scripted transport are in `mods/StavkaTools`, and
+the playable addon reads none of their start parameters. *Decision of the
+owner, 2026-12-22: the published addon holds only the product.*
 
 ### Direct squads: what the backend can rely on
 
@@ -915,9 +915,9 @@ Known gaps, in the order they hurt:
 
 ### The native HQ seat
 
-Turned on with the profile's `hq_mode` or `-stavkaHqMode 1`. The full contract,
-the game facts behind it and the acceptance runs are in
-`mods/Stavka/README.md`, from "The native HQ seat" on.
+Turned on with the profile's `hq_mode` or `-stavkaHqMode 1`. The full contract
+and the game facts behind it are in `mods/Stavka/README.md`, from "The native HQ
+seat" on; the acceptance runs are in `mods/StavkaTools/README.md`.
 
 **The seat.** While no player holds a faction's commander role, stock Conflict
 runs an AI commander in it, whose one action is a Seize task on every enemy
@@ -1085,7 +1085,7 @@ minutes.
 
 | Command | Does | Status |
 |---|---|---|
-| `pnpm mod:check` | Sync sources, compile, run a scenario on a throwaway server, print one JSON result | Built |
+| `pnpm mod:check` | Sync the sources of both addons, compile, run a scenario on a throwaway server, print one JSON result | Built |
 | `pnpm mod:deploy` | Install the current build on `reforger-server` and wait until the bridge connects | Built |
 | `pnpm mod:logs` | Bounded, filtered server log | Built |
 | `pnpm mod:doctor` | Check the host is ready | Built |
@@ -1097,7 +1097,7 @@ The scenarios of `mod:check`, from a laptop on game 1.9.0.42:
 | Scenario | Shows | Time |
 |---|---|---|
 | `compile` | The scripts compile; an error comes back with file, line and message | 4 s |
-| `smoke` (default) | The addon's own assertions on the Conflict world, 134 of them at `f2c24c0` | 95 s |
+| `smoke` (default) | The assertions of `mods/StavkaTools` on the Conflict world, 134 of them at `f2c24c0` | 95 s |
 | `capture` | The unmodified bridge against a scripted commander on loopback | 75 s |
 | `seize` | Two squads take the nearest base | 81 s |
 | `stats` | The server's own load figures for N squads | 106 s |
@@ -1106,7 +1106,7 @@ The scenarios of `mod:check`, from a laptop on game 1.9.0.42:
 
 The default run stays inside the two minutes. The acceptance runs of the HQ
 seat are **not** scenarios of `mod:check`: they are started by hand with Podman,
-as `mods/Stavka/README.md` describes.
+as `mods/StavkaTools/README.md` describes.
 
 What makes it fast: the server's own startup compiles the scripts, so Workbench
 is needed only for packing; the server loads the addon from loose files; the
@@ -1212,9 +1212,9 @@ did not repeat it. For US it made two choices 13.2 s apart and ending the
 mission gave the seat back in about 0.8 s. Nobody accepted a task and no base
 changed hands.
 
-**Next, in this order:** split the acceptance runs into their own addon, fix the
-known building failures, pack and deploy the current addon, try the handoff
-between player and Commander live, then play a full battle.
+**Next, in this order:** fix the known building failures, pack and deploy the
+current addon, try the handoff between player and Commander live, then play a
+full battle.
 
 **After release**, roughly in this order: published comparison sessions; scale
 by simulating far groups as data; subscription runtimes (section 4.7); vehicles

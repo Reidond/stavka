@@ -106,23 +106,6 @@ class StavkaHqMoveFailedWatch
   }
 }
 
-// How the truck parked for a task, read-only evidence (StavkaHqLogistics.Park).
-class StavkaHqParkEvidence
-{
-  vector placePos;
-  bool adapted;
-  vector altPoint;
-  vector altFailed;
-  string altWhy;
-  // At the offer (offerAt -1: none yet): game time of the first and last
-  // valid standstill sample, their count, widest gap, distance from the point.
-  float firstAt = -1;
-  float offerAt = -1;
-  int samples;
-  float maxGap;
-  float fromPoint = -1;
-}
-
 class StavkaHqDelivery
 {
   string faction;
@@ -205,7 +188,6 @@ class StavkaHqDelivery
   vector altPoint;
   vector altFailed;
   string altWhy;
-  ref StavkaHqParkEvidence offerPark;
   // A stock STUCK of this truck on drive order stuckOrder (-1: none), when
   // and where; recorded by the move-failed callback, never acted on there.
   // Boarding tries made while that order is still the last one issued (no
@@ -621,29 +603,6 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.stage = "done";
   }
 
-  // Read-only evidence: the load for this task, base and box before and after.
-  static bool LoadReceipt(string faction, string taskId, out string baseName, out float baseBefore, out float baseAfter, out float boxBefore, out float boxAfter, out string verdict, out RplId loadTruck)
-  {
-    loadTruck = RplId.Invalid();
-    baseName = "";
-    verdict = "";
-    baseBefore = -1;
-    baseAfter = -1;
-    boxBefore = -1;
-    boxAfter = -1;
-    if (!s_Instance) return false;
-    StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
-    if (!delivery || delivery.loadOpen || delivery.loadVerdict.IsEmpty()) return false;
-    verdict = delivery.loadVerdict;
-    baseName = delivery.loadBaseName;
-    baseBefore = delivery.baseBefore;
-    baseAfter = delivery.baseAfter;
-    boxBefore = delivery.boxBefore;
-    boxAfter = delivery.boxAfter;
-    loadTruck = delivery.loadTruckId;
-    return true;
-  }
-
   // Why the run is not evidence (an unexplained refill), or "".
   static string Invalid()
   {
@@ -660,100 +619,6 @@ class StavkaHqLogistics : StavkaHqTruckSource
       s_InvalidMatch = s_Match;
     }
     Print("[Stavka] Logistics: " + INVALID_MARKER + ": unexplained refill, " + reason + "; no further delivery is offered.", LogLevel.ERROR);
-  }
-
-  // Read-only evidence: the box of the truck offered for this task, read
-  // right before the offer. False if no offer was made.
-  static bool Receipt(string faction, string taskId, out IEntity truck, out float box, out float pool)
-  {
-    truck = null;
-    box = -1;
-    pool = -1;
-    if (!s_Instance) return false;
-    StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
-    if (!delivery || !delivery.offeredTruck) return false;
-    truck = delivery.offeredTruck;
-    box = delivery.offeredBox;
-    pool = delivery.offeredPool;
-    return true;
-  }
-
-  // Read-only evidence: the delivery for this task as it is now, its stage,
-  // truck, group, the waypoint it is following, whether the squad drives the
-  // truck, whether an offer was made, and the waypoints it owns (copied into
-  // `held`). False when there is no such delivery.
-  static bool Drive(string faction, string taskId, out string stage, out IEntity truck, out SCR_AIGroup group, out AIWaypoint current, out bool crewed, out bool offered, notnull array<AIWaypoint> held)
-  {
-    stage = "";
-    truck = null;
-    group = null;
-    current = null;
-    crewed = false;
-    offered = false;
-    held.Clear();
-    if (!s_Instance) return false;
-    StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
-    if (!delivery) return false;
-    stage = delivery.stage;
-    truck = delivery.truck;
-    group = delivery.group;
-    current = delivery.current;
-    crewed = delivery.truck && delivery.group && Crewed(delivery);
-    offered = delivery.offeredTruck != null;
-    foreach (AIWaypoint waypoint : delivery.mine)
-    {
-      if (waypoint) held.Insert(waypoint);
-    }
-    return true;
-  }
-
-  // Read-only evidence: recovery boarding tries after a stock STUCK that
-  // ended early on idle evidence, the last one's evidence line, first idle
-  // sample time, span, sample count and widest gap, and the time of the
-  // STUCK that try followed, kept with it (-1: none). False: no delivery.
-  static bool BoardIdleEvidence(string faction, string taskId, out int ends, out string evidence, out float firstAt, out float span, out int samples, out float gap, out float stuckAt)
-  {
-    ends = 0;
-    evidence = "";
-    firstAt = -1;
-    span = 0;
-    samples = 0;
-    gap = 0;
-    stuckAt = -1;
-    if (!s_Instance) return false;
-    StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
-    if (!delivery) return false;
-    ends = delivery.idleEnds;
-    evidence = delivery.idleEvidence;
-    firstAt = delivery.idleEndFirstAt;
-    span = delivery.idleEndSpan;
-    samples = delivery.idleEndSamples;
-    gap = delivery.idleEndGap;
-    stuckAt = delivery.idleEndStuckAt;
-    return true;
-  }
-
-  // Read-only evidence: how the truck parked for this task (a copy), or null.
-  static StavkaHqParkEvidence Park(string faction, string taskId)
-  {
-    if (!s_Instance) return null;
-    StavkaHqDelivery delivery = s_Instance.m_Deliveries.Get(Key(faction, taskId));
-    if (!delivery) return null;
-    StavkaHqParkEvidence park = new StavkaHqParkEvidence();
-    park.placePos = delivery.placePos;
-    park.adapted = delivery.altPark;
-    park.altPoint = delivery.altPoint;
-    park.altFailed = delivery.altFailed;
-    park.altWhy = delivery.altWhy;
-    if (delivery.offerPark)
-    {
-      park.firstAt = delivery.offerPark.firstAt;
-      park.offerAt = delivery.offerPark.offerAt;
-      park.samples = delivery.offerPark.samples;
-      park.maxGap = delivery.offerPark.maxGap;
-      park.fromPoint = delivery.offerPark.fromPoint;
-    }
-    return park;
   }
 
   //------------------------------------------------------------------------------------------------
@@ -2471,12 +2336,6 @@ class StavkaHqLogistics : StavkaHqTruckSource
   {
     RemoveMine(delivery);
     float distance = vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.placePos);
-    delivery.offerPark = new StavkaHqParkEvidence();
-    delivery.offerPark.firstAt = delivery.parkFirstAt;
-    delivery.offerPark.offerAt = delivery.parkLastAt;
-    delivery.offerPark.samples = delivery.parkSamples;
-    delivery.offerPark.maxGap = delivery.parkMaxGap;
-    delivery.offerPark.fromPoint = distance;
     // The receipt, before construction can place or charge anything.
     delivery.offeredTruck = delivery.truck;
     delivery.offeredBox = StavkaHqConstruction.Supplies(delivery.truck);

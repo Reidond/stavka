@@ -111,6 +111,8 @@ const StoredLog = Schema.Array(
 export interface StoreShape {
   readonly addonBuild: Effect.Effect<string | null, StoreError>;
   readonly buildExists: (build: Slug) => Effect.Effect<boolean, StoreError>;
+  /** Whether `pnpm mod:check` has synced the acceptance addon to this host. */
+  readonly toolsExist: Effect.Effect<boolean, StoreError>;
   /**
    * Replace the installed addon directory with a copy of the build and record
    * the build as installed. When it fails the old addon and record stay.
@@ -167,6 +169,8 @@ export class Store extends Context.Service<Store, StoreShape>()("@stavka/host-ag
 /** Paths under the data directory, as the host sees them for bind mounts. */
 export const layout = (root: string) => ({
   sources: `${root}/sources`,
+  /** The development-only addon with the smoke runner; never part of a build. */
+  tools: `${root}/tools`,
   build: (build: string) => `${root}/builds/${build}`,
   result: (runId: string) => `${root}/agent/results/${runId}`,
 });
@@ -357,6 +361,7 @@ export const StoreLive = Layer.effect(
     const store: StoreShape = {
       addonBuild,
       buildExists: (build) => exists(paths.build(build)),
+      toolsExist: exists(paths.tools),
       installBuild: (build) =>
         guard(
           Effect.gen(function* () {

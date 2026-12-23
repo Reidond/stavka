@@ -36,8 +36,10 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 - It creates, waits for and always removes check containers named
   `reforger-test-<run_id>`: the configured image, the fixed command
   `check <scenario> --timeout <limit>` with a scenario and a limit from the
-  one list (below), no privilege, no published port, and three mounts
-  (`/result` writable, `/addons/Stavka` read-only, the game volume read-only).
+  one list (below), no privilege, no published port, and four mounts
+  (`/result` writable; `/addons/Stavka`, `/addons/StavkaTools` and the game
+  volume read-only). `/addons/StavkaTools` is left out while `tools/` does not
+  exist.
   The container has no network, except for the scenarios the list marks
   `outbound` (`seize`, `capture`, `stats`), which get rootless `pasta` as
   `host/reforger/run-check.sh` gives them. It never touches a container with
@@ -70,6 +72,7 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 | `builds/<build>/`           | Addon builds, put there by `pnpm mod:deploy`                           |
 | `builds/.meta/<build>.json` | What the upload recorded: `commit`, `dirty`, `label`, `uploaded_at_ms` |
 | `sources/`                  | Synced addon sources a check runs when no build is named               |
+| `tools/`                    | The development-only addon with the smoke runner, for every check      |
 | `addons/Stavka/`            | The installed build; the game server mounts it                         |
 | `agent/state.json`          | The installed build id                                                 |
 | `agent/install.json`        | The install in progress, or the last one                               |
@@ -155,7 +158,10 @@ The agent does not know the game. It relies on three things from the
 - the server unit mounting `~/stavka/agent/addons` at `/addons`, for `install`.
 
 A check with no `--build` runs `sources/`, which `host/bin/mod-check`
-(`pnpm mod:check`) fills on every run.
+(`pnpm mod:check`) fills on every run. The same command fills `tools/`, the
+development-only addon with the smoke runner. No build carries it, so every
+check gets the one synced last, a check of a named build too, and `install`
+never copies it.
 
 ### Check scenarios and limits
 

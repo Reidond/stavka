@@ -65,8 +65,8 @@ class StavkaGroups
   // a RelayTransceiver of 2000 m (Antenna_01_base.et).
   static const ResourceName ANTENNA_USSR = "{5BA978B9D36641DD}Prefabs/Props/Military/Compositions/USSR/Antenna_01_USSR.et";
   static const ResourceName ANTENNA_US = "{CF4F7AEE0BFA7B25}Prefabs/Props/Military/Compositions/US/Antenna_01_US.et";
-  // Set by the bridge, never by the smoke runner's first phases: lift
-  // Conflict's player requirement for seizing once the campaign exists.
+  // Set by the bridge: lift Conflict's player requirement for seizing once
+  // the campaign exists.
   bool allowAISeizing;
   // Set by the bridge: manpower comes back with ground held (Income).
   bool income;
@@ -77,13 +77,6 @@ class StavkaGroups
   float incomeCarry;
   // Income never lifts manpower above what the mission started with.
   int manpowerCap;
-  // Counters for the acceptance runner's first-order trials (StavkaTrials.c):
-  // waypoints the engine dropped far from their destination, the engine's
-  // reason for the last one, and orders held back until the squad could walk.
-  int drops;
-  int heldOrders;
-  string lastDropError;
-  bool describeDrops;
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
@@ -363,13 +356,6 @@ class StavkaGroups
   // and the radius of the cylinder that must be free of entities there.
   static const float SPAWN_SEARCH_RADIUS = 40;
   static const float SPAWN_CLEAR_RADIUS = 6;
-  // Set by -stavkaSpawnAsAsked 1 and -stavkaWaypointsAsAsked 1: squads appear,
-  // and waypoints are put, exactly where the order says, as they were before.
-  // For the first-order trials' "before" counts only.
-  bool spawnAsAsked;
-  bool exactWaypoints;
-  int spawnsMoved;
-  int waypointsMoved;
 
   // Open ground for a squad, as near the asked point as there is any. The
   // origin of a Conflict base is inside its command post tent, between the
@@ -400,15 +386,13 @@ class StavkaGroups
     vector position;
     if (!GroundPosition(command.position, position)) { Result(command.id, "failed", "invalid_position"); return; }
     vector asked = position;
-    bool open;
-    if (!spawnAsAsked) open = OpenGround(asked, position);
+    bool open = OpenGround(asked, position);
     float shift = vector.DistanceXZ(asked, position);
     if (shift > 1)
     {
-      spawnsMoved++;
       Print("[Stavka] Order " + command.id + ": squad placed on open ground " + Math.Round(shift).ToString() + " m from the point asked for (" + Math.Round(position[0]).ToString() + "," + Math.Round(position[2]).ToString() + ").", LogLevel.NORMAL);
     }
-    else if (!open && !spawnAsAsked) Print("[Stavka] Order " + command.id + ": no open ground within " + SPAWN_SEARCH_RADIUS.ToString() + " m of the point asked for; the squad appears on it.", LogLevel.WARNING);
+    else if (!open) Print("[Stavka] Order " + command.id + ": no open ground within " + SPAWN_SEARCH_RADIUS.ToString() + " m of the point asked for; the squad appears on it.", LogLevel.WARNING);
     Resource resource = Resource.Load(config.templates.Get(command.templateName));
     if (!resource || !resource.IsValid()) { Result(command.id, "failed", "prefab_unavailable"); return; }
     EntitySpawnParams parameters = new EntitySpawnParams();
@@ -526,62 +510,6 @@ class StavkaGroups
     return SCR_Enum.GetEnumName(EMoveError, utility.m_iStavkaMoveError);
   }
 
-  static string ClassOf(string instance)
-  {
-    int cut = instance.IndexOf("<");
-    if (cut < 0) return instance;
-    return instance.Substring(0, cut);
-  }
-
-  // What the engine holds about a squad's movement, for the server log: no
-  // player data. Each member: metres from the leader, metres from the nearest
-  // navmesh point (-1 when none within 2 m), LOD, whether its AI runs.
-  string DescribeMovement(StavkaManagedGroup managed)
-  {
-    if (!managed.entity) return "no group";
-    string text = "age=" + Math.Round(Now() - managed.spawnedAt).ToString() + "s waypoints=";
-    array<AIWaypoint> waypoints = {};
-    managed.entity.GetWaypoints(waypoints);
-    text += waypoints.Count().ToString();
-    SCR_AIGroupUtilityComponent utility = Utility(managed);
-    if (utility && utility.GetCurrentAction()) text += " activity=" + utility.GetCurrentAction().ToString();
-    AIBaseMovementComponent groupMovement = managed.entity.GetMovementComponent();
-    if (groupMovement)
-    {
-      array<vector> path = {};
-      groupMovement.GetCurrentPath(path);
-      text += " group_path_points=" + path.Count().ToString() + " request_done=" + groupMovement.HasCompletedRequest(false).ToString();
-    }
-    vector leaderPosition = managed.state.position;
-    text += " leader=" + leaderPosition.ToString() + " members=[";
-    array<AIAgent> agents = {};
-    managed.entity.GetAgents(agents);
-    foreach (AIAgent agent : agents)
-    {
-      if (!agent || !agent.GetControlledEntity()) { text += " (none)"; continue; }
-      vector position = agent.GetControlledEntity().GetOrigin();
-      float offMesh = -1;
-      AIBaseMovementComponent movement = agent.GetMovementComponent();
-      if (movement && movement.GetPathfindingComponent())
-      {
-        vector snapped;
-        if (movement.GetPathfindingComponent().GetClosestPositionOnNavmesh(position, "2 2 2", snapped)) offMesh = vector.Distance(position, snapped);
-      }
-      text += " (" + vector.DistanceXZ(position, leaderPosition).ToString(-1, 1) + "m mesh=" + offMesh.ToString(-1, 1) + " lod=" + agent.GetLOD().ToString() + " ai=" + agent.IsAIActivated().ToString();
-      SCR_ChimeraAIAgent chimera = SCR_ChimeraAIAgent.Cast(agent);
-      if (chimera && chimera.m_UtilityComponent && chimera.m_UtilityComponent.GetCurrentBehavior()) text += " " + ClassOf(chimera.m_UtilityComponent.GetCurrentBehavior().ToString());
-      if (chimera && chimera.m_InfoComponent) text += " state=" + chimera.m_InfoComponent.GetAIState().ToString() + "/" + chimera.m_InfoComponent.GetUnitStates().ToString();
-      if (movement)
-      {
-        array<vector> own = {};
-        movement.GetCurrentPath(own);
-        text += " path=" + own.Count().ToString() + " done=" + movement.HasCompletedRequest(false).ToString();
-      }
-      text += ")";
-    }
-    return text + " ]";
-  }
-
   // `announce` is false for the order a spawn gives its own squad: that order
   // shares the spawn's command id, whose receipt is already `accepted`.
   void Assign(StavkaManagedGroup managed, StavkaCommand command, bool announce = true)
@@ -593,9 +521,8 @@ class StavkaGroups
     // the doorway on its next order. The base the order is about stays the one
     // at the point asked for.
     vector asked = position;
-    if (!exactWaypoints && OpenGround(asked, position) && vector.DistanceXZ(asked, position) > 1)
+    if (OpenGround(asked, position) && vector.DistanceXZ(asked, position) > 1)
     {
-      waypointsMoved++;
       Print("[Stavka] Order " + command.id + ": waypoint placed on open ground " + Math.Round(vector.DistanceXZ(asked, position)).ToString() + " m from the point asked for (" + Math.Round(position[0]).ToString() + "," + Math.Round(position[2]).ToString() + ").", LogLevel.NORMAL);
     }
     ResourceName prefab;
@@ -830,9 +757,6 @@ class StavkaGroups
             // The operator's record of why: the engine's own move error.
             string dropped = "[Stavka] Order " + managed.pendingCommand + ": waypoint dropped " + Math.Round(remaining).ToString() + " m from its destination, "
               + Math.Round(now - (managed.deadline - 900)).ToString() + " s after the order, move error " + MoveError(managed);
-            drops++;
-            lastDropError = MoveError(managed);
-            if (describeDrops) Print("[Stavka] Order " + managed.pendingCommand + ": " + DescribeMovement(managed), LogLevel.NORMAL);
             // Once per order the same waypoint is given again before the order
             // fails: the first move of a squad often fails and the second holds.
             if (!managed.retried)
@@ -1009,24 +933,6 @@ class StavkaGroups
     SCR_CampaignFaction faction = SCR_CampaignFaction.Cast(GetGame().GetFactionManager().GetFactionByKey(config.engineFaction));
     if (!base || !faction || !Seizing(base)) return false;
     return faction.CanCaptureBases() && base.IsHQRadioTrafficPossible(faction);
-  }
-
-  // The engine's own figures for a base, for the server log.
-  string DescribeBase(string id)
-  {
-    SCR_CampaignMilitaryBaseComponent base = bases.Get(id);
-    if (!base) return id + ": not a campaign base";
-    string owner = "none";
-    if (base.GetFaction()) owner = base.GetFaction().GetFactionKey();
-    string text = id + ": owner=" + owner + " hq=" + base.IsHQ().ToString() + " initialized=" + base.IsInitialized().ToString();
-    text += " type=" + base.GetType().ToString() + " in_radio_range=" + InRadioRange(base).ToString() + " can_take_now=" + CanTakeNow(base).ToString();
-    // `contested` is the engine's enemy presence within the base's own radius,
-    // wider than the seizing area that a capture needs.
-    text += " enemies_present=" + base.AreEnemiesPresent().ToString() + " base_radius=" + base.GetRadius().ToString();
-    SCR_CampaignSeizingComponent seizing = Seizing(base);
-    if (seizing) text += " " + seizing.StavkaDescribe();
-    else text += " no seizing component";
-    return text;
   }
 
   // The id of the campaign base whose capture area holds the position, or "".

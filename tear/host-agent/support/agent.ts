@@ -63,6 +63,8 @@ export interface AgentOptions {
   readonly env?: Readonly<Record<string, string>>;
   /** Whether the game server container exists (the host unit defined it). */
   readonly server?: boolean;
+  /** Whether `pnpm mod:check` has synced the development-only addon to `tools/` (the README's table). */
+  readonly tools?: boolean;
   /** The bearer the agent expects, when a caller such as the app already has one. */
   readonly bearer?: string;
   /** Check runs that ended before the trial, with their result directories. */
@@ -114,6 +116,10 @@ export class Agent {
     if (options.leftover === true) {
       agent.podman.leave(`${CHECK_PREFIX}${oldRun(0).id}`);
       agent.podman.failRemove = true;
+    }
+    if (options.tools === true) {
+      mkdirSync(join(agent.data, "tools"), { recursive: true });
+      writeFileSync(join(agent.data, "tools", "addon.gproj"), "tools\n");
     }
     await agent.podman.listen();
     await agent.#serve();

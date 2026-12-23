@@ -7,8 +7,13 @@ Steam's public branch serves and the one the host runs since 2026-12-11
 to the scripts between the two. Last opened in Arma Reforger Tools 1.8.0.13.
 
 The script directory is `scripts/`, lower case as in the base game: the Linux
-server ignores `Scripts/`. `-stavkaSmoke 1` on the authority's command line
-replaces the bridge with the acceptance runner for that process.
+server ignores `Scripts/`.
+
+This addon holds no test code and reads no `-stavkaSmoke*` parameter: alone,
+its bridge talks to the Commander and nothing else. The acceptance runs (the
+smokes, the first-order trials and their stand-in for the network) are in the
+development-only addon `mods/StavkaTools`, loaded beside this one by
+`pnpm mod:check` and never deployed; its README says how to run each.
 
 | File | What it is |
 |---|---|
@@ -16,11 +21,10 @@ replaces the bridge with the acceptance runner for that process.
 | `Worlds/StavkaGM_Arland.ent` | A child of Game Master Arland: no campaign, so no bases and no objectives |
 | `Missions/Stavka_Conflict.conf` | A mission header on the base game's Conflict Arland, for a server started with `-config`. The engine refuses `-config` with a loose addon, so it is unused until the addon is packed; it names no world of its own, because a loose addon's world GUID does not resolve from a header |
 
-Start parameters the addon reads: `-stavkaSmoke 1`, `-stavkaSmokeFailure 1`,
-`-stavkaRunId`, `-stavkaSourceHash`, and `-stavkaEpoch <n>`, the mission epoch
-of this game process (1 to 2147483647), which replaces the profile's
-`mission_epoch`. The host image sets it at every start. The first-order
-trials below read six more.
+Start parameters the addon reads: `-stavkaEpoch <n>`, the mission epoch of this
+game process (1 to 2147483647), which replaces the profile's `mission_epoch`
+(the host image sets it at every start), the HQ parameters under "The native HQ
+seat", and `-stavkaHqStockFlags 1` ("AI squads for the HQ seat").
 
 `scripts/Game/Stavka/StavkaSeizing.c` is a `modded class
 SCR_CampaignSeizingComponent`. Conflict's base prefab
@@ -178,18 +182,8 @@ bases.
 [Stavka] Order c1796990111-352: waypoint placed on open ground 21 m from the point asked for (1032,2878).
 ```
 
-`-stavkaSmoke 1 -stavkaSmokeFirstOrder <trials>` runs the first-order trials
-(`StavkaTrials.c`) in place of the smoke: each trial spawns a squad on the
-headquarters' origin, orders it at once to attack the nearest base that is
-not the commander's, watches it for 40 s and counts the waypoints the engine
-dropped. `-stavkaTrialDelay <seconds>` waits before the order and
-`-stavkaTrialKeep 1` leaves the squads in the world. `-stavkaTrialEnter 1`
-first orders each squad onto the headquarters' origin, so the trial's order
-finds it where an order aimed at a base leaves a squad. `-stavkaSpawnAsAsked
-1` and `-stavkaWaypointsAsAsked 1` put squads and waypoints exactly on the
-point asked for, as before this change: the "before" counts. The result is
-`first_order` in `stavka-smoke-result.json`. Counts on game 1.9.0.47 are in
-pull request 49.
+`StavkaTrials` of `mods/StavkaTools` counts dropped first orders, with these
+points or with the ones asked for.
 
 ## A player takes a squad
 
@@ -228,17 +222,6 @@ returned, with no new key and no new event type.
 [Stavka] Group g-c1796990111-331: a player has it (player_recruited_member); its order is cancelled and it takes none until the player lets go.
 [Stavka] Group g-c1796990111-331: no player has it any more (was player_recruited_member); 1 soldiers rejoined, the Commander controls it again.
 ```
-
-A check has no client, so the smoke (`StavkaSmoke.CheckPlayerControl`) uses a
-player id no client holds and otherwise the engine's own calls:
-`SCR_AIGroup.AddPlayer` and `RemovePlayer` on the squad, and for recruitment a
-group of players made by `SCR_GroupsManagerComponent.CreateNewPlayableGroup`
-with its slave group, then the two server calls a client's recruit and
-dismiss commands end in (`AddAgentFromControlledEntity` with
-`AskAddAiMemberToGroup`, `RemoveAgentFromControlledEntity` with
-`AskRemoveAiMemberFromGroup`). What it cannot show is in pull request 49: a
-real client's group menu and commanding menu, and the Game Master's take
-control. It also asserts that a group of another faction is not controllable.
 
 The setup, packaging, configuration and acceptance guide was removed in the
 2026-12-10 workspace reset. Read it with `git show f4efa4d:docs/arma/README.md`.
@@ -441,12 +424,7 @@ provider is asked; a later refresh only reads the game, so the final ack
 tick and an outcome tick never carry the last moving activity, and an ended
 task drops out. After the release no seat-change event fires and nothing
 claims the seat back; the release event alone ends Stavka's work. A player
-in the role is not a release: tasks stay the provider's. `-stavkaSmoke 1 -stavkaSmokeHq 1 -stavkaSmokeHqProvider 1`
-checks the seam on real US bridges behind `StavkaFixtureTransport`, with a
-stand-in provider: never asked without a 200 to a connect that declared
-`hq_construction` (undeclared, refused), the revision, refusals, the one live
-establish task, a player in the role and the handback. It writes
-`stavka-hq-provider-smoke-result.json`.
+in the role is not a release: tasks stay the provider's.
 
 **For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the held,
 unreleased seat or null. `GetOnTaskMade()` is invoked (faction, task id, base)
@@ -490,71 +468,8 @@ process cannot resolve, or no end data, sends no outcome. Without
 [Stavka] HQ: seat returned to the game's AI commander (grant ended, Commander mode rule); its own seize tasks resume. Existing tasks are kept.
 ```
 
-**Acceptance run.** It needs no network, no credentials and no player:
-
-```bash
-podman run --rm --network none -v stavka-reforger-server:/reforger:ro \
-  -v <dir with Stavka>:/addons:ro,Z -v <scratch profile>:/profile:Z \
-  --entrypoint sh localhost/stavka/reforger-server:latest -c \
-  'cd /reforger && exec ./ArmaReforgerServer -server "{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent" \
-   -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -noBackend \
-   -stavkaSmoke 1 -stavkaSmokeHq 1 [-stavkaSmokeHqFaction US]'
-```
-
-Add `-stavkaSmokeHqDual 1` for both seats: `StavkaHqDualSmoke.c` starts two
-real bridges from a dual-mode config and puts `StavkaFixtureTransport.c` where
-the network would be. The fixture answers as the Commander would; the
-bridges' own connect, tick, receipt, grant, handback, outcome and disconnect
-code runs unchanged, and `StavkaRuntime.Start` refuses a fixture outside an
-acceptance run. After 60 s it checks, on what each bridge sent: one session
-and epoch as BLUFOR and OPFOR; `hq_squads` accepted where a connect declared
-it and got a 200, off where it was not declared; a grant by tick reply for
-one side only; selections and receipts per side with the same command id; a
-player in one role; one side's handback; a later bridge whose `hq_squads`
-connect gets a 400, and one whose connect answer is invalid, each stopping and
-giving its seat back with squads off while the other side runs on; and the
-outcome of a native end data on ticks and the disconnect. It also builds the
-Seize label of every base in the world and compares its control point mark
-with the game's own. It writes
-`stavka-hq-dual-smoke-result.json`. No acceptance flag is ever set by hand.
-
-After 60 s of world time, `StavkaHqSmoke.c` writes
-`<profile>/profile/stavka-hq-smoke-result.json` with 27 assertions, six of
-them on the map header flag; stop the container then. Its `status` is
-`passed`, `failed`, or `inconclusive`. The start is random, so a match can
-offer a faction no base. That match is `inconclusive`, never `passed`: its
-`unproven` list names what it could not show. When the run's own faction has
-no option, the run checks the no-action case instead:
-
-- a selection is refused and adds no task;
-- the seat stays held;
-- after release, the game's own fill also finds nothing.
-
-The proof of a selection still needs a `passed` run. With `-stavkaSmokeHqStart 1` and a placeholder
-`stavka.json` in the scratch profile (no credentials), two more assertions
-show the HQ start parameters override that profile. On 1.9.0.42 every assertion passed for both factions:
-
-| Faction | Fill paused for it | Other faction's tasks | Options at the start |
-|---|---|---|---|
-| USSR | 0 tasks | US had 2 | Spaniards Bay Pier |
-| US | 0 tasks | USSR had 1 | Fisherman's Bay Harbor, Pier Laruns |
-
-The selected task in the USSR run was the game's
-`USSR_SeizeCampaignMilitaryBase_47`. The player-seat assertions set the role
-through `SetFactionCommander(faction, 4242)`, a player id no client holds.
-After the US release, the game's fill made the second task. A copy with the
-`CreateSeizeTask` guard removed fails ("the seat lists bases the game would
-task"), because the game had already filled them.
-
-With the map header (27 assertions), on 1.9.0.42:
-
-- USSR passed twice.
-- US passed three times.
-- A copy that shows the header without a grant fails "no grant: the map
-  header is the game's own".
-- A copy that offers no option fails "no action: the game's own fill also
-  finds nothing to task". A genuine no-base start has not come up in these
-  runs; the earlier packed US run that met one predates this check.
+The acceptance runs of the seat, for one side, both sides and a stand-in
+construction provider, are in `mods/StavkaTools/README.md`.
 
 ## AI squads for the HQ seat
 
@@ -751,94 +666,7 @@ header value that differs from the running game:
 [Stavka] Stock header: game flags 0 -> 6 (the stock header's m_eDefaultGameFlags 6; SpawnAI true, SpawnVehicles true). No observer is added.
 ```
 
-**Acceptance run.** It needs no network, no credentials and no player.
-Use the HQ acceptance command above with these arguments:
-
-```text
--stavkaSmoke 1 -stavkaSmokeHqSquads 1 [-stavkaSmokeHqFaction US|USSR|both]
-  [-stavkaSmokeUntil capture|victory] [-stavkaSmokeMinutes N] [-stavkaHqStockFlags 1]
-```
-
-`StavkaHqSquadsSmoke.c` does the following:
-
-1. For each seat it starts a real bridge (`StavkaRuntime`) from an HQ config
-   that declares `hq_squads`. Only the transport is the acceptance fixture
-   (`StavkaFixtureTransport`), which answers as the Commander would; `Start`
-   refuses that fixture without `-stavkaSmoke 1`. The connect's 200 is what
-   accepts `hq_squads`. Nothing sets the acceptance directly.
-2. After 60 s it logs the effective settings and each control point's owner,
-   verdict and supplies. Its tick replies then switch to mode `llm`, which is
-   the grant.
-3. Every 10 s, while fewer than two tasks are live, it queues a
-   `select_hq_task` for the nearest `can_capture` option (control points
-   first). The bridge reads the command from the next tick reply. This is a
-   grant-free test policy, not a model.
-4. In `capture` mode each side is shown on its own, so one run normally
-   proves both:
-   - every 2 s it reads each side's own snapshot. Once one shows a crew at
-     work and a squad of it is 20 s past its recruitment, that side's
-     simulated commander takeover runs, and its squads then go on with their
-     task;
-   - the run goes on until a squad took a base, both takeovers ran and both
-     sides' `capturing` stages were observed, or until 60 s are left of
-     `-stavkaSmokeMinutes`. The membership, grant and refusal checks run then,
-     within the wall. What the game did not offer by then is `UNPROVEN` and
-     the run is `inconclusive`; nothing is forced, moved or captured for it;
-   - a side with no live Seize task and no base in reach for 20 s is not
-     waited for. The game picks the two HQ sites at random from eight, and
-     the one at (7584, 8875) reaches no base, so about one start in four is
-     `inconclusive` for the side that got it;
-5. It asserts that:
-   - after the game mode's start each seat is still its bridge's and Stavka
-     holds the role (the run starts in `StavkaRuntime` after the world's
-     seat reset, so it does not depend on the order of modded game modes);
-   - the connect carried `hq_squads:true` and its 200 accepted it;
-   - the grant put each side in control within 20 s, options or none; a
-     side never in control fails the run;
-   - at that first control, before any selection, the executor runs with no
-     task and spends nothing; a task event without a base changes nothing; a
-     lease for a task that is not a live Stavka Establish is refused with
-     nothing spent; a Return of a squad nobody leased is refused;
-   - an outside waypoint added to a suspended squad stays the group's only
-     waypoint after the AI seat is back, and that squad gets no order, task
-     or lease; once it is removed, the squad works again;
-   - every 2 s, each task's stage is compared with the engine's
-     seizing timer, read once through `StavkaProgress`: `capturing` only with
-     the timer running for that faction and a squad soldier in the area,
-     `holding` only with no timer at all, and no stage with the other side's
-     timer or no seizing data. A side
-     where `capturing` was never observed is unproven. The waiting stages
-     are not compared;
-   - a side whose squads had a Seize task sent that task's `activity` in a
-     tick (recorded as seen, since the fixture keeps only the last 64 ticks; a
-     side with no Seize task is unproven, not failed); the spend ledger holds
-     every recruitment and its price;
-   - the first recruitment charged the catalog price once, at the HQ, while
-     no barracks was held;
-   - every charge moved the supplies by exactly the price;
-   - a player in the commander role (the fake id 4244 used by
-     `SetFactionCommander`, so no client is involved) suspends every order
-     and keeps the squads, and giving the seat back resumes the orders. The
-     first snapshot with that player in the seat has the same tasks and no
-     crew at work, though the one just before it had one (the log prints
-     both). A side that never had a crew at work leaves this unproven;
-   - squad strength follows the engine's group membership, by real
-     `AddAgent` moves to another AI group of the same faction: one soldier
-     leaves (counted one fewer, not pulled back, the other group gets no
-     order); it is put back (counted again); all leave (the squad is lost and
-     takes no task); the engine deletes the emptied group, and the squad
-     stays lost (were the group kept, one put back would make it work
-     again). A player's group cannot be made without a
-     client, so the player cases rest on the takeover checks and a real
-     client test;
-   - the grant's end (mode `rule`) releases the seat, stops the squads and
-     keeps the groups;
-   - a new bridge whose connect the Commander refuses (400) stops, gives the
-     seat back, runs no squads and spends nothing.
-6. It writes `<profile>/profile/stavka-hq-squads-smoke-result.json`.
-
-The player takeover in this run is simulated. A real client takeover is a
-separate test.
+The acceptance run is in `mods/StavkaTools/README.md`, "AI squads".
 
 **What runs on 1.9.0.42 show** (offline `-server`, no network):
 
@@ -1038,30 +866,8 @@ squad in a vehicle is therefore told to get out (the game's GetOut waypoint,
 up to three times, 30 s apart) before it takes another task, never out of a
 vehicle a player is in.
 
-`StavkaHqHandbackSmoke.c` checks both cases with simulated takeovers
-(`SetFactionCommander` with an id no player has), offline:
-
-```bash
-./ArmaReforgerServer -server '{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent' \
-  -profile <fresh profile> -addonsDir <addons> -addons 6A4B4D6187F605E0 \
-  -maxFPS 60 -noBackend -stavkaSmoke 1 -stavkaSmokeHqHandback 1
-```
-
-`-stavkaSmokeHqHandbackCase drive` takes the role only while the truck is on
-its way, `layout` only with a paid layout partly built; without it both run in
-one match. `-stavkaSmokeHqFaction US|USSR` (default US) and
-`-stavkaSmokeMinutes N` (default 40) are as in the other runs. The result is
-`<profile>/profile/stavka-hq-handback-smoke-result.json`.
-
-**What a native run must show** (the integrated smoke on the logistics
-branch, with `StavkaHqConstructionChecks`): options only after a negotiated
-connect and with no Seize task needed; the stock task; a refused transfer
-costing nothing; exactly 500 charged before any work; no progress with no
-one present; a new base with two-way HQ radio (`BaseBuilt`), the layout
-held by the task (`HqRecorded`) and an observed `COMPLETED` (`TaskCompleted`;
-`Built` is all three);
-takeover, task-end and lost-truck behaviour; the transmitted activity; and no
-`RUN INVALID` marker.
+The acceptance run of both cases, and what a native construction run must show,
+are in `mods/StavkaTools/README.md`, "Construction after a takeover".
 
 ## Logistics
 
@@ -1342,64 +1148,3 @@ The log lines, in this form (seen in offline runs on 1.9.0.42):
 [Stavka] Logistics: <faction> task <task id>: en route (to_site), <d> m to the goal, driver squad, <v> m/s, <s> s since progress.
 [Stavka] Logistics: <faction> task <task id>: truck parked <d> m from the placement point with box <n>, pool <n> supplies; construction took it and its crew (squad <id>).
 ```
-
-## A real player takes the commander role
-
-`StavkaHqPlayerSmoke.c` checks the handoff between Stavka and a player who is
-really connected. The simulated takeover of the squads run stays; this one
-adds the game's own way in and out, the "Volunteer for Commander role" and
-"Leave Commander role" actions on the command post sign of the player's side.
-
-```bash
-./ArmaReforgerServer -server worlds/MP/CTI_Campaign_HQC_Eden.ent \
-  -profile <fresh profile> -addonsDir <addons> -addons 6A4B4D6187F605E0 \
-  -maxFPS 60 -noBackend -stavkaSmoke 1 -stavkaSmokeHqPlayer 1
-```
-
-`-stavkaSmokeHqFaction US|USSR` names the player's side (default US) and
-`-stavkaSmokeMinutes N` the wall (default 30). The server is a throwaway one
-with a fresh profile and no published port. It names the world by path and has
-a network of its own, because the client opens that string and joins that
-network (`host/README.md`, "The game client", "Another server"): start the
-client with `STAVKA_CLIENT_SERVER` set to this server's container and
-`STAVKA_CLIENT_ADDONS` to the directory it loads its addon from.
-
-One side runs a real bridge that declares `hq_squads` and `hq_construction`,
-behind the acceptance transport, which plays the Commander: it grants after
-60 s, then selects the farthest Seize task AI squads can complete and one
-Establish task if one is listed. It selects nothing until a living player of
-the side is within 3 m of a command post sign, or half the wall has passed. A
-player who takes the role within about 10 s of the first `READY` finds Stavka's
-second recruitment still due; about 40 s later an Establish crew is out as
-well.
-
-The run never sets the commander and never votes. It listens to the game's
-voting and commander events and reads every tick the bridge sent. In order:
-
-1. Stavka controls the seat and a crew is at work on the last tick before the
-   change (the log says `READY`).
-2. The role went to a connected player of the side, on a remote client, by a
-   vote that player cast. A change of commander without one is a failure.
-3. The first tick that says `"seat":"player"` has no crew at work, the same
-   task ids and no option. The log gives its delay after the game's change and
-   the ticks sent in between.
-4. On every tick of the hold (20 s and 20 ticks at least; the log says `HELD`
-   after 30 s) there is no crew at work and no new task. No order, recruitment,
-   build, placement or charge is added, and the squads carry no waypoint. One
-   selection sent during the hold is refused with `hq_seat_held_by_player`.
-   The squads are still in the world at its end.
-5. The same player withdraws by the game's own vote. The seat is vacant and
-   Stavka's again on the same connection, epoch and grant, and at least one of
-   the squads of the takeover has a new order and is at work on the wire.
-6. If an Establish task was open at the takeover, Stavka works on it again, or
-   it ended and another Establish option is listed. Without one this is not
-   asked.
-
-Anything not seen is `UNPROVEN`, so a run no player joins ends `inconclusive`
-at the wall. The result is
-`<profile>/profile/stavka-hq-player-smoke-result.json`.
-
-Two things are there for the person or agent at the client, in this run only:
-the time of day is set to 10:00, since the world starts at a random hour, and
-the log gives the player's distance to the sign and the turn toward it.
-Players are written by their session number, never by name.

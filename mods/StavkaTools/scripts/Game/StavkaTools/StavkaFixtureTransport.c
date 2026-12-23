@@ -1,11 +1,11 @@
 // The Commander's side of the wire for acceptance runs (`-stavkaSmoke 1`):
-// a StavkaTransport that answers a real StavkaRuntime's requests in place of
-// the network, so the bridge's own connect, tick, receipt, grant, handback,
+// a StavkaRestTransport that answers a real StavkaRuntime's requests in place
+// of the network, so the bridge's own connect, tick, receipt, grant, handback,
 // outcome and disconnect code runs unchanged. StavkaRuntime.Start refuses it
-// in any other process. It answers at once, keeps every connect, map and
+// in any other process (StavkaAcceptance.c). It answers at once, keeps every connect, map and
 // disconnect (a few per bridge), the last HISTORY ticks and a count per path,
 // so a long run does not grow.
-class StavkaFixtureTransport : StavkaTransport
+class StavkaFixtureTransport : StavkaRestTransport
 {
   // The answer to /api/connect: a status and a body.
   int connectStatus = 200;
@@ -60,8 +60,8 @@ class StavkaFixtureTransport : StavkaTransport
     if (path == "/api/tick")
     {
       int tickId = -1;
-      JsonLoadContext context = new JsonLoadContext();
-      if (context.LoadFromString(body)) context.ReadValue("tick_id", tickId);
+      JsonLoadContext request = new JsonLoadContext();
+      if (request.LoadFromString(body)) request.ReadValue("tick_id", tickId);
       string updates = "{}";
       if (reportOutcome) updates = "{\"report_outcome\":true}";
       string reply = "{\"protocol_version\":1,\"tick_id\":" + tickId.ToString() + ",\"tick_rate_hint\":250,\"request_full_snapshot\":" + requestFull.ToString()

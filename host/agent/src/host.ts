@@ -593,6 +593,12 @@ export const HostLive = Layer.effect(
                 destination: "/addons/Stavka",
                 readOnly: true,
               },
+              // The smoke runner's own addon, which no build carries. The
+              // image loads it for the scenarios that use it, and says so
+              // when it is missing.
+              ...((yield* store.toolsExist)
+                ? [{ source: host.tools, destination: "/addons/StavkaTools", readOnly: true }]
+                : []),
             ],
             volumes: [{ name: settings.gameVolume, destination: "/reforger", readOnly: true }],
           });
