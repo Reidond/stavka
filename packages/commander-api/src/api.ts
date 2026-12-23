@@ -27,6 +27,7 @@ import {
   SessionList,
   SessionParams,
   SessionSummary,
+  UndecodedCall,
 } from "./schemas";
 
 /** HTTP 400: the body is not the contract's message. */
@@ -97,6 +98,12 @@ export const GameGroup = HttpApiGroup.make("game").add(
     payload: DisconnectRequest,
     success: Acknowledgement,
     error: gameErrors,
+  }),
+  /** The app refused a call it could not decode, and tells the session it names. */
+  HttpApiEndpoint.post("undecoded", "/v1/game/undecoded", {
+    payload: UndecodedCall,
+    success: Acknowledgement,
+    error: [InternalError],
   }),
 );
 

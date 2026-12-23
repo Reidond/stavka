@@ -25,6 +25,8 @@ import {
   nativeHqOf,
   outcomeText,
   pauseNotices,
+  refusalNotice,
+  REFUSED,
   revokeDialog,
   rulesDialog,
   timeLeft,
@@ -86,6 +88,23 @@ export function PauseNotices(props: {
   );
 }
 
+/** Why the addon has stopped, and what to do, while the last call of the game was refused. */
+export function RefusalNotice(props: { readonly summary: SessionSummary }) {
+  const notice = refusalNotice(props.summary);
+  return notice === null ? null : (
+    <Banner
+      tone="error"
+      title={notice.title}
+      description={notice.text}
+      action={
+        <RouteLink to="/host" className="font-medium text-fg underline underline-offset-2">
+          Open Host
+        </RouteLink>
+      }
+    />
+  );
+}
+
 /** Marks a native-seat session (`hq_mode`), and one whose tasks squads carry out; nothing on a squad session. */
 export function NativeHqBadge(props: {
   readonly summary: Pick<SessionSummary, "hq_mode" | "hq_squads" | "hq_construction">;
@@ -111,6 +130,13 @@ export function OutcomeBadge(props: {
 }
 
 export function ConnectionBadge(props: { readonly summary: SessionSummary }) {
+  if (props.summary.refusal !== undefined) {
+    return (
+      <Badge tone="red" dot>
+        {REFUSED}
+      </Badge>
+    );
+  }
   if (props.summary.mission_ended) return <Badge tone="neutral">Mission ended</Badge>;
   return props.summary.connected ? (
     <Badge tone="green" dot>

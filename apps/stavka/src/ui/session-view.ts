@@ -431,7 +431,13 @@ export const hqControl = (
   detail: {
     readonly summary: Pick<
       SessionSummary,
-      "mode" | "grant" | "mission_ended" | "connected" | "mission_epoch" | "last_tick_at_ms"
+      | "mode"
+      | "grant"
+      | "mission_ended"
+      | "refusal"
+      | "connected"
+      | "mission_epoch"
+      | "last_tick_at_ms"
     >;
     readonly hq?: HqState | undefined;
     readonly decisions: ReadonlyArray<Pick<DecisionEntry, "id">>;
@@ -453,6 +459,7 @@ export const hqControl = (
       detail: null,
       tone: "muted",
     };
+  if (summary.refusal !== undefined) return REFUSED_CONTROL;
   if (!summary.connected)
     return {
       word: "LAST KNOWN",
@@ -523,12 +530,20 @@ export const hqControl = (
   };
 };
 
+/** Who commands a game that was refused: nobody, its addon has stopped. */
+const REFUSED_CONTROL = {
+  word: "REFUSED",
+  text: "The game was refused and its addon has stopped.",
+  detail: null,
+  tone: "warn",
+} as const;
+
 /**
- * Who holds control of a squad session: the mode while it is live. An ended
- * or disconnected session never claims live control, as in `hqControl`.
+ * Who holds control of a squad session: the mode while it is live. An ended,
+ * refused or disconnected session never claims live control, as in `hqControl`.
  */
 export const squadControl = (
-  summary: Pick<SessionSummary, "mode" | "mission_ended" | "connected">,
+  summary: Pick<SessionSummary, "mode" | "mission_ended" | "refusal" | "connected">,
 ): {
   readonly word: string;
   readonly text: string;
@@ -537,6 +552,7 @@ export const squadControl = (
 } => {
   if (summary.mission_ended)
     return { word: "ENDED", text: "Mission ended.", detail: null, tone: "muted" };
+  if (summary.refusal !== undefined) return REFUSED_CONTROL;
   if (!summary.connected)
     return { word: "LAST KNOWN", text: "Disconnected; not live.", detail: null, tone: "muted" };
   switch (summary.mode) {
@@ -1053,6 +1069,23 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
     });
   }
   return notices;
+};
+
+/** The link of a session whose last game call was refused, whatever else is known of it. */
+export const REFUSED = "Refused";
+
+/** What the owner does once the addon has stopped on a refusal; `null` while the game is accepted. */
+export const refusalNotice = (summary: Pick<SessionSummary, "refusal">) => {
+  const { refusal } = summary;
+  if (refusal === undefined) return null;
+  return {
+    title: `The game was refused at ${dateTime(refusal.refused_at_ms)}`,
+    text: `The Commander answered its ${refusal.call} with HTTP ${refusal.status}: ${refusal.message}. The addon stops on that and does not connect again by itself. Restart the game server; that ends the running match. ${
+      refusal.status === 409
+        ? "If it is refused again, another server plays under this session id, or the clock of the host went back."
+        : "If it is refused again, install the build of the addon that fits this deployment."
+    }`,
+  };
 };
 
 const DEBRIEF_CAUSES = {

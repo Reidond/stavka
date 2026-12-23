@@ -8,18 +8,26 @@ import {
   nativeHqOf,
   outcomeText,
   pauseNotices,
+  refusalNotice,
+  REFUSED,
   timeLeft,
 } from "@stavka/app/view/session";
 import type { SessionSummary } from "@stavka/commander-api";
 
-import { table } from "../text";
+import { blocks, table } from "../text";
 
 /** The mode's word; of a session that is not live the last one, as on the Sessions page: nobody commands it now. */
 const modeText = (summary: SessionSummary): string =>
   `${summary.mission_ended || !summary.connected ? "last mode " : ""}${modeWord[summary.mode].toUpperCase()}`;
 
 export const linkText = (summary: SessionSummary): string =>
-  summary.mission_ended ? "Mission ended" : summary.connected ? "Connected" : "Disconnected";
+  summary.refusal !== undefined
+    ? REFUSED
+    : summary.mission_ended
+      ? "Mission ended"
+      : summary.connected
+        ? "Connected"
+        : "Disconnected";
 
 export const tickText = (summary: SessionSummary, now: number): string =>
   `${ago(summary.last_tick_at_ms, now)}${
@@ -52,14 +60,33 @@ export const grantText = (summary: SessionSummary, now: number): string => {
 export const grantCovers = (summary: SessionSummary, now: number): string | null =>
   summary.grant === null ? null : grantReachText(summary.grant, now);
 
-/** Why the session is degraded or its sergeants suspended: a title and a text per notice. */
-export const noticeLines = (summary: SessionSummary, now: number): ReadonlyArray<string> =>
-  pauseNotices(summary, now).map(
+/** Why the game's last call was refused, and what to do. */
+const refusalLines = (summary: SessionSummary): ReadonlyArray<string> => {
+  const notice = refusalNotice(summary);
+  return notice === null ? [] : [`${notice.title}. ${notice.text}`];
+};
+
+/**
+ * Why the game was refused, the session is degraded or its sergeants are
+ * suspended: a title and a text per notice.
+ */
+export const noticeLines = (summary: SessionSummary, now: number): ReadonlyArray<string> => [
+  ...refusalLines(summary),
+  ...pauseNotices(summary, now).map(
     (notice) => `${notice.title}. ${notice.text} Retry at ${dateTime(notice.until_ms)}.`,
+  ),
+];
+
+/** The rows of the Sessions page, and under them why a game among them was refused. */
+export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number): string =>
+  blocks(
+    rowsTable(rows, now),
+    ...rows.flatMap((summary) =>
+      refusalLines(summary).map((line) => `${summary.session_id} / ${summary.faction}: ${line}`),
+    ),
   );
 
-/** The table of the Sessions page. */
-export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number): string =>
+const rowsTable = (rows: ReadonlyArray<SessionSummary>, now: number): string =>
   table(
     [
       "Session",

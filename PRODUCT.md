@@ -900,8 +900,11 @@ the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
 resent up to three times, and for a 401 or 403 on a session that was connected,
 which is retried in the same way for ten minutes before it stops the bridge
 (a key that is being replaced is refused for a while). Each case is one line in
-the server log (`mods/Stavka/README.md`, "When Stavka does not command"). In a native-seat epoch three failed requests in a
-row lend the seat to the game's AI commander until the Commander answers.
+the server log (`mods/Stavka/README.md`, "When Stavka does not command"). A
+session whose call was refused with a 400 or a 409 says so to the owner, with
+the Commander's message and what to do, until the game is accepted again. In a
+native-seat epoch three failed requests in a row lend the seat to the game's AI
+commander until the Commander answers.
 
 ## 8. Addon
 

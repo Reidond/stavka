@@ -15,6 +15,7 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
 | `game`     | `map`           | `POST /v1/game/map`                                       | `MapRequest`        | `Acknowledgement`  |
 | `game`     | `tick`          | `POST /v1/game/tick`                                      | `TickRequest`       | `TickResponse`     |
 | `game`     | `disconnect`    | `POST /v1/game/disconnect`                                | `DisconnectRequest` | `Acknowledgement`  |
+| `game`     | `undecoded`     | `POST /v1/game/undecoded`                                 | `UndecodedCall`     | `Acknowledgement`  |
 | `operator` | `listSessions`  | `GET /v1/sessions`                                        | —                   | `SessionList`      |
 | `operator` | `getSession`    | `GET /v1/sessions/:session_id/factions/:faction`          | —                   | `SessionDetail`    |
 | `operator` | `forgetSession` | `DELETE /v1/sessions/:session_id/factions/:faction`       | —                   | `ForgottenSession` |
@@ -43,6 +44,15 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `e
   `GRANT_REQUIRED`, 500 `INTERNAL`. The app decides what the addon sees;
   remember the addon stops on each of these 4xx, so a stale epoch
   stopping the bridge is intended and a 5xx is retried with the same body.
+- **`refusal` says why a game stopped.** The addon stops on a 400 or a 409 and
+  logs the status only, so the session keeps the last one: which call, the
+  status, the Commander's own message and when. The refused call changes
+  nothing else. A message the app cannot decode never reaches the Commander:
+  the app sends its session, faction and call, and nothing more of it, as
+  `undecoded`. A body that names no session, one over the size limit and one
+  without the right credentials are kept nowhere, and neither is a refusal
+  of a session the Commander does not have. The key goes with the next connect
+  or tick that is accepted.
 - **A repeated tick is a success**, not an error: the same `tick_id` with the
   same body returns the stored `TickResponse`.
 - **`listSessions` never leaves a playing session out.** It returns every

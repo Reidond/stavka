@@ -40,6 +40,14 @@ const LENT = {
   hq: { revision: 4, seat: "vacant", options: [] },
 };
 
+/** The Commander's own answer to a game call it did not take. */
+const REFUSAL = {
+  call: "tick",
+  status: 409,
+  message: "tick 7 was already answered",
+  refused_at_ms: 1_700_000_000_000,
+};
+
 /** As many commands as a session lists, newest first; the place of the last is told apart from them. */
 const FULL = Array.from({ length: 200 }, (_, at) => ({ command_id: `c3-${240 - at}` }));
 
@@ -93,6 +101,18 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(N, { summary: { last_tick_at_ms: Date.now() - 30_000 } }),
     says: ["sends no ticks"],
     never: ["Stavka can create HQ tasks"],
+  },
+  "a game that was refused": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { refusal: REFUSAL } }),
+    says: ["REFUSED", "HTTP 409: tick 7 was already answered", "Restart the game server"],
+    never: ["Connected", "commander commands"],
+  },
+  "a refused game in the list": {
+    args: ["sessions", "list"],
+    told: answer(`GET ${O}/sessions`, { sessions: [{ refusal: REFUSAL }] }),
+    says: ["Refused", "HTTP 409: tick 7 was already answered", "Restart the game server"],
+    never: [],
   },
   "an order nobody answered yet": {
     args: ["session", "decisions", ...ONE],

@@ -42,6 +42,8 @@ export type Call =
   | { readonly as: "losses" }
   /** The game answers these commands in one tick: accepted. */
   | { readonly as: "accept"; readonly commands: ReadonlyArray<string> }
+  /** The game sends a tick with a key the protocol does not have, is refused, and the tab has read on. */
+  | { readonly as: "refused" }
   /** The game reports who holds each of the mission's three bases now, in one tick. */
   | { readonly as: "holders"; readonly holders: readonly [Holder, Holder, Holder] }
   /** The page has shown this text. */
@@ -243,6 +245,20 @@ const isSession = (path: string): boolean => path.endsWith(`/factions/${FACTION}
 
 const inWarRoom = (look: Look): boolean => look.path.startsWith("/sessions/");
 
+/** The tab has read what its page shows, the session or the list of them, once more than it had. */
+const readOn = async (trial: Trial, before: number): Promise<void> => {
+  const deadline = Date.now() + SHOWN_WITHIN_MS;
+  // The war room's frame reads the list as well.
+  const read = inWarRoom(await trial.tab.look())
+    ? isSession
+    : (path: string): boolean => path === "/api/operator/sessions";
+  while (!trial.edge.asked.slice(before).some((asked) => read(asked.path) && !asked.open)) {
+    if (Date.now() > deadline) throw new Error("the tab never read the session again");
+    await sleep(50);
+  }
+  await trial.tab.rest();
+};
+
 /**
  * The tab opens on `page`; `{session}` is the war room of the trial's
  * session, which then has a mission from the start. `speed`: how many times
@@ -355,6 +371,17 @@ export const ownerTabHost = (
             look.text.includes(`(tick ${trial.tickId})`),
           );
           return true;
+        case "refused": {
+          const { epoch, tickId } = trial;
+          const { status } = await stack.game("tick", {
+            ...deltaTick({ epoch, tickId: tickId + 1, sinceTick: tickId }),
+            session_id: session,
+            unknown_key: 1,
+          });
+          if (status !== 400) throw new Error(`the tick answered ${status}, not a refusal`);
+          await readOn(trial, edge.asked.length);
+          return true;
+        }
         case "shows":
           await until(trial, `"${call.text}"`, (look) => look.text.includes(call.text));
           return true;
@@ -404,12 +431,7 @@ export const ownerTabHost = (
         case "later": {
           const before = edge.asked.length;
           await trial.tab.later(call.ms);
-          const deadline = Date.now() + SHOWN_WITHIN_MS;
-          while (!edge.asked.slice(before).some((read) => isSession(read.path) && !read.open)) {
-            if (Date.now() > deadline) throw new Error("the tab never read the session again");
-            await sleep(50);
-          }
-          await trial.tab.rest();
+          await readOn(trial, before);
           return true;
         }
       }

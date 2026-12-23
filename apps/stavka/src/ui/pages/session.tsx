@@ -20,6 +20,7 @@ import {
   NativeHqBadge,
   OutcomeBadge,
   PauseNotices,
+  RefusalNotice,
   SessionControls,
   TickAge,
 } from "../components/session-controls";
@@ -1017,6 +1018,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
           now={now}
           onChanged={detail.refresh}
         />
+        <RefusalNotice summary={summary} />
         <PauseNotices summary={summary} now={now} />
         <Workspace
           sessionId={props.sessionId}

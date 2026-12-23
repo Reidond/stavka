@@ -197,6 +197,10 @@ when the next try is; `Reconnect now` reads at once. An ended session reads `FIN
 `LIVE`, and the strip says `ENDED`, not who had control; a session whose server is gone says
 `LAST KNOWN`.
 
+A game whose last call was refused reads `REFUSED` in the strip and `Refused` in the list of
+sessions, and a banner on both says when, the Commander's message and what to do (`refusalNotice` in
+`src/ui/session-view.ts`, also in the CLI): the addon stops on a refusal and does not try again.
+
 A value that has not been read is shown as unknown or as being read, never as zero or empty. Text
 that changes with the clock ("again in 5 s") stands outside the alert it belongs to (`ticking` of
 the kit's `Banner`), so a screen reader reads an alert out once, not every second.
