@@ -19,6 +19,7 @@ playable one needs no hook:
 | `StavkaTrials.c` | The first-order trials |
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
 | `StavkaOffSmoke.c` | What a bridge does when the service refuses it or does not answer |
+| `StavkaCaptureTime.c` | What the placed antenna costs a capture |
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
 | `StavkaEvening.c` | Hours of matches in one server process |
 | `StavkaWireSmoke.c` | What the bridge writes and reads, at its limits |
@@ -52,6 +53,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeFirstOrder <trials>`, same world | First-order trials | `stavka-smoke-result.json` |
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
 | `-stavkaSmokeOff 1`, same world | A service that refuses or does not answer | `stavka-off-smoke-result.json` |
+| `-stavkaSmokeCaptureTime 1`, same world | What an antenna costs a capture | `stavka-capture-time-result.json` |
 | `-stavkaSmokeMatches none` or `grant` | Two matches in one process | `stavka-matches-smoke-result.json` |
 | `-stavkaSmokeEvening <minutes>`, either world | Matches one after the other for hours | `stavka-evening-smoke-result.json` |
 | `-stavkaSmokeWire 1` | What the bridge writes and reads, at its limits | `stavka-wire-smoke-result.json` |
@@ -212,6 +214,17 @@ finds it where an order aimed at a base leaves a squad. `-stavkaSpawnAsAsked
 point asked for, as before this change: the "before" counts. The result is
 `first_order` in `stavka-smoke-result.json`. Counts on game 1.9.0.47 are in
 pull request 49.
+
+## What an antenna costs a capture
+
+`-stavkaSmoke 1 -stavkaSmokeCaptureTime 1` runs `StavkaCaptureTime.c`, about ten
+minutes. One squad of six stands in the nearest base it can take, and the base is
+given to the other side before each of five captures: without an antenna, with
+the one the bridge places, with its two nearest bases held by the same owner,
+with an antenna at all three, and without again. The result,
+`stavka-capture-time-result.json`, has the seconds of each, the engine's own
+timer, and the services and radios it counted. It measures and asserts nothing
+about the numbers; `PRODUCT.md` section 8 has them.
 
 ## A player takes a squad
 

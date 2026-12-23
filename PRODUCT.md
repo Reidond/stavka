@@ -1005,6 +1005,13 @@ owner, 2026-12-22: the published addon holds only the product.*
   no supply cost. A headquarters gets nothing. *Away decision, 2026-12-10.*
   Before it, the commander stopped after one or two bases. To undo it, remove
   the `EnsureAntenna(id, base)` call in `StavkaGroups.RefreshBases`.
+  **It makes held bases slower to take, for either side.** The game lengthens a
+  capture for every service in the base and for every radio of its owner that
+  reaches it, and the antenna adds to both. Measured offline on 2026-12-23
+  (Arland's airport, game 1.9.0.42, the same six soldiers and no defender): 56 s
+  without an antenna, 89 s with the one the bridge places, and 179 s when the
+  owner's two nearest bases have theirs too. A base only the FIA holds gets no
+  antenna and keeps its 56 s.
 - **The enemy is the game's own**: the FIA's ambient patrols, 87 patrol points
   on Arland, two of them in every campaign base. On a server started from the
   world alone none appears, because the `SpawnAI` game flag is off and no
