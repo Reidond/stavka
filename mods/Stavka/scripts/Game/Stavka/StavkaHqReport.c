@@ -46,7 +46,7 @@ class StavkaHqReport
       string place = "to ";
       if (squad.phase == "holding") place = "holding ";
       if (squad.phase == "holding" && !squad.taskId.IsEmpty()) place = "taking ";
-      place += StavkaGroups.BaseName(squad.target, "a base");
+      place += Place(squad.target, executor.faction);
       int known = places.Find(place);
       if (known < 0)
       {
@@ -86,13 +86,22 @@ class StavkaHqReport
     return "";
   }
 
-  // "Levie paid 300 supplies for a squad and has 585 left." What is left is the
+  // A base as a player of the side calls it. The game's own name for a main base
+  // is the same on both sides, and Stavka's adds the side's key for the model.
+  static string Place(SCR_CampaignMilitaryBaseComponent base, string engineFaction)
+  {
+    if (!base.IsHQ()) return StavkaGroups.BaseName(base, "a base");
+    if (base.GetFaction() && base.GetFaction().GetFactionKey() == engineFaction) return "the main base";
+    return "the enemy's main base";
+  }
+
+  // "A squad cost Levie 300 supplies, 585 are left there." What is left is the
   // stock right after the purchase, not a promise.
   static string Purchase(StavkaHqSquads executor, float now)
   {
     if (executor.ledger.IsEmpty()) return "";
     StavkaHqRecruit last = executor.ledger[executor.ledger.Count() - 1];
     if (now - last.at > PURCHASE_SECONDS) return "";
-    return last.payerName + " paid " + last.price.ToString() + " supplies for a squad and has " + Math.Round(last.after).ToString() + " left.";
+    return "A squad cost " + last.payerName + " " + last.price.ToString() + " supplies, " + Math.Round(last.after).ToString() + " are left there.";
   }
 }

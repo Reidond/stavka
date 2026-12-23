@@ -421,7 +421,7 @@ modded class SCR_CampaignMapInfoDisplay
     {
       string lines = player.StavkaIntent(faction);
       string report = player.StavkaReport(faction);
-      if (!lines.IsEmpty() && !report.IsEmpty()) lines += "\n";
+      if (!lines.IsEmpty() && !report.IsEmpty()) lines += "\n\n";
       StavkaDrawIntent(lines + report);
     }
     m_wCommanderName.SetTextFormat(CURRENT_COMMANDER_PLAYER_TEXT, WidgetManager.Translate(CURRENT_COMMANDER_AI_TEXT) + " (Stavka)");

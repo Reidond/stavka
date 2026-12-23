@@ -1592,7 +1592,7 @@ class StavkaHqSquads
     StavkaHqRecruit paidFor = new StavkaHqRecruit();
     paidFor.squadId = squad.id;
     paidFor.payer = BaseLabel(source);
-    paidFor.payerName = StavkaGroups.BaseName(source, "A base");
+    paidFor.payerName = StavkaHqReport.Place(source, faction);
     paidFor.at = now;
     paidFor.price = cost;
     paidFor.before = before;

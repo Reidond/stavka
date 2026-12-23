@@ -298,6 +298,8 @@ class StavkaHqRecruitSmoke
       {
         first = executor.squads[executor.squads.Count() - 1];
         firstFrom = first.group.GetOrigin();
+        string cost = StavkaHqReport.For(engine);
+        Check(cost.Contains("A squad cost the main base " + first.cost.ToString() + " supplies, "), "to the side's players that base is the main base", cost);
       }
       home.SetSupplies(home.GetSuppliesMax());
       point.SetSupplies(point.GetSuppliesMax());
@@ -314,7 +316,7 @@ class StavkaHqRecruitSmoke
       {
         Check(point.GetSupplies() >= KEPT, "and keeps what its players need", Name(point));
         string told = StavkaHqReport.For(engine);
-        string wanted = StavkaGroups.BaseName(point, "") + " paid " + bought.price.ToString() + " supplies for a squad and has " + Math.Round(point.GetSupplies()).ToString() + " left.";
+        string wanted = "A squad cost " + StavkaGroups.BaseName(point, "") + " " + bought.price.ToString() + " supplies, " + Math.Round(point.GetSupplies()).ToString() + " are left there.";
         Check(told.EndsWith(wanted), "the side's players read what it cost and what is left", told);
         marcher = executor.squads[executor.squads.Count() - 1];
         marchFrom = marcher.group.GetOrigin();
