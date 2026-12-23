@@ -6,7 +6,9 @@
 // switch to rules gives it up for the rest of the mission.
 //
 // - lent-is-not-lost: while the session is degraded under its grant, nothing
-//   says that the seat is gone or that the rules play it.
+//   says that the seat is gone, or that the rules play a native one.
+// - rules-play-squads: of a degraded mission with squads of its own, the page
+//   says that the rule commander has it.
 // - lost-is-not-open: once the page says that a new grant does not take the
 //   seat back, it does not say that the model may select under one.
 // - unknown-is-not-zero: the game reports no count of the other side's
@@ -25,6 +27,7 @@ type Act =
 
 const page = ownerTabHost("{session}", 3);
 const GONE = "a new grant does not take it back";
+const RULES = "The rule commander has the session.";
 
 interface State {
   seat: Seat;
@@ -41,7 +44,7 @@ export default test<Act, State, { page: typeof page }>({
     const snap = w.snapshots.page as Snap | undefined;
     if (snap === undefined || snap.epoch === 0) {
       return [
-        choice<Act>({ op: "start", seat: "native" }, 3),
+        choice<Act>({ op: "start", seat: "native" }),
         choice<Act>({ op: "start", seat: "squads" }),
       ];
     }
@@ -55,7 +58,7 @@ export default test<Act, State, { page: typeof page }>({
       ...(snap.summary?.grant === null
         ? [
             // Only the first grant asks the general at once: the next ones wait for its pace.
-            ...(w.state.granted ? [] : [choice<Act>({ op: "grant", model: "refuses" }, 2)]),
+            ...(w.state.granted ? [] : [choice<Act>({ op: "grant", model: "refuses" }, 5)]),
             choice<Act>({ op: "grant", model: "answers" }),
           ]
         : []),
@@ -87,10 +90,10 @@ export default test<Act, State, { page: typeof page }>({
     const { look, epoch } = w.snapshots.page;
     if (epoch === 0 || look.dialog !== null) return;
     const { text } = look;
-    if (text.includes("Mode: Degraded.")) {
-      const untrue = [GONE, "The rule commander has the session."].filter((each) =>
-        text.includes(each),
-      );
+    if (text.includes("Degraded: ")) {
+      const native = w.state.seat === "native";
+      assert(native || text.includes(RULES), "rules-play-squads", "the page names nobody");
+      const untrue = [GONE, ...(native ? [RULES] : [])].filter((each) => text.includes(each));
       if (untrue.length > 0) {
         knownBug("a-lent-seat-is-not-lost", {
           issue: "https://github.com/Reidond/stavka/issues/189",
