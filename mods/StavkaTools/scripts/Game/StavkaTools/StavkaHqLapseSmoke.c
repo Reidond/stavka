@@ -129,9 +129,9 @@ class StavkaHqLapseSmoke
     return vector.DistanceXZ(a.GetOwner().GetOrigin(), b.GetOwner().GetOrigin());
   }
 
-  // The nearest base to the HQ AI alone can take, not next to it, that is a
-  // control point or is none.
-  SCR_CampaignMilitaryBaseComponent Nearest(bool controlPoint, SCR_CampaignMilitaryBaseComponent but)
+  // The base nearest to the HQ, but at least this far from it, that AI alone can
+  // take and that is a control point or is none.
+  SCR_CampaignMilitaryBaseComponent Nearest(bool controlPoint, float least, SCR_CampaignMilitaryBaseComponent but)
   {
     array<SCR_CampaignMilitaryBaseComponent> bases = {};
     SCR_GameModeCampaign.GetInstance().GetBaseManager().GetBases(bases);
@@ -139,7 +139,7 @@ class StavkaHqLapseSmoke
     foreach (SCR_CampaignMilitaryBaseComponent base : bases)
     {
       if (base == but || base.IsHQ() || base.IsControlPoint() != controlPoint || StavkaHqSquads.OwnerOf(base) == engine || StavkaHqSquads.CaptureVerdict(base) != "can_capture") continue;
-      if (Distance(base, home) < FAR_ENOUGH) continue;
+      if (Distance(base, home) < least) continue;
       if (!best || Distance(base, home) < Distance(best, home)) best = base;
     }
     return best;
@@ -154,10 +154,12 @@ class StavkaHqLapseSmoke
       if (base.IsHQ() && StavkaHqSquads.OwnerOf(base) == engine) home = base;
     }
     if (!home) return false;
-    side = Nearest(false, null);
-    post = Nearest(false, side);
-    point = Nearest(true, null);
-    return side && post && point;
+    side = Nearest(false, FAR_ENOUGH, null);
+    if (!side) return false;
+    post = Nearest(false, FAR_ENOUGH, side);
+    // Farther than the other base: a squad on its way turns to a nearer one.
+    point = Nearest(true, Distance(side, home) + FAR_ENOUGH, null);
+    return post && point;
   }
 
   // A live Seize task of the side on the base, by the game's own call, handed
