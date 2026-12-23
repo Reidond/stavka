@@ -30,13 +30,17 @@
 //                       starts again from its storage with the next request.
 //   Assets              The built UI (`pnpm build`), served as the app's
 //                       `assets` block says, when it has been built.
+//   Storage             In memory, where the system has a file system for that
+//                       (`/dev/shm`). Cloudflare's storage does not wait for
+//                       the disk of a CI runner; here every write would.
 //
 // Protocol with the parent: one JSON line on stdout once everything listens,
 // then the process runs until its stdin closes.
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import miniflarePackage from "miniflare";
@@ -328,6 +332,16 @@ const controlUrl = `http://127.0.0.1:${control.address().port}`;
 // carries the one line the parent reads, so the log goes to stderr.
 const verbose = process.env.STACK_VERBOSE === "1";
 if (verbose) console.log = console.error;
+
+// workerd flushes each write of a Durable Object to the disk and does nothing
+// else meanwhile. Setting the alarm that starts a model call is such a write,
+// and on the disk of a runner that has just built everything one flush can take
+// seconds: the call then ran out of its 5 s to start. Miniflare keeps the
+// storage in the system's temporary directory.
+const memory = "/dev/shm";
+const storage = mkdtempSync(join(existsSync(memory) ? memory : tmpdir(), "stavka-stack-"));
+process.once("exit", () => rmSync(storage, { recursive: true, force: true }));
+process.env.TMPDIR = storage;
 
 const options = {
   host: "127.0.0.1",
