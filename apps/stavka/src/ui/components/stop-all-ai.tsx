@@ -5,13 +5,7 @@ import { type Polled, useAction } from "../hooks";
 import { Button } from "../kit/button";
 import { Banner, FailureBanner } from "../kit/feedback";
 import { Modal } from "../kit/overlay";
-import {
-  grantedSessions,
-  STOP_ALL_AI,
-  STOP_FAILED,
-  STOPPED_NEXT,
-  stoppedView,
-} from "../stop-view";
+import { grantedSessions, STOP_ALL_AI, STOP_FAILED, STOPPED_NEXT, stoppedView } from "../stop-view";
 
 function Lines(props: { readonly lines: ReadonlyArray<string> }) {
   return props.lines.map((line) => (
@@ -45,10 +39,7 @@ function Result(props: { readonly result: StoppedAi }) {
  * not be read at all: then nobody knows that none is. Its dialog stays open
  * with what was stopped, though the button behind it has gone.
  */
-export function StopAllAi(props: {
-  readonly sessions: Polled<SessionList>;
-  readonly now: number;
-}) {
+export function StopAllAi(props: { readonly sessions: Polled<SessionList>; readonly now: number }) {
   const { sessions, now } = props;
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<StoppedAi | null>(null);

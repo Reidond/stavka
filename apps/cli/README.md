@@ -102,12 +102,12 @@ command names the one that reads it later.
 
 ## Confirmation
 
-Stop, restart, install, end mission, forget, revoke, stop all AI and rewrite ask for confirmation, and
-so does a switch to rules on a native seat, which gives the seat to the game's own AI commander. Without
-`--yes`, the CLI refuses the action unless stdin and stdout are both a terminal: it asks on stdout,
-and a question must not end up in a file. The web UI and the CLI share the dialogs of a grant, a
-revoke, a switch to rules and stop all AI. The CLI also asks before rewriting a debrief because that authorizes a
-model call outside any grant.
+Stop, restart, install, end mission, forget, revoke, stop all AI and rewrite ask for confirmation,
+and so does a switch to rules on a native seat, which gives the seat to the game's own AI commander.
+Without `--yes`, the CLI refuses the action unless stdin and stdout are both a terminal: it asks on
+stdout, and a question must not end up in a file. The web UI and the CLI share the dialogs of a
+grant, a revoke, a switch to rules and stop all AI. The CLI also asks before rewriting a debrief
+because that authorizes a model call outside any grant.
 
 `sessions stop-ai` prints each session it stopped with what its grant had used. When one did not
 answer, the others have stopped all the same: it is named first and the command exits 1

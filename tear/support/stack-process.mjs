@@ -409,7 +409,10 @@ const control = createServer((request, response) => {
     });
   }
   if (url.pathname === "/__control/broken" && request.method === "POST") {
-    return void Promise.all([readBody(request), miniflare.unsafeGetDirectURL(commander.config.name)])
+    return void Promise.all([
+      readBody(request),
+      miniflare.unsafeGetDirectURL(commander.config.name),
+    ])
       .then(([broken, url]) => fetch(url, { headers: { "tear-broken": broken } }))
       .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
       .catch((cause) => json(response, 500, { error: String(cause) }));

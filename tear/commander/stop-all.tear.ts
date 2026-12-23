@@ -254,7 +254,9 @@ export default test<Act, State, { stavka: typeof stack }>({
           as: "operator",
           method: "DELETE",
           path: STOP_ALL,
-          ...(action.broken === null ? {} : { broken: { faction: action.broken, how: action.how } }),
+          ...(action.broken === null
+            ? {}
+            : { broken: { faction: action.broken, how: action.how } }),
         });
     }
   },
