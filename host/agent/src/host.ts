@@ -113,9 +113,13 @@ export interface HostShape {
 
 export class Host extends Context.Service<Host, HostShape>()("@stavka/host-agent/Host") {}
 
+/** `InstallAddonRequest.wait_seconds` when the caller names none. */
+const DEFAULT_WAIT_SECONDS = 90;
 const SERVER_LOCK = "server";
 const CHECK_LOCK = "check";
 const SERVER_LOCK_TTL_MS = 10 * 60 * 1000;
+/** Around each wait of an install: the copy of the build and Podman's answer to the restart. */
+const INSTALL_STEP_SECONDS = 60;
 /** How long a check may spend, before its own work, on what earlier ones left behind. */
 const CLEANUP_SECONDS = 30;
 /** How long past a check's wait its lock lasts, for the agent's own steps around the container. */
@@ -172,9 +176,13 @@ export const serverState = (info: ContainerInfo): ServerState => {
 export const addonSource = (info: ContainerInfo): AddonSource | null =>
   info.command === null ? null : info.command.includes("-config") ? "workshop" : "build";
 
+const isUp = (state: ServerState): boolean => state === "running" || state === "starting";
+
 const isLive = (run: CheckRun): boolean => run.status === "queued" || run.status === "running";
 
 const cut = (text: string, length: number): string => text.slice(0, length);
+
+const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 const describe = (error: Infra): string =>
   error._tag === "PodmanFailed" ? `podman ${error.status}: ${error.message}` : error.message;
@@ -384,7 +392,7 @@ export const HostLive = Layer.effect(
         const state: InstallState = {
           build: request.build,
           status: "running",
-          wait_seconds: request.wait_seconds ?? 90,
+          wait_seconds: request.wait_seconds ?? DEFAULT_WAIT_SECONDS,
           started_at_ms: yield* Clock.currentTimeMillis,
           finished_at_ms: null,
           waited_ms: null,
@@ -394,43 +402,129 @@ export const HostLive = Layer.effect(
         return state;
       });
 
-    /** Copy, restart and wait, recording how it ended. The caller holds the server lock. */
-    const performInstall = (running: InstallState) =>
+    /** The build an install can go back to, and whether its bridge was connected. */
+    interface Before {
+      readonly build: string;
+      readonly connected: boolean;
+    }
+
+    /** What the server runs before `next` is installed; `null` when there is nothing to go back to. */
+    const runsBefore = (next: string): Effect.Effect<Before | null> =>
       Effect.gen(function* () {
-        // A caller that gives up ends the wait for the bridge, not the install.
-        const began = yield* Effect.uninterruptible(
-          store.installBuild(running.build).pipe(
-            Effect.andThen(Clock.currentTimeMillis),
-            Effect.tap(() => podman.restart(server, settings.stopTimeoutSeconds)),
-          ),
-        );
-        const deadline = began + running.wait_seconds * 1000;
+        const { state, addon_build: build, bridge } = yield* status;
+        return build === null ||
+          build === next ||
+          !isUp(state) ||
+          !(yield* store.buildExists(build))
+          ? null
+          : { build, connected: bridge?.state === "connected" };
+      }).pipe(Effect.orElseSucceed(() => null));
+
+    /** Copy a build and restart the server on it; when the restart began. */
+    const restartOn = (build: string) =>
+      Effect.uninterruptible(
+        store.installBuild(build).pipe(
+          Effect.andThen(Clock.currentTimeMillis),
+          Effect.tap(() => podman.restart(server, settings.stopTimeoutSeconds)),
+        ),
+      );
+
+    /**
+     * Read the status after a restart until the bridge connected or the time
+     * is over. A server that is no longer up cannot connect: one that refuses
+     * to start without its profile, or one that exited, ends the wait at once.
+     * So does a bridge that stopped, until the next restart, and, when
+     * `crashEnds`, a server that crashed and that Podman started again.
+     */
+    const follow = (deadline: number, crashEnds: boolean) =>
+      Effect.gen(function* () {
         let current = yield* status;
-        // A server that is no longer up cannot connect: one that refuses to
-        // start without its profile, or one that exited, ends the wait at once.
-        const up = (state: ServerState) => state === "running" || state === "starting";
-        // A bridge that stopped will not connect until the next restart either.
+        const startedAt = current.started_at_ms;
+        const crashed = () =>
+          current.state === "failed" ||
+          (current.started_at_ms !== null && current.started_at_ms !== startedAt);
         while (
           current.bridge?.state !== "connected" &&
           current.bridge?.state !== "stopped" &&
-          up(current.state) &&
+          isUp(current.state) &&
+          !(crashEnds && crashed()) &&
           (yield* Clock.currentTimeMillis) < deadline
         ) {
           yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
           current = yield* status;
         }
-        const result: InstallAddonResult = {
-          build: running.build,
-          status: current.bridge?.state === "connected" ? "connected" : "installed",
-          waited_ms: (yield* Clock.currentTimeMillis) - began,
-          server: current,
-          message:
-            current.bridge?.state === "stopped"
-              ? cut(bridgeStopMessage(current.bridge), 2000)
-              : up(current.state)
-                ? null
-                : `The game server did not stay up after the restart: it is ${current.state}. Read the server log.`,
-        };
+        return { current, crashed: crashed() };
+      });
+
+    /** Go back to the build from before, once, whatever becomes of it; what to say about that. */
+    const goBack = (before: Before) =>
+      Effect.gen(function* () {
+        const began = yield* restartOn(before.build);
+        const patience = before.connected ? settings.wayBackSeconds * 1000 : 0;
+        const { current } = yield* follow(began + patience, false);
+        const went = `The host went back to build ${before.build}`;
+        if (!isUp(current.state)) {
+          return `${went}, but the server did not stay up on it either: it is ${current.state}. Read the server log.`;
+        }
+        if (!before.connected) return `${went}, and the server is ${current.state}.`;
+        return current.bridge?.state === "connected"
+          ? `${went}, and its bridge connected.`
+          : `${went}, but its bridge has not connected either, so the build may not be the cause. Read the server log.`;
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.succeed(
+            `Going back to build ${before.build} failed: ${installFailure(error)}. Read the server status.`,
+          ),
+        ),
+      );
+
+    /** Copy, restart and wait, recording how it ended. The caller holds the server lock. */
+    const performInstall = (running: InstallState) =>
+      Effect.gen(function* () {
+        // An install that waits for nothing cannot judge the build.
+        const before =
+          running.wait_seconds === 0 || settings.wayBackSeconds === 0
+            ? null
+            : yield* runsBefore(running.build);
+        const began = yield* restartOn(running.build);
+        const patience =
+          before?.connected === true
+            ? Math.max(running.wait_seconds, settings.wayBackSeconds)
+            : running.wait_seconds;
+        const { current, crashed } = yield* follow(began + patience * 1000, before !== null);
+        const bridge = current.bridge?.state;
+        const stopped =
+          current.bridge?.state === "stopped" ? bridgeStopMessage(current.bridge) : null;
+        const fault =
+          bridge === "connected" || before === null
+            ? null
+            : crashed
+              ? "The game server crashed on it."
+              : before.connected && isUp(current.state)
+                ? (stopped ??
+                  `Its bridge did not connect within ${patience} s, and the one of the build before it was connected.`)
+                : null;
+        const result: InstallAddonResult =
+          before === null || fault === null
+            ? {
+                build: running.build,
+                status: bridge === "connected" ? "connected" : "installed",
+                waited_ms: (yield* Clock.currentTimeMillis) - began,
+                server: current,
+                message:
+                  stopped !== null
+                    ? cut(stopped, 2000)
+                    : isUp(current.state)
+                      ? null
+                      : `The game server did not stay up after the restart: it is ${current.state}. Read the server log.`,
+              }
+            : {
+                build: running.build,
+                status: "failed",
+                message: cut(`${sentence(fault)} ${yield* goBack(before)}`, 2000),
+                waited_ms: (yield* Clock.currentTimeMillis) - began,
+                server: yield* status.pipe(Effect.orElseSucceed(() => current)),
+              };
         return result;
       }).pipe(
         Effect.tap((result) =>
@@ -458,16 +552,26 @@ export const HostLive = Layer.effect(
         Effect.ensuring(pruneBuilds([running.build])),
       );
 
+    /** An install may wait twice: for its build, and for the one it goes back to. */
+    const installTtlMs = (request: InstallAddonRequest): number =>
+      Math.max(
+        SERVER_LOCK_TTL_MS,
+        2000 *
+          (Math.max(request.wait_seconds ?? DEFAULT_WAIT_SECONDS, settings.wayBackSeconds) +
+            settings.stopTimeoutSeconds +
+            INSTALL_STEP_SECONDS),
+      );
+
     const installAddon: HostShape["installAddon"] = (request) =>
       admitInstall(request).pipe(
         Effect.flatMap(performInstall),
-        locked(SERVER_LOCK, installHolder(request.build), SERVER_LOCK_TTL_MS),
+        locked(SERVER_LOCK, installHolder(request.build), installTtlMs(request)),
       );
 
     const startInstall: HostShape["startInstall"] = (request) =>
       Effect.gen(function* () {
         yield* store
-          .acquireLock(SERVER_LOCK, installHolder(request.build), SERVER_LOCK_TTL_MS)
+          .acquireLock(SERVER_LOCK, installHolder(request.build), installTtlMs(request))
           .pipe(
             Effect.catchTag("LockHeld", (held) =>
               Effect.fail(new Busy({ message: `${held.name} is held by ${held.holder}` })),

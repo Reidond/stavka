@@ -117,7 +117,8 @@ To change it for the API, add `Environment=STAVKA_KEEP_BUILDS=<n>` to the unit.
 ## Installing without holding a request open
 
 `install` and `POST /v1/server/addon` wait for the bridge inside the call, up
-to 300 s. `POST /v1/server/addon/start` records the install as `running`,
+to 300 s, and longer when the host goes back to the build before (below).
+`POST /v1/server/addon/start` records the install as `running`,
 answers 202 and carries on in the agent; `install-state`
 (`GET /v1/server/addon`) reports it until it is `connected`, `installed` or
 `failed`. Both paths hold the `server` lock for the whole install and write
@@ -135,6 +136,37 @@ applications included, and no document says whether a Workers VPC service is
 subject to it. A 180 s wait with no response bytes is therefore unproven on
 that path, and Cloudflare's own advice for longer work is to poll. With
 `start` every request of the app to the agent is short.
+
+### The way back from a build that does not work
+
+An install that waits (`wait_seconds` above 0) goes back to the build that ran
+before it when
+
+- the server crashed on the new build before the bridge connected: Podman
+  reports it as crashed, or started it again; or
+- the bridge of the new build stopped, or did not connect, and the bridge of the
+  build before it was connected when the install began. That it was connected
+  shows that the profile, the credentials and the Commander were in order.
+
+The server must have been running on another build that is still in `builds/`;
+otherwise there is nothing to go back to, and the install ends as `installed`
+with what happened. Going back copies the old build, restarts the server and
+waits for its bridge once more. That is the end: whatever becomes of the old
+build, the agent restarts nothing again. The install is recorded as `failed`,
+and its `message` says what was wrong with the new build, which build the host
+went back to and whether that one connected. When it did not either, the build
+may not be the cause (the Commander may be down), and the message says that.
+
+A silent bridge gets at least `STAVKA_WAY_BACK_SECONDS` (default 180) from the
+restart, also when `wait_seconds` is shorter. On the host a healthy build
+connected after 19 s and after 20 s, but the server writes its log in bursts,
+and a line can come a minute or two late. An install therefore ends after at
+most twice the longer of the two, plus the copies and restarts.
+
+To keep a build that does not connect, install it with `--wait 0`, or set
+`STAVKA_WAY_BACK_SECONDS=0` in the unit to turn the way back off. Not covered: a
+build that connects and crashes later, and an install during which the agent
+itself stops; both leave the new build in place.
 
 ### A server that loads the addon from the Workshop
 
@@ -284,6 +316,7 @@ Names only; values live in the unit and in Podman secrets.
 | `STAVKA_CHECK_TIMEOUT_SECONDS`                     | unset: each scenario has its own limit; set, one wait for every scenario |
 | `STAVKA_STOP_TIMEOUT_SECONDS`                      | `30`                                                                     |
 | `STAVKA_KEEP_BUILDS`                               | `5`; the newest builds an install keeps besides the installed one        |
+| `STAVKA_WAY_BACK_SECONDS`                          | `180`; how long a new build's bridge may stay silent; `0`: no way back   |
 
 ## Install on the host
 

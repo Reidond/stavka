@@ -16,8 +16,8 @@ import { type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt
 import { Agent, BUILDS, type Reply } from "./support/agent.ts";
 import type { Game } from "./support/fake-podman.ts";
 
-/** `crashes` is `install-truth.tear.ts`'s. */
-type Up = Exclude<Game, "crashes">;
+/** The crashes are `install-truth.tear.ts`'s and `way-back.tear.ts`'s. */
+type Up = Exclude<Game, "crashes" | "crashes-once">;
 const GAMES: ReadonlyArray<Up> = ["connects", "unanswered", "refused", "no-addon"];
 const STATE: Record<Up, string> = {
   connects: "connected",
@@ -87,7 +87,8 @@ const install = async (trial: Agent, build: string, seconds: number): Promise<En
 };
 
 const agent = host<Agent, Act, Ended | Reply, Snap>({
-  open: (ctx) => Agent.start(ctx.seed),
+  // The way back has a wait of its own, and a model: `way-back.tear.ts`.
+  open: (ctx) => Agent.start(ctx.seed, { env: { STAVKA_WAY_BACK_SECONDS: "0" } }),
   async act(trial, action) {
     trial.podman.game = action.game;
     if (action.op === "install") {

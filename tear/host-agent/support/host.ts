@@ -30,8 +30,8 @@ export type Call =
   | { readonly as: "fault"; readonly failCreate?: boolean; readonly failRemove?: boolean }
   /** The host's unit changes where the game server loads the addon from. */
   | { readonly as: "unit"; readonly addon: AddonSource }
-  /** What the game server's next processes do. */
-  | { readonly as: "game"; readonly game: Game }
+  /** What the game server's next processes do, or those that run this build. */
+  | { readonly as: "game"; readonly game: Game; readonly build?: string }
   /**
    * The agent's container is killed and started again. `install`: while an
    * install it was asked for waits for Podman's restart of the server.
@@ -80,6 +80,8 @@ export interface Snap {
     readonly state: unknown;
     readonly addon_build: unknown;
     readonly addon_source: unknown;
+    /** The state of its bridge; `null` when it is not running. */
+    readonly bridge: unknown;
   };
   readonly builds: ReadonlyArray<string>;
   /** The build the list marks as installed. */
@@ -149,7 +151,8 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
     return { status: 0, body: null };
   }
   if (call.as === "game") {
-    agent.podman.game = call.game;
+    if (call.build === undefined) agent.podman.game = call.game;
+    else agent.podman.games.set(call.build, call.game);
     return { status: 0, body: null };
   }
   if (call.as === "agent-restart") {
@@ -283,7 +286,9 @@ export const observe = async (trial: Trial): Promise<Snap> => {
   const locks = ((doctor.body as { locks?: unknown } | null)?.locks ?? []) as ReadonlyArray<{
     name: string;
   }>;
-  const status = server.body as Partial<Snap["server"]> | null;
+  const status = server.body as
+    | (Partial<Snap["server"]> & { readonly bridge?: { readonly state: unknown } | null })
+    | null;
   const listed = ((builds.body as { builds?: unknown } | null)?.builds ?? []) as ReadonlyArray<{
     build: string;
     installed: boolean;
@@ -304,6 +309,7 @@ export const observe = async (trial: Trial): Promise<Snap> => {
       state: status?.state ?? null,
       addon_build: status?.addon_build ?? null,
       addon_source: status?.addon_source ?? null,
+      bridge: status?.bridge?.state ?? null,
     },
     builds: listed.map((entry) => entry.build),
     installed: listed.find((entry) => entry.installed)?.build ?? null,

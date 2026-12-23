@@ -1,5 +1,5 @@
 import { HostAgentRefusedRequest, HostApi } from "@stavka/host-api";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import { HttpApiBuilder, HttpApiMiddleware } from "effect/unstable/httpapi";
 
 import {
@@ -73,7 +73,10 @@ const ServerHandlers = HttpApiBuilder.group(HostApi, "server", (handlers) =>
     .handle("start", () => use((host) => host.start))
     .handle("stop", () => use((host) => host.stop))
     .handle("restart", () => use((host) => host.restart))
-    .handle("installAddon", ({ payload }) => use((host) => host.installAddon(payload)))
+    .handle("installAddon", ({ payload }) =>
+      // A caller that gives up ends its own wait, not the install, which may have to go back.
+      use((host) => host.installAddon(payload).pipe(Effect.forkDetach, Effect.flatMap(Fiber.join))),
+    )
     .handle("startInstall", ({ payload }) => use((host) => host.startInstall(payload)))
     .handle("installState", () => use((host) => host.installState)),
 );

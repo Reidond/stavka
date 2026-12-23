@@ -117,16 +117,19 @@ export type InstallAddonRequest = typeof InstallAddonRequest.Type;
  * `connected`: installed, restarted and the bridge connected. `installed`: the
  * server restarted on the build but the bridge did not connect: the marker did
  * not appear in time, or the bridge stopped (`server.bridge` says why) and the
- * wait ended at once.
+ * wait ended at once. `failed`: the server crashed on the build, or its bridge
+ * did not connect where the one before it was connected, and the host went back
+ * to that build; `server` is the server after that.
  */
 export const InstallAddonResult = Schema.Struct({
   build: Slug,
-  status: Schema.Literals(["connected", "installed"]),
+  status: Schema.Literals(["connected", "installed", "failed"]),
   waited_ms: Natural,
   server: ServerStatus,
   /**
    * Why the bridge of an `installed` build stopped, or that the server did not
-   * stay up on it; absent or `null` otherwise.
+   * stay up on it; why the host went back from a `failed` one, to which build
+   * and what became of that; absent or `null` otherwise.
    */
   message: Schema.optionalKey(Schema.NullOr(Message)),
 });
@@ -135,9 +138,9 @@ export type InstallAddonResult = typeof InstallAddonResult.Type;
 /**
  * `running`: the build is being copied, the server restarted, or the bridge
  * awaited. `connected` and `installed` are `InstallAddonResult`'s, with its
- * `message`. `failed`:
- * the install stopped before the server was restarted on the build, or the
- * agent was interrupted; `message` says which.
+ * `message`. `failed`: the host went back to the build before, the install
+ * stopped before the server was restarted on the build, or the agent was
+ * interrupted; `message` says which.
  */
 export const InstallStatus = Schema.Literals(["running", "connected", "installed", "failed"]);
 export type InstallStatus = typeof InstallStatus.Type;

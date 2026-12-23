@@ -14,6 +14,7 @@ import {
   buildSource,
   defaultLogFilter,
   hostLayout,
+  installEffects,
   installNote,
   type LogFilter,
   parseWaitSeconds,
@@ -362,11 +363,7 @@ function InstallPanel(props: {
                     <ConfirmAction
                       label={build.installed ? "Reinstall" : "Install"}
                       title={`Install build ${build.build}?`}
-                      description={`The build replaces the installed addon (${
-                        props.server.addon_build ?? "unknown"
-                      }) and the server restarts: anyone connected is dropped and the running mission ends. The host then waits up to ${
-                        parsedWait ?? 0
-                      } s for the Stavka bridge to connect.`}
+                      description={installEffects(props.server, parsedWait ?? 0)}
                       confirmLabel="Install and restart"
                       disabled={blocked}
                       pending={start.pending && target === build.build}

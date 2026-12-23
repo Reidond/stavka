@@ -25,12 +25,23 @@ export interface AgentSettings {
   readonly pollIntervalMs: number;
   /** How many of the newest builds an install keeps besides the installed one. */
   readonly keepBuilds: number;
+  /**
+   * How long the bridge of a newly installed build may stay silent, where the
+   * one before it was connected, until the agent goes back to that build. `0`:
+   * it never goes back, for no reason.
+   */
+  readonly wayBackSeconds: number;
 }
 
 export const TEST_CONTAINER_PREFIX = "reforger-test-";
 export const CONNECTED_MARKER = "[Stavka] Commander connected.";
 export const AGENT_VERSION = "0.5.0";
 export const DEFAULT_KEEP_BUILDS = 5;
+/**
+ * A healthy build connected after 19 s and 20 s on the host, but the game
+ * writes its log in blocks, which can hold the line back for a minute or two.
+ */
+export const DEFAULT_WAY_BACK_SECONDS = 180;
 
 export class AgentConfig extends Context.Service<AgentConfig, AgentSettings>()(
   "@stavka/host-agent/AgentConfig",
@@ -55,6 +66,9 @@ const settings = Config.all({
   checkTimeoutSeconds: Config.option(Config.int("STAVKA_CHECK_TIMEOUT_SECONDS")),
   stopTimeoutSeconds: Config.int("STAVKA_STOP_TIMEOUT_SECONDS").pipe(Config.withDefault(30)),
   keepBuilds: Config.int("STAVKA_KEEP_BUILDS").pipe(Config.withDefault(DEFAULT_KEEP_BUILDS)),
+  wayBackSeconds: Config.int("STAVKA_WAY_BACK_SECONDS").pipe(
+    Config.withDefault(DEFAULT_WAY_BACK_SECONDS),
+  ),
 });
 
 export const AgentConfigLive = Layer.effect(

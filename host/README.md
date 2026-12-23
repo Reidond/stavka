@@ -741,7 +741,12 @@ restarted on the build and its bridge then stopped (`server.bridge.state` is
 `stopped`), the agent ends the wait at once, and the task prints the same
 document and exits non-zero with the reason: the HTTP status the bridge
 stopped after and its usual cause (401/403: the profile's credentials or the
-Access policy; 409: a replayed epoch; 400: a body the Commander refused).
+Access policy; 409: a replayed epoch; 400: a body the Commander refused). When
+the build crashed the server, or did not connect where the one before was
+connected, the agent goes back to that one (`agent/README.md`, "The way back
+from a build that does not work"): `status` is `failed`, `server` shows the
+older build, and the task exits non-zero with the reason. `--wait 0` keeps the
+new build whatever happens.
 
 The agent lists builds (`host-agent builds`, the Host page) and, at every
 install, keeps the installed build and the newest `STAVKA_KEEP_BUILDS`

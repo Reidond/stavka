@@ -72,6 +72,12 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   build but the bridge did not connect: the wait ran out, or the bridge stopped
   or the server did not stay up, in which cases the wait ends at once and
   `message` (and the `message` of the recorded `InstallState`) says why.
+  `failed` (agent 0.5.0) means the host went back to the build that ran before,
+  because the server crashed on the new one or its bridge did not connect where
+  the one before was connected; `message` says which, to which build, and
+  whether that one connected, and `server` is the server after that. It goes
+  back once per install and never with `wait_seconds` 0. The rule is in
+  `host/agent/README.md`, "The way back from a build that does not work".
   Uploading a build through
   this API is not in the contract: builds reach the host by the modding loop
   (`pnpm mod:deploy`), and the Host page lists and installs them.

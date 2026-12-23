@@ -23,7 +23,7 @@ export class ModUsageError extends Data.TaggedError("ModUsageError")<{
   readonly message: string;
 }> {}
 
-/** The build is installed and the server restarted, but its bridge gave up. */
+/** The build is installed and its bridge gave up, or the host went back to the build before. */
 export class ModBridgeStopped extends Data.TaggedError("ModBridgeStopped")<{
   readonly message: string;
 }> {}
@@ -189,6 +189,13 @@ export const bridgeStopped = (document: unknown): string | null => {
     : "The bridge stopped; read the server log (pnpm mod:logs).";
 };
 
+/** Why the build is not what the server runs now: the host went back to the one before. */
+export const takenBack = (document: unknown): string | null => {
+  if (property(document, "status") !== "failed") return null;
+  const message = property(document, "message");
+  return typeof message === "string" ? message : "the agent gave no reason";
+};
+
 /** The result `pnpm mod:check` prints when it cannot run at all. */
 export const blockedResult = (message: string) => ({
   status: "blocked" as const,
@@ -283,8 +290,9 @@ export const parseDeployArguments = (
  * `pnpm mod:deploy [-- --wait <seconds>] [--label <text>]`. Prints one JSON
  * document carrying the id of the build it uploaded. The agent's install
  * applies the host's retention rule to older builds. When the bridge of the
- * installed build stopped, the document is printed as usual and the task then
- * fails with the reason, without waiting out `--wait`.
+ * installed build stopped, or the host went back to the build before, the
+ * document is printed as usual and the task then fails with the reason,
+ * without waiting out `--wait`.
  */
 export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -317,6 +325,10 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
     const document = deployDocument(build, source, output);
     yield* Console.log(JSON.stringify(document));
     if (installed._tag === "Failure") return yield* Effect.fail(installed.failure);
+    const back = takenBack(document);
+    if (back !== null) {
+      return yield* new ModBridgeStopped({ message: `${build} was not installed: ${back}` });
+    }
     const stopped = bridgeStopped(document);
     if (stopped !== null) {
       return yield* new ModBridgeStopped({

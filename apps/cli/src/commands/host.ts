@@ -6,6 +6,7 @@ import {
   checkChoices,
   checkNote,
   defaultLogFilter,
+  installEffects,
   installNote,
   isActive,
   logQuery,
@@ -269,9 +270,7 @@ const confirmInstall = (build: string, waitSeconds: number) =>
     }
     yield* confirm({
       title: `Install build ${build}?`,
-      description: [
-        `The build replaces the installed addon (${server?.addon_build ?? "unknown"}) and the server restarts: anyone connected is dropped and the running mission ends. The host then waits up to ${waitSeconds} s for the Stavka bridge to connect.`,
-      ],
+      description: [installEffects(server, waitSeconds)],
       action: "Install and restart",
     });
   });
@@ -380,11 +379,13 @@ export const hostInstallWait = define({
         blocks(
           value.status === "connected"
             ? `Build ${value.build} is installed and the bridge connected after ${duration(value.waited_ms)}.`
-            : `Build ${value.build} is installed, but the bridge ${
-                value.message === undefined || value.message === null || value.message === ""
-                  ? `has not connected within ${duration(value.waited_ms)}.`
-                  : `stopped. ${value.message}`
-              }`,
+            : value.status === "failed"
+              ? `Build ${value.build} was not installed. ${value.message ?? "The host reported no reason."}`
+              : `Build ${value.build} is installed, but the bridge ${
+                  value.message === undefined || value.message === null || value.message === ""
+                    ? `has not connected within ${duration(value.waited_ms)}.`
+                    : `stopped. ${value.message}`
+                }`,
           serverText(value.server, Date.now()),
         ),
       );
