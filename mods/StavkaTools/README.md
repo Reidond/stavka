@@ -418,8 +418,7 @@ the server would send to a US player, to a USSR player and to one of no side.
 **The popup itself** takes a client. Start the server with
 `-stavkaSmokeHqNoticeSpeed 1` as well, which makes the run 27 minutes long, and
 join the US side in the first minute; `pnpm player` does both and checks the
-four (`host/README.md`, "Playing it"). The addon copy needs its
-`resourceDatabase.rdb` (#278). The server's log names each notice as it
+four (`host/README.md`, "Playing it"). The server's log names each notice as it
 is due; the client must show the same four popups, each within a few seconds of
 its line, and log `[Stavka] HQ notice to this player (US): …`:
 

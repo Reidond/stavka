@@ -89,12 +89,17 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
           (header) => header === "AI (Stavka)",
           3,
         );
-        const check = "the map names Stavka";
-        yield* play.note({ what: "check", skill: check, ok, saw: value });
         yield* play.see("map-header", { area: { x: 1520, y: 40, width: 400, height: 110 } });
         yield* play.act("key j", "wait 400");
         yield* map(play, false);
-        return ok ? [] : [{ check, saw: `"${value}"`, issue: HEADER_ISSUE }];
+        yield* expect(
+          play,
+          "the map names Stavka",
+          Effect.succeed(value),
+          () => ok,
+          (header) => `the header reads "${header}"`,
+        );
+        return [];
       }),
   },
   role: {
@@ -266,8 +271,6 @@ const HEADER_AREA = { x: 1480, y: 20, width: 440, height: 260 };
 
 /** At a base: the area a squad seizes it in reaches about this far from its middle. */
 const NEAR_TASK = 60;
-/** The addon is loaded from this checkout as loose files, without its resource database. */
-const HEADER_ISSUE = "#278";
 
 /** Play a scenario and leave its result beside the session's log. */
 export const perform = (play: Play, name: string, scenario: Scenario) =>
