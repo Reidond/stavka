@@ -267,7 +267,7 @@ used and latency.
 |---|---|---|
 | `ok` | Answer is well-formed | Use it |
 | `invalid` | Output failed the schema after one repair attempt | Log, stay on rules this cycle |
-| `limited` | Rate-limited, out of subscription usage, or over the spend cap | Switch to `degraded` until the reported reset |
+| `limited` | Rate-limited, out of subscription usage, or over the spend cap | Switch to `degraded` until the reported reset; over the spend cap, which the owner can raise at any time, try again on the usual backoff (section 5.3) |
 | `unauthenticated` | Key rejected, or a subscription login expired | Switch to `degraded`, flag it |
 | `timeout` | Deadline passed; the call was cancelled | Stay on rules this cycle |
 | `failed` | Provider or platform error, including a provider's refusal by region or caller location and a call the service's timer did not start; the message says which | Stay on rules this cycle |
@@ -360,7 +360,9 @@ queued commands, the cadence hint and commander status.
   answered with `request_full_snapshot: true`.
 - A command stays pending until the addon reports a terminal receipt. One
   without any receipt is sent again after 15 seconds, three attempts in all, and
-  an order only while its group is still in the snapshot.
+  an order only while its group is still in the snapshot. Then the Commander
+  stops waiting (`receipt_timeout`); a receipt that comes after all still
+  counts.
 - The addon times a request out after 20 seconds and stops on most 4xx
   responses, so the handler is fast and returns 4xx only for errors the
   operator must fix.
@@ -593,6 +595,8 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   positions. It has no task that defends a base.
 - It is asked early, about 10 s after its last call, when the options or the
   seat change, when a live task ends, and when the game refused its last choice.
+  Options that change in steps are asked about once they have stood still for
+  about 2 s, or after 8 s: a choice made from an older step is refused.
 - The safety net is the game's own AI commander: without a grant the seat goes
   back to it.
 - The model can decide everything the scripted commanders of the acceptance
@@ -629,6 +633,8 @@ order, still open and failed, so the debrief does not call one the other.
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
   that epoch, and an HQ seat goes back to the game.
+- Nothing goes out after the end: an order that never left is dropped, and one
+  the addon has not answered is closed, unless its receipt still comes.
 - An ended mission stays ended for its epoch: a `connect` in the same epoch
   does not revive it. Only the next epoch starts afresh.
 - A granted session that made decisions and then timed out or disconnected for
@@ -650,11 +656,13 @@ hand. The engine side is real: five captured game sessions are replayed in
 
 The Commander knows only what its own groups perceive. Contacts carry a
 reporter, a last-seen position, an age and a confidence, and they expire.
-Ground-truth enemy positions never leave the addon. On the HQ seat a base
-outside the faction's radio range reads as neutral, as the faction's own map
-draws it. In a squad session the general, the sergeants and the debrief are told
-`unknown` for such a base, and `neutral` only for one that nobody holds. The
-general is given the number of players on its own side only.
+Ground-truth enemy positions and the number of enemy players never leave the
+addon. A base outside the faction's radio range, other than a headquarters,
+reads as neutral, as the faction's own map draws it, unless a squad the
+Commander orders directly stands there. A held base that goes out of sight this
+way is not taken for lost. In a squad session the general, the sergeants and the
+debrief are told `unknown` for such a base, and `neutral` only for one that
+nobody holds. The general is given the number of players on its own side only.
 
 ## 6. Stavka app
 
@@ -764,9 +772,10 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
 - The Commander asks such an epoch for `report_outcome`. The first `outcome`
   (`winner_factions`, `end_reason`, `own_result` of `won`, `lost` or `none`)
   ends the side's mission.
-- A reply whose mode is `degraded` reaches such a game too. After a grant its
-  addon takes any mode but `llm` as the end of the grant and gives the seat
-  back for the rest of the game process (`mods/Stavka/README.md`).
+- A reply whose mode is `degraded` reaches such a game too. Its addon lends the
+  seat to the game's own AI commander and takes it again when the mode is `llm`
+  again. Only `rule` after a grant gives the seat back for the rest of the
+  mission (`mods/Stavka/README.md`).
 
 **Commands.** Each has a unique `command_id`, a `type` and `params`. The id is
 `c<mission_epoch>-<number>`, the number growing with every command of the
@@ -980,14 +989,18 @@ ordinary AI. When the player gives the role back under the same grant, Stavka
 goes on, and an Establish task the takeover left open is cancelled or built on.
 A player in a squad or in the truck takes that squad or truck.
 
-**When the seat goes back to the game.** When the grant ends or the Commander
-leaves mode `llm`, when no grant arrives within 300 s, after three failed
-requests, on an HTTP 4xx, and at mission end. The game's own fill resumes; no
-task is cancelled. A grant that arrives after the 300 s still takes the seat,
-within half a minute and at any time of the match: the bridge goes on asking,
-and meanwhile the game's AI commander acts and players may take the role. Each
-mission needs a grant of its own, also the next one in the same process. At
-mission end the addon reports the game's own result.
+**When the seat goes back to the game.** When the grant ends, on an HTTP 4xx that
+stops the bridge (section 7), and at mission end. The game's own fill resumes;
+no task is cancelled. Each mission needs a grant of its own, also the next one
+in the same process. At mission end the addon reports the game's own result.
+
+**When the seat is only lent.** When no grant arrives within 300 s, after three
+failed requests, and while the Commander has no model (`degraded`). Meanwhile
+the game's AI commander acts and players may take the role. The bridge goes on
+asking: a grant that arrives after the 300 s still takes the seat, within half a
+minute and at any time of the match, and under a live grant the addon takes the
+seat again, at most once a minute. The Seize tasks the game made meanwhile, and
+no player took, are withdrawn then.
 
 **Known limits:**
 

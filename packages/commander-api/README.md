@@ -113,7 +113,9 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   when the Commander closed the command without a terminal receipt
   (`receipt_timeout` after the last resend, `epoch_ended` on a new mission
   epoch, `hq_grant_ended` when the owner changed the grant or the mode before a
-  selection on the native seat was answered). `answer` is the addon's status
+  selection on the native seat was answered, `mission_ended` when the mission
+  ended before any answer). A receipt that comes after `receipt_timeout` or
+  `mission_ended` replaces it. `answer` is the addon's status
   and reason and is `null` until it reports. The older `status` and `reason` fields are unchanged.
 - **`unmatched_receipts` are receipts for command ids this session did not
   send** in the epoch they arrived in: an id it never issued, one of an earlier

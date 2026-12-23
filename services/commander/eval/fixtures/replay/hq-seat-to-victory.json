@@ -113,6 +113,10 @@
       }
     },
     {
+      "do": "advance",
+      "ms": 2500
+    },
+    {
       "do": "alarm"
     },
     {
@@ -718,7 +722,7 @@
       "model": "scripted/heavy",
       "rewritable": false,
       "status": "ready",
-      "written_at_ms": 1800000066000
+      "written_at_ms": 1800000068500
     },
     "errors": [],
     "final": {
@@ -749,7 +753,7 @@
       "outcome": {
         "end_reason": "FACTION_VICTORY_SCORE",
         "own_result": "won",
-        "reported_at_ms": 1800000066000,
+        "reported_at_ms": 1800000068500,
         "winner_factions": [
           "USSR"
         ]

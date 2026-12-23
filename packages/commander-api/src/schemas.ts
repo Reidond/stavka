@@ -211,9 +211,11 @@ export type DecisionEntry = typeof DecisionEntry.Type;
  * `resent`: sent again because no receipt came within the resend interval.
  * `accepted`, `completed`, `failed`: the addon's own receipt. `expired`: the
  * Commander closed it without a terminal receipt, either after the last resend
- * (`receipt_timeout`), because a new mission epoch began (`epoch_ended`), or
+ * (`receipt_timeout`), because the mission ended before any answer
+ * (`mission_ended`), because a new mission epoch began (`epoch_ended`), or
  * because the owner changed who may decide before a native task's selection
- * was answered (`hq_grant_ended`).
+ * was answered (`hq_grant_ended`). A receipt that comes after the first two
+ * replaces them.
  */
 export const CommandState = Schema.Literals([
   "queued",

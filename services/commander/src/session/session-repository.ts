@@ -26,7 +26,8 @@ export interface StoredTickReply {
 
 export interface CommandPatch {
   readonly status: CommandStatus;
-  readonly reason?: string | null;
+  /** `null` clears the stored one; `undefined` leaves it. */
+  readonly reason?: string | null | undefined;
   readonly sent_tick_id?: number | null;
   readonly sent_at_ms?: number | null;
   readonly attempts?: number;
@@ -351,11 +352,12 @@ export const makeSessionRepository = (
       updateCommand: (commandId, patch) =>
         run(
           "update command",
-          `UPDATE commands SET status = ?, reason = COALESCE(?, reason),
+          `UPDATE commands SET status = ?, reason = CASE WHEN ? THEN ? ELSE reason END,
             sent_tick_id = COALESCE(?, sent_tick_id), sent_at_ms = COALESCE(?, sent_at_ms),
             attempts = COALESCE(?, attempts), updated_at_ms = ?
            WHERE command_id = ?`,
           patch.status,
+          patch.reason === undefined ? 0 : 1,
           patch.reason ?? null,
           patch.sent_tick_id ?? null,
           patch.sent_at_ms ?? null,

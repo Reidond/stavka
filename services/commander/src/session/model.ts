@@ -145,9 +145,10 @@ export const Tactical = Schema.Struct({
     Schema.Record(Schema.String, Schema.Struct({ count: Nat, at_ms: Nat })),
   ),
   /**
-   * The objectives the faction holds, by id: `friendly` adds one, `enemy` or
-   * `neutral` takes it out (it was lost), `contested` changes nothing. Optional
-   * for the same reason.
+   * The objectives the faction holds, by id: `friendly` adds one, `enemy` or a
+   * `neutral` that can be taken now takes it out (it was lost), `contested` and
+   * any other `neutral` (out of radio range) change nothing. Optional for the
+   * same reason.
    */
   held: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
@@ -227,6 +228,11 @@ export const Meta = Schema.Struct({
    * under fire. Optional: a session stored before the key existed has none.
    */
   general_early_hard: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The native seat's options changed last at `last_at_ms`, the latest of a
+   * run of changes that began at `since_ms` (`hqSettledAt`). Optional, as above.
+   */
+  hq_changing: Schema.optionalKey(Schema.Struct({ since_ms: Nat, last_at_ms: Nat })),
   /**
    * When the session's last classify round was sent; the next waits
    * `sergeantRoundMs`. Optional, as above.

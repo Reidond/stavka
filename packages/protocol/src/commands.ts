@@ -140,6 +140,7 @@ export const KNOWN_FAILURE_REASONS = [
   "template_or_faction_not_allowed",
   "unknown_target_objective",
   "reinforcement_limit",
+  "receipt_limit",
   "invalid_position",
   "prefab_unavailable",
   "spawn_failed",

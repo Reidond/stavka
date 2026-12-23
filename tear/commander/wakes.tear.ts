@@ -98,7 +98,8 @@ const asked = (calls: ReadonlyArray<OpenCall>, since = 0): Record<Side, OpenCall
   };
 };
 
-const stack = stavkaHost({}, SIDES);
+// The seat's own pause before it is asked is in `hq-settle`.
+const stack = stavkaHost({ HQ_QUIET_SECONDS: "0" }, SIDES);
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-wakes",
