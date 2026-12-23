@@ -1,8 +1,10 @@
 import type { DecisionEntry, ReceiptEntry, SessionDetail } from "@stavka/commander-api";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { memo, type ReactNode, useState } from "react";
+import { Effect } from "effect";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { DecisionEndToEnd } from "../components/decision-detail";
+import { Pager, pageText } from "../components/pager";
 import { ReadFailure } from "../components/read-failure";
 import { SessionCommands } from "../components/session-commands";
 import {
@@ -22,7 +24,7 @@ import { useAction, useNow, usePolled } from "../hooks";
 import { Button } from "../kit/button";
 import { cn, label, type Tone } from "../kit/cn";
 import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
-import { segment } from "../kit/form";
+import { segment, Segmented } from "../kit/form";
 import { PageHeader, Pane, Panel, Table } from "../kit/layout";
 import { finalView, type LiveView, liveView } from "../live-view";
 import { RouteLink } from "../router";
@@ -30,8 +32,11 @@ import {
   commandsTabLabel,
   debriefCauseText,
   debriefWriterText,
+  type Decider,
   decisionIntentText,
+  decisionPageAt,
   decisionsCutText,
+  decisionsTabLabel,
   earlierEpoch,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
@@ -44,6 +49,7 @@ import {
   modeWord,
   HQ_EXECUTION_NOT_REPORTED,
   nativeHqOf,
+  olderDecisions,
   playerHeldCount,
   playerHold,
   playersText,
@@ -86,12 +92,21 @@ function Decision(props: {
   readonly receipts: ReadonlyArray<ReceiptEntry>;
   readonly open: boolean;
   readonly onToggle: () => void;
+  /** Set once: brings the row into view with the keyboard on it, and says that it has. */
+  readonly onShown: (() => void) | null;
 }) {
-  const { decision, receipts } = props;
+  const { decision, receipts, onShown } = props;
   const earlier = earlierEpoch(decision.id, props.epoch);
+  const row = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (onShown === null) return;
+    row.current?.focus();
+    onShown();
+  }, [onShown]);
   return (
     <li className="border-b border-line last:border-b-0">
       <button
+        ref={row}
         type="button"
         aria-expanded={props.open}
         onClick={props.onToggle}
@@ -182,6 +197,138 @@ function Decision(props: {
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** Where the operator is in the session's decisions. */
+interface DecisionPlace {
+  readonly decider: Decider;
+  /** The pages gone back from the newest, each by the `before` it was read with. */
+  readonly trail: ReadonlyArray<string>;
+  /** The decision that is unfolded. */
+  readonly open: string | null;
+  /** The decision another view asked for, until its row has been shown. */
+  readonly show: string | null;
+}
+
+const deciders: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
+  { value: "all", label: "All" },
+  { value: "general", label: "General" },
+  { value: "rule", label: "Rules" },
+  { value: "sergeant", label: "Sergeants" },
+];
+
+/**
+ * The Decisions tab: the session's newest decisions as every read brings
+ * them, and behind them the whole log, a page at a time. A page of the log is
+ * read once: what it holds is over.
+ */
+function DecisionList(props: {
+  readonly sessionId: string;
+  readonly faction: string;
+  readonly detail: SessionDetail;
+  readonly place: DecisionPlace;
+  readonly onPlace: (change: Partial<DecisionPlace>) => void;
+}) {
+  const { detail, place, onPlace } = props;
+  const { decider, trail } = place;
+  const before = trail.at(-1);
+  const page = usePolled(
+    `decisions/${props.sessionId}/${props.faction}/${decider ?? "all"}/${before ?? ""}`,
+    (api) =>
+      before === undefined
+        ? Effect.succeed(null)
+        : api.sessions.decisions({
+            params: { session_id: props.sessionId, faction: props.faction },
+            query: { before, ...(decider === null ? {} : { actor: decider }) },
+          }),
+  );
+  if (detail.decisions.length === 0) {
+    return (
+      <Empty
+        title="No decisions yet"
+        description="Decisions appear here as the commander makes them, newest first, each with its stated intent."
+      />
+    );
+  }
+  const rows =
+    before === undefined
+      ? detail.decisions.filter((entry) => decider === null || entry.actor === decider)
+      : page.data?.decisions;
+  const older = before === undefined ? olderDecisions(detail, decider) : (page.data?.next ?? null);
+  const cut = decisionsCutText(detail, decider);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative flex shrink-0 overflow-x-auto border-b border-line px-3 py-1.5">
+        <Segmented
+          label="Decisions of"
+          labelHidden
+          value={decider ?? "all"}
+          options={deciders}
+          onChange={(value) =>
+            onPlace({
+              decider: value === "all" ? null : (value as Exclude<Decider, null>),
+              trail: [],
+            })
+          }
+        />
+      </div>
+      {/* A new page starts at its top. */}
+      <div
+        key={before ?? "newest"}
+        className="relative min-h-0 flex-1 overflow-auto overscroll-contain"
+      >
+        {rows === undefined ? (
+          page.error === undefined ? (
+            <LoadingPane />
+          ) : (
+            <div className="p-3">
+              <ReadFailure title="These decisions could not be read" read={page} />
+            </div>
+          )
+        ) : rows.length === 0 ? (
+          <Empty
+            title="None of these"
+            description="No decision of this kind is in the session's log. They appear here as they are made."
+          />
+        ) : (
+          <ol className="m-0 list-none p-0">
+            {rows.map((decision) => (
+              <Decision
+                key={decision.id}
+                sessionId={props.sessionId}
+                faction={props.faction}
+                epoch={detail.summary.mission_epoch}
+                decision={decision}
+                receipts={detail.receipts}
+                open={place.open === decision.id}
+                onToggle={() => onPlace({ open: place.open === decision.id ? null : decision.id })}
+                onShown={place.show === decision.id ? () => onPlace({ show: null }) : null}
+              />
+            ))}
+          </ol>
+        )}
+      </div>
+      {before === undefined && cut === null ? null : (
+        <Pager
+          of="decisions"
+          text={
+            before === undefined
+              ? (cut ?? "")
+              : rows === undefined
+                ? "Reading older decisions."
+                : pageText(
+                    "decision",
+                    rows.map((entry) => entry.started_at_ms),
+                    older,
+                  )
+          }
+          onNewest={before === undefined ? null : () => onPlace({ trail: [] })}
+          onNewer={before === undefined ? null : () => onPlace({ trail: trail.slice(0, -1) })}
+          onOlder={older === null ? null : () => onPlace({ trail: [...trail, older] })}
+        />
+      )}
+    </div>
   );
 }
 
@@ -609,15 +756,20 @@ const Workspace = memo(function Workspace(props: {
   readonly detail: SessionDetail;
 }) {
   const { detail } = props;
-  const { summary, decisions, receipts, unmatched_receipts: unmatched } = detail;
+  const { summary } = detail;
   const [tab, setTab] = useState<Tab>("decisions");
-  const [openDecision, setOpenDecision] = useState<string | null>(null);
+  const [place, setPlace] = useState<DecisionPlace>({
+    decider: null,
+    trail: [],
+    open: null,
+    show: null,
+  });
+  const [commandTrail, setCommandTrail] = useState<ReadonlyArray<string>>([]);
   const [selection, setSelection] = useState<MapSelection | null>(null);
   const heldCount = playerHeldCount(detail.groups);
-  const cut = decisionsCutText(decisions);
   const tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }> = [
-    { value: "decisions", label: `Decisions ${decisions.length}` },
-    { value: "receipts", label: commandsTabLabel(receipts.length, unmatched) },
+    { value: "decisions", label: decisionsTabLabel(detail) },
+    { value: "receipts", label: commandsTabLabel(detail) },
     { value: "debrief", label: "Debrief" },
     { value: "log", label: "Log" },
   ];
@@ -672,42 +824,29 @@ const Workspace = memo(function Workspace(props: {
           </TabsList>
         </header>
         <TabsPanel value="decisions" className={panel}>
-          {decisions.length === 0 ? (
-            <Empty
-              title="No decisions yet"
-              description="Decisions appear here as the commander makes them, newest first, each with its stated intent."
-            />
-          ) : (
-            <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-              <ol className="m-0 list-none p-0">
-                {decisions.map((decision) => (
-                  <Decision
-                    key={decision.id}
-                    sessionId={props.sessionId}
-                    faction={props.faction}
-                    epoch={summary.mission_epoch}
-                    decision={decision}
-                    receipts={receipts}
-                    open={openDecision === decision.id}
-                    onToggle={() =>
-                      setOpenDecision(openDecision === decision.id ? null : decision.id)
-                    }
-                  />
-                ))}
-              </ol>
-              {cut === null ? null : (
-                <p className="m-0 border-t border-line px-3 py-2.5 text-xs text-fg-subtle">{cut}</p>
-              )}
-            </div>
-          )}
+          <DecisionList
+            sessionId={props.sessionId}
+            faction={props.faction}
+            detail={detail}
+            place={place}
+            onPlace={(change) => setPlace((now) => ({ ...now, ...change }))}
+          />
         </TabsPanel>
         <TabsPanel value="receipts" className={panel}>
           <SessionCommands
-            receipts={receipts}
-            unmatched={unmatched}
-            epoch={summary.mission_epoch}
-            onOpenDecision={(decisionId) => {
-              setOpenDecision(decisionId);
+            sessionId={props.sessionId}
+            faction={props.faction}
+            detail={detail}
+            trail={commandTrail}
+            onTrail={setCommandTrail}
+            onOpenDecision={(id) => {
+              const listed = detail.decisions.some((decision) => decision.id === id);
+              setPlace({
+                decider: null,
+                trail: listed ? [] : [decisionPageAt(id)],
+                open: id,
+                show: id,
+              });
               setTab("decisions");
             }}
           />

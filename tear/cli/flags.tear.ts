@@ -30,6 +30,8 @@ interface Case {
   readonly out?: true;
   /** The route the flags are about, and what it is sent: `null` for no request at all. */
   readonly sent?: { readonly route: string; readonly holds: object | null };
+  /** The queries of every request to a route that is read page by page. */
+  readonly asked?: { readonly route: string; readonly queries: ReadonlyArray<object> };
   /** What the run shows: the ids of a list, or the text of the file. */
   readonly shows?: unknown;
 }
@@ -37,29 +39,44 @@ interface Case {
 const day = (back: number): string =>
   new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
 
-/** Decisions newest first, as the origin lists them. */
-const DECISIONS: ReadonlyArray<Told> = [
-  {
-    route: `GET ${S}`,
-    answers: [
-      {
-        but: {
-          decisions: [
-            { id: "d-5", actor: "rule" },
-            { id: "d-4", actor: "general" },
-            { id: "d-3", actor: "rule" },
-            { id: "d-2", actor: "general" },
-            { id: "d-1", actor: "general" },
-          ],
+/** The whole list of decisions, newest first, as the session itself answers it. */
+const DECISIONS: Case = {
+  args: ["session", "decisions", ...ONE],
+  told: [
+    {
+      route: `GET ${S}`,
+      answers: [
+        {
+          but: {
+            decisions: [
+              { id: "d3-5", actor: "rule" },
+              { id: "d3-4", actor: "general" },
+              { id: "d3-3", actor: "rule" },
+            ],
+          },
         },
-      },
-    ],
-  },
-];
-const decisions = (flags: ReadonlyArray<string>, shows: ReadonlyArray<string>): Case => ({
+      ],
+    },
+  ],
+  shows: ["d3-5", "d3-4", "d3-3"],
+};
+/** Pages of the decision log, each as [its ids, where the next begins], and what they were asked with. */
+const pages = (
+  flags: ReadonlyArray<string>,
+  answers: ReadonlyArray<readonly [ids: ReadonlyArray<string>, next: string | null]>,
+  asked: ReadonlyArray<Readonly<Record<string, string>>>,
+): Case => ({
   args: ["session", "decisions", ...ONE, ...flags],
-  told: DECISIONS,
-  shows,
+  told: [
+    {
+      route: `GET ${S}/decisions`,
+      answers: answers.map(([ids, next]) => ({
+        but: { decisions: ids.map((id) => ({ id })), next },
+      })),
+    },
+  ],
+  asked: { route: `GET ${S}/decisions`, queries: asked },
+  shows: answers.flatMap(([ids]) => ids),
 });
 const save = (flags: ReadonlyArray<string>, holds: object | null): Case => ({
   args: ["models", "save", ...flags],
@@ -133,9 +150,36 @@ const CASES: Readonly<Record<string, Case>> = {
       holds: { source: "server", level: "warning", limit: "5", contains: "Depot" },
     },
   },
-  "all decisions": decisions([], ["d-5", "d-4", "d-3", "d-2", "d-1"]),
-  "newest decisions": decisions(["--limit", "2"], ["d-5", "d-4"]),
-  "newest of the general": decisions(["--actor", "general", "--limit", "2"], ["d-4", "d-2"]),
+  "all decisions": DECISIONS,
+  "decisions of the rules": {
+    ...DECISIONS,
+    args: [...DECISIONS.args, "--actor", "rule"],
+    shows: ["d3-5", "d3-3"],
+  },
+  "newest decisions": pages(["--limit", "2"], [[["d3-5", "d3-4"], "d3-4"]], [{ limit: "2" }]),
+  "newest of the general": pages(
+    ["--actor", "general", "--limit", "2"],
+    [[["d3-4", "d3-2"], null]],
+    [{ actor: "general", limit: "2" }],
+  ),
+  "older decisions": pages(
+    ["--before", "d3-4"],
+    [[["d3-3", "d3-1"], null]],
+    [{ before: "d3-4", limit: "100" }],
+  ),
+  // No page is longer than 100.
+  "more decisions than a page": pages(
+    ["--limit", "150"],
+    [
+      [["d3-9", "d3-8"], "d3-8"],
+      [["d3-7"], null],
+    ],
+    [{ limit: "100" }, { before: "d3-8", limit: "100" }],
+  ),
+  "older commands": {
+    args: ["session", "commands", ...ONE, "--before", "1700-4", "--limit", "3"],
+    asked: { route: `GET ${S}/commands`, queries: [{ before: "1700-4", limit: "3" }] },
+  },
   "debrief in a file": {
     args: ["session", "export", ...ONE],
     out: true,
@@ -172,7 +216,7 @@ export default test<string, { done: string[] }, { cli: typeof cli }>({
     ]);
   },
   reply(w, _sent, raw) {
-    const { sent, shows } = CASES[w.state.done.at(-1) ?? ""] as Case;
+    const { sent, asked, shows } = CASES[w.state.done.at(-1) ?? ""] as Case;
     const [outcome] = raw as ReadonlyArray<Outcome>;
     if (outcome === undefined) return;
     expect(outcome.exit, "run-succeeds").toEqual(0);
@@ -184,6 +228,12 @@ export default test<string, { done: string[] }, { cli: typeof cli }>({
         request === undefined ? null : (request.body ?? request.query),
         "sent-as-asked",
       ).toEqual(sent.holds);
+    }
+    if (asked !== undefined) {
+      const queries = outcome.requests
+        .filter(({ method, path }) => `${method} ${path}` === asked.route)
+        .map(({ query }) => query);
+      expect<ReadonlyArray<object>>(queries, "read-page-by-page").toEqual(asked.queries);
     }
     if (shows !== undefined) expect(shown(outcome), "shown-as-asked").toEqual(shows);
   },

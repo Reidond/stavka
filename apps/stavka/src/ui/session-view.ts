@@ -6,6 +6,7 @@ import {
   type DecisionOrderDetail,
   type ModelPause,
   type ReceiptEntry,
+  type SessionDetail,
   type SessionSummary,
   type UnmatchedReceipt,
 } from "@stavka/commander-api";
@@ -611,19 +612,48 @@ export const decisionIntentText = (
   return "No stated intent";
 };
 
-/** Said under the decision list once it is at a limit, so that its end is not taken for the start of the mission. */
-export const decisionsCutText = (
-  decisions: ReadonlyArray<Pick<DecisionEntry, "actor">>,
+/** `null`: the decisions of every decider. */
+export type Decider = DecisionEntry["actor"] | null;
+
+const decisionNumber = (id: string): number => Number(COMMANDER_ID.exec(id)?.[3] ?? 0);
+
+/**
+ * Where to read on after a session's own list of decisions, or `null` when it
+ * holds every one. The list ends at another place for each decider: without
+ * one, the log goes on from the newest of these, so that nothing is passed over.
+ */
+export const olderDecisions = (
+  detail: Pick<SessionDetail, "older">,
+  decider: Decider,
 ): string | null => {
-  const full = (["general", "rule", "sergeant"] as const).some(
-    (actor) =>
-      decisions.filter((decision) => decision.actor === actor).length >=
-      DECISION_LIST_LIMITS[actor],
+  const cut = detail.older?.decisions;
+  if (cut === undefined) return null;
+  if (decider !== null) return cut[decider];
+  return [cut.general, cut.rule, cut.sergeant].reduce(
+    (newest, id) =>
+      newest === null || (id !== null && decisionNumber(id) > decisionNumber(newest)) ? id : newest,
+    null,
   );
-  return full
-    ? `Older decisions are not listed: the list keeps the newest ${DECISION_LIST_LIMITS.general} of the general, ${DECISION_LIST_LIMITS.rule} of the rules and ${DECISION_LIST_LIMITS.sergeant} of the sergeants.`
-    : null;
 };
+
+/** The place in the log where a page begins with this decision. */
+export const decisionPageAt = (id: string): string =>
+  id.replace(/\d+$/, (number) => String(Number(number) + 1));
+
+/** Said with a list of decisions that is cut, so that its end is not taken for the start of the mission. */
+export const decisionsCutText = (
+  detail: Pick<SessionDetail, "older">,
+  decider: Decider,
+): string | null =>
+  olderDecisions(detail, decider) === null
+    ? null
+    : `Older decisions are not listed: the list keeps the newest ${DECISION_LIST_LIMITS.general} of the general, ${DECISION_LIST_LIMITS.rule} of the rules and ${DECISION_LIST_LIMITS.sergeant} of the sergeants.`;
+
+/** The same for a session's own list of commands. */
+export const commandsCutText = (detail: Pick<SessionDetail, "older" | "receipts">): string | null =>
+  (detail.older?.receipts ?? null) === null
+    ? null
+    : `Older commands are not listed: the list keeps the ${detail.receipts.length} that changed last.`;
 
 /**
  * Whether a player has taken a squad, as the addon reports it on the group's
@@ -778,14 +808,20 @@ export const answerText = (receipt: ReceiptEntry): string => {
 export const unmatchedText = (receipt: UnmatchedReceipt): string =>
   receipt.reason === null ? "no reason given" : receipt.reason;
 
-/** "Commands 5", and "Commands 5 · 13 unmatched" when the addon reported on foreign ids. */
+/** "Decisions 5", and "Decisions 400+" when the session has more than it lists. */
+export const decisionsTabLabel = (detail: Pick<SessionDetail, "older" | "decisions">): string =>
+  `Decisions ${detail.decisions.length}${olderDecisions(detail, null) === null ? "" : "+"}`;
+
+/** "Commands 5", "Commands 200+", and "Commands 5 · 13 unmatched" when the addon reported on foreign ids. */
 export const commandsTabLabel = (
-  commands: number,
-  unmatched: ReadonlyArray<UnmatchedReceipt> | undefined,
-): string =>
-  unmatched === undefined || unmatched.length === 0
-    ? `Commands ${commands}`
-    : `Commands ${commands} · ${unmatched.length} unmatched`;
+  detail: Pick<SessionDetail, "older" | "receipts" | "unmatched_receipts">,
+): string => {
+  const { receipts, unmatched_receipts: unmatched } = detail;
+  const commands = `Commands ${receipts.length}${commandsCutText(detail) === null ? "" : "+"}`;
+  return unmatched === undefined || unmatched.length === 0
+    ? commands
+    : `${commands} · ${unmatched.length} unmatched`;
+};
 
 export const UNMATCHED_TITLE = "Receipts for commands this Commander did not send";
 

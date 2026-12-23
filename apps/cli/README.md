@@ -55,7 +55,12 @@ working directory, terminal and exit code.
 - The text says of a state what the war room and the Models page say, from the same functions: a grant
   is `spent`, `expired` or `about to end` (10 minutes or a tenth of its budget left), a tier at its cap
   refuses calls, a decision without an intent is `Deciding…` or says why there is none, a decision or
-  command of an earlier mission names its `epoch`, and a list of decisions that is full says so.
+  command of an earlier mission names its `epoch`, and a list of decisions or commands that is cut
+  says so.
+- `session decisions` and `session commands` print the list of the war room. Where it is cut, the last
+  line is the command that reads on (`--before <place>`). `--limit` reads as many as asked for,
+  newest first. With `--json`, `session commands` has the place in `next`; for decisions it is the
+  last `id`.
 - A failure is printed on stderr with its code and, when the CLI knows it, the command to run next.
   That includes a command line it does not understand: stdout stays empty and the message names the
   `--help` to read.

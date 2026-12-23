@@ -1,12 +1,14 @@
 import { ago, clock, count, dateTime, duration, latency, span } from "@stavka/app/view/format";
 import {
   answerText,
+  commandsCutText,
   commandsTabLabel,
   debriefCauseText,
   debriefPlan,
   debriefWriterText,
   decisionIntentText,
   decisionsCutText,
+  decisionsTabLabel,
   earlierEpoch,
   endMissionText,
   HQ_OPTION_COLUMNS,
@@ -26,6 +28,7 @@ import {
   modeWord,
   nativeHqOf,
   noAnswerText,
+  olderDecisions,
   outcomeText,
   orderText,
   PLAYER_HELD,
@@ -42,10 +45,13 @@ import {
   verdictText,
 } from "@stavka/app/view/session";
 import {
+  CommandCursor,
   type Debrief,
+  DecisionCursor,
   type DecisionDetail,
   type DecisionEntry,
   DecisionParams,
+  LIST_PAGE_LIMIT,
   type LoggedJson,
   type ReceiptEntry,
   type SessionDetail,
@@ -54,7 +60,7 @@ import {
   type UnmatchedReceipt,
 } from "@stavka/commander-api";
 import type { Vector3 } from "@stavka/protocol";
-import { Duration, Effect, FileSystem, Option, Path } from "effect";
+import { Duration, Effect, FileSystem, Option, Path, type Schema } from "effect";
 import { Argument, Flag } from "effect/unstable/cli";
 
 import { Operator } from "../client";
@@ -259,10 +265,7 @@ const showText = (detail: SessionDetail): string => {
             ]),
           ),
     ),
-    `Tabs: Decisions ${detail.decisions.length}, ${commandsTabLabel(
-      detail.receipts.length,
-      detail.unmatched_receipts,
-    )}, Log ${detail.notes?.length ?? 0}. Read them with \`stavka session decisions\`, \`commands\`, \`log\` and \`debrief\`.`,
+    `Tabs: ${decisionsTabLabel(detail)}, ${commandsTabLabel(detail)}, Log ${detail.notes?.length ?? 0}. Read them with \`stavka session decisions\`, \`commands\`, \`log\` and \`debrief\`.`,
   );
 };
 
@@ -284,6 +287,70 @@ export const sessionShow = define({
       yield* emit(detail, showText);
     }),
 });
+
+// --- the two lists that go on: decisions and commands ----------------------------------
+
+const limitFlag = (rows: string) =>
+  Flag.integer("limit").pipe(
+    Flag.withDescription(`At most this many ${rows}, the newest`),
+    Flag.filter(
+      (value) => value > 0,
+      (value) => `--limit must be a whole number above 0, not ${value}`,
+    ),
+    Flag.optional,
+  );
+
+const beforeFlag = <A extends string>(rows: string, cursor: Schema.Codec<A, string>) =>
+  Flag.string("before").pipe(
+    Flag.withSchema(cursor),
+    Flag.withDescription(
+      `Only ${rows} older than this place, as the end of a list prints it; ${LIST_PAGE_LIMIT} without --limit`,
+    ),
+    Flag.optional,
+  );
+
+/** The newest rows from a place on, read page by page until there are as many as asked for. */
+const readPages = <
+  Page extends { readonly next: string | null; readonly mission_epoch: number },
+  Row,
+  E,
+  R,
+>(
+  input: { readonly limit: Option.Option<number>; readonly before: Option.Option<string> },
+  read: (query: { readonly before?: string; readonly limit: number }) => Effect.Effect<Page, E, R>,
+  rowsOf: (page: Page) => ReadonlyArray<Row>,
+) =>
+  Effect.gen(function* () {
+    const wanted = Option.getOrElse(input.limit, () => LIST_PAGE_LIMIT);
+    const rows: Array<Row> = [];
+    let before = Option.getOrUndefined(input.before);
+    while (true) {
+      const page = yield* read({
+        ...(before === undefined ? {} : { before }),
+        limit: Math.min(LIST_PAGE_LIMIT, wanted - rows.length),
+      });
+      rows.push(...rowsOf(page));
+      if (page.next === null || rows.length >= wanted) {
+        return { rows, next: page.next, epoch: page.mission_epoch };
+      }
+      before = page.next;
+    }
+  });
+
+/** The last lines of a list that goes on: that it is cut, and the command that reads on. */
+const goesOn = (
+  what: "decisions" | "commands",
+  input: { readonly session: string; readonly faction: string },
+  next: string | null,
+  cut: string | null = null,
+  filter = "",
+): string | null =>
+  next === null
+    ? null
+    : [
+        ...(cut === null ? [] : [cut]),
+        `Older ${what}: stavka session ${what} ${input.session} ${input.faction}${filter} --before ${next}`,
+      ].join("\n");
 
 // --- decisions -----------------------------------------------------------------------
 
@@ -379,7 +446,7 @@ export const sessionDecisions = define({
   summary: "Live decisions with their intent, orders and outcomes, newest first",
   details: [
     "The first column after the time is the decision id `stavka session decision` takes.",
-    "A decision of an earlier mission says its epoch, and the text says when the session no longer lists the older ones.",
+    "A decision of an earlier mission says its epoch. Where the list is cut, the text says so and prints the command that reads on from there.",
     "A decision the session's timer started reads `trigger scheduled`, as in the war room; --json keeps the stored value, `alarm`.",
     "--follow prints the same decisions oldest first, then each new one and each one that changed, read every 3 s. With --json, one decision per line. It ends when the mission ends (exit 0), and says on stderr who commands when that changes.",
   ],
@@ -389,39 +456,79 @@ export const sessionDecisions = define({
       Flag.withDescription("Only decisions of this decider"),
       Flag.optional,
     ),
-    limit: Flag.integer("limit").pipe(
-      Flag.withDescription("At most this many decisions, the newest"),
-      Flag.filter(
-        (value) => value > 0,
-        (value) => `--limit must be a whole number above 0, not ${value}`,
-      ),
-      Flag.optional,
-    ),
+    limit: limitFlag("decisions"),
+    before: beforeFlag("decisions", DecisionCursor),
     follow: Flag.boolean("follow").pipe(
       Flag.withDescription("Keep reading and print decisions as they are made and as they change"),
     ),
   },
   run: (input) =>
     Effect.gen(function* () {
-      const detail = yield* readDetail(input);
+      const operator = yield* Operator;
       const actor = Option.getOrUndefined(input.actor);
-      const limit = Option.getOrUndefined(input.limit);
-      const wanted = (decision: DecisionEntry) => actor === undefined || decision.actor === actor;
-      const listed = detail.decisions.filter(wanted);
-      const decisions = listed.slice(0, limit);
-      // Where --limit ends the list, the owner did, not the session.
-      const cut = decisions.length < listed.length ? null : decisionsCutText(listed);
+      const print = (
+        decisions: ReadonlyArray<DecisionEntry>,
+        epoch: number,
+        next: string | null,
+        cut: string | null = null,
+      ) =>
+        emit(decisions, (rows) =>
+          rows.length === 0
+            ? Option.isSome(input.before)
+              ? "No older decisions."
+              : actor === undefined
+                ? "No decisions yet. They appear here as the Commander decides, newest first."
+                : `No decisions of the ${actor} in this list.`
+            : blocks(
+                ...rows.map((row) => decisionBlock(row, epoch)),
+                goesOn(
+                  "decisions",
+                  input,
+                  next,
+                  cut,
+                  actor === undefined ? "" : ` --actor ${actor}`,
+                ),
+              ),
+        );
       if (input.follow) {
+        if (Option.isSome(input.before)) {
+          return yield* failure(
+            "usage",
+            "FOLLOW_AND_BEFORE",
+            "--follow prints new decisions and --before older ones: use one of them.",
+          );
+        }
+        const detail = yield* readDetail(input);
+        const wanted = (decision: DecisionEntry) => actor === undefined || decision.actor === actor;
+        const listed = detail.decisions.filter(wanted);
+        const decisions = listed.slice(0, Option.getOrUndefined(input.limit));
+        // Where --limit ends the list, the owner did, not the session.
+        const cut =
+          decisions.length < listed.length ? null : decisionsCutText(detail, actor ?? null);
         // The oldest is on top here, so this stands above it.
         if (cut !== null && !(yield* Json)) yield* explain(cut);
         return yield* followDecisions(input, detail, decisions, wanted);
       }
-      yield* emit(decisions, (rows) =>
-        rows.length === 0
-          ? actor === undefined
-            ? "No decisions yet. They appear here as the Commander decides, newest first."
-            : `No decisions of the ${actor} in this list.`
-          : blocks(...rows.map((row) => decisionBlock(row, detail.summary.mission_epoch)), cut),
+      if (Option.isSome(input.limit) || Option.isSome(input.before)) {
+        const { rows, next, epoch } = yield* readPages(
+          input,
+          (query) =>
+            operator.call((api) =>
+              api.sessions.decisions({
+                params: paramsOf(input),
+                query: { ...query, ...(actor === undefined ? {} : { actor }) },
+              }),
+            ),
+          (page) => page.decisions,
+        );
+        return yield* print(rows, epoch, next);
+      }
+      const detail = yield* readDetail(input);
+      yield* print(
+        detail.decisions.filter((decision) => actor === undefined || decision.actor === actor),
+        detail.summary.mission_epoch,
+        olderDecisions(detail, actor ?? null),
+        decisionsCutText(detail, actor ?? null),
       );
     }),
 });
@@ -534,25 +641,62 @@ const unmatchedBlock = (receipts: ReadonlyArray<UnmatchedReceipt>, now: number):
     ),
   );
 
+const NO_COMMANDS =
+  "No commands sent. A command appears here when it is queued for the game, with its order and intent, and updates as the addon answers it.";
+
 export const sessionCommands = define({
   path: ["session", "commands"],
   page: "Session",
   control: "the Commands tab",
   summary: "Commands sent to the game with their order, state and the addon's answer",
-  details: ["Unmatched receipts follow the table when there are any, as in the tab."],
-  config: session,
+  details: [
+    "The command that changed last is on top.",
+    "Unmatched receipts follow the table when there are any, as in the tab; not with --limit or --before.",
+    "Where the list is cut, the text says so and prints the command that reads on from there. With --json, `next` is that place, or null at the end.",
+  ],
+  config: {
+    ...session,
+    limit: limitFlag("commands"),
+    before: beforeFlag("commands", CommandCursor),
+  },
   run: (input) =>
     Effect.gen(function* () {
+      if (Option.isSome(input.limit) || Option.isSome(input.before)) {
+        const operator = yield* Operator;
+        const { rows, next, epoch } = yield* readPages(
+          input,
+          (query) =>
+            operator.call((api) => api.sessions.commands({ params: paramsOf(input), query })),
+          (page) => page.receipts,
+        );
+        return yield* emit({ receipts: rows, next }, (value) =>
+          value.receipts.length === 0
+            ? Option.isSome(input.before)
+              ? "No older commands."
+              : NO_COMMANDS
+            : blocks(
+                commandsTable(value.receipts, epoch, Date.now()),
+                goesOn("commands", input, value.next),
+              ),
+        );
+      }
       const detail = yield* readDetail(input);
-      const unmatched = detail.unmatched_receipts ?? [];
-      yield* emit({ receipts: detail.receipts, unmatched_receipts: unmatched }, (value) => {
+      const answer = {
+        receipts: detail.receipts,
+        unmatched_receipts: detail.unmatched_receipts ?? [],
+        next: detail.older?.receipts ?? null,
+      };
+      yield* emit(answer, (value) => {
         const now = Date.now();
         return blocks(
           value.receipts.length === 0
-            ? "No commands sent. A command appears here when it is queued for the game, with its order and intent, and updates as the addon answers it."
+            ? NO_COMMANDS
             : section(
-                commandsTabLabel(value.receipts.length, value.unmatched_receipts),
-                commandsTable(value.receipts, detail.summary.mission_epoch, now),
+                commandsTabLabel(detail),
+                blocks(
+                  commandsTable(value.receipts, detail.summary.mission_epoch, now),
+                  goesOn("commands", input, value.next, commandsCutText(detail)),
+                ),
               ),
           value.unmatched_receipts.length === 0
             ? null

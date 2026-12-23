@@ -372,6 +372,16 @@ const answers = (
     ["PUT", `${session}/grant`, () => [200, summary()]],
     ["DELETE", `${session}/grant`, () => [200, summary({ grant: null, mode: "rule" })]],
     ["PUT", `${session}/mode`, (body) => [200, summary({ mode: field(body, "mode") })]],
+    [
+      "GET",
+      `${session}/decisions`,
+      () => [200, { mission_epoch: 3, decisions: [decision], next: null }],
+    ],
+    [
+      "GET",
+      `${session}/commands`,
+      () => [200, { mission_epoch: 3, receipts: [receipt], next: null }],
+    ],
     ["GET", `${session}/decisions/${DECISION}`, () => [200, decisionDetail]],
     ["POST", `${session}/end`, () => [200, summary({ mission_ended: true })]],
     ["GET", `${session}/debrief`, () => [200, debrief]],

@@ -363,6 +363,55 @@ export type UnmatchedReceipt = typeof UnmatchedReceipt.Type;
  */
 export const DECISION_LIST_LIMITS = { general: 200, rule: 100, sergeant: 100 } as const;
 
+/** The most entries one page of `listDecisions` or `listCommands` holds, and how many it holds when not told. */
+export const LIST_PAGE_LIMIT = 100;
+
+/**
+ * Where a page of decisions begins: only decisions made before this one. It
+ * is a decision's own id, so any decision shown can be paged from.
+ */
+export const DecisionCursor = Schema.String.check(Schema.isPattern(/^d\d{1,15}-\d{1,15}$/));
+
+/**
+ * Where a page of commands begins. The Commander makes it; to a caller it
+ * means only "after the last command of the page before".
+ */
+export const CommandCursor = Schema.String.check(Schema.isPattern(/^\d{1,15}-\d{1,15}$/));
+
+const PageLimit = Schema.optionalKey(
+  Schema.NumberFromString.check(
+    Schema.isInt(),
+    Schema.isBetween({ minimum: 1, maximum: LIST_PAGE_LIMIT }),
+  ),
+);
+
+export const DecisionListQuery = {
+  /** Only this decider's decisions. */
+  actor: Schema.optionalKey(DecisionEntry.fields.actor),
+  before: Schema.optionalKey(DecisionCursor),
+  limit: PageLimit,
+};
+
+export const CommandListQuery = { before: Schema.optionalKey(CommandCursor), limit: PageLimit };
+
+/** One page of a session's decisions, newest first, over every epoch the session has kept. */
+export const DecisionPage = Schema.Struct({
+  /** The session's epoch now: entries of an earlier one are told apart by their id. */
+  mission_epoch: Natural,
+  decisions: Schema.Array(DecisionEntry),
+  /** The `before` of the next page, or `null` when nothing older is kept. */
+  next: Schema.NullOr(DecisionCursor),
+});
+export type DecisionPage = typeof DecisionPage.Type;
+
+/** One page of a session's commands, the last changed first, over every epoch. */
+export const CommandPage = Schema.Struct({
+  mission_epoch: Natural,
+  receipts: Schema.Array(ReceiptEntry),
+  next: Schema.NullOr(CommandCursor),
+});
+export type CommandPage = typeof CommandPage.Type;
+
 /** The war room. Lists are newest first and bounded by the Commander. */
 export const SessionDetail = Schema.Struct({
   summary: SessionSummary,
@@ -375,6 +424,21 @@ export const SessionDetail = Schema.Struct({
   /** Newest first: the newest of each decider up to `DECISION_LIST_LIMITS`. */
   decisions: Schema.Array(DecisionEntry),
   receipts: Schema.Array(ReceiptEntry),
+  /**
+   * What the bounds left out of `decisions`, per decider, and of `receipts`:
+   * the `before` that reads on where the list ends, or `null` when the list
+   * holds everything. Optional for the same reason as `ReceiptEntry.order`.
+   */
+  older: Schema.optionalKey(
+    Schema.Struct({
+      decisions: Schema.Struct({
+        general: Schema.NullOr(DecisionCursor),
+        rule: Schema.NullOr(DecisionCursor),
+        sergeant: Schema.NullOr(DecisionCursor),
+      }),
+      receipts: Schema.NullOr(CommandCursor),
+    }),
+  ),
   /**
    * Newest first, at most `UNMATCHED_RECEIPT_LIMIT`. Optional for the same
    * reason as `ReceiptEntry.order`.

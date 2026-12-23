@@ -89,8 +89,17 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   merged newest first, so sergeant entries cannot push the general's out.
 - **`SessionDetail` is the whole war room in one read**: summary, mission,
   resources, groups, objectives, contacts, decisions and receipts, newest
-  first, bounded by the Commander. Live updates poll it; a WebSocket or a
-  paged log is a later addition, not a change to this shape.
+  first, bounded by the Commander (the 200 commands that changed last). Live
+  updates poll it; a WebSocket is a later addition, not a change to this shape.
+  `older` says where its lists end: a cursor for each decider and one for the
+  commands, `null` where nothing is left out.
+- **Lists that go on**: `GET …/decisions` and `GET …/commands` read the whole
+  log, newest first, at most `LIST_PAGE_LIMIT` (100) at a time. `before` is a
+  cursor from `next` or `older`, `next` is `null` on the last page, and `actor`
+  keeps the decisions of one decider. Decisions stand where they were made.
+  Commands are ordered by their last change, so one that changes while the log
+  is read moves to the front. A cursor that is none, and a `limit` outside 1 to
+  100, is a 400.
 - **A decision log entry** has an overall `intent`, and `orders` each with
   their own one-line `intent` and an `outcome` of `rejected` (by the planner),
   `queued`, `accepted`, `completed` or `failed`. The full log record of
