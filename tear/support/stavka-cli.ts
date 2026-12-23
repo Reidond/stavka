@@ -255,9 +255,16 @@ export const listedCommands = (help: string): ReadonlyArray<string> =>
     .map((line) => /^ {2}stavka ([a-z][a-z -]*?) {2,}\S/.exec(line)?.[1])
     .filter((name): name is string => name !== undefined);
 
+/** The commands `stavka --help` says ask before they act; the case in which one does is left out. */
+const askingCommands = (help: string): ReadonlyArray<string> =>
+  (/^These print their dialog and ask; --yes confirms: (.*?)\. /m.exec(help)?.[1] ?? "")
+    .split(", ")
+    .map((name) => name.replace(/ \(.*\)$/, ""));
+
 /** What the command line says of itself: its commands, as `stavka --help` lists them. */
 export interface Snap {
   readonly commands: ReadonlyArray<string>;
+  readonly asking: ReadonlyArray<string>;
 }
 
 export const stavkaCli = () =>
@@ -266,6 +273,6 @@ export const stavkaCli = () =>
     act: (current, batch) => runBatch(current, batch),
     async observe(current) {
       const help = await once(current, { args: ["--help"], signedIn: true });
-      return { commands: listedCommands(help.stdout) };
+      return { commands: listedCommands(help.stdout), asking: askingCommands(help.stdout) };
     },
   });

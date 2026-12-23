@@ -104,12 +104,12 @@ command names the one that reads it later.
 
 Stop, restart, install, end mission, forget, revoke and rewrite ask for confirmation. So do a switch
 to rules on a native seat, which gives the seat to the game's own AI commander, and a grant on a
-native seat with squads, which lets them spend the bases' supplies. Without `--yes`, the CLI refuses
-the action unless stdin and stdout are both a terminal: it asks on stdout, and a question must not
-end up in a file. Only a `y` confirms: Enter alone means no. With `--yes` the CLI still prints what
-the action does. The web UI and the CLI share the dialogs of a grant, a revoke, a forget and a
-switch to rules. The CLI also asks before rewriting a debrief because that authorizes a model call
-outside any grant.
+native seat with squads, which act on the model's choices and spend the bases' supplies.
+`stavka --help` lists them all. Without `--yes`, the CLI refuses the action unless stdin and stdout
+are both a terminal: it asks on stdout, and a question must not end up in a file. Only a `y`
+confirms: Enter alone means no. With `--yes` the CLI still prints what the action does. The web UI
+and the CLI share the dialogs of a grant, a revoke, a forget and a switch to rules. The CLI also asks
+before rewriting a debrief because that authorizes a model call outside any grant.
 
 ## Authentication
 

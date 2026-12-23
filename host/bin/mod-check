@@ -29,6 +29,8 @@ host="" # `local`: this machine is the game host
 scenario="smoke"; timeout_s=240; passthrough=()
 stavka="$repo/mods/Stavka"; tools="$repo/mods/StavkaTools"
 slot_wait_s=1800 # how long an offline scenario waits for a test slot (test-slot)
+# First, so that it is never the value of an option: `--groups --help` starts no check.
+for word in "$@"; do case "$word" in -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;; esac; done
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host) host="$2"; shift 2 ;;
@@ -37,7 +39,6 @@ while [ "$#" -gt 0 ]; do
     --timeout) timeout_s="$2"; shift 2 ;;
     --groups|--duration|--ai-limit) passthrough+=("$1" "$2"); shift 2 ;;
     --fail) passthrough+=("$1"); shift ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "mod-check: unknown argument $1" >&2; exit 64 ;;
   esac
 done
