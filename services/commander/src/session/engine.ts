@@ -115,7 +115,7 @@ import {
 } from "../brain/timeline";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
-import { Alarm, Background, RegistrySink, Time } from "../services";
+import { Alarm, Background, RegistrySink, Time, Transaction } from "../services";
 import { epochAhead, unaddressable } from "./guard";
 import {
   type Assignment,
@@ -459,14 +459,42 @@ export const makeSessionEngine = Effect.gen(function* () {
   const alarm = yield* Alarm;
   const background = yield* Background;
   const registry = yield* RegistrySink;
+  const transaction = yield* Transaction;
   const settings = yield* CommanderConfig;
   const lock = yield* Semaphore.make(1);
 
-  /** State changes are serialized; model calls happen outside the lock. */
-  const locked = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-    Semaphore.withPermit(lock)(effect);
-
   let mapCache: MapIndex | null | undefined;
+  /** The summary the operation that holds the lock wants in the registry. */
+  let toPublish: SessionSummary | null = null;
+
+  /**
+   * One storage transaction, for the holder of the lock: an operation that
+   * fails leaves storage, the alarm and what is held in memory of them as they
+   * were. Nothing leaves the object from inside one: model calls happen outside
+   * the lock, and the registry hears of an operation only once it is stored.
+   */
+  const stored = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Effect.suspend(() => {
+      toPublish = null;
+      return transaction.run(effect);
+    }).pipe(
+      Effect.onError(() =>
+        Effect.andThen(
+          repo.reread,
+          Effect.sync(() => {
+            mapCache = undefined;
+          }),
+        ),
+      ),
+      Effect.tap(() =>
+        toPublish === null ? Effect.void : background.run(registry.publish(toPublish)),
+      ),
+    );
+
+  /** State changes are serialized, and each is one transaction. */
+  const locked = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Semaphore.withPermit(lock)(stored(effect));
+
   /**
    * How many times this object forgot its session. A model call is awaited in
    * memory, so its answer finds the count it was made under changed: it is not
@@ -877,10 +905,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       return yield* startDebrief(state, "mission_ended");
     });
 
+  /** Sent by `locked`, once the operation is stored. */
   const publish = (state: State) =>
-    Effect.gen(function* () {
+    Effect.sync(() => {
       state.meta = { ...state.meta, published_at_ms: state.now };
-      yield* background.run(registry.publish(summaryOf(state)));
+      toPublish = summaryOf(state);
     });
 
   /** Lines of a log in the contract's terms. */
@@ -4204,7 +4233,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       general_inflight_id: null,
     });
   });
-  yield* quiet(closeLostCalls);
+  yield* quiet(locked(closeLostCalls));
 
   const shape: SessionEngineShape = {
     connect: (body) => locked(connect(body)),
