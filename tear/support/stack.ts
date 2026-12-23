@@ -6,6 +6,8 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { type Clock, movableClock } from "./clock.ts";
+
 export interface StackInfo {
   readonly appUrl: string;
   /** The private inference Worker, as its service binding reaches it. */
@@ -119,14 +121,27 @@ export const withoutClock = (value: unknown): unknown => {
 
 export class Stack {
   readonly info: StackInfo;
+  /** Its own time, when it was started with a clock that moves. */
+  readonly clock: Clock | null;
   readonly #accessKey: CryptoKey;
   readonly #foreignKey: CryptoKey;
   #sessions = 0;
 
-  constructor(info: StackInfo, accessKey: CryptoKey, foreignKey: CryptoKey) {
+  constructor(
+    info: StackInfo,
+    accessKey: CryptoKey,
+    foreignKey: CryptoKey,
+    clock: Clock | null = null,
+  ) {
     this.info = info;
+    this.clock = clock;
     this.#accessKey = accessKey;
     this.#foreignKey = foreignKey;
+  }
+
+  /** The time in the stack, in milliseconds. */
+  now(): number {
+    return this.clock?.now() ?? Date.now();
   }
 
   /** A session id no earlier trial of this process used. */
@@ -149,7 +164,7 @@ export class Stack {
   /** The `Cf-Access-Jwt-Assertion` Access would add for this identity, or none. */
   async accessJwt(identity: Identity): Promise<string | null> {
     if (identity === "none") return null;
-    const now = Math.floor(Date.now() / 1000);
+    const now = Math.floor(this.now() / 1000);
     const common = {
       iss: this.info.issuer,
       aud: [this.info.audience],
@@ -460,10 +475,13 @@ export const TIERS = {
   "stavka/heavy": { model: "anthropic/claude-opus-5.6", daily_spend_cap_usd: 50 },
 };
 
-const start = async (commanderVars: Readonly<Record<string, string>>): Promise<Stack> => {
+const start = async (
+  commanderVars: Readonly<Record<string, string>>,
+  clock: Clock | null,
+): Promise<Stack> => {
   const child = spawn("node", [fileURLToPath(new URL("./stack-process.mjs", import.meta.url))], {
     stdio: ["pipe", "pipe", "inherit"],
-    env: { ...process.env, COMMANDER_VARS: JSON.stringify(commanderVars) },
+    env: { ...process.env, ...clock?.env, COMMANDER_VARS: JSON.stringify(commanderVars) },
   });
   const lines = createInterface({ input: child.stdout });
   const first = await new Promise<string>((done, fail) => {
@@ -485,7 +503,7 @@ const start = async (commanderVars: Readonly<Record<string, string>>): Promise<S
     false,
     ["sign"],
   );
-  const stack = new Stack(info, accessKey, foreign.privateKey);
+  const stack = new Stack(info, accessKey, foreign.privateKey, clock);
 
   // No tier resolves a model until the owner saves a mapping, and a save
   // probes each model: those probes are answered by the stand-in itself.
@@ -499,12 +517,16 @@ const stacks = new Map<string, Promise<Stack>>();
  * The deployment for this test process, started on first use. `commanderVars`
  * are the Commander's documented tuning variables; tests set its intervals to
  * a fraction of a second so that a trial does not wait 45 s for a decision.
+ * `moves`: its time can be moved forward (`Stack.clock`).
  */
-export const stavka = (commanderVars: Readonly<Record<string, string>> = {}): Promise<Stack> => {
-  const key = JSON.stringify(commanderVars);
+export const stavka = (
+  commanderVars: Readonly<Record<string, string>> = {},
+  moves = false,
+): Promise<Stack> => {
+  const key = JSON.stringify([commanderVars, moves]);
   let stack = stacks.get(key);
   if (stack === undefined) {
-    stack = start(commanderVars);
+    stack = start(commanderVars, moves ? movableClock() : null);
     stacks.set(key, stack);
   }
   return stack;

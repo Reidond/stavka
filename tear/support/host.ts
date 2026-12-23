@@ -43,6 +43,12 @@ export type Call =
   /** The Durable Objects of every side stop and start again from their storage (`Stack.evict`). */
   | { readonly as: "evict"; readonly faction?: never }
   /**
+   * The clock of the stack moves forward, in a host made with `moves`. An alarm
+   * set before still comes after the real time it was set for: the next tick,
+   * or an interval of a fraction of a second, has the Commander look again.
+   */
+  | { readonly as: "clock"; readonly seconds: number; readonly faction?: never }
+  /**
    * Lets wall-clock time pass (a grant's expiry) and the Commander's alarms run: nothing is sent.
    * `provider` first scripts what the provider answers the trial's next model calls
    * (`ai-script.mjs`), for a tier whose deadline is shorter than a step: a sergeant's call is
@@ -106,6 +112,11 @@ const send = (trial: Trial, call: Call): Promise<HttpReply> =>
 const request = (trial: Trial, call: Call): Promise<HttpReply> => {
   trial.settled = null;
   if (call.as === "evict") return trial.stack.evict().then(() => ({ status: 0, body: null }));
+  if (call.as === "clock") {
+    if (trial.stack.clock === null) throw new Error("the clock of this host does not move");
+    trial.stack.clock.forward(call.seconds);
+    return Promise.resolve({ status: 0, body: null });
+  }
   if (call.as === "wait") {
     const scripted =
       call.provider === undefined
@@ -134,7 +145,9 @@ const request = (trial: Trial, call: Call): Promise<HttpReply> => {
   if (call.body !== undefined) {
     const { expires_in_ms: expiresIn, ...rest } = call.body;
     body =
-      typeof expiresIn === "number" ? { ...rest, expires_at_ms: Date.now() + expiresIn } : rest;
+      typeof expiresIn === "number"
+        ? { ...rest, expires_at_ms: trial.stack.now() + expiresIn }
+        : rest;
   }
   return trial.stack.operator(
     call.method,
@@ -166,7 +179,7 @@ const observe = async (trial: Trial): Promise<Snap> => {
   return {
     ...first,
     scripted,
-    resendDue: Date.now() - trial.openedAt >= RESEND_MS,
+    resendDue: trial.stack.now() - trial.openedAt >= RESEND_MS,
     sides: Object.fromEntries(
       trial.factions.map((faction, index) => [
         faction,
@@ -189,22 +202,24 @@ const progress = async (trial: Trial): Promise<string> => {
 /**
  * The deployment as one host. `commanderVars` are the Commander's tuning
  * variables for this test's stack. A test that declares the fake service
- * `llm` gets every model call of the trial as an open call on it.
+ * `llm` gets every model call of the trial as an open call on it. `moves`: a
+ * test can move the clock of the stack forward.
  */
 export const stavkaHost = (
   commanderVars: Readonly<Record<string, string>> = {},
   factions: ReadonlyArray<string> = [FACTION],
+  moves = false,
 ) =>
   host<Trial, Call, HttpReply, Snap>({
     async open(ctx) {
-      const stack = await stavka(commanderVars);
+      const stack = await stavka(commanderVars, moves);
       await stack.modelCallsTo(ctx.services["llm"] ?? null);
       return {
         stack,
         session: stack.nextSession(),
         factions,
         settled: null,
-        openedAt: Date.now(),
+        openedAt: stack.now(),
         scripted: [],
       };
     },
