@@ -16,8 +16,9 @@
 //   taken   a player takes the role (SIMULATED: an id no player has), orders the
 //           second squad about, and the garrison's base is lost: the garrison
 //           must not go back to it, and the ordered squad stays the player's;
-//   behind  the first soldier of a squad on its way stands still (SIMULATED: his
-//           AI is switched off) and the others walk on: no new order;
+//   behind  the first soldier of a squad on its way, not its leader, stands still
+//           (SIMULATED: his AI is switched off) and the others walk on: no new
+//           order;
 //   still   the soldiers of a squad on its way stand still (SIMULATED: their AI
 //           is switched off, the waypoint stays): one new order, then the squad
 //           leaves the task, so another one may have it.
@@ -415,6 +416,15 @@ class StavkaHqLapseSmoke
         left = soldier;
         break;
       }
+      // Nobody walks on without the leader.
+      array<AIAgent> agents = {};
+      standing.group.GetAgents(agents);
+      foreach (AIAgent agent : agents)
+      {
+        if (!StavkaHqSquads.Alive(agent.GetControlledEntity()) || agent.GetControlledEntity() == left) continue;
+        standing.group.SetNewLeader(agent);
+        break;
+      }
       Freeze(standing, true, left);
       Print("[StavkaHqLapseSmoke] SIMULATED: the first soldier of " + standing.id + " stands still.", LogLevel.NORMAL);
       Enter("behind", now);
@@ -428,6 +438,8 @@ class StavkaHqLapseSmoke
       string behind = "behind: a squad that walks on without one soldier keeps its order";
       if (vector.DistanceXZ(standingAt, Middle(standing)) < WALKED_METRES) Unproven(behind, walked);
       else Check(standing.phase == "moving" && standing.taskId == standingTask && standing.waypoint && standing.waypoint == standingOrder, behind, walked);
+      // From here the same for every version: a first order, just given.
+      executor.Seize(standing, standingTask, now, false);
       standingOrder = standing.waypoint;
       standingAt = executor.Position(standing);
       Freeze(standing, true);
