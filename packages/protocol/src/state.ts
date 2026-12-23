@@ -234,7 +234,7 @@ export const HqOption = Schema.Struct({
 });
 export type HqOption = typeof HqOption.Type;
 
-/** A Stavka-made native task that is still live. */
+/** A native task Stavka made or took over that is still live. */
 export const HqTask = Schema.Struct({
   task_id: Text,
   kind: HqTaskKind,

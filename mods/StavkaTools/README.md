@@ -51,6 +51,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
+| `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
 | `-stavkaSmokeHqPlayer 1` | A real player takes the role | `stavka-hq-player-smoke-result.json` |
 
 The HQ runs use `{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent`.
@@ -297,6 +298,31 @@ held by the task (`HqRecorded`) and an observed `COMPLETED` (`TaskCompleted`;
 `Built` is all three);
 takeover, task-end and lost-truck behaviour; the transmitted activity; and no
 `RUN INVALID` marker.
+
+## Seize tasks a player commander leaves
+
+`StavkaHqVisitSmoke.c` checks that a player who visits the commander role does
+not leave Stavka without a task to choose. Offline, with both seats held:
+
+```bash
+./ArmaReforgerServer -server '{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent' \
+  -profile <fresh profile> -addonsDir <addons> -addons 6A4B4D6187F605E0,FC679038AE413B23 \
+  -maxFPS 60 -noBackend -stavkaSmoke 1 -stavkaSmokeHqVisit 1
+```
+
+The role is taken three times on the first side that has a base AI alone can
+take. The visitor leaves a Seize task on every base the seat had listed; takes
+the role while a squad works one of them, and assigns it to a group of players;
+cancels it and leaves another, assigned from the start. After each visit the
+seat must be offered the bases again, take over the task that is there and send
+a squad. `-stavkaSmokeUntil capture` goes on until the base is taken, and
+`-stavkaSmokeMinutes N` (default 10) is the limit. The status is `inconclusive`
+when no side has such a base, or when the game assigns no group.
+
+The visits are simulated (`SetFactionCommander` with an id no player has, and
+the calls the game's server code makes for a player commander's task), so what
+a real client sees is not covered. The result is
+`<profile>/profile/stavka-hq-visit-smoke-result.json`.
 
 ## A real player takes the commander role
 
