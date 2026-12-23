@@ -15,6 +15,7 @@ import type { Game } from "../host-agent/support/fake-podman.ts";
 import { accepted, startMission } from "./owner-tab.ts";
 import { FACTION, type Stack, stavka, type TIERS } from "./stack.ts";
 import { Follow } from "./stavka-follow.ts";
+import { Tunnel } from "./tunnel.ts";
 import { Edge, type Look, Tab } from "./war-room.ts";
 import { disconnect } from "./wire.ts";
 
@@ -135,6 +136,9 @@ export interface Trial {
   refusals: ReadonlyArray<number>;
   /** What is special about the game host, beside the app's bearer. */
   readonly host: AgentOptions;
+  /** How long the tunnel to the game host waits for an answer; `null`: for ever. */
+  readonly longestMs: number | null;
+  tunnel: Tunnel | null;
   agent: Agent | null;
   /** The other caller's restart of the game server. */
   other: Promise<unknown> | null;
@@ -175,7 +179,8 @@ const gameHost = async (trial: Trial): Promise<void> => {
       ...trial.host,
       bearer: trial.stack.info.hostBearer,
     });
-    await trial.stack.hostAgentAt(trial.agent.url);
+    trial.tunnel = await Tunnel.start(trial.agent.url, trial.longestMs);
+    await trial.stack.hostAgentAt(trial.tunnel.url);
   }
   const { agent } = trial;
   await until(async () => !(await agent.serverHeld()));
@@ -424,7 +429,12 @@ const withMinutes = (body: unknown, atMs: number): unknown => {
  * `host`: how the game host differs from the one every other trial has.
  */
 export const ownerPages = (
-  options: { readonly speed?: number; readonly noon?: boolean; readonly host?: AgentOptions } = {},
+  options: {
+    readonly speed?: number;
+    readonly noon?: boolean;
+    readonly host?: AgentOptions;
+    readonly longestMs?: number;
+  } = {},
 ) =>
   host<Trial, Call, Pressed | Answered | null, Snap>({
     async open(ctx) {
@@ -448,6 +458,8 @@ export const ownerPages = (
         spends: 0,
         refusals: [],
         host: options.host ?? {},
+        longestMs: options.longestMs ?? null,
+        tunnel: null,
         agent: null,
         other: null,
       };
@@ -463,6 +475,7 @@ export const ownerPages = (
       await trial.stack.clearScript();
       if (trial.agent !== null) {
         await trial.stack.hostAgentAt(null);
+        await trial.tunnel?.close();
         await trial.agent.close();
       }
       if (trial.epoch === 0) return;

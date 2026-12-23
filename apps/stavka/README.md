@@ -117,10 +117,15 @@ When there is no usable answer the Host page shows a state instead of failing:
 
 `GET /api/operator/host/status` answers 200 with `{ reachable: false, reason, message }` for these,
 because the page polls it. The app waits 15 s for a read, for a check start and for
-`POST /host/server/addon/start`, 120 s for start, stop and restart, and `wait_seconds` plus 60 s for
-`POST /host/server/addon`; each limit is for a `HOST_AGENT` that never
-answers. After a `HOST_TIMEOUT` the host may still have acted, so the page says to read the status
-before repeating an action.
+`POST /host/server/addon/start`, and 120 s for start, stop and restart; each limit is for a
+`HOST_AGENT` that never answers. After a `HOST_TIMEOUT` the host may still have acted, so the page
+says to read the status before repeating an action.
+
+`POST /host/server/addon` answers when the install has ended, the way back to the build before
+included. It has no limit of its own, because the longest install depends on settings of the host
+that only the agent knows: the app starts the install, reads its record every 2 s, and the agent ends
+every install. No request to the host is a long one. When the app can no longer read the record, the
+answer is one of the codes above, and its message says that the install was started.
 
 The Host page installs with `POST /host/server/addon/start`, which the agent answers as soon as it
 has recorded the install, and then reads `GET /host/server/addon` every 2 s until the install is

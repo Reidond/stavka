@@ -1,5 +1,10 @@
-import { HostApi } from "@stavka/host-api";
-import { Context, Data, Duration, Effect, Layer, Option, type Redacted } from "effect";
+import {
+  HostApi,
+  type InstallAddonRequest,
+  type InstallAddonResult,
+  type InstallState,
+} from "@stavka/host-api";
+import { Context, Data, Duration, Effect, Layer, Option, type Redacted, Schedule } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/unstable/http";
 import { HttpApiClient } from "effect/unstable/httpapi";
 
@@ -122,10 +127,10 @@ export const classifyHostFailure = (error: unknown): AgentError | HostUnreachabl
 export const HOST_READ_TIMEOUT = Duration.seconds(15);
 /** Stop waits for the game to exit and restart does both, so these get longer. */
 export const HOST_LIFECYCLE_TIMEOUT = Duration.seconds(120);
-/** The agent's own default wait for the bridge after an install, in seconds. */
-export const DEFAULT_INSTALL_WAIT_SECONDS = 90;
-/** Added to the install's wait: the stop, the copy and the start around it. */
-export const HOST_INSTALL_MARGIN = Duration.seconds(60);
+/** Between two reads of an install that is waited for. */
+const INSTALL_POLL = Duration.seconds(2);
+/** How often a read is tried again while an install is waited for. */
+const INSTALL_READ_RETRIES = 5;
 
 export interface HostAgentService {
   /**
@@ -144,6 +149,57 @@ export interface HostAgentService {
 export class HostAgent extends Context.Service<HostAgent, HostAgentService>()(
   "stavka/app/HostAgent",
 ) {}
+
+/**
+ * Install a build and answer when the install has ended. The app sets no limit
+ * of its own: how long an install takes depends on the host's settings, which
+ * only the agent knows, and the agent ends every install. So it is started and
+ * its record is read until then, and no request to the host is a long one.
+ */
+export const installAndWait = (
+  host: HostAgentService,
+  payload: InstallAddonRequest,
+): Effect.Effect<InstallAddonResult, AgentError | HostUnreachable> =>
+  Effect.gen(function* () {
+    const started = yield* host.call((agent) => agent.server.startInstall({ payload }));
+    /** One lost answer says nothing about the install, which goes on without the app. */
+    const read = <A>(run: (client: HostClient) => Effect.Effect<A, unknown>) =>
+      host.call(run).pipe(
+        Effect.retry({
+          while: (failure) => failure instanceof HostUnreachable,
+          times: INSTALL_READ_RETRIES,
+          schedule: Schedule.spaced(INSTALL_POLL),
+        }),
+        Effect.mapError((failure) =>
+          failure instanceof HostUnreachable
+            ? unreachable(
+                failure.reason,
+                `The install of build ${started.build} was started, but the app cannot read how it goes: ${failure.message}`,
+              )
+            : failure,
+        ),
+      );
+    let install: InstallState = started;
+    while (install.status === "running") {
+      yield* Effect.sleep(INSTALL_POLL);
+      const { install: recorded } = yield* read((agent) => agent.server.installState());
+      if (recorded === null || recorded.started_at_ms !== started.started_at_ms) {
+        return yield* Effect.fail<AgentError>({
+          code: "BUSY",
+          message: `The install of build ${started.build} ended, and another one has begun before the app read how; read the server status`,
+        });
+      }
+      install = recorded;
+    }
+    const server = yield* read((agent) => agent.server.status());
+    return {
+      build: install.build,
+      status: install.status,
+      waited_ms: install.waited_ms ?? 0,
+      server,
+      message: install.message,
+    };
+  });
 
 export const HostAgentLive = Layer.effect(
   HostAgent,

@@ -1,8 +1,11 @@
 // Pass 1. What the owner reads when the host left a new build again for the
 // one before (`PRODUCT.md` section 9.3, "The way back"): the Host page and
 // both `stavka` commands say that the build was not installed, why, and which
-// build the server runs now, and the commands fail. A good build runs first;
-// the tab, the CLI and the API lead through the built app to the built agent.
+// build the server runs now, and the commands fail. So does the operator API
+// to a caller that waits inside one request, although the way to the host
+// carries no request as long as such an install (`packages/host-api/README.md`,
+// `startInstall`). A good build runs first; the tab, the CLI and the API lead
+// through the built app to the built agent.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { BUILDS } from "../host-agent/support/agent.ts";
@@ -30,6 +33,7 @@ const WAYS = {
   ],
   install: cli("install"),
   "install-wait": cli("install-wait"),
+  api: [{ as: "operator", path: "/host/server/addon", body: { build: BAD, wait_seconds: 1 } }],
 } as const satisfies Readonly<Record<string, ReadonlyArray<Call>>>;
 
 interface Act {
@@ -38,11 +42,18 @@ interface Act {
   readonly game: keyof typeof REASONS;
 }
 
-const page = ownerPages({ speed: 3, host: { env: { STAVKA_WAY_BACK_SECONDS: "1" } } });
+/** A bridge that stays silent is given longer than the way to the host carries a request. */
+const page = ownerPages({
+  speed: 3,
+  host: { env: { STAVKA_WAY_BACK_SECONDS: "3" } },
+  longestMs: 2000,
+});
 
-const told = (text: string, game: Act["game"]): void => {
+const NOT_INSTALLED = `Build ${BAD} was not installed`;
+
+const told = (text: string, game: Act["game"], ended: string): void => {
   for (const part of [
-    `Build ${BAD} was not installed`,
+    ended,
     REASONS[game],
     `The host went back to build ${GOOD}, and its bridge connected`,
   ]) {
@@ -74,15 +85,20 @@ export default test<Act, { last: Act | null }, { page: typeof page }>({
   },
   reply(w, sent, raw) {
     const call = sent.action as Call;
-    if (call.as === "operator") {
-      expect((raw as Answered).status, "a-good-build-is-installed").toEqual(200);
-    }
-    if (call.as !== "stavka" || w.state.last === null) return;
+    if ((call.as !== "operator" && call.as !== "stavka") || w.state.last === null) return;
     const { status, said } = raw as Answered;
-    expect(status, "the-command-fails").toEqual(1);
-    told(said, w.state.last.game);
+    if (call.as === "stavka") {
+      expect(status, "the-command-fails").toEqual(1);
+      told(said, w.state.last.game, NOT_INSTALLED);
+      return;
+    }
+    expect({ status, said }, "a-wait-is-answered").toEqual({ status: 200, said });
+    // The first one installed the good build.
+    if (said.includes(`"build":"${BAD}"`)) told(said, w.state.last.game, '"status":"failed"');
   },
   check(w) {
-    if (w.state.last?.by === "page") told(w.snapshots.page.look.text, w.state.last.game);
+    if (w.state.last?.by === "page") {
+      told(w.snapshots.page.look.text, w.state.last.game, NOT_INSTALLED);
+    }
   },
 });
