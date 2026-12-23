@@ -31,6 +31,9 @@ modded class StavkaRuntime
       Print("[Stavka] A bridge outside an acceptance run talks only to the Commander; bridge disabled.", LogLevel.ERROR);
       return false;
     }
+    // `-stavkaSmokePlayerFaction US|USSR`: the profile's `player_faction` for
+    // this run's bridges (StavkaOneSideSmoke.c).
+    if (SCR_BaseGameMode.StavkaSmokeRequested() && !StavkaOneSideSmoke.PlayerFaction().IsEmpty()) loaded.playerFaction = StavkaOneSideSmoke.PlayerFaction();
     return super.Start(loaded);
   }
 }
@@ -85,6 +88,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeEvening MINUTES`: matches one after the other
     // for hours (StavkaEvening.c); super has started the bridges.
     if (StavkaSmokeRequested() && StavkaEvening.Requested()) { m_StavkaEvening = new StavkaEvening(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeOneSide 1`: the squads' run of a match where
+    // players may join one side only (StavkaOneSideSmoke.c).
+    if (StavkaSmokeRequested() && StavkaOneSideSmoke.Asked()) { m_StavkaHqSquadsSmoke = new StavkaOneSideSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqSquads 1`: the squad execution run owns
     // the process (StavkaHqSquadsSmoke.c). It starts here, after the reset,
     // so its seats do not depend on the order of modded game modes.
