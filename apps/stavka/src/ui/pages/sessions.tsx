@@ -104,7 +104,9 @@ function OverviewStrip({ overview }: { readonly overview: Overview }) {
           ) : (
             <>
               <Dot
-                tone={server === undefined || bridgeStopped ? "red" : serverTone[server.state]}
+                tone={
+                  server === undefined || bridgeStopped !== null ? "red" : serverTone[server.state]
+                }
               />
               <span className="capitalize">{server?.state ?? "unreachable"}</span>
             </>
@@ -117,8 +119,12 @@ function OverviewStrip({ overview }: { readonly overview: Overview }) {
             ) : (
               "Check host connection"
             )
-          ) : bridgeStopped ? (
-            <span className="text-bad">The Stavka bridge stopped: restart the server on Host</span>
+          ) : bridgeStopped !== null ? (
+            // A restart would take the match from the side whose bridge works.
+            <span className="text-bad">
+              The {bridgeStopped.text}:{" "}
+              {bridgeStopped.all ? "restart the server on Host" : "Host says why"}
+            </span>
           ) : (
             <>
               {players == null
