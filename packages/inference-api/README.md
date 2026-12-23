@@ -24,7 +24,7 @@ All endpoints are in one group, `inference`.
 
 - **The six statuses are a field, not HTTP statuses.** `classify`, `decide` and
   `probe` answer HTTP 200 with `status: "ok" | "invalid" | "limited" |
-"unauthenticated" | "timeout" | "failed"`. A model outcome is an expected
+  "unauthenticated" | "timeout" | "failed"`. A model outcome is an expected
   result the caller branches on. HTTP 400 (`BAD_REQUEST`) means the request
   broke the contract, 500 (`INTERNAL`) a defect in the service.
 - **Results are discriminated on `status`.** `ok` carries the answer plus

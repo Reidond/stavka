@@ -83,9 +83,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     switch (action.op) {
       case "tick": {
-        const receipts = state.replaced.map(
-          (id): Receipt => ({ command_id: id, status: "failed", reason: "superseded" }),
-        );
+        const receipts = state.replaced.map((id): Receipt => ({
+          command_id: id,
+          status: "failed",
+          reason: "superseded",
+        }));
         state.replaced = [];
         w.hosts.stavka.send(tick(state.game, { receipts }));
         return;

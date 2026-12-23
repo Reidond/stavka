@@ -26,7 +26,7 @@ const wire = {
     message: error.message,
   }),
   BadInput: (error: BadInput) => ({ code: "BAD_REQUEST" as const, message: error.message }),
-  PodmanUnavailable: (_: PodmanUnavailable) => ({
+  PodmanUnavailable: (_error: PodmanUnavailable) => ({
     code: "PODMAN_UNAVAILABLE" as const,
     message: "the agent cannot reach the Podman API socket",
   }),
@@ -34,7 +34,7 @@ const wire = {
     code: "INTERNAL" as const,
     message: `Podman answered ${error.status}`,
   }),
-  StoreError: (_: StoreError) => ({
+  StoreError: (_error: StoreError) => ({
     code: "INTERNAL" as const,
     message: "the agent could not read or write its data directory",
   }),
@@ -104,7 +104,7 @@ const REFUSED_PART = {
 const RefusedRequestLive = HttpApiMiddleware.layerSchemaErrorTransform(
   HostAgentRefusedRequest,
   (error) =>
-    error.kind === "Body"
+    error.kind === "Body" || error.kind === "ResponseHeaders"
       ? Effect.logError(`an answer does not match the contract: ${error.cause.message}`).pipe(
           Effect.andThen(
             Effect.fail({

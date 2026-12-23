@@ -41,10 +41,7 @@ output, and no setting short of `--silent` on every call turns that off. `pnpm -
 still works.
 
 `bin/stavka.mjs` runs `src/main.ts` under tsx in a child Node process with the caller's arguments,
-working directory, terminal and exit code. It passes `--disable-warning=DEP0205`: tsx 4.20
-registers its loader with `module.register()`, which Node 26 deprecates, and that warning is about
-tsx, not the command. Every other warning is printed. When the repository moves to a tsx that
-uses `module.registerHooks()` (4.23 does), the flag can go.
+working directory, terminal and exit code.
 
 ## Output and exit codes
 

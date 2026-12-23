@@ -470,16 +470,14 @@ export const makeSessionRepository = (
           limit,
         ).pipe(
           Effect.map((rows) =>
-            rows.map(
-              (row): UnmatchedReceiptRecord => ({
-                mission_epoch: Number(row["mission_epoch"]),
-                command_id: text(row, "command_id"),
-                status: text(row, "status") as ReceiptStatus,
-                reason: textOrNull(row, "reason"),
-                tick_id: Number(row["tick_id"]),
-                received_at_ms: Number(row["received_at_ms"]),
-              }),
-            ),
+            rows.map((row): UnmatchedReceiptRecord => ({
+              mission_epoch: Number(row["mission_epoch"]),
+              command_id: text(row, "command_id"),
+              status: text(row, "status") as ReceiptStatus,
+              reason: textOrNull(row, "reason"),
+              tick_id: Number(row["tick_id"]),
+              received_at_ms: Number(row["received_at_ms"]),
+            })),
           ),
         ),
     };

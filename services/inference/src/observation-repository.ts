@@ -113,18 +113,16 @@ export const ObservationRepositoryLive = Layer.effect(
             `SELECT provider, outcome, observed_at_ms, source, model, message, last_ok_at_ms
              FROM provider_observation ORDER BY provider`,
           )
-          .map(
-            (row): ProviderObservation => ({
-              provider: row.provider,
-              // A value this version does not know reads as a failure, not a crash.
-              outcome: OUTCOMES.find((outcome) => outcome === row.outcome) ?? "failed",
-              observed_at_ms: row.observed_at_ms,
-              source: row.source === "probe" ? "probe" : "call",
-              model: row.model,
-              message: row.message,
-              last_ok_at_ms: row.last_ok_at_ms,
-            }),
-          ),
+          .map((row): ProviderObservation => ({
+            provider: row.provider,
+            // A value this version does not know reads as a failure, not a crash.
+            outcome: OUTCOMES.find((outcome) => outcome === row.outcome) ?? "failed",
+            observed_at_ms: row.observed_at_ms,
+            source: row.source === "probe" ? "probe" : "call",
+            model: row.model,
+            message: row.message,
+            last_ok_at_ms: row.last_ok_at_ms,
+          })),
       ),
       countNotStarted: (atMs) =>
         repositoryEffect("observations.countNotStarted", () => {

@@ -212,7 +212,7 @@ export function SessionControls(props: {
       onChanged();
     },
   );
-  const revoke = useAction((api, _: null) => api.sessions.revoke({ params }), onChanged);
+  const revoke = useAction((api, _input: null) => api.sessions.revoke({ params }), onChanged);
   const setMode = useAction(
     (api, mode: "rule" | "llm") => api.sessions.setMode({ params, payload: { mode } }),
     onChanged,
@@ -365,7 +365,7 @@ export function EndMission(props: {
   const [asked, ask] = useAsked(summary);
   const plan = debriefPlan(asked, Date.now());
   const end = useAction(
-    (api, _: null) =>
+    (api, _input: null) =>
       api.sessions.endMission({
         params: { session_id: asked.session_id, faction: asked.faction },
         payload: { mission_epoch: asked.mission_epoch },

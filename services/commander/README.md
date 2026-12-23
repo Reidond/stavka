@@ -87,13 +87,13 @@ The addon reports a squad a player took with `controllable: false` on its row
 
 - First tick with the key: the squad's memory gets `uncontrollable` and
   `player_held`, its assignment ends, the notes get `<group>: a player took
-the squad; no orders to it until the player lets go`, and the general's next
+  the squad; no orders to it until the player lets go`, and the general's next
   look is a call. From then the rules skip it, the planner rejects an order to
   it (`group_not_controllable`), and an order already sent is closed at
   dispatch (`group_lost`). The general's situation gives the group
   `"controllable": false` and `"player_controlled": true`.
 - First tick without it: both flags clear, the notes get `<group>: the player
-let the squad go; the Commander orders it again`, and the general is called.
+  let the squad go; the Commander orders it again`, and the general is called.
 - A squad lost for another reason (a `group_control_lost` event or a
   `control_lost` or `group_not_controllable` receipt with no such row) stays
   `uncontrollable`, as before.

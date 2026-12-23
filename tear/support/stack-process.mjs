@@ -43,7 +43,8 @@ import miniflarePackage from "miniflare";
 
 import { answerFromScript, logCall, scriptControl } from "./ai-script.mjs";
 
-const { Log, LogLevel, Miniflare, supportedCompatibilityDate } = miniflarePackage;
+const { convertV4MiniflareOptions, Log, LogLevel, Miniflare, supportedCompatibilityDate } =
+  miniflarePackage;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -328,7 +329,7 @@ const controlUrl = `http://127.0.0.1:${control.address().port}`;
 const verbose = process.env.STACK_VERBOSE === "1";
 if (verbose) console.log = console.error;
 
-const miniflare = new Miniflare({
+const options = {
   host: "127.0.0.1",
   port: 0,
   ...(verbose ? { log: new Log(LogLevel.DEBUG) } : {}),
@@ -380,7 +381,8 @@ const miniflare = new Miniflare({
       unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
     },
   ],
-});
+};
+const miniflare = new Miniflare(convertV4MiniflareOptions(options));
 
 const appUrl = String(await miniflare.ready).replace(/\/$/, "");
 const inferenceUrl = String(await miniflare.unsafeGetDirectURL(inference.config.name)).replace(

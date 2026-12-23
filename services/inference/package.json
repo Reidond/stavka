@@ -18,13 +18,13 @@
     "eval:replay": "tsx scripts/eval-replay.ts"
   },
   "dependencies": {
-    "@cfworker/json-schema": "4.1.8",
+    "@cfworker/json-schema": "4.1.9",
     "@stavka/inference-api": "workspace:*",
-    "effect": "4.0.0-beta.102"
+    "effect": "4.0.0-beta.107"
   },
   "devDependencies": {
     "@types/node": "24.3.0",
-    "tsx": "4.20.5",
-    "typescript": "7.0.2"
+    "tsx": "4.23.16",
+    "typescript": "7.1.2"
   }
 }

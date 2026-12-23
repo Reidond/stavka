@@ -13,7 +13,7 @@ file with the stock Everon scenario, BattlEye on, hidden, with a password.
 - One real client joined by that code, with a verified identity and BattlEye
   running.
 - The same file with Stavka in `mods` did not start: `Addon was not found on
-workshop`. Adding a local copy did not help, and `-config` refuses `-addons`.
+  workshop`. Adding a local copy did not help, and `-config` refuses `-addons`.
 
 So the configuration path works, and Stavka on it needs the Workshop upload
 first. The example file itself has not been started. It adds saving, player

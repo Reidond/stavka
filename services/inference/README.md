@@ -275,7 +275,7 @@ every `classify` and `decide` answers `failed`.
   result is stored and counted. Each request is answered by its own
   deadline, with the call's result, or with `timeout` and the message
   `no answer within <deadline_ms> ms; the call goes on for another request
-with this request_id and a later deadline; …` when another request still
+  with this request_id and a later deadline; …` when another request still
   waits; nothing is stored for that answer. The call's result is stored when
   the call ends. Which request arrived first does not matter. A `request_id`
   reused for a different request (by `requestHash`) is HTTP 400.

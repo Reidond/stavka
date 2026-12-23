@@ -934,20 +934,17 @@ export const makeSessionEngine = Effect.gen(function* () {
     ).length;
 
   const plannerContext = (state: State, open: ReadonlyArray<CommandRecord>, spawns: number) =>
-    Effect.map(
-      loadMapIndex,
-      (map): PlannerContext => ({
-        faction: state.meta.faction,
-        world: state.world,
-        map,
-        groups: state.tactical.groups,
-        pendingSpawns: spawns,
-        reserveManpower: settings.reserveManpower,
-        current: currentOrders(open),
-        nowMs: state.now,
-        ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
-      }),
-    );
+    Effect.map(loadMapIndex, (map): PlannerContext => ({
+      faction: state.meta.faction,
+      world: state.world,
+      map,
+      groups: state.tactical.groups,
+      pendingSpawns: spawns,
+      reserveManpower: settings.reserveManpower,
+      current: currentOrders(open),
+      nowMs: state.now,
+      ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
+    }));
 
   /**
    * Plans drafts and queues the ones the planner accepts. Returns the log lines
@@ -2928,9 +2925,7 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   // --- operator ---------------------------------------------------------------
 
-  const outcomeOf = (
-    status: CommandRecord["status"],
-  ): DecisionEntry["orders"][number]["outcome"] =>
+  const outcomeOf = (status: CommandRecord["status"]): DecisionEntry["orders"][number]["outcome"] =>
     status === "queued" || status === "sent" ? "queued" : status;
 
   /** The order behind a receipt row, in the contract's terms. `rejected` never gets here. */
@@ -3024,16 +3019,14 @@ export const makeSessionEngine = Effect.gen(function* () {
       contacts: state.world.contacts,
       decisions: decisions.map((decision) => entryOf(decision, byId)),
       receipts: recent.filter((command) => command.status !== "rejected").map(receiptOf),
-      unmatched_receipts: unmatched.map(
-        (receipt): UnmatchedReceipt => ({
-          command_id: receipt.command_id,
-          status: receipt.status,
-          reason: asText(receipt.reason),
-          mission_epoch: receipt.mission_epoch,
-          tick_id: receipt.tick_id,
-          received_at_ms: receipt.received_at_ms,
-        }),
-      ),
+      unmatched_receipts: unmatched.map((receipt): UnmatchedReceipt => ({
+        command_id: receipt.command_id,
+        status: receipt.status,
+        reason: asText(receipt.reason),
+        mission_epoch: receipt.mission_epoch,
+        tick_id: receipt.tick_id,
+        received_at_ms: receipt.received_at_ms,
+      })),
       notes: state.meta.notes
         .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
         .reverse(),
