@@ -353,6 +353,14 @@ const control = createServer((request, response) => {
       .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
       .catch((cause) => json(response, 500, { error: String(cause) }));
   }
+  // One run of the app's schedule, as the platform starts it.
+  if (url.pathname === "/__control/schedule" && request.method === "POST") {
+    return void miniflare
+      .getWorker(app.config.name)
+      .then((worker) => worker.scheduled({ cron: app.config.triggers.crons[0] }))
+      .then(({ outcome }) => json(response, 200, { outcome }))
+      .catch((cause) => json(response, 500, { error: String(cause) }));
+  }
   if (url.pathname === "/__control/stats") return json(response, 200, { ai, hostAgent });
   if (scriptControl(url, request, response, readBody, json)) return;
   return json(response, 404, { error: "no such stand-in route" });

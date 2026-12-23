@@ -71,12 +71,15 @@ export class BackendInvalid extends Data.TaggedError("BackendInvalid")<{
 /**
  * Provider or platform error: `failed`. `failure` names the few causes the
  * backend can tell apart. `sent: false` marks a call that never left the
- * service, which therefore says nothing about the provider.
+ * service, which therefore says nothing about the provider. `answered: false`
+ * marks one whose connection was lost before the whole answer had come: the
+ * provider may charge for it.
  */
 export class BackendFailed extends Data.TaggedError("BackendFailed")<{
   readonly message: string;
   readonly failure?: FailureKind;
   readonly sent?: false;
+  readonly answered?: false;
   /** Set when the provider answered and charged for it. */
   readonly usage?: Usage;
 }> {}
