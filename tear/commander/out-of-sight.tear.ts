@@ -4,7 +4,7 @@
 // known'"). That is no loss: the session's log says "held objective lost" once
 // the base is seen in other hands, and only then. The native seat's model is
 // told `bases_held`, the bases its map shows as its own, so not that one.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { connect, deltaTick, fullTick, OBJECTIVES, sequence } from "../support/wire.ts";
@@ -144,10 +144,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const notes = (detail?.notes ?? []).filter(({ text }) =>
       text.startsWith("held objective lost"),
     );
-    if (notes.length > state.lost)
-      knownBug("out-of-sight-is-not-lost", {
-        issue: "https://github.com/Reidond/stavka/issues/178",
-      });
     assert(
       notes.length === state.lost,
       "lost-only-when-seen-in-other-hands",

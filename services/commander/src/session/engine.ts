@@ -911,11 +911,13 @@ export const makeSessionEngine = Effect.gen(function* () {
   /**
    * Folds the new world into what is remembered of the ground: the known
    * defenders of each objective not held (`rememberDefenders`) and which
-   * objectives the faction holds. Returns the ids of held objectives the
-   * enemy has taken since the last tick. `contested` is not taken yet, unless
+   * objectives the faction holds. Returns the ids of held objectives known to
+   * be lost since the last tick. `contested` is not taken yet, unless
    * its progress is 0: that is 1 on a base the faction holds and stays above 0
    * while the enemy captures it, so 0 is another owner's base, contested by
-   * the faction's own soldiers.
+   * the faction's own soldiers. `neutral` is also how a base out of radio range
+   * reads, the faction's own included: only one that can be taken now is in
+   * range and nobody's, and any other keeps what was known of it.
    */
   const rememberGround = (state: State): ReadonlyArray<string> => {
     const held = new Set(state.tactical.held ?? []);
@@ -923,6 +925,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     for (const objective of state.world.objectives) {
       const { id, status, capture_progress: progress } = objective;
       if (status === "friendly" || progress === 1) held.add(id);
+      else if (status === "neutral" && objective.capturable !== true) continue;
       else if ((status !== "contested" || progress === 0) && held.delete(id)) lost.push(id);
     }
     // One the snapshot no longer lists is not held, and was not lost in a fight.
@@ -1577,7 +1580,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         world: state.world,
         hq,
         trigger: shownTrigger(trigger),
-        held: state.tactical.held ?? [],
+        // What the map shows as the faction's now: `held` also remembers a base out of sight.
+        held: (state.tactical.held ?? []).filter((id) =>
+          state.world.objectives.some(
+            ({ id: base, status }) => base === id && status !== "neutral",
+          ),
+        ),
         pending: open,
         recent: decisions.map((decision) => ({
           decision,

@@ -143,9 +143,10 @@ export const Tactical = Schema.Struct({
     Schema.Record(Schema.String, Schema.Struct({ count: Nat, at_ms: Nat })),
   ),
   /**
-   * The objectives the faction holds, by id: `friendly` adds one, `enemy` or
-   * `neutral` takes it out (it was lost), `contested` changes nothing. Optional
-   * for the same reason.
+   * The objectives the faction holds, by id: `friendly` adds one, `enemy` or a
+   * `neutral` that can be taken now takes it out (it was lost), `contested` and
+   * any other `neutral` (out of radio range) change nothing. Optional for the
+   * same reason.
    */
   held: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
