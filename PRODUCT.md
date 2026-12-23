@@ -607,8 +607,10 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   model, tokens, latency. Stored in the Durable Object. The war room opens one
   decision end to end from it: the facts given, the raw answer, each order with
   the planner's verdict and reason, the command it became and its receipt.
-  Export to R2 is **not built**; it is added when a session outgrows the
-  object.
+  The log is kept for 60 days: older entries are dropped when a mission
+  starts, so a server that never stops playing does not fill its object
+  (10 GB). Export to R2 is **not built**; it is added when an older log is
+  needed.
 
 **The debrief** is written at mission end by `stavka/heavy` from the log: what
 the commander believed, what it ordered and why, where it was wrong, and how
@@ -626,6 +628,9 @@ order, still open and failed, so the debrief does not call one the other.
 - A granted session that made decisions and then timed out or disconnected for
   another reason gets one interim debrief per epoch, which a real end replaces.
   A session with no grant or no decisions gets none.
+- The game loads the next mission about a minute after the last one ended. The
+  last debrief stays readable and exportable then, marked with its epoch, until
+  the next one is written.
 
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss

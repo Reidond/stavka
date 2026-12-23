@@ -2,7 +2,7 @@
 // can load another map next, and its operator can have the addon's
 // `upload_terrain` off: then the Commander has no map, and does not know
 // where the ground ends.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, OBJECTIVES, type Vector3 } from "../support/wire.ts";
@@ -91,11 +91,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const decisions = detail.decisions.filter((entry) => entry.id.startsWith(`d${game.epoch}-`));
     const orders = decisions.flatMap((entry) => entry.orders);
     const refused = orders.filter((order) => order.reason === "position_outside_map");
-    if (refused.length > 0 && !mapped) {
-      knownBug("map-of-an-earlier-mission", {
-        issue: "https://github.com/Reidond/stavka/issues/200",
-      });
-    }
     assert(
       refused.length === 0 && orders.some((order) => order.command_id !== null),
       "the-squad-is-ordered-on-any-map",

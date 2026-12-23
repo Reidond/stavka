@@ -3,13 +3,13 @@
 // ends, and that starts the next mission epoch. The debrief the owner paid
 // for is still there to read then, also when the model was still writing it,
 // and it is about the mission that ended.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { connect, disconnect, sequence } from "../support/wire.ts";
 import { acknowledged, type Game, newGame, SQUADS, tick } from "./game.ts";
 import { documentOf, type OpenCall } from "./llm.ts";
-import { arrive, type Arrived, debrief, grant, newest, outage, tierOf } from "./provider.ts";
+import { arrive, type Arrived, debrief, grant, newest, refusal, tierOf } from "./provider.ts";
 
 type Act =
   /** The world loads: `connect` with the next epoch, for a mission with a name of its own. */
@@ -30,6 +30,8 @@ interface State {
 interface Debrief {
   readonly status: "unavailable" | "writing" | "ready" | "failed";
   readonly markdown: string | null;
+  /** The epoch it is of, when the session is in a later one. */
+  readonly earlier_mission_epoch?: number;
 }
 
 const missionOf = (epoch: number): string => `tear-mission-${epoch}`;
@@ -53,14 +55,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     const writing = heavy(w.calls).flatMap((call) => [
       choice<Act>({ op: "write", call: call.id, well: true }),
-      choice<Act>({ op: "write", call: call.id, well: false }),
+      choice<Act>({ op: "write", call: call.id, well: false }, 2),
     ]);
-    if (state.over) return [...writing, choice<Act>({ op: "load" }, 3)];
+    if (state.over) return [...writing, choice<Act>({ op: "load" }, 4)];
     if (state.game.acked === null) return [...writing, choice<Act>({ op: "tick" }, 3)];
     return [
       ...writing,
       choice<Act>({ op: "tick" }),
-      choice<Act>({ op: "grant" }, 2),
+      choice<Act>({ op: "grant" }, 6),
       choice<Act>({ op: "end" }, 3),
     ];
   },
@@ -96,7 +98,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         const call = w.calls.find((open) => open.id === action.call);
         if (call === undefined) return;
         const written = debrief(`# Debrief of ${askedAbout(call)}`);
-        w.services["llm"]?.reply(call.id, action.well ? written : outage());
+        w.services["llm"]?.reply(call.id, action.well ? written : refusal());
       }
     }
   },
@@ -106,12 +108,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     acknowledged(w.state.game, sent.action as Call, answer);
   },
   check(w) {
-    const { last, over } = w.state;
+    const { game, last, over } = w.state;
     const shown = w.snapshots.stavka.debrief as Debrief | null;
     if (shown === null || last === null) return;
-    if (!over && shown.status === "unavailable") {
-      knownBug("last-debrief-gone", { issue: "https://github.com/Reidond/stavka/issues/199" });
-    }
     const writing = heavy(w.calls).some((call) => sequence(call.id) > last.at);
     assert(
       writing
@@ -119,6 +118,12 @@ export default test<Act, State, { stavka: typeof stack }>({
         : ["ready", "failed"].includes(shown.status) && (shown.markdown ?? "").includes(last.id),
       "the-last-debrief-stays",
       `${last.id} ended last, the model is ${writing ? "" : "not "}writing, and the debrief is ${JSON.stringify(shown)}`,
+    );
+    const earlier = shown.earlier_mission_epoch;
+    assert(
+      over ? earlier === undefined : earlier !== undefined && missionOf(earlier) === last.id,
+      "it-says-which-mission-it-is-of",
+      `the session is in epoch ${game.epoch}, ${last.id} ended last, and the debrief says ${String(earlier)}`,
     );
   },
 });

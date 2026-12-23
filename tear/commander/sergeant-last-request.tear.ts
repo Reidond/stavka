@@ -2,7 +2,7 @@
 // (`PRODUCT.md` section 5.3, "AI is opt-in per mission"): it is paid when it
 // is sent, so its answer is the owner's to have, whatever the game reports
 // meanwhile. `grant-last-request.tear.ts` says the same of the general.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group } from "../support/wire.ts";
@@ -66,12 +66,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const dropped = (detail?.decisions ?? []).filter(
       (entry) => entry.actor === "sergeant" && entry.status === "discarded",
     );
-    const shown = grantShown(detail);
-    if (dropped.length > 0 && shown !== null && shown.requests_used >= shown.request_budget) {
-      knownBug("last-sergeant-answer-dropped", {
-        issue: "https://github.com/Reidond/stavka/issues/201",
-      });
-    }
     assert(
       dropped.length === 0,
       "paid-answer-is-not-discarded",

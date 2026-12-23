@@ -438,5 +438,10 @@ export const Debrief = Schema.Struct({
   without_model: Schema.optionalKey(DebriefWithoutModel),
   /** True when `rewriteDebrief` would be accepted: a final, model-less debrief not yet rewritten. */
   rewritable: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The mission epoch the debrief is of, when that is not the session's current
+   * one: the current mission has no debrief yet, and this is the last one there is.
+   */
+  earlier_mission_epoch: Schema.optionalKey(Natural),
 });
 export type Debrief = typeof Debrief.Type;

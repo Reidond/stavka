@@ -44,6 +44,7 @@ export interface SessionRepositoryShape {
   readonly saveTactical: (tactical: Tactical) => Read<void>;
   readonly loadMap: Read<StoredMap | null>;
   readonly saveMap: (map: StoredMap) => Read<void>;
+  readonly clearMap: Read<void>;
   readonly loadDebrief: Read<DebriefDoc | null>;
   readonly saveDebrief: (debrief: DebriefDoc) => Read<void>;
 
@@ -83,6 +84,9 @@ export interface SessionRepositoryShape {
   /** Stores an event once; false when its id was already seen. */
   readonly recordEvent: (epoch: number, event: GameEvent, atMs: number) => Read<boolean>;
   readonly listRecentEvents: (limit: number) => Read<ReadonlyArray<GameEvent>>;
+
+  /** Drops the commands, decisions and events from before `beforeMs`. */
+  readonly pruneLog: (beforeMs: number) => Read<void>;
 
   /**
    * Keeps receipts that name no command of this session, in the order given,
@@ -134,6 +138,7 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS commands_by_status ON commands (mission_epoch, status, seq)`,
   `CREATE INDEX IF NOT EXISTS commands_by_decision ON commands (decision_id)`,
+  `CREATE INDEX IF NOT EXISTS commands_by_update ON commands (updated_at_ms, seq)`,
   `CREATE TABLE IF NOT EXISTS decisions (
     id TEXT PRIMARY KEY,
     seq INTEGER NOT NULL,
@@ -141,6 +146,7 @@ const SCHEMA = [
     record TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS decisions_by_seq ON decisions (seq)`,
+  `CREATE INDEX IF NOT EXISTS decisions_by_actor ON decisions (actor, seq)`,
   `CREATE TABLE IF NOT EXISTS events (
     id TEXT PRIMARY KEY,
     mission_epoch INTEGER NOT NULL,
@@ -250,7 +256,16 @@ export const makeSessionRepository = (
             cache.set(name, value);
           }),
         );
-      return { load, save };
+      const clear: Read<void> = run(
+        `clear ${name}`,
+        "DELETE FROM documents WHERE name = ?",
+        name,
+      ).pipe(
+        Effect.map(() => {
+          cache.set(name, null);
+        }),
+      );
+      return { load, save, clear };
     };
 
     const meta = document("meta", Meta);
@@ -271,6 +286,7 @@ export const makeSessionRepository = (
       saveTactical: tactical.save,
       loadMap: map.load,
       saveMap: map.save,
+      clearMap: map.clear,
       loadDebrief: debrief.load,
       saveDebrief: debrief.save,
 
@@ -437,6 +453,22 @@ export const makeSessionRepository = (
         ).pipe(
           Effect.map((rows) => rows.map((row) => JSON.parse(text(row, "event")) as GameEvent)),
         ),
+
+      pruneLog: (beforeMs) =>
+        Effect.gen(function* () {
+          yield* run("prune events", "DELETE FROM events WHERE received_at_ms < ?", beforeMs);
+          yield* run("prune commands", "DELETE FROM commands WHERE updated_at_ms < ?", beforeMs);
+          // Decisions are numbered as they are made: the search reads the old
+          // ones and stops at the first that stays.
+          yield* run(
+            "prune decisions",
+            `DELETE FROM decisions WHERE seq < COALESCE(
+              (SELECT seq FROM decisions
+               WHERE json_extract(record, '$.started_at_ms') >= ? ORDER BY seq LIMIT 1),
+              (SELECT MAX(seq) + 1 FROM decisions))`,
+            beforeMs,
+          );
+        }),
 
       recordUnmatchedReceipts: (receipts, keep) =>
         Effect.gen(function* () {
