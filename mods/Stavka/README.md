@@ -710,8 +710,9 @@ change, the task's completion and the victory.
   - supplies consumption is on;
   - the base can pay;
   - `GetFreeSlot` returns a free spawn slot.
-  The stock barracks fail the first, so their base recruits at its respawn
-  point.
+  Where the barracks does not offer the squad, as no stock one does, the base
+  recruits at its respawn point. Where it does and another gate fails, the base
+  recruits nothing.
 - **Gates it cannot apply.** These read a human requester's player
   controller, so they are not applied, and no player is faked for them:
   - `RankCheck`, the requester's rank;

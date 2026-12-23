@@ -1176,9 +1176,10 @@ class StavkaHqSquads
   // (Keep). A barracks that sells the squad comes first, with the stock gates
   // that do not need a requesting player (SCR_CatalogEntitySpawnerComponent
   // GetRequestState and PerformSpawn): the entry is in its asset list, supplies
-  // consumption is on, and a spawn slot is free, where the squad appears. The
-  // stock ones sell none on 1.9.0.42. Everywhere else it is the base's respawn
-  // point, while the game lets the faction's players respawn there
+  // consumption is on, and a spawn slot is free, where the squad appears. If one
+  // of these fails, that base recruits nothing. The stock barracks sell no squad
+  // on 1.9.0.42. Where none is sold it is the base's respawn point, while the
+  // game lets the faction's players respawn there
   // (SCR_CampaignMilitaryBaseComponent.HandleSpawnPointFaction: the base is in
   // radio contact with the HQ and nobody is capturing it).
   // `bootstrap` says that it is the HQ.
@@ -1211,15 +1212,22 @@ class StavkaHqSquads
         reason += "; " + BaseLabel(base) + " has " + Math.Round(base.GetSupplies()).ToString() + " and keeps " + kept.ToString();
         continue;
       }
+      SCR_CatalogEntitySpawnerComponent spawner = null;
       SCR_EntitySpawnerSlotComponent slot = null;
       if (barracks)
       {
         IEntity composition = barracks.GetOwner();
         if (composition && composition.GetRootParent()) composition = composition.GetRootParent();
-        SCR_CatalogEntitySpawnerComponent spawner = Spawner(composition, entry);
-        if (spawner && spawner.IsSuppliesConsumptionEnabled()) slot = spawner.GetFreeSlot(spawnerData);
+        spawner = Spawner(composition, entry);
       }
-      if (!slot && (!base.GetSpawnPoint() || base.GetSpawnPoint().GetFactionKey() != faction))
+      if (spawner)
+      {
+        // Sold here: only as the barracks sells it, never beside it.
+        if (!spawner.IsSuppliesConsumptionEnabled()) { reason += "; the barracks at " + BaseLabel(base) + " does not charge supplies"; continue; }
+        slot = spawner.GetFreeSlot(spawnerData);
+        if (!slot) { reason += "; no free spawn slot at the barracks of " + BaseLabel(base); continue; }
+      }
+      else if (!base.GetSpawnPoint() || base.GetSpawnPoint().GetFactionKey() != faction)
       {
         reason += "; nobody can respawn at " + BaseLabel(base) + " now";
         continue;
