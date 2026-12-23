@@ -1027,12 +1027,13 @@ steam -applaunch 1874910 -wbModule=ResourceManager \
   -packAddon -packAddonDir 'Z:\<output>\Stavka'
 ```
 
-Bohemia documents `-packAddon` and `-packAddonDir`
+Bohemia documents `-packAddon` and `-packAddonDir`, in its example together with
+`-wbModule=ResourceManager`
 ([Startup Parameters](https://community.bistudio.com/wiki/Arma_Reforger:Startup_Parameters)).
-Seen, not documented: `-wbModule` is needed; Workbench ends by itself, with 0
-whatever happened, so its log says whether it packed (`Packaging project
-successful`); it writes `resourceDatabase.rdb` into the source directory, so it
-gets a copy. `-publishAddon` and its relatives publish an update; the task never
+Seen here: Workbench ends by itself after the pack; it writes
+`resourceDatabase.rdb` into the source directory, so it gets a copy. Steam hands
+on no exit code, so the task reads in Workbench's log whether it packed
+(`Packaging project successful`). `-publishAddon` and its relatives publish an update; the task never
 gives them.
 
 **Measured on 2026-12-23: no Steam, no pack.** In a container of the same image
@@ -1042,7 +1043,8 @@ its index beside the sources and compiled the scripts. Then it logged
 initialize Steam platform." with an OK button, and ended with 255 and no
 `data.pak`; with `-wbSilent` the same without the dialog. The task does not
 write `data.pak` itself: the file's header holds a scrambled checksum, and a
-pack that only looks like Workbench's is no use for the Workshop.
+pack that only looks like Workbench's is no use for the Workshop. A Steam that
+runs but is signed out was not tried.
 
 **Measured on 2026-12-23: the pack of `bad9559`.** Started with the client's
 stored Steam session, the task took 16 s: `data.pak` of 158,664 bytes with the 18

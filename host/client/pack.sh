@@ -33,8 +33,8 @@ nohup env -u WAYLAND_DISPLAY steam -applaunch 1874910 -wbModule=ResourceManager 
   -addonsDir "$(windows "$steamapps/common/Arma Reforger/addons")" \
   -packAddon -packAddonDir "$(windows "$here/out/Stavka")" >"$here/steam.log" 2>&1 </dev/null &
 
-# Workbench packs and ends by itself, with 0 whatever happened. Its log names
-# the directory of this run in the line with its parameters.
+# Workbench packs and ends by itself, and Steam hands on no exit code. Its log
+# names the directory of this run in the line with its parameters.
 log=""
 until [ -n "$log" ] && ! pgrep -f "$mine" >/dev/null; do
   if [ "$SECONDS" -ge "$limit_s" ]; then

@@ -57,8 +57,8 @@ esac
 /**
  * Workbench, started by Steam. A `data.pak` is `FORM`, `PAC1` and the chunks
  * `HEAD`, `DATA` and `FILE`; scripts are packed with zlib, the rest is not;
- * the guide and the `.meta` files stay out. It ends with 0 whatever happened,
- * and its log, in Workbench's own directory, says whether it packed.
+ * the guide and the `.meta` files stay out. Its log, in Workbench's own
+ * directory, says whether it packed.
  * `PACK_FAULT` names a `Fault`.
  */
 const STEAM = `#!/usr/bin/env node
