@@ -70,8 +70,17 @@ hold, the tab's count ends in `+`, the foot of the list says that it is cut, and
 `Newest` turn the pages of the whole log. A page of the log is read once, and its rows keep their
 places while it is open. A row that the live read has too is shown as that read last had it; a command
 the game answers moves to the front of that read. When more commands have changed between two live
-reads than one holds, as while the tab was in the background, the open page is read again. The
-Decisions tab can show one decider at a time.
+reads than one holds, as while the tab was in the background, the open page is read again.
+
+The Decisions tab can show one decider at a time. It opens on the general's decisions while the
+model commands, and on every decider's otherwise. Among every decider's, three or more sergeant
+checks or rule rounds in a row are one line that counts them, until it is opened. A row says why the
+decision ran in words (`triggerText` in `src/ui/session-view.ts`); the trigger as the Commander
+stored it is the tooltip. An open decision shows its orders and what became of them first; the facts
+it was given, the raw answer and the ids are closed until asked for.
+
+A mission that had ended when the page was opened opens on the Debrief tab, across the page; "Show
+the map" brings the map of its last state back.
 
 A model writes the debrief from what the game and its players wrote, so it is not trusted.
 `src/ui/markdown.ts` reads headings, emphasis, lists, quotes, code and tables into plain values, and

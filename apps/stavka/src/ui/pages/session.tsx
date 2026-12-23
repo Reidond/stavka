@@ -1,3 +1,4 @@
+import { CaretDownIcon } from "@phosphor-icons/react";
 import type {
   Debrief as DebriefRead,
   DecisionEntry,
@@ -7,7 +8,7 @@ import type {
 } from "@stavka/commander-api";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Effect } from "effect";
-import { memo, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { Fragment, memo, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 
 import { DecisionEndToEnd } from "../components/decision-detail";
 import { Pager, pageText } from "../components/pager";
@@ -43,9 +44,11 @@ import {
   type Decider,
   decisionIntentText,
   decisionPageAt,
+  decisionRuns,
   decisionsCutText,
   decisionsTabLabel,
   earlierEpoch,
+  firstDecider,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
   hqOptionRows,
@@ -104,6 +107,9 @@ function Decision(props: {
   readonly epoch: number;
   readonly decision: DecisionEntry;
   readonly receipts: ReadonlyArray<ReceiptEntry>;
+  readonly objectives: SessionDetail["objectives"];
+  /** When the list was read, for the newest decision, which says how old it is; `null` for the others. */
+  readonly readAt: number | null;
   readonly open: boolean;
   readonly onToggle: () => void;
   /** Set once: brings the row into view with the keyboard on it, and says that it has. */
@@ -138,7 +144,10 @@ function Decision(props: {
           <span className="font-mono" title={dateTime(decision.started_at_ms)}>
             {clock(decision.started_at_ms)}
           </span>
-          <span>trigger {triggerText(decision.trigger)}</span>
+          {props.readAt === null ? null : <span>{ago(decision.started_at_ms, props.readAt)}</span>}
+          <span title={`Trigger ${decision.trigger}`}>
+            {triggerText(decision, props.objectives)}
+          </span>
           {decision.status === "pending" ? null : (
             <span>
               {decision.orders.length} {decision.orders.length === 1 ? "order" : "orders"}
@@ -224,6 +233,12 @@ interface DecisionPlace {
   readonly decider: Decider;
   /** The pages gone back from the newest, each by the `before` it was read with. */
   readonly trail: ReadonlyArray<string>;
+  /**
+   * The runs of sergeant checks and rule rounds that are unfolded, each by a
+   * decision that was in it then: a run takes in newer decisions and a long
+   * list drops its oldest, so neither end names it for long.
+   */
+  readonly runs: ReadonlyArray<string>;
   /** The decision that is unfolded. */
   readonly open: string | null;
   /** The decision another view asked for, until its row has been shown. */
@@ -231,8 +246,8 @@ interface DecisionPlace {
 }
 
 const deciders: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
-  { value: "all", label: "All" },
   { value: "general", label: "General" },
+  { value: "all", label: "Everything" },
   { value: "rule", label: "Rules" },
   { value: "sergeant", label: "Sergeants" },
 ];
@@ -241,12 +256,15 @@ const deciders: ReadonlyArray<{ readonly value: string; readonly label: string }
  * The Decisions tab: the session's newest decisions as every read brings
  * them, and behind them the whole log, a page at a time. A page of the log is
  * read once; a decision on it that is also in the live read is shown as that
- * has it, and what became of an order comes from the order's receipt.
+ * has it, and what became of an order comes from the order's receipt. Among
+ * every decider's, a run of sergeant checks or rule rounds is one line until it
+ * is opened, or until a decision in it is asked for.
  */
 function DecisionList(props: {
   readonly sessionId: string;
   readonly faction: string;
   readonly detail: SessionDetail;
+  readonly readAt: number;
   readonly place: DecisionPlace;
   readonly onPlace: (change: Partial<DecisionPlace>) => void;
 }) {
@@ -317,21 +335,77 @@ function DecisionList(props: {
         ) : (
           <Rows label="Decisions">
             <ol className="m-0 list-none p-0">
-              {rows.map((decision) => (
-                <Decision
-                  key={decision.id}
-                  sessionId={props.sessionId}
-                  faction={props.faction}
-                  epoch={detail.summary.mission_epoch}
-                  decision={decision}
-                  receipts={detail.receipts}
-                  open={place.open === decision.id}
-                  onToggle={() =>
-                    onPlace({ open: place.open === decision.id ? null : decision.id })
-                  }
-                  onShown={place.show === decision.id ? () => onPlace({ show: null }) : null}
-                />
-              ))}
+              {(decider === null
+                ? decisionRuns(rows)
+                : rows.map((decision) => ({ key: decision.id, decisions: [decision], text: null }))
+              ).map((run) => {
+                const asked = run.decisions.some(
+                  (decision) => decision.id === place.open || decision.id === place.show,
+                );
+                const opened = run.decisions.some((decision) => place.runs.includes(decision.id));
+                const unfolded = run.text === null || asked || opened;
+                // A run that was opened for one of its decisions stays open when that one is closed.
+                const kept =
+                  run.text === null || opened
+                    ? place.runs
+                    : [...place.runs, ...run.decisions.slice(0, 1).map((decision) => decision.id)];
+                return (
+                  <Fragment key={run.key}>
+                    {run.text === null ? null : (
+                      <li className="border-b border-line last:border-b-0">
+                        <RowButton
+                          aria-expanded={unfolded}
+                          onClick={() =>
+                            onPlace(
+                              unfolded
+                                ? {
+                                    runs: place.runs.filter(
+                                      (id) => !run.decisions.some((decision) => decision.id === id),
+                                    ),
+                                    ...(asked ? { open: null, show: null } : {}),
+                                  }
+                                : { runs: kept },
+                            )
+                          }
+                          className="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-1.5 text-left font-sans text-xs text-fg-muted -outline-offset-2 hover:bg-hover"
+                        >
+                          <CaretDownIcon
+                            aria-hidden
+                            className={unfolded ? "shrink-0 rotate-180" : "shrink-0"}
+                          />
+                          {run.text}
+                        </RowButton>
+                      </li>
+                    )}
+                    {(unfolded ? run.decisions : []).map((decision) => (
+                      <Decision
+                        key={decision.id}
+                        sessionId={props.sessionId}
+                        faction={props.faction}
+                        epoch={detail.summary.mission_epoch}
+                        decision={decision}
+                        receipts={detail.receipts}
+                        objectives={detail.objectives}
+                        readAt={
+                          before === undefined && decision.id === rows[0]?.id ? props.readAt : null
+                        }
+                        open={place.open === decision.id}
+                        onToggle={() =>
+                          onPlace({
+                            open: place.open === decision.id ? null : decision.id,
+                            runs: kept,
+                          })
+                        }
+                        onShown={
+                          place.show === decision.id
+                            ? () => onPlace({ show: null, runs: kept })
+                            : null
+                        }
+                      />
+                    ))}
+                  </Fragment>
+                );
+              })}
             </ol>
           </Rows>
         )}
@@ -1004,7 +1078,10 @@ function HqSeat(props: { readonly detail: SessionDetail; readonly readAt: number
  * What the operator works in under the strip: the map with the groups or the
  * native seat, and the command views. It is drawn again when a read brings a
  * new detail, not with the clock that counts the ages above it: a long session
- * lists hundreds of decisions.
+ * lists hundreds of decisions. A mission that had ended when the page was
+ * opened is there to be read: it opens on the debrief, which has the width,
+ * and the map of its last state is a press away. One that ends while the page
+ * is open keeps what the owner was looking at.
  */
 const Workspace = memo(function Workspace(props: {
   readonly sessionId: string;
@@ -1014,13 +1091,17 @@ const Workspace = memo(function Workspace(props: {
 }) {
   const { detail } = props;
   const { summary } = detail;
-  const [tab, setTab] = useState<Tab>("decisions");
-  const [place, setPlace] = useState<DecisionPlace>({
-    decider: null,
+  const [tab, setTab] = useState<Tab>(() => (summary.mission_ended ? "debrief" : "decisions"));
+  const [map, setMap] = useState(() => !summary.mission_ended);
+  // The next mission is watched again, and its end keeps the map like any other's.
+  if (!summary.mission_ended && !map) setMap(true);
+  const [place, setPlace] = useState<DecisionPlace>(() => ({
+    decider: firstDecider(summary),
     trail: [],
+    runs: [],
     open: null,
     show: null,
-  });
+  }));
   const [commandTrail, setCommandTrail] = useState<ReadonlyArray<string>>([]);
   const [matchPlace, setMatchPlace] = useState<MatchPlace>({ trail: [], open: null, last: null });
   const [selection, setSelection] = useState<MapSelection | null>(null);
@@ -1035,42 +1116,57 @@ const Workspace = memo(function Workspace(props: {
   const panel = "flex min-h-0 flex-1 flex-col";
 
   return (
-    <div className="flex shrink-0 flex-col gap-2.5 lg:grid lg:min-h-120 lg:flex-1 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1">
-      <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
-        <TacticalMap
-          detail={detail}
-          selection={selection}
-          onSelect={setSelection}
-          className="h-96 lg:h-auto lg:flex-3"
-        />
-        {summary.hq_mode === true ? (
-          <HqSeat detail={detail} readAt={props.readAt} />
-        ) : (
-          <Panel
-            title="Groups"
-            className="max-h-64 lg:min-h-40 lg:flex-1"
-            aside={
-              <span>
-                {detail.groups.length} on the roster
-                {heldCount === null ? "" : `, ${heldCount}`}
-              </span>
-            }
-          >
-            <Roster groups={detail.groups} selection={selection} onSelect={setSelection} />
-          </Panel>
-        )}
-      </div>
+    <div
+      className={cn(
+        "flex shrink-0 flex-col gap-2.5 lg:min-h-120 lg:flex-1",
+        map && "lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1",
+      )}
+    >
+      {map ? (
+        <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
+          <TacticalMap
+            detail={detail}
+            selection={selection}
+            onSelect={setSelection}
+            className="h-96 lg:h-auto lg:flex-3"
+          />
+          {summary.hq_mode === true ? (
+            <HqSeat detail={detail} readAt={props.readAt} />
+          ) : (
+            <Panel
+              title="Groups"
+              className="max-h-64 lg:min-h-40 lg:flex-1"
+              aside={
+                <span>
+                  {detail.groups.length} on the roster
+                  {heldCount === null ? "" : `, ${heldCount}`}
+                </span>
+              }
+            >
+              <Roster groups={detail.groups} selection={selection} onSelect={setSelection} />
+            </Panel>
+          )}
+        </div>
+      ) : null}
       <Tabs<Tab>
         value={tab}
         onValueChange={(next) => {
           if (next !== null) setTab(next);
         }}
-        className="flex h-[85dvh] min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel lg:h-auto"
+        className={cn(
+          "flex h-[85dvh] min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel lg:h-auto",
+          map ? null : "lg:mx-auto lg:w-full lg:max-w-5xl lg:flex-1",
+        )}
       >
         <header className="flex min-h-8.5 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line py-1 pr-2 pl-3">
           <h2 className="m-0 font-mono text-xs/none font-semibold tracking-label text-fg-muted uppercase">
             Command
           </h2>
+          {map ? null : (
+            <Button size="sm" onClick={() => setMap(true)}>
+              Show the map
+            </Button>
+          )}
           <TabsList
             aria-label="Command views"
             className="ml-auto inline-flex h-7 max-w-full items-center gap-0.5 overflow-x-auto rounded-sm border border-line bg-sunken p-0.5"
@@ -1087,6 +1183,7 @@ const Workspace = memo(function Workspace(props: {
             sessionId={props.sessionId}
             faction={props.faction}
             detail={detail}
+            readAt={props.readAt}
             place={place}
             onPlace={(change) => setPlace((now) => ({ ...now, ...change }))}
           />
@@ -1100,12 +1197,13 @@ const Workspace = memo(function Workspace(props: {
             onTrail={setCommandTrail}
             onOpenDecision={(id) => {
               const listed = detail.decisions.some((decision) => decision.id === id);
-              setPlace({
+              setPlace((now) => ({
                 decider: null,
                 trail: listed ? [] : [decisionPageAt(id)],
+                runs: now.runs,
                 open: id,
                 show: id,
-              });
+              }));
               setTab("decisions");
             }}
           />

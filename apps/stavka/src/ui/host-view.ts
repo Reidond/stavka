@@ -73,6 +73,20 @@ export const installNote = (
       }
     : null;
 
+/** Who a stop or a restart drops, by the players the host counted. */
+const dropped = (players: number | null): string =>
+  players === null || players === 0
+    ? "Anyone connected is dropped"
+    : `${players} connected player${players === 1 ? " is" : "s are"} dropped`;
+
+/** What a restart does, for the question that is asked before one. */
+export const restartEffects = (players: number | null): string =>
+  `The server stops and starts again. ${dropped(players)} and the running mission ends.`;
+
+/** What a stop does, for the question that is asked before one. */
+export const stopEffects = (players: number | null): string =>
+  `The server stops and stays stopped until it is started again. ${dropped(players)} and the running mission ends.`;
+
 const GOES_BACK =
   "If the server crashes on the build, or the bridge does not connect where it was connected before, the host goes back to the build before, once, which can take some minutes more.";
 

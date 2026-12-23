@@ -21,6 +21,7 @@
 //   {"op":"look"}                      -> what `Look` of `war-room.ts` says
 //   {"op":"markers"}                   -> {"markers":[{"name":"Objective Ridge, contested","x":480,"y":320}]}
 //   {"op":"press","name":"End mission"} -> {"pressed":true}
+//   {"op":"press","name":"^\\d+ rule rounds","like":true} -> the first control whose name the pattern finds
 //   {"op":"fill","name":"Request budget","nth":0,"value":"5"} -> {"filled":true}
 //   {"op":"key","key":"Tab"}         -> {"focus":"End mission"} (goes to the control the keyboard is on)
 //   {"op":"rest"}                      -> {} once the page had some turns of its own
@@ -288,8 +289,12 @@ const markers = () =>
     return { name: nameOf(element), x: Number(x), y: Number(y) };
   });
 
-const press = (name) => {
-  const control = controls().find((element) => usable(element) && nameOf(element) === name);
+const press = (name, like) => {
+  const named = like === true ? new RegExp(name) : null;
+  const control = controls().find(
+    (element) =>
+      usable(element) && (named === null ? nameOf(element) === name : named.test(nameOf(element))),
+  );
   if (control === undefined) return false;
   control.focus();
   // A marker of the map is SVG, which has no `click()` of its own.
@@ -339,7 +344,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   } else if (command.op === "markers") {
     answer({ markers: markers() });
   } else if (command.op === "press") {
-    answer({ pressed: press(command.name) });
+    answer({ pressed: press(command.name, command.like) });
   } else if (command.op === "fill") {
     answer({ filled: fill(command) });
   } else if (command.op === "key") {
