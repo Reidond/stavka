@@ -249,6 +249,16 @@ class StavkaHqDelivery
   float settleAt = -1;
   // Seconds the first boarding waited for the squad to come together.
   float gathered;
+  // The squad's walk to the truck (Walk): since when, how long it may take,
+  // when it was last ordered, when the first soldier was there, how near the
+  // squad has come and when it last came nearer, and that it is over.
+  float walkFrom = -1;
+  float walkLimit;
+  float walkOrderAt;
+  float walkThereAt = -1;
+  float walkBest;
+  float walkAt;
+  bool walked;
   // Detour evidence for one drive goal: where the truck stood when the
   // stall window last began, and detour time already granted.
   vector stallAnchor;
@@ -259,8 +269,11 @@ class StavkaHqDelivery
   // EAIWaypointCompletionType.Leader) instead of All: a disclosed
   // adaptation, only after All failed with the real leader at the truck and
   // a non-leader member held by the stock unsafe-area reaction or apart from
-  // it. The leader must then be in this truck for any leg.
+  // it, or after a walk that not everybody ended. The leader must then be in
+  // this truck for any leg.
   bool leaderGate;
+  // Seconds a try that ended on the leader has waited for the driver.
+  int climbing;
   // The receipt of the offer: the truck and its box, read right before
   // OfferTruck (before construction places anything).
   IEntity offeredTruck;
@@ -335,6 +348,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   static const float BOARD_SECONDS = 180;
   // Boarding tries before the delivery is given up as stuck.
   static const int BOARD_TRIES = 3;
+  // A try that completes on the leader ends as he sits down, often while the
+  // driver is still on his way in; a new order would call the driver back.
+  static const int CLIMB_SECONDS = 30;
   // The game's get-in command's completion radius (Commands.conf).
   static const float BOARD_RADIUS = 20;
   // How long a failed boarding try waits for a member's stock unsafe-area
@@ -343,6 +359,19 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // How long the first boarding waits for a soldier of a crew that just built
   // a base and is still far behind the others.
   static const float GATHER_SECONDS = 120;
+  // A squad farther than this from the truck walks there before it boards.
+  static const float WALK_METRES = 60;
+  // To a point this far beside the truck, and everybody this near to it: so
+  // within BOARD_RADIUS of the truck.
+  static const float WALK_RADIUS = 10;
+  // The walk may take one second for each metre (seen: 3 m/s) and
+  // WALK_STALL_SECONDS. Coming WALK_PROGRESS nearer is progress; without any
+  // for WALK_STALL_SECONDS it is ordered again. With the first soldier at the
+  // truck, WALK_LAST_SECONDS without progress of the last one ends it.
+  static const float WALK_PROGRESS = 10;
+  static const float WALK_STALL_SECONDS = 60;
+  static const float WALK_LAST_SECONDS = 20;
+  static const float WALK_AGAIN_SECONDS = 10;
   // The stock load waypoint moves supplies every 2 s; no gain for this long
   // ends the load.
   static const float LOAD_SECONDS = 30;
@@ -765,7 +794,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
         return;
       }
       if (delivery.why == "crew_gathering") delivery.why = "-";
-      Board(delivery);
+      float nearest;
+      float farthest;
+      if (Reach(delivery, nearest, farthest) && nearest > WALK_METRES) Walk(delivery, nearest);
+      else Board(delivery);
+      return;
+    }
+    if (delivery.stage == "walk")
+    {
+      Walking(delivery);
       return;
     }
 
@@ -970,7 +1007,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
   {
     string stage = delivery.resume;
     Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + " resumes at " + stage + ".", LogLevel.NORMAL);
-    if (stage == "board" || stage == "crew")
+    if (stage == "crew" || stage == "walk")
+    {
+      delivery.stage = "crew";
+      // The pause was no time of the walk.
+      delivery.walkFrom = -1;
+      delivery.walkThereAt = -1;
+      return;
+    }
+    if (stage == "board")
     {
       Board(delivery);
       return;
@@ -1218,10 +1263,101 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (delivery.group) delivery.group.GetAgents(agents);
     foreach (AIAgent agent : agents)
     {
+      if (!agent) continue;
       ChimeraCharacter character = ChimeraCharacter.Cast(agent.GetControlledEntity());
       if (character && character.IsInVehicle()) inside++;
     }
     return seats + string.Format("| %1 of %2 members in a vehicle, %3 m from the truck", inside, agents.Count(), vector.Distance(delivery.group.GetOrigin(), delivery.truck.GetOrigin()));
+  }
+
+  // How far the squad's nearest and farthest living members are from the
+  // truck. False: nobody is alive.
+  protected static bool Reach(StavkaHqDelivery delivery, out float nearest, out float farthest)
+  {
+    nearest = -1;
+    farthest = -1;
+    if (!delivery.group || !delivery.truck) return false;
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent || !Alive(agent.GetControlledEntity())) continue;
+      float distance = vector.Distance(agent.GetControlledEntity().GetOrigin(), delivery.truck.GetOrigin());
+      if (nearest < 0 || distance < nearest) nearest = distance;
+      if (distance > farthest) farthest = distance;
+    }
+    return nearest >= 0;
+  }
+
+  // A squad far from its truck comes to it first, so that a boarding try's
+  // time is for getting in and no new try breaks into the way. It walks to a
+  // point beside the truck: the get-in order leads to the truck's middle, and
+  // whoever gets there before the others is stuck against it, which ends the
+  // order for all.
+  protected void Walk(StavkaHqDelivery delivery, float nearest)
+  {
+    delivery.stage = "walk";
+    delivery.walkOrderAt = StavkaHqSquads.Now();
+    if (delivery.walkFrom < 0)
+    {
+      delivery.walkFrom = delivery.walkOrderAt;
+      delivery.walkLimit = WALK_STALL_SECONDS + nearest;
+      delivery.walkBest = nearest;
+      delivery.walkAt = delivery.walkOrderAt;
+    }
+    PreventMaxLOD(delivery);
+    vector truckAt = delivery.truck.GetOrigin();
+    StavkaHqConstruction.LeadFromBehind(delivery.group, truckAt);
+    vector side = delivery.group.GetOrigin() - truckAt;
+    side[1] = 0;
+    side.Normalize();
+    vector beside = truckAt + side * WALK_RADIUS;
+    beside[1] = GetGame().GetWorld().GetSurfaceY(beside[0], beside[2]);
+    AIWaypoint waypoint = SpawnWaypoint(MOVE_WAYPOINT, beside);
+    if (!waypoint)
+    {
+      Board(delivery);
+      return;
+    }
+    waypoint.SetCompletionRadius(WALK_RADIUS);
+    waypoint.SetCompletionType(EAIWaypointCompletionType.All);
+    if (!Give(delivery, waypoint)) return;
+    Print(string.Format("[Stavka] Logistics: %1 task %2: the squad walks to the truck, %3 m; %4 of at most %5 s gone.", delivery.faction, delivery.taskId, Math.Round(nearest), Math.Round(delivery.walkOrderAt - delivery.walkFrom), Math.Round(delivery.walkLimit)), LogLevel.NORMAL);
+  }
+
+  // The walk is judged on the first soldier until he is at the truck, then on
+  // the last one. Everybody there, no more progress or out of time: boarding.
+  protected void Walking(StavkaHqDelivery delivery)
+  {
+    TraceActions(delivery, "walking actions");
+    float nearest;
+    float farthest;
+    if (!Reach(delivery, nearest, farthest)) return;
+    float now = StavkaHqSquads.Now();
+    if (delivery.walkThereAt < 0 && nearest <= BOARD_RADIUS)
+    {
+      delivery.walkThereAt = now;
+      delivery.walkBest = farthest;
+      delivery.walkAt = now;
+    }
+    float left = nearest;
+    if (delivery.walkThereAt >= 0) left = farthest;
+    if (left <= delivery.walkBest - WALK_PROGRESS)
+    {
+      delivery.walkBest = left;
+      delivery.walkAt = now;
+    }
+    float still = now - delivery.walkAt;
+    if (farthest <= BOARD_RADIUS || now - delivery.walkFrom >= delivery.walkLimit || (delivery.walkThereAt >= 0 && still >= WALK_LAST_SECONDS))
+    {
+      delivery.walked = true;
+      Print(string.Format("[Stavka] Logistics: %1 task %2: the walk to the truck ends after %3 s, the squad %4 to %5 m from it.", delivery.faction, delivery.taskId, Math.Round(now - delivery.walkFrom), Math.Round(nearest), Math.Round(farthest)), LogLevel.NORMAL);
+      Board(delivery);
+      return;
+    }
+    if (still >= WALK_STALL_SECONDS) delivery.walkAt = now;
+    else if (Pending(delivery, delivery.current) || now - delivery.walkOrderAt < WALK_AGAIN_SECONDS) return;
+    Walk(delivery, nearest);
   }
 
   protected void Board(StavkaHqDelivery delivery)
@@ -1263,12 +1399,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // the leader can board; the leg still needs a squad driver and the
     // leader in this truck.
     delivery.leaderGate = false;
+    delivery.climbing = 0;
     string apart = Stragglers(delivery);
-    if (delivery.retries > 0 && apart != "" && LeaderNear(delivery))
+    if ((delivery.retries > 0 || delivery.walked) && apart != "" && LeaderNear(delivery))
     {
       delivery.leaderGate = true;
       waypoint.SetCompletionType(EAIWaypointCompletionType.Leader);
-      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": adaptation: this boarding try completes on the leader (stock Leader gate) after the All gate failed; apart: " + apart + ".", LogLevel.WARNING);
+      string since = "the All gate failed";
+      if (delivery.retries == 0) since = "the walk to the truck";
+      Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": adaptation: this boarding try completes on the leader (stock Leader gate) after " + since + "; apart: " + apart + ".", LogLevel.WARNING);
     }
     if (delivery.retries > 0 && !driverHeld && !delivery.leaderGate) waypoint.SetAllowance(true, false, false);
     else waypoint.SetAllowance(true, false, true);
@@ -1598,6 +1737,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       delivery.settleAt = -1;
       return true;
     }
+    if (delivery.leaderGate && pilot && pilot.IsReserved() && ++delivery.climbing <= CLIMB_SECONDS) return false;
     // A member still runs the stock unsafe-area reaction: give it a bounded
     // time to end before the next try (no try counted, every other check of
     // the tick still runs).

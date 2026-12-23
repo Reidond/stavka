@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -85,6 +85,9 @@
 //            the truck at the site ever ends (StavkaHqStays.c). The crew must
 //            still walk and the truck be empty within STAYS_SECONDS; then the
 //            run goes on as without a case, so round 2 needs the same truck.
+//   far      FORCED: the leased squad stands at the site, about 900 m from its
+//            truck (StavkaHqFar.c). It must walk back, board and drive off
+//            before the task is given up. The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -234,7 +237,8 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far")) caseName = named;
+    StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
     StavkaHqSquads.GetOnLeaseEnded().Insert(OnLeaseEnded);
     StavkaHq.GetOnReleased().Insert(OnReleased);
@@ -333,7 +337,7 @@ class StavkaHqLogisticsSmoke
     lastStep = now;
     HqSupplies();
     // A triggered case watches its own evidence until it closes.
-    if (caseTriggered && caseName != "stays")
+    if (caseTriggered && caseName != "stays" && caseName != "far")
     {
       if (caseName == "cancel") CancelStep(now);
       else if (caseName == "killed") KilledStep(now);
@@ -470,6 +474,7 @@ class StavkaHqLogisticsSmoke
       }
       WireCheck(now);
       if (caseName == "release" && !build.truck && ReleaseTrigger(build, now)) return;
+      if (caseName == "far" && FarStep(build, now)) return;
       if (!build.truck)
       {
         Late(now, MOVING_SECONDS, engine + ": the truck reaches the site and construction takes it");
@@ -601,6 +606,8 @@ class StavkaHqLogisticsSmoke
   static const float RELEASE_EVENT_SECONDS = 10;
   // stays: from the first get-out that hangs until the crew walks.
   static const float STAYS_SECONDS = 90;
+  // far: from the squad's place far away until it drives.
+  static const float FAR_SECONDS = 900;
 
   bool CaseCheck(bool condition, string label, string detail = "")
   {
@@ -862,6 +869,23 @@ class StavkaHqLogisticsSmoke
     CaseCheck(walks, "a soldier who hangs in his get-out holds up neither the crew nor the truck", Math.Round(now - caseAt).ToString() + " s, crew sent " + build.moved.ToString() + ", truck empty of the crew " + empty.ToString());
     if (!walks) Finish("case stays");
     return !walks;
+  }
+
+  // The squad from far away drives its truck. True: the run ended here.
+  bool FarStep(StavkaHqBuild build, float now)
+  {
+    if (!StavkaHqLogistics.s_StavkaPlaced.Contains(engine)) return false;
+    if (!caseTriggered)
+    {
+      caseTriggered = true;
+      caseAt = now;
+    }
+    bool drives = StavkaHqLogistics.s_StavkaDrives.Contains(engine);
+    if (!drives && !build.done && now - caseAt <= FAR_SECONDS) return false;
+    caseClosed = true;
+    CaseCheck(drives, "a squad " + StavkaHqLogistics.s_StavkaPlaced.Get(engine).ToString() + " m from its truck walks to it and drives it", Math.Round(now - caseAt).ToString() + " s, task given up " + build.done.ToString());
+    Finish("case far");
+    return true;
   }
 
   // One charge of the catalog price, the one it had when the case began.

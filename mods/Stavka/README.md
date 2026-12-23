@@ -1174,6 +1174,20 @@ the leased squad with its living members (`groups` 1, `members_alive`), which
 `hq.tasks[].activity` carries with stage `moving`. After an accepted offer
 construction counts its own crew.
 
+A squad whose nearest soldier is more than 60 m from the truck walks to it
+first (stage `walk`): its truck may stand a kilometre away, at the last site it
+served. The boarding tries below begin when it is there, so their time is for
+getting in and no new try breaks into the way. The walk is the game's Move to a
+point 10 m beside the truck, done when everybody is within 10 m of that point:
+the get-in order leads to the truck's middle, where whoever comes first is stuck
+against the truck, and that ends the order for all while the others are still on
+their way. The walk has one second for each metre and 60 s more (squads make
+about 3 m/s). It is ordered again when the game ended it early or nobody came
+10 m nearer in 60 s. Once the first soldier is at the truck, the others are
+waited for as long as they come 10 m nearer every 20 s. Logged: `the squad walks
+to the truck, <n> m; ...` and `the walk to the truck ends after <n> s, the squad
+<n> to <n> m from it`.
+
 Boarding uses the game's get-in waypoint as the game's own get-in command
 places it (`SCR_ContextGetInGroupCommand`, `Configs/Commanding/Commands.conf`):
 at the truck, with that command's 20 m completion radius and no player
@@ -1186,14 +1200,18 @@ waypoint asks for the wheel only, so one member boards; the others keep their
 stock orders. A failed try waits, uncounted and for at most 45 s, while a
 non-leader member runs the game's unsafe-area reaction
 (`SCR_AIMoveFromUnsafeAreaBehavior`, which `SCR_CampaignBuildingLayoutComponent`
-broadcasts around a layout being built). The first try always uses the
-prefab's `All` gate. A disclosed adaptation: a retry after `All` failed, with
+broadcasts around a layout being built). The first try uses the prefab's `All`
+gate. A disclosed adaptation: a retry after `All` failed or a try after a walk
+that not everybody ended, with
 the real leader within 20 m of the truck and a non-leader member held by that
 reaction or more than 20 m from the truck, completes on the leader instead
 (`AIWaypoint.SetCompletionType(EAIWaypointCompletionType.Leader)`, which
 `SCR_AIDecoTestIsInVehicleCondition` reads as "the leader sits in a vehicle"),
 asks for the wheel and cargo, and logs who was apart and where. No member is
-detached, moved, or left out of the lease.
+detached, moved, or left out of the lease. Such a try ends as the leader sits
+down, often while the driver is still getting in, and a new order would call the
+driver back: so while the wheel is reserved for a soldier, the next try waits up
+to 30 s for him.
 
 When the game reports a stock `STUCK` for the squad's move on this truck's
 current drive order (the group utility's move-failed event: the truck as the
