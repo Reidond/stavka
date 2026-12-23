@@ -184,6 +184,11 @@ modded class StavkaHqConstruction
   // read, or -1 for the game's own.
   static float s_fStavkaPretendPlayed = -1;
 
+  static StavkaHqTruckSource StavkaTruckSource()
+  {
+    return s_Source;
+  }
+
   override float Played()
   {
     if (s_fStavkaPretendPlayed >= 0) return s_fStavkaPretendPlayed;

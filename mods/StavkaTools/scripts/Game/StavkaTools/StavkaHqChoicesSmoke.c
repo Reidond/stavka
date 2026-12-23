@@ -159,6 +159,16 @@ class StavkaHqChoicesSmoke
       StavkaSnapshot.s_iStavkaPretendPlayers = 0;
       hq.Refresh();
       Check(Listed(construction, hq) != null, "it is again when the side has no player left");
+      StavkaHqTruckSource trucks = StavkaHqConstruction.StavkaTruckSource();
+      StavkaHqConstruction.RegisterTruckSource(null);
+      StavkaSnapshot.s_iStavkaPretendPlayers = 1;
+      StavkaHqConstruction.s_bStavkaPretendDeployed = true;
+      construction.lastTick = 0;
+      construction.Tick();
+      StavkaHqConstruction.s_bStavkaPretendDeployed = false;
+      StavkaHqConstruction.RegisterTruckSource(trucks);
+      hq.Refresh();
+      Check(!Listed(construction, hq) && construction.lastReady == "left_to_players", "nor after a player who fell before a truck and a worker were ready", construction.lastReady);
       StavkaSnapshot.s_iStavkaPretendPlayers = 1;
       StavkaHqConstruction.s_bStavkaPretendDeployed = true;
       StavkaHqConstruction.s_fStavkaPretendPlayed = wait - 1;

@@ -754,10 +754,16 @@ class StavkaHqConstruction
   // nobody has deployed, and no longer when the side's last player is gone.
   bool LeftToPlayers()
   {
-    if (Played() >= PlayersFirst()) return false;
+    SeePlayers();
+    return playersCame && Played() < PlayersFirst();
+  }
+
+  // Each tick, whatever else holds a build up: a player may deploy and fall
+  // before a truck and a worker are ready.
+  void SeePlayers()
+  {
     if (StavkaSnapshot.PlayersOf(faction) == 0) playersCame = false;
     else if (!playersCame) playersCame = PlayerDeployed();
-    return playersCame;
   }
 
   // The match's clock. The game stops it while nobody is on the server
@@ -2732,6 +2738,7 @@ class StavkaHqConstruction
     if (lastTick <= 0) elapsed = TICK_SECONDS;
     lastTick = now;
     tickCount++;
+    SeePlayers();
     TakeBack();
     // A cancel owed from a lapse, only with the live seat Stavka's again.
     if (!stopped && SeatInControl())
