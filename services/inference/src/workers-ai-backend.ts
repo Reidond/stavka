@@ -11,6 +11,7 @@ import {
   BackendLimited,
   BackendTimeout,
   BackendUnauthenticated,
+  type Billed,
   type ClassifyCall,
   type DecideCall,
   ModelBackend,
@@ -220,23 +221,25 @@ const BilledUsage = Schema.Struct({
   cache_creation_input_tokens: Schema.optionalKey(Schema.NullOr(TokenCount)),
   cache_read_input_tokens: Schema.optionalKey(Schema.NullOr(TokenCount)),
 });
-const Billed = Schema.Struct({ usage: BilledUsage });
+const BilledResponse = Schema.Struct({ usage: BilledUsage });
 
 /**
  * What a response says it used, also when the rest of it cannot be read: it is
- * billed all the same. Cache tokens are billed too; this service sends no cache
- * markers, so they are normally zero and are counted as input when they are not.
+ * billed all the same. Anthropic counts the tokens it read from its prompt
+ * cache and the ones it wrote there apart from `input_tokens`; here they are
+ * input tokens like the others, and named, because their prices differ.
  */
-const usageOf = (response: unknown): Usage => {
-  const billed = Schema.decodeUnknownOption(Billed)(response);
+const usageOf = (response: unknown): Billed => {
+  const billed = Schema.decodeUnknownOption(BilledResponse)(response);
   if (billed._tag === "None") return { input_tokens: 0, output_tokens: 0 };
   const { usage } = billed.value;
+  const read = usage.cache_read_input_tokens ?? 0;
+  const written = usage.cache_creation_input_tokens ?? 0;
   return {
-    input_tokens:
-      usage.input_tokens +
-      (usage.cache_creation_input_tokens ?? 0) +
-      (usage.cache_read_input_tokens ?? 0),
+    input_tokens: usage.input_tokens + read + written,
     output_tokens: usage.output_tokens,
+    ...(read > 0 ? { cache_read_tokens: read } : {}),
+    ...(written > 0 ? { cache_write_tokens: written } : {}),
   };
 };
 
@@ -380,6 +383,10 @@ const AnthropicResponse = Schema.Struct({
  * The Anthropic Messages body for one decision: a system prompt, one user
  * message, no tools. The repair attempt replays the rejected reply and the
  * validation problems in the same single request.
+ *
+ * `cache`: the system prompt is one text block marked for the prompt cache,
+ * kept that long. It holds nothing of the situation, so it is the same text in
+ * every call of its kind; the user message is never marked.
  */
 export const anthropicInputs = (
   call: DecideCall,
@@ -387,6 +394,7 @@ export const anthropicInputs = (
     readonly maxOutputTokens: number;
     readonly effort: Effort;
     readonly structuredOutput: "prompt" | "output_config";
+    readonly cache?: "5m" | "1h";
   },
 ): AnthropicBody => {
   const { request, repair } = call;
@@ -418,7 +426,16 @@ export const anthropicInputs = (
         : [{ role: "user", content: `${input}\n\n${correction}` }];
   return {
     max_tokens: options.maxOutputTokens,
-    system,
+    system:
+      options.cache === undefined
+        ? system
+        : [
+            {
+              type: "text",
+              text: system,
+              cache_control: { type: "ephemeral", ttl: options.cache },
+            },
+          ],
     messages,
     output_config: {
       effort: options.effort,
@@ -432,7 +449,9 @@ export const anthropicInputs = (
 /**
  * The most tokens a request can be charged with: a token stands for at least
  * one byte of the body, and a reply ends at `max_tokens`, thinking included.
- * Jev's body has none, and its answers are not charged as output.
+ * Jev's body has none, and its answers are not charged as output. A cache
+ * write costs up to twice the input price; these prompts are prose and JSON
+ * of three bytes and more to a token, so the bytes cover that as well.
  */
 const ceilingOf = (body: Record<string, unknown> & { readonly max_tokens?: number }): Usage => ({
   input_tokens: new TextEncoder().encode(JSON.stringify(body)).length,
@@ -520,12 +539,27 @@ export const WorkersAiBackendLive = Layer.effect(
       state: call.request.state,
       questions: jevQuestions(call.request.questions),
     });
-    const decideBody = (call: DecideCall) =>
-      anthropicInputs(call, {
+    /**
+     * The general's instructions come again with every decision of a match, a
+     * debrief's once, and a write to the cache costs more than plain input. So
+     * only the commander tier's are marked, and only for a model whose cached
+     * tokens have a price here.
+     */
+    const cacheOf = (call: DecideCall): "5m" | "1h" | undefined =>
+      config.promptCache !== "off" &&
+      call.request.tier === "stavka/commander" &&
+      config.prices[call.model]?.cache_read !== undefined
+        ? config.promptCache
+        : undefined;
+    const decideBody = (call: DecideCall) => {
+      const cache = cacheOf(call);
+      return anthropicInputs(call, {
         maxOutputTokens: config.decideMaxOutputTokens,
         effort: config.decideEffort,
         structuredOutput: config.structuredOutput,
+        ...(cache === undefined ? {} : { cache }),
       });
+    };
 
     const classifyAnthropic = Effect.fnUntraced(function* (
       call: ClassifyCall,

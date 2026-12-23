@@ -501,7 +501,8 @@ class StavkaHqPlayerSmoke
   }
 
   // Waypoints on the squads Stavka had at the takeover. After the suspension
-  // none is Stavka's, whichever layer gave it; the operator gives none.
+  // none is Stavka's, whichever layer gave it, but a squad's last order; the
+  // operator gives none.
   int Waypoints()
   {
     int count;
@@ -511,6 +512,7 @@ class StavkaHqPlayerSmoke
       array<AIWaypoint> waypoints = {};
       squad.group.GetWaypoints(waypoints);
       count += waypoints.Count();
+      if (StavkaHqSquads.StavkaLastOrder(squad) && waypoints.Contains(squad.waypoint)) count--;
     }
     return count;
   }
@@ -836,7 +838,9 @@ class StavkaHqPlayerSmoke
 // What Stavka's executors have done so far: any change is an act of Stavka.
 class StavkaHqPlayerCounters
 {
+  // Without a squad's last one, out of its vehicle (StavkaHqLastOrder.c).
   int orders;
+  int lastOrders;
   int recruits;
   int paid;
   int spent;
@@ -853,7 +857,8 @@ class StavkaHqPlayerCounters
     StavkaHqSquads executor = StavkaHqSquads.Last(engine);
     if (executor)
     {
-      now.orders = executor.orders;
+      now.lastOrders = executor.m_iStavkaLastOrders;
+      now.orders = executor.orders - now.lastOrders;
       now.recruits = executor.recruits;
       now.paid = executor.ledger.Count();
       now.spent = executor.spent;

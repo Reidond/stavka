@@ -2,8 +2,8 @@
 // (`PRODUCT.md` section 5.4): written from the decision log without a model,
 // as nobody granted one, it lists no decision of an earlier epoch, and an order
 // reads "completed" only when the game reported that, "open" while the squad
-// had only taken it. A rewrite asked for on the page of the game before is
-// refused (`STALE_EPOCH`), so it never spends a call on another game.
+// had only taken it. A rewrite asked for on the page of the game before is of
+// that game, so it never spends a call on another one.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -103,10 +103,12 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answer = reply as { status: number; body: unknown };
     if (call.as === "operator" && call.path.endsWith("/rewrite")) {
+      const named = state.game.epoch - 1;
+      const { mission_epoch: of } = answer.body as { readonly mission_epoch?: number };
       assert(
-        answer.status === 409 && errorCode(answer) === "STALE_EPOCH",
+        answer.status === 200 ? of === named : errorCode(answer) === "BAD_REQUEST",
         "a-rewrite-is-for-the-game-on-the-page",
-        `a rewrite for epoch ${state.game.epoch - 1} in epoch ${state.game.epoch} was answered ${answer.status} ${String(errorCode(answer))}`,
+        `a rewrite for epoch ${named} in epoch ${state.game.epoch} was answered ${JSON.stringify(answer)}`,
       );
       return;
     }

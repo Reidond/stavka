@@ -36,6 +36,8 @@ class StavkaManagedGroup
   // Every character the squad has had as a member, so one a player recruits
   // out of it is still known as its own.
   ref array<IEntity> members = {};
+  // Those of them a player leads now (StavkaGroups.Recruits).
+  ref array<IEntity> recruited = {};
   // Why a player has the squad now (StavkaGroups.PlayerHold); empty while
   // the Commander controls it.
   string heldBy;
@@ -252,9 +254,9 @@ class StavkaGroups
   // - `player_in_group`: a player is in the group itself, or in its master or
   //   slave group (SCR_AIGroup.AddPlayer, GetPlayerCount);
   // - `player_controls_member`: a player controls one of its characters (the
-  //   Game Master's take control, SCR_PossessingManagerComponent);
-  // - `player_recruited_member`: a player recruited one of its soldiers, who
-  //   is alive and in the slave group of that player's group.
+  //   Game Master's take control, SCR_PossessingManagerComponent).
+  // A player who recruits a soldier out of it has that soldier, not the squad
+  // (Recruits).
   string PlayerHold(StavkaManagedGroup managed)
   {
     if (!managed.entity) return "";
@@ -262,15 +264,51 @@ class StavkaGroups
     PlayerManager players = GetGame().GetPlayerManager();
     foreach (IEntity member : managed.members)
     {
-      if (!member || !Alive(member)) continue;
+      if (!member || !Alive(member) || managed.recruited.Contains(member)) continue;
       if (players && players.GetPlayerIdFromControlledEntity(member) > 0) return "player_controls_member";
-      if (PlayerGroupOf(member)) return "player_recruited_member";
     }
     return "";
   }
 
+  // A soldier a player recruits is that player's while the player leads them:
+  // not counted, and no casualty. The others keep their order. Once no player
+  // leads the soldier, who then has no group or sits in a slave group nobody
+  // leads, they go back to their squad, the way the engine moves an agent
+  // between groups.
+  void Recruits(StavkaManagedGroup managed)
+  {
+    for (int i = managed.recruited.Count() - 1; i >= 0; i--)
+    {
+      if (managed.members.Find(managed.recruited[i]) < 0) managed.recruited.Remove(i);
+    }
+    int gone, back;
+    foreach (IEntity member : managed.members)
+    {
+      AIAgent agent = AgentOf(member);
+      if (!agent) continue;
+      bool led = agent.GetParentGroup() != managed.entity && PlayerGroupOf(member) != null;
+      bool known = managed.recruited.Contains(member);
+      if (led == known) continue;
+      if (led)
+      {
+        managed.recruited.Insert(member);
+        gone++;
+        if (!managed.previousLods.Contains(agent)) continue;
+        agent.SetPermanentLOD(managed.previousLods.Get(agent));
+        managed.previousLods.Remove(agent);
+        continue;
+      }
+      managed.recruited.RemoveItem(member);
+      if (agent.GetParentGroup() != managed.entity) managed.entity.AddAgent(agent);
+      back++;
+    }
+    managed.state.current = Math.Max(0, managed.state.current - gone);
+    if (gone > 0) Print("[Stavka] Group " + managed.state.id + ": a player recruited " + gone.ToString() + " of its soldiers; " + managed.entity.GetAgentsCount().ToString() + " stay in the squad and keep its order.", LogLevel.NORMAL);
+    if (back > 0) Print("[Stavka] Group " + managed.state.id + ": a player let " + back.ToString() + " of its soldiers go; they rejoined, " + managed.entity.GetAgentsCount().ToString() + " in the squad.", LogLevel.NORMAL);
+  }
+
   // Members now in the group are remembered; the dead and the deleted are
-  // forgotten. Returns the living members, wherever a player took them.
+  // forgotten. Returns the living members, without those a player recruited.
   int TrackMembers(StavkaManagedGroup managed)
   {
     array<AIAgent> agents = {};
@@ -284,7 +322,8 @@ class StavkaGroups
     {
       if (!managed.members[i] || !Alive(managed.members[i])) managed.members.Remove(i);
     }
-    return managed.members.Count();
+    Recruits(managed);
+    return managed.members.Count() - managed.recruited.Count();
   }
 
   // A player took the squad: the Commander's order ends, its waypoint goes,
@@ -300,15 +339,14 @@ class StavkaGroups
     Print("[Stavka] Group " + managed.state.id + ": a player has it (" + hold + "); its order is cancelled and it takes none until the player lets go.", LogLevel.NORMAL);
   }
 
-  // No player has the squad any more. A soldier a player recruited and let
-  // go has no group, or sits in a slave group no player leads: it goes back
-  // to its squad, the way the engine moves an agent between groups.
+  // No player has the squad any more. A soldier who is out of its group, and
+  // whom no player recruited, goes back.
   void GiveBack(StavkaManagedGroup managed)
   {
     int rejoined;
     foreach (IEntity member : managed.members)
     {
-      if (!member || !Alive(member)) continue;
+      if (!member || !Alive(member) || managed.recruited.Contains(member)) continue;
       AIAgent agent = AgentOf(member);
       if (!agent || agent.GetParentGroup() == managed.entity) continue;
       managed.entity.AddAgent(agent);
@@ -659,6 +697,11 @@ class StavkaGroups
     return SCR_Enum.GetEnumName(EMoveError, utility.m_iStavkaMoveError);
   }
 
+  static string Place(vector position)
+  {
+    return Math.Round(position[0]).ToString() + "," + Math.Round(position[2]).ToString();
+  }
+
   // `announce` is false for the order a spawn gives its own squad: that order
   // shares the spawn's command id, whose receipt is already `accepted`.
   void Assign(StavkaManagedGroup managed, StavkaCommand command, bool announce = true)
@@ -761,6 +804,22 @@ class StavkaGroups
     SCR_EntityHelper.DeleteEntityAndChildren(managed.entity);
   }
 
+  // An empty squad whose last living soldiers are with players ends here: its
+  // order fails and the loss is reported. Returns whether it did.
+  bool EndTaken(StavkaManagedGroup managed)
+  {
+    bool taken;
+    foreach (IEntity member : managed.members)
+    {
+      if (member && Alive(member) && (!managed.heldBy.IsEmpty() || PlayerGroupOf(member))) taken = true;
+    }
+    if (!taken) return false;
+    Cancel(managed, "control_lost");
+    if (managed.heldBy.IsEmpty()) Event("group_control_lost", managed.state.id, managed.state.position);
+    Print("[Stavka] Group " + managed.state.id + ": a player recruited its last soldier; the squad no longer exists.", LogLevel.NORMAL);
+    return true;
+  }
+
   void Refresh()
   {
     RefreshBases();
@@ -782,20 +841,10 @@ class StavkaGroups
     {
       if (!managed.entity)
       {
-        // The engine deletes a group with its last member. A player who
+        // The engine deletes a group with its last member. Players who
         // recruited every soldier of a squad emptied it that way: the squad
         // is gone for the Commander, and nobody died.
-        int withPlayer;
-        foreach (IEntity taken : managed.members)
-        {
-          if (taken && Alive(taken)) withPlayer++;
-        }
-        if (!managed.heldBy.IsEmpty() && withPlayer > 0)
-        {
-          removed.Insert(id);
-          Print("[Stavka] Group " + id + ": a player recruited its last soldier; the squad no longer exists.", LogLevel.NORMAL);
-          continue;
-        }
+        if (EndTaken(managed)) { removed.Insert(id); continue; }
         // Otherwise that squad was destroyed, not taken over.
         Cancel(managed, "group_destroyed");
         removed.Insert(id);
@@ -824,7 +873,7 @@ class StavkaGroups
         managed.heldBy = hold;
         foreach (IEntity member : managed.members)
         {
-          if (member) { managed.state.position = member.GetOrigin(); break; }
+          if (member && !managed.recruited.Contains(member)) { managed.state.position = member.GetOrigin(); break; }
         }
         AIAgent heldLeader = managed.entity.GetLeaderAgent();
         if (heldLeader && heldLeader.GetControlledEntity()) managed.state.position = heldLeader.GetControlledEntity().GetOrigin();
@@ -888,6 +937,7 @@ class StavkaGroups
       }
       else if (count == 0)
       {
+        if (EndTaken(managed)) { removed.Insert(id); continue; }
         Cancel(managed, "group_destroyed");
         if (managed.spawnedByStavka) DeleteGroup(managed);
         removed.Insert(id);
@@ -914,7 +964,7 @@ class StavkaGroups
           if (lost)
           {
             // The operator's record of why: the engine's own move error.
-            string dropped = "[Stavka] Order " + managed.pendingCommand + ": waypoint dropped " + Math.Round(remaining).ToString() + " m from its destination, "
+            string dropped = "[Stavka] Order " + managed.pendingCommand + ": waypoint dropped " + Math.Round(remaining).ToString() + " m from its destination, the squad at " + Place(managed.state.position) + ", "
               + Math.Round(now - (managed.deadline - 900)).ToString() + " s after the order, move error " + MoveError(managed);
             // Once per order the same waypoint is given again before the order
             // fails: the first move of a squad often fails and the second holds.
@@ -948,6 +998,7 @@ class StavkaGroups
         }
         else if (now > managed.deadline && managed.pendingKind != "defend_group" && managed.pendingKind != "patrol_group")
         {
+          Print("[Stavka] Order " + managed.pendingCommand + ": not done in 900 s, the squad at " + Place(managed.state.position) + ", " + Math.Round(remaining).ToString() + " m from its destination, move error " + MoveError(managed) + ".", LogLevel.NORMAL);
           Cancel(managed, "order_timeout");
           managed.state.status = "idle";
         }

@@ -24,6 +24,7 @@ import { InferenceConfig } from "./config";
 import { IdempotencyRepository } from "./idempotency-repository";
 import {
   type BackendError,
+  type Billed,
   ModelBackend,
   REPAIR_PROBLEMS_LIMIT,
   type ReplayMiss,
@@ -129,6 +130,9 @@ const NOTHING: Usage = { input_tokens: 0, output_tokens: 0 };
 interface Meter {
   input_tokens: number;
   output_tokens: number;
+  /** Of the input tokens, the ones read from the prompt cache and written to it. */
+  cache_read_tokens: number;
+  cache_write_tokens: number;
   /**
    * The most the attempt that was sent can be charged with. It stays when the
    * call ends before the attempt does: the provider may still charge for it.
@@ -136,10 +140,17 @@ interface Meter {
   open: Usage;
 }
 
-const meter = (): Meter => ({ ...NOTHING, open: NOTHING });
-const charge = (target: Meter, usage: Usage): void => {
+const meter = (): Meter => ({
+  ...NOTHING,
+  cache_read_tokens: 0,
+  cache_write_tokens: 0,
+  open: NOTHING,
+});
+const charge = (target: Meter, usage: Billed): void => {
   target.input_tokens += usage.input_tokens;
   target.output_tokens += usage.output_tokens;
+  target.cache_read_tokens += usage.cache_read_tokens ?? 0;
+  target.cache_write_tokens += usage.cache_write_tokens ?? 0;
 };
 
 /** The five backend outcomes that are statuses. A replay miss is not one. */
@@ -445,12 +456,24 @@ export const InferenceServiceLive = Layer.effect(
         });
       });
 
-    const spendOf = (model: string, usage: Usage): number | undefined => {
+    /**
+     * Tokens read from the prompt cache and written to it are input tokens
+     * with prices of their own, where the model has them; a write is priced
+     * for the lifetime this service asks for.
+     */
+    const spendOf = (model: string, usage: Billed): number | undefined => {
       const price = config.prices[model];
       if (price === undefined) return undefined;
+      const read = usage.cache_read_tokens ?? 0;
+      const written = usage.cache_write_tokens ?? 0;
+      const write = config.promptCache === "1h" ? price.cache_write_1h : price.cache_write_5m;
       // USD per million tokens is 1000 nano-dollars per token.
       return Math.round(
-        (usage.input_tokens * price.input + usage.output_tokens * price.output) * 1000,
+        ((usage.input_tokens - read - written) * price.input +
+          read * (price.cache_read ?? price.input) +
+          written * (write ?? price.input) +
+          usage.output_tokens * price.output) *
+          1000,
       );
     };
 
@@ -459,12 +482,17 @@ export const InferenceServiceLive = Layer.effect(
      * an attempt that was not answered (`open`) the most that can cost. A call
      * with such an attempt is recorded as `lost`.
      */
-    const counted = (held: number, model: string, usage: Usage, open: Usage) =>
+    const counted = (held: number, model: string, usage: Billed, open: Usage) =>
       Effect.gen(function* () {
         const unknown = spendOf(model, open) ?? 0;
         const spend_nano_usd = (spendOf(model, usage) ?? 0) + unknown;
         if (unknown > 0) yield* usageRepository.lose(held, spend_nano_usd);
-        return { ...usage, calls: 1, spend_nano_usd };
+        return {
+          input_tokens: usage.input_tokens,
+          output_tokens: usage.output_tokens,
+          calls: 1,
+          spend_nano_usd,
+        };
       });
 
     /**
@@ -592,7 +620,12 @@ export const InferenceServiceLive = Layer.effect(
                 output_tokens: usage.output_tokens,
               }),
             );
-            return options.shape(outcome, { model: saved.model, latency_ms, usage });
+            return options.shape(outcome, {
+              model: saved.model,
+              latency_ms,
+              // The contract's usage: tokens in and out, cached or not.
+              usage: { input_tokens: usage.input_tokens, output_tokens: usage.output_tokens },
+            });
           });
           return yield* underCap(
             {

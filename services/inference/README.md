@@ -39,17 +39,18 @@ calls are I/O, so requests overlap inside it.
 
 ## Configuration
 
-| Variable                      | Default             | Meaning                                                                                |
-| ----------------------------- | ------------------- | -------------------------------------------------------------------------------------- |
-| `AI_GATEWAY_ID`               | `default`           | AI Gateway every call is routed through                                                |
-| `ANTHROPIC_KEY_IN_GATEWAY`    | `false`             | The operator's statement that the key is stored; shown only until a call has been made |
-| `ANTHROPIC_STRUCTURED_OUTPUT` | `prompt`            | `output_config` also sends Anthropic's `output_config.format`                          |
-| `DECIDE_MAX_OUTPUT_TOKENS`    | `8192`              | `max_tokens` of a decision, the model's thinking included                              |
-| `DECIDE_EFFORT`               | `medium`            | `output_config.effort` of a decision: `low`, `medium`, `high`, `xhigh` or `max`        |
-| `CLASSIFY_THINKING`           | `disabled`          | Classify on Haiku: `disabled` sends `thinking: disabled`, `model` lets it think        |
-| `IDEMPOTENCY_RETENTION_HOURS` | `24`                | How long a stored result answers a repeat                                              |
-| `PROPOSED_TIERS`              | see `src/config.ts` | JSON `TierSettings` shown before the owner saves a mapping                             |
-| `MODEL_PRICES`                | see `src/config.ts` | JSON `{ "<model>": { "input": usd, "output": usd } }` per million tokens               |
+| Variable                      | Default             | Meaning                                                                                         |
+| ----------------------------- | ------------------- | ----------------------------------------------------------------------------------------------- |
+| `AI_GATEWAY_ID`               | `default`           | AI Gateway every call is routed through                                                         |
+| `ANTHROPIC_KEY_IN_GATEWAY`    | `false`             | The operator's statement that the key is stored; shown only until a call has been made          |
+| `ANTHROPIC_STRUCTURED_OUTPUT` | `prompt`            | `output_config` also sends Anthropic's `output_config.format`                                   |
+| `DECIDE_MAX_OUTPUT_TOKENS`    | `8192`              | `max_tokens` of a decision, the model's thinking included                                       |
+| `DECIDE_EFFORT`               | `medium`            | `output_config.effort` of a decision: `low`, `medium`, `high`, `xhigh` or `max`                 |
+| `PROMPT_CACHE`                | `off`               | `5m` or `1h`: the general's instructions are marked for Anthropic's prompt cache                |
+| `CLASSIFY_THINKING`           | `disabled`          | Classify on Haiku: `disabled` sends `thinking: disabled`, `model` lets it think                 |
+| `IDEMPOTENCY_RETENTION_HOURS` | `24`                | How long a stored result answers a repeat                                                       |
+| `PROPOSED_TIERS`              | see `src/config.ts` | JSON `TierSettings` shown before the owner saves a mapping                                      |
+| `MODEL_PRICES`                | see `src/config.ts` | JSON `{ "<model>": { "input": usd, "output": usd } }` per million tokens; cache prices optional |
 
 There is no secret. The Anthropic key lives in AI Gateway's key store
 (Secrets Store, named `<gateway id>_anthropic_default`), is used by the
@@ -226,6 +227,24 @@ every `classify` and `decide` answers `failed`.
   behind another gateway code, and is `limited` with `reason: "usage"`. Its
   `rate_limit_error` (429) and `authentication_error` (401) are recognised the
   same way, as `limited` with `reason: "rate_limit"` and as `unauthenticated`.
+- **Prompt cache.** Off by default. With `PROMPT_CACHE` set to `5m` or `1h`, a
+  decision on `stavka/commander` sends its system prompt (the instructions,
+  the reply rule and the schema) as one text block with
+  `cache_control: {"type": "ephemeral", "ttl": …}`, the shape Cloudflare's
+  input schema of `anthropic/claude-opus-5.6` gives. That text is the same in
+  every call of its kind; the situation is the user message and is never
+  marked. Anthropic caches a prefix of 512 tokens or more for Opus 5.6 and
+  ignores the marker on a shorter one, such as the probe's. A cached copy is
+  kept for the named time after its last use, so `1h` suits a seat that is
+  asked in bursts minutes apart. `stavka/heavy` is not marked: a debrief's
+  instructions are sent once a match, and a write costs more than plain
+  input. Only a model with a `cache_read` price is marked.
+  A reply's `cache_read_input_tokens` and `cache_creation_input_tokens` are
+  counted in `usage.input_tokens` and in the usage rows as input tokens. The
+  spend prices them apart: `cache_read`, and `cache_write_5m` or
+  `cache_write_1h` by the lifetime set here, per million tokens in
+  `MODEL_PRICES`; a price that is not listed is the input price. For Opus 5.6
+  that is $0.20 read, $5 and $8 written, against $4 input.
 - **Refusals by place.** Two failures get a plain message and an optional
   `failure` field on the result and the probe; the status stays `failed`, so
   callers do not change. `region_refused`: the provider does not serve the
@@ -420,6 +439,12 @@ still assumptions:
   Anthropic's documented error type, or the number.
 - `output_config.format` is not documented for Anthropic models on this path;
   the default therefore asks for JSON in the system prompt.
+- That the binding passes `system` as text blocks with `cache_control`
+  through, and that a second call reports `cache_read_input_tokens`.
+  Cloudflare's schemas of `anthropic/claude-opus-5.6` list both (read
+  2026-12-23) and its AI Gateway page says the markers are sent as written,
+  without naming the binding. `PROMPT_CACHE` is therefore `off` until two
+  calls have shown it. A probe does not: its prompt is below the minimum.
 - Whether Jev needs anything beyond Unified Billing, and its rate limits.
 - Whether the gateway uses the stored Anthropic key or falls back to Unified
   Billing. Turn on the gateway's "Require provider credentials" setting so a
