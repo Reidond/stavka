@@ -743,8 +743,9 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
 - Every tick carries `hq`, and a tick of any other epoch must not: `revision`,
   `seat` (`vacant` while the game's AI commander slot has it, `player` while a
   person does), `options` (the native tasks the game lists as legal now) and,
-  optionally, `tasks` (the tasks Stavka made that are still live). `revision`
-  covers the seat and the options and only goes forward within an epoch.
+  optionally, `tasks` (the tasks Stavka made or took over that are still live).
+  `revision` covers the seat and the options and only goes forward within an
+  epoch.
 - An option holds `option_id`, `kind`, `label` and optionally `target_id`,
   `position` and `squads`. A task holds `task_id`, `kind`, `state` (`created`
   or `assigned`) and optionally `target_id`, `squads` and `activity`.
@@ -902,9 +903,9 @@ owner, 2026-12-22: the published addon holds only the product.*
 - **Capture without players.** Conflict's base prefab counts a faction as an
   attacker only while one of its players stands in the capture area
   (`m_bCapturingRequiresPlayer`). The bridge lifts that one requirement for its
-  game process. The engine's timer, radio rule and ownership change do the rest:
-  a headquarters cannot be taken, and a base can be taken only while it is in
-  radio range of the attacker's network.
+  game process, so for every faction in it. The engine's timer, radio rule and
+  ownership change do the rest: a headquarters cannot be taken, and a base can
+  be taken only while it is in radio range of the attacker's network.
 - **The radio network follows the bases a faction takes.** A base's own radio
   reaches 1000 m, and on Arland the next bases are 1084 to 1333 m away. In a
   played match players build an antenna, which gives the base 2000 m. No player
@@ -987,6 +988,8 @@ the game stops every order, recruitment and build of that side in the same
 tick; nothing is undone or refunded, and the squads stay in the world as
 ordinary AI. When the player gives the role back under the same grant, Stavka
 goes on, and an Establish task the takeover left open is cancelled or built on.
+A base on which the player left a Seize task is offered to the model like any
+other; choosing it takes that task over, with the players assigned to it.
 A player in a squad or in the truck takes that squad or truck.
 
 **When the seat goes back to the game.** When the grant ends, on an HTTP 4xx that

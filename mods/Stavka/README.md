@@ -39,8 +39,11 @@ SCR_CampaignSeizingComponent`. Conflict's base prefab
 that attribute on the authority once the bridge has started (the log says
 `Conflict bases can be seized by AI squads without a player in the capture
 area.`), and never otherwise: a server that only loads the addon, with no
-enabled profile, plays vanilla Conflict. When the bridge stops the attribute
-goes back ("When the bridge stops" below). Everything else is the engine's: the
+enabled profile, plays vanilla Conflict, and so does one in HQ mode ("What it
+turns off" below). The attribute belongs to the base, not to an attacker, so
+the rule is lifted for every faction in the process, also for one Stavka does
+not command. When the bridge stops the attribute goes back ("When the bridge
+stops" below). Everything else is the engine's: the
 50 m area, the timer (15 to 90 s by the number of attackers, longer with
 services), the radio rule (a base must be in range of the attacker's
 headquarters network), the owner change and what follows from it. The log
@@ -349,8 +352,10 @@ reports a base one of its squads stands at; HQ mode has no such squads.
 
   An option is a base on which all of these hold, as the game tests them:
   `IsValidForSeizeTask`, an owner that is not the faction,
-  `IsHQRadioTrafficPossible`, no live Seize task of the faction, and
-  `CanCreateNewTaskWithResourceName`. The faction must also be playable, have
+  `IsHQRadioTrafficPossible`, no live Seize task this seat made or took over,
+  and `CanCreateNewTaskWithResourceName`, which is not asked when the faction
+  has another live Seize task there ("When a player gives the role back"
+  below). The faction must also be playable, have
   tasks enabled and have the AI commander. Options are ordered by callsign; a
   callsign two bases share is offered for neither.
 - A label is `Seize <name>`, or `Seize control point <name>` for a base the
@@ -366,10 +371,11 @@ reports a base one of its squads stands at; HQ mode has no such squads.
   addon adds one for every world after the first in the same process. A bridge
   that reuses the epoch fails safely: a lower revision gets 400, and a stale
   tick id may also get 409; the bridge stops.
-- `tasks` lists the live Seize tasks this seat made.
+- `tasks` lists the live Seize tasks this seat made or took over.
 - The only command is
   `{"type":"select_hq_task","params":{"option_id":…,"revision":…}}`. The
-  addon asks the game every condition again, then calls the game's
+  addon asks the game every condition again, then takes over the Seize task the
+  faction already has on the base, or else calls the game's
   `CreateSeizeTask(faction, base, -1)`. It answers `completed` with the
   native task id only after reading the task back: it must be a live Seize
   task of the faction on that base. Failures:
@@ -423,15 +429,36 @@ ticks on.
 (`RETAKE_SECONDS`), so a Commander that comes and goes does not switch the seat
 back and forth. While it is lent, `options` is empty and a selection fails with
 `hq_option_unavailable`. By then the game's fill has put a Seize task on every
-base in reach, which would leave the seat nothing to choose; the ones no player
-has taken are cancelled and deleted (`WithdrawFilled`), the rest stay, and so
-do Stavka's own.
+base in reach, as if Stavka had chosen them all; the ones no player has taken
+are cancelled and deleted (`WithdrawFilled`). The rest stay, and their bases are
+offered like those of a player's tasks (next paragraph). Stavka's own stay too.
 
 ```text
 [Stavka] HQ: Commander unreachable after 3 attempts; the bridge keeps trying.
 [Stavka] HQ: USSR seat lent to the game's AI commander (Commander unreachable); its own seize tasks resume. Existing tasks are kept.
 [Stavka] HQ: the Commander is back in mode llm; Stavka holds the USSR AI commander seat.
 [Stavka] HQ: 1 seize tasks the game made for USSR meanwhile, and nobody took, withdrawn.
+```
+
+**When a player gives the role back.** The game keeps the Seize tasks a player
+commander made after they resign or leave, and only a player commander can
+cancel one. So a base with such a task is offered like any other, and a
+selection takes the task over (`StavkaHq.Select`): no second one is made, it
+keeps its id, its name and its assignees, and from then on it is reported in
+`tasks` and worked by the squads like one Stavka made. Nothing is taken over
+without a selection.
+
+- A task players are assigned to is offered too. They stay assigned, and the
+  squads help them.
+- When a player holds the role again, the squads stop and the task stays in
+  `tasks`; when they give it back, the squads go on.
+- When that player cancels the task, it leaves `tasks`, and its base is offered
+  again once the seat is Stavka's.
+- Only the faction's own tasks count, so with `hq_dual` neither side takes one
+  of the other's.
+
+```text
+[Stavka] HQ US select c1-9: native task US_CampaignMilitaryBaseTask_54_3 (Seize base-Laruns) taken over by the US AI commander seat; visible to the faction's players.
 ```
 
 **The map header.** While Stavka is in control, the faction map's commander
@@ -535,7 +562,8 @@ in the role is not a release: tasks stay the provider's.
 
 **For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the
 unreleased seat or null; `InControl()` is false while it is lent to the game. `GetOnTaskMade()` is invoked (faction, task id, base)
-after a Stavka selection is read back, never for the game's own fill.
+after a Stavka selection is read back, whether it made the task or took one
+over, never for the game's own fill.
 `GetOnSeatChanged()` (faction, `vacant`|`player`) fires on every change of
 the role, in the refresh that sees it and before that refresh reads any
 task's activity or any provider's options. So the first snapshot with a
@@ -591,8 +619,8 @@ disclosed adaptation that fills that gap. Everything after a squad arrives is
 the game's own: the seizing area, timer, majority and radio rules, the owner
 change, the task's completion and the victory.
 
-**What it does.** For each Seize task Stavka made (`StavkaHq.GetOnTaskMade()`),
-at most two squads:
+**What it does.** For each Seize task Stavka made or took over
+(`StavkaHq.GetOnTaskMade()`), at most two squads:
 
 - It recruits the faction's own catalog group (`Group_US_FireTeam`,
   `Group_USSR_FireGroup`) at the nearest held base with a BARRACKS service.
@@ -760,7 +788,7 @@ stopped one, with its counters.
 - `ledger` holds one `StavkaHqRecruit` per recruitment: `squadId`, `payer`,
   `price`, `before`, `after`, `bootstrap`, and `forTask` (the Seize or
   Establish task).
-- **Activity:** each Seize task Stavka made carries
+- **Activity:** each Seize task Stavka made or took over carries
   `"activity":{"groups":N,"members_alive":N,"stage":"…"}` in the tick.
   `groups` and `members_alive` count the squads working that task. The stage
   is one of:

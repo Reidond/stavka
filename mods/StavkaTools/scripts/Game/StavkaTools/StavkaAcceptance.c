@@ -43,6 +43,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqLogisticsSmoke m_StavkaHqLogisticsSmoke;
   protected ref StavkaHqPlayerSmoke m_StavkaHqPlayerSmoke;
   protected ref StavkaHqHandbackSmoke m_StavkaHqHandbackSmoke;
+  protected ref StavkaHqVisitSmoke m_StavkaHqVisitSmoke;
   protected ref StavkaHqLimitsSmoke m_StavkaHqLimitsSmoke;
   protected bool m_StavkaSmokeChecked;
 
@@ -76,6 +77,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqHandback 1`: a simulated takeover with an
     // Establish task open (StavkaHqHandbackSmoke.c) owns the process.
     if (StavkaSmokeRequested() && StavkaHqHandbackSmoke.Requested()) { m_StavkaHqHandbackSmoke = new StavkaHqHandbackSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqVisit 1`: simulated visits of a player
+    // commander who leaves Seize tasks behind (StavkaHqVisitSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqVisitSmoke.Requested()) { m_StavkaHqVisitSmoke = new StavkaHqVisitSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqLimits 1`: what the seat's squads may take
     // and which bases they hold (StavkaHqLimitsSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqLimitsSmoke.Requested()) { m_StavkaHqLimitsSmoke = new StavkaHqLimitsSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -108,6 +112,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Update(timeSlice);
     if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Update(timeSlice);
     if (m_StavkaHqHandbackSmoke) m_StavkaHqHandbackSmoke.Update(timeSlice);
+    if (m_StavkaHqVisitSmoke) m_StavkaHqVisitSmoke.Update(timeSlice);
     if (m_StavkaHqLimitsSmoke) m_StavkaHqLimitsSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
@@ -119,6 +124,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Finish("the game ended the match");
     if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Finish("the game ended the match");
     if (m_StavkaHqHandbackSmoke) m_StavkaHqHandbackSmoke.Finish("the game ended the match");
+    if (m_StavkaHqVisitSmoke) m_StavkaHqVisitSmoke.Finish("the game ended the match");
     if (m_StavkaHqSquadsSmoke) { m_StavkaHqSquadsSmoke.OnGameEnd(endData); m_StavkaHqSquadsSmoke.Finish("the game ended the match"); }
     super.OnGameModeEnd(endData);
   }
