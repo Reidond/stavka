@@ -662,6 +662,30 @@ of an evening and nothing told the owner.
   answer comes after the next one began. When it would take the last request,
   the "End mission" dialog says that later missions get no model.
 
+**Stop all AI.** One action ends every grant of every session at once: both
+sides, later missions included, and an expired grant that could still pay for a
+debrief. No model is called again until the owner grants anew. Each session goes
+on exactly as after a single revoke, and the game server keeps running. *Away
+decision, 2026-12-23.* What was decided:
+
+- **A grant made in the same second.** Each session takes the owner's calls one
+  by one. A grant it took before the stop is ended by it; one it takes after the
+  stop stands, because it is a newer decision of the owner.
+- **A session that does not answer.** Every session the Commander still lists is
+  asked, whatever the list says of its grant: the list can be older than the
+  grant. Each is asked on its own, at the same time, and has 5 seconds. One that
+  fails or stays silent keeps no other from stopping. The answer names it with
+  its grant as the list of sessions last had it, and the owner presses again.
+  When that does not help, or the Commander does not answer at all, daily spend
+  caps of 0 on the Models page close the tiers without it.
+- **An answer already paid for.** A call the session has charged is not taken
+  back: one on its way to a model, or the last ones of a large round of
+  sergeants, which goes out two at a time. It stays charged, its orders are not
+  given, and a debrief a model is writing is finished, as after a revoke.
+- **What the owner sees.** The sessions that stopped, each with what its grant
+  had used of its budget, the calls still on their way included, and since when;
+  apart from them, the sessions that did not stop and why.
+
 **The debrief and the grant.** The final debrief may make its one
 `stavka/heavy` call after the grant's expiry: the grant covered the mission the
 debrief describes. A grant the owner revoked, or one whose budget is spent,
@@ -798,7 +822,7 @@ covering the same endpoints.
 
 | Page | Shows | Actions |
 |---|---|---|
-| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session |
+| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session, stop all AI |
 | Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log; every match that is over, with its result, timeline, log and debrief; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
@@ -807,6 +831,9 @@ The shell shows the deployed commit and warns when the three services differ, an
 alarm has something to say. The app makes the alarm's check every two minutes on its own; a
 monitor in the Cloudflare account can send the owner an e-mail when it fails
 (`apps/stavka/README.md`, "The alarm").
+While a grant is live, or the list of sessions cannot be read, `Stop all AI`
+(section 5.3) is in the head of the Sessions page and in the top bar of every
+other page.
 
 There is one origin. Test sessions are separated by `session_id` and by AI
 being off until granted, not by a staging hostname: the addon refuses any

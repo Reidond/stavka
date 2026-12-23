@@ -31,6 +31,7 @@ import {
   SessionList,
   SessionParams,
   SessionSummary,
+  StoppedAi,
   UndecodedCall,
 } from "./schemas";
 
@@ -123,6 +124,11 @@ const session = "/v1/sessions/:session_id/factions/:faction" as const;
 export const OperatorGroup = HttpApiGroup.make("operator").add(
   HttpApiEndpoint.get("listSessions", "/v1/sessions", {
     success: SessionList,
+    error: [InternalError],
+  }),
+  /** Ends every grant that can still have a model called, in every session, and says which did not answer. */
+  HttpApiEndpoint.delete("stopAllAi", "/v1/sessions/grants", {
+    success: StoppedAi,
     error: [InternalError],
   }),
   HttpApiEndpoint.get("getSession", session, {

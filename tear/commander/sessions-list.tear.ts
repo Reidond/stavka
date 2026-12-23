@@ -4,7 +4,9 @@
 // over and which grant stands. The list is a copy that every change must reach.
 // A game that has sent nothing for a minute counts as gone in both. A session
 // leaves the list 60 days after its last change, and one that never ticked
-// after a day (`packages/commander-api/README.md`). The model moves the clock.
+// after a day, but neither while its grant lasts: "Stop all AI" asks the
+// sessions of the list (`packages/commander-api/README.md`). The model moves the
+// clock.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -18,6 +20,8 @@ import { grant } from "./provider.ts";
 const HOURS = [3, 48, 1_464] as const;
 type Hours = (typeof HOURS)[number];
 const DAY = 24;
+/** A grant that outlasts the time a session stays listed. */
+const LONG = { hours: 100 * DAY, budget: 21 } as const;
 
 type Act =
   | { readonly op: "tick" }
@@ -29,7 +33,7 @@ type Act =
   | { readonly op: "vanish" }
   /** Nobody plays or looks for so long. */
   | { readonly op: "later"; readonly hours: Hours }
-  | { readonly op: "owner"; readonly does: "grant" | "revoke" | "rule" | "end" }
+  | { readonly op: "owner"; readonly does: "grant" | "long" | "revoke" | "rule" | "end" }
   | { readonly op: "look" };
 
 interface State {
@@ -40,6 +44,8 @@ interface State {
   heard: boolean;
   /** The hours since anything of the session changed. */
   hours: number;
+  /** The hours a long grant still lasts. */
+  lasts: number;
 }
 
 type Summary = Detail["summary"];
@@ -61,7 +67,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   maxSteps: 10,
   hosts: { stavka: stack },
   services: ["llm"],
-  state: () => ({ game: newGame(), changed: false, heard: false, hours: 0 }),
+  state: () => ({ game: newGame(), changed: false, heard: false, hours: 0, lasts: 0 }),
   choices(w): Choice<Act>[] {
     const { state } = w;
     if (state.game.epoch === 1 && state.game.next === 0) {
@@ -70,13 +76,15 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (state.changed) return [choice<Act>({ op: "look" })];
     const { grant: shown, mission_ended: over } = (w.snapshots.stavka.detail as Detail).summary;
     // With a grant the Commander itself looks again when that is over.
-    const rest =
-      shown === null
-        ? HOURS.map((hours) =>
-            // A game that never ticked has a day, not a minute.
-            choice<Act>({ op: "later", hours }, state.game.next === 0 && hours < DAY ? 6 : 1),
-          )
-        : [];
+    const long = shown?.request_budget === LONG.budget && w.calls.length === 0;
+    const rest = HOURS.filter((hours) => shown === null || (long && hours < state.lasts)).map(
+      (hours) =>
+        // A game that never ticked has a day, not a minute; with a long grant, more.
+        choice<Act>(
+          { op: "later", hours },
+          state.game.next > 0 ? 1 : long ? (hours > DAY ? 24 : 1) : hours < DAY ? 6 : 1,
+        ),
+    );
     if (over) return [choice<Act>({ op: "restart" }, 3), choice<Act>({ op: "leave" }), ...rest];
     return [
       // A game that has just connected ticks at once, and one that was gone comes back.
@@ -92,6 +100,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         : []),
       choice<Act>({ op: "owner", does: "end" }),
       choice<Act>({ op: "owner", does: "grant" }, 3),
+      choice<Act>({ op: "owner", does: "long" }, state.game.next === 0 && !long ? 12 : 1),
       ...(shown === null
         ? []
         : (["revoke", "rule"] as const).map((does) => choice<Act>({ op: "owner", does }, 2))),
@@ -122,6 +131,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (action.op === "later") {
       state.heard = false;
       state.hours += action.hours;
+      state.lasts -= action.hours;
       return send({ as: "clock", seconds: action.hours * 3_600 });
     }
     if (action.op === "leave") {
@@ -129,6 +139,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
     if (action.does === "end") return send(end(game.epoch));
     if (action.does === "grant") return send(grant(game.epoch, 20));
+    if (action.does === "long") {
+      state.lasts = LONG.hours;
+      return send(grant(game.epoch, LONG.budget, LONG.hours * 3_600_000));
+    }
     send(
       action.does === "revoke"
         ? { as: "operator", method: "DELETE", path: "{session}/grant" }
@@ -144,7 +158,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (call.as !== "operator" || call.path !== "/sessions") return;
     const own = (w.snapshots.stavka.detail as { summary: Summary }).summary;
     const { sessions } = got.body as { sessions: ReadonlyArray<Summary> };
-    const kept = w.state.hours < (own.last_tick_id === null ? DAY : 60 * DAY);
+    const kept =
+      w.state.hours < (own.last_tick_id === null ? DAY : 60 * DAY) ||
+      own.grant?.request_budget === LONG.budget;
     expect(sessions.length, "a-session-stays-listed-for-its-time").toEqual(kept ? 1 : 0);
     if (kept)
       expect(sessions.map(said), "the-list-says-what-the-session-says").toEqual([said(own)]);

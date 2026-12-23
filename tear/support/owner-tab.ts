@@ -4,7 +4,7 @@
 // trial is one game session and one tab.
 import { host } from "@anomaly/tear/mbt";
 
-import { FACTION, type Stack, stavka, TIERS } from "./stack.ts";
+import { FACTION, LIST_OF_SESSIONS, type Stack, stavka, TIERS } from "./stack.ts";
 import { Edge, type Link, type Look, settled, Tab, type Write } from "./war-room.ts";
 import {
   connect,
@@ -30,8 +30,17 @@ export type Requests = "all" | "writes" | "usage";
 export type Call =
   /** A mission starts: the first one, or the next epoch over the running one. The tab shows it on return. */
   | { readonly as: "mission"; readonly seat: Seat }
-  /** The owner grants AI for the running mission, or the later ones too, from elsewhere. */
-  | { readonly as: "grant"; readonly later?: true; readonly lastsMs?: number }
+  /** The owner grants AI for the running mission, or the later ones too, from elsewhere; `unseen`: the tab need not show it. */
+  | {
+      readonly as: "grant";
+      readonly later?: true;
+      readonly lastsMs?: number;
+      readonly unseen?: true;
+    }
+  /** The owner takes the grant back, from elsewhere. */
+  | { readonly as: "revoke" }
+  /** The Commander's object for the session, or for the list of sessions, fails every call from now on; `null`: none. */
+  | { readonly as: "broken"; readonly broken: "session" | "list" | null }
   /** The provider refuses the general's calls from now on, or answers them again. */
   | { readonly as: "model"; readonly refuses: boolean }
   /** The model writes this as the debrief when the mission ends under a grant. */
@@ -349,7 +358,27 @@ export const ownerTabHost = (
               ...(call.later === true ? { later_missions: true } : {}),
             }),
           );
-          await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
+          if (call.unseen !== true) {
+            await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
+          }
+          return true;
+        case "revoke":
+          await accepted(
+            "the revoke",
+            stack.operator("DELETE", `/sessions/${session}/factions/${FACTION}/grant`),
+          );
+          return true;
+        case "broken":
+          await stack.broken(
+            call.broken === null
+              ? []
+              : [
+                  {
+                    named: call.broken === "list" ? [LIST_OF_SESSIONS] : [session, FACTION],
+                    how: "fails",
+                  },
+                ],
+          );
           return true;
         case "model":
           await stack.clearScript(trial.refusals);
@@ -495,7 +524,10 @@ export const ownerTabHost = (
       await trial.tab.close();
       await trial.edge.close();
       await trial.stack.clearScript([...trial.refusals, ...trial.debriefs]);
+      await trial.stack.broken([]);
       if (trial.epoch === 0) return;
+      // A grant that is left would offer the next trial "Stop all AI".
+      await trial.stack.operator("DELETE", `/sessions/${trial.session}/factions/${FACTION}/grant`);
       await trial.stack.game("disconnect", {
         ...disconnect(trial.epoch, "trial_over"),
         session_id: trial.session,

@@ -30,6 +30,7 @@ const COMMANDS: Readonly<Record<string, Entry>> = {
   whoami: { args: [], endpoint: "GET /api/operator/me" },
   revision: { args: [], endpoint: "GET /api/operator/revision" },
   "sessions list": { args: [], endpoint: "GET /api/operator/sessions" },
+  "sessions stop-ai": { args: [], endpoint: "DELETE /api/operator/sessions/grants" },
   "session show": { args: ONE, endpoint: `GET ${S}` },
   "session decisions": { args: [...ONE, "--limit", "5"], endpoint: `GET ${S}/decisions` },
   "session commands": { args: [...ONE, "--limit", "5"], endpoint: `GET ${S}/commands` },
@@ -89,6 +90,7 @@ const DESTRUCTIVE = [
   "session end",
   "session forget",
   "session revoke",
+  "sessions stop-ai",
   "session rewrite",
   "session mode",
 ];
@@ -147,7 +149,7 @@ const cli = stavkaCli();
 export default test<Act, State, { cli: typeof cli }>({
   id: "cli-commands",
   // One step for each pair of commands, then four tries at what must not go through.
-  maxSteps: 22,
+  maxSteps: 24,
   hosts: { cli },
   state: () => ({ groups: [] }),
   choices(w): Choice<Act>[] {
