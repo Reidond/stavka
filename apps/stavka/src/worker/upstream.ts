@@ -1,8 +1,8 @@
 import { CommanderApi } from "@stavka/commander-api";
 import { InferenceApi } from "@stavka/inference-api";
 import { Context, Effect, Layer } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/unstable/http";
-import { HttpApiClient } from "effect/unstable/httpapi";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 
 /** What the app needs of a Cloudflare service or assets binding. */
 export interface FetchBinding {

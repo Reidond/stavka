@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { Clock, Effect, Schema, type Scope } from "effect";
-import { ChildProcessSpawner } from "effect/unstable/process";
+import { ChildProcessSpawner } from "effect/process";
 
 import { NotReady, SkillFailed } from "./failure";
 import { type DoneStep, type Hand, type HandFailedOrNotReady, openHand } from "./hand";
@@ -23,7 +23,7 @@ export const Session = Schema.Struct({
   /** The recording's stream id, under `evidence/capture`. */
   recording: Schema.String,
   /** The process that waits for a test slot and then runs the server in it (session.ts). */
-  launcher: Schema.Int,
+  launcher: Schema.Struct({ pid: Schema.Int, began: Schema.String }),
 });
 export type Session = typeof Session.Type;
 

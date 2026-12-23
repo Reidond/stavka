@@ -273,8 +273,7 @@ modded class SCR_CampaignMapInfoDisplay
     string reads = "a player's name";
     if (faction.IsAICommander()) reads = "\"" + m_wCommanderName.GetText() + "\"";
     string now = "shown " + m_wCommanderNameWrapper.IsVisible().ToString() + ", reads " + reads
-      + "; AI commander " + faction.IsAICommander().ToString() + ", holder " + faction.GetCommanderId().ToString()
-      + ", seat entity " + (StavkaHqSeatComponent.GetInstance() != null).ToString() + ", Stavka controls " + StavkaHqSeatComponent.Controls(faction).ToString();
+      + "; AI commander " + faction.IsAICommander().ToString() + ", holder " + faction.GetCommanderId().ToString();
     if (now == m_sStavkaReported) return;
     m_sStavkaReported = now;
     Print("[StavkaReporter] the map's commander line: " + now, LogLevel.NORMAL);

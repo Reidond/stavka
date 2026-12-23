@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
-import { type CliError, Command } from "effect/unstable/cli";
-import { FetchHttpClient } from "effect/unstable/http";
+import { type CliError, Command } from "effect/cli";
+import { FetchHttpClient } from "effect/http";
 
 import { type Operator, OperatorLive } from "./client";
 import type { CliFailure } from "./failure";

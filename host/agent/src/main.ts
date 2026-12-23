@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Data, Duration, Effect, FileSystem, Layer, Logger, Redacted } from "effect";
-import { HttpRouter } from "effect/unstable/http";
+import { HttpRouter } from "effect/http";
 
 import { authLayer } from "./auth";
 import { type Command, parseCommand, USAGE } from "./cli";

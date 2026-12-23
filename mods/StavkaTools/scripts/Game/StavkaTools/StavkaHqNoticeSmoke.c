@@ -202,7 +202,7 @@ class StavkaHqNoticeSmoke
 
   void Listen(float now)
   {
-    StavkaHqHolder seen = StavkaHqSeatComponent.Holder(own);
+    StavkaHqHolder seen = StavkaHqSeatView.Holder(own);
     if (seen != holder) changes++;
     holder = seen;
     string detail;
@@ -212,9 +212,9 @@ class StavkaHqNoticeSmoke
       said.Insert(title);
       Print("[StavkaHqNoticeSmoke] step " + step.ToString() + ", " + Math.Round((now - stepAt) * speed).ToString() + " s of the rule's clock: " + title + ". " + detail, LogLevel.NORMAL);
     }
-    wants = StavkaHqSeatComponent.IntentFor(own);
-    otherWants += StavkaHqSeatComponent.IntentFor(other);
-    otherSaid += otherNotice.Next(StavkaHqSeatComponent.Holder(other), now * speed, detail);
+    wants = StavkaHqSeatView.IntentFor(own);
+    otherWants += StavkaHqSeatView.IntentFor(other);
+    otherSaid += otherNotice.Next(StavkaHqSeatView.Holder(other), now * speed, detail);
   }
 
   // Long enough for the 180 s after a notice, or a lapse too short to be told.
@@ -255,7 +255,7 @@ class StavkaHqNoticeSmoke
     {
       Expect("the model stays away: the game's AI commands", StavkaHqHolder.GAME, GAME_AI, "");
       Check(otherSaid.IsEmpty(), "the USSR side, which Stavka never commanded, heard nothing", otherSaid);
-      Check(otherWants.IsEmpty() && StavkaHqSeatComponent.IntentFor(null).IsEmpty(), "and had nothing to read of what the US general wants, nor had a player of no side", otherWants);
+      Check(otherWants.IsEmpty() && StavkaHqSeatView.IntentFor(null).IsEmpty(), "and had nothing to read of what the US general wants, nor had a player of no side", otherWants);
     }
   }
 

@@ -23,11 +23,22 @@ const hasNoControlCharacters = Schema.makeFilter<string>((value) => {
   return undefined;
 });
 
+/**
+ * No plain space at either end. The game's own `string.Trim` takes no other
+ * space off, so a base's name may end in a no-break space, which JavaScript's
+ * trim counts as one. Refusing that would stop the addon's bridge.
+ */
+export const isTrimmedByTheGame = Schema.makeFilter<string>((value) =>
+  value.startsWith(" ") || value.endsWith(" ")
+    ? "text must not start or end with a space"
+    : undefined,
+);
+
 /** `StavkaWire.IsText`: 1–128 characters, trimmed, no control characters. */
 export const Text = Schema.String.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(MAX_TEXT_LENGTH),
-  Schema.isTrimmed(),
+  isTrimmedByTheGame,
   hasNoControlCharacters,
 );
 export type Text = typeof Text.Type;

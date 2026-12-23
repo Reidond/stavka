@@ -18,7 +18,6 @@ development-only addon `mods/StavkaTools`, loaded beside this one by
 | File | What it is |
 |---|---|
 | `Worlds/StavkaConflict_Arland.ent` | The world the server and the checks play: a child of the base game's Conflict on Arland (`worlds/MP/CTI_Campaign_Arland.ent`), started on the live server with `-server Worlds/StavkaConflict_Arland.ent`, by path, because a joining client opens that string as a plain path (`host/README.md`, "The world"); the checks name it `{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent` |
-| `Prefabs/Stavka/StavkaHqSeat.et` | What `StavkaHqSeat.c` spawns to show "AI (Stavka)" on every client's map (HQ mode) |
 
 The development world `Worlds/StavkaGM_Arland.ent` and the unused mission header
 `Missions/Stavka_Conflict.conf` are in `mods/StavkaTools`. What ships, file by
@@ -294,11 +293,46 @@ returned, with no new key and no new event type.
 The setup, packaging, configuration and acceptance guide was removed in the
 2026-12-10 workspace reset. Read it with `git show f4efa4d:docs/arma/README.md`.
 
-The bridge is disabled until the authority's external `$profile:stavka.json`
-is configured. Never put credentials in this addon directory. A profile with
-a missing or wrong value disables the bridge too, and the log names the field,
-never its value: `[Stavka] Profile refused: doctrine is missing or not
-acceptable; bridge disabled.` No profile, or `"enabled": false`, logs nothing.
+## When Stavka does not command
+
+The bridge starts only from the authority's external `$profile:stavka.json`,
+the file `profile/stavka.json` in the directory the server's `-profile` names.
+Never put credentials in this addon directory. Whenever the addon does not
+command, the server log says so in one line: that it is off or waiting, why,
+and which file or key to look at. A key is named; its value is never printed.
+Players are shown nothing, and there is no setting for any of it
+(`StavkaConfig.Off`, `Stopped`, `KeysRefused` and `Waiting`; `StavkaRuntime.StartAll`
+and `Fail`).
+
+| The server has | The log says, after `[Stavka] ` | How often, and what follows |
+|---|---|---|
+| No profile | `Off: no profile ($profile:stavka.json is not there), so this server plays the stock game. The AI commander is a service that serves only its author's server; there is nothing to set up here.` | Once in a server process. Nothing starts |
+| A profile with `"enabled": false` | `Off: "enabled" is false in $profile:stavka.json, so this server plays the stock game.` | The same |
+| A profile that is not JSON | `Profile refused: $profile:stavka.json is not valid JSON; bridge disabled, so this server plays the stock game. Correct it and restart the server.` | At every match. Nothing starts |
+| A profile with a missing or wrong value | `Profile refused: session_id in $profile:stavka.json is missing or not acceptable; bridge disabled, so this server plays the stock game. Correct it and restart the server.` | The same. A start parameter is named as `the start parameter -stavkaHqSquads, or the key it replaces in $profile:stavka.json` |
+| Keys the service refuses at the first connect | `Bridge stopped after HTTP 401: the service refused api_key. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server. The service gives keys to its author's server only.` | Once; the bridge stops ("When the bridge stops" above). HTTP 403 names `access_client_id and access_client_secret` |
+| Keys the service refuses on a session it had accepted | `Waiting: the service refused api_key (HTTP 401) on a session it had accepted. The game goes on without new orders and the bridge keeps asking for 10 minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in $profile:stavka.json and restart the server.` | Once for an outage. Then, if the keys are still refused after 10 minutes: `Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.` |
+| Any other HTTP 4xx but 408 and 429: a replayed epoch, a body the service refuses | `Bridge stopped after HTTP 409: the service refused the request and would refuse it again. The game goes on without the AI commander. Restart the server to try again.` | Once; the bridge stops |
+| A service that does not answer: no reply within 25 s, HTTP 408, 429 or 5xx, a reply that is not understood, a server started with `-noBackend` | `Waiting: the service at https://stavka.sands.red does not answer (HTTP 503). The game goes on without new orders and the bridge keeps asking. $profile:stavka.json needs no change; check that this server reaches the internet and was not started with -noBackend.` Without an HTTP status it says `(no usable reply)` | Once for an outage, at its first failed request. Every failed request also says `Request failed; retry in 4 seconds.` |
+
+An outage ends with the first answer the bridge can use. Until then the same
+request is sent again after 2, 4, 8, 16, 32 and then every 60 s. The Commander's
+squads keep the orders they have; in HQ mode the seat is lent to the game after
+three failed requests ("When the Commander does not answer" below).
+
+Refused keys are waited out on a session the service had accepted, and only
+there, because a refusal can be the service's own doing: on 2026-12-23 the
+game server's key was replaced, part of Cloudflare still held the old one a
+minute later, and one HTTP 401 on a tick ended the bridge for the rest of the
+server process, with twelve squads left standing. Such a session is kept and
+asked again like in any other outage, with the same request and no new connect,
+for `KEYS_WAIT_MINUTES`. At the first connect a refusal is final: a server whose
+keys were never accepted has nothing to wait for.
+
+The host agent reads the bridge's state from these lines by how they begin
+(`host/agent/README.md`, "The bridge's state"): `Profile refused: ` and
+`Bridge stopped after HTTP <status>` are a stop, `Off: ` and `Waiting: ` change
+nothing.
 
 ## The native HQ seat
 
@@ -392,8 +426,9 @@ reports a base one of its squads stands at; HQ mode has no such squads.
 
 **When the seat goes back to the game.** The addon calls `CheckSeizeTasks`
 for the faction, and from then on the AI commander is the game's again, when an
-HTTP 4xx stops the bridge (not 408 or 429) or the mission ends. No task is
-cancelled or deleted then. In every other case below the seat is only lent.
+HTTP 4xx stops the bridge ("When Stavka does not command" above) or the mission
+ends. No task is cancelled or deleted then. In every other case below the seat
+is only lent.
 
 **When no grant comes.** If no tick reply says `commander_status.mode` `llm`
 within 300 s of the bridge starting (`HQ_GRANT_WINDOW_SECONDS`), the seat is
@@ -413,7 +448,8 @@ grant. A new grant in the same match takes the seat again; so does a switch back
 to `llm` under a grant that still runs.
 
 **When the Commander does not answer.** After three failed requests in a row
-(`HQ_FAILURES`; a reply late by 25 s is one), about six seconds of quick errors,
+(`HQ_FAILURES`; a reply late by 25 s is one, and so is a 401 or 403 on a session
+the service had accepted), about six seconds of quick errors,
 the seat is lent to the game's AI commander in the same way, so the faction is
 not left waiting. The bridge does not stop: it sends the same request again
 after 8, 16, 32 and then every 60 s. Squads, construction and logistics pause as
@@ -476,13 +512,17 @@ in control when all of these hold:
 - the seat has not been given back;
 - the faction's commander is the AI.
 
-The server spawns one `Prefabs/Stavka/StavkaHqSeat.et`. Its
-`StavkaHqSeatComponent` replicates one bit per faction, so every client sees
-it, players who join later included, and an open map redraws when the bit
-changes. The client draws the suffix only when its own faction's commander is
-still the AI, so a player commander's name shows as the game draws it even
-before the server's bit clears. No role, player name or other map changes. In
-the log:
+`StavkaHqSeat.c` adds one replicated bit per faction to the game mode's own
+`SCR_CampaignFactionCommanderHandlerComponent`, so every client sees it,
+players who join later included, and an open map redraws when the bit changes.
+The addon spawns no replicated prefab of its own: replication refuses one that
+no `resourceDatabase.rdb` lists, and an addon used as loose files has no such
+file ("Attempting to insert an entity with invalid prefab resource GUID" in the
+server's log). The server then has the entity and no client gets it.
+
+The client draws the suffix only when its own faction's commander is still the
+AI, so a player commander's name shows as the game draws it even before the
+server's bit clears. No role, player name or other map changes. In the log:
 
 ```text
 [Stavka] HQ: takeover; the USSR map header reads AI (Stavka) at r1.
@@ -527,8 +567,7 @@ objective), for 8 s:
   radio line for it. A side Stavka never commanded is told nothing.
 
 Each client decides this for its own player from the replicated bit and the
-game's commander id (`StavkaHqSeatComponent.TellPlayer`, `StavkaHqSeatNotice`).
-The server sends nothing for it, and the other side's players see nothing. The
+game's commander id (`StavkaTellPlayer`, `StavkaHqSeatNotice`). The server sends nothing for it, and the other side's players see nothing. The
 player's own setting "show notifications" turns it off, and an open map covers
 it, as with every popup of the game. The client's log has the line
 `[Stavka] HQ notice to this player (US): …`.
@@ -1284,7 +1323,8 @@ Everything comes from the game:
   (`SCR_ResupplyTaskSolver`): `E_AIWaypoint_GetInSelected`, then
   `E_AIWaypoint_Move` at a road point from
   `RoadNetworkManager.GetReachableWaypointInRoad` when that still ends within
-  reach. It aims 20 m from the HQ point on its own side, since the truck would
+  reach. It aims 20 m from the HQ point on its own side (or for the nearest
+  place to that which it can get to, below), since the truck would
   obstruct the HQ; standing still between 12 and 30 m from the point, with all
   of this file's waypoints removed, the truck and its crew are offered to
   construction; the offer needs unbroken samples, with the squad driver and
@@ -1327,6 +1367,15 @@ the lab runs). It costs one frame of about 40 ms per site, one site a second.
 The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
 road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
 parking cells on the vehicle navmesh join a road ...`.
+
+The same reading says where on the ring the truck may park. The spot 20 m from
+the point on the truck's own side can lie on a ledge although the rest of the
+ring joins a road: every drive to one such site ended `UNREACHABLE`, at the
+foot of the ledge or hundreds of metres before it. The truck then makes for
+the nearest place that joins a road, 16 to 24 m from the point, to within 4 m
+as with a second parking approach, and the log
+says so: `no way for the truck to <spot>, 20 m from the HQ point on its own
+side; it parks at <place>`.
 
 When the game still reports `UNREACHABLE` for the current drive order (matched
 as a `STUCK` is, below), the delivery ends at that second: `unreachable` on

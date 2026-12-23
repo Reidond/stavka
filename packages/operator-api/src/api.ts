@@ -1,4 +1,4 @@
-import { HttpApi } from "effect/unstable/httpapi";
+import { HttpApi } from "effect/http-api";
 
 import { HostGroup } from "./host-api";
 import { MeGroup, ModelsGroup, SessionsGroup } from "./operator-api";

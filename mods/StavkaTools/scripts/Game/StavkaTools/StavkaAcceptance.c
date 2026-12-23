@@ -35,6 +35,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaSmoke m_StavkaSmoke;
   protected ref StavkaTrials m_StavkaTrials;
   protected ref StavkaCoreSmoke m_StavkaCoreSmoke;
+  protected ref StavkaOffSmoke m_StavkaOffSmoke;
   protected ref StavkaMatchesSmoke m_StavkaMatchesSmoke;
   protected ref StavkaHqSmoke m_StavkaHqSmoke;
   protected ref StavkaHqDualSmoke m_StavkaHqDualSmoke;
@@ -107,6 +108,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqEnds 1`: how the seat's tasks end and what
     // the Commander hears of it (StavkaHqEndsSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqEndsSmoke.Requested()) { m_StavkaHqEndsSmoke = new StavkaHqEndsSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqOff 1`: what refused keys and a silent
+    // service do to the seat (StavkaOffSmoke.c).
+    if (StavkaSmokeRequested() && StavkaOffSmoke.SeatRequested()) { m_StavkaOffSmoke = new StavkaOffSmoke(true); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
     // the seat here, before the game's first seize-task fill.
     if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -125,6 +129,9 @@ modded class SCR_BaseGameMode
       if (StavkaSmokeRequested() && StavkaTrials.Requested() > 0) m_StavkaTrials = new StavkaTrials();
       // `-stavkaSmokeCore 1`: the bridge's own rules (StavkaCoreSmoke.c).
       else if (StavkaSmokeRequested() && StavkaCoreSmoke.Requested()) m_StavkaCoreSmoke = new StavkaCoreSmoke();
+      // `-stavkaSmokeOff 1`: what the owner reads when the service refuses
+      // the bridge or does not answer it (StavkaOffSmoke.c).
+      else if (StavkaSmokeRequested() && StavkaOffSmoke.Requested()) m_StavkaOffSmoke = new StavkaOffSmoke(false);
       else if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
     }
     if (m_StavkaReporter) m_StavkaReporter.Update();
@@ -146,6 +153,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
+    if (m_StavkaOffSmoke) m_StavkaOffSmoke.Update(timeSlice);
   }
 
   override protected void OnGameModeEnd(SCR_GameModeEndData endData)
