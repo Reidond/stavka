@@ -2,9 +2,10 @@
 // is held", attack what can be taken and reinforce inside the caps
 // (`PRODUCT.md` section 5.3), with squads that lose soldiers and never get one
 // back. Here a match goes by (`campaign.ts`) and the clock of the stack with
-// it, most of an hour in a trial: while a base can be taken and manpower is at
-// its cap, the faction does not stand still. A server with a small cap on
-// squads gets there soonest; one with twelve takes an hour or two.
+// it, an hour in a trial: while a base can be taken and manpower is at its cap,
+// the faction does not stand still. A server with a small cap on squads gets
+// there soonest: with four squads mostly within 40 minutes, with twelve in one
+// to five hours.
 import { assert, choice, type Choice, host, knownBug, test } from "@anomaly/tear/mbt";
 
 import { type Stack, stavka } from "../support/stack.ts";
@@ -16,9 +17,9 @@ const DECISION_SECONDS = 52;
 /** The Commander decides on an alarm, at the soonest 250 ms after the tick that finds it due. */
 const DECISION_MS = 300;
 /** How many decisions a step lasts. */
-const DECISIONS = 5;
-/** Longer than the ten minutes the rules remember a base's defenders and gather for it. */
-const STANDSTILL_MINUTES = 12;
+const DECISIONS = 8;
+/** Well above the ten minutes the rules remember a base's defenders and gather for it. */
+const STANDSTILL_MINUTES = 15;
 
 /** Worn squads fill the cap and stand guard for good. */
 const ISSUE = "https://github.com/Reidond/stavka/issues/300";
@@ -132,7 +133,9 @@ export default test<Act, { started: boolean }, { stavka: typeof long }>({
     }
     return [4, 6].flatMap((squads) =>
       [8, 12].flatMap((garrison) =>
-        [1, 2, 3, 4].map((match) => choice<Act>({ op: "start", squads, garrison, match })),
+        [1, 2, 3, 4].map((match) =>
+          choice<Act>({ op: "start", squads, garrison, match }, squads === 4 ? 3 : 1),
+        ),
       ),
     );
   },
