@@ -180,9 +180,11 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
   }
   if (call.as === "cli") {
     const result = await agent.cli(call.args);
-    let body: unknown = result.stdout.trim();
+    // A command that fails prints nothing but its error, the last line of standard error.
+    const printed = result.stdout.trim() || (result.stderr.trim().split("\n").at(-1) ?? "");
+    let body: unknown = printed;
     try {
-      body = JSON.parse(result.stdout);
+      body = JSON.parse(printed);
     } catch {
       // Not one JSON document: keep the text.
     }
