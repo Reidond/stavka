@@ -173,6 +173,12 @@ them, and `Seize <name>` for any other. It is part of the option, so the
 revision covers it. A label without the mark, from an older addon, only leaves
 the model to choose by distance.
 
+The label of an `establish` option names the site and the base it leads to:
+`Establish base at grid <grid> toward <name> (<distance> m)`. Two facts may
+follow, so that the model can choose another goal: `; only players can take it`,
+when AI squads cannot capture that base, and `; <n> builds toward it failed`,
+the builds of this match that were meant to reach it and failed.
+
 Besides its interval (45 s) and a new revision, the model is asked again after
 the minimum spacing (10 s) when its selection failed or was closed, when a
 grant or the mode changed, and when a live task is gone: a base taken changes
