@@ -376,11 +376,6 @@ class StavkaHqHandbackSmoke
     if (wire.Saw("/api/tick", "\"outcome\":\"cancelled\",\"reason\":\"Stavka cancelled it: no HQ layout of Stavka's stands\"}")) endTold = true;
     bool settled = hq.InControl() && (now - phaseAt >= 10 || !TaskLive());
     if (outage && !settled) { Late(now, AGAIN_SECONDS, label, "the seat is not Stavka's again"); return; }
-    if (outage && !visit && hold < LENT_SECONDS && !wentOn)
-    {
-      wentOn = true;
-      Check(!crew.IsEmpty() && work.StartsWith(crew + " "), which + ": after " + hold.ToString() + " s lent the same squad goes on with the same task", "was " + crew + " for " + taskId + "; now: " + work);
-    }
     // Four soldiers finish a layout in seconds: it may be built by now.
     StavkaHqBuild finished = Build();
     if (which == "layout" && finished && finished.doneWhy == "placed_built")
@@ -389,6 +384,11 @@ class StavkaHqHandbackSmoke
       Check(finished.composition == layout && finished.charges == 1, "layout: it is the same layout, with its one charge", finished.charges.ToString() + " charge(s), " + finished.charged.ToString());
       Enter("built", now);
       return;
+    }
+    if (outage && !visit && hold < LENT_SECONDS && !wentOn)
+    {
+      wentOn = true;
+      Check(!crew.IsEmpty() && work.StartsWith(crew + " "), which + ": after " + hold.ToString() + " s lent the same squad goes on with the same task", "was " + crew + " for " + taskId + "; now: " + work);
     }
     if (option && !TaskLive() && hq.InControl())
     {
