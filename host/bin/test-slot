@@ -22,7 +22,14 @@ SLOTS=3
 read -r min_free_gib max_load max_stalled <<< "${STAVKA_SLOT_QUIET:-30 16 1}"
 root="${STAVKA_HOST_ROOT:-$HOME/stavka}"
 wait_s=7200
-if [ "${1:-}" = --wait ]; then wait_s="${2:-}"; shift 2; fi
+while :; do
+  case "${1:-}" in
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --wait) wait_s="${2:-}"; shift 2 || break ;;
+    -*) echo "test-slot: unknown option $1" >&2; exit 64 ;;
+    *) break ;;
+  esac
+done
 case "$wait_s" in ''|*[!0-9]*) echo "test-slot: --wait takes whole seconds" >&2; exit 64 ;; esac
 [ "$#" -gt 0 ] || { echo "usage: test-slot [--wait SECONDS] COMMAND [ARGUMENT...]" >&2; exit 64; }
 
