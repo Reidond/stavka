@@ -430,8 +430,8 @@ that:
   the second goes on with its task, not to the control point;
 - after the takeover a squad does not go back to a base its side lost meanwhile,
   and a squad with somebody else's waypoint keeps only that one;
-- a squad on its way whose first soldier stands still (his AI is switched off)
-  while the others walk on keeps its order;
+- a squad on its way whose first soldier, not its leader, stands still (his AI is
+  switched off) while the others walk on keeps its order;
 - a squad on its way that stands still (its soldiers' AI is switched off) gets one
   new order after 120 s and leaves the task after 120 s more.
 
