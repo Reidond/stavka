@@ -11,6 +11,7 @@ import {
   type ScriptEntry,
   type Stack,
   stavka,
+  type TakenCall,
   withoutClock,
 } from "./stack.ts";
 
@@ -77,6 +78,8 @@ export interface Snap {
   readonly resendDue: boolean;
   /** How long the session means to stay `degraded` from when it went there; `null` when it is not. */
   readonly degradedForMs: number | null;
+  /** The model calls the trial's script took (`provider` of a `wait`); no service of the test sees them. */
+  readonly scripted: ReadonlyArray<TakenCall>;
   /** Every faction's view, by faction, in a host of several factions; the first is also above. */
   readonly sides: Readonly<Record<string, { readonly detail: unknown; readonly debrief: unknown }>>;
 }
@@ -155,10 +158,14 @@ const observeSide = async (trial: Trial, faction: string) => {
 };
 
 const observe = async (trial: Trial): Promise<Snap> => {
-  const views = await Promise.all(trial.factions.map((faction) => observeSide(trial, faction)));
+  const [views, scripted] = await Promise.all([
+    Promise.all(trial.factions.map((faction) => observeSide(trial, faction))),
+    trial.stack.callsTakenBy(trial.scripted),
+  ]);
   const first = views[0]!;
   return {
     ...first,
+    scripted,
     resendDue: Date.now() - trial.openedAt >= RESEND_MS,
     sides: Object.fromEntries(
       trial.factions.map((faction, index) => [

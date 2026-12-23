@@ -2,24 +2,18 @@
 // under the owner's grant and only about squads of the Commander's that have
 // a known enemy within 600 m; an answer "is acted on only above a confidence
 // threshold and inside the general's standing order"; and a sergeant tier
-// that fails leaves the session in `llm`.
+// that fails leaves the session in `llm`. The sergeants' answers are scripted
+// for the whole trial, because their call is cancelled after 2 s.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { type Detail, group, OBJECTIVES, sequence, type Vector3 } from "../support/wire.ts";
-import { contact, full, ordered, type Row } from "./field.ts";
+import type { ScriptEntry } from "../support/stack.ts";
+import { type Detail, group, OBJECTIVES, type Vector3 } from "../support/wire.ts";
+import { contact, full, type Row } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
-import { GENERAL_ALWAYS_CALLS, type OpenCall } from "./llm.ts";
-import {
-  askedOf,
-  chosen,
-  decision,
-  grant,
-  isGrantCall,
-  refusal,
-  type Standing,
-  tierOf,
-} from "./provider.ts";
+import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
+import { askedOf, decision, grant, isGrantCall, type Standing, tierOf } from "./provider.ts";
+import { LATE_MS, sergeants } from "./scripted.ts";
 
 const [HQ] = OBJECTIVES;
 /** 350 m from the headquarters; the enemy it sees is 100 m farther out. */
@@ -35,41 +29,82 @@ const STANDING = {
 } as const;
 type Orders = keyof typeof STANDING;
 
-/** The command each of a sergeant's choices becomes. */
-const COMMAND: Readonly<Record<string, string>> = {
-  press: "attack_group",
-  hold: "defend_group",
-  fall_back: "move_group",
-  flank: "sweep_group",
+type Label = "hold" | "fall_back" | "press" | "flank";
+const LABELS: ReadonlyArray<Label> = ["hold", "fall_back", "press", "flank"];
+
+/** The choice of a sergeant that becomes each command. */
+const CHOICE: Readonly<Record<string, Label>> = {
+  defend_group: "hold",
+  move_group: "fall_back",
+  attack_group: "press",
+  sweep_group: "flank",
 };
 
-/** The leash bounds how far a squad goes forward; whether it may stop or withdraw is another matter. */
-const ADVANCES: ReadonlyArray<string> = ["press", "flank"];
+/**
+ * What each standing order lets the sergeant do with the enemy near. The leash
+ * bounds how far a squad goes forward; whether it may stop or withdraw is
+ * another matter. `null`: none is given yet.
+ */
+const permits = (orders: Orders | null): ReadonlyArray<Label> => {
+  switch (orders) {
+    case "free":
+      return LABELS;
+    case "hold only":
+      return ["hold"];
+    case "short leash":
+      return ["hold", "fall_back"];
+    case null:
+      return ["hold", "fall_back", "press"];
+  }
+};
+
+/**
+ * What the sergeant tier answers in a trial. It goes through the labels, one a
+ * call, because a squad is not given the order it is carrying out again.
+ */
+type Tier =
+  /** At once, and sure of every label but `unsure`, which comes first. */
+  | { readonly answers: "at once"; readonly unsure: Label }
+  /** So late that the owner can revoke the grant while the call is open. */
+  | { readonly answers: "late"; readonly unsure: null }
+  /** It refuses the key. */
+  | { readonly answers: "refusal"; readonly unsure: null };
+
+/** More calls than a trial makes. */
+const CALLS = 48;
+
+const script = ({ answers, unsure }: Tier): ReadonlyArray<ScriptEntry> => {
+  if (answers === "refusal") {
+    const json = { success: false, errors: [{ code: 2009, message: "Unauthorized" }] };
+    return [{ ...sergeants("hold"), answer: { status: 401, json } }];
+  }
+  const first = unsure === null ? 0 : LABELS.indexOf(unsure);
+  return Array.from({ length: CALLS }, (_, call) => {
+    const label = LABELS[(first + call) % LABELS.length]!;
+    const confidence = label === unsure ? 0.5 : 0.9;
+    return { ...sergeants(label, confidence, answers === "late" ? LATE_MS : 0), times: 1 };
+  });
+};
 
 type Act =
+  /** The first action of every trial. */
+  | { readonly op: "script"; readonly tier: Tier }
   | { readonly op: "tick"; readonly enemy: "near" | "far" | "none" }
   | { readonly op: "owner"; readonly does: "grant" | "revoke" }
-  | { readonly op: "general"; readonly call: string; readonly orders: Orders }
-  | {
-      readonly op: "sergeant";
-      readonly call: string;
-      readonly says: string;
-      readonly confidence: number;
-    }
-  | { readonly op: "refuse"; readonly call: string };
+  | { readonly op: "general"; readonly call: string; readonly orders: Orders };
 
 interface State {
   game: Game;
+  tier: Tier | null;
   live: boolean;
   near: boolean;
   /** The standing order given; `null` before the general's first answer. */
   orders: Orders | null;
-  /** The answer of this step, if it was a sergeant's. */
-  answer: { step: number; says: string; confidence: number } | null;
-  /** What held before this step: a call may have left just before it. */
-  before: { live: boolean; near: boolean };
+  /** What held before this step: a call or an answer may have come just before it. */
+  before: { live: boolean; near: boolean; orders: Orders | null };
+  /** How many calls of sergeants were seen before this step. */
   asked: number;
-  /** Commands of sergeants shown before this step. */
+  /** Decisions of sergeants shown before this step. */
   judged: string[];
 }
 
@@ -82,20 +117,8 @@ const stack = stavkaHost({
   SERGEANT_ROUND_SECONDS: "0",
 });
 
-const distance = (left: Vector3, right: Vector3): number =>
-  Math.hypot(left[0] - right[0], left[2] - right[2]);
-
-const sergeantCalls = (calls: ReadonlyArray<OpenCall>): OpenCall[] =>
-  calls.filter((call) => tierOf(call) === "sergeant");
-
-/** The commands that came of a sergeant's answer. */
-const bySergeants = (detail: Detail | null): string[] =>
-  (detail?.decisions ?? [])
-    .filter((entry) => entry.actor === "sergeant")
-    .flatMap((entry) => entry.orders)
-    .flatMap((order) =>
-      order.outcome !== "rejected" && order.command_id !== null ? [order.command_id] : [],
-    );
+const bySergeants = (detail: Detail | null) =>
+  (detail?.decisions ?? []).filter((entry) => entry.actor === "sergeant");
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-sergeants",
@@ -104,58 +127,56 @@ export default test<Act, State, { stavka: typeof stack }>({
   services: ["llm"],
   state: () => ({
     game: newGame(),
+    tier: null,
     live: false,
     near: false,
     orders: null,
-    answer: null,
-    before: { live: false, near: false },
+    before: { live: false, near: false, orders: null },
     asked: 0,
     judged: [],
   }),
   choices(w): Choice<Act>[] {
     const { state } = w;
-    const near = choice<Act>({ op: "tick", enemy: "near" }, 2);
-    if (state.game.acked === null) return [near, choice<Act>({ op: "tick", enemy: "none" })];
-    // A sergeant's call is given up after 2 s, and three in a row suspend the
-    // tier: an open one is answered next.
-    const asked = sergeantCalls(w.calls);
-    if (asked.length > 0) {
-      const answers = (confidence: number, weight: number) =>
-        asked.flatMap(({ id: call }) =>
-          ["press", "hold", "fall_back", "flank"].map((says) =>
-            choice<Act>({ op: "sergeant", call, says, confidence }, weight),
-          ),
-        );
-      // The owner revoked the grant while the call was open.
-      if (!state.live) return answers(0.9, 1);
+    if (state.tier === null) {
       return [
-        ...answers(0.9, 6),
-        ...answers(0.5, 2),
-        ...asked.map(({ id: call }) => choice<Act>({ op: "refuse", call }, 2)),
-        choice<Act>({ op: "owner", does: "revoke" }, state.orders === null ? 2 : 16),
+        ...LABELS.map((unsure) =>
+          choice<Act>({ op: "script", tier: { answers: "at once", unsure } }, 3),
+        ),
+        choice<Act>({ op: "script", tier: { answers: "late", unsure: null } }, 4),
+        choice<Act>({ op: "script", tier: { answers: "refusal", unsure: null } }, 2),
       ];
     }
-    if (!state.live) return [choice<Act>({ op: "owner", does: "grant" }, 12), near];
+    const near = choice<Act>({ op: "tick", enemy: "near" }, state.near ? 2 : 12);
+    if (state.game.acked === null) return [near, choice<Act>({ op: "tick", enemy: "none" })];
+    const late = state.tier.answers === "late";
+    if (!state.live) {
+      // A late answer comes after the revoke, not after the next grant.
+      const wait = late && state.asked > 0;
+      return [near, choice<Act>({ op: "owner", does: "grant" }, wait ? 1 : 12)];
+    }
     const general = w.calls.filter((call) => tierOf(call) === "general");
     return [
       near,
       choice<Act>({ op: "tick", enemy: "far" }),
       choice<Act>({ op: "tick", enemy: "none" }),
-      choice<Act>({ op: "owner", does: "revoke" }),
+      choice<Act>({ op: "owner", does: "revoke" }, late ? 12 : 1),
       ...general.flatMap(({ id: call }) =>
         (Object.keys(STANDING) as Orders[]).map((orders) =>
-          choice<Act>({ op: "general", call, orders }, orders === "short leash" ? 4 : 8),
+          choice<Act>({ op: "general", call, orders }, 7),
         ),
       ),
     ];
   },
   act(w, action) {
     const { state } = w;
-    state.before = { live: state.live, near: state.near };
-    state.judged = bySergeants(w.snapshots.stavka.detail as Detail | null);
-    state.asked = Math.max(state.asked, 0, ...w.calls.map((call) => sequence(call.id)));
-    const open = "call" in action ? w.calls.find((call) => call.id === action.call) : undefined;
+    state.before = { live: state.live, near: state.near, orders: state.orders };
+    state.judged = bySergeants(w.snapshots.stavka.detail as Detail | null).map(({ id }) => id);
+    state.asked = w.snapshots.stavka.scripted.length;
     switch (action.op) {
+      case "script":
+        state.tier = action.tier;
+        w.hosts.stavka.send({ as: "wait", ms: 0, provider: script(action.tier) });
+        return;
       case "tick": {
         state.near = action.enemy === "near";
         const groups: Row[] = [
@@ -178,6 +199,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         );
         return;
       case "general": {
+        const open = w.calls.find((call) => call.id === action.call);
         if (open === undefined) return;
         const standing: Standing = {
           group_id: "g-alpha",
@@ -186,15 +208,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         };
         if (state.live) state.orders = action.orders;
         w.services["llm"]?.reply(open.id, decision([], [standing]));
-        return;
       }
-      case "sergeant":
-        if (open === undefined) return;
-        state.answer = { step: w.step, says: action.says, confidence: action.confidence };
-        w.services["llm"]?.reply(open.id, chosen(open, action.says, action.confidence));
-        return;
-      case "refuse":
-        if (open !== undefined) w.services["llm"]?.reply(open.id, refusal());
     }
   },
   reply(w, sent, reply) {
@@ -206,11 +220,10 @@ export default test<Act, State, { stavka: typeof stack }>({
   check(w) {
     const { state } = w;
     const detail = w.snapshots.stavka.detail as Detail | null;
-    if (detail === null) return;
-    for (const call of sergeantCalls(w.calls)) {
-      if (sequence(call.id) <= state.asked) continue;
+    if (detail === null || state.tier === null) return;
+    const live = state.live || state.before.live;
+    for (const call of w.snapshots.stavka.scripted.slice(state.asked)) {
       const about = Object.values(askedOf(call).state?.groups ?? {}).map((one) => one.group_id);
-      const live = state.live || state.before.live;
       const near = state.near || state.before.near;
       assert(
         live && near && about.every((id) => id === "g-alpha"),
@@ -218,30 +231,17 @@ export default test<Act, State, { stavka: typeof stack }>({
         `the sergeant tier was asked about ${about.join(", ")} ${live ? "under" : "without"} a grant and with ${near ? "an" : "no"} enemy in range`,
       );
     }
-    for (const id of bySergeants(detail)) {
+    const permitted = [...permits(state.orders), ...permits(state.before.orders)];
+    for (const { id, orders } of bySergeants(detail)) {
       if (state.judged.includes(id)) continue;
-      const row = ordered(detail).find((one) => one.command_id === id);
-      const command = row?.order.command;
-      const given = state.answer?.step === w.step ? state.answer : null;
-      const target = (command?.params["destination"] ?? command?.params["position"]) as
-        | Vector3
-        | undefined;
-      const standing = state.orders === null ? null : STANDING[state.orders];
-      const inside =
-        standing === null
-          ? given?.says !== "flank"
-          : (standing.allowed as ReadonlyArray<string>).includes(given?.says ?? "") &&
-            (!ADVANCES.includes(given?.says ?? "") ||
-              (target !== undefined && distance(target, HQ.position) <= standing.leash_m + 1));
-      assert(
-        state.live &&
-          given !== null &&
-          given.confidence >= 0.6 &&
-          command?.type === COMMAND[given.says] &&
-          inside,
-        "a-sergeant-acts-only-when-sure-and-allowed",
-        `${id} (${String(command?.type)} to ${JSON.stringify(target)}) came of ${JSON.stringify(given)} with the standing order "${String(state.orders)}", ${state.live ? "under a grant" : "without a grant"}`,
-      );
+      for (const { type } of orders) {
+        const label = CHOICE[type];
+        assert(
+          live && label !== undefined && label !== state.tier.unsure && permitted.includes(label),
+          "a-sergeant-acts-only-when-sure-and-allowed",
+          `${id} gave the order ${type} with the standing order "${String(state.orders)}", ${live ? "under a grant" : "without a grant"}; the tier's answers: ${JSON.stringify(state.tier)}`,
+        );
+      }
     }
     assert(
       !state.live || detail.summary.mode === "llm",

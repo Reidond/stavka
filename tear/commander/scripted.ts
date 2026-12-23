@@ -12,33 +12,43 @@ const claude = (decision: unknown) => ({
   },
 });
 
-/** The general decides `first` once and then changes nothing; every sergeant answers `label`. */
-export const script = (first: unknown, label: string): ReadonlyArray<ScriptEntry> => {
+/**
+ * A sergeant that answers this late is still inside its 2 s, and its call is
+ * open while the next step of a trial is sent. On a machine too slow for that
+ * the answer comes between two steps, or the call is given up.
+ */
+export const LATE_MS = 1_200;
+
+/** Every sergeant answers `label`. */
+export const sergeants = (label: string, confidence = 0.9, delayMs = 0): ScriptEntry => {
   const answers: Record<string, unknown> = { "triage.early": { type: "noul", noul: 0.1 } };
   for (let index = 0; index < 6; index += 1) {
     answers[`g${index}.action`] = {
       type: "choice",
       choice: label,
-      confidence: 0.9,
+      confidence,
       probabilities: {},
     };
     answers[`g${index}.threat`] = { type: "noul", noul: 0.2 };
     answers[`g${index}.urgency`] = { type: "score", score: 0, confidence: 0.9, probabilities: {} };
   }
-  return [
-    { model: "anthropic/claude-sonnet-5.5", times: 1, answer: claude(first) },
-    {
-      model: "anthropic/claude-sonnet-5.5",
-      times: 0,
-      answer: claude({ intent: "Carry on.", orders: [], standing_orders: [] }),
+  return {
+    model: "typesafe/jev",
+    times: 0,
+    answer: {
+      status: 200,
+      json: { model: "jev-1.13.0", answers, usage: { input_tokens: 1, output_tokens: 0 } },
+      delayMs,
     },
-    {
-      model: "typesafe/jev",
-      times: 0,
-      answer: {
-        status: 200,
-        json: { model: "jev-1.13.0", answers, usage: { input_tokens: 1, output_tokens: 0 } },
-      },
-    },
-  ];
+  };
 };
+
+/** A decision that changes nothing. */
+export const CARRY_ON = { intent: "Carry on.", orders: [], standing_orders: [] };
+
+/** The general decides `first` once and then changes nothing; every sergeant answers `label`. */
+export const script = (first: unknown, label: string, delayMs = 0): ReadonlyArray<ScriptEntry> => [
+  { model: "anthropic/claude-sonnet-5.5", times: 1, answer: claude(first) },
+  { model: "anthropic/claude-sonnet-5.5", times: 0, answer: claude(CARRY_ON) },
+  sergeants(label, 0.9, delayMs),
+];

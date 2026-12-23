@@ -199,6 +199,7 @@ export interface Detail {
     readonly intent: string;
     readonly orders: ReadonlyArray<{
       readonly command_id: string | null;
+      readonly type: string;
       readonly group_id: string | null;
       readonly outcome: string;
       /** Why the planner refused it, or the reason of the game's receipt. */

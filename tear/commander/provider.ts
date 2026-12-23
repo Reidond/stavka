@@ -90,39 +90,12 @@ export const refusal = () =>
 export const outage = () =>
   reply.json(500, { success: false, errors: [{ code: 7000, message: "Internal error" }] });
 
-interface Question {
-  readonly type: "choice" | "noul" | "score";
-}
-
 interface Asked {
-  readonly questions?: Readonly<Record<string, Question>>;
   readonly state?: { readonly groups?: Readonly<Record<string, { readonly group_id?: string }>> };
 }
 
-export const askedOf = (call: OpenCall): Asked =>
+export const askedOf = (call: { readonly body: unknown }): Asked =>
   (call.body as { inputs?: Asked } | null)?.inputs ?? {};
-
-/** Every sergeant asked about chooses `action`; nothing else is urgent. */
-export const chosen = (call: OpenCall, action: string, confidence: number) =>
-  reply.json(200, {
-    model: "jev-1.13.0",
-    answers: Object.fromEntries(
-      Object.entries(askedOf(call).questions ?? {}).map(([name, question]) => [
-        name,
-        question.type === "noul"
-          ? { type: "noul", noul: 0.1 }
-          : question.type === "choice"
-            ? {
-                type: "choice",
-                choice: action,
-                confidence,
-                probabilities: { [action]: confidence },
-              }
-            : { type: "score", score: 0, confidence: 0.9, probabilities: {} },
-      ]),
-    ),
-    usage: { input_tokens: 1, output_tokens: 0 },
-  });
 
 export const grant = (epoch: number, budget: number, expiresInMs = 600_000): Call => ({
   as: "operator",
