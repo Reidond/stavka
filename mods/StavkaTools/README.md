@@ -448,7 +448,7 @@ It checks that:
 - a squad whose move fails five times, each time 40 m closer to the base, still
   goes there;
 - a squad whose moves fail at one place is sent to three other points of the
-  seizing area, keeps at it for at least 35 s, and then leaves the task. With no other task open it goes there
+  seizing area and then leaves the task. With no other task open it goes there
   again within 75 s; with another one open it takes that;
 - when one soldier stands at the waypoint and the others are 200 m behind, the
   game completes the waypoint, the squad has arrived, and the others follow into

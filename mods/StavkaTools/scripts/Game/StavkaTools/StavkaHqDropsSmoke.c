@@ -13,8 +13,8 @@
 //   closer  five moves fail, each time 40 m closer to the base: the squad has not
 //           failed and still goes there;
 //   same    three moves fail at one place: each time the squad is sent to another
-//           point of the seizing area, and waits longer before it; after the
-//           fourth it leaves the task, and because no other is open, not for long;
+//           point of the seizing area, after a step aside; after the fourth it
+//           leaves the task, and because no other is open, not for long;
 //   other   the same with a second task open: the squad takes that one;
 //   ahead   one soldier stands at the waypoint, the others far behind, and the
 //           GAME completes the waypoint: the squad has arrived, and the others
@@ -33,10 +33,8 @@ class StavkaHqDropsSmoke
   static const float CLOSER_METRES = 40;
   static const int SAME_DROPS = 3;
   static const float OTHER_POINT_METRES = 5;
-  // It keeps the task while it waits for its next order, no longer than this, and
-  // is at it for at least TRYING_SECONDS from its first failed move to its last.
-  static const float PAUSE_SECONDS = 30;
-  static const float TRYING_SECONDS = 35;
+  // It keeps the task while it steps aside, no longer than this.
+  static const float ASIDE_SECONDS = 20;
   // A squad with nothing else to do has its task again within this.
   static const float BACK_SECONDS = 75;
   static const float BEHIND_METRES = 200;
@@ -63,7 +61,6 @@ class StavkaHqDropsSmoke
   StavkaHqSquad squad;
   int drops;
   float droppedAt;
-  float firstDropAt;
   bool kept;
   string said;
   // The points the squad was sent to while it stood at one place.
@@ -218,10 +215,18 @@ class StavkaHqDropsSmoke
     droppedAt = now;
   }
 
-  // On its way to the task with a waypoint of its own.
+  // On its way to the task with a waypoint of its own at the base, not one beside
+  // the place where the last ended.
   bool Going(string taskId)
   {
-    return squad.phase == "moving" && squad.taskId == taskId && squad.waypoint != null;
+    return squad.phase == "moving" && squad.taskId == taskId && squad.waypoint != null
+      && vector.DistanceXZ(squad.waypoint.GetOrigin(), At(squad.target)) <= StavkaHqSquads.SeizeRadius(squad.target);
+  }
+
+  // It has the first task, but its next order not yet.
+  bool Aside(float now)
+  {
+    return squad.phase == "moving" && squad.taskId == firstTask && droppedAt > 0 && now - droppedAt < ASIDE_SECONDS;
   }
 
   // The same start for every case and every version.
@@ -282,6 +287,7 @@ class StavkaHqDropsSmoke
     {
       if (droppedAt == 0 && waited < ANSWER_SECONDS) return;
       if (droppedAt > 0 && now - droppedAt < ANSWER_SECONDS) return;
+      if (!Going(firstTask) && Aside(now)) return;
       if (!Going(firstTask) && kept) { kept = false; said = "after drop " + drops.ToString() + ":" + Say(); }
       if (kept && drops < CLOSER_DROPS)
       {
@@ -300,13 +306,12 @@ class StavkaHqDropsSmoke
       if (droppedAt > 0 && now - droppedAt < ANSWER_SECONDS) return;
       if (drops == 0) points.Clear();
       bool going = Going(firstTask);
-      if (!going && squad.phase == "moving" && squad.taskId == firstTask && now - droppedAt < PAUSE_SECONDS) return;
+      if (!going && Aside(now)) return;
       if (going) points.Insert(squad.waypoint.GetOrigin());
       if (going && drops <= SAME_DROPS)
       {
         Put(Toward(first, executor.Position(squad), 400));
         Drop(now);
-        if (drops == 1) firstDropAt = now;
         return;
       }
       string places;
@@ -319,7 +324,6 @@ class StavkaHqDropsSmoke
       if (phase == "same")
       {
         Check(points.Count() == SAME_DROPS + 1 && apart, "same: a squad whose moves fail at one place is sent to three other points first", points.Count().ToString() + " points, from the base:" + places);
-        Check(droppedAt - firstDropAt >= TRYING_SECONDS, "same: it does not give up at once", "last failed move " + Math.Round(droppedAt - firstDropAt).ToString() + " s after the first");
         Check(!going && drops == points.Count(), "same: then it leaves the task", drops.ToString() + " failed moves;" + Say());
         Enter("back", now);
         return;
