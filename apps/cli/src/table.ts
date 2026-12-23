@@ -1,6 +1,7 @@
 import type { OperatorEndpointKey } from "@stavka/operator-api";
 
 import type { OperatorCommand } from "./command";
+import { alarm } from "./commands/alarm";
 import {
   hostBuilds,
   hostCheck,
@@ -92,4 +93,5 @@ export const operatorCommands = {
   "host.doctor": [hostDoctor],
   "me.get": [whoami],
   "deployment.get": [revision],
+  "alarm.get": [alarm],
 } as const satisfies Record<OperatorEndpointKey, Commands>;
