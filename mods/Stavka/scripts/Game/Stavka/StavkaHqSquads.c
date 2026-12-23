@@ -87,6 +87,9 @@ class StavkaHqSquad
   ref array<IEntity> detached = {};
   // How many of its soldiers players recruited.
   int recruitedAway;
+  // The run from danger each soldier is on, and since when (EndFlights).
+  ref map<IEntity, SCR_AIMoveFromDangerBehavior> flights = new map<IEntity, SCR_AIMoveFromDangerBehavior>();
+  ref map<IEntity, float> flightSince = new map<IEntity, float>();
   int alive;
   bool everAlive;
   // Idle in a vehicle: since when, and how often it was told to get out.
@@ -548,6 +551,21 @@ class StavkaHqSquads
     if (squad.phase == "leased") EndLease(squad, "player");
   }
 
+  // A soldier who hangs in a run from danger takes no order: the squad goes on
+  // without them, and a truck it boards later may wait for them.
+  void EndFlights(StavkaHqSquad squad)
+  {
+    array<AIAgent> agents = {};
+    squad.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      IEntity soldier;
+      if (agent) soldier = agent.GetControlledEntity();
+      if (!soldier || !StavkaHqConstruction.EndFlight(squad.flights, squad.flightSince, agent, soldier)) continue;
+      Log("a soldier of " + squad.id + " hung in one run from danger for " + StavkaHqConstruction.FLIGHT_SECONDS.ToString() + " s, " + Math.Round(vector.DistanceXZ(soldier.GetOrigin(), Position(squad))).ToString() + " m from the squad (the game's own limit is 10 s); that run is ended.", LogLevel.WARNING);
+    }
+  }
+
   void Track(StavkaHqSquad squad)
   {
     array<IEntity> current = {};
@@ -710,6 +728,7 @@ class StavkaHqSquads
         Log("no player has " + squad.id + " any more.");
         continue;
       }
+      if (squad.phase != "suspended") EndFlights(squad);
       if (squad.phase != "moving" || !squad.target) continue;
       float distance = vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin());
       if (squad.lastDistance < 0 || distance < squad.lastDistance - 5)
