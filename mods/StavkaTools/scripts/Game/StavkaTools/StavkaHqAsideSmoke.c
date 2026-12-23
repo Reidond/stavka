@@ -24,12 +24,11 @@ class StavkaHqAsidePlace
   SCR_AIGroup group;
   AIWaypoint waypoint;
   int alive;
-  int away;
-  // The soldier who is nearest to the place.
-  float nearest;
-  vector last;
-  // From `home`, the farthest of them.
-  float left;
+  // Who has left the place, and who got on the way to the other base or to `home`.
+  ref set<AIAgent> gone = new set<AIAgent>();
+  ref set<AIAgent> onWay = new set<AIAgent>();
+  // Where the others are.
+  string behind;
 }
 
 class StavkaHqAsideSmoke
@@ -174,12 +173,11 @@ class StavkaHqAsideSmoke
       place.at.ToString() + ", " + Math.Round(beside).ToString() + " m from the respawn point, " + Math.Round(clear).ToString() + " m from the nearest of " + positions.Count().ToString() + " spawn places, land '" + land + "', navmesh loaded " + loaded.ToString() + ", can leave " + leaves.ToString() + "; " + around);
   }
 
+  // Did all of them get on their way?
   bool Away(StavkaHqAsidePlace place)
   {
     place.alive = 0;
-    place.away = 0;
-    place.left = 0;
-    place.nearest = float.MAX;
+    place.behind = "";
     array<AIAgent> agents = {};
     if (place.group) place.group.GetAgents(agents);
     foreach (AIAgent agent : agents)
@@ -189,23 +187,27 @@ class StavkaHqAsideSmoke
       // The ground is the subject, not what lies or shoots on the way.
       soldier.GetDamageManager().EnableDamageHandling(false);
       place.alive++;
-      float walked = vector.DistanceXZ(soldier.GetOrigin(), place.at);
-      if (walked >= MARCH_METRES) place.away++;
-      if (walked < place.nearest)
-      {
-        place.nearest = walked;
-        place.last = soldier.GetOrigin();
-      }
-      place.left = Math.Max(place.left, vector.DistanceXZ(soldier.GetOrigin(), place.home));
+      vector stands = soldier.GetOrigin();
+      float walked = vector.DistanceXZ(stands, place.at);
+      if (walked >= OFF_METRES) place.gone.Insert(agent);
+      if (walked >= MARCH_METRES || (phase == "home" && vector.DistanceXZ(stands, place.home) <= HOME_METRES)) place.onWay.Insert(agent);
+      if (place.onWay.Contains(agent)) continue;
+      float above = stands[1] - GetGame().GetWorld().GetSurfaceY(stands[0], stands[2]);
+      place.behind += "; one is " + Math.Round(walked).ToString() + " m from the place at " + stands.ToString() + ", " + (Math.Round(above * 10) * 0.1).ToString() + " m above the ground";
     }
-    return place.away == SOLDIERS;
+    return place.onWay.Count() == SOLDIERS;
   }
 
-  // The place let them out: nobody is at it any more, and all but one are on the
-  // way. That one hangs on something farther on, which is no fault of the place.
+  // The place let them out: all of them left it, and all but one got on the way.
+  // That one hangs on something farther on, which is no fault of the place.
   bool LetOut(notnull StavkaHqAsidePlace place)
   {
-    return place.alive == SOLDIERS && place.away >= SOLDIERS - 1 && place.nearest >= OFF_METRES;
+    return place.alive == SOLDIERS && place.gone.Count() == SOLDIERS && place.onWay.Count() >= SOLDIERS - 1;
+  }
+
+  string Told(notnull StavkaHqAsidePlace place)
+  {
+    return place.alive.ToString() + " soldiers, " + place.gone.Count().ToString() + " left the place, " + place.onWay.Count().ToString() + " got on the way" + place.behind;
   }
 
   void Update(float timeSlice)
@@ -241,8 +243,7 @@ class StavkaHqAsideSmoke
     bool late = !march || waited >= MARCH_SECONDS;
     for (int i = next; i < next + BATCH && i < places.Count(); i++)
     {
-      if (Away(places[i]) || (late && LetOut(places[i]))) continue;
-      if (march || places[i].left > HOME_METRES) all = false;
+      if (!Away(places[i]) && !(late && LetOut(places[i]))) all = false;
     }
     if (!all && march && late)
     {
@@ -250,8 +251,8 @@ class StavkaHqAsideSmoke
       phaseAt = now;
       for (int k = next; k < next + BATCH && k < places.Count(); k++)
       {
-        if (!places[k].group || places[k].away == SOLDIERS || LetOut(places[k])) continue;
-        Print("[StavkaHqAsideSmoke] " + places[k].label + ": " + places[k].away.ToString() + " of " + SOLDIERS.ToString() + " are " + MARCH_METRES.ToString() + " m on the way to the nearest base, " + Math.Round(vector.DistanceXZ(places[k].at, places[k].target)).ToString() + " m off, after " + Math.Round(waited).ToString() + " s; sent to " + places[k].home.ToString() + ", where players respawn, " + Math.Round(places[k].left).ToString() + " m.", LogLevel.NORMAL);
+        if (!places[k].group || LetOut(places[k])) continue;
+        Print("[StavkaHqAsideSmoke] " + places[k].label + ": " + Told(places[k]) + " to the nearest base, " + Math.Round(vector.DistanceXZ(places[k].at, places[k].target)).ToString() + " m off, after " + Math.Round(waited).ToString() + " s; sent to " + places[k].home.ToString() + ", where players respawn.", LogLevel.NORMAL);
         Send(places[k], places[k].home);
       }
       return;
@@ -260,10 +261,7 @@ class StavkaHqAsideSmoke
     for (int j = next; j < next + BATCH && j < places.Count(); j++)
     {
       StavkaHqAsidePlace place = places[j];
-      string how = place.away.ToString() + " of " + SOLDIERS.ToString() + " are " + MARCH_METRES.ToString() + " m on the way to the nearest base, the last " + Math.Round(place.nearest).ToString() + " m, at " + place.last.ToString();
-      bool left = place.away == SOLDIERS || LetOut(place);
-      if (!left) how = "to the place players respawn at: " + Math.Round(waited).ToString() + " s, " + place.alive.ToString() + " soldiers, the farthest is " + Math.Round(place.left).ToString() + " m from it";
-      Check(left || (place.alive == SOLDIERS && place.left <= HOME_METRES), "its soldiers leave " + place.label, how);
+      Check(LetOut(place), "its soldiers leave " + place.label, Told(place));
       if (place.group) SCR_EntityHelper.DeleteEntityAndChildren(place.group);
     }
     next += BATCH;
