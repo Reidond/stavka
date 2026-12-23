@@ -61,7 +61,7 @@ packed builds load on the Linux server and compile. The command is in
 ## What ships
 
 Only `mods/Stavka`. Workbench writes three files: `addon.gproj`, `data.pak` and
-`resourceDatabase.rdb`, its index. `data.pak` holds the 17 files below. The older
+`resourceDatabase.rdb`, its index. `data.pak` holds the 18 files below. The older
 packs show that the `README.md` and the `.meta` files stay out of it.
 
 | File in `mods/Stavka`                                                                                                                                | Why it ships                                                                                                                                                                                                                 |
@@ -69,7 +69,7 @@ packs show that the `README.md` and the `.meta` files stay out of it.
 | `addon.gproj`                                                                                                                                        | The addon's name, id and its one dependency, the base game                                                                                                                                                                   |
 | `scripts/Game/Stavka/`: `StavkaRuntime.c`, `StavkaConfig.c`, `StavkaWire.c`, `StavkaSnapshot.c`                                                      | The connection to the commander: start and stop, the profile, the messages, the report of the battlefield                                                                                                                    |
 | `StavkaGroups.c`, `StavkaSeizing.c`, `StavkaOpposition.c`, `StavkaTerrain.c`                                                                         | Direct squads (Arland): squads and orders, capture without a player, the FIA patrols, the map                                                                                                                                |
-| `StavkaHq.c`, `StavkaHqSeat.c`, `StavkaHqSquads.c`, `StavkaHqStockHeader.c`, `StavkaHqConstruction.c`, `StavkaHqLogistics.c`, `StavkaHqTruckRoute.c` | HQ Commander (Everon): the commander's seat, its squads, building and supply trucks. Off unless the profile turns it on. Needed even for Arland, because `StavkaRuntime.c` uses these classes and the scripts compile as one |
+| `StavkaHq.c`, `StavkaHqSeat.c`, `StavkaHqSquads.c`, `StavkaHqStockHeader.c`, `StavkaHqConstruction.c`, `StavkaHqLogistics.c`, `StavkaHqTruckRoute.c`, `StavkaHqReport.c` | HQ Commander (Everon): the commander's seat, its squads, building and supply trucks. Off unless the profile turns it on. Needed even for Arland, because `StavkaRuntime.c` uses these classes and the scripts compile as one |
 | `Worlds/StavkaConflict_Arland.ent`, `Worlds/StavkaConflict_Arland_Layers/default.layer`                                                              | The world the live server starts by path. The public server does not need it. The layer is an empty file that belongs to the world                                                                                           |
 
 The `.meta` files stay in the repository: Workbench and a server with loose files

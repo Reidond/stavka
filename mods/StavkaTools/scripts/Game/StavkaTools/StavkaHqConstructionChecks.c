@@ -305,6 +305,10 @@ class StavkaHqConstructionChecks
     if (!stage.IsEmpty() && !json.Contains("\"stage\":\"" + stage + "\"")) return taskId + " activity " + json + ", want stage " + stage;
     if (vehicles < 0 && json.Contains("\"vehicles\"")) return taskId + " activity " + json + " reports vehicles";
     if (vehicles >= 0 && !json.Contains("\"vehicles\":" + vehicles.ToString())) return taskId + " activity " + json + ", want vehicles " + vehicles.ToString();
+    // And the words the side's players read of it on the map.
+    string says = StavkaHqReport.Truck(StavkaHqConstruction.Peek(engineFaction));
+    if (stage == "moving" && !says.StartsWith("Truck: on its way to build a base toward ")) return taskId + " is told to the players as \"" + says + "\"";
+    if (stage == "building" && !says.StartsWith("Truck: building a base toward ")) return taskId + " is told to the players as \"" + says + "\"";
     return "";
   }
 

@@ -735,6 +735,22 @@ class StavkaHqConstruction
     return Vector(direction[0] * c - direction[2] * s, 0, direction[0] * s + direction[2] * c);
   }
 
+  // The stage the Commander hears, and the side's players: "idle", "moving"
+  // from the truck's first drive on, while the source still has it, or
+  // "building".
+  string Stage(StavkaHqBuild build)
+  {
+    if (build.stage == "built") return "building";
+    if (build.leaseHeld || build.truck || !s_Source) return build.stage;
+    int vehicles;
+    int crews;
+    int living;
+    float aboard;
+    s_Source.Activity(faction, build.taskId, vehicles, aboard, crews, living);
+    if (vehicles > 0) return "moving";
+    return build.stage;
+  }
+
   // Open: Stavka still works on it, or the game's Establish task Stavka made
   // still lives (after a takeover, a release or a lost worker, nothing more
   // is spent while it does).
@@ -3021,8 +3037,7 @@ class StavkaHqConstruction
         into.Insert(head + ",\"activity\":" + readOnly + "}}");
         continue;
       }
-      string stage = build.stage;
-      if (stage == "built") stage = "building";
+      string stage = Stage(build);
       int groups, alive, vehicles;
       float aboard = -1;
       if (build.leaseHeld)
@@ -3052,7 +3067,6 @@ class StavkaHqConstruction
         // loading): its own counts.
         s_Source.Activity(faction, build.taskId, vehicles, aboard, groups, alive);
         if (vehicles <= 0) aboard = -1;
-        if (vehicles > 0) stage = "moving";
       }
       // Built only now, every field collected.
       string activity = "{\"groups\":" + groups.ToString() + ",\"members_alive\":" + alive.ToString() + ",\"stage\":" + StavkaWire.Quote(stage);

@@ -558,6 +558,21 @@ server's log and the client's:
 [Stavka] HQ intent for this player (US): Take Laruns, then the relay on the hill.
 ```
 
+**What the AI does.** Under that line the same players read where their side's
+squads and truck are going and, for three minutes after a purchase, what it cost
+and what the base has left:
+
+```text
+Squads: 2 to Levie, 1 taking Laruns, 1 holding Morton, 1 waiting. Truck: on its way to build a base toward Levie. Levie paid 300 supplies for a squad and has 585 left.
+```
+
+The addon puts it together from its own state (`StavkaHqReport`); no word of it
+is the model's, and nothing is marked on the map. It goes the way of the
+general's line, so the other side's machines never have it, and there is none
+while Stavka is not in control. A squad that a player leads or ordered is left
+out. What is left is the stock right after the purchase; how much of it stays
+for the players is under "What stays for the players".
+
 **What the players are told.** A player whose side Stavka commands, or fights,
 sees the game's own popup (`SCR_PopUpNotification`, the one of a new
 objective), for 8 s:
