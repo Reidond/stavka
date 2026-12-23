@@ -29,7 +29,9 @@
 // it is lent, and gives it back before the Commander has its model again: the
 // squad's lease must end at once.
 // In both, nothing Stavka does may change while the role is held, and the
-// truck's box may only ever lose the one catalog price. A delivery that fails
+// truck's box may only ever lose the one catalog price. Only in the drive case
+// the crew must leave the truck, as its last and only order: whoever commands
+// now may need it. Lent for less than 300 s, the crew stays in it. A delivery that fails
 // before anything is placed is followed by another site; a case that never came
 // up by the wall ends UNPROVEN.
 //
@@ -45,6 +47,8 @@ class StavkaHqHandbackSmoke
   static const float PAID_SECONDS = 10 * 60;
   static const float BUILT_SECONDS = 25 * 60;
   static const float HOLD_SECONDS = 25;
+  // The crew has left the truck this long after the hold at the latest.
+  static const float LEFT_SECONDS = 60;
   // Lent for less than this, a delivery or a build goes on afterwards.
   static const float LENT_SECONDS = 300;
   static const float ASSIGNED_SECONDS = 15;
@@ -92,6 +96,8 @@ class StavkaHqHandbackSmoke
   float required = -1;
   IEntity layout;
   string holdFault;
+  SCR_AIGroup riders;
+  float onFootAt;
   float backAt;
   ref SCR_TaskExecutor assignee;
   string assignedFault;
@@ -244,7 +250,9 @@ class StavkaHqHandbackSmoke
     which = name;
     truck = vehicle;
     crew = "";
-    if (Leased()) crew = Leased().id;
+    riders = null;
+    onFootAt = -1;
+    if (Leased()) { crew = Leased().id; riders = Leased().group; }
     if (outage)
     {
       lentAt = now;
@@ -304,7 +312,18 @@ class StavkaHqHandbackSmoke
     if (visit && now - phaseAt >= 5 && now - phaseAt < 6) SetCommander(FAKE_PLAYER_ID);
     if (visit && now - phaseAt >= 8 && visitFault.IsEmpty() && Leased()) visitFault = Leased().id + " is still leased to " + Leased().lessee + " after " + Math.Round(now - phaseAt - 5).ToString() + " s";
     if (visit && now - phaseAt >= hold - 5 && now - phaseAt < hold - 4) SetCommander(SCR_Faction.AI_COMMANDER_ID);
+    bool ends = !outage || visit || hold > LENT_SECONDS;
+    bool riding = riders && StavkaHqSquads.Riding(riders) != null;
+    if (riding) onFootAt = -1;
+    else if (onFootAt < 0) onFootAt = now;
     if (now - phaseAt < hold) return;
+    int told = StavkaHqPlayerCounters.Read(engine).lastOrders - before.lastOrders;
+    if (which == "drive" && ends)
+    {
+      if (riding && now - phaseAt < hold + LEFT_SECONDS) return;
+      Check(!riding && told == 1, "drive: the crew leaves the truck to whoever commands now, as its last order", told.ToString() + " get-out order(s), riding " + riding.ToString() + ", on foot " + Math.Round(onFootAt - phaseAt).ToString() + " s after the takeover");
+    }
+    else Check(told == 0, which + ": the crew is not told to leave the truck", told.ToString() + " get-out order(s)");
     if (visit) Check(visitFault.IsEmpty() && !crew.IsEmpty(), which + ": a player who takes the role while it is lent ends the lease at once", crew + visitFault);
     if (outage)
     {
