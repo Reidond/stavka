@@ -14,6 +14,7 @@ import {
   fullTick,
   type Group,
   group,
+  type Holder,
   OBJECTIVES,
   type Receipt,
   tickReply,
@@ -43,6 +44,8 @@ export type Call =
   | { readonly as: "accept"; readonly commands: ReadonlyArray<string> }
   /** The same for each of these in turn, while the owner looks at another tab. */
   | { readonly as: "accept-unseen"; readonly ticks: ReadonlyArray<ReadonlyArray<string>> }
+  /** The game reports who holds each of the mission's three bases now, in one tick. */
+  | { readonly as: "holders"; readonly holders: readonly [Holder, Holder, Holder] }
   /** The page has shown this text. */
   | { readonly as: "shows"; readonly text: string }
   /** The game ends the mission and leaves. */
@@ -75,6 +78,13 @@ export interface Snap {
   readonly commands: ReadonlyArray<string>;
   /** The session as the Commander has it, or `null` before the first mission. */
   readonly summary: Detail["summary"] | null;
+  /** The mission's objectives as the Commander has them. */
+  readonly objectives: ReadonlyArray<Objective>;
+}
+
+export interface Objective {
+  readonly name: string;
+  readonly status: Holder;
 }
 
 export interface Trial {
@@ -187,9 +197,19 @@ const tick = async (
   trial: Trial,
   groups: ReadonlyArray<Group> | null,
   receipts: ReadonlyArray<Receipt> = [],
+  holders: ReadonlyArray<Holder> = [],
 ): Promise<number> => {
   const { epoch, tickId, stack, session } = trial;
-  const delta = deltaTick({ epoch, tickId: tickId + 1, sinceTick: tickId, receipts });
+  const delta = deltaTick({
+    epoch,
+    tickId: tickId + 1,
+    sinceTick: tickId,
+    receipts,
+    objectives: OBJECTIVES.slice(0, holders.length).map((objective, at) => ({
+      ...objective,
+      status: holders[at] ?? objective.status,
+    })),
+  });
   const reply = await stack.game("tick", {
     ...(groups !== null
       ? fullTick({ epoch, tickId: tickId + 1, groups, receipts })
@@ -229,10 +249,12 @@ const company = async (trial: Trial): Promise<void> => {
   }
 };
 
-const summaryOf = async (trial: Trial): Promise<Detail["summary"] | null> => {
+type Session = Detail & { readonly objectives: ReadonlyArray<Objective> };
+
+const detailOf = async (trial: Trial): Promise<Session | null> => {
   if (trial.epoch === 0) return null;
   const reply = await trial.stack.operator("GET", `/sessions/${trial.session}/factions/${FACTION}`);
-  return reply.status === 200 ? (reply.body as Detail).summary : null;
+  return reply.status === 200 ? (reply.body as Session) : null;
 };
 
 const isSession = (path: string): boolean => path.endsWith(`/factions/${FACTION}`);
@@ -334,11 +356,14 @@ export const ownerTabHost = (
         case "company":
         case "losses":
         case "accept":
+        case "holders":
           if (call.as === "company") {
             await company(trial);
           } else if (call.as === "losses") {
             trial.squads.splice(1);
             await tick(trial, trial.squads);
+          } else if (call.as === "holders") {
+            await tick(trial, null, [], call.holders);
           } else {
             await tick(trial, null, receiptsOf(call.commands));
           }
@@ -417,13 +442,15 @@ export const ownerTabHost = (
       }
     },
     async observe(trial) {
+      const detail = await detailOf(trial);
       return {
         look: await trial.tab.look(),
         walked: trial.walked,
         writes: [...trial.edge.writes],
         epoch: trial.epoch,
         commands: [...trial.commands],
-        summary: await summaryOf(trial),
+        summary: detail?.summary ?? null,
+        objectives: detail?.objectives ?? [],
       };
     },
     async close(trial) {

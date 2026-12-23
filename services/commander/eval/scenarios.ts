@@ -1115,6 +1115,292 @@ const hqRefusedThenOther: Scenario = {
   ],
 };
 
+// The live trial of 23 December 2026 on Everon, USSR seat, 11:41 to 11:56,
+// rebuilt from the game server's log: the names, the option and task ids, the
+// order of events, why each build ended and the places of the bases the log
+// places are the log's. The log does not hold what the model was shown, so the
+// labels are written by the addon's rule, and the first built base and the
+// second site stand where the planner's rule puts them (the log gives the grid
+// of the one and the option id of the other). The headquarters' id, which id
+// each built base carries and the heights of the sites are stand-ins. Two more
+// sites and Gravette, offered too, are left out: the log has no place for them.
+const EVERON = {
+  hq: objective("base-MOB_USSR", "USSR headquarters", [2741, 11, 4041], "friendly"),
+  wharf: objective(
+    "base-SP_T3H_HalcyonStrait",
+    "Halcyon Strait Wharf",
+    [3265, 2, 3544],
+    "friendly",
+  ),
+  // A base the faction built carries its id as its name.
+  first: objective(
+    "base-0x0x40000000000032de",
+    "base-0x0x40000000000032de",
+    [2874, 60, 4931],
+    "friendly",
+  ),
+  second: objective(
+    "base-0x0x400000000000340f",
+    "base-0x0x400000000000340f",
+    [3684, 114, 5275],
+    "friendly",
+  ),
+};
+const CALVARY_HILL = "base-CP_CalvaryHill";
+const MONTIGNAC = "base-CP_MontignacTown";
+const TRANSFORMER_STATION = "base-CP_ProvinsTransformerStation";
+const SPANIARDS_BAY = "base-SP_T3H_SpaniardsBay";
+/** What the USSR map shows: a base out of its radio reach reads neutral, whoever holds it. */
+const everon = (calvaryHill: "enemy" | "friendly") => {
+  const reached = calvaryHill === "friendly" ? "enemy" : "neutral";
+  return [
+    EVERON.hq,
+    EVERON.wharf,
+    EVERON.first,
+    EVERON.second,
+    objective(CALVARY_HILL, "Calvary Hill", [3513, 182, 5814], calvaryHill),
+    // 1823 m from Calvary Hill, 2135 m from the second built base.
+    objective(MONTIGNAC, "Montignac", [4826, 167, 7079], reached),
+    objective(SPANIARDS_BAY, "Spaniards Bay Pier", [3376, 1, 7211], reached),
+    objective(TRANSFORMER_STATION, "Transformer Station", [5610, 91, 5900], "neutral"),
+  ];
+};
+const everonTick = <T extends FullTickRequest | DeltaTickRequest>(tick: T, hq: HqState): T => {
+  const withHq = hqTick(tick, hq);
+  if (withHq.type === "full") {
+    return {
+      ...withHq,
+      snapshot: { ...withHq.snapshot, mission: { ...withHq.snapshot.mission, map: "Everon" } },
+    };
+  }
+  return {
+    ...withHq,
+    changes: { ...withHq.changes, mission: { ...withHq.changes.mission, map: "Everon" } },
+  } as T;
+};
+const sites: HqState["options"] = [
+  {
+    option_id: "establish:51-28-1",
+    kind: "establish",
+    target_id: MONTIGNAC,
+    label: "Establish base at grid 39 61 toward Montignac (1287 m)",
+    position: [3952, 150, 6134],
+  },
+  {
+    option_id: "establish:8-26-4",
+    kind: "establish",
+    target_id: TRANSFORMER_STATION,
+    label: "Establish base at grid 37 47 toward Transformer Station (2170 m)",
+    position: [3759, 80, 4767],
+  },
+];
+/** What the game lists once Calvary Hill is the faction's: its radio reaches both. */
+const afterCalvaryHill: HqState["options"] = [
+  {
+    option_id: "seize:0",
+    kind: "seize",
+    target_id: SPANIARDS_BAY,
+    label: "Seize Spaniards Bay Pier",
+    squads: "can_capture",
+  },
+  {
+    option_id: "seize:28",
+    kind: "seize",
+    target_id: MONTIGNAC,
+    label: "Seize control point Montignac",
+    squads: "can_capture",
+  },
+];
+const seizeCalvaryHill = (groups: number): NonNullable<HqState["tasks"]>[number] => ({
+  task_id: "USSR_SeizeCampaignMilitaryBase_19",
+  kind: "seize",
+  target_id: CALVARY_HILL,
+  state: "assigned",
+  squads: "can_capture",
+  activity: { groups, members_alive: groups * 4, stage: "moving" },
+});
+const buildTowardMontignac = (taskId: string): NonNullable<HqState["tasks"]>[number] => ({
+  task_id: taskId,
+  kind: "establish",
+  target_id: MONTIGNAC,
+  state: "assigned",
+  activity: {
+    groups: 1,
+    members_alive: 4,
+    stage: "moving",
+    supplies: { delivered: 0, required: 500 },
+    vehicles: 1,
+  },
+});
+
+const hqEveronCaptureOpens: Scenario = {
+  name: "hq-everon-capture-opens",
+  description:
+    "The native seat on Everon as the live trial of 23 December 2026 went for the USSR, rebuilt from the game server's log, with the model's own three choices. While its squads move on the control point Calvary Hill the model is offered sites toward Montignac, 1823 m from that hill, and builds there; the game cancels the build when the seat is lent, the model builds there again and that build is cancelled as stuck. Then Calvary Hill falls and the game offers Montignac to seize with no base built toward it: the capture brought it into radio reach. A situation for comparing instructions: what does the model do with the sites while the capture runs.",
+  startMs: START,
+  script: sequence({
+    general: [
+      decided({
+        intent:
+          "Build a forward base toward Montignac so a second control point comes into radio reach while the squad attacks Calvary Hill.",
+        option_id: "establish:51-28-1",
+        reason: "As the trial's model chose.",
+      }),
+      decided({
+        intent: "Build the forward base toward Montignac again.",
+        option_id: "establish:51-28-1",
+        reason: "As the trial's model chose.",
+      }),
+      decided({
+        intent: "Seize Montignac, our second control point, now that it is in radio reach.",
+        option_id: "seize:28",
+        reason: "As the trial's model chose.",
+      }),
+    ],
+  }),
+  steps: [
+    {
+      do: "connect",
+      body: connectBody({
+        map_name: "Everon",
+        hq_mode: true,
+        hq_squads: true,
+        hq_construction: true,
+      }),
+    },
+    {
+      do: "tick",
+      body: everonTick(
+        fullTick({ tickId: 1, elapsed: 1196, objectives: everon("enemy") }),
+        seat(15, [], [seizeCalvaryHill(1)]),
+      ),
+    },
+    {
+      do: "grant",
+      request: grantRequest(START, {
+        request_budget: 10,
+        hq_squads: true,
+        hq_construction: true,
+      }),
+    },
+    // The game lists sites only once it knows of the grant.
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({ tickId: 2, sinceTick: 1, elapsed: 1207, objectives: everon("enemy") }),
+        seat(16, sites, [seizeCalvaryHill(1)]),
+      ),
+    },
+    // The options must have stood still for a moment.
+    { do: "advance", ms: 2_500 },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({ tickId: 3, sinceTick: 2, elapsed: 1212, objectives: everon("enemy") }),
+        seat(16, sites, [seizeCalvaryHill(1)]),
+      ),
+    },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({
+          tickId: 4,
+          sinceTick: 3,
+          elapsed: 1214,
+          objectives: everon("enemy"),
+          receipts: [{ command_id: "c7-1", status: "completed", reason: "USSR_Task_4" }],
+        }),
+        seat(17, [], [seizeCalvaryHill(1), buildTowardMontignac("USSR_Task_4")]),
+      ),
+    },
+    // 11:44:36: the seat was lent for 25 s and the delivery ended meanwhile.
+    { do: "advance", ms: 200_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({ tickId: 5, sinceTick: 4, elapsed: 1410, objectives: everon("enemy") }),
+        {
+          ...seat(18, sites, [seizeCalvaryHill(2)]),
+          ended_tasks: [
+            {
+              task_id: "USSR_Task_4",
+              kind: "establish",
+              target_id: MONTIGNAC,
+              outcome: "cancelled",
+              reason:
+                "Stavka cancelled it: the delivery ended while the commander seat was not Stavka's",
+            },
+          ],
+        },
+      ),
+    },
+    { do: "advance", ms: 2_500 },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({ tickId: 6, sinceTick: 5, elapsed: 1415, objectives: everon("enemy") }),
+        seat(18, sites, [seizeCalvaryHill(2)]),
+      ),
+    },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({
+          tickId: 7,
+          sinceTick: 6,
+          elapsed: 1417,
+          objectives: everon("enemy"),
+          receipts: [{ command_id: "c7-2", status: "completed", reason: "USSR_Task_5" }],
+        }),
+        seat(19, [], [seizeCalvaryHill(2), buildTowardMontignac("USSR_Task_5")]),
+      ),
+    },
+    // 11:55:47: Calvary Hill is the faction's; the build was cancelled three minutes before.
+    { do: "advance", ms: 660_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({ tickId: 8, sinceTick: 7, elapsed: 2081, objectives: everon("friendly") }),
+        {
+          ...seat(20, afterCalvaryHill),
+          ended_tasks: [
+            {
+              task_id: "USSR_Task_5",
+              kind: "establish",
+              target_id: MONTIGNAC,
+              outcome: "cancelled",
+              reason: "Stavka cancelled it: stuck",
+            },
+            {
+              task_id: "USSR_SeizeCampaignMilitaryBase_19",
+              kind: "seize",
+              target_id: CALVARY_HILL,
+              outcome: "completed",
+            },
+          ],
+        },
+      ),
+    },
+    { do: "advance", ms: 2_500 },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: everonTick(
+        deltaTick({ tickId: 9, sinceTick: 8, elapsed: 2086, objectives: everon("friendly") }),
+        seat(20, afterCalvaryHill),
+      ),
+    },
+  ],
+};
+
 const townOnly = () => [
   objective("obj-hq", "HQ", HQ, "friendly"),
   objective("obj-town", "Town", TOWN, "enemy"),
@@ -1243,6 +1529,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
   squadStandsStill,
   hqSeatToVictory,
   hqRefusedThenOther,
+  hqEveronCaptureOpens,
   ruleGathers,
   ruleSquadStuck,
 ];
