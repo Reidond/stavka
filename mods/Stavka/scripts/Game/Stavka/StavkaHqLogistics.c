@@ -13,10 +13,10 @@
 //   SpawnStartingVehicles: Ural4320_engineer_filled / M923A1_engineer_MERDC_filled,
 //   800 supplies in the box). It is taken only while it is intact, nobody alive
 //   is in it, no player owns it (SCR_VehicleSpawnProtectionComponent) and the
-//   game's transport groups did not select it (SCR_SuppliesTransportSystem). Nothing is
-//   bought: the depot (SCR_CatalogEntitySpawnerComponent.GetRequestState, its
-//   RankCheck and CooldownCheck) refuses a requester that is not a player, so an
-//   AI commander has no request to make. Losing the truck ends Establish.
+//   game's transport groups did not select it (SCR_SuppliesTransportSystem).
+// - A side with no such truck left buys one where and as a player of the lowest
+//   rank could: at the depot of a base it holds, for the game's price
+//   (StavkaHqTruckDepot.c). With nowhere to buy one, Establish ends.
 // - Supplies are what the box holds. A short truck is driven to a friendly base
 //   and loaded with the game's AI load waypoint (SCR_LoadSuppliesWaypoint), which
 //   takes the supplies from that base.
@@ -505,6 +505,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // Where a truck last ended stuck, and how often in a row it did there.
   protected ref map<IEntity, vector> m_StuckAt = new map<IEntity, vector>();
   protected ref map<IEntity, int> m_StuckTimes = new map<IEntity, int>();
+  // Why no truck can be bought, as last logged, per faction.
+  protected ref map<string, string> m_Unsold = new map<string, string>();
   // The trucks held back from the game's clean-up (Keep).
   protected ref set<IEntity> m_Kept = new set<IEntity>();
   // What each free truck's box held a second ago, and when a player last took
@@ -560,7 +562,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   //------------------------------------------------------------------------------------------------
   // StavkaHqTruckSource: called by construction.
 
-  // Cheap and side-effect free: a free starter truck, a squad the executor
+  // Cheap and side-effect free: a free truck or a depot that sells one, a squad the executor
   // would lease now, and enough supplies in the truck or at a friendly base.
   // When the squad would be recruited, its price is counted against the base
   // that pays it, so the same supplies are never promised twice.
@@ -568,28 +570,46 @@ class StavkaHqLogistics : StavkaHqTruckSource
   {
     why = "";
     Vehicle truck = FindTruck(faction);
+    StavkaHqDepot depot;
     if (!truck)
+    {
+      string unsold;
+      depot = ForSale(faction, placePos, null, 0, unsold);
+      if (unsold != "" && unsold != m_Unsold.Get(faction)) Print("[Stavka] Logistics: " + faction + ": no engineer truck is free and none can be bought: " + unsold + ".", LogLevel.NORMAL);
+      m_Unsold.Set(faction, unsold);
+    }
+    if (!truck && !depot)
     {
       why = "no_truck";
       return false;
     }
+    vector at;
+    if (truck) at = truck.GetOrigin();
+    else at = depot.slot.GetOwner().GetOrigin();
+    NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
+    if (mesh) WayOut(faction, at).Loaded(mesh, StavkaHqSquads.Now());
     StavkaHqSquads squads = StavkaHqSquads.ForFaction(faction);
     string squadWhy;
     SCR_CampaignMilitaryBaseComponent payer;
     int price;
-    if (!squads || !squads.WorkerAvailable(truck.GetOrigin(), squadWhy, payer, price))
+    if (!squads || !squads.WorkerAvailable(at, squadWhy, payer, price))
     {
       why = "no_squad";
       return false;
     }
+    // A bought truck comes with an empty box.
+    if (!truck)
+    {
+      depot = ForSale(faction, placePos, payer, price, squadWhy);
+      if (!depot || !FindLoadBase(faction, at, supplies, payer, price, depot)) why = "no_supplies";
+      return why == "";
+    }
     float have = Supplies(truck);
-    if (have < supplies && (BoxFault(truck, true) != "" || !FindLoadBase(faction, truck.GetOrigin(), supplies - have, payer, price)))
+    if (have < supplies && (BoxFault(truck, true) != "" || !FindLoadBase(faction, at, supplies - have, payer, price)))
     {
       why = "no_supplies";
       return false;
     }
-    NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
-    if (mesh) WayOut(faction, truck).Loaded(mesh, StavkaHqSquads.Now());
     return true;
   }
 
@@ -622,20 +642,27 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return 0;
   }
 
-  // The truck stands beside a base of its side and drives by the roads from
-  // there: to the base it loads at when its box is short, then to the site.
+  // The truck stands, or will be sold, beside a base of its side and drives by
+  // the roads from there: to the base it loads at when its box is short, then
+  // to the site.
   override int Mined(string faction, vector placePos, int supplies, out vector where)
   {
     Vehicle truck = FindTruck(faction);
-    if (!truck) return 0;
+    StavkaHqDepot depot;
+    string unsold;
+    if (!truck) depot = ForSale(faction, placePos, null, 0, unsold);
+    if (!truck && !depot) return 0;
+    vector at;
+    if (truck) at = truck.GetOrigin();
+    else at = depot.slot.GetOwner().GetOrigin();
     if (!m_Roads) m_Roads = new StavkaHqRoads();
-    SCR_CampaignMilitaryBaseComponent start = FindLoadBase(faction, truck.GetOrigin(), 0, null, 0);
+    SCR_CampaignMilitaryBaseComponent start = FindLoadBase(faction, at, 0, null, 0);
     if (!start) return 0;
     vector from = start.GetOwner().GetOrigin();
     float have = Supplies(truck);
     if (have < supplies)
     {
-      SCR_CampaignMilitaryBaseComponent load = FindLoadBase(faction, truck.GetOrigin(), supplies - have, null, 0);
+      SCR_CampaignMilitaryBaseComponent load = FindLoadBase(faction, at, supplies - have, null, 0, depot);
       if (load && load != start)
       {
         int mined = m_Roads.Mined(from, load.GetOwner().GetOrigin(), where);
@@ -671,14 +698,14 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return null;
   }
 
-  // The navmesh around where the truck stands now, asked for before a delivery
+  // The navmesh around where the truck stands, or will be sold, asked for before a delivery
   // is offered (Ready), so that it is there when one starts.
-  protected StavkaHqSiteWay WayOut(string faction, notnull Vehicle truck)
+  protected StavkaHqSiteWay WayOut(string faction, vector at)
   {
     StavkaHqSiteWay way = m_WaysOut.Get(faction);
-    if (way && vector.DistanceXZ(way.at, truck.GetOrigin()) < 1) return way;
+    if (way && vector.DistanceXZ(way.at, at) < 1) return way;
     way = new StavkaHqSiteWay();
-    way.at = truck.GetOrigin();
+    way.at = at;
     m_WaysOut.Set(faction, way);
     return way;
   }
@@ -695,7 +722,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     Vehicle truck = delivery.truck;
     NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
     AIPathfindingComponent paths = Paths(truck);
-    StavkaHqSiteWay way = WayOut(delivery.faction, truck);
+    StavkaHqSiteWay way = WayOut(delivery.faction, truck.GetOrigin());
     array<IEntity> occupants = {};
     Occupants(truck, occupants);
     vector turned[4];
@@ -755,7 +782,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     foreach (string key, StavkaHqDelivery delivery : m_Deliveries)
     {
       if (delivery.stage != "crew" || delivery.faced || !delivery.truck) continue;
-      StavkaHqSiteWay way = WayOut(delivery.faction, delivery.truck);
+      StavkaHqSiteWay way = WayOut(delivery.faction, delivery.truck.GetOrigin());
       AIPathfindingComponent paths = Paths(delivery.truck);
       if (way.explored || !mesh || !paths || !way.Loaded(mesh, StavkaHqSquads.Now())) continue;
       way.Explore(paths);
@@ -979,9 +1006,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (!Allowed(faction)) return;
 
     delivery.truck = FindTruck(faction);
+    string unsold;
+    if (!delivery.truck) delivery.truck = Buy(faction, taskId, placePos, unsold);
     if (!delivery.truck)
     {
-      Unavailable(delivery, "no_truck", "no engineer truck the game gave " + faction + " at its headquarters is free (intact, nobody alive in it, where the game or Stavka left it, not stuck there twice, no player beside it, owned by no player, not used by a transport group)");
+      Unavailable(delivery, "no_truck", "no engineer truck of " + faction + " is free (intact, nobody alive in it, where the game or Stavka left it, not stuck there twice, no player beside it, owned by no player, not used by a transport group), and none can be bought: " + unsold);
       return;
     }
 
@@ -1027,7 +1056,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
       }
     }
 
-    Print(string.Format("[Stavka] Logistics: %1 task %2: starter truck %3 with %4 supplies, %5 m from the placement point; squad %6 boards it once a member of it is alive.", faction, taskId, delivery.truck.GetPrefabData().GetPrefabName(), Amounts(delivery.truck), vector.DistanceXZ(delivery.truck.GetOrigin(), placePos), delivery.squadId), LogLevel.NORMAL);
+    string kind = "starter";
+    if (Home(faction) && Home(faction).m_StavkaBought == delivery.truck) kind = "bought";
+    Print(string.Format("[Stavka] Logistics: %1 task %2: %7 truck %3 with %4 supplies, %5 m from the placement point; squad %6 boards it once a member of it is alive.", faction, taskId, delivery.truck.GetPrefabData().GetPrefabName(), Amounts(delivery.truck), vector.DistanceXZ(delivery.truck.GetOrigin(), placePos), delivery.squadId, kind), LogLevel.NORMAL);
     // No order yet: the first one goes out from Step once the squad has a
     // living member (a recruit may still be in the engine's spawn queue).
     PutOutDead(delivery.truck);
@@ -3533,7 +3564,72 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return !m_Left.Contains(truck) || vector.DistanceXZ(truck.GetOrigin(), m_Left.Get(truck)) > LEFT_METRES;
   }
 
-  // The faction's own free starter engineer truck.
+  protected static SCR_CampaignMilitaryBaseComponent Home(string faction)
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    if (!campaign || !campaign.GetBaseManager()) return null;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (base && base.IsHQ() && base.GetFaction() && base.GetFaction().GetFactionKey() == faction) return base;
+    }
+    return null;
+  }
+
+  // The depot that would sell the side an engineer truck now: only while it has
+  // none left that Stavka could ever use, none it bought is alive, and the
+  // lowest rank's wait since the last one is over. A depot where a bought truck
+  // was given up as stuck sells the side no other.
+  protected StavkaHqDepot ForSale(string faction, vector placePos, SCR_CampaignMilitaryBaseComponent payer, float owed, out string why)
+  {
+    why = "the side has no headquarters";
+    SCR_CampaignMilitaryBaseComponent home = Home(faction);
+    if (!home || !home.IsInitialized()) return null;
+    Vehicle bought = Vehicle.Cast(home.m_StavkaBought);
+    if (bought && !Destroyed(bought))
+    {
+      why = "the one it bought still exists";
+      SCR_CampaignMilitaryBaseComponent from = home.m_StavkaBoughtFrom;
+      if (from && GivenUp(bought) && vector.DistanceXZ(bought.GetOrigin(), from.GetOwner().GetOrigin()) <= HOME_METRES && !home.m_aStavkaStuckDepots.Contains(from)) home.m_aStavkaStuckDepots.Insert(from);
+      return null;
+    }
+    why = "the game's own one can still be used";
+    array<IEntity> vehicles = {};
+    home.StavkaStartingVehicles(vehicles);
+    foreach (IEntity entity : vehicles)
+    {
+      Vehicle truck = Vehicle.Cast(entity);
+      if (!truck || !StavkaHqConstruction.Provider(truck) || Destroyed(truck) || GivenUp(truck)) continue;
+      if (!PlayerOwned(truck) && (Claimed(truck) || !DrivenOff(truck, home))) return null;
+    }
+    SCR_RankInfoCampaign rank;
+    SCR_Faction side = SCR_Faction.Cast(home.GetFaction());
+    if (side && side.GetRanks()) rank = SCR_RankInfoCampaign.Cast(side.GetRanks().GetRankByID(SCR_ECharacterRank.PRIVATE, false));
+    if (rank && home.m_fStavkaBoughtAt >= 0 && StavkaHqSquads.Now() - home.m_fStavkaBoughtAt < rank.GetRankRequestCooldown() / 1000)
+    {
+      why = "the wait since the last one is not over";
+      return null;
+    }
+    return StavkaHqDepot.Find(faction, placePos, payer, owed, home.m_aStavkaStuckDepots, why);
+  }
+
+  protected Vehicle Buy(string faction, string taskId, vector placePos, out string why)
+  {
+    StavkaHqDepot depot = ForSale(faction, placePos, null, 0, why);
+    if (!depot) return null;
+    Vehicle truck = depot.Buy();
+    if (!truck) return null;
+    SCR_CampaignMilitaryBaseComponent home = Home(faction);
+    home.m_StavkaBought = truck;
+    home.m_StavkaBoughtFrom = depot.base;
+    home.m_fStavkaBoughtAt = StavkaHqSquads.Now();
+    m_Left.Set(truck, truck.GetOrigin());
+    Print(string.Format("[Stavka] Logistics: %1 task %2: the side has no engineer truck left; %3 is bought at %4 for %5 supplies, %6 are left there.", faction, taskId, truck.GetPrefabData().GetPrefabName(), StavkaHqSquads.BaseLabel(depot.base), depot.price, Math.Round(BaseSupplies(depot.base))), LogLevel.NORMAL);
+    return truck;
+  }
+
+  // The faction's own free engineer truck: the game's or the one Stavka bought.
   protected Vehicle FindTruck(string faction)
   {
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
@@ -3625,7 +3721,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   // The nearest base of the faction that can spare the shortfall.
   // `reserved` of `reservedAt`'s supplies are already promised elsewhere.
-  protected static SCR_CampaignMilitaryBaseComponent FindLoadBase(string faction, vector from, float shortfall, SCR_CampaignMilitaryBaseComponent reservedAt, float reserved)
+  // So is the price of a truck from `depot`.
+  protected static SCR_CampaignMilitaryBaseComponent FindLoadBase(string faction, vector from, float shortfall, SCR_CampaignMilitaryBaseComponent reservedAt, float reserved, StavkaHqDepot depot = null)
   {
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
     if (!campaign || !campaign.GetBaseManager()) return null;
@@ -3638,6 +3735,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       if (!base || !base.GetOwner() || !base.IsInitialized() || !base.GetFaction() || base.GetFaction().GetFactionKey() != faction) continue;
       float free = Spare(base);
       if (base == reservedAt) free -= reserved;
+      if (depot && base == depot.base) free -= depot.price;
       if (free < shortfall) continue;
       float distance = vector.DistanceXZ(from, base.GetOwner().GetOrigin());
       if (distance < bestDistance)
@@ -3757,6 +3855,12 @@ modded class SCR_SuppliesTransferWaypoint
 modded class SCR_CampaignMilitaryBaseComponent
 {
   protected float m_fStavkaIncome;
+  // At a headquarters: the engineer truck Stavka bought for the side, where
+  // and when, and the bases where one it bought could not leave the depot.
+  IEntity m_StavkaBought;
+  SCR_CampaignMilitaryBaseComponent m_StavkaBoughtFrom;
+  ref array<SCR_CampaignMilitaryBaseComponent> m_aStavkaStuckDepots = {};
+  float m_fStavkaBoughtAt = -1;
 
   float StavkaIncome()
   {
@@ -3769,12 +3873,14 @@ modded class SCR_CampaignMilitaryBaseComponent
     m_fStavkaIncome += m_iSupplyRegenAmount;
   }
 
+  // What the game gave the headquarters, and the truck Stavka bought.
   void StavkaStartingVehicles(notnull array<IEntity> into)
   {
     foreach (IEntity vehicle : m_aStartingVehicles)
     {
       if (vehicle) into.Insert(vehicle);
     }
+    if (m_StavkaBought) into.Insert(m_StavkaBought);
   }
 }
 

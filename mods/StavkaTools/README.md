@@ -833,7 +833,11 @@ stuck deliveries nothing may be offered until it stands repaired somewhere else
 killed at the wheel, and the next delivery must drive on with the same truck
 (about ten minutes). With `reboard` the crew is put out of the truck before the
 load at the headquarters and again after it: each time it must board again and
-the truck drive on (about five minutes).
+the truck drive on (about five minutes). With `bought` the truck is destroyed at
+the start: once the side holds a vehicle depot that can spare the price, it must
+buy one there and build the base with it (about fifteen minutes). With `barred`
+that truck cannot leave the depot, which must then sell the side no other (about
+half an hour; give it `-stavkaSmokeMinutes 45`).
 
 Three cases put a soldier from a player loadout near the engineer truck before
 Stavka has control (`StavkaHqStandIn.c`); the product lists him as a living

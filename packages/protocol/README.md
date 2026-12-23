@@ -403,7 +403,7 @@ Added 2026-12-16, protocol version unchanged.
   selection of one (`hq_establish_open`), and a model's answer naming an
   option it was not shown is `hq_option_unknown` even if the same revision
   lists it by now; with only such options it does not call the model at all. The addon lists an `establish` option only while it
-  can serve it (the game's starter engineer truck is free of players, and a
+  can serve it (the game's starter engineer truck is free of players or one can be bought, and a
   worker squad is alive or may be recruited under the `hq_squads` rule), and
   cancels a live Establish task through the game when it no longer can.
 - `activity` is a closed object of at most 256 bytes: `groups` and

@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|near|watched|looked|reboard]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|broken|dead|near|watched|looked|reboard|bought|barred]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -130,6 +130,16 @@
 //            failed drive (StavkaHqReboard.c), once on the leg to the load and
 //            once more on the leg to the site. Each time it must board again
 //            and the truck drive on. The run ends there.
+//   bought   FORCED: the side's engineer truck is destroyed before the first
+//            Establish. Nothing may be offered while the side holds no vehicle
+//            depot, nor while the one it is then given cannot spare the price of
+//            a truck. After that a truck must be bought there, once, loaded and
+//            the base built with it. The run ends there.
+//   barred   FORCED: as bought, and then the gearbox of the bought truck is
+//            destroyed before its crew boards it, and the truck deleted, as the
+//            game's clean-up would, once two deliveries ended stuck with it. The
+//            depot must then sell the side no other, though it could. The run
+//            ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -281,7 +291,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "near" || named == "watched" || named == "looked" || named == "reboard")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "broken" || named == "dead" || named == "near" || named == "watched" || named == "looked" || named == "reboard" || named == "bought" || named == "barred")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -394,7 +404,7 @@ class StavkaHqLogisticsSmoke
       else if (caseName == "killed") KilledStep(now);
       else if (caseName == "tools") ToolsStep(now);
       else if (caseName == "income" || caseName == "gift") LoadStep(now);
-      else if (caseName == "broken") BrokenStep(now);
+      else if (caseName == "broken" || caseName == "barred") BrokenStep(now);
       else if (caseName == "dead") DeadStep(now);
       else if (caseName == "looked") LookedStep(now);
       else if (caseName == "reboard") ReboardStep(now);
@@ -446,7 +456,14 @@ class StavkaHqLogisticsSmoke
       Check(true, engine + ": a tick reply in mode llm puts Stavka in control of the seat");
       Covered(coveredBefore);
       Check(!starters.IsEmpty(), engine + ": the game gave the HQ its starting vehicles", starters.Count().ToString() + " vehicles");
-      Enter("option", now);
+      if (Depot()) Enter("no_truck", now);
+      else Enter("option", now);
+      return;
+    }
+
+    if (phase == "no_truck" || phase == "no_depot" || phase == "poor_depot")
+    {
+      DepotStep(hq, now);
       return;
     }
 
@@ -458,7 +475,7 @@ class StavkaHqLogisticsSmoke
         Late(now, OPTION_SECONDS, engine + ": an Establish option appears");
         return;
       }
-      if (round == 1)
+      if (round == 1 && !Depot())
       {
         int seize = StavkaHqConstructionChecks.SeizeTasks(engine);
         Check(seize == 0, engine + ": cold start, the Establish option appears with no Seize task", seize.ToString() + " Seize tasks");
@@ -466,6 +483,7 @@ class StavkaHqLogisticsSmoke
       Holds(StavkaHqConstructionChecks.OptionsLegal(engine), engine + ": every listed Establish site is one the game accepts now");
       Holds(StavkaHqConstructionChecks.OptionsClear(engine), engine + ": no listed Establish site is obstructed or beside a point the truck had no way to");
       wire.Queue("hq-logistics-smoke-" + engine + "-" + round.ToString(), option.id, hq.revision);
+      if (depotBase) depotBefore = depotBase.GetSupplies();
       Print("[StavkaHqLogisticsSmoke] " + engine + " selects " + option.id + " (" + option.targetId + ") at r" + hq.revision.ToString() + ".", LogLevel.NORMAL);
       coveredAtSelect.Clear();
       Covered(coveredAtSelect);
@@ -527,6 +545,7 @@ class StavkaHqLogisticsSmoke
       squadId = squad.id;
       StavkaHqSquads executor = StavkaHqSquads.ForFaction(engine);
       Check(executor && executor.Lessee(squadId) == "logistics" && executor.LeasedGroup(squadId) == squad.group, engine + ": the first lease for " + taskId + " succeeds, to logistics", squadId);
+      if (Depot()) DepotSale();
       Enter("moving", now);
       return;
     }
@@ -559,7 +578,7 @@ class StavkaHqLogisticsSmoke
       WireCheck(now);
       if (caseName == "release" && !build.truck && ReleaseTrigger(build, now)) return;
       if (caseName == "far" && FarStep(build, now)) return;
-      if (caseName == "broken" && BrokenTrigger(now)) return;
+      if ((caseName == "broken" || caseName == "barred") && BrokenTrigger(now)) return;
       if (caseName == "dead" && DeadTrigger(now)) return;
       if ((caseName == "near" || caseName == "watched") && StandInEnd(now)) return;
       if (caseName == "reboard" && ReboardTrigger(now)) return;
@@ -576,7 +595,8 @@ class StavkaHqLogisticsSmoke
         return;
       }
       if (!wireChecked && !movingJson.IsEmpty()) Check(false, engine + ": the moving activity reached the wire", movingJson);
-      Check(starters.Contains(build.truck), engine + ": the truck construction took is a starting vehicle the game gave this HQ");
+      if (!Depot()) Check(starters.Contains(build.truck), engine + ": the truck construction took is a starting vehicle the game gave this HQ");
+      else Check(!starters.Contains(build.truck) && build.truck == depotTruck, engine + ": the truck construction took is the bought one");
       if (caseName == "looked")
       {
         CaseCheck(StavkaHqLogistics.s_StavkaHeld > 0 && berths.Changes() == 0, "while he looks at it the truck is neither turned nor put elsewhere", StavkaHqLogistics.s_StavkaHeld.ToString() + " times held back: " + StavkaHqLogistics.s_StavkaHeldFor);
@@ -977,6 +997,90 @@ class StavkaHqLogisticsSmoke
     return !walks;
   }
 
+  // The catalog price of an engineer truck (its prefab's budget cost).
+  static const int TRUCK_PRICE = 260;
+  static const float DEPOT_SECONDS = 25;
+  static const float DEPOT_RADIO = 2500;
+
+  bool Depot()
+  {
+    return caseName == "bought" || caseName == "barred";
+  }
+
+  SCR_CampaignMilitaryBaseComponent depotBase;
+  float depotBefore;
+  IEntity depotTruck;
+
+  void DepotStep(StavkaHq hq, float now)
+  {
+    if (phase == "no_truck")
+    {
+      int destroyed;
+      foreach (IEntity vehicle : starters)
+      {
+        if (!StavkaHqConstruction.Provider(vehicle)) continue;
+        SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(vehicle.FindComponent(SCR_DamageManagerComponent));
+        if (damage) damage.SetHealthScaled(0);
+        if (Wrecked(vehicle)) destroyed++;
+      }
+      Print("[StavkaHqLogisticsSmoke] case bought: FORCED: " + destroyed.ToString() + " engineer truck(s) of " + engine + " destroyed.", LogLevel.WARNING);
+      array<SCR_CampaignMilitaryBaseComponent> bases = {};
+      SCR_GameModeCampaign.GetInstance().GetBaseManager().GetBases(bases);
+      float nearest = float.MAX;
+      vector home = "0 0 0";
+      foreach (SCR_CampaignMilitaryBaseComponent own : bases) if (own.IsHQ() && own.GetFaction() == hq.OwnFaction()) home = own.GetOwner().GetOrigin();
+      foreach (SCR_CampaignMilitaryBaseComponent held : bases)
+      {
+        if (held.IsHQ() || !held.IsInitialized() || !held.GetServiceByType(SCR_EServicePointType.HEAVY_VEHICLE_DEPOT)) continue;
+        float distance = vector.DistanceXZ(home, held.GetOwner().GetOrigin());
+        if (distance >= nearest) continue;
+        nearest = distance;
+        depotBase = held;
+      }
+      if (destroyed != 1 || !depotBase) { Unproven("case bought", "one engineer truck and a depot are needed"); Finish("case bought: not set up"); return; }
+      Enter("no_depot", now);
+      return;
+    }
+    if (now - phaseAt < DEPOT_SECONDS) return;
+    if (phase == "no_depot")
+    {
+      Check(!Establish(hq), engine + ": without a truck and a depot no Establish is offered");
+      // As the game does when an antenna is built: the headquarters' radio
+      // reaches that far, or nobody could respawn there.
+      SCR_CoverageRadioComponent radio = SCR_CoverageRadioComponent.Cast(hq.OwnFaction().GetMainBase().GetOwner().FindComponent(SCR_CoverageRadioComponent));
+      for (int i = 0; i < radio.TransceiversCount(); i++)
+      {
+        RelayTransceiver relay = RelayTransceiver.Cast(radio.GetTransceiver(i));
+        if (relay) relay.SetRange(DEPOT_RADIO);
+      }
+      depotBase.SetFaction(hq.OwnFaction());
+      SCR_GameModeCampaign.GetInstance().GetBaseManager().RecalculateRadioCoverage(hq.OwnFaction());
+      depotBase.SetSupplies(StavkaHqSquads.SupplyReserve(depotBase) + TRUCK_PRICE - 1);
+      Print("[StavkaHqLogisticsSmoke] case bought: FORCED: " + engine + " holds " + StavkaHqSquads.BaseLabel(depotBase) + ", which keeps " + StavkaHqSquads.SupplyReserve(depotBase).ToString() + " and has " + Math.Round(depotBase.GetSupplies()).ToString() + " supplies.", LogLevel.WARNING);
+      Enter("poor_depot", now);
+      return;
+    }
+    Check(!Establish(hq), engine + ": nor while the depot's base cannot spare a truck's price", Math.Round(depotBase.GetSupplies()).ToString() + " supplies");
+    depotBase.SetSupplies(depotBase.GetSuppliesMax());
+    Enter("option", now);
+  }
+
+  // The sale, which comes before the first lease.
+  void DepotSale()
+  {
+    string stage;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    StavkaHqLogistics.Drive(engine, taskId, stage, depotTruck, group, current, crewed, offered, held);
+    bool stands = depotTruck && vector.DistanceXZ(depotTruck.GetOrigin(), depotBase.GetOwner().GetOrigin()) < 200;
+    float paid = depotBefore - depotBase.GetSupplies();
+    // A crew recruited there is paid from the same stock.
+    Check(stands && (Math.AbsFloat(paid - TRUCK_PRICE) < 1 || Math.AbsFloat(paid - TRUCK_PRICE - 300) < 1), engine + ": a truck stands at the depot and its base paid the catalog price", "paid " + Math.Round(paid).ToString() + " of " + Math.Round(depotBefore).ToString());
+    if (depotTruck) Check(StavkaHqConstruction.Supplies(depotTruck) < 1, engine + ": it comes empty, as a player's does", StavkaHqConstruction.Supplies(depotTruck).ToString());
+  }
+
   // The squad from far away drives its truck. True: the run ended here.
   bool FarStep(StavkaHqBuild build, float now)
   {
@@ -1189,6 +1293,7 @@ class StavkaHqLogisticsSmoke
 
   void BrokenStep(float now)
   {
+    if (barredAt >= 0) { BarredStep(now); return; }
     if (!caseTruck || !bridge || !bridge.hq) { caseClosed = true; CaseCheck(false, "the truck and the seat stay"); Finish("case broken"); return; }
     if (Open())
     {
@@ -1238,6 +1343,14 @@ class StavkaHqLogisticsSmoke
     if (now - caseEndedAt <= QUIET_SECONDS) return;
     CaseCheck(brokenEnds == 2, "after two stuck ends no Establish is offered for a truck that cannot drive", brokenEnds.ToString() + " ends, none offered for " + Math.Round(now - caseEndedAt).ToString() + " s");
     CaseCheck(CountedDown(caseTruck), "the truck given up is left to the game's clean-up");
+    if (caseName == "barred")
+    {
+      SCR_EntityHelper.DeleteEntityAndChildren(caseTruck);
+      Print("[StavkaHqLogisticsSmoke] case barred: FORCED: the bought truck is deleted.", LogLevel.WARNING);
+      depotBase.SetSupplies(depotBase.GetSuppliesMax());
+      barredAt = now;
+      return;
+    }
     vector place;
     SCR_WorldTools.FindEmptyTerrainPosition(place, caseTruck.GetOrigin() + Vector(40, 0, 0), 15, 6);
     vector put[4];
@@ -1436,6 +1549,33 @@ class StavkaHqLogisticsSmoke
     caseClosed = true;
     CaseCheck(drives, "put out once more on the leg to the site, it boards again and the truck drives on", detail);
     Finish("case reboard");
+  }
+
+  float barredAt = -1;
+  bool barredFreed;
+
+  // The depot that sold a truck which could not leave sells no other, and
+  // nothing but that keeps it from it.
+  void BarredStep(float now)
+  {
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    SCR_GameModeCampaign.GetInstance().GetBaseManager().GetBases(bases);
+    SCR_CampaignMilitaryBaseComponent home;
+    foreach (SCR_CampaignMilitaryBaseComponent own : bases) if (own.IsHQ() && own.GetFaction() == depotBase.GetFaction()) home = own;
+    bool option = bridge && bridge.hq && Establish(bridge.hq);
+    if (!barredFreed)
+    {
+      if (!option && now - barredAt <= OFFERED_SECONDS) return;
+      CaseCheck(!option && home && home.m_aStavkaStuckDepots.Contains(depotBase), "the depot its truck could not leave sells the side no other", Math.Round(now - barredAt).ToString() + " s");
+      if (home) home.m_aStavkaStuckDepots.Clear();
+      barredFreed = true;
+      barredAt = now;
+      if (!option) return;
+    }
+    if (!option && now - barredAt <= OFFERED_SECONDS) return;
+    caseClosed = true;
+    CaseCheck(option, "only that kept it from it", Math.Round(now - barredAt).ToString() + " s");
+    Finish("case barred");
   }
 
   // One charge of the catalog price, the one it had when the case began.

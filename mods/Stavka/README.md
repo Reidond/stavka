@@ -1258,7 +1258,8 @@ file is the disclosed adaptation, and the only one:
    tried too, but that point is not offered at all while they lie there. At most 4, at least 450 m apart. An option id names one
    position, label and target for the whole match. Options are listed only
    while no Stavka Establish task lives, outside a back-off, and while the
-   truck source says a stock starter engineer truck and a worker can serve it.
+   truck source says an engineer truck, the game's or one it can buy, and a
+   worker can serve it.
    Once a player of the side has deployed, none is listed in the first five
    minutes of the match (`StavkaHqConstruction.LeftToPlayers`): that truck is
    the side's only one, and a crew would drive it off before a player can get to
@@ -1276,7 +1277,7 @@ file is the disclosed adaptation, and the only one:
    is asked to deliver on the next tick, after the bridge has recorded the
    task.
 3. **Placement.** The truck source (`StavkaHqTruckSource`, the logistics
-   layer) brings a stock starter engineer truck (a `SERVICE_HQ` building
+   layer) brings a stock engineer truck (a `SERVICE_HQ` building
    provider, 35 m) and its leased squad, and hands both over
    (`OfferTruck`, then `StavkaHqSquads.Transfer`). Placement repeats the
    building editor's server side: `IgnoreSpawning`, `SpawnAsOffline`, the
@@ -1543,10 +1544,9 @@ Everything comes from the game:
   yet then took it (anywhere else somebody drove it, perhaps with a load of
   their own), no player owns it
   (`SCR_VehicleSpawnProtectionComponent`) and the game's transport groups have
-  not selected it (`SCR_SuppliesTransportSystem`). Nothing is bought: the depot
-  (`SCR_CatalogEntitySpawnerComponent.GetRequestState`) refuses a requester that
-  is not a player, so an AI commander has no request to make. Losing the truck
-  ends Establish for the match.
+  not selected it (`SCR_SuppliesTransportSystem`).
+- A side with no such truck left buys one (`StavkaHqTruckDepot.c`), where and as
+  a player of the lowest rank could: below, "A bought truck".
 - The game deletes a vehicle some time after its crew got out
   (`SCR_GarbageSystem`: 40 minutes with supplies in it, 20 almost empty; only a
   crew or a player within 35 m stops that). A truck the side may still use is
@@ -1808,6 +1808,30 @@ so from then on he follows as one of the truck's crew
 gets in) until the drive is over. The 120 s without progress below still bound
 this. Nearer than that, a truck that stands 6 s without an order and without
 having arrived is stalled at once, not after 120 s.
+
+**A bought truck.** The game's truck is gone for the side once it is destroyed,
+given up as stuck, owned by a player or driven off by somebody; one a player
+merely stands beside is not. Then the side buys another as a delivery starts,
+never before. The game's depot (`SCR_CatalogEntitySpawnerComponent`) serves
+players only (`GetRequestState` refuses any other requester), so its other gates
+and its sale (`PerformSpawn`) are followed without one. The base is the side's,
+its players can respawn there now (so it has radio contact with the headquarters
+and is not being captured, and a crew can be raised there if it has a barracks),
+and its vehicle depot has an engineer truck on its list that the lowest rank may
+have, for the catalog price (260 supplies on 1.9.0.42). A parking place of its
+size is free, and that rank's wait since the last one is over. The base pays, and
+keeps what its players need (`StavkaHqSquads.SupplyReserve`, a truck of their own
+in it). Of several depots the one nearest to the site sells. A side has at most
+one bought truck that is not destroyed, and a depot where one was given up as
+stuck sells it no other. A bought truck comes with an empty box, so the crew
+loads what the base costs first, at the nearest base that can spare it, often
+the one that sold the truck, and drives to the site from there. It is used, kept
+from the clean-up and given up like the game's own. Logged: `the side has no
+engineer truck left; <prefab> is bought at <base> for <n> supplies, <n> are left
+there`, `bought truck <prefab> with ...` for each delivery with it, and, when
+there is none to buy, `no engineer truck is free and none can be bought: <why>`
+once per reason. No headquarters sells one: a side that holds no base with such a
+depot gets none.
 
 A delivery that cannot happen is reported once per task
 (`StavkaHqConstruction.TruckUnavailable`) with one of `no_truck`, `no_squad`,
