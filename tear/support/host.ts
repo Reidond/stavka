@@ -45,7 +45,9 @@ export type Call =
   /**
    * The clock of the stack moves forward, in a host made with `moves`. An alarm
    * set before still comes after the real time it was set for: the next tick,
-   * or an interval of a fraction of a second, has the Commander look again.
+   * or an interval of a fraction of a second, has the Commander look again. The
+   * timers do not move with it: with a provider call open over the jump, the
+   * next call may never reach the provider, which does not happen in real time.
    */
   | { readonly as: "clock"; readonly seconds: number; readonly faction?: never }
   /**
