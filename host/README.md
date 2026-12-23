@@ -19,7 +19,8 @@ lives under `~/stavka` and in rootless Podman storage.
 | `cloudflared/` | The Cloudflare Tunnel connector (`cloudflared/README.md`) |
 | `bin/host-setup` | Explicit operator action: build the image, create the volume, install or update the game, install the server unit |
 | `bin/agent-update` | Explicit operator action: build the host agent on the host from a commit and restart it, or roll it back (`agent/README.md`) |
-| `bin/mod-check` | The check loop, run from a developer machine |
+| `bin/mod-check` | The check loop, run from a developer machine or on the host |
+| `bin/host-ssh` | How the scripts here and `pnpm mod:*` reach the host: SSH, or directly on the host itself (below) |
 | `bin/test-slot` | Runs one offline game test in one of the host's test slots (below) |
 | `client/` | The `game-client` image: Steam for Linux, a display on the GPU, noVNC and the tools to drive it. No game files, no account. For tests that need a player ("The game client", below) |
 | `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
@@ -32,6 +33,33 @@ lives under `~/stavka` and in rootless Podman storage.
 One image, one tag, one volume: `localhost/stavka/reforger-server:latest` and
 `stavka-reforger-server`. Checks, the server unit and the host agent
 (`STAVKA_REFORGER_IMAGE`, `STAVKA_GAME_VOLUME` in its unit) all name these.
+
+## Where the commands run
+
+`bin/host-setup`, `bin/agent-update`, `bin/mod-check`, `bin/game-client` and
+the `pnpm mod:*` tasks do their work on the game host, wherever they are
+started. `STAVKA_HOST` says how they get there:
+
+| `STAVKA_HOST` | |
+|---|---|
+| an SSH alias (default `silverblue`) | From a developer machine, over SSH in batch mode |
+| `local` | On the host itself. No SSH, so neither an SSH server nor a host name is needed |
+
+```bash
+STAVKA_HOST=local pnpm mod:check
+export STAVKA_HOST=local             # for a shell on the host (bash)
+set -Ux STAVKA_HOST local            # for every shell of the user (fish)
+```
+
+The commands, their options and what they leave under `~/stavka` are the same
+both ways. Every step goes through `bin/host-ssh`, which takes ssh's arguments:
+for `local` it runs the command with bash in the home directory, as sshd would,
+and rsync copies through it too; for any other host it is ssh. Run them as the
+user whose rootless Podman runs the containers, not as root and not inside a
+toolbox. An SSH alias cannot be called `local`.
+
+The `ssh silverblue …` lines in these READMEs are for a developer machine; on
+the host, run what follows the host name.
 
 ## Setup
 
@@ -167,7 +195,7 @@ implementation of the run and one result document.
 
 | | `host/bin/mod-check` (`pnpm mod:check`) | The host agent (`host-agent check`, `POST /v1/checks`, the Host page) |
 |---|---|---|
-| Runs from | A developer machine, over SSH | The agent's container, or the app through the tunnel |
+| Runs from | A developer machine, over SSH, or the host itself | The agent's container, or the app through the tunnel |
 | Playable addon | Synced from `mods/Stavka` to the run's own directory, and to `~/stavka/agent/sources`, first | `~/stavka/agent/sources` as synced last, or a named build |
 | Development addon | Synced from `mods/StavkaTools` to the run's own directory, and to `~/stavka/agent/tools`, first | `~/stavka/agent/tools` as synced last, for a named build too |
 | Scenarios | Every scenario of the list below | Every scenario of the list below |
@@ -300,7 +328,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures |
 | `--timeout S` | Hard deadline. Through `pnpm mod:check` the default is the limit of the scenario (above); the script run directly defaults to 240 |
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |
-| `--host ALIAS` | SSH alias, default `silverblue` (or `STAVKA_HOST`) |
+| `--host ALIAS` | SSH alias, or `local` on the host itself; default `STAVKA_HOST`, then `silverblue` |
 
 What a run does: rsync `mods/Stavka` and `mods/StavkaTools` to a fresh
 `~/stavka/runs/<run-id>`, put a copy of them in the place of
@@ -471,9 +499,9 @@ named by UTC time; never committed).
 - **Watching and signing in.** `ssh -N -L 6080:127.0.0.1:6080 silverblue`, then
   `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale`. There is no VNC
   password: the viewer listens on the host's loopback only and is reached
-  through SSH, and the socket behind it is in a directory only the owner can
-  enter. Steam's sign-in and Steam Guard are the owner's, typed in that page;
-  no tool here enters, reads or stores a credential, and Steam keeps its own
+  through SSH, or by a browser on the host itself without the `ssh` line, and
+  the socket behind it is in a directory only the owner can enter. Steam's
+  sign-in and Steam Guard are the owner's, typed in that page; no tool here enters, reads or stores a credential, and Steam keeps its own
   session in `~/stavka/client/home`.
 - **Another server.** `STAVKA_CLIENT_SERVER=<container name>` starts the
   client in the network of another game server container on the host, for
@@ -846,10 +874,10 @@ was run and seen; **Not shown** marks what is still assumption or untested.
 passed `compile` in 2.6 s and `smoke` in 97 s with 134 assertions; the live
 server kept running with its bridge `connected`.
 
-**Not shown.** `pnpm mod:check` reaches the host over SSH, and the host runs
-no SSH server of its own, so the task cannot be run from the host itself;
-those two runs used the host side of the same check. Run `pnpm mod:check`
-from a developer machine.
+**Not shown.** `pnpm mod:check` itself: it reached the host over SSH only, and
+the host runs no SSH server of its own, so those two runs used the host side of
+the same check. Since then `STAVKA_HOST=local pnpm mod:check` runs it on the
+host ("Where the commands run", above).
 
 ### A retail client on the live server
 
@@ -956,9 +984,9 @@ wants to update its library in the read-only volume.
    owner's, from Workbench, and so is the `-config` server that loads the
    Workshop addon. Nothing in the check loop or the loose-file server depends
    on it.
-4. **Tailscale SSH policy.** `mod-check` and the `pnpm mod:*` tasks use SSH in
-   batch mode; if the policy asks for a browser check they report `blocked`
-   (`host_unreachable`) or fail rather than wait.
+4. **Tailscale SSH policy.** From a developer machine `mod-check` and the
+   `pnpm mod:*` tasks use SSH in batch mode; if the policy asks for a browser
+   check they report `blocked` (`host_unreachable`) or fail rather than wait.
 
 ## Findings on game 1.9.0.47
 

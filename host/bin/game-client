@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # game-client — explicit operator action: a real Arma Reforger game client on
 # the game host, in a container, for tests that need a player on the live
-# server. Runs on a developer machine and drives the host over SSH. Never part
-# of CI or `pnpm verify`. See host/README.md, "The game client".
+# server. Runs on a developer machine and drives the host over SSH, or on the
+# host itself (STAVKA_HOST=local). Never part of CI or `pnpm verify`. See
+# host/README.md, "The game client".
 #
 #   host/bin/game-client build          build the image on the host from host/client
 #   host/bin/game-client start          start the client (display only) in the game
@@ -41,7 +42,8 @@
 set -eu
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-host="${STAVKA_HOST:-silverblue}"
+host="${STAVKA_HOST:-silverblue}" # `local`: this machine is the game host
+PATH="$here:$PATH" # host-ssh, for rsync too
 # STAVKA_CLIENT_IMAGE: the image to start, localhost/stavka/game-client:<tag>
 # or a full image id (64 hex); default :latest. start prints the image id.
 image="${STAVKA_CLIENT_IMAGE:-localhost/stavka/game-client:latest}"
@@ -76,7 +78,7 @@ addon_args=""
 [ -z "$addon_ids" ] || addon_args="-addonsDir 'Z:\\addons' -addons $addon_ids"
 
 # STAVKA_SSH_OPTIONS: extra ssh options, for example a ControlPath over a slow link.
-ssh_cmd="ssh -o BatchMode=yes -o ConnectTimeout=15 ${STAVKA_SSH_OPTIONS:-}"
+ssh_cmd="host-ssh -o BatchMode=yes -o ConnectTimeout=15 ${STAVKA_SSH_OPTIONS:-}"
 on_host() { $ssh_cmd "$host" "$@"; }
 in_client() { # command line, run by bash inside the client container
   on_host "podman exec $client bash -c $(printf '%q' "$1")"
@@ -85,6 +87,9 @@ quote() { local out="" arg; for arg in "$@"; do out+=" $(printf '%q' "$arg")"; d
 
 cmd="${1:-}"
 [ "$#" -gt 0 ] && shift
+
+viewer="http://127.0.0.1:$view_port/vnc.html?autoconnect=1&resize=scale"
+[ "$host" = local ] || viewer="ssh -N -L $view_port:127.0.0.1:$view_port $host, then $viewer"
 
 start_script="set -eu
 mkdir -p ~/$state/home ~/$state/run ~/$state/evidence
@@ -131,7 +136,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
   sleep 0.5
 done
 [ -S ~/$state/run/vnc.sock ] || { podman logs --tail 20 $client >&2; echo 'game-client: the display did not start' >&2; exit 70; }
-echo 'game-client: started. Viewer: ssh -N -L $view_port:127.0.0.1:$view_port $host, then http://127.0.0.1:$view_port/vnc.html?autoconnect=1&resize=scale'"
+echo 'game-client: started. Viewer: $viewer'"
 
 stop_script="podman rm -f -t 20 $client >/dev/null 2>&1 || true
 podman rm -f -t 5 $view >/dev/null 2>&1 || true
@@ -244,6 +249,6 @@ fi"
   logs)
     on_host "podman logs --tail 20 $client; tail -n 40 ~/$state/run/xvnc.log ~/$state/run/steam.log 2>/dev/null"
     ;;
-  -h|--help|help|'') sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help|'') sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "game-client: unknown command $cmd" >&2; exit 64 ;;
 esac

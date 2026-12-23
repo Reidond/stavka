@@ -3,8 +3,9 @@
 // finished on the host, also when the link dropped before it was printed;
 // it removes no container of anybody else; it gives the host agent the new
 // sources and leaves the ones a check of the agent has mounted as they are; it
-// keeps the newest 20 runs and any that has no result yet; and `host-setup --install-game` never changes the game
-// volume while a container uses it.
+// keeps the newest 20 runs and any that has no result yet; and `host-setup
+// --install-game` never changes the game volume while a container uses it. All
+// of it from a developer machine and on the host itself ("On the host itself").
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import {
@@ -28,7 +29,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
       "mod-check",
       g.object({
         script: "mod-check" as const,
-        link: g.element<Link>(["holds", "drops"]),
+        link: g.element<Link>(["holds", "drops", "none"]),
         verdict: g.element(["passed", "failed"] as const),
         other: g.element<Other>(["none", "server", "agent-check"]),
       }) as never,
@@ -48,6 +49,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
       "install-game",
       g.object({
         script: "install-game" as const,
+        link: g.element(["holds", "none"] as const),
         other: g.element<Other>(["none", "server", "agent-check"]),
       }) as never,
     ),
@@ -85,7 +87,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
       "the sources a check of the agent has mounted changed under it",
     );
     // Over a dropped link the result is there before the host has cleaned up.
-    if (script.link === "holds") {
+    if (script.link === "holds" || script.link === "none") {
       const kept = ran.runs.filter((run) => run !== WAITING);
       assert(kept.length <= 20 && !kept.includes(ABANDONED), "old-runs-go", kept.join(", "));
     }

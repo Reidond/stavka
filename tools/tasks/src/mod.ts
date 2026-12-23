@@ -28,10 +28,16 @@ export class ModBridgeStopped extends Data.TaggedError("ModBridgeStopped")<{
   readonly message: string;
 }> {}
 
-/** The SSH alias of the game host. Tailscale SSH is the developer path to it. */
+/**
+ * The way to the game host, for `ssh` and for rsync's `--rsh`: SSH to the alias
+ * in `STAVKA_HOST` (Tailscale SSH is the developer path to it), or this machine
+ * when that is `local`. Every command runs from the repository root.
+ */
+const HOST_SSH = "host/bin/host-ssh";
+
 const hostAlias = Config.string("STAVKA_HOST").pipe(Config.withDefault("silverblue"));
 
-/** Quote one word for the remote shell that `ssh` hands the command line to. */
+/** Quote one word for the shell on the host that `host-ssh` hands the command line to. */
 export const shellQuote = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`;
 
 /**
@@ -47,7 +53,7 @@ export const agentCommand = (
   args: ReadonlyArray<string>,
 ): ProcessCommand => ({
   label,
-  executable: "ssh",
+  executable: HOST_SSH,
   arguments: [
     ...SSH_OPTIONS,
     host,
@@ -91,7 +97,7 @@ export const modUploadTask = (
 ): ReadonlyArray<ProcessCommand> => [
   {
     label: `Prepare the upload on ${host}`,
-    executable: "ssh",
+    executable: HOST_SSH,
     arguments: [
       ...SSH_OPTIONS,
       host,
@@ -108,14 +114,14 @@ export const modUploadTask = (
       "--archive",
       "--delete",
       "--rsh",
-      `ssh ${SSH_OPTIONS.join(" ")}`,
+      `${HOST_SSH} ${SSH_OPTIONS.join(" ")}`,
       ADDON_SOURCES,
       `${host}:${HOST_INCOMING}/${build}/`,
     ],
   },
   {
     label: `Add ${build} to the builds on ${host}`,
-    executable: "ssh",
+    executable: HOST_SSH,
     arguments: [
       ...SSH_OPTIONS,
       host,

@@ -1,8 +1,10 @@
 // The operator's host scripts (`host/bin`, `host/reforger/run-check.sh`) as a
 // Tear host: each action runs one as a process, with a `PATH` whose `ssh` runs
-// the remote command line here, in a home directory of the trial's own, and
-// whose `podman` is a stand-in that keeps its containers in a file. The link
-// `ssh` stands for can drop. Nothing is imported from the repository.
+// the remote command line here, in a home directory of the trial's own, whose
+// `rsync` copies through the command it is given for that, as the real one
+// does, and whose `podman` is a stand-in that keeps its containers in a file.
+// The link `ssh` stands for can drop, and an operator on the game host has
+// none. Nothing is imported from the repository.
 import { spawn } from "node:child_process";
 import {
   chmodSync,
@@ -23,12 +25,15 @@ import { host } from "@anomaly/tear/mbt";
 
 const HOST = fileURLToPath(new URL("../../../host", import.meta.url));
 
+/** Where the operator is: at a developer machine, or on the game host, where `ssh` reaches nothing. */
+export type Desk = "away" | "on-the-host";
+
 /**
  * The link while `mod-check` runs its check: it holds; it drops, so the check
- * finishes on the host with nobody to print to; or it is gone before the check
- * starts.
+ * finishes on the host with nobody to print to; it is gone before the check
+ * starts; or there is none, because the operator is on the host.
  */
-export type Link = "holds" | "drops" | "is-gone";
+export type Link = "holds" | "drops" | "is-gone" | "none";
 
 /** A container of somebody else that is running when the script starts. */
 export type Other = "none" | "server" | "agent-check" | "mod-check";
@@ -40,7 +45,7 @@ export type Script =
       readonly verdict: "passed" | "failed";
       readonly other: Other;
     }
-  | { readonly script: "install-game"; readonly other: Other };
+  | { readonly script: "install-game"; readonly link: "holds" | "none"; readonly other: Other };
 
 export interface Ran {
   readonly exit: number | null;
@@ -68,14 +73,14 @@ export const WAITING = "waiting";
 /** A run that ended two days ago without a result. */
 export const ABANDONED = "abandoned";
 
-/** Runs the remote command line, or loses the link to it (`TEAR_LINK`). */
+/** Runs the remote command line, or loses the link to it (`TEAR_LINK`). The game host runs no SSH server. */
 export const SSH = `#!/usr/bin/env node
 const { spawn } = require("node:child_process");
 const args = process.argv.slice(2);
 while (args[0]?.startsWith("-")) args.splice(0, args[0] === "-o" || args[0] === "-O" ? 2 : 1);
 const command = args.slice(1).join(" ");
 const link = command.includes("bin/run-check --run-id") ? process.env.TEAR_LINK : "holds";
-if (link === "is-gone") process.exit(255);
+if (link === "is-gone" || args[0] !== "host") process.exit(255);
 const child = spawn("bash", ["-c", command], {
   cwd: process.env.HOME, stdio: ["inherit", link === "drops" ? "pipe" : "inherit", "inherit"],
 });
@@ -83,11 +88,33 @@ child.stdout?.destroy();
 child.on("close", (code) => process.exit(link === "drops" ? 255 : (code ?? 1)));
 `;
 
-/** Copies a directory or a file to the path after \`host:\` in the home directory. */
-const RSYNC = `#!/usr/bin/env node
-const { cpSync } = require("node:fs");
-const [from, to] = process.argv.slice(-2);
-cpSync(from, process.env.HOME + "/" + to.slice(to.indexOf(":") + 1), { recursive: true });
+/**
+ * Copies a directory or a file to the path after `host:`, through the command
+ * `-e` or `--rsh` names. `TEAR_UPLOAD=breaks` loses the link after the first file.
+ */
+export const RSYNC = `#!/usr/bin/env node
+const { execFileSync } = require("node:child_process");
+const { statSync } = require("node:fs");
+const { basename, dirname } = require("node:path");
+const args = process.argv.slice(2);
+const flag = args.findIndex((word) => word === "-e" || word === "--rsh");
+const [shell, ...options] = flag < 0 ? ["ssh"] : args[flag + 1].split(" ");
+const [from, to] = args.slice(-2);
+const [host, path] = to.split(/:(.*)/s);
+const breaks = process.env.TEAR_UPLOAD === "breaks";
+const tree = from.endsWith("/");
+const packed = execFileSync("tar", tree
+  ? ["-C", from, "-c", breaks ? "addon.gproj" : "."]
+  : ["-C", dirname(from), "-c", basename(from)], { maxBuffer: 2 ** 30 });
+const unpack = tree
+  ? "mkdir -p " + path + " && tar -x -C " + path
+  : "tar -x -O > " + path + " && chmod " + (statSync(from).mode & 0o777).toString(8) + " " + path;
+try {
+  execFileSync(shell, [...options, host, unpack], { input: packed, stdio: ["pipe", "inherit", "inherit"] });
+} catch (error) {
+  process.exit(error.status ?? 12);
+}
+process.exit(breaks ? 12 : 0);
 `;
 
 /** The commands of Podman the scripts use, over the containers in \`TEAR_PODMAN\`. */
@@ -155,12 +182,12 @@ export const makeBench = (prefix: string, commands: Readonly<Record<string, stri
   return { dir };
 };
 
-/** What a script finds in its environment: the stand-ins first, and the trial's home. */
-export const benchVariables = (bench: Bench): Record<string, string> => ({
+/** What a script finds in its environment: the stand-ins first, the trial's home, and the way to the host. */
+export const benchVariables = (bench: Bench, desk: Desk): Record<string, string> => ({
   PATH: `${join(bench.dir, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
   HOME: join(bench.dir, "home"),
   TMPDIR: bench.dir,
-  STAVKA_HOST: "host",
+  STAVKA_HOST: desk === "away" ? "host" : "local",
 });
 
 /** Every file below a directory with what it holds. */
@@ -199,11 +226,11 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
   return new Promise((done, fail) => {
     const child = spawn(join(HOST, "bin", program), args, {
       env: {
-        ...benchVariables(bench),
+        ...benchVariables(bench, script.link === "none" ? "on-the-host" : "away"),
         // A test slot is given out on a quiet host only, which this one need not be.
         STAVKA_SLOT_QUIET: "0 100000 101",
         TEAR_PODMAN: state,
-        TEAR_LINK: script.script === "mod-check" ? script.link : "holds",
+        TEAR_LINK: script.link,
         TEAR_VERDICT: script.script === "mod-check" ? script.verdict : "",
       },
       stdio: ["ignore", "pipe", "ignore"],

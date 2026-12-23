@@ -9,6 +9,8 @@ Both call the operations in `src/host.ts`.
 ssh silverblue podman exec stavka-host-agent host-agent doctor
 ```
 
+On the host itself, leave out `ssh silverblue`.
+
 | CLI                                                              | HTTP                                             |
 | ---------------------------------------------------------------- | ------------------------------------------------ |
 | `status`                                                         | `GET /v1/server`                                 |
@@ -84,7 +86,8 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 
 ## Builds and retention
 
-`pnpm mod:deploy` uploads a build over SSH: the addon sources into
+`pnpm mod:deploy` uploads a build over SSH, or on the host itself with
+`STAVKA_HOST=local` (`../README.md`): the addon sources into
 `builds/.incoming/`, then, when all of them are there, one small JSON file
 into `builds/.meta/` and the sources to `builds/<build>/` by a rename. An
 upload that breaks off is therefore no build; what it left goes with the first

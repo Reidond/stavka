@@ -1,17 +1,18 @@
 // Pass 1. `host/bin/agent-update` and its `--rollback` (`host/agent/README.md`
 // "Update and roll back"): however many updates in a row gave an agent that
 // does not answer, a rollback goes back to the last one that did, and a
-// rollback of a sound update to the one before it. The image is the real
-// `git archive` of this checkout; `podman` and `systemctl` are stand-ins that
-// keep the tags and what the agent's container runs.
+// rollback of a sound update to the one before it; from a developer machine and
+// on the host itself. The image is the real `git archive` of this checkout;
+// `podman` and `systemctl` are stand-ins that keep the tags and what the
+// agent's container runs.
 import { spawn } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { assert, choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
-import { type Bench, benchVariables, makeBench, SSH } from "./support/scripts.ts";
+import { type Bench, benchVariables, type Desk, makeBench, SSH } from "./support/scripts.ts";
 
 const SCRIPT = fileURLToPath(new URL("../../host/bin/agent-update", import.meta.url));
 const NAME = "localhost/stavka/host-agent";
@@ -61,13 +62,15 @@ if (process.argv[1].endsWith("systemctl")) {
 `;
 
 type Act =
-  | { readonly op: "update"; readonly agent: "answers" | "dead" }
-  | { readonly op: "rollback" };
+  | { readonly op: "update"; readonly agent: "answers" | "dead"; readonly desk: Desk }
+  | { readonly op: "rollback"; readonly desk: Desk };
 
 interface Snap {
   readonly runs: string;
   readonly answers: boolean;
 }
+
+const DESK = g.element<Desk>(["away", "on-the-host"]);
 
 const images = (bench: Bench): Images =>
   JSON.parse(readFileSync(join(bench.dir, "images.json"), "utf8")) as Images;
@@ -89,7 +92,7 @@ const desk = host<Bench, Act, number | null, Snap>({
     new Promise((done, fail) => {
       const child = spawn(SCRIPT, action.op === "rollback" ? ["--rollback"] : [], {
         env: {
-          ...benchVariables(bench),
+          ...benchVariables(bench, action.desk),
           TEAR_IMAGES: join(bench.dir, "images.json"),
           TEAR_BUILD: action.op === "update" ? action.agent : "",
         },
@@ -113,9 +116,20 @@ export default test<Act, { back: string | null; rolledBack: boolean }, { desk: t
   // whether the last step was one.
   state: () => ({ back: null, rolledBack: false }),
   choices: (w): Choice<Act>[] => [
-    choice<Act>({ op: "update", agent: "answers" }),
-    choice<Act>({ op: "update", agent: "dead" }, 2),
-    ...(w.state.back === null ? [] : [choice<Act>({ op: "rollback" }, 2)]),
+    generated<Act>(
+      "update",
+      g.object({ op: "update" as const, agent: "answers" as const, desk: DESK }) as never,
+    ),
+    generated<Act>(
+      "update-dead",
+      g.object({ op: "update" as const, agent: "dead" as const, desk: DESK }) as never,
+      2,
+    ),
+    ...(w.state.back === null
+      ? []
+      : [
+          generated<Act>("rollback", g.object({ op: "rollback" as const, desk: DESK }) as never, 2),
+        ]),
   ],
   act(w, action) {
     const { runs, answers } = w.snapshots.desk;

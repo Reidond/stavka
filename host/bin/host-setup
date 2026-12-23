@@ -16,7 +16,8 @@
 set -eu
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-host="${STAVKA_HOST:-silverblue}"
+host="${STAVKA_HOST:-silverblue}" # `local`: this machine is the game host
+PATH="$here:$PATH" # host-ssh, for rsync too
 # One tag for every user of the image: checks, the server unit, the host agent.
 image="localhost/stavka/reforger-server:latest"
 volume="stavka-reforger-server"
@@ -32,22 +33,22 @@ done
 game_version="$(sed -n 's/^GAME_VERSION=//p' "$repo/host/reforger/game.lock" | head -n 1)"
 case "$game_version" in ''|*[!0-9.]*) echo "host-setup: no GAME_VERSION in host/reforger/game.lock" >&2; exit 65 ;; esac
 
-ssh -o BatchMode=yes "$host" 'mkdir -p ~/stavka/build ~/stavka/logs ~/stavka/runs'
-rsync -a --delete "$repo/host/reforger/" "$host:stavka/build/reforger/"
-ssh -o BatchMode=yes "$host" "cd ~/stavka/build/reforger && podman build --build-arg GAME_VERSION=$game_version -t $image . && (podman volume exists $volume || podman volume create $volume)"
+host-ssh -o BatchMode=yes "$host" 'mkdir -p ~/stavka/build ~/stavka/logs ~/stavka/runs'
+rsync -a --delete -e host-ssh "$repo/host/reforger/" "$host:stavka/build/reforger/"
+host-ssh -o BatchMode=yes "$host" "cd ~/stavka/build/reforger && podman build --build-arg GAME_VERSION=$game_version -t $image . && (podman volume exists $volume || podman volume create $volume)"
 if [ "$install" = 1 ]; then
   # The volume must not change under a running game: refuse while a container
   # uses it (the server, a check of the host agent, which has a lock of its
   # own) or a check of mod-check holds the host lock.
-  ssh -o BatchMode=yes "$host" "users=\$(podman ps --filter volume=$volume --format '{{.Names}}' | tr '\n' ' ')
+  host-ssh -o BatchMode=yes "$host" "users=\$(podman ps --filter volume=$volume --format '{{.Names}}' | tr '\n' ' ')
 if [ -n \"\$users\" ]; then echo \"host-setup: the game volume is in use; stop these first: \$users\" >&2; exit 75; fi
 flock -n ~/stavka/lock podman run --rm --name reforger-install -v $volume:/reforger $image install"
 fi
-ssh -o BatchMode=yes "$host" "podman run --rm --network none -v $volume:/reforger:ro $image version"
+host-ssh -o BatchMode=yes "$host" "podman run --rm --network none -v $volume:/reforger:ro $image version"
 if [ "$server" = 1 ]; then
   # The unit's mounts must exist. Starting the unit defines the container; the
   # image refuses to start the game without credentials, so it ends `stopped`.
-  ssh -o BatchMode=yes "$host" 'mkdir -p ~/stavka/agent/addons ~/stavka/server/profile ~/.config/containers/systemd && chmod 700 ~/stavka/server/profile'
-  rsync -a "$repo/host/reforger/reforger-server.container" "$host:.config/containers/systemd/reforger-server.container"
-  ssh -o BatchMode=yes "$host" 'systemctl --user daemon-reload && systemctl --user restart reforger-server.service && sleep 2 && podman ps -a --filter name=^reforger-server$ --format "{{.Names}} {{.Image}} {{.Status}}"'
+  host-ssh -o BatchMode=yes "$host" 'mkdir -p ~/stavka/agent/addons ~/stavka/server/profile ~/.config/containers/systemd && chmod 700 ~/stavka/server/profile'
+  rsync -a -e host-ssh "$repo/host/reforger/reforger-server.container" "$host:.config/containers/systemd/reforger-server.container"
+  host-ssh -o BatchMode=yes "$host" 'systemctl --user daemon-reload && systemctl --user restart reforger-server.service && sleep 2 && podman ps -a --filter name=^reforger-server$ --format "{{.Names}} {{.Image}} {{.Status}}"'
 fi
