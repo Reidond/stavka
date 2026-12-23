@@ -4,6 +4,8 @@ import {
   DECISION_LIST_LIMITS,
   type DecisionEntry,
   type DecisionOrderDetail,
+  GRANT_MISSION_LIMIT,
+  type GrantEnded,
   type ModelPause,
   type ReceiptEntry,
   type SessionDetail,
@@ -12,7 +14,7 @@ import {
 } from "@stavka/commander-api";
 import type { Command, GroupState, HqState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
-import { duration, span } from "./format";
+import { clock, duration, span } from "./format";
 
 /** A disconnected mission may resume. Only an explicit mission end is final. */
 export const sessionGroups = (rows: ReadonlyArray<SessionSummary>) => ({
@@ -59,6 +61,19 @@ export const endMissionText = (
   session: string,
   faction: string,
   epoch: number,
+  summary: Pick<SessionSummary, "hq_mode" | "grant">,
+  now: number,
+): string =>
+  `${endMissionConsequences(session, faction, epoch, summary)}${
+    grantGoesOn(summary.grant, now)
+      ? " The AI grant goes on to the next mission: revoke it to end it."
+      : ""
+  }`;
+
+const endMissionConsequences = (
+  session: string,
+  faction: string,
+  epoch: number,
   summary: Pick<SessionSummary, "hq_mode">,
 ): string =>
   summary.hq_mode === true
@@ -68,15 +83,23 @@ export const endMissionText = (
 export const revokeDialog = (
   session: string,
   faction: string,
-  summary?: Pick<SessionSummary, "hq_mode">,
-) => ({
-  title: `Revoke AI for ${session} · ${faction}?`,
-  description:
-    summary?.hq_mode === true
-      ? "The grant ends immediately and the commander seat goes back to the game's own AI commander. A new grant takes it again within a minute. Without a new grant, the mission debrief will use no model."
-      : "The rule commander takes over and the grant ends immediately. Without a new grant, the mission debrief will use no model.",
-  action: "Revoke AI",
-});
+  summary: Pick<SessionSummary, "hq_mode" | "grant" | "mission_ended">,
+  now: number,
+) => {
+  const goesOn = grantGoesOn(summary.grant, now);
+  return {
+    title: `Revoke AI for ${session} · ${faction}?`,
+    description:
+      goesOn && summary.mission_ended
+        ? "The grant ends immediately: no later mission is covered by it."
+        : `${
+            summary.hq_mode === true
+              ? "The grant ends immediately and the commander seat goes back to the game's own AI commander. A new grant takes it again within a minute. Without a new grant, the mission debrief will use no model."
+              : "The rule commander takes over and the grant ends immediately. Without a new grant, the mission debrief will use no model."
+          }${goesOn ? " It ends for later missions too." : ""}`,
+    action: "Revoke AI",
+  };
+};
 
 /**
  * The dialog before a native seat is switched to rules, which hands the seat
@@ -86,14 +109,18 @@ export const revokeDialog = (
 export const rulesDialog = (
   session: string,
   faction: string,
-  summary: Pick<SessionSummary, "hq_mode">,
+  summary: Pick<SessionSummary, "hq_mode" | "grant">,
+  now: number,
 ) =>
   summary.hq_mode === true
     ? {
         action: "Switch to rules",
         title: `Switch ${session} · ${faction} to rules?`,
-        description:
-          "The commander seat goes back to the game's own AI commander. Switching to LLM again, or a new grant, takes it back within a minute.",
+        description: `The commander seat goes back to the game's own AI commander. Switching to LLM again, or a new grant, takes it back within a minute.${
+          grantGoesOn(summary.grant, now)
+            ? " The later missions of this grant start with rules too, until you switch to LLM in one."
+            : ""
+        }`,
       }
     : null;
 
@@ -101,23 +128,76 @@ export const rulesDialog = (
 const GRANT_ENDING_MS = 10 * 60_000;
 const GRANT_ENDING_SHARE = 0.9;
 
+type Grant = NonNullable<SessionSummary["grant"]>;
+
 /**
- * Where a grant stands. `spent` and `expired` grants let no model decide;
+ * Where a grant stands. `spent` and `expired` grants let no model decide, and
+ * neither does one for later missions that did not reach this one, for one of
+ * these reasons or because the mission is of another kind (`GrantEnded`);
  * `ending` still does, but the session goes to the rules within minutes or a
  * few requests unless the owner renews it.
  */
-export const grantStanding = (
-  grant: NonNullable<SessionSummary["grant"]>,
-  now: number,
-): "live" | "ending" | "spent" | "expired" =>
-  grant.expires_at_ms <= now
+export const grantStanding = (grant: Grant, now: number): "live" | "ending" | GrantEnded =>
+  grant.ended ??
+  (grant.expires_at_ms <= now
     ? "expired"
     : grant.requests_used >= grant.request_budget
       ? "spent"
       : grant.expires_at_ms - now <= GRANT_ENDING_MS ||
           grant.requests_used >= grant.request_budget * GRANT_ENDING_SHARE
         ? "ending"
-        : "live";
+        : "live");
+
+/** The grant also covers the next mission that starts, as it stands now. */
+export const grantGoesOn = (grant: Grant | null, now: number): boolean =>
+  grant?.later_missions === true && ["live", "ending"].includes(grantStanding(grant, now));
+
+/** The missions a grant covers: the choice of the grant dialog, and `--later-missions` of the CLI. */
+export const GRANT_REACH = [
+  { value: "this", label: "This mission only" },
+  { value: "later", label: "Later missions too" },
+] as const;
+export type GrantReach = (typeof GRANT_REACH)[number]["value"];
+
+/** How many missions of a grant are listed one by one. */
+const GRANT_MISSIONS_SHOWN = 5;
+
+/**
+ * Which missions a grant covers, and once there was more than one, when each
+ * began and what it used. Of a grant that did not reach this mission it says why.
+ */
+export const grantReachText = (grant: Grant, now: number): string => {
+  if (grant.later_missions !== true) return "This mission only.";
+  const standing = grantStanding(grant, now);
+  const reach =
+    grant.ended === undefined
+      ? standing === "expired" || standing === "spent"
+        ? "Later missions are not covered any more."
+        : grant.rules === true
+          ? "Later missions too; they start with rules, as you last chose."
+          : "Later missions too."
+      : `This mission is not covered: ${
+          {
+            expired: "the grant expired before it began.",
+            spent: "the budget was spent before it began.",
+            other_kind:
+              "it plays otherwise than the grant allows (native seat, squads or construction).",
+          }[grant.ended]
+        }`;
+  const missions = grant.missions ?? [];
+  if (missions.length < 2 && grant.ended === undefined) return reach;
+  const shown = missions.slice(-GRANT_MISSIONS_SHOWN);
+  const before = missions.length - shown.length;
+  const usedBefore = grant.requests_used - shown.reduce((sum, each) => sum + each.requests_used, 0);
+  return `${reach} Covered: ${[
+    ...(before === 0
+      ? []
+      : [
+          `${missions.length < GRANT_MISSION_LIMIT ? "" : "at least "}${before} before, ${usedBefore} requests`,
+        ]),
+    ...shown.map((each) => `from ${clock(each.since_ms)}, ${each.requests_used} requests`),
+  ].join("; ")}.`;
+};
 
 /** "under 1 min", "24 min", "1 h 12 min": the time a grant has left, never rounded up. */
 export const timeLeft = (ms: number): string =>
@@ -131,7 +211,9 @@ export const llmBlocked = (summary: Pick<SessionSummary, "grant">, now: number):
     ? "The grant has expired: renew it first"
     : standing === "spent"
       ? "The grant's budget is spent: renew it first"
-      : null;
+      : standing === "other_kind"
+        ? "The grant does not cover this mission: renew it first"
+        : null;
 };
 
 /**
@@ -141,11 +223,16 @@ export const llmBlocked = (summary: Pick<SessionSummary, "grant">, now: number):
 const hqGrantNote = (
   summary: Pick<SessionSummary, "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
+  later: boolean,
 ): string | null =>
-  hqEnded(summary)
+  hqEnded(summary) && !later
     ? HQ_DEBRIEF_ONLY
     : summary.hq_mode === true
-      ? `This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (${
+      ? `${
+          hqEnded(summary)
+            ? "The mission has ended and the commander seat is back with the game: the grant takes effect in the next one. "
+            : ""
+        }This session plays the game's own commander seat: the model only creates native HQ tasks the game lists as legal now (${
           summary.hq_squads === true && summary.hq_construction === true
             ? "seize a base, or establish a new one"
             : "seize a base"
@@ -161,8 +248,9 @@ const hqGrantNote = (
 export const hqConstructionGrant = (
   summary: Pick<SessionSummary, "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_construction">>,
+  later: boolean,
 ): { readonly title: string; readonly text: string } | null =>
-  summary.hq_mode === true && summary.hq_construction === true && !hqEnded(summary)
+  summary.hq_mode === true && summary.hq_construction === true && (later || !hqEnded(summary))
     ? { title: "Construction and logistics", text: HQ_CONSTRUCTION_GRANT }
     : null;
 
@@ -173,8 +261,9 @@ export const hqConstructionGrant = (
 export const hqSquadsGrant = (
   summary: Pick<SessionSummary, "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads">>,
+  later: boolean,
 ): { readonly title: string; readonly text: string } | null =>
-  summary.hq_mode === true && summary.hq_squads === true && !hqEnded(summary)
+  summary.hq_mode === true && summary.hq_squads === true && (later || !hqEnded(summary))
     ? { title: "AI squads", text: HQ_SQUADS_GRANT }
     : null;
 
@@ -184,27 +273,30 @@ export const HQ_CONSTRUCTION_GRANT =
 
 /** What the game's AI squads do on a native seat with squads (`hq_squads`). */
 export const HQ_SQUADS_GRANT =
-  "Stavka recruits AI squads at catalog prices from the base's real supplies: at the HQ only while the faction holds no barracks, then only at barracks it holds. Squads follow Stavka's seize tasks under the game's capture rules; a base marked players only gets no squads and nothing is spent on it. A human commander or an ended grant stops their orders at once; they resume only if the seat returns to the AI under a live grant. Recruited squads remain; nothing is refunded.";
+  "Stavka recruits AI squads at catalog prices from the base's real supplies: at the HQ or a base with a barracks it holds, the nearest to the task that can pay. Squads follow Stavka's seize tasks under the game's capture rules; a base marked players only gets no squads and nothing is spent on it. A human commander or an ended grant stops their orders at once; they resume only if the seat returns to the AI under a live grant. Recruited squads remain; nothing is refunded.";
 
 /**
  * The grant button's label, and the CLI confirmation's: what the grant lets
- * act. On an ended native seat only the debrief is left to pay for.
+ * act. On an ended native seat only the debrief is left to pay for, unless
+ * the grant covers later missions.
  */
 export const grantActionLabel = (
   summary: Pick<SessionSummary, "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
+  later: boolean,
 ): string =>
-  hqEnded(summary)
+  hqEnded(summary) && !later
     ? "Grant for the debrief"
-    : hqConstructionGrant(summary) !== null
+    : hqConstructionGrant(summary, later) !== null
       ? "Grant AI, squads and construction"
-      : hqSquadsGrant(summary) !== null
+      : hqSquadsGrant(summary, later) !== null
         ? "Grant AI and squads"
         : "Grant";
 
 /**
- * The grant dialog: what a grant authorizes and when it ends, and what a
- * renewal does to the grant before it. The squads and construction sections
+ * The grant dialog: what a grant authorizes, for this mission only or for the
+ * `later` ones too, when it ends, and what a renewal does to the grant before
+ * it. The squads and construction sections
  * (`hqSquadsGrant`, `hqConstructionGrant`) follow it.
  */
 export const grantDialog = (
@@ -213,14 +305,20 @@ export const grantDialog = (
   epoch: number,
   summary: Pick<SessionSummary, "grant" | "hq_mode"> &
     Partial<Pick<SessionSummary, "mission_ended" | "hq_squads" | "hq_construction">>,
+  later: boolean,
+  now: number,
 ) => ({
   title: summary.grant === null ? "Grant AI" : "Renew the AI grant",
   description: [
-    `Authorizes model use for ${session}, faction ${faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the mission restarts.`,
+    later
+      ? `Authorizes model use for ${session}, faction ${faction}, in mission epoch ${epoch} and in every mission that starts after it, without asking again. One budget counts for all of them, debriefs included; a new mission does not refill it. The grant ends when the budget is spent, at the expiry, or when you revoke it. If you switch to rules, later missions start with rules.`
+      : `Authorizes model use for ${session}, faction ${faction}, mission epoch ${epoch} only. The grant ends when the budget is spent, at the expiry, or when the next mission starts: a new match or a server restart.`,
     summary.grant === null
       ? null
-      : "It replaces the current grant, and its count of requests starts at 0.",
-    hqGrantNote(summary),
+      : `It replaces the current grant${
+          grantGoesOn(summary.grant, now) && !later ? ", which covers later missions too" : ""
+        }, and its count of requests starts at 0.`,
+    hqGrantNote(summary, later),
   ]
     .filter((line) => line !== null)
     .join(" "),
@@ -353,6 +451,19 @@ export const hqControl = (detail: {
       detail: HQ_LENT,
       tone: "warn",
     };
+  // A mission that began with rules under its grant has not had a model yet: its seat is still open to one.
+  if (
+    summary.grant?.rules === true &&
+    summary.grant.mission_epoch === summary.mission_epoch &&
+    summary.grant.missions?.[0]?.mission_epoch !== summary.mission_epoch &&
+    !hqEpochGranted({ ...detail, summary: { ...summary, grant: null } })
+  )
+    return {
+      word: "WAITING",
+      text: "The mission started with rules, as you last chose; nothing is selected.",
+      detail: "Switch to LLM to let the model take the seat.",
+      tone: "muted",
+    };
   if (hqEpochGranted(detail))
     return {
       word: "GAME AI",
@@ -363,7 +474,10 @@ export const hqControl = (detail: {
     };
   return {
     word: "WAITING",
-    text: "No grant yet; nothing is selected.",
+    text:
+      summary.grant === null
+        ? "No grant yet; nothing is selected."
+        : "The grant does not cover this mission; nothing is selected.",
     detail: HQ_GRANT_WINDOW,
     tone: "muted",
   };
@@ -935,6 +1049,10 @@ export const debriefPlan = (
   now: number,
 ): { readonly model: boolean; readonly text: string } => {
   const grant = summary.grant;
+  const last =
+    grant !== null && grantGoesOn(grant, now) && grant.requests_used + 1 >= grant.request_budget
+      ? " It is the last request of the grant: later missions get no model."
+      : "";
   const later = "You can have the model rewrite it afterwards from the Debrief tab.";
   if (grant === null || grant.mission_epoch !== summary.mission_epoch) {
     return {
@@ -953,7 +1071,7 @@ export const debriefPlan = (
     text:
       grant.expires_at_ms <= now
         ? "The model (stavka/heavy) will write the debrief from the decision log, as one request on the AI grant. The grant has expired, but it covered this mission."
-        : "The model (stavka/heavy) will write the debrief from the decision log, as one request on the AI grant.",
+        : `The model (stavka/heavy) will write the debrief from the decision log, as one request on the AI grant.${last}`,
   };
 };
 
@@ -965,7 +1083,7 @@ export const debriefWriterText = (
   if (debrief.model !== null) return `Written by the model ${debrief.model}.`;
   switch (debrief.without_model) {
     case "no_grant":
-      return "No model was used: the mission had no AI grant when the debrief was written (none was given, or it was revoked). This is the decision log.";
+      return "No model was used: the mission had no AI grant when the debrief was written (none was given, it was revoked, or it had ended before the mission). This is the decision log.";
     case "budget_spent":
       return "No model was used: the AI grant's request budget was spent. This is the decision log.";
     case "grant_expired":

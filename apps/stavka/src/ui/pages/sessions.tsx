@@ -32,6 +32,7 @@ import { Pane } from "../kit/layout";
 import { RouteLink, sessionPath } from "../router";
 import {
   filterSessions,
+  grantGoesOn,
   groupCountText,
   noLiveSessions,
   noMatchingSessions,
@@ -207,7 +208,7 @@ function Facts({ summary, now, onChanged }: SessionProps) {
           </dd>
         </div>
       </dl>
-      {summary.mission_ended ? null : (
+      {summary.mission_ended && !grantGoesOn(summary.grant, now) ? null : (
         <div className="ml-auto">
           <SessionControls summary={summary} now={now} onChanged={onChanged} />
         </div>

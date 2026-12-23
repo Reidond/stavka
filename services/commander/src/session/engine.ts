@@ -1,4 +1,5 @@
 import {
+  type AiGrant,
   type CommandPage,
   type Debrief,
   type DebriefCause,
@@ -10,6 +11,8 @@ import {
   type DecisionOrderDetail,
   type DecisionPage,
   type EndMissionRequest,
+  GRANT_MISSION_LIMIT,
+  type GrantEnded,
   type GrantRequest,
   LIST_PAGE_LIMIT,
   type LoggedJson,
@@ -346,6 +349,31 @@ interface State {
 
 /** Which grant a request was charged to: its `granted_at_ms`, or `null` for none. */
 type Charge = number | null;
+
+/** What the connect of an epoch says it plays (`Meta`); all false on the squad path. */
+type Seat = Required<Pick<Meta, "hq_mode" | "hq_squads" | "hq_construction">>;
+
+/** Why a grant for later missions does not cover one, in the session's notes. */
+const GRANT_ENDED: Readonly<Record<GrantEnded, string>> = {
+  expired: "it had expired",
+  spent: "its request budget was spent",
+  other_kind: "the mission plays otherwise than the grant allows",
+};
+
+/** `grant` with `count` more requests used, in all and for the mission that made them. */
+const charged = (grant: AiGrant, epoch: number, count: 1 | -1): AiGrant => ({
+  ...grant,
+  requests_used: grant.requests_used + count,
+  ...(grant.missions === undefined
+    ? {}
+    : {
+        missions: grant.missions.map((mission) =>
+          mission.mission_epoch === epoch
+            ? { ...mission, requests_used: mission.requests_used + count }
+            : mission,
+        ),
+      }),
+});
 
 interface GeneralJob {
   readonly decisionId: string;
@@ -764,8 +792,57 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* background.run(registry.publish(summaryOf(state)));
     });
 
-  /** A new game process: nothing of the old epoch may leak into it. */
-  const startEpoch = (state: State, epoch: number) =>
+  /**
+   * The grant as the next epoch starts, and what the epoch's first note says of
+   * it. One for this mission only ends here. One for later missions goes on
+   * with the time and the budget it has left, unless the mission needs more
+   * than the owner acknowledged; when it cannot, it stays as it ended, so that
+   * the owner is told why.
+   */
+  const grantOfNextEpoch = (
+    { meta, now }: State,
+    epoch: number,
+    seat: Seat,
+  ): { readonly grant: AiGrant | null; readonly told: string } => {
+    const { grant } = meta;
+    if (grant === null) return { grant, told: "" };
+    if (grant.later_missions !== true) {
+      return { grant: null, told: "; the previous grant ended with its epoch" };
+    }
+    const ended =
+      grant.ended ??
+      (grant.expires_at_ms <= now
+        ? "expired"
+        : grant.requests_used >= grant.request_budget
+          ? "spent"
+          : isHq(meta) !== seat.hq_mode ||
+              (seat.hq_squads && grant.hq_squads !== true) ||
+              (seat.hq_construction && grant.hq_construction !== true)
+            ? "other_kind"
+            : null);
+    if (ended !== null) {
+      return {
+        grant: { ...grant, ended },
+        told: `; the grant for later missions does not cover it: ${GRANT_ENDED[ended]}`,
+      };
+    }
+    return {
+      grant: {
+        ...grant,
+        mission_epoch: epoch,
+        missions: [
+          ...(grant.missions ?? []),
+          { mission_epoch: epoch, since_ms: now, requests_used: 0 },
+        ].slice(-GRANT_MISSION_LIMIT),
+      },
+      told: `; ${grant.rules === true ? "rule" : "llm"} mode: the grant goes on with ${
+        grant.request_budget - grant.requests_used
+      } of ${grant.request_budget} request(s) left`,
+    };
+  };
+
+  /** A new game process: nothing of the old epoch may leak into it but a grant for later missions. */
+  const startEpoch = (state: State, epoch: number, seat: Seat) =>
     Effect.gen(function* () {
       const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
       for (const command of open) {
@@ -775,12 +852,13 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
       }
-      const hadGrant = state.meta.grant !== null;
+      const { grant, told } = grantOfNextEpoch(state, epoch, seat);
       state.meta = {
         ...state.meta,
+        ...seat,
         mission_epoch: epoch,
-        mode: "rule",
-        grant: null,
+        mode: grant?.mission_epoch === epoch && grant.rules !== true ? "llm" : "rule",
+        grant,
         degraded: null,
         sergeants_suspended: null,
         connected: true,
@@ -804,10 +882,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       };
       state.world = emptyWorld;
       state.tactical = emptyTactical;
-      note(
-        state,
-        `${epochStartNote(epoch)}${hadGrant ? "; the previous grant ended with its epoch" : ""}`,
-      );
+      note(state, `${epochStartNote(epoch)}${told}`);
       yield* repo.pruneTickReplies(epoch, 0);
       yield* repo.pruneLog(state.now - LOG_RETENTION_MS);
       // The next mission may be on another map, and the addon may not upload it.
@@ -1168,23 +1243,27 @@ export const makeSessionEngine = Effect.gen(function* () {
    */
   const spend = (state: State): Charge => {
     if (state.meta.grant === null) return null;
-    state.meta = {
-      ...state.meta,
-      grant: { ...state.meta.grant, requests_used: state.meta.grant.requests_used + 1 },
-    };
-    return state.meta.grant?.granted_at_ms ?? null;
+    const grant = charged(state.meta.grant, state.meta.mission_epoch, 1);
+    state.meta = { ...state.meta, grant };
+    return grant.granted_at_ms;
   };
 
   /**
    * The budget counts calls that reached a provider (`PRODUCT.md` section
    * 5.3). A request inference refused before calling one gets its charge
-   * back, on the grant it was charged to and no other.
+   * back, on the grant it was charged to and no other, and for the mission
+   * that made it: its answer may come when the next one has begun.
    */
-  const settle = (state: State, charge: Charge, result: ClassifyResult | DecideResult): void => {
+  const settle = (
+    state: State,
+    charge: Charge,
+    epoch: number,
+    result: ClassifyResult | DecideResult,
+  ): void => {
     const grant = state.meta.grant;
     if (charge === null || grant === null || !refusedBeforeProvider(result)) return;
     if (grant.granted_at_ms !== charge || grant.requests_used === 0) return;
-    state.meta = { ...state.meta, grant: { ...grant, requests_used: grant.requests_used - 1 } };
+    state.meta = { ...state.meta, grant: charged(grant, epoch, -1) };
   };
 
   // --- rules ------------------------------------------------------------------
@@ -1846,15 +1925,16 @@ export const makeSessionEngine = Effect.gen(function* () {
         input_tokens: result.status === "ok" ? result.usage.input_tokens : null,
         output_tokens: result.status === "ok" ? result.usage.output_tokens : null,
       };
+      settle(state, job.charge, job.epoch, result);
       if (state.meta.mission_epoch !== job.epoch) {
         yield* repo.saveDecision({
           ...base,
           status: "discarded",
           note: "the mission epoch changed while the general was deciding",
         });
+        yield* repo.saveMeta(state.meta);
         return;
       }
-      settle(state, job.charge, result);
       const stillOwned = state.meta.general_inflight_id === job.decisionId;
       state.meta = {
         ...state.meta,
@@ -2083,14 +2163,21 @@ export const makeSessionEngine = Effect.gen(function* () {
   ) =>
     Effect.gen(function* () {
       const state = yield* load;
-      if (state === null || state.meta.mission_epoch !== job.epoch) return;
+      if (state === null) return;
+      for (const [index, batch] of job.batches.entries()) {
+        const answer = results[index];
+        if (answer !== undefined) settle(state, batch.charge, job.epoch, answer.result);
+      }
+      if (state.meta.mission_epoch !== job.epoch) {
+        yield* repo.saveMeta(state.meta);
+        return;
+      }
       const before = state.meta.mode;
       const heldBefore = state.meta.sergeants_suspended ?? null;
       for (const [index, batch] of job.batches.entries()) {
         const outcome = results[index];
         if (outcome === undefined) continue;
         const { result } = outcome;
-        settle(state, batch.charge, result);
         const shared = {
           mission_epoch: job.epoch,
           actor: "sergeant" as const,
@@ -2280,9 +2367,9 @@ export const makeSessionEngine = Effect.gen(function* () {
     Effect.gen(function* () {
       const state = yield* load;
       const doc = yield* repo.loadDebrief;
-      if (state !== null && state.meta.mission_epoch === job.epoch) {
+      if (state !== null) {
         const before = state.meta.grant;
-        settle(state, job.charge, result);
+        settle(state, job.charge, job.epoch, result);
         if (state.meta.grant !== before) yield* repo.saveMeta(state.meta);
       }
       if (
@@ -2790,8 +2877,11 @@ export const makeSessionEngine = Effect.gen(function* () {
             message: "hq is sent only in an epoch whose connect set hq_mode",
           });
         }
-        yield* startEpoch(state, body.mission_epoch);
-        state.meta = { ...state.meta, hq_mode: false, hq_squads: false, hq_construction: false };
+        yield* startEpoch(state, body.mission_epoch, {
+          hq_mode: false,
+          hq_squads: false,
+          hq_construction: false,
+        });
       }
       const epoch = state.meta.mission_epoch;
       const replay = yield* repo.findTickReply(epoch, body.tick_id);
@@ -3050,18 +3140,17 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: `mission epoch ${body.mission_epoch} connected ${hqSquads(state.meta) ? "with" : "without"} hq_squads; a game process cannot change it`,
         });
       }
+      const seat: Seat = {
+        hq_mode: hqMode,
+        hq_squads: hqMode && squads,
+        hq_construction: hqMode && squads && construction,
+      };
       if (body.mission_epoch > state.meta.mission_epoch)
-        yield* startEpoch(state, body.mission_epoch);
+        yield* startEpoch(state, body.mission_epoch, seat);
       state.meta = {
         ...state.meta,
         // Set for the whole epoch by its first connect; a later one must match.
-        ...(fresh
-          ? {
-              hq_mode: hqMode,
-              hq_squads: hqMode && squads,
-              hq_construction: hqMode && squads && construction,
-            }
-          : {}),
+        ...(fresh ? seat : {}),
         mission_id: body.mission_id,
         map_name: body.map_name,
         doctrine: body.doctrine,
@@ -3368,11 +3457,23 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
       }
       yield* voidSelections(state);
+      const later = request.later_missions === true;
       state.meta = {
         ...state.meta,
-        grant: { ...request, granted_at_ms: state.now, requests_used: 0 },
-        // The grant is the owner's decision to let the models command; an
-        // ended native seat keeps it only to pay for the debrief.
+        grant: {
+          ...request,
+          granted_at_ms: state.now,
+          requests_used: 0,
+          ...(later
+            ? {
+                missions: [
+                  { mission_epoch: request.mission_epoch, since_ms: state.now, requests_used: 0 },
+                ],
+              }
+            : {}),
+        },
+        // The grant is the owner's decision to let the models command; an ended
+        // native seat keeps it only for the debrief and for later missions.
         mode: seatReleased(state.meta) ? "rule" : "llm",
         degraded: null,
         sergeants_suspended: null,
@@ -3384,10 +3485,12 @@ export const makeSessionEngine = Effect.gen(function* () {
       note(
         state,
         seatReleased(state.meta)
-          ? `granted by ${request.granted_by} for ${request.request_budget} request(s); the mission has ended, so the grant only pays for the debrief`
+          ? `granted by ${request.granted_by} for ${request.request_budget} request(s); the mission has ended, so the grant ${
+              later ? "covers the missions that start later" : "only pays for the debrief"
+            }`
           : `llm mode: granted by ${request.granted_by} for ${request.request_budget} request(s)${
               hqSquads(state.meta) ? ", squads on the seat's tasks acknowledged" : ""
-            }`,
+            }${later ? ", for this mission and the ones that start later" : ""}`,
       );
       yield* publish(state);
       yield* commit(state);
@@ -3426,7 +3529,22 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: "llm mode needs a live grant for this session, epoch and faction",
         });
       }
+      // The missions a grant goes on to start as the owner last chose. Also with
+      // the budget spent: an open call may still get its charge back (`settle`).
+      const later =
+        state.meta.grant?.later_missions === true &&
+        state.meta.grant.ended === undefined &&
+        state.meta.grant.expires_at_ms > state.now;
+      const chosenBefore = state.meta.grant?.rules === true ? "rule" : "llm";
+      if (later && state.meta.grant !== null) {
+        const { rules: _, ...grant } = state.meta.grant;
+        state.meta = {
+          ...state.meta,
+          grant: mode === "rule" ? { ...grant, rules: true } : grant,
+        };
+      }
       if (
+        (later && chosenBefore !== mode) ||
         state.meta.mode !== mode ||
         state.meta.degraded !== null ||
         state.meta.sergeants_suspended != null
@@ -3443,7 +3561,12 @@ export const makeSessionEngine = Effect.gen(function* () {
           alarm_at_ms: null,
         };
         recall(state);
-        note(state, `${mode} mode: set by the operator`);
+        note(
+          state,
+          `${mode} mode: set by the operator${
+            later ? ", also for the missions that start later" : ""
+          }`,
+        );
       }
       yield* publish(state);
       yield* commit(state);

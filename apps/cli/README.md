@@ -53,7 +53,8 @@ working directory, terminal and exit code.
 - What a dialog or hint of the web UI would say (what a grant authorizes, whether a debrief will use
   a model, how many players a restart drops) goes to stderr, so stdout stays the answer.
 - The text says of a state what the war room and the Models page say, from the same functions: a grant
-  is `spent`, `expired` or `about to end` (10 minutes or a tenth of its budget left), a tier at its cap
+  is `spent`, `expired` or `about to end` (10 minutes or a tenth of its budget left), covers this
+  mission only or later ones too (`--later-missions`) or did not reach this one, a tier at its cap
   refuses calls, a decision without an intent is `Deciding…` or says why there is none, a decision or
   command of an earlier mission names its `epoch`, and a list of decisions or commands that is cut
   says so.

@@ -629,7 +629,8 @@ change, the task's completion and the victory.
 (`StavkaHq.GetOnTaskMade()`), at most two squads:
 
 - It recruits the faction's own catalog group (`Group_US_FireTeam`,
-  `Group_USSR_FireGroup`) at the nearest held base with a BARRACKS service.
+  `Group_USSR_FireGroup`) at the HQ or a held base with a BARRACKS service, the
+  nearest to the task that can pay.
 - It walks the squad to open ground on the soldiers' navmesh at the task's base
   with a Move waypoint. On arrival it switches to a Defend waypoint, so the
   squad stays in the seizing area while the game's timer runs.
@@ -661,12 +662,18 @@ change, the task's completion and the victory.
   marker.
   No supplies are made and none are refunded. If a check before the spawn
   fails, nothing is spawned or charged.
-- **Recruitment at the HQ.** This is an exception approved for the cold start.
-  A Conflict HQ has no barracks, so while the faction holds no base with
-  barracks, a squad is recruited at its own HQ at the same price, from the
-  HQ's supplies, at the HQ's player respawn point (`SCR_SpawnPoint`). An HQ
-  without one recruits nothing. Once it holds a barracks, a shortfall there
-  never falls back to the HQ.
+- **Where it recruits.** A Conflict HQ has no barracks, and no barracks of
+  Everon's control points sells a squad (1.9.0.42). So a squad is recruited at
+  the players' respawn point (`SCR_SpawnPoint`) of the HQ or of a held base with
+  a barracks, at the same price, from that base's supplies. Of those that can
+  pay and keep what stays for the players, it is the one nearest to the task.
+  - Only where the game lets the faction's players respawn now: a base in radio
+    contact with the HQ that nobody is capturing.
+  - A barracks that does sell the squad, for example another addon's, comes
+    first, wherever it is, and the squad appears on its spawn slot.
+  - A build's crew walks to its truck, so it is not recruited farther from the
+    truck than the HQ is. If the HQ cannot pay then, the crew waits for the HQ's
+    next supplies.
 - **What stays for the players.** A recruitment leaves at the base that pays it
   what the base charges a player (`StavkaHqSquads.SupplyReserve(base)`), in the
   game's prices on 1.9.0.42, the same for both sides:
@@ -707,8 +714,9 @@ change, the task's completion and the victory.
   - supplies consumption is on;
   - the base can pay;
   - `GetFreeSlot` returns a free spawn slot.
-  The squad appears on that slot. If no held barracks passes, there is no
-  recruitment and no fallback to the HQ.
+  Where the barracks does not offer the squad, as no stock one does, the base
+  recruits at its respawn point. Where it does and another gate fails, the base
+  recruits nothing.
 - **Gates it cannot apply.** These read a human requester's player
   controller, so they are not applied, and no player is faked for them:
   - `RankCheck`, the requester's rank;
@@ -832,10 +840,10 @@ stopped one, with its counters.
 **Log.**
 
 ```text
-[Stavka] HQ squads US: recruited sq-US-1 ({84E5BBAB25EA23E5}Prefabs/Groups/BLUFOR/Group_US_FireTeam.et) at its HQ #AR-Campaign_MapLocation_MOB (the faction holds no base with barracks) for task US_SeizeCampaignMilitaryBase_54; catalog price 300, supplies 1000 -> 700.
+[Stavka] HQ squads US: recruited sq-US-1 ({84E5BBAB25EA23E5}Prefabs/Groups/BLUFOR/Group_US_FireTeam.et) at its HQ #AR-Campaign_MapLocation_MOB for task US_SeizeCampaignMilitaryBase_54; catalog price 300, supplies 1000 -> 700.
 [Stavka] HQ squads US: sq-US-1 moves on #AR-Campaign_MapLocation_Pier_Laruns for task US_SeizeCampaignMilitaryBase_54, 313 m away (from <...> to <...>, on navmesh).
 [Stavka] HQ squads US: sq-US-1 holds #AR-Campaign_MapLocation_Pier_Laruns.
-[Stavka] HQ squads USSR: no recruitment: the HQ, with no held barracks, has 700 supplies, below the price 300 and the 470 it keeps.
+[Stavka] HQ squads USSR: no recruitment: no held base can raise a squad for 300 supplies; #AR-Campaign_MapLocation_MOB has 700 and keeps 470.
 [Stavka] Capacity v1 f=US live=2 chars=8 tasks=1 assigned=2 moving=2 stuck=0 reached=0 captures=0 spawn_fail=0 refused_res=0 refused_cap=0 lost=0 wp_drop=0 orders=2 lag_ms=0
 ```
 
