@@ -164,9 +164,6 @@ export const commands: Readonly<Record<string, PlayerCommand>> = {
           });
         }
         const play = yield* openPlay;
-        // Off the test server the game shows its main menu, where a click could
-        // start or join something else.
-        yield* play.player;
         const done = yield* play.act(...steps);
         yield* Console.log(done.map(({ step, took_ms }) => `${step}: ${took_ms} ms`).join("\n"));
       }),

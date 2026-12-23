@@ -16,6 +16,8 @@ const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 const RUN = "tear";
 /** The view turns by a degree for so many mouse points, as measured in the game. */
 const POINTS_PER_DEGREE = 12.6;
+/** Nobody looks further up or down than this. */
+const HIGHEST = 80;
 const METRES_PER_SECOND = 4;
 const TICK_MS = 50;
 
@@ -30,7 +32,7 @@ export interface Ran {
   readonly args: ReadonlyArray<string>;
   readonly code: number | null;
   readonly said: string;
-  /** Steps that reached the keyboard and mouse. */
+  /** Steps that reached the keyboard and mouse, but for a wait or letting go of a key. */
   readonly steps: number;
   /** Keys still down when the command hung up. */
   readonly held: ReadonlyArray<string>;
@@ -54,6 +56,7 @@ export interface Snap {
   readonly player: Player;
   readonly at: readonly [number, number];
   readonly looks: number;
+  readonly up: number;
   /** Of the last action, when that ran a command. */
   readonly ran: Ran | null;
 }
@@ -92,12 +95,13 @@ const tick = (trial: Trial): void => {
 
 const step = async (trial: Trial, words: ReadonlyArray<string>): Promise<void> => {
   const [name = "", one = "0", two = "0", three = "0"] = words;
-  trial.steps++;
+  if (name !== "up" && name !== "wait") trial.steps++;
   if (name === "down") trial.down.add(one);
   if (name === "up") trial.down.delete(one);
   if (name === "turn") {
     trial.looks = (((trial.looks + Number(one) / POINTS_PER_DEGREE) % 360) + 360) % 360;
-    trial.up -= Number(two) / POINTS_PER_DEGREE;
+    const up = trial.up - Number(two) / POINTS_PER_DEGREE;
+    trial.up = Math.max(-HIGHEST, Math.min(HIGHEST, up));
     await sleep(Number(three));
   }
   if (name === "wait") await sleep(Number(one));
@@ -166,7 +170,10 @@ export const player = () =>
         report(root),
         `${JSON.stringify({ kind: "world", t: now, utc: Math.floor(now), ...world })}\n`,
       );
-      writeFileSync(join(root, "session.json"), JSON.stringify({ run: RUN, recording: RUN }));
+      writeFileSync(
+        join(root, "session.json"),
+        JSON.stringify({ run: RUN, recording: RUN, launcher: 0 }),
+      );
       const server = createServer((socket) => listen(trial, socket));
       const trial: Trial = {
         root,
@@ -200,8 +207,8 @@ export const player = () =>
       return null;
     },
     settle: () => Promise.resolve(),
-    observe: ({ player: is, at, looks, ran }) =>
-      Promise.resolve({ player: is, at: [...at] as const, looks, ran }),
+    observe: ({ player: is, at, looks, up, ran }) =>
+      Promise.resolve({ player: is, at: [...at] as const, looks, up, ran }),
     close(trial) {
       clearInterval(trial.timer);
       trial.server.close();

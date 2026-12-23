@@ -46,6 +46,30 @@ const running = (container: string) =>
     Effect.map((names) => names.split("\n").includes(container)),
   );
 
+/**
+ * Whether the process `up` left behind still waits for a slot or runs this
+ * session's server. Its number may be another process's by now; the run's name
+ * after `player-server` is this session's alone.
+ */
+const launched = ({ run, launcher }: Session) =>
+  Effect.try({
+    try: () => readFileSync(`/proc/${launcher}/cmdline`, "utf8").split("\0"),
+    catch: () => new NotReady({ message: `process ${launcher} has ended` }),
+  }).pipe(
+    Effect.map((words) =>
+      words.some((word, at) => word.endsWith("/player-server") && words[at + 1] === run),
+    ),
+    Effect.catchTag("NotReady", () => Effect.succeed(false)),
+  );
+
+/** End it, and the server's container, whose name carries the run too. True when both are gone. */
+const ends = (session: Session) =>
+  Effect.gen(function* () {
+    const container = serverContainer(session.run);
+    yield* captureOutput("podman", ["rm", "-f", "-t", "5", "--ignore", container]);
+    return !(yield* launched(session));
+  }).pipe(Effect.catchTag("NotReady", () => Effect.succeed(false)));
+
 /** Whether a read of the report works yet. */
 const works = <A>(read: Effect.Effect<A, NotReady>) =>
   read.pipe(
@@ -76,27 +100,30 @@ export const up = (name: string | undefined, parameters: ReadonlyArray<string>) 
     if (existsSync(serverRoot(run)) || existsSync(playDirectory(run))) {
       return yield* new Usage({ message: `there was a run '${run}' already; take another name` });
     }
-    const session: Session = { run, recording: run };
     yield* note(run, { what: "up", parameters });
-    // The server outlives this command: a session of its own, its output in a file.
+    // The server outlives this command: a session and process group of its own,
+    // whose number `down` ends it by, and its output in a file.
     const slotLog = join(playDirectory(run), "slot.log");
-    const detached = 'log="$1"; shift; exec "$@" >"$log" 2>&1 < /dev/null';
+    const detached = 'log="$1"; shift; setsid "$@" >"$log" 2>&1 < /dev/null & echo $!';
     const server = [bin("test-slot"), "--wait", String(SLOT_SECONDS), bin("player-server"), run];
-    yield* captureOutput("setsid", [
-      "-f",
-      "bash",
-      "-c",
-      detached,
-      "player-up",
-      slotLog,
-      ...server,
-      ...parameters,
-    ]);
+    const launcher = Number(
+      yield* captureOutput("bash", [
+        "-c",
+        detached,
+        "player-up",
+        slotLog,
+        ...server,
+        ...parameters,
+      ]),
+    );
+    const session: Session = { run, recording: run, launcher };
     writeFileSync(SESSION_FILE, JSON.stringify(session), { mode: 0o600 });
     yield* Console.error(`player: starting the server of '${run}' in a test slot`);
     const report = reportFile(run);
-    const started = yield* until(works(readWorld(report)), (ok) => ok, SLOT_SECONDS + 60);
-    if (!started.ok) {
+    const writes = works(readWorld(report));
+    const over = Effect.all([writes, launched(session)]).pipe(Effect.map(([ok, on]) => ok || !on));
+    yield* until(over, (is) => is, SLOT_SECONDS + 60);
+    if (!(yield* writes)) {
       return yield* new NotReady({ message: `no server: ${readFileSync(slotLog, "utf8").trim()}` });
     }
     yield* gameClient(session, "start");
@@ -227,9 +254,14 @@ export const down = Effect.gen(function* () {
     }).pipe(Effect.catchTag("NotReady", ({ message }) => Effect.succeed(message)));
     yield* gameClient(session, "stop");
   }
-  // The server's own container only: its name carries the run.
-  if (yield* running(serverContainer(session.run))) {
-    yield* captureOutput("podman", ["stop", "-t", "5", serverContainer(session.run)]);
+  // The server runs, starts this moment or still waits for its slot.
+  if (yield* launched(session)) {
+    yield* captureOutput("kill", ["-TERM", "--", `-${session.launcher}`]).pipe(Effect.ignore);
+  }
+  if (!(yield* until(ends(session), (gone) => gone, 30)).ok) {
+    return yield* new NotReady({
+      message: `process ${session.launcher} still runs the server of '${session.run}'; \`pnpm player down\` again`,
+    });
   }
   rmSync(SESSION_FILE, { force: true });
   yield* Console.log(

@@ -22,6 +22,8 @@ export const Session = Schema.Struct({
   run: Schema.String,
   /** The recording's stream id, under `evidence/capture`. */
   recording: Schema.String,
+  /** The process that waits for a test slot and then runs the server in it (session.ts). */
+  launcher: Schema.Int,
 });
 export type Session = typeof Session.Type;
 
@@ -72,6 +74,7 @@ export interface Body {
 
 export interface Play {
   readonly session: Session;
+  /** Keyboard and mouse; refused while the test server has no player, except to let go of keys. */
   readonly act: (
     ...steps: ReadonlyArray<string>
   ) => Effect.Effect<ReadonlyArray<DoneStep>, HandFailedOrNotReady>;
@@ -124,6 +127,9 @@ export const see = (
     options.area ?? { x: 0, y: 0, ...DISPLAY },
   );
 
+/** Steps that press, click and move nothing. */
+const letsGo = (steps: ReadonlyArray<string>) => steps.every((step) => /^(up|wait) /.test(step));
+
 /** The hand, the report and the camera of the open session. */
 export const openPlay: Effect.Effect<
   Play,
@@ -138,7 +144,10 @@ export const openPlay: Effect.Effect<
   return {
     session,
     act: (...steps) =>
-      hand.act(steps).pipe(
+      // Off the test server the game shows its main menu, where a click could
+      // start or join something else.
+      (letsGo(steps) ? Effect.void : player).pipe(
+        Effect.andThen(hand.act(steps)),
         Effect.tap((done) => note(session.run, { what: "act", steps: done })),
         Effect.tapError((error) =>
           note(session.run, { what: "act", failed: error.message, asked: steps }),

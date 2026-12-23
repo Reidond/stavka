@@ -709,9 +709,10 @@ is near), `see` (a picture, its path printed), then a skill (`walk X Z`,
   ("Test slots", above): this checkout's addons on Everon, the scripted
   commander of `mods/StavkaTools`, a network of its own, no published port. The
   client joins that network and nothing else, there is no command that names a
-  server, and `act` is refused while no player is on that server, because the
-  game shows its main menu then. `up` refuses while a client runs that it did
-  not start: Steam knows one account, and it may be somebody's.
+  server, and nothing is pressed or clicked while no player is on that server,
+  because the game shows its main menu then. `up` refuses while a client runs
+  that it did not start: Steam knows one account, and it may be somebody's.
+  `down` also ends an `up` that still waits for its slot.
 - **What it knows** beside the picture is the report the test server writes
   (`StavkaReporter.c`, `mods/StavkaTools/README.md`): place, view, side, group,
   vehicle, the tasks, Stavka's squads, who has the commander role. It is used to

@@ -31,10 +31,11 @@ export const turn = (play: Play, to: number, up?: number) =>
       yield* play.act(`turn ${points(right)} ${-points(higher)} ${over}`, `wait ${REPORT_MS}`);
     }
     const { looks, up: now } = yield* play.body;
-    if (Math.abs(turnTo(looks, to)) < 2) return;
+    const high = up === undefined || Math.abs(up - now) < 2;
+    if (Math.abs(turnTo(looks, to)) < 2 && high) return;
     return yield* new SkillFailed({
       skill: "turn",
-      message: `asked for ${round(to)}, looks at ${round(looks)} (${round(now)} up)`,
+      message: `asked for ${round(to)}${up === undefined ? "" : ` (${round(up)} up)`}, looks at ${round(looks)} (${round(now)} up)`,
     });
   });
 
