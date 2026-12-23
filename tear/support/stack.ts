@@ -429,7 +429,8 @@ export class Stack {
 
   /**
    * Every Durable Object is evicted: it stops with whatever it was waiting for
-   * and starts again from its storage, as after a deployment.
+   * and starts again from its storage, as after a deployment. An alarm this
+   * interrupted has run again when it returns (`stack-process.mjs`).
    */
   async evict(): Promise<void> {
     const response = await fetch(`${this.info.controlUrl}/__control/evict`, { method: "POST" });
