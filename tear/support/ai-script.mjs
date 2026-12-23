@@ -42,6 +42,16 @@ const parse = (text) => {
   }
 };
 
+/** What an Anthropic request allows the model to spend; each `null` where the request does not say. */
+const limitsOf = (text) => {
+  const inputs = parse(text)?.inputs;
+  return {
+    max_tokens: inputs?.max_tokens ?? null,
+    effort: inputs?.output_config?.effort ?? null,
+    thinking: inputs?.thinking?.type ?? null,
+  };
+};
+
 /** A provider's well-formed answer to this request (see `wellFormed` above). */
 const wellFormed = (model, text) => {
   const inputs = parse(text)?.inputs ?? {};
@@ -237,6 +247,7 @@ export const scriptControl = (url, request, response, readBody, json) => {
           model,
           path,
           length: text.length,
+          limits: limitsOf(text),
           entry,
           closed,
           ...(by === null ? {} : { body: parse(text) }),

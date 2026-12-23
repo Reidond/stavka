@@ -364,6 +364,10 @@ const control = createServer((request, response) => {
       .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
       .catch((cause) => json(response, 500, { error: String(cause) }));
   }
+  if (url.pathname === "/__control/logs" && request.method === "GET") {
+    const contains = url.searchParams.get("contains") ?? "";
+    return json(response, 200, { lines: logged.filter((line) => line.includes(contains)) });
+  }
   // One run of the app's schedule, as the platform starts it.
   if (url.pathname === "/__control/schedule" && request.method === "POST") {
     return void miniflare
@@ -399,6 +403,15 @@ const controlUrl = `http://127.0.0.1:${control.address().port}`;
 // carries the one line the parent reads, so the log goes to stderr.
 const verbose = process.env.STACK_VERBOSE === "1";
 if (verbose) console.log = console.error;
+/** What the Workers logged last, one entry a line: `/__control/logs` searches it. */
+const logged = [];
+/** Every line workerd or a Worker logs: errors and warnings are always printed. */
+const hear = ({ level, message }) => {
+  if (message.includes("abortAllDurableObjects")) interruptedAt = Date.now();
+  if (verbose || level === "error" || level === "warn") console.error(message);
+  logged.push(message);
+  if (logged.length > 5000) logged.splice(0, logged.length - 5000);
+};
 
 // workerd flushes each write of a Durable Object to the disk and does nothing
 // else meanwhile. Setting the alarm that starts a model call is such a write,
@@ -428,10 +441,7 @@ const options = {
   host: "127.0.0.1",
   port: 0,
   ...(verbose ? { log: new Log(LogLevel.DEBUG) } : {}),
-  handleStructuredLogs: ({ level, message }) => {
-    if (message.includes("abortAllDurableObjects")) interruptedAt = Date.now();
-    (level === "error" || level === "warn" ? console.error : console.log)(message);
-  },
+  handleStructuredLogs: hear,
   workers: [
     {
       ...app.worker,
