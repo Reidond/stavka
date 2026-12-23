@@ -194,6 +194,12 @@ After the US release, the game's fill made the second task. A copy with the
 `CreateSeizeTask` guard removed fails ("the seat lists bases the game would
 task"), because the game had already filled them.
 
+A server cannot see a client's map. What it can check, and does, is that
+replication has the component with the header's flag (`Replication.FindItemId`):
+without that no client gets it, whatever the server itself reads. That the
+header, the popup and the line then show takes a client ("What players are told
+about who commands").
+
 With the map header (27 assertions), on 1.9.0.42:
 
 - USSR passed twice.
@@ -414,8 +420,7 @@ the server would send to a US player, to a USSR player and to one of no side.
 **The popup itself** takes a client. Start the server with
 `-stavkaSmokeHqNoticeSpeed 1` as well, which makes the run 27 minutes long, and
 join the US side in the first minute; `pnpm player` does both and checks the
-four (`host/README.md`, "Playing it"). The addon copy needs its
-`resourceDatabase.rdb` (#278). The server's log names each notice as it
+four (`host/README.md`, "Playing it"). The server's log names each notice as it
 is due; the client must show the same four popups, each within a few seconds of
 its line, and log `[Stavka] HQ notice to this player (US): …`:
 

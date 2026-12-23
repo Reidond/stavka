@@ -18,7 +18,6 @@ development-only addon `mods/StavkaTools`, loaded beside this one by
 | File | What it is |
 |---|---|
 | `Worlds/StavkaConflict_Arland.ent` | The world the server and the checks play: a child of the base game's Conflict on Arland (`worlds/MP/CTI_Campaign_Arland.ent`), started on the live server with `-server Worlds/StavkaConflict_Arland.ent`, by path, because a joining client opens that string as a plain path (`host/README.md`, "The world"); the checks name it `{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent` |
-| `Prefabs/Stavka/StavkaHqSeat.et` | What `StavkaHqSeat.c` spawns to show "AI (Stavka)" on every client's map (HQ mode) |
 
 The development world `Worlds/StavkaGM_Arland.ent` and the unused mission header
 `Missions/Stavka_Conflict.conf` are in `mods/StavkaTools`. What ships, file by
@@ -476,13 +475,17 @@ in control when all of these hold:
 - the seat has not been given back;
 - the faction's commander is the AI.
 
-The server spawns one `Prefabs/Stavka/StavkaHqSeat.et`. Its
-`StavkaHqSeatComponent` replicates one bit per faction, so every client sees
-it, players who join later included, and an open map redraws when the bit
-changes. The client draws the suffix only when its own faction's commander is
-still the AI, so a player commander's name shows as the game draws it even
-before the server's bit clears. No role, player name or other map changes. In
-the log:
+`StavkaHqSeat.c` adds one replicated bit per faction to the game mode's own
+`SCR_CampaignFactionCommanderHandlerComponent`, so every client sees it,
+players who join later included, and an open map redraws when the bit changes.
+The addon spawns no replicated prefab of its own: replication refuses one that
+no `resourceDatabase.rdb` lists, and an addon used as loose files has no such
+file ("Attempting to insert an entity with invalid prefab resource GUID" in the
+server's log). The server then has the entity and no client gets it.
+
+The client draws the suffix only when its own faction's commander is still the
+AI, so a player commander's name shows as the game draws it even before the
+server's bit clears. No role, player name or other map changes. In the log:
 
 ```text
 [Stavka] HQ: takeover; the USSR map header reads AI (Stavka) at r1.
@@ -527,8 +530,7 @@ objective), for 8 s:
   radio line for it. A side Stavka never commanded is told nothing.
 
 Each client decides this for its own player from the replicated bit and the
-game's commander id (`StavkaHqSeatComponent.TellPlayer`, `StavkaHqSeatNotice`).
-The server sends nothing for it, and the other side's players see nothing. The
+game's commander id (`StavkaTellPlayer`, `StavkaHqSeatNotice`). The server sends nothing for it, and the other side's players see nothing. The
 player's own setting "show notifications" turns it off, and an open map covers
 it, as with every popup of the game. The client's log has the line
 `[Stavka] HQ notice to this player (US): …`.
