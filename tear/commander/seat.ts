@@ -66,12 +66,21 @@ export const seatConnect = (epoch: number): Call => ({
   body: { ...connect(epoch), hq_mode: true },
 });
 
-/** The next tick with this `hq`, or with none: a delta, unless `whole` or only a full one can follow. */
+/**
+ * The next tick with this `hq`, or with none: a delta, unless `whole` or only
+ * a full one can follow. `lost` is a delta on a tick that never arrived, which
+ * the Commander cannot apply.
+ */
 export const seatTick = (
   game: Game,
   hq: Seat | null,
-  options: { readonly whole?: boolean; readonly receipts?: ReadonlyArray<Receipt> } = {},
+  options: {
+    readonly whole?: boolean;
+    readonly lost?: boolean;
+    readonly receipts?: ReadonlyArray<Receipt>;
+  } = {},
 ): Call => {
+  if (options.lost === true) game.next += 1;
   const tickId = game.next;
   game.next += 1;
   const report = hq === null ? {} : { hq };
@@ -84,7 +93,8 @@ export const seatTick = (
       body: { ...body, snapshot: { ...body.snapshot, ...report } },
     };
   }
-  const body = deltaTick({ epoch: game.epoch, tickId, sinceTick: game.acked, receipts });
+  const sinceTick = options.lost === true ? tickId - 1 : game.acked;
+  const body = deltaTick({ epoch: game.epoch, tickId, sinceTick, receipts });
   return { as: "game", call: "tick", body: { ...body, changes: { ...body.changes, ...report } } };
 };
 

@@ -1,4 +1,4 @@
-import type { HqState, HqTask, ObjectiveState } from "@stavka/protocol";
+import { type HqState, type HqTask, MAX_HQ_OPTIONS, type ObjectiveState } from "@stavka/protocol";
 
 import type { Tactical, World } from "../session/model";
 
@@ -8,28 +8,31 @@ export const TIMELINE_LIMIT = 100;
 /** The general is shown at most this many of the tasks that ended, the newest. */
 export const ENDED_TASKS_LIMIT = 8;
 
+/** This many are kept, as many as a tick can carry, so that all it repeats are known. */
+export const ENDED_TASKS_KEPT = MAX_HQ_OPTIONS;
+
 export type EndedTask = NonNullable<Tactical["ended_tasks"]>[number];
+
+const has = (tasks: ReadonlyArray<{ readonly task_id: string }> = [], id: string) =>
+  tasks.some((task) => task.task_id === id);
 
 /**
  * The tasks a tick reports as ended that are news. The addon repeats one until
  * a tick that carried it is acknowledged; one already kept is a repeat unless
- * its task was made again since and is gone only now.
+ * its task was seen live again since and is gone only now.
  */
 export const newlyEnded = (
   kept: ReadonlyArray<EndedTask>,
   hq: HqState | undefined,
-  before: World,
+  timeline: Timeline | undefined,
   nowMs: number,
-): ReadonlyArray<EndedTask> => {
-  const has = (tasks: ReadonlyArray<{ readonly task_id: string }> = [], id: string) =>
-    tasks.some((task) => task.task_id === id);
-  return (hq?.ended_tasks ?? [])
+): ReadonlyArray<EndedTask> =>
+  (hq?.ended_tasks ?? [])
     .filter(
       ({ task_id }) =>
-        !has(kept, task_id) || (has(before.hq?.tasks, task_id) && !has(hq?.tasks, task_id)),
+        !has(kept, task_id) || (timeline?.tasks[task_id] !== undefined && !has(hq?.tasks, task_id)),
     )
     .map((task) => ({ ...task, at_ms: nowMs }));
-};
 
 /** How the game ended a task, and what it showed then. */
 const endText = ({ outcome, reason }: EndedTask): string =>
@@ -99,6 +102,59 @@ export const taskText = (world: World, task: HqTask): string => {
             : [`built ${activity.build.value} of ${activity.build.required}`]),
         ];
   return `${task.task_id} (${task.kind}${target === undefined ? "" : ` ${target.name}`}): ${doing.join(", ")}`;
+};
+
+/** A task the timeline knew is over, and how, when the addon said it. */
+const overText = (
+  world: World,
+  task: HqTask,
+  known: Timeline["tasks"][string],
+  end: EndedTask | undefined,
+  holders: Timeline["holders"],
+  nowMs: number,
+): string => {
+  const target = world.objectives.find((objective) => objective.id === task.target_id);
+  const most =
+    task.activity === undefined ? "" : `, at most ${count(known.most_men, "man", "men")} at once`;
+  return `task over after ${Math.round((nowMs - known.since_ms) / 1000)} s${end === undefined ? "" : `, ${endText(end)}`}, last ${taskText(world, task)}${most}${target === undefined ? "" : `; the base: ${holderText(target, holders[target.id])}`}`;
+};
+
+/** One that was made and over between two ticks was never among the tasks. */
+const unseenText = (world: World, task: EndedTask): string => {
+  const target = world.objectives.find((objective) => objective.id === task.target_id);
+  return `task over: ${task.task_id} (${task.kind}${target === undefined ? "" : ` ${target.name}`}), ${endText(task)}`;
+};
+
+const added = (timeline: Timeline | undefined, facts: ReadonlyArray<string>, nowMs: number) => {
+  const all = [...(timeline?.facts ?? []), ...facts.map((text) => ({ at_ms: nowMs, text }))];
+  const kept = all.slice(-TIMELINE_LIMIT);
+  return { facts: kept, left_out: (timeline?.left_out ?? 0) + all.length - kept.length };
+};
+
+/**
+ * Adds the ends that came on a delta the Commander could not apply: the addon
+ * has said them now and does not say them again. `world` is the last one it
+ * knows, and a task that is over is new if it comes back.
+ */
+export const rememberEnds = (
+  timeline: Timeline,
+  world: World,
+  nowMs: number,
+  ended: ReadonlyArray<EndedTask>,
+): Timeline => {
+  const over = new Set(ended.map((task) => task.task_id));
+  const facts = ended.map((end) => {
+    const known = timeline.tasks[end.task_id];
+    const task = world.hq?.tasks?.find(({ task_id }) => task_id === end.task_id);
+    return known === undefined || task === undefined
+      ? unseenText(world, end)
+      : overText(world, task, known, end, timeline.holders, nowMs);
+  });
+  return {
+    ...timeline,
+    ...added(timeline, facts, nowMs),
+    tasks: Object.fromEntries(Object.entries(timeline.tasks).filter(([id]) => !over.has(id))),
+  };
 };
 
 const opening = (world: World): string => {
@@ -173,32 +229,17 @@ export const rememberFacts = (
   for (const task of before.hq?.tasks ?? []) {
     const known = timeline?.tasks[task.task_id];
     if (known === undefined || tasks[task.task_id] !== undefined) continue;
-    const target = world.objectives.find((objective) => objective.id === task.target_id);
     const end = ended
       .filter(({ task_id, at_ms }) => task_id === task.task_id && at_ms >= known.since_ms)
       .at(-1);
-    const most =
-      task.activity === undefined ? "" : `, at most ${count(known.most_men, "man", "men")} at once`;
-    facts.push(
-      `task over after ${Math.round((nowMs - known.since_ms) / 1000)} s${end === undefined ? "" : `, ${endText(end)}`}, last ${taskText(world, task)}${most}${target === undefined ? "" : `; the base: ${holderText(target, holders[target.id])}`}`,
-    );
+    facts.push(overText(world, task, known, end, holders, nowMs));
   }
 
-  // One that was made and over between two ticks was never among the tasks.
+  // The first report also tells of those that came before it.
   for (const task of ended) {
-    if (task.at_ms !== nowMs || timeline?.tasks[task.task_id] !== undefined) continue;
-    const target = world.objectives.find((objective) => objective.id === task.target_id);
-    facts.push(
-      `task over: ${task.task_id} (${task.kind}${target === undefined ? "" : ` ${target.name}`}), ${endText(task)}`,
-    );
+    if (timeline?.tasks[task.task_id] !== undefined) continue;
+    if (timeline === undefined || task.at_ms === nowMs) facts.push(unseenText(world, task));
   }
 
-  const all = [...(timeline?.facts ?? []), ...facts.map((text) => ({ at_ms: nowMs, text }))];
-  const kept = all.slice(-TIMELINE_LIMIT);
-  return {
-    facts: kept,
-    left_out: (timeline?.left_out ?? 0) + all.length - kept.length,
-    holders,
-    tasks,
-  };
+  return { ...added(timeline, facts, nowMs), holders, tasks };
 };

@@ -1,8 +1,9 @@
 // Pass 1. The native seat's model is shown how its last tasks ended
 // (`packages/protocol/README.md`, "How a native task ended"): the newest first,
-// at most eight, each with the outcome and the reason the addon gave, and with
-// instructions that say how to read them. While the addon reports none, as an
-// older one never does, neither the situation nor the instructions name them.
+// at most eight, each once with the outcome and the reason the addon gave, and
+// with instructions that say how to read them. The addon says the same ends
+// again when no answer reached it. While it reports none, as an older one never
+// does, neither the situation nor the instructions name them.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -14,7 +15,10 @@ import { ENDS, seatConnect, type SeatEnd, seatTick, SEIZE_FARM } from "./seat.ts
 
 type Act =
   /** A tick with this many tasks that ended, each of another id. */
-  { readonly op: "tick"; readonly ends: number } | { readonly op: "answer"; readonly call: string };
+  | { readonly op: "tick"; readonly ends: number }
+  /** A tick with the same ends as the one before. */
+  | { readonly op: "again" }
+  | { readonly op: "answer"; readonly call: string };
 
 interface State {
   /** Marks this trial's option: the provider also sees calls of an earlier trial's session. */
@@ -24,6 +28,8 @@ interface State {
   game: Game;
   /** Every end the game reported, newest first. */
   ends: string[];
+  /** The ends the last tick carried, oldest first. */
+  sent: ReadonlyArray<SeatEnd>;
   /** The same as it was after each tick, by the mission time the tick carried. */
   reported: Record<number, ReadonlyArray<string>>;
   seen: string[];
@@ -57,6 +63,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     grantSent: false,
     game: newGame(),
     ends: [],
+    sent: [],
     reported: {},
     seen: [],
     round: { step: -1, answers: false },
@@ -64,7 +71,8 @@ export default test<Act, State, { stavka: typeof stack }>({
   choices: (w): Choice<Act>[] => [
     choice<Act>({ op: "tick", ends: 0 }),
     choice<Act>({ op: "tick", ends: 1 }, 2),
-    choice<Act>({ op: "tick", ends: 5 }),
+    choice<Act>({ op: "tick", ends: 12 }, 2),
+    ...(w.state.sent.length > 0 ? [choice<Act>({ op: "again" }, 6)] : []),
     ...w.calls
       .filter((call) => shownIn(call, w.state.nonce) !== null)
       .map((call) => choice<Act>({ op: "answer", call: call.id }, 5)),
@@ -104,22 +112,24 @@ export default test<Act, State, { stavka: typeof stack }>({
       return void send(grant(state.game.epoch, 20));
     }
     // A game starts with no task, so the first question comes before any end.
-    const ends = state.game.next === 0 ? 0 : action.ends;
-    const ended = Array.from({ length: ends }, (_, index): SeatEnd => {
-      const number = state.ends.length + index + 1;
-      return {
-        task_id: `task-${number}`,
-        kind: "seize",
-        target_id: SEIZE_FARM.target_id,
-        ...ENDS[number % ENDS.length]!,
-      };
-    });
-    state.ends = [...ended.map(line).reverse(), ...state.ends];
+    if (action.op === "tick") {
+      const ends = state.game.next === 0 ? 0 : action.ends;
+      state.sent = Array.from({ length: ends }, (_, index): SeatEnd => {
+        const number = state.ends.length + index + 1;
+        return {
+          task_id: `task-${number}`,
+          kind: "seize",
+          target_id: SEIZE_FARM.target_id,
+          ...ENDS[number % ENDS.length]!,
+        };
+      });
+      state.ends = [...state.sent.map(line).reverse(), ...state.ends];
+    }
     const tick = seatTick(state.game, {
       revision: 1,
       seat: "vacant",
       options: [{ ...SEIZE_FARM, label: `Farm ${state.nonce}` }],
-      ...(ended.length === 0 ? {} : { ended_tasks: ended }),
+      ...(state.sent.length === 0 ? {} : { ended_tasks: state.sent }),
     });
     const { snapshot, changes } = (tick as Extract<Call, { as: "game" }>).body as Record<
       "snapshot" | "changes",

@@ -100,7 +100,13 @@ import {
 } from "../brain/sergeant";
 import { stoodAt } from "../brain/standstill";
 import { raiseDefenders, rememberDefenders } from "../brain/strength";
-import { ENDED_TASKS_LIMIT, newlyEnded, rememberFacts } from "../brain/timeline";
+import {
+  ENDED_TASKS_KEPT,
+  ENDED_TASKS_LIMIT,
+  newlyEnded,
+  rememberEnds,
+  rememberFacts,
+} from "../brain/timeline";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
@@ -1733,7 +1739,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             ({ id: base, status }) => base === id && status !== "neutral",
           ),
         ),
-        ended: state.tactical.ended_tasks ?? [],
+        ended: (state.tactical.ended_tasks ?? []).slice(-ENDED_TASKS_LIMIT),
         nowMs: now,
         pending: open,
         recent: decisions.map((decision) => ({
@@ -3000,19 +3006,19 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       const lost = requestFull ? [] : rememberGround(state);
       // The addon sends an end until a tick is answered, applied or not.
-      const kept = state.tactical.ended_tasks ?? [];
-      const endedTasks = [...kept, ...newlyEnded(kept, hq, worldBefore, now)];
-      if (endedTasks.length > kept.length) {
-        state.tactical = {
-          ...state.tactical,
-          ended_tasks: endedTasks.slice(-ENDED_TASKS_LIMIT),
-        };
-      }
+      const { timeline, ended_tasks: kept = [] } = state.tactical;
+      const news = newlyEnded(kept, hq, timeline, now);
+      const endedTasks = [...kept, ...news].slice(-ENDED_TASKS_KEPT);
+      if (news.length > 0) state.tactical = { ...state.tactical, ended_tasks: endedTasks };
       if (!requestFull && !state.meta.mission_ended) {
-        const { timeline } = state.tactical;
         state.tactical = {
           ...state.tactical,
           timeline: rememberFacts(timeline, worldBefore, state.world, now, endedTasks),
+        };
+      } else if (news.length > 0 && timeline !== undefined && !state.meta.mission_ended) {
+        state.tactical = {
+          ...state.tactical,
+          timeline: rememberEnds(timeline, state.world, now, news),
         };
       }
       state.meta = {

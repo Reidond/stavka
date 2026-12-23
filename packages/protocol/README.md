@@ -230,8 +230,9 @@ An entry is `{ task_id, kind, target_id?, outcome, reason? }`:
 The addon sends an entry on every tick until one that carried it is
 acknowledged, and keeps the newest 16. The Commander takes the entries of every
 tick it answers with 200, also of a delta it could not apply. An entry it
-already has is a repeat and counts once, unless the task was made again under
-the same id since and is gone only now.
+already has is a repeat and counts once, unless a tick showed the task live again
+under the same id since and it is gone only now. It keeps the newest 32, as many
+as a tick can carry.
 
 Every pairing of old and new works: an old Commander never asks, so a new addon
 sends the `hq` it always sent; an old addon ignores the request, and the
