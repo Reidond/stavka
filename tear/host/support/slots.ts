@@ -56,6 +56,17 @@ const waiting = (trial: Trial, kind: Kind): ReadonlyArray<Job> =>
 const running = (trial: Trial): ReadonlyArray<Job> =>
   trial.jobs.filter((job) => job.slot !== null && !ended(job));
 
+/**
+ * What a job is started with. The suite itself may run in a slot of the real
+ * host, whose number is not this job's.
+ */
+const environment = (trial: Trial, quiet: string): NodeJS.ProcessEnv => ({
+  ...process.env,
+  STAVKA_TEST_SLOT: undefined,
+  STAVKA_HOST_ROOT: trial.root,
+  STAVKA_SLOT_QUIET: quiet,
+});
+
 /** How a test ended that found the host busy, and whether its command ran. */
 export interface GaveUp {
   readonly exit: number | null;
@@ -66,11 +77,7 @@ const startBusy = (trial: Trial): Promise<GaveUp> =>
   new Promise((done, fail) => {
     const child = spawn(SCRIPT, ["--wait", "0", "echo", "ran"], {
       // More GiB than any machine has available.
-      env: {
-        ...process.env,
-        STAVKA_HOST_ROOT: trial.root,
-        STAVKA_SLOT_QUIET: "1000000 100000 101",
-      },
+      env: environment(trial, "1000000 100000 101"),
       stdio: ["ignore", "pipe", "ignore"],
     });
     let said = "";
@@ -86,11 +93,7 @@ const start = (trial: Trial, kind: Kind): void => {
       : ["flock", [join(trial.root, "lock"), ...JOB]];
   const child = spawn(command, args, {
     // This machine is not the game host: a slot must not depend on its load.
-    env: {
-      ...process.env,
-      STAVKA_HOST_ROOT: trial.root,
-      STAVKA_SLOT_QUIET: "0 100000 101",
-    },
+    env: environment(trial, "0 100000 101"),
   });
   const job: Job = { kind, child, slot: null };
   trial.jobs.push(job);
