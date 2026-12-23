@@ -9,8 +9,8 @@
 //   after, also once the addon has said that the commander seat went back to
 //   the game; there are no sides.
 // - each-side-told: `bridges` has one entry for each side, each with what its
-//   own lines say, whatever the other side does. A stop that names no side is
-//   an entry of its own, without one.
+//   own lines say, whatever the other side does. A stop that names no side, as
+//   an older addon printed some, is an entry of its own, without one.
 // - whole-as-its-worst-side: `bridge` is then the side that is worst off, and
 //   `bridge_connected` holds only when both are connected.
 // - doctor-tells-each: `doctor` has one finding for each bridge, a warning for
@@ -34,15 +34,17 @@ const SAID = {
   connects: "Commander connected.",
   ticks: "Snapshot acknowledged: tick=60",
   retries: "Request failed; retry in 2 seconds.",
-  // Of these neither side says whose they are.
   terrain: "Native terrain accepted.",
   "too large": "Protocol envelope exceeds native REST limit; bridge stopped.",
+  "no headers": "REST headers rejected.",
   refused: "Bridge stopped after HTTP 403; inspect server configuration.",
   "grant ends": "HQ: last receipts delivered; bridge stopped.",
 } as const;
 type Said = keyof typeof SAID;
 const ALL = Object.keys(SAID) as ReadonlyArray<Said>;
-const UNNAMED: ReadonlyArray<Said> = ["terrain", "too large"];
+/** What names no side with both seats on, and what of the rest did not in an addon from before 2026-12-24. */
+const UNNAMED: ReadonlyArray<Said> = ["terrain"];
+const ONCE_UNNAMED: ReadonlyArray<Said> = ["too large", "no headers"];
 
 /** What the addon says once a bridge that stopped had the commander seat; the end of a grant gives it back before. */
 const seatBack = (side: Side): string =>
@@ -50,7 +52,13 @@ const seatBack = (side: Side): string =>
 
 type Act =
   /** A mission starts in the running process, with one seat or with both, of which one may not start. */
-  | { readonly op: "mission"; readonly both: boolean; readonly lacks: Side | null }
+  | {
+      readonly op: "mission";
+      readonly both: boolean;
+      readonly lacks: Side | null;
+      /** The addon is from before each stop named its side. */
+      readonly older: boolean;
+    }
   /** The bridge says something; of a server with both seats on, the one of this side. */
   | { readonly op: "says"; readonly side: Side; readonly said: Said }
   /** A player's name or chat gets into a line of the game's own. */
@@ -144,6 +152,7 @@ const agent = host<Agent, ReadonlyArray<string> | Left050, null, Told>({
 interface Mission {
   epoch: number;
   both: boolean;
+  older: boolean;
   /** By side; of a mission with one seat, the first is the only one. */
   bridges: Record<Side, Bridge>;
   /** Those that stopped, which say nothing until the next mission. */
@@ -152,7 +161,8 @@ interface Mission {
   unnamed: boolean;
 }
 
-const stops = (said: Said): boolean => ["refused", "grant ends", "too large"].includes(said);
+const stops = (said: Said): boolean =>
+  ["refused", "grant ends", "too large", "no headers"].includes(said);
 
 const after = (bridge: Bridge, said: Said): Bridge =>
   said === "retries"
@@ -185,11 +195,16 @@ export default test<Act, { mission: Mission | null }, { agent: typeof agent }>({
   state: () => ({ mission: null }),
   choices: (w): Choice<Act>[] => {
     const { mission } = w.state;
+    const older = g.element([false, true]);
+    const both = g.constant(true);
+    const lacks = g.frequency<Side | null>(
+      [2, g.constant<Side | null>(null)],
+      [1, g.element(SIDES)],
+    );
+    const op = g.constant("mission" as const);
     const missions = [
-      choice<Act>({ op: "mission", both: true, lacks: null }, mission === null ? 3 : 1),
-      choice<Act>({ op: "mission", both: true, lacks: "US" }),
-      choice<Act>({ op: "mission", both: true, lacks: "USSR" }),
-      choice<Act>({ op: "mission", both: false, lacks: null }),
+      generated<Act>("mission", g.object({ op, both, lacks, older }) as never, 3),
+      choice<Act>({ op: "mission", both: false, lacks: null, older: false }),
     ];
     if (mission === null) return missions;
     const up = (mission.both ? SIDES : SIDES.slice(0, 1)).filter(
@@ -224,7 +239,7 @@ export default test<Act, { mission: Mission | null }, { agent: typeof agent }>({
       `[Stavka] ${both ? `${side}: ` : ""}${text}`;
     const script = (text: string) => `SCRIPT       : ${text}`;
     if (action.op === "mission") {
-      const { both, lacks } = action;
+      const { both, lacks, older } = action;
       const epoch = (mission?.epoch ?? 0) + 1;
       const begun: Bridge = {
         state: "connecting",
@@ -234,7 +249,7 @@ export default test<Act, { mission: Mission | null }, { agent: typeof agent }>({
       const none: Bridge = { state: "stopped", mission_epoch: null, stopped_http_status: null };
       const bridges = { US: begun, USSR: begun, ...(lacks === null ? {} : { [lacks]: none }) };
       const silent = lacks === null ? [] : [lacks];
-      w.state.mission = { epoch, both, bridges, silent, unnamed: false };
+      w.state.mission = { epoch, both, older, bridges, silent, unnamed: false };
       const both_seats =
         "[Stavka] HQ dual: both commander seats, US as BLUFOR and OPFOR as USSR, session s-1.";
       w.hosts.agent.send([
@@ -242,7 +257,13 @@ export default test<Act, { mission: Mission | null }, { agent: typeof agent }>({
         ...(both ? SIDES : SIDES.slice(0, 1)).flatMap((side) =>
           side === lacks
             ? [
-                script("[Stavka] HQ mode could not start; bridge disabled, the game is vanilla."),
+                script(
+                  line(
+                    side,
+                    "HQ mode could not start; bridge disabled, the game is vanilla.",
+                    !older,
+                  ),
+                ),
                 script(
                   `[Stavka] HQ dual: the ${side} bridge did not start; that seat stays the game's.`,
                 ),
@@ -257,7 +278,8 @@ export default test<Act, { mission: Mission | null }, { agent: typeof agent }>({
     }
     if (mission === null) return;
     const { side, said } = action;
-    const unnamed = mission.both && UNNAMED.includes(said);
+    const unnamed =
+      mission.both && (UNNAMED.includes(said) || (mission.older && ONCE_UNNAMED.includes(said)));
     const text = line(side, SAID[said], mission.both && !unnamed);
     if (action.op === "player") {
       w.hosts.agent.send([script(`Player '${text}' joined`)]);
