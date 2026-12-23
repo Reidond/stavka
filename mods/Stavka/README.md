@@ -1164,7 +1164,9 @@ Everything comes from the game:
   order, spanning 3 s of game time from the first one (which earns
   nothing). A bad or missing sample, a new order, a stage change or a lapse
   of control starts it again. A truck that stops closer than
-  12 m to the point is moved clear of it up to twice. A stall within 60 m of
+  12 m to the point is moved clear of it up to twice, to within 4 m of the spot
+  20 m off (within the usual 8 m it would already stand there); it stands still
+  only once the move had its time to start (below). A stall within 60 m of
   the point spends its one new move (below) on another parking approach
   instead of the same target, at most once per delivery. Candidates lie
   20 m from the point, 45 to 180 degrees round from the failed approach; a
@@ -1236,7 +1238,8 @@ parts, each vehicle's crew and those on foot, and only the last end the order,
 so from then on he follows as one of the truck's crew
 (`AIGroupMovementComponent.MoveAgentToHandler`, as the game does when a soldier
 gets in) until the drive is over. The 120 s without progress below still bound
-this.
+this. Nearer than that, a truck that stands 6 s without an order and without
+having arrived is stalled at once, not after 120 s.
 
 A delivery that cannot happen is reported once per task
 (`StavkaHqConstruction.TruckUnavailable`) with one of `no_truck`, `no_squad`,

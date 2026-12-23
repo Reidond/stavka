@@ -944,7 +944,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
       // The offer needs STOPPED_SECONDS of game time between the first and
       // the latest of unbroken valid samples (crewed, standing, inside the
       // parking band itself, same order), whatever the drive's target; the
-      // too-close repark keeps its own standstill count (Arrived).
+      // too-close repark keeps its own standstill count (Arrived), and a truck
+      // that is only starting on such a move is not standing yet.
       bool inBand = fromPoint <= PARK_RADIUS && fromPoint >= PARK_MIN;
       float sampleAt = StavkaHqSquads.Now();
       if (!inBand || Speed(delivery.truck) > STOPPED_SPEED || !Crewed(delivery) || (delivery.parkOrder >= 0 && delivery.parkOrder != delivery.orders))
@@ -965,7 +966,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       }
       Arrived(delivery, PARK_RADIUS * 2);
       if (delivery.parkFirstAt >= 0 && delivery.parkLastAt - delivery.parkFirstAt >= STOPPED_SECONDS) Offer(delivery);
-      else if (delivery.stopped >= STOPPED_SECONDS && fromPoint < PARK_MIN) Repark(delivery, fromPoint);
+      else if (delivery.stopped >= STOPPED_SECONDS && fromPoint < PARK_MIN && !Starting(delivery, sampleAt)) Repark(delivery, fromPoint);
       else Watch(delivery);
     }
   }
@@ -1941,7 +1942,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + string.Format(": the truck stopped %1 m from the HQ point; move %2 of 2 clear of it.", fromPoint, delivery.reparks), LogLevel.WARNING);
-    DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+    // Exactly to the point: within PARK_TOLERANCE of it the truck already
+    // stands, and the move would end where it began.
+    DriveTo(delivery, "to_site", ParkPoint(delivery), ALT_COMPLETION, true);
   }
 
   // The parking standstill starts again from nothing.
@@ -2248,8 +2251,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     delivery.sinceProgress += TICK_SECONDS;
-    // The move finished short of the goal: no reason to wait.
-    if (delivery.current && !Pending(delivery, delivery.current) && delivery.stopped == 0 && Speed(delivery.truck) <= STOPPED_SPEED)
+    // The move finished short of the goal (the game then deletes its waypoint):
+    // no reason to wait, once a stop near the goal had its time to count as an
+    // arrival.
+    if (!Pending(delivery, delivery.current) && (delivery.stopped == 0 || delivery.stopped > STOPPED_SECONDS * 2) && Speed(delivery.truck) <= STOPPED_SPEED)
       delivery.sinceProgress = STALL_SECONDS;
     if (delivery.sinceProgress >= 60) delivery.why = "no_progress";
     if (delivery.sinceProgress < STALL_SECONDS) return;
@@ -2316,7 +2321,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
     vector behind = StavkaHqTruckJam.Behind(delivery.truck, Paths(delivery.truck));
     AIWaypoint back = SpawnWaypoint(MOVE_WAYPOINT, behind);
     AIWaypoint onward = SpawnWaypoint(MOVE_WAYPOINT, delivery.issuedPoint);
-    if (!back || !onward) return;
+    if (!back || !onward)
+    {
+      if (back) SCR_EntityHelper.DeleteEntityAndChildren(back);
+      if (onward) SCR_EntityHelper.DeleteEntityAndChildren(onward);
+      return;
+    }
     AIWaypoint via;
     vector road;
     string through = "";
