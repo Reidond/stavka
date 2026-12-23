@@ -44,7 +44,8 @@ recording() {
 note() { # jq program and arguments, applied to capture.json
   jq "$@" "$dir/capture.json" > "$dir/capture.json.new" && mv "$dir/capture.json.new" "$dir/capture.json"
 }
-sums() { ( cd "$dir" && sha256sum video.mkv video.mp4 capture.json privacy.json recorder.log > SHA256SUMS ); }
+# Whole or not at all: a manifest that lacks a file would still pass its check.
+sums() { ( cd "$dir" && sha256sum video.mkv video.mp4 capture.json privacy.json recorder.log > SHA256SUMS.new && mv SHA256SUMS.new SHA256SUMS ); }
 
 case "$cmd" in
   start)
