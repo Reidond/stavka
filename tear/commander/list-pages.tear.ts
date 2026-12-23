@@ -5,8 +5,8 @@
 // - pages-in-order: read to the end, the pages together hold every decision
 //   there was at the start, newest first and each once; and every command, when
 //   none changed meanwhile.
-// - ends-when-read: only the last page has no next one, and no page is longer
-//   than asked.
+// - ends-when-read: only the last page has no next one, no page is longer than
+//   asked, and a next page that was named holds something.
 // - no-such-place: a place that is none, or a page of none or of more than 100,
 //   is refused.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
@@ -151,6 +151,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     const page = answer.body as Page;
     const ids = (page.decisions ?? []).map((row) => row.id);
     ids.push(...(page.receipts ?? []).map((row) => row.command_id));
+    assert(
+      ids.length > 0 || reading.next === null,
+      "ends-when-read",
+      `the page before named a next one at ${reading.next}, and there is nothing on it`,
+    );
     reading.read = [...reading.read, ...ids];
     reading.next = page.next;
     assert(

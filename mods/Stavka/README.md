@@ -1050,16 +1050,23 @@ player-only in the game (the building editor and a client user action); this
 file is the disclosed adaptation, and the only one:
 
 1. **Options.** For each control point the faction neither holds nor reaches,
-   a point toward it from a base its radio reaches both ways, at
-   `min(range, 1000) - 100` m, turned up to 45 degrees until the game's own
-   rules accept it (`SCR_FactionCommanderEstablishBaseMenuHandlerHelper
-   .CanEstablishBase`: 420 m from Source bases, 450 m from others; dry land,
-   not steep). A point that placement would refuse as obstructed (the same
+   a point toward it from a base its radio reaches. First choice: a point
+   990 m from the control point, where the new base's own radio (1000 m)
+   reaches it, on the line or up to 45 degrees off it. That one build opens the
+   control point, and the option's label says `; brings it into radio reach`.
+   It says so of any site within 993 m: the game's base stands up to 7 m from
+   the HQ point.
+   Where the game allows none of those: a step of
+   `min(range, 1000) - 100` m, on the line or turned up to 45 degrees. A point
+   counts when the game's own rules accept it
+   (`SCR_FactionCommanderEstablishBaseMenuHandlerHelper.CanEstablishBase`:
+   420 m from Source bases, 450 m from others; dry land, not steep) and a
+   commander could order it from the map ("How far out" below). A point that placement would refuse as obstructed (the same
    trace, step 3) is not offered, nor one within 200 m of a point the game
    found no way to for the truck, nor one the truck source says no truck can
    get to (`StavkaHqTruckSource.Way`, "Logistics" below); a site still being
-   judged is listed once it is, and one with no road near only when no other
-   site is left. At most 4, at least 450 m apart. An option id names one
+   judged is listed once it is. Where a point has no road near, the next one is
+   tried, and it is offered only when no other site is left. At most 4, at least 450 m apart. An option id names one
    position, label and target for the whole match. Options are listed only
    while no Stavka Establish task lives, outside a back-off, and while the
    truck source says a stock starter engineer truck and a worker can serve it.
@@ -1073,8 +1080,9 @@ file is the disclosed adaptation, and the only one:
    side's last player left. Meanwhile the seat goes on with its Seize tasks, the sites are
    judged, and the HQ keeps the price of the build's crew
    (`StavkaHqSquads.BuildNeeds`), so the build can start when the time is up.
-2. **Task.** A select makes the game's Establish task exactly as the commander
-   menu does (`EstablishBaseTaskEntity.et`, executor ownership, group
+2. **Task.** A select makes the game's Establish task, at the point a commander
+   would order it, exactly as the commander menu does
+   (`EstablishBaseTaskEntity.et`, executor ownership, group
    visibility, the AI commander's group) and reads it back. The truck source
    is asked to deliver on the next tick, after the bridge has recorded the
    task.
@@ -1083,7 +1091,7 @@ file is the disclosed adaptation, and the only one:
    provider, 35 m) and its leased squad, and hands both over
    (`OfferTruck`, then `StavkaHqSquads.Transfer`). Placement repeats the
    building editor's server side: `IgnoreSpawning`, `SpawnAsOffline`, the
-   provider as temporary provider, the faction's HQ composition at the task's
+   provider as temporary provider, the faction's HQ composition at the HQ
    point and the provider set on it. No editor ran, so the editor's
    `GetOnEntitySpawnedByProvider` is not broadcast: only this build's own
    Establish task is told, through the game's own handler with no player id
@@ -1223,6 +1231,24 @@ file is the disclosed adaptation, and the only one:
    deletes the task) is recorded read-only: only an observed `COMPLETED`
    proves completion, `FAILED` or `CANCELLED` disprove it, and none observed
    leaves completion unproven whatever the base shows.
+
+**How far out.** The limits are the game's for a player commander
+(`SCR_EstablishBaseMapCommandCursor.CanExecuteCommand`): the task lies within
+the radio range of an own base its headquarters' radio reaches, less the 100 m
+in which the HQ may stand and the truck's 35 m, and the faction may build one
+more base (`CanFactionBuildNewBase`). The HQ may then stand up to 100 m from
+the task. So the task is ordered at the HQ point when that is near enough, else
+up to 100 m short of it, and the HQ is built up to 965 m from a base with 1000 m
+of range, up to 1965 m from one with 2000 m, as most control points have.
+
+A new base has 1000 m of range. One built farther than that from the base it
+hangs on hears the network and is not heard by it: the game reads that as
+one-way radio. It counts in full for what Stavka needs: bases in its range can
+be seized, control points there count for the win, and the next base can be
+ordered from it. What needs both ways does not work there or behind it until a
+nearer base closes the gap: players cannot respawn, no regular supplies arrive
+and no AI squad is recruited. Among sites equally near to their control point
+the one nearest to an own base is listed.
 
 **Stops.** A player in the commander role, or the seat released, stops
 construction at once: its own waypoints go, the lease is returned once, and

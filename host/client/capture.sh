@@ -11,9 +11,10 @@
 # the host. AAC, 48 kHz stereo.
 #
 # /evidence/capture/<stream-id>/
-#   video.mkv      written during the recording; whatever ends the encoder, it
+#   video.mkv      only during the recording; whatever ends the encoder, it
 #                  plays up to that moment
-#   video.mp4      the same streams, not encoded again, written at the stop
+#   video.mp4      the same streams, not encoded again, written at the stop;
+#                  video.mkv goes once every packet of both is the same
 #   capture.json   what and when; at the stop also pts0_host_utc_ns, the host
 #                  UTC of the video's time 0, so that the time of anything in a
 #                  log is its UTC minus this
@@ -44,8 +45,10 @@ recording() {
 note() { # jq program and arguments, applied to capture.json
   jq "$@" "$dir/capture.json" > "$dir/capture.json.new" && mv "$dir/capture.json.new" "$dir/capture.json"
 }
+# A checksum of every stream's packets, whatever file they are in.
+packets() { ffmpeg -v error -i "$1" -map 0 -c copy -f streamhash -hash sha256 -; }
 # Whole or not at all: a manifest that lacks a file would still pass its check.
-sums() { ( cd "$dir" && sha256sum video.mkv video.mp4 capture.json privacy.json recorder.log > SHA256SUMS.new && mv SHA256SUMS.new SHA256SUMS ); }
+sums() { ( cd "$dir" && sha256sum $([ ! -e video.mkv ] || echo video.mkv) video.mp4 capture.json privacy.json recorder.log > SHA256SUMS.new && mv SHA256SUMS.new SHA256SUMS ); }
 
 case "$cmd" in
   start)
@@ -88,6 +91,10 @@ case "$cmd" in
     fi
     rm -f "$pidfile"
     ffmpeg -v error -y -i "$dir/video.mkv" -map 0 -c copy -movflags +faststart "$dir/video.mp4"
+    # An hour on foot is 40 GB and more at QP 24: one copy is enough.
+    before=$(packets "$dir/video.mkv") || before=""; after=$(packets "$dir/video.mp4") || after=""
+    if [ -n "$before" ] && [ "$before" = "$after" ]; then rm -- "$dir/video.mkv"
+    else echo "client-capture: warning: video.mp4 is not the whole of video.mkv; both stay" >&2; fi
     IFS=, read -r frames seconds < <(ffprobe -v error -select_streams v -count_packets \
       -show_entries stream=nb_read_packets,duration -of csv=p=0 "$dir/video.mp4" | awk -F, '{print $2","$1}')
     loudest=$(ffmpeg -hide_banner -i "$dir/video.mp4" -vn -af volumedetect -f null - 2>&1 | sed -n 's/.*max_volume: \(.*\) dB/\1/p')

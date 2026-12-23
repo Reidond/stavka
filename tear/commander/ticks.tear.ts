@@ -11,8 +11,8 @@ import { type Game, newGame, SQUADS, tick } from "./game.ts";
 type Act =
   | { readonly op: "full" }
   | { readonly op: "delta" }
-  /** The last tick again, byte for byte, as the addon retries one. */
-  | { readonly op: "repeat" }
+  /** One of the last ticks again, byte for byte, as the addon retries one: `back` 1 is the last. */
+  | { readonly op: "repeat"; readonly back: 1 | 3 }
   /**
    * A tick of the next mission epoch that reports the native HQ seat. Only a
    * connect turns that path on, so the tick is refused, and it starts no epoch.
@@ -21,7 +21,8 @@ type Act =
 
 interface State {
   game: Game;
-  last: { tickId: number; call: Call; reply: unknown } | null;
+  /** The ticks answered, the last one first. */
+  answered: { tickId: number; call: Call; reply: unknown }[];
 }
 
 // The rule commander decides a quarter second after a tick instead of 45 s.
@@ -31,20 +32,23 @@ export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-ticks",
   maxSteps: 10,
   hosts: { stavka: stack },
-  state: () => ({ game: newGame(), last: null }),
+  state: () => ({ game: newGame(), answered: [] }),
   choices(w): Choice<Act>[] {
-    if (w.state.last === null) return [choice<Act>({ op: "full" })];
+    const { answered } = w.state;
+    if (answered.length === 0) return [choice<Act>({ op: "full" })];
     return [
       choice<Act>({ op: "delta" }, 3),
       choice<Act>({ op: "full" }),
-      choice<Act>({ op: "repeat" }, 2),
+      choice<Act>({ op: "repeat", back: 1 }, 2),
+      ...(answered.length < 3 ? [] : [choice<Act>({ op: "repeat", back: 3 }, 2)]),
       choice<Act>({ op: "ahead" }, 2),
     ];
   },
   act(w, action) {
     const { state } = w;
-    if (action.op === "repeat" && state.last !== null) {
-      w.hosts.stavka.send(state.last.call);
+    if (action.op === "repeat") {
+      const again = state.answered[action.back - 1];
+      if (again !== undefined) w.hosts.stavka.send(again.call);
       return;
     }
     if (action.op === "ahead") {
@@ -59,7 +63,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   reply(w, sent, reply) {
     const call = sent.action as Extract<Call, { as: "game" }>;
     const answer = reply as { status: number; body: unknown };
-    const { last, game } = w.state;
+    const { answered: before, game } = w.state;
     if (call.body["mission_epoch"] !== game.epoch) {
       assert(
         answer.status === 400 && errorCode(answer) === "BAD_REQUEST",
@@ -75,12 +79,13 @@ export default test<Act, State, { stavka: typeof stack }>({
       "tick-echo",
       `tick ${tickId} was answered ${answer.status} with tick ${String(answered?.tick_id)}`,
     );
-    if (last !== null && last.tickId === tickId) {
-      expect(answer.body, "repeat-same-reply").toEqual(last.reply);
+    const first = before.find((one) => one.tickId === tickId);
+    if (first !== undefined) {
+      expect(answer.body, "repeat-same-reply").toEqual(first.reply);
       return;
     }
     game.acked = tickId;
-    w.state.last = { tickId, call, reply: answer.body };
+    w.state.answered = [{ tickId, call, reply: answer.body }, ...before];
   },
   check(w) {
     // The game never leaves its first epoch here, so no order of it may end with the epoch.
