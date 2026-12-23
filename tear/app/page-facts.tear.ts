@@ -90,14 +90,14 @@ const OTHERS: ReadonlyArray<Choice<Act>> = [
   ),
 ];
 
-export default test<Act, { last: Act | null }, { page: typeof page }>({
+export default test<Act, { probed: boolean }, { page: typeof page }>({
   id: "app-page-facts",
   maxSteps: 8,
   hosts: { page },
-  state: () => ({ last: null }),
-  choices: (w): Choice<Act>[] => [PROBE, ...(w.state.last === null ? [] : OTHERS)],
+  state: () => ({ probed: false }),
+  choices: (w): Choice<Act>[] => [PROBE, ...(w.state.probed ? OTHERS : [])],
   act(w, action) {
-    w.state.last = action;
+    w.state.probed = true;
     const calls: ReadonlyArray<Call> =
       action.op === "install"
         ? [
@@ -146,11 +146,6 @@ export default test<Act, { last: Act | null }, { page: typeof page }>({
       );
       const calls = Number(told?.[1]?.replaceAll(",", ""));
       const made = probed.reduce((sum, row) => sum + row.calls, 0);
-      const { last } = w.state;
-      const failed = last?.op === "refused-save" || (last?.op === "probe" && last.restart);
-      if (failed && calls < made) {
-        knownBug("probes-of-the-day", { issue: "https://github.com/Reidond/stavka/issues/236" });
-      }
       expect(
         {
           header: shown(`Spend today${USD}`),
@@ -177,8 +172,8 @@ export default test<Act, { last: Act | null }, { page: typeof page }>({
         spent: spent(probed),
         noUsage: usage.length + probes.length === 0,
       });
-      const said = `${lost.calls} ${lost.calls === 1 ? "call was" : "calls were"} open when`;
-      const counted = /open when the service restarted\..*?: \$([\d,.]*\d)/.exec(look.text);
+      const said = `The cost of ${lost.calls} ${lost.calls === 1 ? "call" : "calls"} was never learned`;
+      const counted = /never learned: .*?is counted: \$([\d,.]*\d)/.exec(look.text);
       expect(
         { said: look.text.includes(said), spent: units(counted?.[1]) },
         "lost-calls-are-told",

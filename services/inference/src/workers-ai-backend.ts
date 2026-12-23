@@ -74,7 +74,7 @@ const LOCATION_REFUSED_CODE = "2054";
 const UNAUTHENTICATED_CODES = new Set([
   "2009", // provider rejected the stored key
   "2044", // provider credentials required and none stored
-  "2049", // Unified Billing not available (gateway authentication off)
+  "2049", // Unified Billing not available and no provider key; for an empty balance see below
 ]);
 // A provider that does not serve the region answers HTTP 451. Through the
 // gateway that arrived as the generic code 7003 with the provider's sentence
@@ -89,7 +89,9 @@ const REGION_REFUSED =
 // not its status, and no gateway code is documented for it, so it is
 // recognised by that type, also behind a generic code. The same goes for the
 // provider's own rate limit (HTTP 429) and its refusal of the key (HTTP 401).
-const PROVIDER_BALANCE_EMPTY = /\bbilling_error\b/;
+// The gateway says that its own balance is empty under 2049 as well, whose
+// other causes are about the key, so that is recognised by its text too.
+const BALANCE_EMPTY = /\bbilling_error\b|\binsufficient balance\b/i;
 const PROVIDER_RATE_LIMIT = /\brate_limit_error\b/;
 const PROVIDER_KEY_REJECTED = /\bauthentication_error\b/;
 
@@ -127,7 +129,7 @@ export const backendErrorFromThrown = (thrown: unknown): BackendError => {
       message: explained(REGION_REFUSED_ADVICE, raw),
     });
   }
-  if (PROVIDER_BALANCE_EMPTY.test(raw)) {
+  if (BALANCE_EMPTY.test(raw)) {
     return new BackendLimited({ reason: "usage", reset_at_ms: null, message });
   }
   if (PROVIDER_RATE_LIMIT.test(raw)) {

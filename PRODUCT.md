@@ -285,13 +285,13 @@ used and latency.
   to 5 seconds) is `failed` with its own message and is never sent from the
   request instead.
 - `request_id` is idempotent for 24 hours: a repeat returns the stored result.
-- Each tier carries an owner-set daily spend cap; reaching it returns
-  `limited`. The most that the calls under way can cost counts against the
-  next one, so a day ends above the cap by less than one call. A call that was
-  open when the service restarted counts as that most, because its cost is
-  never learned, and the Models page says so. Probes are counted apart and have
-  a daily cap of their own of $1. A model without a price cannot be saved or
-  probed.
+- Each tier carries an owner-set daily spend cap; reaching it returns `limited`.
+  The most that the calls under way can cost counts against the next one, so a
+  day ends above the cap by less than one call. A call that timed out, or was
+  open when the service restarted, counts as the most it can have cost, because
+  its cost is never learned, and the Models page says so. Probes are counted
+  apart and have a daily cap of their own of $1. A model without a price cannot
+  be saved or probed.
 - There is no automatic fall-through between providers or from a subscription
   to metered billing. The fallback is always the rule commander.
 

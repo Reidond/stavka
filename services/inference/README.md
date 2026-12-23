@@ -215,16 +215,17 @@ every `classify` and `decide` answers `failed`.
 
 ## Decisions
 
-- **Statuses.** Backend outcomes map one to one: rate limit or exhausted
-  balance → `limited`; rejected or missing key → `unauthenticated`; deadline →
+- **Statuses.** Backend outcomes map one to one: rate limit or exhausted balance
+  → `limited`; rejected or missing key → `unauthenticated`; deadline →
   `timeout`; unreadable or schema-invalid output → `invalid`; anything else →
-  `failed`. An unmapped tier is `failed` without a call. An exhausted balance
-  is Cloudflare's (gateway codes 2021 and 2052) or the provider's own:
-  Anthropic answers HTTP 402 with the error type `billing_error`, which is
-  recognised by that type in the thrown text, also behind another gateway
-  code, and is `limited` with `reason: "usage"`. Its `rate_limit_error` (429)
-  and `authentication_error` (401) are recognised the same way, as `limited`
-  with `reason: "rate_limit"` and as `unauthenticated`.
+  `failed`. An unmapped tier is `failed` without a call. An exhausted balance is
+  Cloudflare's (gateway codes 2021 and 2052, and 2049 when its text says
+  "Insufficient balance"; its other texts are about a missing key) or the
+  provider's own: Anthropic answers HTTP 402 with the error type
+  `billing_error`, which is recognised by that type in the thrown text, also
+  behind another gateway code, and is `limited` with `reason: "usage"`. Its
+  `rate_limit_error` (429) and `authentication_error` (401) are recognised the
+  same way, as `limited` with `reason: "rate_limit"` and as `unauthenticated`.
 - **Refusals by place.** Two failures get a plain message and an optional
   `failure` field on the result and the probe; the status stays `failed`, so
   callers do not change. `region_refused`: the provider does not serve the
@@ -307,8 +308,19 @@ every `classify` and `decide` answers `failed`.
   most is therefore a row of `open_call` from before the call starts until its
   cost is recorded. A row still there when the object starts is added to the
   usage of its day as one call without tokens that cost the most it can, and
-  is kept, marked `lost`. `GET /v1/usage` reports how many of its calls these
-  are and what they count for as `lost`, and the Models page and
+  is kept, marked `lost`.
+- **Calls that time out.** A cancelled call reports no tokens, and neither
+  Anthropic nor AI Gateway documents whether it is billed. The binding names
+  only the log of its latest call (`aiGatewayLogId`), which with calls side by
+  side may be another one's, and a log has its cost from the response. So an
+  attempt that the deadline or the gateway's own timeout ended counts as the
+  most it can cost: its input bytes and `max_tokens`, about $0.17 to $0.25 for a
+  decision on Opus 5.6 and under $0.002 for a classify on Jev or Haiku. An
+  attempt that was answered before it counts as what it cost, and a repair that
+  was not sent as nothing. The call's row of `open_call` is kept, marked `lost`.
+  Six probes of Opus that time out on one day therefore reach the probes' cap.
+- **What was not learned is told.** `GET /v1/usage` reports how many of its
+  calls are `lost` and what they count for, and the Models page and
   `stavka models` say it in words.
 - **Prices are required.** A model without a price cannot be saved to a tier or
   probed.
@@ -316,13 +328,11 @@ every `classify` and `decide` answers `failed`.
   backend. The specification's target is 2 seconds and the caller sets
   `deadline_ms`; on an Anthropic model the wait for the alarm that starts the
   call is inside that deadline. When it passes, the call is aborted and the
-  Commander gets `status: "timeout"` with the message
-  `no answer within <deadline_ms> ms; the call was cancelled` and no answers,
-  and keeps the group on its rules for that cycle. The call is counted in
-  usage with zero tokens, because a cancelled call reports none; the provider
-  may still bill what it had processed. The result is stored like any other,
-  so a repeat of the same `request_id` returns the same `timeout`; ask again
-  with a new `request_id`.
+  Commander gets `status: "timeout"` with the message `no answer within
+  <deadline_ms> ms; the call was cancelled` and no answers, and keeps the group
+  on its rules for that cycle. The result is stored like any other, so a repeat
+  of the same `request_id` returns the same `timeout`; ask again with a new
+  `request_id`.
 - **Probes.** One minimal call with no repair: a `noul` question for classify
   (about 100 `max_tokens` on an Anthropic model),
   a `{"ok": true}` object for decide. A probe is of a model and not of a tier,

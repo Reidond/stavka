@@ -10,8 +10,8 @@ const DIGIT = String.raw`(?=[^\s"'\\,;&]*\d)`;
 const CREDENTIALS: ReadonlyArray<readonly [RegExp, string]> = [
   // `Authorization: Bearer <token>`, `cf-aig-authorization: Bearer <token>`.
   [/\b(Bearer|Basic)(?:\s+|%20)["']?[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
-  // Provider API keys: `sk-ant-…`, `sk-…`.
-  [/\bsk-[A-Za-z0-9_-]{8,}/g, REDACTED],
+  // Provider API keys: `sk-ant-…`, `sk-…`, `sk_live_…`.
+  [/\bsk[-_][A-Za-z0-9_-]{8,}/g, REDACTED],
   // A JSON Web Token, whoever issued it.
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, REDACTED],
   // The header with any other scheme, or none: `Authorization: Token <token>`,
@@ -30,6 +30,11 @@ const CREDENTIALS: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(String.raw`((?:key|token)${IS})${DIGIT}${VALUE}`, "gi"), `$1${REDACTED}`],
   [
     new RegExp(String.raw`((?:api[-_ ]?key|secret|password|passwd)${IS})${VALUE}`, "gi"),
+    `$1${REDACTED}`,
+  ],
+  // In a sentence, `the token <token> is invalid`: a word that long with a digit in it.
+  [
+    /((?:key|token|secret|password)\s+["'`(]?)(?=[\w+/=~-]*\d)[\w+/=~-]{16,}(?:\.[\w+/=~-]+)*/gi,
     `$1${REDACTED}`,
   ],
   // The password in an address: `https://user:<password>@host`.

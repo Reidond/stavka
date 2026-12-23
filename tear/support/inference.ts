@@ -112,7 +112,7 @@ export interface Snap {
   readonly usage: Readonly<Record<string, UsageDelta>>;
   /** What probes used since then, on any model. */
   readonly probes: Spent;
-  /** Of both, the calls that were open when the service restarted. */
+  /** Of both, the calls whose cost was never learned: a restart or a timeout ended them. */
   readonly lost: Spent;
   /** The mapping as `GET /models/tiers` shows it. */
   readonly tiers: Readonly<Record<Tier, SavedTier | null>>;

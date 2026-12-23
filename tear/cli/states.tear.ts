@@ -36,8 +36,10 @@ const MARKS = [
   "No usage",
   "2 calls, $0.42 of the $1.00",
   "2 calls, $1.00 of the $1.00",
-  "1 call was",
-  "2 calls were",
+  "The cost of 1 call was",
+  "it timed out",
+  "The cost of 2 calls was",
+  "they timed out",
   "$0.39",
 ] as const;
 type Mark = (typeof MARKS)[number];
@@ -109,7 +111,7 @@ const tier = (cap: number, spent: number, marks: ReadonlyArray<Mark>): Case => (
 
 /**
  * A day on which only probes called a model: two of one model, for this many
- * dollars; so many of the calls were open when the inference service restarted.
+ * dollars; so many of the calls ended without telling what they cost.
  */
 const probed = (
   command: "tiers" | "usage",
@@ -197,14 +199,19 @@ const CASES: Readonly<Record<string, Case>> = {
     "Probes today": ["Cap reached", "2 calls, $1.00 of the $1.00"],
     "stavka/commander ·": [],
   }),
-  "a call lost at a restart": probed(
+  "a call of unknown cost": probed(
     "tiers",
     0.42,
-    { "never learned": ["1 call was", "$0.39"] },
+    { "never learned": ["The cost of 1 call was", "it timed out", "$0.39"] },
     1,
   ),
-  "usage with lost calls": probed("usage", 0.42, { "never learned": ["2 calls were", "$0.39"] }, 2),
-  "usage without lost calls": probed("usage", 0.42, { "never learned": "not shown" }, 0),
+  "usage with calls of unknown cost": probed(
+    "usage",
+    0.42,
+    { "never learned": ["The cost of 2 calls was", "they timed out", "$0.39"] },
+    2,
+  ),
+  "usage without such calls": probed("usage", 0.42, { "never learned": "not shown" }, 0),
   "usage of probes alone": probed("usage", 0.42, { "Usage, ": [], "Probes ": [] }),
   /** The stand-in's own report has no `probes`, as one of a service that does not count them. */
   "no usage": {

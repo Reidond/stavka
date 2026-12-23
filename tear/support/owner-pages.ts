@@ -111,7 +111,7 @@ export interface Snap {
   readonly today: string;
   readonly usage: ReadonlyArray<UsageRow>;
   readonly probes: ReadonlyArray<ProbeRow>;
-  /** Of both, the calls that were open when the inference service restarted. */
+  /** Of both, the calls whose cost was never learned: a restart or a timeout ended them. */
   readonly lost: { readonly calls: number; readonly spend_usd: number };
   /** The last install as the operator API has it. */
   readonly install: {
