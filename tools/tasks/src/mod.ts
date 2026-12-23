@@ -17,7 +17,7 @@ const AGENT_CONTAINER = "stavka-host-agent";
 const HOST_BUILDS = "stavka/agent/builds";
 /** Uploads on their way; the agent skips a name that begins with a dot. */
 const HOST_INCOMING = `${HOST_BUILDS}/.incoming`;
-const ADDON_SOURCES = "mods/Stavka/";
+export const ADDON_SOURCES = "mods/Stavka/";
 
 export class ModUsageError extends Data.TaggedError("ModUsageError")<{
   readonly message: string;
@@ -33,10 +33,10 @@ export class ModBridgeStopped extends Data.TaggedError("ModBridgeStopped")<{
  * (Tailscale SSH is the developer path to it), or this machine when that is
  * `local`. Every command runs from the repository root.
  */
-const HOST_SSH = "host/bin/host-ssh";
+export const HOST_SSH = "host/bin/host-ssh";
 
 /** Where the game host is, by the same rule as the scripts: `local`, or its SSH name. */
-const findHost = (repositoryRoot: string) =>
+export const findHost = (repositoryRoot: string) =>
   captureOutput(repositoryRoot, {
     label: "Find the game host",
     executable: "host/bin/game-host",
@@ -50,7 +50,7 @@ export const shellQuote = (word: string): string => `'${word.replaceAll("'", `'\
  * Never prompt: a host that wants a password or a browser check fails the
  * task instead of hanging an unattended loop.
  */
-const SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"] as const;
+export const SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"] as const;
 
 /** Run one host agent command through its CLI in the agent's container. */
 export const agentCommand = (
@@ -213,7 +213,7 @@ export const blockedResult = (message: string) => ({
   timings: [],
 });
 
-const forwarded = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
+export const forwarded = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
   args[0] === "--" ? args.slice(1) : args;
 
 const CHECK_USAGE = `usage: pnpm mod:check [-- --scenario <${CHECK_SCENARIO_NAMES.join("|")}>] [--timeout <seconds>] [other host/bin/mod-check options]
@@ -257,7 +257,7 @@ export const modCheck = (repositoryRoot: string, args: ReadonlyArray<string>) =>
     const path = yield* Path.Path;
     const script = path.join(repositoryRoot, MOD_CHECK_SCRIPT);
     if (!(yield* fs.exists(script).pipe(Effect.orElseSucceed(() => false)))) {
-      const message = `${MOD_CHECK_SCRIPT} is not in this checkout yet; it is built by the host loop work (pull request 20) and lands on main with it`;
+      const message = `${MOD_CHECK_SCRIPT} is missing from this checkout`;
       // Exit 0: the one JSON document on stdout is the result, and its status says blocked.
       return yield* Console.log(JSON.stringify(blockedResult(message)));
     }

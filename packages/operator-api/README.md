@@ -19,6 +19,7 @@ import { OperatorApi, operatorEndpoints, type OperatorEndpointKey } from "@stavk
 | `models`     | `tiers`, `putTiers`, `probe`, `usage`                                                                                                                        |
 | `host`       | `status`, `start`, `stop`, `restart`, `installAddon`, `startInstall`, `installState`, `listBuilds`, `startCheck`, `listChecks`, `getCheck`, `logs`, `doctor` |
 | `deployment` | `get` (`/revision`)                                                                                                                                          |
+| `alarm`      | `get`                                                                                                                                                        |
 
 Every group carries the `OwnerGate` middleware: the verified Access identity must be on the owner
 allow-list, and a service token never passes. Every group also carries `RefusedRequest`: a request

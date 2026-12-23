@@ -25,6 +25,7 @@ interface Entry {
  * with its endpoint.
  */
 const COMMANDS: Readonly<Record<string, Entry>> = {
+  alarm: { args: [], endpoint: "GET /api/operator/alarm" },
   whoami: { args: [], endpoint: "GET /api/operator/me" },
   revision: { args: [], endpoint: "GET /api/operator/revision" },
   "sessions list": { args: [], endpoint: "GET /api/operator/sessions" },
