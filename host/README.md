@@ -511,6 +511,11 @@ Commander answers 409 `TICK_REPLAYED` and the addon stops its bridge. The
 profile file is never read or rewritten for this. A check's capture scenario
 is not stamped, so its bodies keep `mission_epoch` 1.
 
+Restart the game server also after the Commander was rolled back to an older
+version (`AGENTS.md`, "Production deployment"): a running game keeps sending
+the reports a reply asked for, and the older Commander refuses every tick that
+carries one it does not know (400), so the game gets no more orders.
+
 The server's log names the epoch and every order and receipt:
 
 ```text
