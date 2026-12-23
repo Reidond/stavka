@@ -1,8 +1,9 @@
-import type { SessionList, SessionSummary } from "@stavka/commander-api";
+import type { AiGrant, SessionList, SessionSummary } from "@stavka/commander-api";
 import { Context, Effect, Layer } from "effect";
 
 import { CommanderConfig } from "../config";
 import { Time } from "../services";
+import { grantCanPay } from "./model";
 import { RegistryRepository } from "./registry-repository";
 import type { StorageError } from "./session-repository";
 
@@ -19,9 +20,22 @@ export const REGISTRY_UNUSED_MS = 86_400_000;
 /** How often the old rows are looked for: an hour, and at the object's first call. */
 const PRUNE_EVERY_MS = 3_600_000;
 
+/** A session "Stop all AI" asks, and the grant its row shows. */
+export interface GrantHolder {
+  readonly session_id: string;
+  readonly faction: string;
+  readonly grant: AiGrant | null;
+}
+
 export interface RegistryShape {
   readonly upsert: (summary: SessionSummary) => Effect.Effect<void, StorageError>;
   readonly list: Effect.Effect<SessionList, StorageError>;
+  /**
+   * The sessions that may have a grant a model can still be called under. A
+   * session publishes its row after it has changed, so a connected one is
+   * among them whatever its row says.
+   */
+  readonly grantHolders: Effect.Effect<ReadonlyArray<GrantHolder>, StorageError>;
   /** Takes a session's row off the list; answers whether there was one. */
   readonly remove: (address: {
     readonly session_id: string;
@@ -55,6 +69,16 @@ export const RegistryLive = Layer.effect(
           yield* pruned(now);
           yield* repo.upsert(summary, now);
         }),
+      grantHolders: Effect.gen(function* () {
+        const now = yield* time.now;
+        const rows = yield* repo.listGrants;
+        return rows
+          .filter(
+            ({ connected, grant, mission_ended }) =>
+              connected || grant === null || grantCanPay(grant, mission_ended, now),
+          )
+          .map(({ session_id, faction, grant }) => ({ session_id, faction, grant }));
+      }),
       remove: (address) => repo.remove(address.session_id, address.faction),
       list: Effect.gen(function* () {
         const now = yield* time.now;

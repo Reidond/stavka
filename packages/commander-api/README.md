@@ -16,6 +16,7 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
 | `game`     | `tick`          | `POST /v1/game/tick`                                      | `TickRequest`       | `TickResponse`     |
 | `game`     | `disconnect`    | `POST /v1/game/disconnect`                                | `DisconnectRequest` | `Acknowledgement`  |
 | `operator` | `listSessions`  | `GET /v1/sessions`                                        | —                   | `SessionList`      |
+| `operator` | `stopAllAi`     | `DELETE /v1/sessions/grants`                              | —                   | `StoppedAi`        |
 | `operator` | `getSession`    | `GET /v1/sessions/:session_id/factions/:faction`          | —                   | `SessionDetail`    |
 | `operator` | `forgetSession` | `DELETE /v1/sessions/:session_id/factions/:faction`       | —                   | `ForgottenSession` |
 | `operator` | `grantAi`       | `PUT /v1/sessions/:session_id/factions/:faction/grant`    | `GrantRequest`      | `SessionSummary`   |
@@ -76,6 +77,17 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   `request_budget`, `expires_at_ms`, `granted_by`. `PUT` replaces it, `DELETE`
   removes it, and both return the `SessionSummary`. A grant for another epoch
   than the session's is a 409 `STALE_EPOCH`.
+- **`stopAllAi` ends the grant of every session** as `DELETE` on that one grant
+  does. It asks each session whose row is connected or shows a grant that can
+  still have a model called, all at the same time and each for at most 5
+  seconds. The answer is a 200 also when some fail: `stopped` has each session
+  that had a live grant, as it is now and with that grant as it ended
+  (`requests_used` counts the calls still out); `not_stopped` has each session
+  that failed, was silent or answered outside its contract, with the grant its
+  row last showed and why. An expired grant that could still pay for a debrief
+  is ended and not listed. A second call finds nothing more to stop. It is a 500
+  only when the list of sessions itself cannot be read within 5 seconds: then no
+  session was asked.
 - **`GrantRequest.later_missions` lets a grant go on to the next epochs.**
   Absent, the grant ends with its epoch. `true`, its `mission_epoch` moves to
   each epoch that starts while it has time and budget, `requests_used` counts

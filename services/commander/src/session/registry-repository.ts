@@ -1,5 +1,5 @@
-import { SessionSummary } from "@stavka/commander-api";
-import { Context, Effect, Layer, Schema } from "effect";
+import { AiGrant, SessionSummary } from "@stavka/commander-api";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import type { SqlExecutor } from "../storage/sql";
 import { StorageError } from "./session-repository";
@@ -7,6 +7,16 @@ import { StorageError } from "./session-repository";
 export interface RegistryEntry {
   readonly summary: SessionSummary;
   readonly updated_at_ms: number;
+}
+
+/** What a row says of the grant of its session. */
+export interface GrantRow {
+  readonly session_id: string;
+  readonly faction: string;
+  readonly connected: boolean;
+  readonly mission_ended: boolean;
+  /** `null` when the row has none, or one this Commander cannot read. */
+  readonly grant: AiGrant | null;
 }
 
 export interface RegistryRepositoryShape {
@@ -20,6 +30,8 @@ export interface RegistryRepositoryShape {
     limit: number,
     liveSinceMs: number,
   ) => Effect.Effect<ReadonlyArray<RegistryEntry>, StorageError>;
+  /** Every row that is connected or has a grant; of the rest of a summary nothing is read. */
+  readonly listGrants: Effect.Effect<ReadonlyArray<GrantRow>, StorageError>;
   /** Whether there was a row. */
   readonly remove: (sessionId: string, faction: string) => Effect.Effect<boolean, StorageError>;
   /**
@@ -39,6 +51,8 @@ export class RegistryRepository extends Context.Service<
 >()("@stavka/commander/RegistryRepository") {}
 
 const decodeSummary = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionSummary));
+
+const decodeGrant = Schema.decodeUnknownOption(Schema.fromJsonString(AiGrant));
 
 /** Takes one binding, the time a live session was last heard at or after. */
 const LIVE = `json_extract(summary, '$.connected')
@@ -75,6 +89,26 @@ export const makeRegistryRepository = (
             atMs,
           ),
         ).pipe(Effect.asVoid),
+      listGrants: attempt("list grants", () =>
+        sql
+          .run(
+            `SELECT session_id, faction,
+               json_extract(summary, '$.connected') AS connected,
+               json_extract(summary, '$.mission_ended') AS mission_ended,
+               json_extract(summary, '$.grant') AS ai_grant
+             FROM sessions
+             WHERE json_extract(summary, '$.connected')
+               OR json_extract(summary, '$.grant') IS NOT NULL
+             ORDER BY session_id, faction`,
+          )
+          .map((row) => ({
+            session_id: String(row["session_id"]),
+            faction: String(row["faction"]),
+            connected: Number(row["connected"]) === 1,
+            mission_ended: Number(row["mission_ended"]) === 1,
+            grant: Option.getOrNull(decodeGrant(row["ai_grant"])),
+          })),
+      ),
       remove: (sessionId, faction) =>
         attempt("remove session", () =>
           sql.run(

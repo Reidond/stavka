@@ -2,12 +2,14 @@ import type { SessionList, SessionSummary } from "@stavka/commander-api";
 import { Effect, Layer } from "effect";
 
 import { type Env, type ObjectNamespace, REGISTRY_NAME, sessionName } from "../env";
+import type { GrantHolder } from "../session/registry";
 import {
   type CallError,
   type CallResult,
   forgetting,
   type SessionCall,
   Sessions,
+  stopping,
 } from "./sessions";
 
 /** What the registry object accepts. */
@@ -15,7 +17,8 @@ export type RegistryCall =
   | { readonly op: "upsert"; readonly summary: SessionSummary }
   /** Answers whether there was a row. */
   | { readonly op: "remove"; readonly session_id: string; readonly faction: string }
-  | { readonly op: "list" };
+  | { readonly op: "list" }
+  | { readonly op: "grantHolders" };
 
 const unavailable = (cause: unknown): CallError => ({
   code: "INTERNAL",
@@ -40,6 +43,11 @@ export const makeSessions = (env: Env): typeof Sessions.Service => ({
   call: (address, call) =>
     invoke<never>(env.SESSION, sessionName(address.session_id, address.faction), call),
   list: invoke<SessionList>(env.REGISTRY, REGISTRY_NAME, { op: "list" }),
+  stopAll: stopping(
+    invoke<ReadonlyArray<GrantHolder>>(env.REGISTRY, REGISTRY_NAME, { op: "grantHolders" }),
+    ({ session_id, faction }) =>
+      invoke<unknown>(env.SESSION, sessionName(session_id, faction), { op: "stopAi" }),
+  ),
   forget: (address) =>
     forgetting(
       address,

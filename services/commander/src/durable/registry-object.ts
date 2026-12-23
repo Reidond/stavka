@@ -46,7 +46,9 @@ export class CommanderRegistry extends DurableObject<Env> {
               ? registry.remove(request)
               : request.op === "list"
                 ? registry.list
-                : null;
+                : request.op === "grantHolders"
+                  ? registry.grantHolders
+                  : null;
         // Not the list: the caller would take it for the answer it asked for.
         if (work === null) return JSON.stringify(unknownOperation(request.op));
         const result: CallResult<unknown> = yield* work.pipe(

@@ -1,17 +1,19 @@
-import type {
-  CommandPage,
-  Debrief,
-  DecisionDetail,
-  DecisionPage,
-  EndMissionRequest,
-  ForgottenSession,
-  GrantRequest,
-  MatchDetail,
-  MatchPage,
-  RewriteDebriefRequest,
-  SessionDetail,
-  SessionList,
-  SessionSummary,
+import {
+  type CommandPage,
+  type Debrief,
+  type DecisionDetail,
+  type DecisionPage,
+  type EndMissionRequest,
+  type ForgottenSession,
+  type GrantRequest,
+  type MatchDetail,
+  type MatchPage,
+  type RewriteDebriefRequest,
+  type SessionDetail,
+  type SessionList,
+  type SessionSummary,
+  type StoppedAi,
+  StoppedSession,
 } from "@stavka/commander-api";
 import type {
   Acknowledgement,
@@ -22,7 +24,7 @@ import type {
   TickRequest,
   TickResponse,
 } from "@stavka/protocol";
-import { Context, Effect } from "effect";
+import { Context, Effect, Schema } from "effect";
 
 import type {
   CommandPageRequest,
@@ -31,6 +33,7 @@ import type {
   MatchPageRequest,
   SessionEngineShape,
 } from "../session/engine";
+import type { GrantHolder } from "../session/registry";
 
 /** One call to a session, as it crosses into its Durable Object. */
 export type SessionCall =
@@ -41,6 +44,7 @@ export type SessionCall =
   | { readonly op: "getSession" }
   | { readonly op: "grantAi"; readonly body: GrantRequest }
   | { readonly op: "revokeAi" }
+  | { readonly op: "stopAi" }
   | { readonly op: "setMode"; readonly mode: "rule" | "llm" }
   | { readonly op: "getDebrief" }
   | { readonly op: "listDecisions"; readonly page: DecisionPageRequest }
@@ -60,6 +64,7 @@ export interface SessionReplies {
   readonly getSession: SessionDetail;
   readonly grantAi: SessionSummary;
   readonly revokeAi: SessionSummary;
+  readonly stopAi: StoppedSession | null;
   readonly setMode: SessionSummary;
   readonly getDebrief: Debrief;
   readonly listDecisions: DecisionPage;
@@ -145,6 +150,8 @@ export const runCall = (
         return engine.grantAi(call.body);
       case "revokeAi":
         return engine.revokeAi;
+      case "stopAi":
+        return engine.stopAi;
       case "setMode":
         return engine.setMode(call.mode);
       case "getDebrief":
@@ -214,6 +221,63 @@ export const forgetting = (
   );
 };
 
+/** How long the list of sessions, and then each session, may take. */
+const STOP_WITHIN_MS = 5_000;
+
+const answered = <A>(call: Effect.Effect<A, CallError>): Effect.Effect<A, CallError> =>
+  Effect.timeoutOrElse(call, {
+    duration: STOP_WITHIN_MS,
+    orElse: () =>
+      Effect.fail<CallError>({
+        code: "INTERNAL",
+        message: `no answer within ${STOP_WITHIN_MS / 1000} seconds`,
+      }),
+  });
+
+const decodeStopped = Schema.decodeUnknownEffect(Schema.NullOr(StoppedSession));
+
+/**
+ * "Stop all AI" asks every session that may have a grant, all at once and each
+ * for itself. One that fails, does not answer in time or answers nonsense is
+ * named in the result, and the others have stopped. Each session orders the
+ * owner's calls itself: a grant it took before the stop has ended, one it takes
+ * after it stands.
+ */
+export const stopping = (
+  holders: Effect.Effect<ReadonlyArray<GrantHolder>, CallError>,
+  stop: (address: SessionAddress) => Effect.Effect<unknown, CallError>,
+): Effect.Effect<StoppedAi, CallError> =>
+  Effect.gen(function* () {
+    const results = yield* Effect.forEach(
+      yield* answered(holders),
+      (holder) =>
+        answered(stop(holder)).pipe(
+          Effect.flatMap((answer) =>
+            decodeStopped(answer).pipe(
+              Effect.mapError((): CallError => ({
+                code: "INTERNAL",
+                message: "the session answered outside its contract",
+              })),
+            ),
+          ),
+          Effect.map((stopped) => ({ stopped, failed: null })),
+          Effect.catch((error) =>
+            Effect.succeed({
+              stopped: null,
+              // A row whose session stored nothing has nothing to stop.
+              failed:
+                error.code === "SESSION_NOT_FOUND" ? null : { ...holder, message: error.message },
+            }),
+          ),
+        ),
+      { concurrency: "unbounded" },
+    );
+    return {
+      stopped: results.flatMap(({ stopped }) => (stopped === null ? [] : [stopped])),
+      not_stopped: results.flatMap(({ failed }) => (failed === null ? [] : [failed])),
+    };
+  });
+
 /**
  * How the Worker reaches a session and the registry. Live, each session is a
  * Durable Object; in tests they are engines in the same process.
@@ -226,6 +290,7 @@ export class Sessions extends Context.Service<
       call: Call,
     ) => Effect.Effect<SessionReplies[Call["op"]], CallError>;
     readonly list: Effect.Effect<SessionList, CallError>;
+    readonly stopAll: Effect.Effect<StoppedAi, CallError>;
     /** The session forgets what it stored, then its row leaves the list. */
     readonly forget: (address: SessionAddress) => Effect.Effect<ForgottenSession, CallError>;
   }

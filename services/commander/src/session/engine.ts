@@ -27,6 +27,7 @@ import {
   type SessionDetail,
   type SessionNote,
   type SessionSummary,
+  type StoppedSession,
   UNMATCHED_RECEIPT_LIMIT,
   type UnmatchedReceipt,
 } from "@stavka/commander-api";
@@ -127,6 +128,7 @@ import {
   emptyTactical,
   emptyWorld,
   type Forgotten,
+  grantCanPay,
   groupIdOf,
   type GroupMemory,
   type KeptMatch,
@@ -202,6 +204,8 @@ export interface SessionEngineShape {
   readonly getSession: Effect.Effect<SessionDetail, EngineError>;
   readonly grantAi: (request: GrantRequest) => Effect.Effect<SessionSummary, EngineError>;
   readonly revokeAi: Effect.Effect<SessionSummary, EngineError>;
+  /** "Stop all AI" for this session: a revoke, and `null` when there was no live grant to end. */
+  readonly stopAi: Effect.Effect<StoppedSession | null, EngineError>;
   readonly setMode: (mode: "rule" | "llm") => Effect.Effect<SessionSummary, EngineError>;
   readonly getDebrief: Effect.Effect<Debrief, EngineError>;
   /** A page of the whole log of decisions, or of commands: `getSession` holds only the newest. */
@@ -3748,23 +3752,47 @@ export const makeSessionEngine = Effect.gen(function* () {
       return summaryOf(state);
     });
 
+  const endGrant = (state: State) =>
+    Effect.gen(function* () {
+      yield* voidSelections(state);
+      state.meta = {
+        ...state.meta,
+        grant: null,
+        mode: "rule",
+        degraded: null,
+        sergeants_suspended: null,
+        general_early: null,
+        alarm_at_ms: null,
+      };
+    });
+
   const revokeAi = Effect.gen(function* () {
     const state = yield* requireState;
     const had = state.meta.grant !== null;
-    yield* voidSelections(state);
-    state.meta = {
-      ...state.meta,
-      grant: null,
-      mode: "rule",
-      degraded: null,
-      sergeants_suspended: null,
-      general_early: null,
-      alarm_at_ms: null,
-    };
+    yield* endGrant(state);
     if (had) note(state, "rule mode: the grant was revoked");
     yield* publish(state);
     yield* commit(state);
     return summaryOf(state);
+  });
+
+  const stopAi = Effect.gen(function* () {
+    const state = yield* requireState;
+    const { grant, mission_ended } = state.meta;
+    if (grant === null || !grantCanPay(grant, mission_ended, state.now)) return null;
+    yield* endGrant(state);
+    note(
+      state,
+      `rule mode: all AI was stopped; the grant had used ${grant.requests_used} of ${grant.request_budget} request(s)`,
+    );
+    // An expired grant could still pay for a debrief, so it ends too. The owner
+    // saw no AI at work under it: it is not in the answer, and a session of
+    // days ago does not go to the top of the list for it.
+    const live = grant.expires_at_ms > state.now;
+    if (live) yield* publish(state);
+    yield* commit(state);
+    const stopped: StoppedSession = { summary: summaryOf(state), grant };
+    return live ? stopped : null;
   });
 
   const setMode = (mode: "rule" | "llm") =>
@@ -4224,6 +4252,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     getSession: locked(getSession),
     grantAi: (request) => locked(grantAi(request)),
     revokeAi: locked(revokeAi),
+    stopAi: locked(stopAi),
     setMode: (mode) => locked(setMode(mode)),
     getDebrief: locked(getDebrief),
     listMatches: (page) => locked(listMatches(page)),

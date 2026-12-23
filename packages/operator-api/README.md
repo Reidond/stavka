@@ -15,7 +15,7 @@ import { OperatorApi, operatorEndpoints, type OperatorEndpointKey } from "@stavk
 | Group        | Endpoints under `/api/operator`                                                                                                                                            |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `me`         | `get`                                                                                                                                                                      |
-| `sessions`   | `list`, `get`, `forget`, `decisions`, `commands`, `grant`, `revoke`, `setMode`, `decision`, `matches`, `match`, `endMission`, `debrief`, `rewriteDebrief`, `exportDebrief` |
+| `sessions`   | `list`, `get`, `forget`, `decisions`, `commands`, `grant`, `revoke`, `stopAll`, `setMode`, `decision`, `matches`, `match`, `endMission`, `debrief`, `rewriteDebrief`, `exportDebrief` |
 | `models`     | `tiers`, `putTiers`, `probe`, `usage`                                                                                                                                      |
 | `host`       | `status`, `start`, `stop`, `restart`, `installAddon`, `startInstall`, `installState`, `listBuilds`, `startCheck`, `listChecks`, `getCheck`, `logs`, `doctor`               |
 | `deployment` | `get` (`/revision`)                                                                                                                                                        |

@@ -19,6 +19,14 @@ import {
 } from "@stavka/protocol";
 import { Schema } from "effect";
 
+/**
+ * Whether a grant can still have a model called: until it expires, and after
+ * that while the mission goes on whose debrief it pays for (`PRODUCT.md`
+ * section 5.3). One that ended before the running mission never can.
+ */
+export const grantCanPay = (grant: AiGrant, missionEnded: boolean, now: number): boolean =>
+  grant.ended === undefined && (grant.expires_at_ms > now || !missionEnded);
+
 const Nat = Schema.Number;
 const NullableNumber = Schema.NullOr(Schema.Number);
 
