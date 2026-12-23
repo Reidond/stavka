@@ -9,7 +9,9 @@ import {
   installEffects,
   installEnding,
   installNote,
+  installRunning,
   isActive,
+  logNote,
   logQuery,
   runSummary,
   runTiming,
@@ -228,7 +230,7 @@ const installText = (install: InstallState | null, now: number): string => {
   const { build, status, started_at_ms, finished_at_ms, waited_ms, message, wait_seconds } =
     install;
   return status === "running"
-    ? `Installing build ${build}. Started ${ago(started_at_ms, now)}. The host copies the build, restarts the server and waits up to ${wait_seconds} s for the Stavka bridge.`
+    ? `Installing build ${build}. Started ${ago(started_at_ms, now)}. ${installRunning(wait_seconds)}`
     : `${endingText({ build, status, waited_ms, message })}\nEnded ${ago(finished_at_ms, now)}.`;
 };
 
@@ -314,18 +316,9 @@ export const hostInstall = define({
         "Stopping this command does not stop the install.",
         INSTALL_GOES_ON,
       );
-      // The host bounds the install; this only stops a read loop that the host never ends.
-      const deadline = Date.now() + (input.waitSeconds + 600) * 1000;
+      // The host ends every install; how long one may take only its settings say.
       let install: InstallState = started;
       while (install.status === "running") {
-        if (Date.now() > deadline) {
-          return yield* failure(
-            "failure",
-            "INSTALL_STILL_RUNNING",
-            `The host still reports the install of ${input.build} as running.`,
-            INSTALL_GOES_ON,
-          );
-        }
         yield* Effect.sleep(INSTALL_POLL);
         const { install: recorded } = yield* followRead(
           operator.call((api) => api.host.installState()),
@@ -560,20 +553,16 @@ export const hostCheckResult = define({
 
 // --- logs and the doctor -----------------------------------------------------------------
 
-const logText = (page: LogPage): string => {
-  if (page.lines.length === 0) {
-    return page.level === "error"
-      ? "No matching lines. No error lines match. Widen the level to see warnings or everything."
-      : "No matching lines. Nothing in this log matches the filter.";
-  }
-  return blocks(
-    page.truncated
-      ? `Older matching lines were dropped: only the last ${page.lines.length} are shown. Narrow the filter to see further back.`
-      : null,
-    page.lines
-      .map((line) => `${clock(line.at_ms)}  ${line.level.padEnd(7)}  ${line.text}`)
-      .join("\n"),
-  );
+const logText = (page: LogPage, limit: number): string => {
+  const note = logNote(page, limit);
+  return page.lines.length === 0
+    ? `No matching lines. ${note}`
+    : blocks(
+        note,
+        page.lines
+          .map((line) => `${clock(line.at_ms)}  ${line.level.padEnd(7)}  ${line.text}`)
+          .join("\n"),
+      );
 };
 
 export const hostLogs = define({
@@ -624,7 +613,7 @@ export const hostLogs = define({
         );
       }
       const page = yield* operator.call((api) => api.host.logs({ query: request.query }));
-      yield* emit(page, logText);
+      yield* emit(page, (value) => logText(value, input.limit));
     }),
 });
 

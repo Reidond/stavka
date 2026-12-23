@@ -1,7 +1,8 @@
 // Pass 1. What the owner reads when the host left a new build again for the
 // one before (`PRODUCT.md` section 9.3, "The way back"): the Host page and
 // both `stavka` commands say that the build was not installed, why, and which
-// build the server runs now, and the commands fail. So does the operator API
+// build the server runs now, and the commands fail. While the install runs, the
+// page and the command that follows it say that this can happen. So does the operator API
 // to a caller that waits inside one request, although the way to the host
 // carries no request as long as such an install (`packages/host-api/README.md`,
 // `startInstall`). A good build runs first; the tab, the CLI and the API lead
@@ -10,7 +11,7 @@ import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { BUILDS } from "../host-agent/support/agent.ts";
 import type { Game } from "../host-agent/support/fake-podman.ts";
-import { type Answered, type Call, ownerPages } from "../support/owner-pages.ts";
+import { type Answered, type Call, ownerPages, type Pressed } from "../support/owner-pages.ts";
 
 const GOOD = BUILDS[0];
 /** The newest build: the first one the page offers. */
@@ -85,6 +86,20 @@ export default test<Act, { last: Act | null }, { page: typeof page }>({
   },
   reply(w, sent, raw) {
     const call = sent.action as Call;
+    const running =
+      call.as === "press" && call.name === "Install and restart"
+        ? (raw as Pressed).after
+        : call.as === "stavka" && call.args[1] === "install"
+          ? (raw as Answered).said
+          : null;
+    if (running !== null) {
+      const at = running.indexOf(`Installing build ${BAD}`);
+      assert(
+        at >= 0 && running.slice(at).includes("goes back to the build before"),
+        "a-running-install-says-it-may-go-back",
+        running,
+      );
+    }
     if ((call.as !== "operator" && call.as !== "stavka") || w.state.last === null) return;
     const { status, said } = raw as Answered;
     if (call.as === "stavka") {

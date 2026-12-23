@@ -11,7 +11,7 @@
 import { host } from "@anomaly/tear/mbt";
 
 import { Agent, type AgentOptions } from "../host-agent/support/agent.ts";
-import type { Game } from "../host-agent/support/fake-podman.ts";
+import { type Game, SERVER } from "../host-agent/support/fake-podman.ts";
 import { accepted, startMission } from "./owner-tab.ts";
 import { FACTION, type Stack, stavka, type TIERS } from "./stack.ts";
 import { Follow } from "./stavka-follow.ts";
@@ -48,6 +48,8 @@ export type Call =
   | { readonly as: "server-taken"; readonly taken: boolean }
   /** What the game server's next processes do, or those that run this build. */
   | { readonly as: "game"; readonly game: Game; readonly build?: string }
+  /** The game server writes these lines to its log. */
+  | { readonly as: "server-writes"; readonly lines: ReadonlyArray<string> }
   /** The install under way ends, and the page has read that, if it still reads. */
   | { readonly as: "install-ends" }
   /** The owner asks for an install without the page: the operator API, or the `stavka` CLI. */
@@ -65,6 +67,8 @@ export interface Pressed {
   readonly pressed: boolean;
   /** The title of the dialog that was open at the time. */
   readonly dialog: string | null;
+  /** The page once it has shown what came of it. */
+  readonly after: string;
 }
 
 export interface Refusal {
@@ -132,6 +136,8 @@ export interface Trial {
   /** Noon of the day the tab's clock shows. */
   noon: number;
   spends: number;
+  /** What was announced since the last press. */
+  alerts: Look["alerts"];
   /** The script entries that refuse a model. */
   refusals: ReadonlyArray<number>;
   /** What is special about the game host, beside the app's bearer. */
@@ -169,7 +175,10 @@ const press = async (trial: Trial, name: string): Promise<Pressed> => {
   const { dialog } = await trial.tab.look();
   const pressed = await trial.tab.press(name);
   await settled(trial);
-  return { pressed, dialog: dialog?.title ?? null };
+  // A look takes the alerts with it, and the step's own look comes after this one.
+  const { text, alerts } = await trial.tab.look();
+  trial.alerts = alerts;
+  return { pressed, dialog: dialog?.title ?? null, after: text };
 };
 
 /** The game host, with its server running, whatever became of it before, and nobody at work on it. */
@@ -349,6 +358,11 @@ const act = async (trial: Trial, call: Call): Promise<Pressed | Answered | null>
       if (call.build === undefined) agentOf(trial).podman.game = call.game;
       else agentOf(trial).podman.games.set(call.build, call.game);
       return null;
+    case "server-writes": {
+      const log = agentOf(trial).podman.container(SERVER)?.log;
+      for (const text of call.lines) log?.push({ atMs: Date.now(), text });
+      return null;
+    }
     case "install-ends":
       await installEnds(trial);
       return null;
@@ -380,8 +394,10 @@ const observe = async (trial: Trial): Promise<Snap> => {
     read(stack, `/models/usage?from=${utcDay(trial.noon - 6 * DAY_MS)}&to=${today}`),
     agent === null ? null : read(stack, "/host/server/addon"),
   ]);
+  const alerts = [...trial.alerts, ...look.alerts];
+  trial.alerts = [];
   return {
-    look,
+    look: { ...look, alerts },
     sent: edge.asked
       .filter(({ method }) => method !== "GET")
       .map(({ method, path, body, atMs, refusal }) => ({
@@ -456,6 +472,7 @@ export const ownerPages = (
         epoch: 0,
         noon,
         spends: 0,
+        alerts: [],
         refusals: [],
         host: options.host ?? {},
         longestMs: options.longestMs ?? null,
