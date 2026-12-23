@@ -3,7 +3,7 @@
 // authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqLapse 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about ten minutes.
+// credentials, model or players; about seven minutes.
 //
 // The seat is a real bridge (StavkaRuntime) that declares hq_squads; only its
 // transport is the acceptance fixture. The run makes its Seize tasks with the

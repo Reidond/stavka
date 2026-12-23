@@ -380,7 +380,7 @@ would carry them. It checks that:
 ## Losing the seat and having it back
 
 `-stavkaSmoke 1 -stavkaSmokeHqLapse 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqLapseSmoke.c` on Conflict HQ Commander, about ten minutes, with no
+`StavkaHqLapseSmoke.c` on Conflict HQ Commander, about seven minutes, with no
 player. The seat's own code recruits two squads. One is moved to a base that the
 game's owner change then gives its side; the other is on its way to a base that
 is no control point, and a control point is open. The seat is lent (the fixture
