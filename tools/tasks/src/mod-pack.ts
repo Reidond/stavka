@@ -16,10 +16,14 @@ import { captureOutput, runCommand, runSequentially } from "./run";
 
 /** The development-only addon: nothing of it may be in a pack. */
 const TOOLS_SOURCES = "mods/StavkaTools/";
-/** Runs of the packer on the host, relative to the operator's home; each removes its own. */
-const HOST_PACKS = "stavka/pack";
-/** What runs on the host, copied beside the addon. */
-const HOST_SCRIPTS = ["host/client/pack-run.sh", "host/client/pack.sh"] as const;
+/** The container that has Workbench, started by Steam (`host/bin/game-client`). */
+const CLIENT = "stavka-game-client";
+/** Its home on the host, relative to the operator's, and in the container. */
+const CLIENT_HOME = { host: "stavka/client/home", container: "/home/player" } as const;
+/** The runs of this task in that home; each removes its own. */
+const PACKS = "mod-pack";
+/** What runs in the container, copied beside the addon. */
+const PACK_SCRIPT = "host/client/pack.sh";
 /** The three files of a packed addon: what the Workshop, a server and a client take. */
 const PACK_FILES = ["addon.gproj", "data.pak", "resourceDatabase.rdb"] as const;
 
@@ -172,7 +176,7 @@ const copy = (label: string, ...paths: ReadonlyArray<string>) => ({
 const packOnHost = (repositoryRoot: string, stage: string, run: string) =>
   Effect.gen(function* () {
     const host = yield* findHost(repositoryRoot);
-    const directory = `${HOST_PACKS}/${run}`;
+    const directory = `${CLIENT_HOME.host}/${PACKS}/${run}`;
     const onHost = (label: string, command: string) => ({
       label,
       executable: HOST_SSH,
@@ -182,13 +186,18 @@ const packOnHost = (repositoryRoot: string, stage: string, run: string) =>
       runCommand(repositoryRoot)(
         onHost(
           `Prepare the pack on ${host}`,
-          `mkdir -p ${shellQuote(HOST_PACKS)} && mkdir ${shellQuote(directory)}`,
+          `[ "$(podman inspect ${CLIENT} --format '{{.State.Running}}' 2>/dev/null)" = true ] \
+            || { echo 'mod:pack needs the game client with Steam signed in: host/bin/game-client start, then steam (host/README.md)' >&2; exit 69; }
+          mkdir -p ${shellQuote(`${CLIENT_HOME.host}/${PACKS}`)} && mkdir ${shellQuote(directory)}`,
         ),
       ),
       () =>
         runSequentially(repositoryRoot, [
           copy(`Copy the addon to ${host}`, `${stage}/`, `${host}:${directory}/`),
-          onHost("Pack it with Workbench", `bash ${shellQuote(`${directory}/pack-run.sh`)}`),
+          onHost(
+            "Pack it with Workbench",
+            `podman exec ${CLIENT} bash ${shellQuote(`${CLIENT_HOME.container}/${PACKS}/${run}/pack.sh`)}`,
+          ),
           copy(`Fetch the pack from ${host}`, `${host}:${directory}/out`, `${stage}/`),
         ]),
       () =>
@@ -261,12 +270,7 @@ export const modPack = (repositoryRoot: string, args: ReadonlyArray<string>) =>
     const stage = path.join(work, "stage");
     yield* fs.makeDirectory(path.join(stage, "src"), { recursive: true });
     yield* fs.rename(path.join(work, ADDON_SOURCES), path.join(stage, "src/Stavka"));
-    for (const script of HOST_SCRIPTS) {
-      yield* fs.copyFile(
-        path.join(repositoryRoot, script),
-        path.join(stage, path.basename(script)),
-      );
-    }
+    yield* fs.copyFile(path.join(repositoryRoot, PACK_SCRIPT), path.join(stage, "pack.sh"));
     yield* packOnHost(repositoryRoot, stage, `${commit.slice(0, 12)}${path.basename(work)}`);
 
     const log = yield* fs.readFileString(path.join(stage, "out/workbench.log"));

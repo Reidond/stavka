@@ -10,6 +10,7 @@ import {
   type Call,
   type Described,
   FAULTS,
+  HINDRANCES,
   type Leak,
   LEAKS,
   type Outcome,
@@ -76,10 +77,15 @@ export default test<Call, State, { task: typeof task }>({
 
     assert((exit === 0) === good, "packs-only-a-clean-commit-without-test-code", said);
     expect(litter, "leaves-nothing-behind").toEqual([]);
-    expect(starts.length, "starts-workbench-only-for-what-may-be-packed").toEqual(allowed ? 1 : 0);
+    const hindered = HINDRANCES.some((hindrance) => hindrance === call.fault);
+    expect(starts.length, "starts-workbench-only-for-what-may-be-packed").toEqual(
+      allowed && !hindered ? 1 : 0,
+    );
     for (const args of starts) {
-      assert(args[args.indexOf("--network") + 1] === "none", "has-no-network", args.join(" "));
-      assert(!/publish/i.test(args.join(" ")), "never-publishes", args.join(" "));
+      const line = args.join(" ");
+      assert(!/publish/i.test(line), "never-publishes", line);
+      // Workbench writes into the addon it opens.
+      assert(!line.includes("mods\\Stavka"), "workbench-gets-a-copy", line);
     }
     if (!good) {
       expect(after, "a-failed-run-changes-no-output").toEqual(before);

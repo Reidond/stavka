@@ -1,9 +1,12 @@
 // The pack task as a Tear host: `pnpm --filter @stavka/tasks mod:pack` as a
 // process, in a repository of its own per trial that is also the game host
-// (`STAVKA_HOST=local`), with stand-ins for `podman` and `rsync`.
+// (`STAVKA_HOST=local`), with stand-ins for `podman`, `rsync`, `steam` and
+// `pgrep`.
 //
-// `podman run` stands for Workbench: it packs the addon it is given the way
-// Workbench does, into the same three files, or gets it wrong as the trial asks.
+// `podman` stands for the game client's container and runs what it is told in
+// the client's home. `steam` stands for Workbench: it packs the addon it is
+// given the way Workbench does, into the same three files, or gets it wrong as
+// the trial asks.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -24,26 +27,56 @@ import { host } from "@anomaly/tear/mbt";
 
 import { git, GIT_ENV, REPOSITORY, taskPackage, write } from "./repository.ts";
 
+/** The game client's container: what runs in it finds its home where the container has it. */
+const PODMAN = `#!/usr/bin/env node
+const { spawnSync } = require("node:child_process");
+const { join } = require("node:path");
+const [command, container, ...rest] = process.argv.slice(2);
+if (container !== "stavka-game-client") process.exit(125);
+const runs = process.env.PACK_FAULT !== "no-client";
+if (command === "inspect") {
+  if (!runs) process.exit(125);
+  console.log("true");
+  process.exit(0);
+}
+if (command !== "exec" || !runs) process.exit(125);
+const HOME = join(process.env.HOME, "stavka/client/home");
+const [program, ...words] = rest.map((word) => word.replace(/^\\/home\\/player\\//, HOME + "/"));
+process.exit(spawnSync(program, words, { stdio: "inherit", env: { ...process.env, HOME } }).status ?? 1);
+`;
+
+/** The processes in that container: Steam, the game when the trial says so, and those of the run. */
+const PGREP = `#!/bin/bash
+case "$*" in
+  "-x steam") [ "$PACK_FAULT" != no-steam ] ;;
+  "-f ArmaReforger"*) [ "$PACK_FAULT" = busy ] ;;
+  *) exec /usr/bin/pgrep "$@" ;;
+esac
+`;
+
 /**
- * Workbench in its container. A `data.pak` is `FORM`, `PAC1` and the chunks
+ * Workbench, started by Steam. A `data.pak` is `FORM`, `PAC1` and the chunks
  * `HEAD`, `DATA` and `FILE`; scripts are packed with zlib, the rest is not;
  * the guide and the `.meta` files stay out. It ends with 0 whatever happened,
- * and its log says whether it packed. `PACK_FAULT` names a `Fault`.
+ * and its log, in Workbench's own directory, says whether it packed.
+ * `PACK_FAULT` names a `Fault`.
  */
-const PODMAN = `#!/usr/bin/env node
+const STEAM = `#!/usr/bin/env node
 const { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } = require("node:fs");
-const { join } = require("node:path");
+const { dirname, join } = require("node:path");
 const { deflateSync } = require("node:zlib");
 const args = process.argv.slice(2);
-if (args[0] !== "run") process.exit(0);
 appendFileSync(process.env.PACK_STARTS, JSON.stringify(args) + "\\n");
 const fault = process.env.PACK_FAULT;
-if (fault === "dies") process.exit(137);
-const work = args[args.findIndex((word) => word.endsWith(":/work"))].slice(0, -":/work".length);
-const from = join(work, "src/Stavka");
-const to = join(work, "out/Stavka");
-const log = (line) => appendFileSync(join(work, "out/workbench.log"), line + "\\n");
+const given = (name) => args[args.indexOf(name) + 1].replace(/^Z:/, "").replaceAll("\\\\", "/");
+const from = dirname(given("-gproj"));
+const to = given("-packAddonDir");
+const logs = join(process.env.HOME, ".local/share/Steam/steamapps/compatdata/1874910/pfx/drive_c/users/steamuser/Documents/My Games/ArmaReforgerWorkbench/logs", "logs_" + process.pid);
+mkdirSync(logs, { recursive: true });
+const log = (line) => appendFileSync(join(logs, "console.log"), line + "\\n");
 log("Initializing engine, version 193598");
+log("CLI Params: " + args.slice(2).join(" "));
+if (fault === "dies") process.exit(5);
 if (fault === "refuses") {
   log("Packaging project failed");
   process.exit(0);
@@ -94,8 +127,11 @@ const [from, to] = process.argv.slice(-2).map((path) => path.replace(/^local:/, 
 cpSync(from, from.endsWith("/") ? to : join(to, basename(from)), { recursive: true });
 `;
 
-/** What goes wrong in Workbench, or in its container. */
-export const FAULTS = ["dies", "refuses", "adds", "drops", "changes", "loses-index"] as const;
+/** What goes wrong in Workbench. */
+const WORKBENCH_FAULTS = ["dies", "refuses", "adds", "drops", "changes", "loses-index"] as const;
+/** Why Workbench cannot be started: no container, no Steam in it, or the game or Workbench runs. */
+export const HINDRANCES = ["no-client", "no-steam", "busy"] as const;
+export const FAULTS = [...WORKBENCH_FAULTS, ...HINDRANCES] as const;
 export type Fault = (typeof FAULTS)[number];
 
 /** What a commit puts into the playable addon that belongs to the development one. */
@@ -130,7 +166,7 @@ export interface Outcome {
     readonly files: ReadonlyArray<Described>;
     readonly contents: ReadonlyArray<Described>;
   } | null;
-  /** The command lines Workbench's container was started with. */
+  /** What Steam was given to start Workbench with. */
   readonly starts: ReadonlyArray<ReadonlyArray<string>>;
   /** The output directory before and after the run; `null` where there is none. */
   readonly before: ReadonlyArray<Described> | null;
@@ -149,8 +185,7 @@ export interface Trial {
 }
 
 const ADDON = "mods/Stavka";
-const LIBRARY = "home/stavka/client/home/.local/share/Steam/steamapps/common";
-const HOST_RUNS = "home/stavka/pack";
+const HOST_RUNS = "home/stavka/client/home/mod-pack";
 
 const PROJECT = (dependency: string): string =>
   `GameProject {\n ID "Stavka"\n GUID "6A4B4D6187F605E0"\n Dependencies {\n  "${dependency}"\n }\n}`;
@@ -197,17 +232,16 @@ const putAddon = (root: string, leak: Leak | null, commits: number): void => {
 const open = (): Trial => {
   const root = mkdtempSync(join(tmpdir(), "tear-pack-"));
   taskPackage(root);
-  for (const file of ["bin/game-host", "bin/host-ssh", "client/pack-run.sh", "client/pack.sh"]) {
+  for (const file of ["bin/game-host", "bin/host-ssh", "client/pack.sh"]) {
     mkdirSync(dirname(join(root, "host", file)), { recursive: true });
     cpSync(join(REPOSITORY, "host", file), join(root, "host", file));
   }
-  for (const [name, text] of Object.entries({ podman: PODMAN, rsync: RSYNC })) {
+  const programs = { podman: PODMAN, rsync: RSYNC, steam: STEAM, pgrep: PGREP };
+  for (const [name, text] of Object.entries(programs)) {
     write(root, `bin/${name}`, text);
     chmodSync(join(root, "bin", name), 0o755);
   }
-  for (const program of ["Arma Reforger", "Arma Reforger Tools", "Proton - Experimental"]) {
-    mkdirSync(join(root, LIBRARY, program), { recursive: true });
-  }
+  mkdirSync(join(root, "home"));
   write(root, ".gitignore", "*.rdb\n/out/\n/bin/\n/home/\n/starts\nnode_modules\n/packages\n");
   write(root, "mods/StavkaTools/addon.gproj", `GameProject {\n GUID "${TOOLS}"\n}`);
   write(root, "mods/StavkaTools/README.md", "# Tests\n");
