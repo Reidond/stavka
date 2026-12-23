@@ -36,15 +36,25 @@ interface Answer {
 interface Trial {
   readonly stack: Stack;
   readonly own: string;
+  /** The epoch in which the trial's crowds connect. */
+  readonly epoch: number;
   next: number;
   heardAt: number | null;
   /** The other sessions of the trial that are still connected. */
   readonly others: string[];
   made: number;
+  crowds: number;
 }
 
+/**
+ * The trials of this process so far. The crowds are the same sessions in each
+ * of them: new ones every time would be thousands, over a gigabyte in memory.
+ */
+let trials = 0;
+
 const on = (session: string, body: object) => ({ ...body, session_id: session });
-const tickOf = (tickId: number) => fullTick({ epoch: 1, tickId, groups: [group("g-alpha")] });
+const tickOf = (tickId: number, epoch = 1) =>
+  fullTick({ epoch, tickId, groups: [group("g-alpha")] });
 
 /** Requests a few at a time, as many games would send them. */
 const each = async (
@@ -64,10 +74,11 @@ const game = host<Trial, Send, Answer, Record<string, never>>({
     const stack = await stavka();
     const own = stack.nextSession();
     await stack.game("connect", on(own, connect(1)));
-    return { stack, own, next: 0, heardAt: null, others: [], made: 0 };
+    trials += 1;
+    return { stack, own, epoch: trials, next: 0, heardAt: null, others: [], made: 0, crowds: 0 };
   },
   async act(trial, sent) {
-    const { stack, own } = trial;
+    const { stack, own, epoch } = trial;
     let accepted: boolean;
     if (sent.op === "tick") {
       accepted = (await stack.game("tick", on(own, tickOf(trial.next)))).status === 200;
@@ -83,12 +94,14 @@ const game = host<Trial, Send, Answer, Record<string, never>>({
       ];
       accepted = replies.every((reply) => reply.status === 200);
     } else {
-      trial.made += 1;
-      const crowd = Array.from({ length: CROWD }, (_, at) => `${own}-crowd-${trial.made}-${at}`);
+      trial.crowds += 1;
+      const crowd = Array.from({ length: CROWD }, (_, at) => `crowd-${trial.crowds}-${at}`);
       trial.others.push(...crowd);
-      accepted = await each(crowd, (session) => stack.game("connect", on(session, connect(1))));
+      accepted = await each(crowd, (session) => stack.game("connect", on(session, connect(epoch))));
       if (sent.ticks) {
-        accepted &&= await each(crowd, (session) => stack.game("tick", on(session, tickOf(0))));
+        accepted &&= await each(crowd, (session) =>
+          stack.game("tick", on(session, tickOf(0, epoch))),
+        );
       }
     }
     const list = await stack.operator("GET", "/sessions");
@@ -106,12 +119,14 @@ const game = host<Trial, Send, Answer, Record<string, never>>({
   observe: () => Promise.resolve({}),
   async close(trial) {
     // A disconnect stops a session's alarms and takes it out of the next trial's connected rows.
-    await each([trial.own, ...trial.others], (session) =>
+    const leave = (epoch: number) => (session: string) =>
       trial.stack.game(
         "disconnect",
-        on(session, { ...disconnect(1, "trial_over"), faction: FACTION }),
-      ),
-    );
+        on(session, { ...disconnect(epoch, "trial_over"), faction: FACTION }),
+      );
+    await leave(1)(trial.own);
+    await each(trial.others, leave(trial.epoch));
+    await trial.stack.evict();
   },
 });
 
