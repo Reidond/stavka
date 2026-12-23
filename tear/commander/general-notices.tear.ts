@@ -5,7 +5,7 @@
 // clock and positions that moved on; and with an enemy within 600 m of a squad
 // not before 90 s are over, which is longer than a trial. A call that is due
 // and missing leaves the squads with yesterday's plan; one too many is the
-// owner's money.
+// owner's money. The sergeants are scripted, too unsure to be acted on.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -13,7 +13,8 @@ import { type Detail, group, OBJECTIVES, sequence } from "../support/wire.ts";
 import { contact } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import type { OpenCall } from "./llm.ts";
-import { chosen, decision, grant, tierOf } from "./provider.ts";
+import { decision, grant, tierOf } from "./provider.ts";
+import { sergeants } from "./scripted.ts";
 import { type Bases, report } from "./standing.ts";
 
 const [, AIRPORT] = OBJECTIVES;
@@ -28,8 +29,7 @@ interface Facts {
 type Act =
   | ({ readonly op: "tick" } & Facts)
   | { readonly op: "grant" }
-  | { readonly op: "decide"; readonly call: string }
-  | { readonly op: "sergeant"; readonly call: string };
+  | { readonly op: "decide"; readonly call: string };
 
 interface State {
   game: Game;
@@ -70,11 +70,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (game.acked === null) return [same];
     const detail = w.snapshots.stavka.detail as Detail | null;
     if (detail?.summary.grant === null) return [choice<Act>({ op: "grant" })];
-    // A sergeant's call is given up after 2 s: an open one is answered next.
-    const sergeants = w.calls.filter((call) => tierOf(call) === "sergeant");
-    if (sergeants.length > 0) {
-      return sergeants.map((call) => choice<Act>({ op: "sergeant", call: call.id }));
-    }
     const open = generals(w.calls);
     // A base of the faction's that is lost is a hard event with a pace of its own (`wakes`).
     const airports =
@@ -103,11 +98,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.services["llm"]?.reply(action.call, decision([]));
       return;
     }
-    if (action.op === "sergeant") {
-      const open = w.calls.find((call) => call.id === action.call);
-      // Too unsure to be acted on.
-      if (open !== undefined) w.services["llm"]?.reply(open.id, chosen(open, "hold", 0.3));
-      return;
+    if (state.game.next === 0) {
+      w.hosts.stavka.send({ as: "wait", ms: 0, provider: [sergeants("hold", 0.3)] });
     }
     const { op: _, ...facts } = action;
     state.now = facts;
