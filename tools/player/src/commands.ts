@@ -26,6 +26,7 @@ import {
   tasks,
 } from "./skills";
 import { aim, toPlace, turn, walk } from "./steer";
+import { watch } from "./watch";
 
 export interface PlayerCommand {
   readonly takes: string;
@@ -177,6 +178,15 @@ export const commands: Readonly<Record<string, PlayerCommand>> = {
       Effect.gen(function* () {
         const play = yield* openPlay;
         yield* Console.log(describe(yield* play.body, yield* play.world));
+      }),
+  },
+  watch: {
+    takes: "SECONDS",
+    does: "only what changes meanwhile: tasks, squads, who holds a base, who commands; other commands work beside it",
+    run: ([seconds]) =>
+      Effect.gen(function* () {
+        const lasts = yield* number(seconds, "SECONDS");
+        yield* plays((play) => watch(play, lasts))([]);
       }),
   },
   turn: {

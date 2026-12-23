@@ -230,6 +230,24 @@ const answers = (
     cause: "operator",
     without_model: "no_grant",
     rewritable: true,
+    mission_epoch: 3,
+  };
+  const match = {
+    mission_epoch: 2,
+    map_name: "Arland",
+    last_tick_at_ms: now - 900_000,
+    outcome: {
+      winner_factions: [FACTION],
+      end_reason: "SCORE",
+      own_result: "won",
+      reported_at_ms: now - 900_000,
+    },
+  };
+  const matchDetail = {
+    ...match,
+    notes: [{ at_ms: now - 1_000_000, text: "granted at ten" }],
+    timeline: { facts: [{ at_ms: now - 950_000, text: "Town: ours to enemy" }], left_out: 0 },
+    debrief: { ...debrief, mission_epoch: 2 },
   };
   const probe = (model: string, operation: string) => ({
     status: "ok",
@@ -399,6 +417,8 @@ const answers = (
       () => [200, { mission_epoch: 3, receipts: [receipt], next: null }],
     ],
     ["GET", `${session}/decisions/${DECISION}`, () => [200, decisionDetail]],
+    ["GET", `${session}/matches`, () => [200, { mission_epoch: 3, matches: [match], next: null }]],
+    ["GET", `${session}/matches/2`, () => [200, matchDetail]],
     ["POST", `${session}/end`, () => [200, summary({ mission_ended: true })]],
     ["GET", `${session}/debrief`, () => [200, debrief]],
     [

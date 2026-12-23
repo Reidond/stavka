@@ -153,13 +153,30 @@ class StavkaReporter
       if (!body) continue;
       near = Append(near, Near(body, players));
     }
-    return text + "},\"tasks\":[" + tasks + "],\"squads\":[" + squads + "],\"near\":[" + near + "]";
+    return text + "},\"bases\":[" + Bases() + "],\"tasks\":[" + tasks + "],\"squads\":[" + squads + "],\"near\":[" + near + "]";
   }
 
   protected static string Append(string list, string more)
   {
     if (list.IsEmpty() || more.IsEmpty()) return list + more;
     return list + "," + more;
+  }
+
+  // Every base a side holds, by its name on the map.
+  protected string Bases()
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.Cast(GetGame().GetGameMode());
+    if (!campaign || !campaign.GetBaseManager()) return "";
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    string text;
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.GetFaction() || !base.GetOwner()) continue;
+      text = Append(text, "{\"name\":" + Text(WidgetManager.Translate(base.GetBaseName())) + ",\"faction\":" + Text(base.GetFaction().GetFactionKey())
+        + ",\"at\":" + Place(base.GetOwner().GetOrigin()) + "}");
+    }
+    return text;
   }
 
   // The role's holder: a player's number, 0 for nobody (Stavka or the game's

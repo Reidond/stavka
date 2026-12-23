@@ -1,11 +1,22 @@
 import { ModelId, TierSettings } from "@stavka/inference-api";
 import { Config, ConfigProvider, Context, Effect, Layer, Schema } from "effect";
 
+const Rate = Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0));
 const Price = Schema.Struct({
   /** USD per million input tokens. */
-  input: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
+  input: Rate,
   /** USD per million output tokens. */
-  output: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
+  output: Rate,
+  /**
+   * USD per million input tokens read from the provider's prompt cache. A
+   * model without it is sent no cache marker, and cache tokens a reply reports
+   * anyway are counted at the input price.
+   */
+  cache_read: Schema.optionalKey(Rate),
+  /** USD per million input tokens written to the prompt cache, kept 5 minutes. */
+  cache_write_5m: Schema.optionalKey(Rate),
+  /** The same, kept one hour. */
+  cache_write_1h: Schema.optionalKey(Rate),
 });
 export type Price = typeof Price.Type;
 
@@ -13,6 +24,10 @@ const Prices = Schema.Record(ModelId, Price);
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
+
+/** `off`, or how long the provider keeps a cached prompt after its last use. */
+export const PROMPT_CACHES = ["off", "5m", "1h"] as const;
+export type PromptCache = (typeof PROMPT_CACHES)[number];
 
 export interface InferenceConfigShape {
   /** The AI Gateway every model call is routed through. */
@@ -24,6 +39,11 @@ export interface InferenceConfigShape {
   readonly decideMaxOutputTokens: number;
   /** Anthropic's `output_config.effort` of a decision: how much the model thinks. */
   readonly decideEffort: Effort;
+  /**
+   * Whether the general's instructions are marked for Anthropic's prompt
+   * cache, and for how long a cached copy is kept (README, "Prompt cache").
+   */
+  readonly promptCache: PromptCache;
   /**
    * Classify on an Anthropic model: `disabled` sends `thinking: disabled` to a
    * model that accepts it, so the reply is the answer alone; `model`, and any
@@ -75,6 +95,10 @@ export const PROPOSED_TIERS: TierSettings = {
  *
  * `anthropic/claude-haiku-5.5` is Anthropic's list price for prompts up to
  * 100K tokens; a classify prompt is far below that.
+ *
+ * The cache prices of `anthropic/claude-opus-5.6` are the catalog page's
+ * "Cached input" and "Cache write" (2026-12-23); the one-hour write is twice
+ * the input price, as Anthropic's prompt caching page gives it.
  */
 export const MODEL_PRICES: Readonly<Record<string, Price>> = {
   "typesafe/jev-1.13.0": { input: 0.042, output: 0 },
@@ -84,7 +108,13 @@ export const MODEL_PRICES: Readonly<Record<string, Price>> = {
   "anthropic/claude-sonnet-5.5": { input: 2, output: 10 },
   "anthropic/claude-opus-5": { input: 5, output: 25 },
   "anthropic/claude-opus-5.5": { input: 4, output: 20 },
-  "anthropic/claude-opus-5.6": { input: 4, output: 20 },
+  "anthropic/claude-opus-5.6": {
+    input: 4,
+    output: 20,
+    cache_read: 0.2,
+    cache_write_5m: 5,
+    cache_write_1h: 8,
+  },
   "anthropic/claude-fable-5.2": { input: 8, output: 40 },
 };
 
@@ -97,6 +127,7 @@ const config = Config.all({
   ).pipe(Config.withDefault("prompt")),
   decideMaxOutputTokens: Config.Int("DECIDE_MAX_OUTPUT_TOKENS").pipe(Config.withDefault(8192)),
   decideEffort: Config.Literals(EFFORTS, "DECIDE_EFFORT").pipe(Config.withDefault("medium")),
+  promptCache: Config.Literals(PROMPT_CACHES, "PROMPT_CACHE").pipe(Config.withDefault("off")),
   classifyThinking: Config.Literals(["disabled", "model"], "CLASSIFY_THINKING").pipe(
     Config.withDefault("disabled"),
   ),

@@ -27,6 +27,9 @@ class StavkaSmoke
   float seizeArrivedAt;
   float seizeAllowedAt;
   float seizeTakenAt;
+  float killedAt;
+  int strengthBefore;
+  int casualtiesBeforeKill;
   bool seizeProgressSeen;
   vector seizeHome;
   // The radio chain after the first base: two more bases that were out of
@@ -590,6 +593,16 @@ class StavkaSmoke
       return;
     }
     SCR_CampaignMilitaryBaseComponent base = registry.bases.Get(seizeBase);
+    if (seizePhase == 5 && killedAt > 0)
+    {
+      if (now - killedAt < 3) return;
+      StavkaManagedGroup hit = registry.groups.Get("g-smoke-seize-2");
+      Check(hit && hit.state.current == strengthBefore - 1 && CountEvents("casualty", "g-smoke-seize-2") == casualtiesBeforeKill + 1, "a soldier who dies in another squad is still counted as its casualty");
+      chainFrom = seizeBase;
+      chainAt = seizeTakenAt;
+      seizePhase = 6;
+      return;
+    }
     StavkaManagedGroup group = registry.groups.Get("g-smoke-seize");
     SCR_CampaignSeizingComponent seizing = StavkaGroups.Seizing(base);
     StavkaManagedGroup second = registry.groups.Get("g-smoke-seize-2");
@@ -690,9 +703,12 @@ class StavkaSmoke
       registry.Execute(garrison);
       Check(registry.receipts.Get(garrison.id).status == "accepted", "spawn at a base just taken is accepted");
       CheckPlayerControl(group);
-      chainFrom = seizeBase;
-      chainAt = seizeTakenAt;
-      seizePhase = 6;
+      strengthBefore = second.state.current;
+      casualtiesBeforeKill = CountEvents("casualty", second.state.id);
+      SCR_DamageManagerComponent damage;
+      if (second.entity.GetLeaderEntity()) damage = SCR_DamageManagerComponent.GetDamageManager(second.entity.GetLeaderEntity());
+      if (damage) damage.Kill(Instigator.CreateInstigator(null));
+      killedAt = now;
     }
   }
 
@@ -837,33 +853,68 @@ class StavkaSmoke
     slave.AddAgentFromControlledEntity(recruit);
     groupsManager.AskAddAiMemberToGroup(slaveId, recruitId);
     int casualtiesBefore = CountEvents("casualty", id);
+    int eventsBefore = registry.events.Count();
     registry.Refresh();
     AIAgent recruitAgent = StavkaGroups.AgentOf(recruit);
     Check(recruit.IsRecruited() && recruitAgent && recruitAgent.GetParentGroup() == slave && squad.entity.GetAgentsCount() == strength - 1, "the engine moved the recruited soldier into the player's group");
-    Check(squad.heldBy == "player_recruited_member" && !squad.state.controllable, "a player recruiting one soldier takes the squad from the Commander (" + squad.heldBy + ")");
-    Check(registry.receipts.Get("smoke-returned-order").reason == "control_lost" && Waypoints(squad) == 0, "the squad's order fails as control_lost when a soldier is recruited");
-    Check(squad.state.current == strength && CountEvents("casualty", id) == casualtiesBefore, "a recruited soldier is not a casualty");
+    Check(registry.Commandable(squad) && squad.state.controllable && !EventSince("group_control_lost", id, eventsBefore), "a player recruiting one soldier leaves the squad to the Commander (held by '" + squad.heldBy + "')");
+    Check(registry.receipts.Get("smoke-returned-order").status == "accepted" && Waypoints(squad) == 1, "the others keep the squad's order (" + registry.receipts.Get("smoke-returned-order").status + ", " + Waypoints(squad).ToString() + " waypoints)");
+    Check(squad.state.current == strength - 1 && CountEvents("casualty", id) == casualtiesBefore, "a recruited soldier is not counted and is no casualty (" + squad.state.current.ToString() + " of " + strength.ToString() + ")");
+    Check(recruitAgent.GetPermanentLOD() != 0, "Stavka no longer keeps the recruited soldier awake");
 
     // The player lets the soldier go.
     slave.RemoveAgentFromControlledEntity(recruit);
     groupsManager.AskRemoveAiMemberFromGroup(slaveId, recruitId);
     registry.Refresh();
-    Check(!recruit.IsRecruited() && recruitAgent.GetParentGroup() == squad.entity && squad.entity.GetAgentsCount() == strength, "a soldier the player lets go rejoins its squad");
-    Check(squad.heldBy.IsEmpty() && registry.Commandable(squad), "the squad is the Commander's again when the soldier is let go");
+    Check(!recruit.IsRecruited() && recruitAgent.GetParentGroup() == squad.entity && squad.state.current == strength, "a soldier the player lets go rejoins its squad");
+    Check(registry.receipts.Get("smoke-returned-order").status == "accepted" && Waypoints(squad) == 1, "and the squad still has its order");
 
     // Recruited again, and this time the player leaves the game's group.
     slave.AddAgentFromControlledEntity(recruit);
     groupsManager.AskAddAiMemberToGroup(slaveId, recruitId);
     registry.Refresh();
-    Check(squad.heldBy == "player_recruited_member", "a second recruitment takes the squad again");
+    // A player who joins the squad meanwhile still takes it, without that soldier.
+    squad.entity.AddPlayer(STAND_IN_PLAYER + 1);
+    registry.Refresh();
+    Check(squad.heldBy == "player_in_group" && squad.state.current == strength - 1, "a player who joins the group still takes the squad (" + squad.heldBy + ")");
+    squad.entity.RemovePlayer(STAND_IN_PLAYER + 1);
+    registry.Refresh();
+    Check(registry.Commandable(squad) && recruitAgent.GetParentGroup() == slave && CountEvents("casualty", id) == casualtiesBefore, "when that player leaves, the recruited soldier stays with the one who recruited them");
     playerGroup.RemovePlayer(STAND_IN_PLAYER);
     registry.Refresh();
-    Check(squad.heldBy.IsEmpty() && recruitAgent.GetParentGroup() == squad.entity && squad.entity.GetAgentsCount() == strength, "when the player leaves, the recruited soldier goes back to its squad and the squad to the Commander");
+    Check(recruitAgent.GetParentGroup() == squad.entity && squad.state.current == strength, "when the player leaves, the recruited soldier goes back to its squad");
     registry.Execute(DefendOrder("smoke-rejoined-order", squad));
     Check(registry.receipts.Get("smoke-rejoined-order").status == "accepted", "the squad takes orders after the recruit came back");
+
+    // Players recruit every soldier of a squad: nobody died.
+    playerGroup.AddPlayer(STAND_IN_PLAYER);
+    array<AIAgent> all = {};
+    squad.entity.GetAgents(all);
+    foreach (AIAgent last : all)
+    {
+      SCR_ChimeraCharacter soldier = SCR_ChimeraCharacter.Cast(last.GetControlledEntity());
+      slave.AddAgentFromControlledEntity(soldier);
+      groupsManager.AskAddAiMemberToGroup(slaveId, soldier.GetRplComponent().Id());
+    }
+    registry.Refresh();
+    Check(!registry.groups.Contains(id) && registry.receipts.Get("smoke-rejoined-order").reason == "control_lost" && EventSince("group_control_lost", id, eventsBefore), "a squad whose every soldier is recruited is the players', its order fails as control_lost (" + registry.receipts.Get("smoke-rejoined-order").reason + ")");
+    Check(CountEvents("casualty", id) == casualtiesBefore && !EventSeen("group_destroyed", id), "and is not reported destroyed");
+    all.Clear();
+    slave.GetAgents(all);
+    foreach (AIAgent kept : all) SCR_EntityHelper.DeleteEntityAndChildren(kept.GetControlledEntity());
     StavkaGroupState.s_bReportPlayerControl = false;
     if (slave) SCR_EntityHelper.DeleteEntityAndChildren(slave);
     if (playerGroup) SCR_EntityHelper.DeleteEntityAndChildren(playerGroup);
+  }
+
+  // The same among the events after the first `before`.
+  bool EventSince(string kind, string groupId, int before)
+  {
+    for (int i = before; i < registry.events.Count(); i++)
+    {
+      if (registry.events[i].Contains("\"type\":\"" + kind + "\"") && registry.events[i].Contains("\"group_id\":\"" + groupId + "\"")) return true;
+    }
+    return false;
   }
 
   int CountEvents(string kind, string groupId)

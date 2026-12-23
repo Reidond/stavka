@@ -467,11 +467,14 @@ const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
  * The private inference service as one host; every trial starts from the
  * stack's mapping. `caps`: the snapshot carries each tier's absolute cap, for
  * a test that sets caps to fixed values rather than from the day's spend.
+ * `vars`: the service's documented variables for this test's stack.
  */
-export const inferenceHost = (options: { readonly caps?: boolean } = {}) =>
+export const inferenceHost = (
+  options: { readonly caps?: boolean; readonly vars?: Readonly<Record<string, string>> } = {},
+) =>
   host<Trial, Call, Reply, Snap>({
     async open() {
-      const stack = await stavka();
+      const stack = await stavka({}, false, options.vars);
       await Promise.all([stack.clearScript(), stack.modelCallsTo(null)]);
       // The mapping the stack booted with; models a trial changed are probed
       // again here, answered by the stand-in's default.
