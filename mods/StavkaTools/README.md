@@ -490,9 +490,13 @@ Conflict HQ Commander, under four minutes, with no player. A server has no
 screen, so it asks the rule every client asks (`StavkaHqSeatNotice`) and keeps
 the answers: first for a table of holders and times, among them lapses under
 30 s, a player who joins late and a seat that changes hands every 40 s for an
-hour; then for a real US seat that is granted, lapses for 20 s, is taken and
-given back by a simulated player commander, and lapses for good. The rule's
-clock runs ten times faster than the match. The USSR side must hear nothing.
+hour; spawns with a new plan, with one the player has read, and with none; and
+an hour with a death every four minutes, whose notices it counts. Then for a
+real US seat that is granted, lapses for 20 s, has a player who spawns, is taken
+and given back by a simulated player commander, and lapses for good, which is a
+fourth notice within the hour and must not come. The rule's clock runs ten times
+faster than the match. The USSR side must hear once that Stavka commands the
+enemy, and nothing else.
 
 The same run checks the general's line (`commander_status.intent`): which lines
 the tick decoder takes, with markup, format parameters, string-table keys, a line
@@ -502,21 +506,24 @@ the server would send to a US player, to a USSR player and to one of no side.
 **The popup itself** takes a client. Start the server with
 `-stavkaSmokeHqNoticeSpeed 1` as well, which makes the run 27 minutes long, and
 join the US side in the first minute; `pnpm player` does both and checks the
-four (`host/README.md`, "Playing it"). The server's log names each notice as it
-is due; the client must show the same four popups, each within a few seconds of
+three (`host/README.md`, "Playing it"). The server's log names each notice as it
+is due; the client must show the same three popups, each within a few seconds of
 its line, and log `[Stavka] HQ notice to this player (US): …`:
 
-1. about 5½ minutes into the world, "Stavka's AI commands your side";
-2. nothing during the lapse about 9 minutes in;
+1. about 5½ minutes into the world, "Stavka's AI commands your side", and under
+   it "Take Laruns, then the relay on the hill.";
+2. nothing during the lapse about 9 minutes in, and "The AI commander's plan" if
+   the player spawns between the 10th and the 14th minute;
 3. about 14 minutes in, "Stavka's AI has handed over command";
 4. about 18½ minutes in, "Stavka's AI commands your side again";
-5. about 23 minutes in, "The game's AI commands your side for now".
+5. nothing about 23 minutes in, when the game's AI takes over: three in an hour
+   are enough.
 
 Look at whether the two lines fit the popup, and whether one lands on the
-popup of a new objective. A client on the USSR side must show none of them. For
-the takeover by a real player use the run below: the same popup comes 5 s after
-the vote, and "again" 30 s after the withdraw, but not before 3 minutes have
-passed since the last notice.
+popup of a new objective. A client on the USSR side must show one, "Stavka's AI
+commands the enemy side". For the takeover by a real player use the run below:
+the same popup comes 5 s after the vote, and "again" 30 s after the withdraw,
+but not before 3 minutes have passed since the last notice.
 
 **The line under the commander's name** takes a client too, in the same slow
 run. Open the map on the US side and look at the header at the top right:
@@ -530,10 +537,9 @@ run. Open the map on the US side and look at the header at the top right:
 
 The client logs each change as `[Stavka] HQ intent for this player (US): …`, and
 an empty line when it is taken back. Look at whether the line stays inside the
-header's width, wraps, and covers nothing. Then change to the USSR side: within
-two seconds the log has an empty line for USSR, the header shows none, and
-nothing more is logged. A client that is on the USSR side from the start must
-log no such line at all.
+header's width, wraps, and covers nothing. A client on the USSR side must log no
+such line at all, and its header shows none. The game offers no change of side
+within one stay: leave and join again.
 
 ## Construction after a takeover
 

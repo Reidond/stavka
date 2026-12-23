@@ -233,12 +233,19 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
         yield* joinSide(play, SIDE, "assault");
         yield* deploy(play);
         yield* headerFollows(play, server, /the US map header reads AI \(Stavka\)/, "AI (Stavka)");
-        for (const [index, { title, intent, holder }] of NOTICES.entries()) {
+        for (const [index, { title, detail, intent, holder }] of NOTICES.entries()) {
           const due = new RegExp(`\\[StavkaHqNoticeSmoke\\] step .*: ${title}\\.`);
           yield* says(play, server, `notice ${index + 1} is due`, due, 600);
           // The first may be due while the player is still in the menus: it comes 30 s later then.
-          const told = new RegExp(`HQ notice to this player \\(${SIDE}\\): ${title}\\.`);
+          const told = new RegExp(`HQ notice to this player \\(${SIDE}\\): ${title}\\. (.*?)\\r?$`, "m");
           yield* says(play, client, `notice ${index + 1} is shown`, told, index === 0 ? 45 : 5);
+          yield* expect(
+            play,
+            `the second line of notice ${index + 1}`,
+            client.text.pipe(Effect.map((text) => told.exec(text)?.[1])),
+            (line) => line === detail,
+            (line) => `the client has "${line ?? "nothing"}", wanted "${detail}"`,
+          );
           yield* Effect.sleep(1500);
           yield* play.see(`notice-${index + 1}`, { width: 1920 });
           yield* expect(
@@ -260,6 +267,13 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
         yield* says(play, server, "the server's own run", /NoticeSmoke\] DONE passed/, 300);
         yield* expect(
           play,
+          "no intent once the model stays away",
+          client.text.pipe(Effect.map((text) => [...text.matchAll(INTENT)].at(-1)?.[1])),
+          (line) => line === "",
+          (line) => `the client still has "${line ?? "nothing"}"`,
+        );
+        yield* expect(
+          play,
           "the player heard nothing else",
           client.text.pipe(Effect.map((text) => text.match(/HQ notice to this player/g)?.length)),
           (count) => count === NOTICES.length,
@@ -275,15 +289,21 @@ const NOTICES = [
   {
     holder: "Stavka",
     title: "Stavka's AI commands your side",
+    detail: "Take Laruns, then the relay on the hill.",
     intent: "Take Laruns, then the relay on the hill.",
   },
-  { holder: "a player", title: "Stavka's AI has handed over command", intent: "" },
+  {
+    holder: "a player",
+    title: "Stavka's AI has handed over command",
+    detail: "It returns if the commander steps down or is relieved by vote (player list).",
+    intent: "",
+  },
   {
     holder: "Stavka",
     title: "Stavka's AI commands your side again",
+    detail: "Hold what we have; build a base toward Levie (north).",
     intent: "Hold what we have; build a base toward Levie (north).",
   },
-  { holder: "the game", title: "The game's AI commands your side for now", intent: "" },
 ];
 const INTENT = /HQ intent for this player \(US\): (.*?)\r?$/gm;
 /** The map's header at the top right: the flags, the commander and the intent under it. */
