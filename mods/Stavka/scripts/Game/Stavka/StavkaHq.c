@@ -97,6 +97,8 @@ class StavkaHq
   bool reportEnded;
   ref array<string> endedJson = {};
   int endedSent;
+  // What ToJson made (StavkaSnapshot.message says why).
+  string message;
   // Why Stavka itself is cancelling a task right now, else empty
   // (StavkaHqConstruction).
   static string s_sCancelling;
@@ -864,8 +866,9 @@ class StavkaHq
     foreach (StavkaHqOption option : options) optionJson.Insert(OptionJson(option));
     string ended;
     if (!endedJson.IsEmpty()) ended = ",\"ended_tasks\":" + StavkaSnapshot.Join(endedJson);
-    return "{\"revision\":" + revision.ToString() + ",\"seat\":" + StavkaWire.Quote(seat) + ",\"options\":" + StavkaSnapshot.Join(optionJson)
+    message = "{\"revision\":" + revision.ToString() + ",\"seat\":" + StavkaWire.Quote(seat) + ",\"options\":" + StavkaSnapshot.Join(optionJson)
       + ",\"tasks\":" + StavkaSnapshot.Join(taskJson) + ended + "}";
+    return message;
   }
 
   // `select_hq_task`: the Commander picks one option of a revision it saw.

@@ -2132,16 +2132,29 @@ export const makeSessionEngine = Effect.gen(function* () {
         return;
       }
       const stillOwned = state.meta.general_inflight_id === job.decisionId;
-      state.meta = {
-        ...state.meta,
-        general_inflight_since_ms: null,
-        general_inflight_id: null,
-        general_last_at_ms: state.now,
-      };
+      // A call that was given up as lost is not the one in flight any more,
+      // and the next one may be: its mark is not this answer's to clear.
+      if (stillOwned || state.meta.general_inflight_id === null) {
+        state.meta = {
+          ...state.meta,
+          general_inflight_since_ms: null,
+          general_inflight_id: null,
+          general_last_at_ms: state.now,
+        };
+      }
       if (job.hq !== undefined) {
         const before = shownMode(state.meta);
         yield* finishHq(state, { ...job, hq: job.hq }, base, result, stillOwned);
         yield* publishIfModeChanged(state, before);
+        yield* commit(state);
+        return;
+      }
+      if (!stillOwned) {
+        yield* repo.saveDecision({
+          ...base,
+          status: "discarded",
+          note: "the answer came after the call had been given up",
+        });
         yield* commit(state);
         return;
       }

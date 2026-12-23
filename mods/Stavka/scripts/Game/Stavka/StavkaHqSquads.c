@@ -118,6 +118,9 @@ class StavkaHqRecruit
 {
   string squadId;
   string payer;
+  // The payer as players know it, and when it paid.
+  string payerName;
+  float at;
   int price;
   float before;
   float after;
@@ -1763,6 +1766,8 @@ class StavkaHqSquads
     StavkaHqRecruit paidFor = new StavkaHqRecruit();
     paidFor.squadId = squad.id;
     paidFor.payer = BaseLabel(source);
+    paidFor.payerName = StavkaHqReport.Place(source, faction);
+    paidFor.at = now;
     paidFor.price = cost;
     paidFor.before = before;
     paidFor.after = after;

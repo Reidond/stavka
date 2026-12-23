@@ -72,6 +72,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
+| `-stavkaSmokeHqErrors 1` | What one script error costs | `stavka-hq-errors-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
@@ -90,13 +91,14 @@ again, the manpower of a spawn whose squad is destroyed, ordered or despawned
 while it forms up, that eight squads asked for under an engine AI limit of 40
 and one asked for in its last tenth leave a player's barracks open, what a base
 out of radio range says with and without a squad at it, that a squad at its
-first objective reads `idle`, and that an enemy killed 700 m from every squad
-stays a contact. Last, a 409 stops the bridge while two squads capture a base:
-the capture ends, the base asks for a player again and is not taken in the next
-45 s. Then a registry of its own places antennas: at a base where the engine
-finds no clear ground for ten seconds, and at one whose antenna is deleted. No
-client is connected, so an enemy player's absence from `player_count` is not
-shown.
+first objective reads `idle`, that an enemy killed 700 m from every squad stays
+a contact, and that a move to a place where one of the squad's soldiers already
+stands lasts until its leader is there. Last, a 409 stops the bridge while two
+squads capture a base: the capture ends, the base asks for a player again and is
+not taken in the next 45 s. Then a registry of its own places antennas: at a
+base where the engine finds no clear ground for ten seconds, and at one whose
+antenna is deleted. No client is connected, so an enemy player's absence from
+`player_count` is not shown.
 
 ## A service that refuses or does not answer
 
@@ -487,6 +489,33 @@ A start that offers neither side a base ends `inconclusive`. That Stavka's own
 cancel of an Establish task says why is checked in the handback run (case
 `drive`).
 
+## What one script error costs
+
+`-stavkaSmoke 1 -stavkaSmokeHqErrors 1` runs `StavkaHqErrorsSmoke.c` on Conflict
+HQ Commander, about three minutes, with no player. Both seats run on the game
+mode's own bridges, so its frame and its end of the match are the real ones. The
+run first checks what the engine does after an error ("After a script error" in
+`mods/Stavka/README.md`), then plants errors, a field read or a method call on
+nothing, in one side at a time. It checks that:
+
+- an error in every refresh of the registry or of the seat comes once a second,
+  that bridge ticks on, and so does the other;
+- the same in the squads' timer and in construction's, which both sides share;
+- an order that ends in an error is answered `failed`, and the same order again
+  is not carried out again;
+- an error in what a side is offered sends neither the other side's options nor
+  a tick without any; one that cuts a tick off sends no older tick in its place;
+  one that leaves an empty text in a tick has that tick refused; each costs that
+  tick, and the next one is good;
+- errors in every tick lend the seat, which comes back when they stop, with no
+  new connect;
+- a tick the app cannot read ends a wait for refused keys, so an old refusal
+  does not stop the bridge at the next one;
+- the match ends as the game ends it, with an error in one bridge's end and one
+  in the trucks' end.
+
+The `Virtual Machine Exception` lines of this run are the planted ones.
+
 ## What squads may take and hold
 
 `-stavkaSmoke 1 -stavkaSmokeHqLimits 1 [-stavkaSmokeHqFaction US|USSR]` runs
@@ -608,6 +637,9 @@ made on the base nearest that point. The seat's own code recruits. It checks tha
 - a control point that is short, out of radio contact, or that somebody fights
   for is left out; a far one pays when the HQ cannot, but no crew for a truck
   nearer to the HQ;
+- the side's players read where its squads are going and, after a purchase, what
+  it cost and what the base has left; the other side's players read nothing of
+  it, and nobody does while a player commands;
 - the game's own barracks sells no squad;
 - a refusal for supplies names every base that was asked.
 
