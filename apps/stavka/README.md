@@ -59,7 +59,9 @@ The Decisions and Commands tabs show the lists of the live read. When the missio
 hold, the tab's count ends in `+`, the foot of the list says that it is cut, and `Older`, `Newer` and
 `Newest` turn the pages of the whole log. A page of the log is read once, and its rows keep their
 places while it is open. A row that the live read has too is shown as that read last had it; a command
-the game answers moves to the front of that read. The Decisions tab can show one decider at a time.
+the game answers moves to the front of that read. When more commands have changed between two live
+reads than one holds, as while the tab was in the background, the open page is read again. The
+Decisions tab can show one decider at a time.
 
 A model writes the debrief from what the game and its players wrote, so it is not trusted.
 `src/ui/markdown.ts` reads headings, emphasis, lists, quotes, code and tables into plain values, and
@@ -247,6 +249,10 @@ when the next try is; `Reconnect now` reads at once. An ended session reads `FIN
 A game whose last call was refused reads `REFUSED` in the strip and `Refused` in the list of
 sessions, and a banner on both says when, the Commander's message and what to do (`refusalNotice` in
 `src/ui/session-view.ts`, also in the CLI): the addon stops on a refusal and does not try again.
+
+Ages, the time a grant has left and a seat that reads `SILENT` go by the deployment's clock, which its
+answers carry (`serverNow` in `src/ui/format.ts`), on the page and in the CLI: the owner's own clock
+may be minutes off.
 
 A value that has not been read is shown as unknown or as being read, never as zero or empty. Text
 that changes with the clock ("again in 5 s") stands outside the alert it belongs to (`ticking` of

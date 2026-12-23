@@ -1,7 +1,7 @@
 import type { SessionSummary } from "@stavka/commander-api";
 import { useState } from "react";
 
-import { ago, clock, dateTime } from "../format";
+import { ago, clock, dateTime, serverNow } from "../format";
 import { useAction } from "../hooks";
 import { Button } from "../kit/button";
 import { Badge, Banner, Bar, FailureBanner } from "../kit/feedback";
@@ -239,7 +239,7 @@ export function SessionControls(props: {
         payload: {
           mission_epoch: asked.mission_epoch,
           request_budget: input.budget,
-          expires_at_ms: Date.now() + input.minutes * 60_000,
+          expires_at_ms: serverNow() + input.minutes * 60_000,
           ...(later ? { later_missions: true as const } : {}),
           ...grantAcknowledgesSquads(asked),
         },
@@ -412,7 +412,7 @@ export function EndMission(props: {
   const { summary, onChanged } = props;
   const [open, setOpen] = useState(false);
   const [asked, ask] = useAsked(summary);
-  const now = Date.now();
+  const now = serverNow();
   const plan = debriefPlan(asked, now);
   const end = useAction(
     (api, _input: null) =>

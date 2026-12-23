@@ -283,7 +283,7 @@ used and latency.
 |---|---|---|
 | `ok` | Answer is well-formed | Use it |
 | `invalid` | Output failed the schema after one repair attempt | Log, stay on rules this cycle |
-| `limited` | Rate-limited, out of subscription usage, or over the spend cap | Switch to `degraded` until the reported reset; over the spend cap, which the owner can raise at any time, try again on the usual backoff (section 5.3) |
+| `limited` | Rate-limited, out of subscription usage, or over the spend cap | Switch to `degraded` until the reported reset; over the spend cap, which the owner can raise at any time, try again on the usual backoff (section 5.3). When only the calls being made now hold the rest of the cap, stay on rules this cycle |
 | `unauthenticated` | Key rejected, or a subscription login expired | Switch to `degraded`, flag it |
 | `timeout` | Deadline passed; the call was cancelled | Stay on rules this cycle |
 | `failed` | Provider or platform error, including a provider's refusal by region or caller location and a call the service's timer did not start; the message says which | Stay on rules this cycle |
@@ -1068,8 +1068,8 @@ only the seat.
 
 | Option | What it adds |
 |---|---|
-| `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and the last tenth of the engine's 128 AI limit is left to the soldiers players recruit. One squad holds a base that was taken, until it is lost or a task finds no other squad |
-| `hq_construction` | A second kind of task, Establish. The faction's starter engineer truck (800 supplies) is driven to a site by an AI crew, the game's own HQ composition is placed for 500 supplies from the truck, and the crew builds it. That extends the radio network, which harbours never do. A short truck is loaded at a held base first. One live Establish task per side |
+| `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and the last tenth of the engine's 128 AI limit is left to the soldiers players recruit. A squad stands up beside the players' respawn point, at least 25 m from every place they spawn at. One squad holds a base that was taken, until it is lost or a task finds no other squad |
+| `hq_construction` | A second kind of task, Establish. The faction's starter engineer truck (800 supplies) is driven to a site by an AI crew, the game's own HQ composition is placed for 500 supplies from the truck, and the crew builds it. That extends the radio network, which harbours never do. A short truck is loaded at a held base first. One live Establish task per side. Once a player of the side has deployed, the starter truck is left to the players for the first five minutes of the match, or two when the side has no base in reach. |
 | `hq_dual` | Two commanders in one game process: the US seat as `BLUFOR` and the USSR seat as `OPFOR`, each with its own grant, state and stop |
 
 **A player always comes first.** A player who takes the commander role through

@@ -1017,6 +1017,18 @@ export interface PauseNotice {
 const KEY_REJECTED =
   "Inference rejected the key for this tier. Retries will keep failing until the credential is fixed: check the tier on the Models page.";
 
+/** The Commander's reason for a tier whose daily spend cap is reached. */
+const SPEND_CAP = "limited (spend_cap)";
+const CAP_REACHED =
+  "Calls to this tier are refused until 00:00 UTC or until a higher cap is saved on the Models page. After saving one, renew the grant to go on at once.";
+
+const causeOf = (pause: ModelPause): string =>
+  pause.reason === SPEND_CAP ? "daily spend cap reached" : pause.reason;
+
+/** What the operator can do about it; `null` when only time helps. */
+const adviceOf = (pause: ModelPause): string | null =>
+  pause.flagged ? KEY_REJECTED : pause.reason === SPEND_CAP ? CAP_REACHED : null;
+
 const retry = (pause: ModelPause, now: number, what: string): string =>
   pause.until_ms > now
     ? `${what} is tried again in ${duration(pause.until_ms - now)}.`
@@ -1030,9 +1042,9 @@ const retry = (pause: ModelPause, now: number, what: string): string =>
 export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArray<PauseNotice> => {
   const notices: Array<PauseNotice> = [];
   const { degraded, sergeants_suspended: sergeants } = summary;
-  const words = (lasting: string, again: string, flagged: boolean) => ({
-    text: [lasting, again, ...(flagged ? [KEY_REJECTED] : [])].join(" "),
-    lasting: flagged ? `${lasting} ${KEY_REJECTED}` : lasting,
+  const words = (lasting: string, again: string, advice: string | null) => ({
+    text: [lasting, again, ...(advice === null ? [] : [advice])].join(" "),
+    lasting: advice === null ? lasting : `${lasting} ${advice}`,
     retry: again,
   });
   if (degraded != null) {
@@ -1041,8 +1053,8 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
       kind: "degraded",
       tone: degraded.flagged ? "error" : "alert",
       title: waiting
-        ? `Degraded: ${degraded.reason}`
-        : `Retrying after degraded: ${degraded.reason}`,
+        ? `Degraded: ${causeOf(degraded)}`
+        : `Retrying after degraded: ${causeOf(degraded)}`,
       ...words(
         waiting
           ? summary.hq_mode === true
@@ -1050,7 +1062,7 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
             : "The rule commander has the session."
           : "The session is back in LLM mode on probation.",
         retry(degraded, now, "The general's tier"),
-        degraded.flagged,
+        adviceOf(degraded),
       ),
       until_ms: degraded.until_ms,
     });
@@ -1059,11 +1071,11 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
     notices.push({
       kind: "sergeants",
       tone: sergeants.flagged ? "error" : "alert",
-      title: `Sergeants suspended: ${sergeants.reason}`,
+      title: `Sergeants suspended: ${causeOf(sergeants)}`,
       ...words(
         "The general keeps deciding and urgent events go to it directly.",
         retry(sergeants, now, "The sergeant tier"),
-        sergeants.flagged,
+        adviceOf(sergeants),
       ),
       until_ms: sergeants.until_ms,
     });
@@ -1150,7 +1162,7 @@ export const debriefPlan = (
 
 /** Whether a model wrote the debrief, and when none did, why not. */
 export const debriefWriterText = (
-  debrief: Pick<Debrief, "model" | "without_model" | "status">,
+  debrief: Pick<Debrief, "model" | "without_model" | "model_error" | "status">,
 ): string => {
   if (debrief.status === "writing") return "The model (stavka/heavy) is writing it.";
   if (debrief.model !== null) return `Written by the model ${debrief.model}.`;
@@ -1162,7 +1174,7 @@ export const debriefWriterText = (
     case "grant_expired":
       return "No model was used: the AI grant had expired when the session went away. This is the decision log.";
     case "model_failed":
-      return "The model (stavka/heavy) was asked and did not return a debrief. This is the decision log.";
+      return `The model (stavka/heavy) did not write it${debrief.model_error === undefined ? "" : `: ${debrief.model_error}`}. This is the decision log.`;
     default:
       return "No model was used. This is the decision log.";
   }
