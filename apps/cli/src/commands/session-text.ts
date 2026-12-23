@@ -1,6 +1,8 @@
 import { ago, dateTime } from "@stavka/app/view/format";
 import {
+  disconnectedNotice,
   grantGoesOn,
+  grantNotice,
   grantReachText,
   grantStanding,
   groupCountText,
@@ -52,11 +54,19 @@ export const grantText = (summary: SessionSummary, now: number): string => {
 export const grantCovers = (summary: SessionSummary, now: number): string | null =>
   summary.grant === null ? null : grantReachText(summary.grant, now);
 
-/** Why the session is degraded or its sergeants suspended: a title and a text per notice. */
-export const noticeLines = (summary: SessionSummary, now: number): ReadonlyArray<string> =>
-  pauseNotices(summary, now).map(
-    (notice) => `${notice.title}. ${notice.text} Retry at ${dateTime(notice.until_ms)}.`,
+/**
+ * Why no model, or not every model, plays the session, and that its game
+ * server stopped reporting: a title and a text per notice, as in the war room.
+ */
+export const noticeLines = (summary: SessionSummary, now: number): ReadonlyArray<string> => {
+  const room = [disconnectedNotice(summary, now), grantNotice(summary, now)];
+  return [...room.filter((notice) => notice !== null), ...pauseNotices(summary, now)].map(
+    (notice) =>
+      `${notice.title}. ${notice.text}${
+        notice.until_ms === null ? "" : ` Retry at ${dateTime(notice.until_ms)}.`
+      }`,
   );
+};
 
 /** The table of the Sessions page. */
 export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number): string =>

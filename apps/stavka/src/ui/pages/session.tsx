@@ -7,7 +7,7 @@ import type {
 } from "@stavka/commander-api";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Effect } from "effect";
-import { memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 
 import { DecisionEndToEnd } from "../components/decision-detail";
 import { Pager, pageText } from "../components/pager";
@@ -757,6 +757,7 @@ function ControlStrip(props: {
   readonly live: LiveView;
   readonly now: number;
   readonly onChanged: () => void;
+  readonly grantOpener: Ref<() => void>;
 }) {
   const { summary, mission, resources } = props.detail;
   const holder =
@@ -828,7 +829,12 @@ function ControlStrip(props: {
         summary.hq_mode !== true &&
         !grantGoesOn(summary.grant, props.now) ? null : (
           <>
-            <SessionControls summary={summary} now={props.now} onChanged={props.onChanged} />
+            <SessionControls
+              summary={summary}
+              now={props.now}
+              onChanged={props.onChanged}
+              grantOpener={props.grantOpener}
+            />
             <EndMission summary={summary} onChanged={props.onChanged} />
           </>
         )}
@@ -1158,6 +1164,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
     maxBackoffMs: LIVE_MAX_BACKOFF_MS,
   });
   const now = useNow();
+  const openGrant = useRef<(() => void) | null>(null);
   const back = (
     <>
       <RouteLink to="/" className="text-fg-muted no-underline hover:text-fg">
@@ -1223,14 +1230,15 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
             error={detail.error}
           />
         )}
+        <PauseNotices summary={summary} now={now} room onRenew={() => openGrant.current?.()} />
         <ControlStrip
           detail={data}
           readAt={readAt}
           live={live}
           now={now}
           onChanged={detail.refresh}
+          grantOpener={openGrant}
         />
-        <PauseNotices summary={summary} now={now} />
         <Workspace
           sessionId={props.sessionId}
           faction={props.faction}
