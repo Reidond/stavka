@@ -15,6 +15,8 @@ export const MOD_CHECK_SCRIPT = "host/bin/mod-check";
 const AGENT_CONTAINER = "stavka-host-agent";
 /** The agent's data directory on the host, relative to the operator's home. */
 const HOST_BUILDS = "stavka/agent/builds";
+/** Uploads on their way; the agent skips a name that begins with a dot. */
+const HOST_INCOMING = `${HOST_BUILDS}/.incoming`;
 const ADDON_SOURCES = "mods/Stavka/";
 
 export class ModUsageError extends Data.TaggedError("ModUsageError")<{
@@ -76,21 +78,26 @@ export const buildMeta = (source: BuildSource): string =>
     uploaded_at_ms: source.uploadedAtMs,
   });
 
-/** Copy the addon sources to the host as a build and record where they came from. */
+/**
+ * Copy the addon sources to the host as a build and record where they came
+ * from. The agent lists and installs every directory of `builds` whose name is
+ * a build id, so the copy goes beside them and takes its place only when it is
+ * complete. What an upload that broke off left there goes a day later.
+ */
 export const modUploadTask = (
   host: string,
   build: string,
   source: BuildSource,
 ): ReadonlyArray<ProcessCommand> => [
   {
-    label: `Create the build directory on ${host}`,
+    label: `Prepare the upload on ${host}`,
     executable: "ssh",
     arguments: [
       ...SSH_OPTIONS,
       host,
       [
-        `mkdir -p ${shellQuote(`${HOST_BUILDS}/${build}`)} ${shellQuote(`${HOST_BUILDS}/.meta`)}`,
-        `printf %s ${shellQuote(buildMeta(source))} > ${shellQuote(`${HOST_BUILDS}/.meta/${build}.json`)}`,
+        `mkdir -p ${shellQuote(HOST_INCOMING)} ${shellQuote(`${HOST_BUILDS}/.meta`)}`,
+        `find ${shellQuote(HOST_INCOMING)} -mindepth 1 -maxdepth 1 -cmin +1440 -exec rm -rf {} +`,
       ].join(" && "),
     ],
   },
@@ -103,7 +110,19 @@ export const modUploadTask = (
       "--rsh",
       `ssh ${SSH_OPTIONS.join(" ")}`,
       ADDON_SOURCES,
-      `${host}:${HOST_BUILDS}/${build}/`,
+      `${host}:${HOST_INCOMING}/${build}/`,
+    ],
+  },
+  {
+    label: `Add ${build} to the builds on ${host}`,
+    executable: "ssh",
+    arguments: [
+      ...SSH_OPTIONS,
+      host,
+      [
+        `printf %s ${shellQuote(buildMeta(source))} > ${shellQuote(`${HOST_BUILDS}/.meta/${build}.json`)}`,
+        `mv -T ${shellQuote(`${HOST_INCOMING}/${build}`)} ${shellQuote(`${HOST_BUILDS}/${build}`)}`,
+      ].join(" && "),
     ],
   },
 ];

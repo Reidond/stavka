@@ -8,17 +8,7 @@
 // - truncated-when-dropped: `truncated` says that older matching lines were
 //   left out, or that the log is longer than what the agent searches.
 // - newest-player-count: the status shows the count of the newest statistics line.
-import {
-  assert,
-  choice,
-  type Choice,
-  expect,
-  g,
-  generated,
-  host,
-  knownBug,
-  test,
-} from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { Agent, type Reply } from "./support/agent.ts";
 import { SERVER } from "./support/fake-podman.ts";
@@ -148,10 +138,6 @@ export default test<Act, undefined, { agent: typeof agent }>({
     };
     const { log, length } = w.snapshots.agent;
     const matching = log.filter((text) => matches(text, read));
-    if (length > SEARCHED && lines.length < matching.length && truncated === false) {
-      knownBug("a-cut-search-says-so", { issue: "https://github.com/Reidond/stavka/issues/194" });
-      return;
-    }
     const all = Math.min(read.limit, matching.length);
     // Only of a long log may the agent have found less than there is.
     const found = length > SEARCHED ? Math.min(all, lines.length) : all;

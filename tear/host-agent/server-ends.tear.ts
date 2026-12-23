@@ -4,7 +4,7 @@
 // `stopped`; one that crashed, or that the kernel ended because its memory ran
 // out, is `failed`. Podman reports the last with the exit code of a stop that
 // took too long (137) and `OOMKilled`.
-import { choice, type Choice, expect, host, knownBug, test } from "@anomaly/tear/mbt";
+import { choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { Agent } from "./support/agent.ts";
 import { SERVER } from "./support/fake-podman.ts";
@@ -59,11 +59,6 @@ export default test<Act, { expected: string }, { agent: typeof agent }>({
   },
   check(w) {
     const { state } = w.snapshots.agent;
-    if (w.state.expected === "failed" && state === "stopped") {
-      knownBug("a-server-that-died-is-failed", {
-        issue: "https://github.com/Reidond/stavka/issues/195",
-      });
-    }
     expect(state, "the-end-is-told").toEqual(w.state.expected);
   },
 });

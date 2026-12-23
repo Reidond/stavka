@@ -17,6 +17,8 @@ export interface ContainerInfo {
   /** Podman's own state word: created, running, exited, stopping, paused, dead… */
   readonly state: string;
   readonly exitCode: number | null;
+  /** Whether the kernel ended it because its memory ran out; `null` in a list, which does not say. */
+  readonly oomKilled: boolean | null;
   readonly startedAtMs: number | null;
   readonly createdAtMs: number | null;
   readonly labels: Readonly<Record<string, string>>;

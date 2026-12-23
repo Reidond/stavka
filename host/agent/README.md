@@ -69,7 +69,8 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 
 | Path                        | Holds                                                                  |
 | --------------------------- | ---------------------------------------------------------------------- |
-| `builds/<build>/`           | Addon builds, put there by `pnpm mod:deploy`                           |
+| `builds/<build>/`           | Addon builds, put there whole by `pnpm mod:deploy`                     |
+| `builds/.incoming/`         | Uploads on their way, or broken off; never listed                      |
 | `builds/.meta/<build>.json` | What the upload recorded: `commit`, `dirty`, `label`, `uploaded_at_ms` |
 | `sources/`                  | Synced addon sources a check runs when no build is named               |
 | `tools/`                    | The development-only addon with the smoke runner, for every check      |
@@ -84,8 +85,10 @@ ssh silverblue podman exec stavka-host-agent host-agent doctor
 ## Builds and retention
 
 `pnpm mod:deploy` uploads a build over SSH: the addon sources into
-`builds/<build>/` and one small JSON file beside them in `builds/.meta/`. The
-agent only reads that directory. `builds` (`GET /v1/builds`) lists every
+`builds/.incoming/`, then, when all of them are there, one small JSON file
+into `builds/.meta/` and the sources to `builds/<build>/` by a rename. An
+upload that breaks off is therefore no build; what it left goes with the first
+upload a day later. The agent only reads that directory. `builds` (`GET /v1/builds`) lists every
 directory whose name is a valid build id, newest first and at most 50, with
 its size, whether it is the installed one, and the commit, label and dirty
 flag from its record when there is one. A build's time is the upload time in
@@ -117,7 +120,9 @@ answers 202 and carries on in the agent; `install-state`
 `failed`. Both paths hold the `server` lock for the whole install and write
 the same record, so the CLI's install is visible to the app and the reverse.
 A `running` record whose lock is gone (the agent was stopped mid-install) is
-reported as `failed` with "interrupted".
+reported as `failed` with "interrupted", and one that has ended as `running`
+until the lock is gone: an install that reads as over lets the next operation
+in.
 
 The app uses the second path. Cloudflare documents no wall-clock limit for an
 HTTP-triggered Worker or for one subrequest while the client stays connected,
@@ -158,8 +163,10 @@ The agent does not know the game. It relies on three things from the
 - the server unit mounting `~/stavka/agent/addons` at `/addons`, for `install`.
 
 A check with no `--build` runs `sources/`, which `host/bin/mod-check`
-(`pnpm mod:check`) fills on every run. The same command fills `tools/`, the
-development-only addon with the smoke runner. No build carries it, so every
+(`pnpm mod:check`) replaces on every run. The same command replaces `tools/`,
+the development-only addon with the smoke runner. It moves the old directories
+aside (`sources.before-<run>`, removed a day later) and never writes into them,
+so a check that has them mounted runs what it started with. No build carries it, so every
 check gets the one synced last, a check of a named build too, and `install`
 never copies it.
 
@@ -223,6 +230,15 @@ agent was down for more than half an hour), the agent does not pretend: the
 state is what the newest 5 000 lines show, `unknown` if they show nothing,
 with the epoch it knew.
 
+`state` is `stopped` for a server that ended with code 0 or was stopped, and
+`failed` for one that crashed or that the kernel ended because its memory ran
+out: Podman's exit code is 137 then too, as after a stop that took too long,
+and its `OOMKilled` tells them apart.
+
+`logs` searches the newest 40 000 lines (5 000 when those are more than the
+agent accepts in one answer, and of a check's log). `truncated` is true when
+older matching lines were left out, and when the log is longer than that.
+
 `player_count` is the `Player: N` of the newest statistics line
 (`FPS: …, Mem: …, Player: 0, AI: …`; the unit passes `-logStats 10000`) among
 the newest 5 000 lines, and `null` when there is none: a line that merely
@@ -284,8 +300,9 @@ host/bin/agent-update --rollback
 `agent-update` replaces `~/stavka/build/agent` with the files of that commit
 the image needs (`git archive`, so uncommitted changes are never built),
 builds `localhost/stavka/host-agent:<first 12 characters of the commit>` with
-the label `stavka.commit`, keeps the image that was `:latest` as `:previous`,
-moves `:latest` to the new image, restarts `stavka-host-agent.service` and
+the label `stavka.commit`, keeps the image the agent runs as `:previous` if
+that agent answers (after an update that failed, the `:previous` before it
+stays), moves `:latest` to the new image, restarts `stavka-host-agent.service` and
 prints the agent's `doctor` report, whose `agent_version` says what answers.
 Only that unit is restarted: the game server and the tunnel keep running, and
 an install or a check in progress is cut short ("When the agent stops in the

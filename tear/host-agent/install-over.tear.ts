@@ -3,7 +3,7 @@
 // server takes the next operation. The Host page and `stavka host install`
 // offer it as soon as they read that end. `STAVKA_KEEP_BUILDS=0` and builds as
 // large as the real addon give the install old builds to remove at its end.
-import { choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { BUILDS, type Reply } from "./support/agent.ts";
 import { agentHost, type Call } from "./support/host.ts";
@@ -34,10 +34,6 @@ export default test<Act, undefined, { agent: typeof agent }>({
   },
   reply(_w, sent, raw) {
     const { status } = raw as Reply;
-    if (status === 409)
-      knownBug("an-install-over-is-over", {
-        issue: "https://github.com/Reidond/stavka/issues/193",
-      });
     expect(status, "an-install-over-is-over").toEqual(ANSWERS[(sent.action as Act).path] ?? 0);
   },
 });

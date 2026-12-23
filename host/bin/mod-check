@@ -78,18 +78,25 @@ control="${TMPDIR:-/tmp}/stavka-mod-check-$$.sock"
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o "ControlPath=$control" -o ControlPersist=30)
 trap 'ssh "${ssh_opts[@]}" -O exit "$host" >/dev/null 2>&1' EXIT
 
-# The sources go to the host agent's `sources` and `tools` directories, so the
-# agent's own `check` (CLI or HTTP) runs the trees synced last, and to this
-# run's own directory, so another run's sync cannot change them while this one
-# waits.
-err="$(ssh "${ssh_opts[@]}" "$host" "mkdir -p ~/stavka/agent/sources ~/stavka/agent/tools ~/stavka/bin ~/stavka/runs/$run_id/addons" 2>&1)" \
+# The sources go to this run's own directory, so another run's sync cannot change
+# them while this one waits, and from there to the host agent's `sources` and
+# `tools`, so the agent's own `check` (CLI or HTTP) runs the trees synced last. A
+# check of the agent may have the old ones mounted: the new ones take their
+# places whole, and the old ones stay for a day under names of their own.
+err="$(ssh "${ssh_opts[@]}" "$host" "mkdir -p ~/stavka/agent ~/stavka/bin ~/stavka/runs/$run_id/addons" 2>&1)" \
   || blocked host_unreachable "ssh $host: $(printf '%s' "$err" | tail -n 1)"
-err="$(rsync -a --delete -e "ssh ${ssh_opts[*]}" \
-        --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/agent/sources/" 2>&1 \
-      && rsync -a --delete -e "ssh ${ssh_opts[*]}" \
-        --exclude '.DS_Store' "$repo/mods/StavkaTools/" "$host:stavka/agent/tools/" 2>&1 \
-      && rsync -a -e "ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/runs/$run_id/addons/Stavka/" 2>&1 \
+place="set -e; cd ~/stavka/agent
+cp -a ~/stavka/runs/$run_id/addons/Stavka sources.$run_id
+cp -a ~/stavka/runs/$run_id/addons/StavkaTools tools.$run_id
+( flock 9
+  for tree in sources tools; do
+    if [ -e \$tree ]; then mv -T \$tree \$tree.before-$run_id; fi
+    mv -T \$tree.$run_id \$tree
+  done ) 9>sources.lock
+find . -maxdepth 1 -type d \( -name 'sources.*' -o -name 'tools.*' \) -cmin +1440 -exec rm -rf {} +"
+err="$(rsync -a -e "ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/runs/$run_id/addons/Stavka/" 2>&1 \
       && rsync -a -e "ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/StavkaTools/" "$host:stavka/runs/$run_id/addons/StavkaTools/" 2>&1 \
+      && ssh "${ssh_opts[@]}" "$host" "$place" 2>&1 \
       && rsync -a -e "ssh ${ssh_opts[*]}" "$here/test-slot" "$host:stavka/bin/test-slot" 2>&1 \
       && rsync -a -e "ssh ${ssh_opts[*]}" "$repo/host/reforger/run-check.sh" "$host:stavka/bin/run-check" 2>&1)" \
   || blocked sync_failed "$(printf '%s' "$err" | tail -n 1)"

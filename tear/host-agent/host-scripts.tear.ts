@@ -5,7 +5,7 @@
 // sources and leaves the ones a check of the agent has mounted as they are; it
 // keeps the newest 20 runs and any that has no result yet; and `host-setup --install-game` never changes the game
 // volume while a container uses it.
-import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import {
   ABANDONED,
@@ -79,9 +79,11 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
         : { status: script.verdict, exit: script.verdict === "passed" ? 0 : 1 },
     );
     assert(ran.synced, "the-agent-gets-the-sources", "sources/ or tools/ is not this checkout's");
-    if (!ran.mountedStay) {
-      knownBug("mounted-sources-stay", { issue: "https://github.com/Reidond/stavka/issues/197" });
-    }
+    assert(
+      ran.mountedStay,
+      "mounted-sources-stay",
+      "the sources a check of the agent has mounted changed under it",
+    );
     // Over a dropped link the result is there before the host has cleaned up.
     if (script.link === "holds") {
       const kept = ran.runs.filter((run) => run !== WAITING);

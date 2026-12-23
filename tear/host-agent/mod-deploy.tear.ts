@@ -8,7 +8,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { choice, type Choice, expect, host, knownBug, test } from "@anomaly/tear/mbt";
+import { choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { type Bench, benchVariables, makeBench, sameTree, SSH } from "./support/scripts.ts";
 
@@ -97,11 +97,6 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
   },
   check(w) {
     const { builds } = w.snapshots.desk;
-    if (builds.some((build) => !build.whole)) {
-      knownBug("a-listed-build-is-whole", {
-        issue: "https://github.com/Reidond/stavka/issues/196",
-      });
-    }
     expect(builds, "a-listed-build-is-whole").toEqual(
       Array.from({ length: w.state.arrived }, () => ({ whole: true, recorded: true })),
     );

@@ -114,20 +114,24 @@ const SERVER_LOCK_TTL_MS = 10 * 60 * 1000;
 const CLEANUP_SECONDS = 30;
 /** How long past a check's wait its lock lasts, for the agent's own steps around the container. */
 const CHECK_LOCK_MARGIN_SECONDS = 120 + CLEANUP_SECONDS;
-/** How many of the newest log lines are searched for a filter or a marker. */
+/** How many of the newest log lines a read that is repeated often looks at. */
 const LOG_SCAN_LINES = 5000;
 /**
- * How many lines the first read of a server process's log asks for, to find
- * the bridge lines of a server that was started long before. Later reads
- * continue from where the last one ended.
+ * How many a search looks at, and the first read of a server process's log,
+ * which has to find the bridge lines of a server that was started long before
+ * (later reads continue from where the last one ended). Lines too long for
+ * one answer of this many leave the caller with `LOG_SCAN_LINES`.
  */
-const FIRST_SCAN_LINES = 40_000;
+const DEEP_SCAN_LINES = 40_000;
 const RECENT_RUNS = 20;
 /** How many check runs are kept on disk; older ones go when a new one starts. */
 const KEEP_RUNS = 100;
 const LOW_DISK_BYTES = 10 * 1024 ** 3;
 
-/** Exit codes of a container that was stopped rather than one that crashed. */
+/**
+ * Exit codes of a container that was stopped rather than one that crashed. The
+ * kernel ends one that ran out of memory with 137 too; Podman says which it was.
+ */
 const STOPPED_EXIT_CODES: ReadonlyArray<number | null> = [0, 137, 143, null];
 
 export const serverState = (info: ContainerInfo): ServerState => {
@@ -145,7 +149,9 @@ export const serverState = (info: ContainerInfo): ServerState => {
       return "stopped";
     case "exited":
     case "stopped":
-      return STOPPED_EXIT_CODES.includes(info.exitCode) ? "stopped" : "failed";
+      return STOPPED_EXIT_CODES.includes(info.exitCode) && info.oomKilled !== true
+        ? "stopped"
+        : "failed";
     default:
       return "failed";
   }
@@ -265,7 +271,7 @@ export const HostLive = Layer.effect(
         // The deep first read can be larger than the agent accepts; the usual one never is.
         const window =
           previous === null
-            ? yield* read(FIRST_SCAN_LINES).pipe(Effect.catch(() => read(LOG_SCAN_LINES)))
+            ? yield* read(DEEP_SCAN_LINES).pipe(Effect.catch(() => read(LOG_SCAN_LINES)))
             : yield* read(LOG_SCAN_LINES);
         lines = window.lines;
         const scan: BridgeScan = continueScan(previous, startedAtMs, lines, window.tail);
@@ -458,17 +464,32 @@ export const HostLive = Layer.effect(
 
     const installState: HostShape["installState"] = Effect.gen(function* () {
       const recorded = yield* store.install;
-      if (recorded === null || recorded.status !== "running") return { install: recorded };
-      // An install is `running` only while it holds the server lock. Without
-      // it the agent stopped in the middle, and the record would never end.
+      if (recorded === null) return { install: null };
+      // An install is `running` for as long as it holds the server lock, no
+      // more and no less. Its record ends a moment before, and until the lock
+      // is gone the next operation would be refused. Without the lock a record
+      // that has not ended never will: the agent stopped in the middle.
       const now = yield* Clock.currentTimeMillis;
       const held = (yield* store.locks).some(
         (lock) =>
           lock.name === SERVER_LOCK &&
           lock.holder === installHolder(recorded.build) &&
+          // Taken later, it belongs to the next install of the same build.
+          lock.held_since_ms <= recorded.started_at_ms &&
           lock.expires_at_ms > now,
       );
-      if (held) return { install: recorded };
+      if (held) {
+        return {
+          install: {
+            ...recorded,
+            status: "running",
+            finished_at_ms: null,
+            waited_ms: null,
+            message: null,
+          },
+        };
+      }
+      if (recorded.status !== "running") return { install: recorded };
       // The lock is released only after the end of an install is recorded, so
       // an install that ended between the two reads above shows in a second one.
       const settled = yield* store.install;
@@ -730,7 +751,8 @@ export const HostLive = Layer.effect(
       Effect.gen(function* () {
         const source = request.source ?? "server";
         const level = request.level ?? "error";
-        let raw;
+        let raw: ReadonlyArray<RawLogLine>;
+        let searched = LOG_SCAN_LINES;
         if (source === "check") {
           if (request.run_id === undefined) {
             return yield* new BadInput({ message: "source=check needs run_id" });
@@ -744,7 +766,11 @@ export const HostLive = Layer.effect(
           if (Option.isNone(yield* podman.inspect(name))) {
             return { source, level, lines: [], truncated: false };
           }
-          raw = yield* podman.logs(name, { sinceMs: request.since_ms, tail: LOG_SCAN_LINES });
+          const read = (tail: number) => {
+            searched = tail;
+            return podman.logs(name, { sinceMs: request.since_ms, tail });
+          };
+          raw = yield* read(DEEP_SCAN_LINES).pipe(Effect.catch(() => read(LOG_SCAN_LINES)));
         }
         const selected = selectLines(raw, {
           level,
@@ -752,7 +778,9 @@ export const HostLive = Layer.effect(
           sinceMs: request.since_ms,
           contains: request.contains,
         });
-        return { source, level, lines: selected.lines, truncated: selected.truncated };
+        // As many lines as were asked for: there are older ones nobody looked at.
+        const truncated = selected.truncated || raw.length >= searched;
+        return { source, level, lines: selected.lines, truncated };
       });
 
     const doctor: HostShape["doctor"] = Effect.gen(function* () {
