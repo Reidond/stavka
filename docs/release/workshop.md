@@ -136,9 +136,9 @@ under it.
 
 ## First upload
 
-1. Open the display: `host/bin/game-client start`, then
-   `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale` in a browser on
-   the game host. On another machine, first `ssh -N -L 6080:127.0.0.1:6080 <host>`.
+1. Open the display: `host/bin/game-client start`. Look at it with
+   `host/bin/game-client shot <name> <file>` and work in it with
+   `host/bin/game-client act` (`host/README.md`, "Driving the game").
 2. Put a writable copy of `mods/Stavka` at the release commit, without its
    `README.md`, in `~/stavka/client/home/stavka-publish/Stavka`. Workbench writes
    into it. In a checkout on the game host:
@@ -162,7 +162,11 @@ under it.
    ```
 
 4. **Workbench > Link**: sign in to the Bohemia Account that owns the Workshop
-   items.
+   items. Where it asks for an email and a password, only the owner types
+   them: click into the field with `act`, then the owner runs
+   `host/bin/game-client type` in their own terminal, once for each field. It
+   shows, stores and logs nothing of what they type. Never record or take a
+   picture while the window shows the email.
 5. **Workbench > Publish Project**. Take the texts from
    [workshop-page.md](workshop-page.md). Version `0.1.0`, visibility **Unlisted**,
    licence as chosen, working directory left at its default.
