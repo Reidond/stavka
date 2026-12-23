@@ -210,10 +210,10 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * counts as one it could not get to (`stuckSetbacks`), and with nowhere else to
  * go it goes on as it is. Three things take a group off a kept order: a
  * garrison larger than the doctrine's share gives its newest defenders back
- * to the attack, a held objective that is threatened with nobody on it and
- * nobody free calls the nearest attacker home, and an assault that is lost,
- * or a squad too weak for it, withdraws. None repeats an order or trades two
- * groups' places.
+ * to the attack, but never one too weak for it, a held objective that is
+ * threatened with nobody on it and nobody free calls the nearest attacker
+ * home, and an assault that is lost, or a squad too weak for it, withdraws.
+ * None repeats an order or trades two groups' places.
  */
 export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const { world, nowMs } = input;
@@ -315,10 +315,12 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
 
   // 0. A garrison above the doctrine's share gives its newest defenders back,
   //    as long as there is something they can attack and their post is quiet.
+  //    A weak squad cannot attack: it stays, and a sound one goes instead.
   if (targets.length > 0) {
     const spare = sorted(
       keptDefenders().filter(
         (group) =>
+          !isWeak(group) &&
           !threatenedIds.has(kept.get(group.id)?.objective_id ?? "") &&
           targets.some((target) => reachable(group, target)),
       ),
