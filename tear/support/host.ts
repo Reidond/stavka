@@ -75,12 +75,21 @@ export interface Snap {
    * receipt again. No command of the trial can be due for that before.
    */
   readonly resendDue: boolean;
+  /** How long the session means to stay `degraded` from when it went there; `null` when it is not. */
+  readonly degradedForMs: number | null;
   /** Every faction's view, by faction, in a host of several factions; the first is also above. */
   readonly sides: Readonly<Record<string, { readonly detail: unknown; readonly debrief: unknown }>>;
 }
 
 const sessionPath = (trial: Trial, faction = trial.factions[0] ?? FACTION): string =>
   `/sessions/${trial.session}/factions/${faction}`;
+
+const degradedFor = (detail: unknown): number | null => {
+  const pause = (
+    detail as { summary?: { degraded?: { since_ms: number; until_ms: number } | null } } | null
+  )?.summary?.degraded;
+  return pause == null ? null : pause.until_ms - pause.since_ms;
+};
 
 /** `commandResendMs` of the Commander: a command with no receipt is sent again after this long. */
 const RESEND_MS = 15_000;
@@ -139,6 +148,7 @@ const observeSide = async (trial: Trial, faction: string) => {
   ]);
   return {
     status: detail.status,
+    degradedForMs: detail.status === 200 ? degradedFor(detail.body) : null,
     detail: detail.status === 200 ? withoutClock(detail.body) : null,
     debrief: debrief.status === 200 ? withoutClock(debrief.body) : null,
   };
