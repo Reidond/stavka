@@ -162,7 +162,13 @@ const CASES: Readonly<Record<string, Case>> = {
   "one match": {
     args: ["session", "match", ...ONE, "2"],
     told: [],
-    says: ["Epoch 2", "Held the ridge", "rewrite --epoch 2", "Town: ours to enemy", "granted at ten"],
+    says: [
+      "Epoch 2",
+      "Held the ridge",
+      "rewrite --epoch 2",
+      "Town: ours to enemy",
+      "granted at ten",
+    ],
     never: ["AI granted by"],
   },
   "a match that nothing ended": {

@@ -571,9 +571,7 @@ function MatchView(props: {
         <Button ref={back} size="sm" onClick={props.onClose}>
           All matches
         </Button>
-        <SectionLabel>
-          {data === undefined ? `Epoch ${props.epoch}` : matchText(data)}
-        </SectionLabel>
+        <SectionLabel>{data === undefined ? `Epoch ${props.epoch}` : matchText(data)}</SectionLabel>
       </div>
       {data === undefined ? (
         match.error === undefined ? (
@@ -602,9 +600,7 @@ function MatchView(props: {
           <section aria-label="What the game reported">
             <div className="border-b border-line px-3 py-2">
               <SectionLabel>What the game reported</SectionLabel>
-              {gap === null ? null : (
-                <p className="mx-0 mt-1 mb-0 text-xs text-fg-muted">{gap}</p>
-              )}
+              {gap === null ? null : <p className="mx-0 mt-1 mb-0 text-xs text-fg-muted">{gap}</p>}
             </div>
             <Notes notes={data.timeline?.facts ?? []} />
           </section>

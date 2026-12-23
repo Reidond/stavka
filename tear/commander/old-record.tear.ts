@@ -81,7 +81,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (game.acked === null) return [choice<Act>({ op: "tick" })];
     const older: Choice<Act>[] =
       old === null && (over || game.epoch > 1)
-        ? [choice<Act>({ op: "older", listed: true }, 4), choice<Act>({ op: "older", listed: false }, 2)]
+        ? [
+            choice<Act>({ op: "older", listed: true }, 4),
+            choice<Act>({ op: "older", listed: false }, 2),
+          ]
         : [];
     return [
       ...older,
@@ -150,8 +153,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     // Nothing is known of the others that were over then; those since are kept whole.
     const known = new Set([...earlier, old.of]);
     expect(listed, "every-match-is-listed").toEqual(
-      Array.from({ length: game.epoch }, (_, at) => game.epoch - at).filter(
-        (epoch) => (epoch < old.at ? known.has(epoch) : epoch < game.epoch || over),
+      Array.from({ length: game.epoch }, (_, at) => game.epoch - at).filter((epoch) =>
+        epoch < old.at ? known.has(epoch) : epoch < game.epoch || over,
       ),
     );
   },

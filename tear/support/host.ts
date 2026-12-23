@@ -213,7 +213,7 @@ const openMatches = async (trial: Trial, detail: unknown): Promise<Snap["matches
 const listMatches = async (trial: Trial, detail: unknown): Promise<ReadonlyArray<number>> => {
   if (!trial.opensMatches || detail === null) return [];
   const epochs: number[] = [];
-  for (let before: number | null = null; ; ) {
+  for (let before: number | null = null; ;) {
     const from: string = before === null ? "" : `&before=${before}`;
     const page = await trial.stack.operator("GET", `${sessionPath(trial)}/matches?limit=2${from}`);
     if (page.status !== 200) return epochs;

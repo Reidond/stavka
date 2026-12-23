@@ -109,7 +109,10 @@ const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =
     .handle("getMatch", ({ params }) =>
       Effect.gen(function* () {
         const sessions = yield* Sessions;
-        return yield* sessions.call(params, { op: "getMatch", mission_epoch: params.mission_epoch });
+        return yield* sessions.call(params, {
+          op: "getMatch",
+          mission_epoch: params.mission_epoch,
+        });
       }).pipe(Effect.mapError(matchErrors)),
     )
     .handle("endMission", ({ params, payload }) =>

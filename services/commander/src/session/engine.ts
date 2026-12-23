@@ -2503,7 +2503,11 @@ export const makeSessionEngine = Effect.gen(function* () {
         const { reason, command_id } = command;
         if (reason !== MISSION_ENDED && reason !== EPOCH_ENDED) return command;
         const answered = reason === EPOCH_ENDED && !unanswered.has(command_id);
-        return { ...command, status: answered ? "accepted" as const : "sent" as const, reason: null };
+        return {
+          ...command,
+          status: answered ? ("accepted" as const) : ("sent" as const),
+          reason: null,
+        };
       });
       const input: DebriefInput = {
         meta: { ...match, ...source },

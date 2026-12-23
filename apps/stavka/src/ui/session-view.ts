@@ -1094,7 +1094,9 @@ export const debriefCauseText = (
       ? null
       : `Of an earlier mission, epoch ${earlier}: the current one has no debrief yet.`,
     cause === undefined ? null : DEBRIEF_CAUSES[cause],
-    interim && earlier === undefined && !opened ? "Ending the mission writes the final debrief." : null,
+    interim && earlier === undefined && !opened
+      ? "Ending the mission writes the final debrief."
+      : null,
   ].filter((part) => part !== null);
   return parts.length === 0 ? null : parts.join(" ");
 };

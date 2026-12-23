@@ -26,6 +26,8 @@ interface State {
   written: number[];
   /** What the panel shows: the list, a match by its epoch, or the Log tab. */
   at: "list" | "log" | number;
+  /** The match that is open in the Matches tab, also behind the Log tab. */
+  open: number | null;
 }
 
 const page = ownerTabHost("{session}", 3);
@@ -40,7 +42,11 @@ const modelOn = (epoch: number): string => `The model on match ${epoch}`;
 
 /** What the owner may still have the model do in a match that is open. */
 const offered = (
-  { granted, over, written }: Readonly<Record<"granted" | "over" | "written", ReadonlyArray<number>>>,
+  {
+    granted,
+    over,
+    written,
+  }: Readonly<Record<"granted" | "over" | "written", ReadonlyArray<number>>>,
   epoch: number,
 ): string | null =>
   written.includes(epoch) || (over.includes(epoch) && granted.includes(epoch))
@@ -53,7 +59,7 @@ export default test<Act, State, { page: typeof page }>({
   id: "app-matches-shown",
   maxSteps: 9,
   hosts: { page },
-  state: () => ({ granted: [], ended: false, over: [], written: [], at: "list" }),
+  state: () => ({ granted: [], ended: false, over: [], written: [], at: "list", open: null }),
   choices(w): Choice<Act>[] {
     const { epoch } = w.snapshots.page;
     const { ended, granted, at } = w.state;
@@ -106,8 +112,9 @@ export default test<Act, State, { page: typeof page }>({
       case "back":
         // The tab keeps its place: a match that was open there is so again.
         if (state.at === "log") tab.send({ as: "press", name: "Matches" });
-        if (look.controls.includes("All matches")) tab.send({ as: "press", name: "All matches" });
+        if (state.open !== null) tab.send({ as: "press", name: "All matches" });
         state.at = "list";
+        state.open = null;
         // It shows what it read last until it has read again.
         if (state.ended || epoch > 1) {
           tab.send({ as: "shows", text: rowOf(state.ended ? epoch : epoch - 1) });
@@ -116,6 +123,7 @@ export default test<Act, State, { page: typeof page }>({
       case "open": {
         const row = look.controls.find((name) => name.startsWith(rowOf(action.epoch)));
         state.at = action.epoch;
+        state.open = action.epoch;
         tab.send({ as: "press", name: row ?? rowOf(action.epoch) });
       }
     }

@@ -12,14 +12,14 @@ import { OperatorApi, operatorEndpoints, type OperatorEndpointKey } from "@stavk
 - `apps/cli` calls it with the same derived client and maps every endpoint to a command.
 - `tools/tasks` reads it for the parity check of `pnpm verify`.
 
-| Group        | Endpoints under `/api/operator`                                                                                                                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `me`         | `get`                                                                                                                                                        |
-| `sessions`   | `list`, `get`, `forget`, `decisions`, `commands`, `grant`, `revoke`, `setMode`, `decision`, `matches`, `match`, `endMission`, `debrief`, `rewriteDebrief`, `exportDebrief`       |
-| `models`     | `tiers`, `putTiers`, `probe`, `usage`                                                                                                                        |
-| `host`       | `status`, `start`, `stop`, `restart`, `installAddon`, `startInstall`, `installState`, `listBuilds`, `startCheck`, `listChecks`, `getCheck`, `logs`, `doctor` |
-| `deployment` | `get` (`/revision`)                                                                                                                                          |
-| `alarm`      | `get`                                                                                                                                                        |
+| Group        | Endpoints under `/api/operator`                                                                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `me`         | `get`                                                                                                                                                                      |
+| `sessions`   | `list`, `get`, `forget`, `decisions`, `commands`, `grant`, `revoke`, `setMode`, `decision`, `matches`, `match`, `endMission`, `debrief`, `rewriteDebrief`, `exportDebrief` |
+| `models`     | `tiers`, `putTiers`, `probe`, `usage`                                                                                                                                      |
+| `host`       | `status`, `start`, `stop`, `restart`, `installAddon`, `startInstall`, `installState`, `listBuilds`, `startCheck`, `listChecks`, `getCheck`, `logs`, `doctor`               |
+| `deployment` | `get` (`/revision`)                                                                                                                                                        |
+| `alarm`      | `get`                                                                                                                                                                      |
 
 Every group carries the `OwnerGate` middleware: the verified Access identity must be on the owner
 allow-list, and a service token never passes. Every group also carries `RefusedRequest`: a request
