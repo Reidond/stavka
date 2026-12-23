@@ -1,8 +1,9 @@
 import { Console, Effect, type FileSystem, type Path, type Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 
+import { measure } from "./eye";
 import { type Failure, SkillFailed, Usage } from "./failure";
-import { mapHeader } from "./glance";
+import { mapHeader, wheelTop } from "./glance";
 import { type Body, openPlay, type Play } from "./play";
 import { bearing, distance, type Near, type Place, turnTo, type World } from "./report";
 import { perform, scenarios } from "./scenarios";
@@ -323,6 +324,16 @@ export const commands: Readonly<Record<string, PlayerCommand>> = {
           return yield* new SkillFailed({ skill: "scenario", message: `${name} did not pass` });
         }
       }),
+  },
+  eye: {
+    takes: "DIRECTORY [MODEL]",
+    does: "how well the quick eye reads the commanding wheel on pictures with known answers",
+    run: ([directory, model]) =>
+      directory === undefined
+        ? Effect.fail(
+            new Usage({ message: "eye takes a directory of pictures with an answers.json" }),
+          )
+        : measure(directory, wheelTop, model).pipe(Effect.flatMap(Console.log)),
   },
   leave: {
     takes: "",
