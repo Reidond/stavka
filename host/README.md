@@ -234,8 +234,9 @@ Everything else that needs the host for itself takes `~/stavka/lock` as
 before: `host-setup --install-game`, a volume restore, the scenarios with
 network, a script with plain `flock ~/stavka/lock`. A slot holds that lock
 shared, so such work waits for the running tests to end, or with `flock -n`
-is refused, and no new test starts while it waits or runs. The host agent
-takes neither lock.
+is refused, and no new test starts while it waits or runs. `test-slot` finds
+the work that waits by its `flock` process, so wait for the lock with that
+command. The host agent takes neither lock.
 
 Measured on 2026-12-22 on the host (24 threads, 62 GB, the live server and
 other work beside), game 1.9.0.42, Everon, servers started together:
@@ -308,11 +309,14 @@ starts no machine when it is under 40; only the operator may decide otherwise,
 with `--spend-last-starts`. When Boat has no machine for the moment, it tries
 again each minute, five times in all.
 
+A run of hours (`mods/StavkaTools/README.md`, "A long evening") goes on when the
+connection to the machine breaks, and the script finds it again.
+
 What keeps it apart from everything else:
 
 - The container has no network, and the machine reaches nothing but Boat. The
-  script refuses a `stavka.json` with credentials, and the machine is made
-  without the account's stored secrets.
+  script refuses a `stavka.json` with any other credential than the word
+  `placeholder`, and the machine is made without the account's stored secrets.
 - The machine is deleted at the end, also after a signal. If the script itself is
   killed, Boat erases the machine within 20 minutes of the run's limit, and one
   that `--keep` left an hour after it.
@@ -770,9 +774,8 @@ host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
 
 `pnpm player` plays the real game on a throwaway server of its own and records
 it. It is for an agent, or a person at a terminal: every command looks, does
-one thing, checks the result against the test server and says what it saw. It
-calls no model. It is an explicit operator action on the game host, outside CI
-and `pnpm verify`.
+one thing, checks the result against the test server and says what it saw. It is
+an explicit operator action on the game host, outside CI and `pnpm verify`.
 
 ```bash
 pnpm player up                      # server, game, recording; about two minutes
@@ -810,6 +813,19 @@ is near), `see` (a picture, its path printed), then a skill (`walk X Z`,
   answers in `tools/player/src/glance.ts` (whom does the map name as commander,
   which tab of the task list is open, how many tasks does it show), answered
   from the colours of a known part of the display.
+- **The quick eye** answers one such question that colours cannot: what the
+  commanding wheel's top item says, before `recruit` or `dismiss` clicks it. It
+  is a small vision model (`EYE_MODEL` in `tools/player/src/eye.ts`), about a
+  second and 0.00015 US dollars a look, at most 1,000 looks a session; `down`
+  prints how many there were and what they cost. It is sent the middle of the
+  display only, where the Steam account's name never is. Its key comes from the
+  machine's keyring and can only run models:
+  `secret-tool store --label='Stavka eye' app stavka what ai-run-token`. The
+  account is `CLOUDFLARE_ACCOUNT_ID`, or the only one of the `cf` login. Without
+  a key or a network the tool says so and plays on without it.
+  `pnpm player eye DIRECTORY [MODEL]` measures a model on pictures with known
+  answers: JPEGs of that part of the display and an `answers.json`
+  (`{"one.jpg": "recruit"}`), kept outside Git.
 - **A session leaves**, in `~/stavka/client/evidence/play/RUN/`: `log.jsonl`
   (each step with its time, each look, each check), `timeline.txt` (the same at
   the times of the video), `sheet.jpg` (up to 25 stills with their times), the
@@ -829,8 +845,8 @@ the loop of inspect, act, verify, and a list of steps in one call; from the
 computer-use tools of Anthropic and OpenAI, pictures of a fixed small size with
 coordinates of one fixed display, and few plain actions; from Cradle, skills
 that are code with a check at their end, so that a look is needed for a
-decision and not for every movement. Not taken: a model inside the loop, memory,
-and support for any other game.
+decision and not for every movement. Not taken: a model that chooses the next
+step, memory, and support for any other game.
 
 ### The player-takeover test
 
@@ -982,7 +998,8 @@ document says `"ok": true`.
   the tick id echoed. The first reply it would not accept ends the run.
 - Follows the addon on retries (5xx, 408, 429, a timeout and an empty-body 400
   are retried with the identical body and its 2, 4, 8 … s backoff; any other
-  4xx stops), on the full snapshot interval a reply sets, and on
+  4xx stops, also the 401 or 403 that the addon waits out for 10 minutes on a
+  session it had connected), on the full snapshot interval a reply sets, and on
   `request_full_snapshot`: where the capture holds a delta, it sends a full
   snapshot folded from the bodies so far (`"body": "synthesized_full"`).
 - Always sends the disconnect last, also after a failure or Ctrl-C.

@@ -257,7 +257,7 @@ export const modCheck = (repositoryRoot: string, args: ReadonlyArray<string>) =>
     const path = yield* Path.Path;
     const script = path.join(repositoryRoot, MOD_CHECK_SCRIPT);
     if (!(yield* fs.exists(script).pipe(Effect.orElseSucceed(() => false)))) {
-      const message = `${MOD_CHECK_SCRIPT} is not in this checkout yet; it is built by the host loop work (pull request 20) and lands on main with it`;
+      const message = `${MOD_CHECK_SCRIPT} is missing from this checkout`;
       // Exit 0: the one JSON document on stdout is the result, and its status says blocked.
       return yield* Console.log(JSON.stringify(blockedResult(message)));
     }

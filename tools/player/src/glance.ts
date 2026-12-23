@@ -8,10 +8,31 @@ import { type Area, CLIENT, type Glance, playDirectory, type Session } from "./p
 import { captureOutput } from "./run";
 
 /**
- * Small questions about the picture, each with a closed set of answers. They
- * are answered here from the colours of a known part of the display. Whoever
- * wants another eye for them replaces one function; no skill has to change.
+ * Small questions about the picture, each with a closed set of answers. Most
+ * are answered here from the colours of a known part of the display; a
+ * `Question` is one for the quick eye (eye.ts).
  */
+
+export interface Question<Answer extends string> {
+  /** The part of the display it is about, and all the eye is shown: the Steam account's name is in none. */
+  readonly area: Area;
+  readonly asks: string;
+  /** Each answer and what it means. */
+  readonly answers: Readonly<Record<Answer, string>>;
+}
+
+/** What a click does while the commanding wheel is open and the mouse was moved up. */
+export const wheelTop: Question<"recruit" | "remove" | "follow" | "another" | "no_menu"> = {
+  area: { x: 640, y: 240, width: 640, height: 640 },
+  asks: "What does the topmost item of the round command menu say?",
+  answers: {
+    recruit: "Recruit",
+    remove: "Remove from group",
+    follow: "Follow me",
+    another: "something else",
+    no_menu: "no round menu is open",
+  },
+};
 
 interface Pixels {
   readonly width: number;

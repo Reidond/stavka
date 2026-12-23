@@ -411,6 +411,17 @@ class StavkaSmoke
       despawn.kind = "despawn_group";
       despawn.groupId = group.state.id;
       despawn.valid = true;
+      // The soldier the squad sees stands in for a player.
+      StavkaCommand seen = new StavkaCommand();
+      seen.id = "smoke-despawn-seen";
+      seen.kind = "despawn_group";
+      seen.groupId = group.state.id;
+      seen.valid = true;
+      if (opponent.GetLeaderEntity()) StavkaGroups.s_StavkaPretendBody = opponent.GetLeaderEntity();
+      registry.Execute(seen);
+      StavkaGroups.s_StavkaPretendBody = null;
+      Check(registry.receipts.Get(seen.id).reason == "cannot_despawn_now" && registry.groups.Contains(group.state.id) && group.entity && !group.entity.IsDeleted(), "a squad is not despawned with a player near it");
+      if (!registry.groups.Contains(group.state.id)) { phase = 4; mainDone = true; return; }
       registry.Execute(despawn);
       Check(!registry.groups.Contains(group.state.id), "native group despawned");
       Save("removed", snapshot.Build(4, false));
