@@ -214,6 +214,7 @@ while [ -z "$code" ]; do
   esac
 done
 rm -f "$out/said"
+# shellcheck disable=SC2016
 [ "$code" != 2 ] || { on_machine 'cat "/home/user/$0/run.log"' "$run"; die "the run did not start on $box"; }
 said="$(boat files get "$box" "/home/user/$run/back.tgz" "$out/back.tgz" --json 2>&1)" && tar -xzf "$out/back.tgz" -C "$out" \
   || die "no evidence came back from $box: $said"
