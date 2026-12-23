@@ -155,6 +155,14 @@ protocol's README). `playersLine` in `src/brain/hq.ts` makes it one plain line,
 `Meta.hq_intent` keeps it with the grant it was decided under, and
 `toldPlayers` in `src/session/engine.ts` says when it is sent.
 
+When the game itself ends the match, the answer to that tick carries what the
+seat's model wanted, for the players of both sides
+(`commander_status.players_debrief`, "What the players read after the match" in
+the protocol's README). `playersDebrief` in `src/brain/players-debrief.ts`
+builds the lines from the epoch's decisions without a model, and `toldAfterEnd`
+in `src/session/engine.ts` says when they are sent. The owner's debrief is
+another text and stays the owner's.
+
 ## When the general is called
 
 Every `GENERAL_INTERVAL_SECONDS` (45) the general looks; it is called only if
