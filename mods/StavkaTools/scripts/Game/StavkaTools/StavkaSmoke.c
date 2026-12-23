@@ -568,6 +568,7 @@ class StavkaSmoke
       Check(chainFar.Count() >= 2, "at least two bases are out of radio range at the start (" + chainFar.Count().ToString() + ")");
       CheckCapturable();
       CheckIncome();
+      CheckSpawnPlaces();
       SCR_CampaignSeizingComponent rule = StavkaGroups.Seizing(registry.bases.Get(seizeBase));
       Check(rule && !SCR_CampaignSeizingComponent.s_bStavkaAISeizing, "the seizing switch is off until the bridge turns it on");
       vector target = registry.objectives.Get(seizeBase).position;
@@ -723,7 +724,10 @@ class StavkaSmoke
 
   // Where a squad asked for on each base's origin would appear. The origin of
   // a base with a command post is inside the tent; the place found must be
-  // outside every entity and within the engine's search radius.
+  // outside every entity and within the engine's search radius. Asked before a
+  // squad is sent to any base: the second look is at half the radius, where the
+  // engine's four slanted lines run lower, and a soldier lying near the place
+  // crosses them although the search passed over him.
   void CheckSpawnPlaces()
   {
     int moved;
@@ -750,7 +754,6 @@ class StavkaSmoke
 
   void CheckPlayerControl(StavkaManagedGroup squad)
   {
-    CheckSpawnPlaces();
     string id = squad.state.id;
     registry.Refresh();
     int strength = squad.state.current;

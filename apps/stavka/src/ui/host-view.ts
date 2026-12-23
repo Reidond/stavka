@@ -1,5 +1,8 @@
 import {
+  bridgeName,
   bridgeStopCause,
+  type BridgeStatus,
+  bridgeStops,
   type Build,
   CHECK_SCENARIOS,
   type CheckRun,
@@ -128,17 +131,45 @@ export const installEnding = (install: {
       };
 };
 
-/** What the Host page says about the addon's bridge to the Commander. */
-export interface BridgeView {
+/** What the Host page says about one of the addon's bridges to the Commander. */
+export interface BridgeLine {
+  /** What the bridge is called: with both HQ seats on, by its side. */
+  readonly name: string;
   readonly tone: Tone;
   readonly label: string;
-  /** The mission epoch the bridge announced, when the host could read it. */
-  readonly epoch: number | null;
   /** When the server log last said something about the bridge. */
   readonly lastLineAtMs: number | null;
-  /** Only for a bridge that stopped: what the log said and the usual cause. */
-  readonly stopped: { readonly title: string; readonly explanation: string } | null;
 }
+
+export interface BridgeView {
+  /** The only bridge, or one for each side on a server with both HQ seats on. */
+  readonly lines: ReadonlyArray<BridgeLine>;
+  /** The mission epoch the bridge announced, when the host could read it. */
+  readonly epoch: number | null;
+  /** The bridges that stopped, in a few words, and whether none is left; `null` while none did. */
+  readonly stopped: { readonly text: string; readonly all: boolean } | null;
+  /** Each stop: what the log said and the usual cause. */
+  readonly stops: ReadonlyArray<{ readonly title: string; readonly explanation: string }>;
+}
+
+const ONLY = "Stavka bridge";
+
+const bridgeLabel = (bridge: BridgeStatus): Pick<BridgeLine, "tone" | "label"> => {
+  switch (bridge.state) {
+    case "connected":
+      return { tone: "green", label: "Connected" };
+    case "connecting":
+      return { tone: "orange", label: "Connecting" };
+    case "unknown":
+      return { tone: "neutral", label: "Unknown" };
+    case "stopped": {
+      const status = bridge.stopped_http_status;
+      return { tone: "red", label: status === null ? "Stopped" : `Stopped after HTTP ${status}` };
+    }
+  }
+};
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * The bridge as the host reports it. An agent older than the `bridge` field
@@ -146,39 +177,50 @@ export interface BridgeView {
  * after the bridge stops; that is shown as what it is.
  */
 export const bridgeView = (server: ServerStatus): BridgeView => {
-  const none = { epoch: null, lastLineAtMs: null, stopped: null };
-  const bridge = server.bridge;
-  if (bridge === undefined) {
-    if (server.bridge_connected === null) return { ...none, tone: "neutral", label: "Unknown" };
-    return server.bridge_connected
-      ? { ...none, tone: "neutral", label: "Connected at some point since the last start" }
-      : { ...none, tone: "orange", label: "Not connected since the last start" };
+  const { bridge, bridges } = server;
+  if (bridge === undefined || bridge === null) {
+    const label =
+      bridge === null
+        ? "Server not running"
+        : server.bridge_connected === null
+          ? "Unknown"
+          : server.bridge_connected
+            ? "Connected at some point since the last start"
+            : "Not connected since the last start";
+    const tone = bridge === undefined && server.bridge_connected === false ? "orange" : "neutral";
+    const line = { name: ONLY, tone, label, lastLineAtMs: null } as const;
+    return { lines: [line], epoch: null, stopped: null, stops: [] };
   }
-  if (bridge === null) return { ...none, tone: "neutral", label: "Server not running" };
-  const seen = { epoch: bridge.mission_epoch, lastLineAtMs: bridge.last_line_at_ms };
-  switch (bridge.state) {
-    case "connected":
-      return { ...seen, tone: "green", label: "Connected", stopped: null };
-    case "connecting":
-      return { ...seen, tone: "orange", label: "Connecting", stopped: null };
-    case "unknown":
-      return { ...seen, tone: "neutral", label: "Unknown", stopped: null };
-    case "stopped": {
-      const status = bridge.stopped_http_status;
-      const label = status === null ? "Stopped" : `Stopped after HTTP ${status}`;
-      const said =
-        status === null && bridge.stopped_reason !== null ? ` ${bridge.stopped_reason}` : "";
+  const line = (name: string, of: BridgeStatus): BridgeLine => ({
+    name,
+    ...bridgeLabel(of),
+    lastLineAtMs: of.last_line_at_ms,
+  });
+  const stops = bridgeStops(server);
+  const lines =
+    bridges === undefined || bridges === null || bridges.length === 0
+      ? [line(ONLY, bridge)]
+      : bridges.map((of) => line(capital(bridgeName([of.side])), of));
+  return {
+    lines,
+    epoch: bridge.mission_epoch,
+    stopped:
+      stops.length === 0
+        ? null
+        : {
+            text: `${bridgeName(stops.flatMap(({ sides }) => sides))} stopped`,
+            all: lines.every(({ tone }) => tone === "red"),
+          },
+    stops: stops.map(({ sides, bridge: of }) => {
+      const status = of.stopped_http_status;
+      const said = status === null && of.stopped_reason !== null ? ` ${of.stopped_reason}` : "";
+      const stay = sides.length > 1 ? "The bridges stay" : "The bridge stays";
       return {
-        ...seen,
-        tone: "red",
-        label,
-        stopped: {
-          title: `The Stavka bridge stopped${status === null ? "" : ` after HTTP ${status}`}`,
-          explanation: `${bridgeStopCause(status)}${said} The bridge stays stopped until the server is restarted.`,
-        },
+        title: `The ${bridgeName(sides, ONLY)} stopped${status === null ? "" : ` after HTTP ${status}`}`,
+        explanation: `${bridgeStopCause(status)}${said} ${stay} stopped until the server is restarted.`,
       };
-    }
-  }
+    }),
+  };
 };
 
 export const checkTone: Record<CheckStatus, Tone> = {

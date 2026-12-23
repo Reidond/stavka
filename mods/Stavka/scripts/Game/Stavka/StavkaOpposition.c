@@ -58,7 +58,6 @@ class StavkaOpposition
   ref map<string, bool> underFire = new map<string, bool>();
   int patrolsSeen;
   int enemiesSeen;
-  int enemiesLost;
 
   // "contact-" and the entity's id as plain hexadecimal digits. The engine
   // prints an entity id as "0x6000000000001234 {}"; a wire id has no spaces.
@@ -282,7 +281,6 @@ class StavkaOpposition
       if (killed > 0)
       {
         int left = Math.Max(before - killed, 0);
-        enemiesLost += killed;
         if (left == 0) Print("[Stavka] Opposition: patrol at " + place + " destroyed (" + before.ToString() + " -> 0).", LogLevel.NORMAL);
         else Print("[Stavka] Opposition: patrol at " + place + " " + before.ToString() + " -> " + left.ToString() + ".", LogLevel.NORMAL);
         before = left;

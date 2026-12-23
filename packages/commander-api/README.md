@@ -70,7 +70,8 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   Commander. `llm` without a live grant is a 409 `GRANT_REQUIRED`.
 - **`SessionSummary` says why a model path is paused.** `degraded` is set while
   the general's tier is limited, unauthenticated or failing (the mode is then
-  `degraded`, or `llm` again during the one-call retry); `sergeants_suspended`
+  `degraded`, or `llm` again during the one-call retry; on a native seat it
+  stays `degraded` until that call succeeds); `sergeants_suspended`
   is set while only the sergeant tier is, and the mode stays `llm`. Each is a
   `ModelPause`: `reason`, `since_ms`, `until_ms` (when it is tried again) and
   `flagged` (a key was rejected; the operator has to act). `SessionDetail.notes`

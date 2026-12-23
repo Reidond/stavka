@@ -66,6 +66,17 @@ export const BridgeStatus = Schema.Struct({
 });
 export type BridgeStatus = typeof BridgeStatus.Type;
 
+/** One of the bridges of a server with both HQ seats on (`hq_dual`), which runs one for each side. */
+export const BridgeSide = Schema.Struct({
+  /**
+   * The side as the addon names it in the log, `US` or `USSR`; `null` for a
+   * bridge that stopped with a line that does not say whose it was.
+   */
+  side: Schema.NullOr(Text),
+  ...BridgeStatus.fields,
+});
+export type BridgeSide = typeof BridgeSide.Type;
+
 /**
  * Where the game server loads the addon from: `build`, the build installed on
  * the host, or `workshop`, the published addon its server configuration names,
@@ -96,8 +107,16 @@ export const ServerStatus = Schema.Struct({
   /**
    * `null` when the server is not running. Optional so that the reply of an
    * agent older than 0.3.0 still decodes; an agent from 0.3.0 always sends it.
+   * With both HQ seats on it is the bridge of `bridges` that is worst off:
+   * `connected` only when all of them are.
    */
   bridge: Schema.optionalKey(Schema.NullOr(BridgeStatus)),
+  /**
+   * The bridges of a server with both HQ seats on; empty on a server with one
+   * bridge, `null` when the server is not running. Optional so that the reply
+   * of an agent older than 0.6.0 still decodes.
+   */
+  bridges: Schema.optionalKey(Schema.NullOr(Schema.Array(BridgeSide))),
   checked_at_ms: EpochMs,
 });
 export type ServerStatus = typeof ServerStatus.Type;

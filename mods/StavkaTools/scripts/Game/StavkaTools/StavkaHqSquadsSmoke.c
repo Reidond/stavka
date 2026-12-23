@@ -370,7 +370,7 @@ class StavkaHqSquadsSmoke
       float paid = executor.lastBefore - executor.lastAfter;
       Check(executor.lastCost > 0 && Math.AbsFloat(paid - executor.lastCost) < 0.5, engine + ": the first recruitment charged its base the catalog price once",
         "price " + executor.lastCost.ToString() + ", supplies " + Math.Round(executor.lastBefore).ToString() + " -> " + Math.Round(executor.lastAfter).ToString());
-      Check(executor.lastBootstrap, engine + ": with no held barracks the first squad is recruited at the faction's own HQ");
+      Check(executor.lastBootstrap, engine + ": the first squad is recruited at the faction's own HQ");
     }
   }
 

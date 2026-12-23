@@ -26,12 +26,16 @@ Reading the log:
 - "final_state" is the map at the end; a base with status "unknown" is out of radio range, and nobody can say who holds it. The timeline gives our squads and men at each entry; a squad that is no longer reported was destroyed, sent away or taken by a player, and it does not say which. The log has no record of enemy strength beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.
 - Sergeants' decisions are counts only; which squad and when is not recorded.`;
 
+const ENDS_NOT_REPORTED = `The game does not say why a task is over: a base that is ours then was taken, and a finished build is a base new on the map; "holder unknown" says neither, whoever held the base last; otherwise say that the reason is not recorded.`;
+const ENDS_REPORTED = `The end says how the game ended the task: "completed", "cancelled", "failed" or "deleted" (gone, with no result set), and in brackets what the game showed at that moment; without brackets say that the reason is not recorded. A base that is ours then was taken, and a finished build is a base new on the map; "holder unknown" says neither, whoever held the base last.`;
+
 /**
  * The native seat's debrief (`hq_mode`): the task, and how to read the
  * game's own result and what a created task does and does not show.
+ * `endsReported`: the addon says how the game ended the tasks.
  */
-export const HQ_DEBRIEF_INSTRUCTIONS = `${TASK}
-"game_outcome" is the game's own end result; state it as given. When it is "not reported", say the result is unknown and claim no victory or defeat. On this native commander seat a created task says only that the game made it: never present it as carried out, or a base as taken, unless the timeline or the final objectives show it. The timeline has each task's start, every new step the addon reported for it ("capturing" only while the game's capture timer ran) and its end, with the squads, men, supplies and build last reported. The game does not say why a task is over: a base that is ours then was taken, and a finished build is a base new on the map; "holder unknown" says neither, whoever held the base last; otherwise say that the reason is not recorded. The enemy, manpower and other squads are not part of this log.`;
+export const hqDebriefInstructions = (endsReported: boolean): string => `${TASK}
+"game_outcome" is the game's own end result; state it as given. When it is "not reported", say the result is unknown and claim no victory or defeat. On this native commander seat a created task says only that the game made it: never present it as carried out, or a base as taken, unless the timeline or the final objectives show it. The timeline has each task's start, every new step the addon reported for it ("capturing" only while the game's capture timer ran) and its end, with the squads, men, supplies and build last reported. ${endsReported ? ENDS_REPORTED : ENDS_NOT_REPORTED} The enemy, manpower and other squads are not part of this log.`;
 
 export const DEBRIEF_OUTPUT_SCHEMA = {
   type: "object",

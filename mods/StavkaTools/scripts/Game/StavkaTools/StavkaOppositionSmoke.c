@@ -69,7 +69,21 @@ class StavkaOppositionSmoke
       smoke.Check(true, "with the opposition on, the engine puts an ambient patrol in the world near a commanded squad (" + opposition.patrolsSeen.ToString() + " patrols, "
         + opposition.enemiesSeen.ToString() + " members, " + Math.Round(now - startedAt).ToString() + " s)");
       smoke.Check(GetGame().AreGameFlagsSet(EGameFlags.SpawnAI) && opposition.flagSet, "the opposition sets the SpawnAI game flag a server without a mission header lacks");
-      smoke.Check(mine.Count() == registry.groups.Count() && mine.Count() == opposition.keys.Count(), "every commanded squad has one observer (" + mine.Count().ToString() + ")");
+      // The engine lists observers less than a metre apart as one, so squads
+      // close together show fewer places than squads. What each must have is
+      // a slot of its own and the engine watching where it stands.
+      int watched;
+      map<int, bool> slots = new map<int, bool>();
+      foreach (string squadId, StavkaManagedGroup squad : registry.groups)
+      {
+        int slot;
+        if (!opposition.keys.Find(squadId, slot)) continue;
+        slots.Set(slot, true);
+        if (StavkaOpposition.Observers().HasObserverWithinRangeSq(squad.state.position[0], squad.state.position[2], 25)) watched++;
+      }
+      int squads = registry.groups.Count();
+      smoke.Check(squads > 0 && watched == squads && slots.Count() == squads && opposition.keys.Count() == squads && mine.Count() <= squads,
+        "every commanded squad has one observer (" + squads.ToString() + " squads, " + slots.Count().ToString() + " slots, " + watched.ToString() + " watched, " + mine.Count().ToString() + " places)");
       phase = 2;
       return false;
     }

@@ -53,6 +53,9 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
+| `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
+| `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
+| `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
@@ -270,8 +273,7 @@ native HQ seat" with these arguments:
      tick (recorded as seen, since the fixture keeps only the last 64 ticks; a
      side with no Seize task is unproven, not failed); the spend ledger holds
      every recruitment and its price;
-   - the first recruitment charged the catalog price once, at the HQ, while
-     no barracks was held;
+   - the first recruitment charged the catalog price once, at the HQ;
    - every charge moved the supplies by exactly the price;
    - a player in the commander role (the fake id 4244 used by
      `SetFactionCommander`, so no client is involved) suspends every order
@@ -297,6 +299,30 @@ native HQ seat" with these arguments:
 
 The player takeover in this run is simulated. A real client takeover is a
 separate test.
+
+## How the seat's tasks end
+
+`-stavkaSmoke 1 -stavkaSmokeHqEnds 1` runs `StavkaHqEndsSmoke.c` on Conflict HQ
+Commander, about four minutes, with no player. Both seats run on real bridges;
+the one the game offers more bases makes Seize tasks. What the bridge sent is
+read from its ticks. It checks that:
+
+- a Commander that never asked is told nothing of how a task ended;
+- a task the run cancels, fails or deletes the way the game does is reported so,
+  once, with no reason;
+- while no tick is answered the entry is sent again, and it is gone after the
+  answer;
+- a cancel while a (simulated) player holds the role says that;
+- a base out of radio reach, after the main base's radio was cut to 1 m, has its
+  task cancelled, and one given to the side by the game's owner change has it
+  completed, both by the game itself;
+- of 20 ends at once 16 are sent, and an answer clears only what its tick
+  carried;
+- the other side hears nothing of these tasks.
+
+A start that offers neither side a base ends `inconclusive`. That Stavka's own
+cancel of an Establish task says why is checked in the handback run (case
+`drive`).
 
 ## What squads may take and hold
 
@@ -328,6 +354,41 @@ the game's owner change. It checks that:
   had for, and does not go on holding a base the side lost;
 - squads that die at one task are replaced twice, the other task gets its squads
   too, and after the wait the first gets squads again.
+
+## Offers and the order of tasks
+
+`-stavkaSmoke 1 -stavkaSmokeHqChoices 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqChoicesSmoke.c` on Conflict HQ Commander, about two minutes, with no
+player. The seat is a real bridge with `hq_squads` and `hq_construction` on. The
+run gives a squads' executor of its own, for a faction with no seat, two live
+tasks, a near base and a control point far away, and asks which one the next
+recruit and an idle squad take. It reads the seat's options as the next tick
+would carry them. It checks that:
+
+- the control point comes first until it has its two squads, then the other base;
+- a base only players can take is not offered while no player is in the game,
+  and is offered as `cannot_capture` while one is (a stand-in number, since the
+  server has no client);
+- the label of a site that leads to such a base says so, and after one and two
+  failed builds the labels of the sites toward that base say how many failed,
+  and no others do.
+
+## Where squads are recruited after the first control point
+
+`-stavkaSmoke 1 -stavkaSmokeHqRecruit 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqRecruitSmoke.c` on Conflict HQ Commander, about four minutes, with no
+player. The side gets the control point nearest its HQ by the game's owner
+change, the radios of both are widened to reach each other, and one Seize task is
+made on the base nearest that point. The seat's own code recruits. It checks that:
+
+- the side still recruits at its HQ, with nothing in the control point's store;
+- with supplies there, the next squad is paid and stands up at the control point,
+  which keeps what its players need, and its four soldiers walk to the task;
+- a control point that is short, out of radio contact, or that somebody fights
+  for is left out; a far one pays when the HQ cannot, but no crew for a truck
+  nearer to the HQ;
+- the game's own barracks sells no squad;
+- a refusal for supplies names every base that was asked.
 
 ## Construction after a takeover
 
