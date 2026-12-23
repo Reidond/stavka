@@ -1,8 +1,14 @@
 import type { GroupState } from "@stavka/protocol";
 
-import type { GroupMemory } from "../session/model";
+import type { GroupMemory, World } from "../session/model";
 import { distance } from "../session/world";
-import { CAPTURE_RADIUS_METERS, type CurrentOrder } from "./orders";
+import {
+  CAPTURE_RADIUS_METERS,
+  captureRunning,
+  type CurrentOrder,
+  STALL_RADIUS_METERS,
+} from "./orders";
+import { enemiesNear } from "./strength";
 
 /**
  * A squad that has stayed within this of one place has not moved. A squad on
@@ -49,3 +55,34 @@ export const standsStillMs = (
   const still = nowMs - Math.max(stood.since_ms, order.at_ms);
   return still >= STANDSTILL_MS ? still : null;
 };
+
+/**
+ * Whether the rule commander takes a squad for stuck: it stands still
+ * (`standsStillMs`) more than `STALL_RADIUS_METERS` from where its order sends
+ * it, and nothing there explains it. Nearer than that an attack is judged by
+ * `isHeldUp`, and a hold is as good as kept. A known enemy within
+ * `contactRangeMeters` or a casualty in the last `STANDSTILL_MS` is a fight; a
+ * capture that runs at the order's objective, or where the squad stands, is
+ * work under way.
+ */
+export const isStuck = (
+  group: Pick<GroupState, "position">,
+  memory: Pick<GroupMemory, "stood" | "casualties_at_ms"> | undefined,
+  order: CurrentOrder | undefined,
+  world: World,
+  contactRangeMeters: number,
+  nowMs: number,
+): boolean =>
+  memory !== undefined &&
+  order !== undefined &&
+  order.position !== null &&
+  standsStillMs(group, memory.stood, order, nowMs) !== null &&
+  distance(group.position, order.position) > STALL_RADIUS_METERS &&
+  enemiesNear(world.contacts, group.position, contactRangeMeters) === 0 &&
+  !memory.casualties_at_ms.some((at) => nowMs - at < STANDSTILL_MS) &&
+  !world.objectives.some(
+    (objective) =>
+      captureRunning(objective) &&
+      (objective.id === order.objective_id ||
+        distance(group.position, objective.position) <= STALL_RADIUS_METERS),
+  );

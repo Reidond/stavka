@@ -12,7 +12,8 @@ import {
   UNANCHORED_ORDER_KEEP_MS,
 } from "./orders";
 import { SPAWN_COST, SPAWN_TEMPLATES } from "./planner";
-import { coolingDown } from "./setbacks";
+import { coolingDown, DESTINATION_NOT_REACHED, setbacksAfter } from "./setbacks";
+import { isStuck } from "./standstill";
 import {
   DEFENDED_RADIUS_METERS,
   type Defended,
@@ -36,6 +37,8 @@ export interface RuleInput {
   readonly reserveManpower: number;
   /** A contact this close to a friendly objective threatens it. */
   readonly threatRangeMeters: number;
+  /** A squad with a known enemy this close is under fire, and not stuck. */
+  readonly contactRangeMeters: number;
   /** What is remembered of each objective's defenders (`rememberDefenders`); none: only what is in sight. */
   readonly defended?: Defended;
 }
@@ -139,6 +142,44 @@ const needsOrder = (memory: GroupMemory | undefined, task: Task, nowMs: number):
   return nowMs - assignment.at_ms >= REISSUE_AFTER_MS;
 };
 
+/** The order the group holds, when it is stuck on its way there (`brain/standstill.ts`). */
+const stuckOrder = (input: RuleInput, group: GroupState): CurrentOrder | undefined => {
+  const order = input.current[group.id];
+  const memory = input.groups[group.id];
+  return isStuck(group, memory, order, input.world, input.contactRangeMeters, input.nowMs)
+    ? order
+    : undefined;
+};
+
+/**
+ * What each group that is stuck on its way to an objective is to remember of
+ * it, before the rules decide: the same as when the addon says that it did not
+ * get there (`brain/setbacks.ts`). One that already stays away from the
+ * objective has nothing new to remember.
+ */
+export const stuckSetbacks = (input: RuleInput) =>
+  input.world.groups.flatMap((group) => {
+    const memory = input.groups[group.id];
+    const order = stuckOrder(input, group);
+    const objectiveId = order?.objective_id ?? null;
+    if (order === undefined || objectiveId === null) return [];
+    if (coolingDown(memory, objectiveId, input.nowMs, group.position)) return [];
+    const setbacks = setbacksAfter(
+      memory?.setbacks,
+      {
+        type: order.type,
+        objective_id: objectiveId,
+        status: "failed",
+        reason: DESTINATION_NOT_REACHED,
+      },
+      input.nowMs,
+      group.position,
+    );
+    return setbacks === undefined
+      ? []
+      : [{ group_id: group.id, objective_id: objectiveId, setbacks }];
+  });
+
 const soldiers = (groups: ReadonlyArray<GroupState>): number =>
   groups.reduce((sum, group) => sum + group.strength.current, 0);
 
@@ -161,11 +202,13 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * `destination_not_reached`, or `order_timeout` twice in a row, it takes the
  * next-best target, or holds the nearest held objective it can reach, for
  * `UNREACHABLE_COOLDOWN_MS`. A group that can get to none of them is given no
- * order and stays where it is.
+ * order and stays where it is; it holds no reinforcement back.
  *
  * Assignments are stable. A group keeps the order it holds while that order is
  * pending or being carried out and still has a point; only a group without
- * such an order is given one. Three things take a group off a kept order: a
+ * such an order is given one. A squad stuck on its way is one: the objective
+ * counts as one it could not get to (`stuckSetbacks`), and with nowhere else to
+ * go it goes on as it is. Three things take a group off a kept order: a
  * garrison larger than the doctrine's share gives its newest defenders back
  * to the attack, a held objective that is threatened with nobody on it and
  * nobody free calls the nearest attacker home, and an assault that is lost,
@@ -219,7 +262,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
     load.set(objectiveId, (load.get(objectiveId) ?? 0) + by);
   for (const group of controllable) {
     const order = input.current[group.id];
-    if (!keeps(group, order, world, nowMs)) continue;
+    if (!keeps(group, order, world, nowMs) || stuckOrder(input, group) !== undefined) continue;
     kept.set(group.id, order);
     if (order.objective_id !== null) addLoad(order.objective_id, 1);
   }
@@ -486,8 +529,9 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
         held.filter((objective) => !enemyWithin(objective.position)),
         (left, right) => safety(right) - safety(left) || byId(left, right),
       )[0];
-      // A squad that is still forming, or stands there idle, is the
-      // reinforcement: it gets its order first.
+      // A squad that is still forming, wherever it is, or stands there idle is
+      // the reinforcement: it gets its order first. One the rules have nothing
+      // for, because it could get nowhere, is not.
       const waiting =
         base !== undefined &&
         world.groups.some(
@@ -496,6 +540,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
             (group.status === "initializing" ||
               (group.status === "idle" &&
                 group.strength.current > 0 &&
+                !isFree(group) &&
                 distance(group.position, base.position) <= SPAWN_CLEAR_METERS)),
         );
       if (base !== undefined && !waiting) {

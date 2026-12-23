@@ -150,12 +150,14 @@ the look finds something new (`PRODUCT.md` section 5.3).
 
 - `src/brain/general-digest.ts` lists what counts: `situationFacts` is the
   short document, `situationDigest` its canonical JSON. The engine keeps the
-  SHA-256 of the one the last applied decision was given (`Meta.general_seen`).
+  SHA-256 of the one the last applied decision was given (`Meta.general_seen`),
+  with that decision's own orders in it: they are no news.
 - `Meta.general_recalls` is part of the digest. The engine adds one for a
   grant, a mode set by the operator, the retry after `degraded`, a connect,
-  ticks returning after a timeout, a failed receipt, an order closed or
-  dropped at dispatch, and a general's decision with a rejected order. A new
-  mission epoch clears the stored digest.
+  ticks returning after a timeout, a failed receipt (not `superseded`: a newer
+  order replaced that one), an order closed or dropped at dispatch, and a
+  general's decision with a rejected order. A new mission epoch clears the
+  stored digest.
 - A decision that failed, was discarded or never came back leaves no digest:
   the next look is a call. A call the object was awaiting when it was evicted
   never comes back: the object that starts next closes its decision as failed.
@@ -227,9 +229,15 @@ is remembered in the group's memory, `GroupMemory.setbacks`
   the nearest held objective it can reach, and the intent says
   `<group> could not get to <objective> lately.` A squad gathering for an
   assault gathers at the held objective nearest the target that it can reach.
-  A group that can reach none of them gets no order and stays where it is. A
+  A group that can reach none of them gets no order and stays where it is, and
+  a reinforcement does not wait for it. A
   garrison above the doctrine's share does not hand back a defender that has
   nothing it can attack.
+- A squad that is stuck on its way (`isStuck`, `src/brain/standstill.ts`) is
+  remembered the same way before each decision of the rules (`stuckSetbacks`,
+  `src/brain/rules.ts`): it has not moved for two minutes, is more than 300 m
+  from where its order sends it, and no enemy, casualty or capture explains it.
+  The replay case `eval/fixtures/replay/rule-squad-stuck.json` covers it.
 - The memory goes with the tactical document through `session-repository.ts`;
   a session stored before the key existed has none.
 

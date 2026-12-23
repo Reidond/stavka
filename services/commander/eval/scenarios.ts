@@ -1,5 +1,6 @@
 import type { ClassifyResult, DecideResult } from "@stavka/inference-api";
 import type {
+  CommandReceipt,
   DeltaTickRequest,
   FullTickRequest,
   GameEvent,
@@ -514,7 +515,11 @@ const degradedAndBack: Scenario = {
     { do: "advance", ms: 2_000 },
     idle(6),
     { do: "advance", ms: 46_000 },
-    idle(7),
+    // News: without it the general would not be called again.
+    {
+      do: "tick",
+      body: deltaTick({ tickId: 7, sinceTick: 6, objectives: objectives("contested") }),
+    },
     { do: "alarm" },
     { do: "advance", ms: 2_000 },
     idle(8),
@@ -838,7 +843,6 @@ const squadStandsStill: Scenario = {
         ],
         standing_orders: [],
       }),
-      quiet,
       decided({
         intent: "g-b is stuck on its way to the farm: send it round by the south.",
         orders: [{ action: "move", group_id: "g-b", position: [1300, 300], intent: "Go round." }],
@@ -1175,6 +1179,61 @@ const ruleGathers: Scenario = {
   ],
 };
 
+/** The game goes on reporting the hold as carried out, and the march as under way. */
+const marching = (
+  tickId: number,
+  position: Vector3,
+  receipts: ReadonlyArray<CommandReceipt> = [],
+): ReadonlyArray<Step> => [
+  { do: "advance", ms: 45_000 },
+  {
+    do: "tick",
+    body: deltaTick({
+      tickId,
+      sinceTick: tickId - 1,
+      groups: [
+        group("g-a", near(HQ, 10, 0), { status: "defending" }),
+        group("g-b", position, { status: "engaged" }),
+      ],
+      objectives: objectives(),
+      receipts,
+      manpower: 12,
+    }),
+  },
+  { do: "alarm" },
+];
+
+const ruleSquadStuck: Scenario = {
+  name: "rule-squad-stuck",
+  description:
+    "Rule mode: a squad sent to take the farm stops 420 m short of it, with no enemy known and its order still running. Two minutes later the rule commander sends it to the next base it can take; the game then finds it on its way there, and it is not ordered again.",
+  startMs: START,
+  script: sequence({ general: [] }),
+  steps: [
+    { do: "connect", body: connectBody() },
+    {
+      do: "tick",
+      body: fullTick({
+        tickId: 1,
+        groups: [group("g-a", near(HQ, 10, 0)), group("g-b", near(HQ, 40, 0))],
+        objectives: objectives(),
+        manpower: 12,
+      }),
+    },
+    { do: "alarm" },
+    ...marching(2, near(HQ, 120, 40)),
+    ...marching(3, STUCK, accepted("c7-1", "c7-2")),
+    // It shifts about a little, as a squad that has stopped does.
+    ...[4, 5, 6].flatMap((tickId) => marching(tickId, near(STUCK, (tickId % 3) * 8, 10))),
+    ...marching(7, near(STUCK, 60, 110), [
+      { command_id: "c7-2", status: "failed", reason: "superseded" },
+      ...accepted("c7-3"),
+    ]),
+    ...marching(8, near(STUCK, 130, 200)),
+    ...marching(9, near(STUCK, 200, 300)),
+  ],
+};
+
 export const scenarios: ReadonlyArray<Scenario> = [
   generalTakesOver,
   sergeantsReact,
@@ -1185,4 +1244,5 @@ export const scenarios: ReadonlyArray<Scenario> = [
   hqSeatToVictory,
   hqRefusedThenOther,
   ruleGathers,
+  ruleSquadStuck,
 ];

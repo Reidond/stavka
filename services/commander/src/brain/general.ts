@@ -53,6 +53,7 @@ Reading an objective:
 Reading your squads:
 - "order" is what the squad is carrying out now, with the intent it was given in "order_why", its age, and how far the squad still is from its target. "Sergeant of ..." is the squad's own reaction to contact, which replaced your order: leave it alone while it runs, unless the squad is at or below half strength near a defended base or stands still, and order the squad again once its "order" is null. A squad with "order": null has nothing to do; "last_order" is what it did before.
 - "status" follows from the order, not from the fight: "engaged" is any squad with an attack or sweep order, also one far from the enemy.
+- "controllable": false: the squad takes no orders now, because it is still forming, a player has it or it is lost to you; an order to it is rejected.
 - "standing_still_s": for this long the squad has not moved, although it is not where its order sends it, so the order is not being carried out. With no enemy near ("nearest_contact_m") it is stuck: give it a different order, such as another base, a position to go round by, or a base you hold; the same one is rejected. With an enemy near it is pinned: unless a capture is running there, bring other squads in, send it round, or pull it back.
 - "could_not_reach": bases this squad failed to walk to from about where it stands, in the last 15 minutes. Do not send it there again from here: give it another base, or a post it can reach.
 
