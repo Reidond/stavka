@@ -117,7 +117,9 @@ In this order. 1 to 4 need no preparation.
   world when it stopped, and by default the next start loads that save. The bridge
   has never met a resumed world. The proposed configuration turns saving off. Not
   tried with Stavka.
-- **An AI grant covers one match.** That is by design. After every match the owner
-  has to grant AI again, or the model does not command.
+- **An AI grant covers one match unless you choose otherwise.** With **Later missions
+  too** in the dialog (`--later-missions` in the CLI) it goes on after a match end or a
+  restart, until its time or its one budget runs out. Then the owner has to grant AI
+  again, or the model does not command.
 - **On HQ Commander Everon the game's own AI acts from 5 minutes after the start of
   a match** until a grant comes. A later grant takes the seat within half a minute.
