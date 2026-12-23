@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./view/alarm": "./src/ui/alarm-view.ts",
     "./view/format": "./src/ui/format.ts",
     "./view/host": "./src/ui/host-view.ts",
     "./view/models": "./src/ui/models-view.ts",

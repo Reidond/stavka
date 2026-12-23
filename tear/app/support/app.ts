@@ -37,6 +37,7 @@ export const ROUTES = {
   sessions: { method: "GET", path: "/api/operator/sessions" },
   tiers: { method: "GET", path: "/api/operator/models/tiers" },
   revision: { method: "GET", path: "/api/operator/revision" },
+  alarm: { method: "GET", path: "/api/operator/alarm" },
   "host-status": { method: "GET", path: "/api/operator/host/status" },
   "save-tiers": { method: "PUT", path: "/api/operator/models/tiers", body: "{}" },
   "host-stop": { method: "POST", path: "/api/operator/host/server/stop" },
@@ -59,6 +60,7 @@ export const OPERATOR_READS: ReadonlyArray<RouteName> = [
   "tiers",
   "revision",
   "host-status",
+  "alarm",
 ];
 export const OPERATOR_WRITES: ReadonlyArray<RouteName> = [
   "save-tiers",

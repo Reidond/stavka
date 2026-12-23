@@ -21,12 +21,12 @@ import {
   SessionControls,
   TickAge,
 } from "../components/session-controls";
-import { useHostGlance, useOverview } from "../components/status-chips";
+import { useAlarm, useHostGlance, useOverview } from "../components/status-chips";
 import { ago, count } from "../format";
 import { serverTone } from "../host-view";
 import { Button } from "../kit/button";
 import { cn } from "../kit/cn";
-import { Dot, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
+import { Banner, Dot, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { TextField } from "../kit/form";
 import { Pane } from "../kit/layout";
 import { RouteLink, sessionPath } from "../router";
@@ -152,6 +152,25 @@ function OverviewStrip(props: {
         }
       />
     </section>
+  );
+}
+
+function AlarmLine({ view }: Pick<ReturnType<typeof useAlarm>, "view">) {
+  if (view === undefined) return null;
+  return view.troubles.length === 0 ? (
+    <p className="m-0 text-xs text-fg-subtle">
+      {view.title}. {view.note}
+    </p>
+  ) : (
+    <Banner
+      tone="error"
+      title={view.title}
+      description={view.troubles.map((trouble) => (
+        <span key={trouble} className="block">
+          {trouble}
+        </span>
+      ))}
+    />
   );
 }
 
@@ -358,6 +377,7 @@ function History(props: {
 export function SessionsPage() {
   const overview = useOverview(5000);
   const host = useHostGlance();
+  const alarm = useAlarm();
   const { sessions, groups, now, sessionsFailed } = overview;
   const history = [...groups.disconnected, ...groups.ended];
   return (
@@ -373,6 +393,7 @@ export function SessionsPage() {
               onClick={() => {
                 overview.refresh();
                 host.refresh();
+                alarm.refresh();
               }}
             >
               <ArrowClockwiseIcon aria-hidden size={15} /> Refresh
@@ -380,6 +401,7 @@ export function SessionsPage() {
           </div>
         </header>
         <OverviewStrip overview={overview} host={host} />
+        <AlarmLine view={alarm.view} />
         {sessions.error === undefined ? null : (
           <FailureBanner
             title={

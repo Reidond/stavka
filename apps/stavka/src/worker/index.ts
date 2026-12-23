@@ -7,4 +7,5 @@ const app = makeApp(env as WorkerEnv);
 
 export default {
   fetch: (request: Request): Promise<Response> => app.handler(request),
+  scheduled: (): Promise<void> => app.runAlarm(),
 };

@@ -1,4 +1,5 @@
 import {
+  AlarmGroup,
   DeploymentGroup,
   HostGroup,
   MeGroup,
@@ -22,4 +23,5 @@ export const AppApi = HttpApi.make("stavka-app")
   .add(SessionsGroup)
   .add(ModelsGroup)
   .add(HostGroup)
-  .add(DeploymentGroup);
+  .add(DeploymentGroup)
+  .add(AlarmGroup);
