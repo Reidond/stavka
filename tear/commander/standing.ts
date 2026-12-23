@@ -12,7 +12,7 @@ export type Bases = Partial<
   Record<
     Base,
     {
-      readonly status?: "friendly" | "enemy" | "neutral";
+      readonly status?: "friendly" | "enemy" | "neutral" | "contested";
       readonly capturable?: boolean;
       readonly capture_progress?: number;
     }
