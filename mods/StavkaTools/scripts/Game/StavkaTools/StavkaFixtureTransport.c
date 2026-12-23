@@ -15,6 +15,16 @@ class StavkaFixtureTransport : StavkaRestTransport
   int tickStatus = 200;
   // Milliseconds the next tick is asked for in.
   int tickRateHint = 250;
+  // The errors run: answer a tick as the deployment does when it is no JSON or
+  // has an empty text (the app), and when its HQ revision is older or comes
+  // again with other options (the Commander). A tick with the other side's
+  // identity is the other seat's and changes nothing here.
+  bool strict;
+  int unreadable;
+  int regressed;
+  int foreign;
+  protected int m_iRevision;
+  protected string m_sOptions;
   // What tick replies say: commander_status.mode ("rule" or "llm", a grant),
   // whether they ask for the outcome, for how native tasks ended, for the keys
   // a direct-squad session is asked for (`capturable`, `controllable`), and
@@ -70,7 +80,13 @@ class StavkaFixtureTransport : StavkaRestTransport
     {
       int tickId = -1;
       JsonLoadContext request = new JsonLoadContext();
-      if (request.LoadFromString(body)) request.ReadValue("tick_id", tickId);
+      bool read = request.LoadFromString(body);
+      if (read) request.ReadValue("tick_id", tickId);
+      if (strict)
+      {
+        string refusal = Refusal(config, body, read);
+        if (!refusal.IsEmpty()) { owner.Response(generation, 400, "{\"error\":{\"code\":" + StavkaWire.Quote(refusal) + ",\"message\":\"refused\"}}"); return SENT; }
+      }
       array<string> asked = {};
       if (reportOutcome) asked.Insert("\"report_outcome\":true");
       if (reportEndedTasks) asked.Insert("\"report_ended_tasks\":true");
@@ -92,6 +108,24 @@ class StavkaFixtureTransport : StavkaRestTransport
     }
     owner.Response(generation, 200, "{\"protocol_version\":1,\"accepted\":true}");
     return SENT;
+  }
+
+  protected string Refusal(StavkaConfig config, string body, bool read)
+  {
+    if (!read) { unreadable++; return "MALFORMED_BODY"; }
+    if (body.Contains(":\"\"")) { unreadable++; return "INVALID_MESSAGE"; }
+    if (!body.Contains(config.IdentityJson())) { foreign++; return ""; }
+    string start = "\"hq\":{\"revision\":";
+    int at = body.IndexOf(start);
+    if (at < 0) return "";
+    at += start.Length();
+    int comma = body.IndexOfFrom(at, ",");
+    int revision = body.Substring(at, comma - at).ToInt();
+    string options = body.Substring(comma, body.IndexOfFrom(comma, ",\"tasks\":") - comma);
+    if (revision < m_iRevision || (revision == m_iRevision && options != m_sOptions)) { regressed++; return "BAD_REQUEST"; }
+    m_iRevision = revision;
+    m_sOptions = options;
+    return "";
   }
 
   override void Disconnect(StavkaConfig config, string body)

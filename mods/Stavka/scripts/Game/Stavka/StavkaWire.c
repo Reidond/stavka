@@ -116,13 +116,28 @@ class StavkaWire
       && context.ReadValue("tick_rate_hint", interval) && IsFinite(interval) && interval > 0;
   }
 
-  static bool IsEmptyBodyRejection(string body)
+  // The `error.code` of a refusal, or empty.
+  static string ErrorCode(string body)
   {
-    if (body.IsEmpty() || body.Length() > 4096) return false;
+    if (body.IsEmpty() || body.Length() > 4096) return "";
     JsonLoadContext context = new JsonLoadContext();
     string code;
-    return context.LoadFromString(body) && context.StartObject("error")
-      && context.ReadValue("code", code) && code == "EMPTY_REQUEST_BODY" && context.EndObject();
+    if (!context.LoadFromString(body) || !context.StartObject("error") || !context.ReadValue("code", code)) return "";
+    return code;
+  }
+
+  static bool IsEmptyBodyRejection(string body)
+  {
+    return ErrorCode(body) == "EMPTY_REQUEST_BODY";
+  }
+
+  // The app refused the body itself, before the Commander saw it. A refusal by
+  // the Commander is BAD_REQUEST.
+  static bool Unreadable(int status, string body)
+  {
+    if (status != 400) return false;
+    string code = ErrorCode(body);
+    return code == "MALFORMED_BODY" || code == "INVALID_MESSAGE";
   }
 
   static bool RetryEmptyBody(int status, string body, int previousFailures)
