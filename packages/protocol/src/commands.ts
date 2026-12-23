@@ -135,6 +135,7 @@ export const KNOWN_FAILURE_REASONS = [
   "unsupported_behavior",
   "unsupported_command",
   "group_not_controllable",
+  "group_initializing",
   "mission_group_cannot_be_deleted",
   "template_or_faction_not_allowed",
   "unknown_target_objective",

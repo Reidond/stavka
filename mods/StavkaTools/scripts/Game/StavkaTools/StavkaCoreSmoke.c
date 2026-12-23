@@ -2,15 +2,21 @@
 // StavkaSnapshot.c, StavkaSeizing.c), enabled only by the authority's start
 // parameters `-stavkaSmoke 1 -stavkaSmokeCore 1` on Conflict Arland. No network,
 // credentials, model or players. A real direct-squad bridge talks to
-// StavkaFixtureTransport in place of the Commander. The run checks the receipt
-// limit; what a base out of radio range says, with and without a squad at it;
+// StavkaFixtureTransport in place of the Commander. The run checks which of a
+// mission's groups are adopted; more orders in one epoch than the bridge keeps
+// receipts for, and old ones asked again; the manpower of a spawn that fails
+// because its squad was destroyed, ordered or despawned while it formed up;
+// what a base out of radio range says, with and without a squad at it;
 // the status of a squad at its first objective; a contact who dies out of
-// sight; and what the bridge leaves behind when a 409 stops it in the middle
-// of a capture. The result is $profile:stavka-core-smoke-result.json.
+// sight; what the bridge leaves behind when a 409 stops it in the middle of a
+// capture; and where a base's antenna goes, and how often. The result is $profile:stavka-core-smoke-result.json.
 class StavkaCoreSmoke
 {
   // World time before the bridge starts: the campaign gives its bases owners.
   static const float SETTLE_SECONDS = 15;
+  // The orders of the epoch, numbered as the Commander numbers them
+  // (`c<epoch>-<number>`): one more than the bridge keeps receipts for.
+  static const int LAST_ORDER = 8193;
 
   ref StavkaRuntime bridge;
   ref StavkaFixtureTransport wire;
@@ -28,6 +34,19 @@ class StavkaCoreSmoke
   SCR_AIGroup enemy;
   IEntity victim;
   string victimId;
+  int order;
+  int manpowerBefore;
+  int squadsBefore;
+  // Registries of their own, for what the bridge does only at its start and
+  // for antennas.
+  ref StavkaGroups adopter;
+  ref StavkaGroups handed;
+  ref StavkaGroups builder;
+  SCR_AIGroup emptyGroup;
+  SCR_AIGroup fillingGroup;
+  string emptyBase;
+  string crowdedBase;
+  bool placedAgain;
 
   static bool Requested()
   {
@@ -150,20 +169,19 @@ class StavkaCoreSmoke
     {
       Check(bridge && bridge.connected && wire.Count("/api/tick") > 0, "a direct-squad bridge connects and ticks");
       if (!bridge) { Finish(); return; }
-      // An epoch's worth of orders, without carrying them out.
-      StavkaCommandReceipt past = new StavkaCommandReceipt();
-      past.status = "completed";
-      for (int i = 0; i < 8192; i++) bridge.registry.receipts.Set("core-past-" + i.ToString(), past);
-      wire.queued.Insert(Order("core-over", "despawn_group", "\"group_id\":\"nobody\""));
-      Go(2, 2);
-      return;
-    }
-    if (phase == 2)
-    {
-      Check(wire.Saw("/api/tick", Receipt("core-over", "failed", "receipt_limit")), "an order past the receipt limit is answered as failed");
-      bridge.registry.receipts.Clear();
       CheckBases();
       if (home.IsEmpty() || farBase.IsEmpty() || nearBase.IsEmpty()) { Check(false, "Conflict Arland has a headquarters, a base in radio range and one out of it"); Finish(); return; }
+      // Manpower moves only with squads until these checks are over.
+      bridge.registry.income = false;
+      wire.queued.Insert(SpawnAt("c1-1", At(home) + Vector(90, 0, 0)));
+      Go(20, 1);
+      return;
+    }
+    if (phase >= 20 && phase < 30) { Orders(now); return; }
+    if (phase >= 30) { Antennas(now); return; }
+    if (phase == 2)
+    {
+      bridge.registry.income = true;
       wire.queued.Insert(SpawnAt("core-scout", At(farBase)));
       wire.queued.Insert(SpawnAt("core-first", At(home) + Vector(90, 0, 0), home));
       Go(3, 1);
@@ -265,8 +283,307 @@ class StavkaCoreSmoke
     if (phase == 11)
     {
       Check(Owner(nearBase) == nearOwner, "45 s later AI squads in the capture area have not taken the base", "owner " + Owner(nearBase));
-      Finish();
+      Go(30, 0.5);
     }
+  }
+
+  static string Objective(string id, string name, string action, vector position)
+  {
+    return Order(id, "set_objective", "\"objective_id\":" + StavkaWire.Quote(name) + ",\"action\":" + StavkaWire.Quote(action) + ",\"position\":" + StavkaWire.Position(position));
+  }
+
+  static string Mentions(string id)
+  {
+    return "\"command_id\":" + StavkaWire.Quote(id) + ",";
+  }
+
+  // Whether every tick still kept that answers this order answers it so.
+  bool OnlyAnswer(string id, string receipt)
+  {
+    foreach (string body : wire.bodies)
+    {
+      if (body.Contains(Mentions(id)) && !body.Contains(receipt)) return false;
+    }
+    return true;
+  }
+
+  SCR_AIGroup MissionGroup(vector position, bool empty)
+  {
+    GroundAt(position);
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = position;
+    SCR_AIGroup.IgnoreSpawning(empty);
+    SCR_AIGroup group = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(Resource.Load(bridge.config.templates.Get("infantry_squad")), GetGame().GetWorld(), parameters));
+    SCR_AIGroup.IgnoreSpawning(false);
+    return group;
+  }
+
+  static void GroundAt(inout vector position)
+  {
+    position[1] = GetGame().GetWorld().GetSurfaceY(position[0], position[2]) + 0.3;
+  }
+
+  static StavkaConfig Settings()
+  {
+    StavkaConfig settings = new StavkaConfig();
+    settings.sessionId = "core-smoke";
+    settings.maxGroups = 500;
+    settings.ConfigureTemplates();
+    return settings;
+  }
+
+  bool Adopted(SCR_AIGroup group)
+  {
+    if (!group) return false;
+    foreach (string id, StavkaManagedGroup managed : adopter.groups)
+    {
+      if (managed.entity == group) return true;
+    }
+    return false;
+  }
+
+  // The rules of orders, receipts and manpower, before any fight.
+  void Orders(float now)
+  {
+    if (phase == 20)
+    {
+      if (!Completed("c1-1") && now - phaseAt < 45) return;
+      if (!Completed("c1-1") || !Squad("c1-1")) { Check(false, "the first order's squad forms up"); Finish(); return; }
+      // Three of the mission's groups at the bridge's start: one with its
+      // soldiers, one the world is still filling, one that never gets any.
+      StavkaConfig settings = Settings();
+      settings.adoptExistingGroups = true;
+      adopter = new StavkaGroups(settings);
+      emptyGroup = MissionGroup(At(home) + Vector(120, 0, 30), true);
+      fillingGroup = MissionGroup(At(home) + Vector(120, 0, -30), false);
+      Print("[StavkaCoreSmoke] soldiers now: empty " + emptyGroup.GetAgentsCount().ToString() + ", filling " + fillingGroup.GetAgentsCount().ToString() + ".", LogLevel.NORMAL);
+      adopter.ScanExisting();
+      // The same two, whatever the scan finds.
+      handed = new StavkaGroups(settings);
+      handed.Adopt(emptyGroup);
+      handed.Adopt(fillingGroup);
+      array<AIAgent> agents = {};
+      GetGame().GetAIWorld().GetAIAgents(agents);
+      int found;
+      foreach (AIAgent agent : agents)
+      {
+        if (SCR_AIGroup.Cast(agent)) found++;
+      }
+      Print("[StavkaCoreSmoke] the AI world lists " + agents.Count().ToString() + " agents, " + found.ToString() + " of them groups.", LogLevel.NORMAL);
+      Go(21, 0.5);
+      return;
+    }
+    if (phase == 21)
+    {
+      adopter.Refresh();
+      handed.Refresh();
+      if (now - phaseAt < 12) return;
+      int lost;
+      foreach (string said : adopter.events)
+      {
+        if (said.Contains("group_destroyed")) lost++;
+      }
+      foreach (string told : handed.events)
+      {
+        if (told.Contains("group_destroyed")) lost++;
+      }
+      Check(Adopted(Squad("c1-1").entity), "a mission's squad is adopted at the bridge's start", adopter.groups.Count().ToString() + " adopted");
+      Check(fillingGroup && fillingGroup.GetAgentsCount() > 0 && Adopted(fillingGroup), "a mission's squad the world was still filling is adopted too");
+      Check(emptyGroup && emptyGroup.GetAgentsCount() == 0 && !Adopted(emptyGroup), "a mission's group without a soldier is not adopted");
+      Check(lost == 0, "no group is reported destroyed that lost nobody", lost.ToString());
+      adopter = null;
+      handed = null;
+      if (emptyGroup) DeleteSquad(emptyGroup);
+      if (fillingGroup) DeleteSquad(fillingGroup);
+      // c1-2 stays open for the rest: a hold has no end of its own.
+      wire.queued.Insert(Order("c1-2", "defend_group", "\"group_id\":\"g-c1-1\",\"position\":" + StavkaWire.Position(Squad("c1-1").state.position)));
+      wire.queued.Insert(Objective("c1-3", "core-point", "create", At(home)));
+      wire.queued.Insert(Order("c1-4", "set_objective", "\"objective_id\":\"core-point\",\"action\":\"remove\""));
+      order = 5;
+      Go(22, 1.5);
+      return;
+    }
+    if (phase == 22)
+    {
+      if (order == 5)
+        Check(wire.Saw("/api/tick", "{" + Mentions("c1-2") + "\"status\":\"accepted\"}") && Completed("c1-3") && Completed("c1-4") && !bridge.registry.objectives.Contains("core-point"), "a hold is accepted, an objective made and removed");
+      nextAt = now + 0.05;
+      if (!wire.queued.IsEmpty()) return;
+      while (order < LAST_ORDER && wire.queued.Count() < StavkaWire.MAX_COMMANDS)
+      {
+        wire.queued.Insert(Order("c1-" + order.ToString(), "despawn_group", "\"group_id\":\"nobody\""));
+        order++;
+      }
+      if (order < LAST_ORDER) return;
+      Go(23, 3);
+      return;
+    }
+    if (phase == 23)
+    {
+      Print("[StavkaCoreSmoke] " + (LAST_ORDER - 1).ToString() + " orders given, " + bridge.registry.receipts.Count().ToString() + " receipts kept, " + bridge.registry.dirtyReceipts.Count().ToString() + " on their way.", LogLevel.NORMAL);
+      squadsBefore = bridge.registry.groups.Count();
+      wire.queued.Insert(Objective("c1-" + LAST_ORDER.ToString(), "core-late", "create", At(home)));
+      // The Commander asks again: a spawn, a hold, an objective, the last one.
+      wire.queued.Insert(SpawnAt("c1-1", At(home) + Vector(90, 0, 0)));
+      wire.queued.Insert(Order("c1-2", "defend_group", "\"group_id\":\"g-c1-1\",\"position\":" + StavkaWire.Position(Squad("c1-1").state.position)));
+      wire.queued.Insert(Objective("c1-3", "core-point", "create", At(home)));
+      wire.queued.Insert(Order("c1-" + (LAST_ORDER - 1).ToString(), "despawn_group", "\"group_id\":\"nobody\""));
+      Go(24, 2);
+      return;
+    }
+    if (phase == 24)
+    {
+      string last = "c1-" + LAST_ORDER.ToString();
+      Check(wire.Saw("/api/tick", "{" + Mentions(last) + "\"status\":\"completed\"}") && bridge.registry.objectives.Contains("core-late"), "order " + LAST_ORDER.ToString() + " of an epoch is carried out");
+      Check(bridge.registry.groups.Count() == squadsBefore && !bridge.registry.objectives.Contains("core-point"), "an old order asked again is not carried out again", bridge.registry.groups.Count().ToString() + " squads");
+      Check(OnlyAnswer("c1-1", Receipt("c1-1", "completed", "g-c1-1")) && OnlyAnswer("c1-3", "{" + Mentions("c1-3") + "\"status\":\"completed\"}"), "an old order asked again gets its first answer or none");
+      Check(wire.Saw("/api/tick", "{" + Mentions("c1-2") + "\"status\":\"accepted\"}"), "an order still open is remembered however old it is");
+      Check(wire.Saw("/api/tick", Receipt("c1-" + (LAST_ORDER - 1).ToString(), "failed", "group_not_controllable")), "a recent order asked again gets its first answer");
+      Check(bridge.registry.receipts.Count() <= 8192, "the bridge keeps no more than 8192 receipts", bridge.registry.receipts.Count().ToString());
+      if (bridge.registry.receipts.Count() >= 8192 && !bridge.registry.objectives.Contains("core-late")) bridge.registry.receipts.Clear();
+      Form("core-gone");
+      Go(25, 0.1);
+      return;
+    }
+    // A squad lost while it forms up.
+    if (phase == 25)
+    {
+      if (!Forming("core-gone", now)) return;
+      DeleteSquad(Squad("core-gone").entity);
+      Go(26, 2.5);
+      return;
+    }
+    if (phase == 26)
+    {
+      Check(wire.Saw("/api/tick", Receipt("core-gone", "failed", "group_destroyed")), "a squad lost while it forms up fails its spawn");
+      CheckManpower("its manpower comes back");
+      Form("core-early");
+      Go(27, 0.1);
+      return;
+    }
+    // A squad ordered while it forms up.
+    if (phase == 27)
+    {
+      if (!Forming("core-early", now)) return;
+      wire.queued.Insert(Order("core-early-move", "move_group", "\"group_id\":\"g-core-early\",\"destination\":" + StavkaWire.Position(At(home))));
+      Go(28, 2);
+      return;
+    }
+    if (phase == 28)
+    {
+      StavkaCommandReceipt formed = bridge.registry.receipts.Get("core-early");
+      if (formed && formed.status == "accepted" && now - phaseAt < 40) return;
+      Check(wire.Saw("/api/tick", Receipt("core-early-move", "failed", "group_initializing")), "an order to a squad that is still forming up is refused");
+      Check(Completed("core-early") && Squad("core-early"), "that squad's spawn completes all the same");
+      wire.queued.Insert(Order("core-early-end", "despawn_group", "\"group_id\":\"g-core-early\""));
+      wire.queued.Insert(Order("core-first-end", "despawn_group", "\"group_id\":\"g-c1-1\""));
+      wire.queued.Insert(Objective("core-late-end", "core-late", "remove", At(home)));
+      Go(29, 1.5);
+      return;
+    }
+    // A squad despawned while it forms up.
+    if (!bridge.registry.groups.Contains("g-core-dropped") && !bridge.registry.receipts.Contains("core-dropped"))
+    {
+      if (wire.queued.IsEmpty()) Form("core-dropped");
+      nextAt = now + 0.1;
+      return;
+    }
+    if (!bridge.registry.receipts.Contains("core-dropped-end"))
+    {
+      if (wire.queued.IsEmpty()) wire.queued.Insert(Order("core-dropped-end", "despawn_group", "\"group_id\":\"g-core-dropped\""));
+      phaseAt = now;
+      return;
+    }
+    if (now - phaseAt < 2) return;
+    Check(wire.Saw("/api/tick", Receipt("core-dropped", "failed", "despawned")) && Completed("core-dropped-end"), "a squad despawned while it forms up fails its spawn");
+    CheckManpower("its manpower comes back too");
+    Go(2, 0.5);
+  }
+
+  void Form(string id)
+  {
+    manpowerBefore = bridge.config.manpower;
+    wire.queued.Insert(SpawnAt(id, At(home) + Vector(90, 0, 0)));
+  }
+
+  // Whether the squad has been paid for and is still forming up.
+  bool Forming(string id, float now)
+  {
+    nextAt = now + 0.1;
+    StavkaManagedGroup forming = Squad(id);
+    if (forming && forming.state.status == "initializing" && bridge.config.manpower == manpowerBefore - StavkaGroups.SPAWN_COST) return true;
+    if (now - phaseAt < 10) return false;
+    Check(false, "the squad of " + id + " starts to form up");
+    Finish();
+    return false;
+  }
+
+  void CheckManpower(string label)
+  {
+    Check(bridge.config.manpower == manpowerBefore, label, bridge.config.manpower.ToString() + " of " + manpowerBefore.ToString());
+  }
+
+  // Where a base's antenna goes and how often, on a registry of its own after
+  // the bridge is over, with the switch the bridge had set.
+  void Antennas(float now)
+  {
+    SCR_CampaignFaction owner = SCR_CampaignFaction.Cast(GetGame().GetFactionManager().GetFactionByKey("USSR"));
+    vector place;
+    if (phase == 30)
+    {
+      builder = new StavkaGroups(Settings());
+      int clear, bases;
+      foreach (string id, SCR_CampaignMilitaryBaseComponent base : bridge.registry.bases)
+      {
+        if (base.IsHQ() || !StavkaGroups.Seizing(base)) continue;
+        bases++;
+        if (SCR_WorldTools.FindEmptyTerrainPosition(place, At(id), 40, 3, 12)) clear++;
+        array<SCR_ServicePointComponent> services = {};
+        base.GetServicesByType(services, SCR_EServicePointType.RADIO_ANTENNA);
+        if (!services.IsEmpty()) continue;
+        if (emptyBase.IsEmpty()) emptyBase = id;
+        else if (crowdedBase.IsEmpty()) crowdedBase = id;
+      }
+      Print("[StavkaCoreSmoke] " + clear.ToString() + " of " + bases.ToString() + " bases have clear ground for an antenna within 40 m.", LogLevel.NORMAL);
+      if (crowdedBase.IsEmpty()) { Unproven("where an antenna goes", "no two bases are without one"); Finish(); return; }
+      SCR_CampaignSeizingComponent.s_bStavkaAISeizing = true;
+      bridge.registry.bases.Get(emptyBase).SetFaction(owner);
+      bridge.registry.bases.Get(crowdedBase).SetFaction(owner);
+      Go(31, 2);
+      return;
+    }
+    SCR_CampaignMilitaryBaseComponent open = bridge.registry.bases.Get(emptyBase);
+    SCR_CampaignMilitaryBaseComponent crowded = bridge.registry.bases.Get(crowdedBase);
+    if (phase == 31)
+    {
+      Check(builder.EnsureAntenna(emptyBase, open) && builder.antennas.Get(emptyBase) != null, "a base a playable faction holds gets an antenna", emptyBase);
+      // The engine's search finds nothing for the next ten seconds.
+      SCR_WorldTools.s_bStavkaCrowded = true;
+      SCR_WorldTools.s_iStavkaSearches = 0;
+      Go(32, 0.5);
+      return;
+    }
+    if (builder.EnsureAntenna(emptyBase, open)) placedAgain = true;
+    builder.EnsureAntenna(crowdedBase, crowded);
+    if (now - phaseAt < 10) return;
+    if (SCR_WorldTools.s_bStavkaCrowded)
+    {
+      IEntity blind = builder.antennas.Get(crowdedBase);
+      string found = "none placed";
+      if (blind) found = "placed " + Math.Round(vector.DistanceXZ(blind.GetOrigin(), At(crowdedBase))).ToString() + " m from the base";
+      Check(!blind, "a base without clear ground gets no antenna", found);
+      Check(SCR_WorldTools.s_iStavkaSearches <= 2, "clear ground is not looked for every second", SCR_WorldTools.s_iStavkaSearches.ToString() + " searches in 10 s");
+      SCR_WorldTools.s_bStavkaCrowded = false;
+      // Not in the frame that placed it: the game still registers it then.
+      if (builder.antennas.Get(emptyBase)) SCR_EntityHelper.DeleteEntityAndChildren(builder.antennas.Get(emptyBase));
+      return;
+    }
+    if (now - phaseAt < 45) return;
+    Check(!placedAgain, "an antenna that is gone is not placed again");
+    Check(builder.antennas.Get(crowdedBase) != null, "the antenna is placed once there is clear ground", crowdedBase);
+    SCR_CampaignSeizingComponent.s_bStavkaAISeizing = false;
+    Finish();
   }
 
   // What each base says with no squad in the world: its owner only for a
@@ -387,5 +704,24 @@ class StavkaCoreSmoke
       file.Close();
     }
     Print("[StavkaCoreSmoke] DONE " + status + " " + results.Count().ToString() + " assertions.", LogLevel.NORMAL);
+  }
+}
+
+// Stands in for a base full of objects: the engine's search for an antenna's
+// place (the only one 12 m high) finds nothing while the run says so.
+modded class SCR_WorldTools
+{
+  static bool s_bStavkaCrowded;
+  static int s_iStavkaSearches;
+
+  override static bool FindEmptyTerrainPosition(out vector outPosition, vector areaCenter, float areaRadius, float cylinderRadius = 0.5, float cylinderHeight = 2, TraceFlags flags = TraceFlags.ENTS | TraceFlags.OCEAN, BaseWorld world = null, SCR_DebugShapeManager debugDrawMgr = null)
+  {
+    if (s_bStavkaCrowded && cylinderHeight == 12)
+    {
+      s_iStavkaSearches++;
+      outPosition = areaCenter;
+      return false;
+    }
+    return super.FindEmptyTerrainPosition(outPosition, areaCenter, areaRadius, cylinderRadius, cylinderHeight, flags, world, debugDrawMgr);
   }
 }

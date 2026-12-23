@@ -58,9 +58,8 @@ This is for the owner's own server. Nobody else can run the commander with this 
 **Each match**
 
 1. Session page, **Grant AI**: a request budget and a time limit. A grant covers one
-   match only. Without it the rule commander plays. On HQ Commander Everon grant
-   within 5 minutes of the start of the match, or the game's own AI keeps the seat
-   until the next one.
+   match only. Without it the rule commander plays. On HQ Commander Everon the
+   game's own AI acts from 5 minutes after the start of the match until you grant.
 2. Watch the decisions, their reasons and the results on the same page.
 3. After the end, read or export the debrief.
 

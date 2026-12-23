@@ -17,6 +17,8 @@ class StavkaSmoke
   int reserve;
   bool basesChecked;
   bool objectiveSpawnChecked;
+  SCR_AIGroup missionGroup;
+  bool missionGroupChecked;
   bool mainDone;
   // The seizing track: a squad takes an undefended base the engine's way.
   int seizePhase;
@@ -149,8 +151,10 @@ class StavkaSmoke
     Check(registry.receipts.Get(doomed.id).status == "accepted" && config.manpower == reserve - StavkaGroups.SPAWN_COST, "spawn at an objective is accepted");
   }
 
-  // A group the mission owns can be commanded but never deleted.
-  void CheckMissionGroup()
+  // A group the mission owns can be commanded but never deleted. The game
+  // fills it over the next frames and the registry takes it with its first
+  // soldier, so the checks follow in CheckMissionGroup().
+  void SpawnMissionGroup()
   {
     vector position = Vector(2019, 0, 2047);
     position[1] = GetGame().GetWorld().GetSurfaceY(position[0], position[2]) + 0.3;
@@ -158,12 +162,19 @@ class StavkaSmoke
     parameters.TransformMode = ETransformMode.WORLD;
     parameters.Transform[3] = position;
     Resource resource = Resource.Load(config.templates.Get("infantry_squad"));
-    SCR_AIGroup mission = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
-    Check(mission != null, "mission group stand-in spawned");
-    if (!mission) return;
-    registry.Adopt(mission);
+    missionGroup = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
+    Check(missionGroup != null, "mission group stand-in spawned");
+    if (missionGroup) registry.Adopt(missionGroup);
+    else missionGroupChecked = true;
+  }
+
+  void CheckMissionGroup(float now)
+  {
+    if (missionGroupChecked) return;
     StavkaManagedGroup adopted = registry.groups.Get("adopted-1");
-    Check(adopted && adopted.entity == mission && !adopted.spawnedByStavka, "existing group of the faction is adopted as a mission group");
+    if (!adopted && now - started < 30) return;
+    missionGroupChecked = true;
+    Check(adopted && missionGroup && adopted.entity == missionGroup && !adopted.spawnedByStavka, "existing group of the faction is adopted as a mission group");
     StavkaCommand despawn = new StavkaCommand();
     despawn.id = "smoke-despawn-mission";
     despawn.kind = "despawn_group";
@@ -172,9 +183,9 @@ class StavkaSmoke
     registry.Execute(despawn);
     StavkaCommandReceipt receipt = registry.receipts.Get(despawn.id);
     Check(receipt && receipt.status == "failed" && receipt.reason == "mission_group_cannot_be_deleted", "despawn of a mission group is refused");
-    Check(registry.groups.Contains("adopted-1") && mission && !mission.IsDeleted(), "refused despawn leaves the mission group in the world");
+    Check(registry.groups.Contains("adopted-1") && missionGroup && !missionGroup.IsDeleted(), "refused despawn leaves the mission group in the world");
     registry.groups.Remove("adopted-1");
-    SCR_EntityHelper.DeleteEntityAndChildren(mission);
+    if (missionGroup) SCR_EntityHelper.DeleteEntityAndChildren(missionGroup);
   }
 
   // On a Conflict world the campaign's bases are the objectives. Headquarters
@@ -277,7 +288,7 @@ class StavkaSmoke
     Check(!StavkaWire.RetryEmptyBody(401, "{\"error\":{\"code\":\"EMPTY_REQUEST_BODY\"}}", 0), "authentication failure is never retried");
     CheckProfileRules();
     CheckSpawnRefund();
-    CheckMissionGroup();
+    SpawnMissionGroup();
     Check(StavkaWire.DecodeConnect("{\"protocol_version\":1,\"accepted\":true,\"request_full_snapshot\":true,\"tick_rate_hint\":5}", interval), "connect decode");
     string command = "{\"command_id\":\"smoke-spawn\",\"type\":\"spawn_group\",\"params\":{\"template\":\"infantry_squad\",\"position\":[2059,0,2047]}}";
     string replyBody = "{\"protocol_version\":1,\"tick_id\":0,\"tick_rate_hint\":5,\"request_full_snapshot\":false,\"config_updates\":{},";
@@ -305,6 +316,7 @@ class StavkaSmoke
     if (now < refreshAt) return;
     refreshAt = now + 1;
     registry.Refresh();
+    CheckMissionGroup(now);
     CheckBases();
     StavkaCommandReceipt objectiveSpawn = registry.receipts.Get("smoke-objective-spawn");
     if (!objectiveSpawnChecked && objectiveSpawn && objectiveSpawn.status == "failed")
@@ -406,7 +418,7 @@ class StavkaSmoke
       mainDone = true;
     }
     UpdateSeizing(now);
-    if (mainDone && seizePhase >= 9 && oppositionTrack.Update(this, now)) { Finish(); return; }
+    if (mainDone && missionGroupChecked && seizePhase >= 9 && oppositionTrack.Update(this, now)) { Finish(); return; }
     float limit = 150;
     if (ChainAsked()) limit = 420;
     if (now - started > limit)
