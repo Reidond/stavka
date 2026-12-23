@@ -23,6 +23,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/game-host` | Where the game host is: this machine, or the one `STAVKA_HOST` names (below) |
 | `bin/host-ssh` | How the scripts here and `pnpm mod:*` reach the host: SSH, or directly on the host itself (below) |
 | `bin/test-slot` | Runs one offline game test in one of the host's test slots (below) |
+| `bin/boat-arena` | Runs one offline game test on a Boat machine of its own ("Test runs on Boat", below) |
 | `client/` | The `game-client` image: Steam for Linux, a headless display on the GPU and the tools to drive and record it. No game files, no account. For tests that need a player ("The game client", below) |
 | `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
@@ -275,6 +276,59 @@ The smoke runner is not in the playable addon. It is in the development-only
 
 `acceptance_addon` in the document has the development addon's GUID and source
 hash, or null when the run did not load it.
+
+### Test runs on Boat
+
+A throwaway offline run needs nothing of this host, so it can run on a machine
+of [Boat](https://docs.boat.dev) instead of in a test slot, as many at a time as
+there are machines:
+
+```bash
+host/bin/boat-arena --limit 600 -- -stavkaSmoke 1 -stavkaSmokeHqNotice 1
+```
+
+It takes a new Default machine (4 vCPU, 8 GB) from a saved snapshot with the
+game server, copies the two addons of this checkout there, starts the server as
+`mods/StavkaTools/README.md` does, waits for the result file, brings the profile
+with the logs back to `out/arena/<run>` and deletes the machine. Its first lines
+say what the options are. Several runs at a time are several calls.
+
+A new machine first waits a minute or two until Boat has fetched the 12 GB of
+the game: a server started before that reads through the network and hangs in
+its frames. For a series of runs, `--keep` leaves the machine and prints its id,
+`--on <id>` takes it again, and `boat delete <id> --yes` ends it.
+
+What keeps it apart from everything else:
+
+- The container has no network, and the machine reaches nothing but Boat. The
+  script refuses a `stavka.json` with credentials, and the machine is made
+  without the account's stored secrets.
+- The machine is deleted at the end, also after a signal. If the script itself is
+  killed, Boat erases the machine within 20 minutes of the run's limit, and one
+  that `--keep` left an hour after it.
+- It never takes another size than Default, and stops if Boat reports one.
+- The snapshot `stavka-arena-<build>` holds the game's files. It is private to
+  the account: never make a share code for it.
+
+`host/bin/boat-arena --prepare` makes that snapshot, once for each build in
+`reforger/game.lock`: anonymous SteamCMD install with the image built from this
+directory, which works only while Steam's public branch serves the pinned build.
+It takes up to ten minutes. Remove the snapshot of an old build with
+`boat snapshot rm`.
+
+Measured on 2026-12-23, game 1.9.0.42, the notice smoke (46 assertions):
+
+| | Boat Default | This host |
+|---|---|---|
+| Result | passed, twice | passed |
+| From the world to the last assertion | 212.3 s, 212.5 s | 213.2 s |
+| Frame rate after the start | 60.0 | 57–60 |
+| Memory of the server | 2.5 GiB | 2.5–4 GiB (above) |
+| From the call to the running match | 81 s, 17 s on a kept machine | the wait for a slot |
+
+A machine's processors are shared with others. The script prints the lowest and
+the median frame rate of each run; a run far below 60 says nothing about timing.
+What needs a player, the engine's REST API or the deployment stays on this host.
 
 ### The scenarios and their limits
 

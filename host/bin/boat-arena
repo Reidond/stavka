@@ -173,6 +173,7 @@ rm -f "$out/send.tgz"
 on_machine 'cd "/home/user/$0" && tar -xzf send.tgz && exec bash run.sh "arena-$0" "$@"' "$run" \
   "$limit" "$until" "$image" -server "$world" -profile /profile -addonsDir /addons \
   -addons 6A4B4D6187F605E0,FC679038AE413B23 -maxFPS 60 -noBackend -logStats 5000 "$@"
+[ "$?" != 2 ] || die "the run did not start on $box"
 said="$(boat files get "$box" "/home/user/$run/back.tgz" "$out/back.tgz" --json 2>&1)" && tar -xzf "$out/back.tgz" -C "$out" \
   || die "no evidence came back from $box: $said"
 rm -f "$out/back.tgz"
