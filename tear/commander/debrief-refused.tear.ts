@@ -3,7 +3,7 @@
 // cap of its own, and at the cap it is not asked at all; or the provider is
 // down. The owner reads which it was, and a rewrite the cap refused can be
 // asked for again once there is a higher cap.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { TIERS } from "../support/stack.ts";
@@ -112,14 +112,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (w.calls.some((call) => tierOf(call) === "heavy")) return;
     const shown = JSON.stringify(w.snapshots.stavka.debrief);
     const { markdown: _markdown, ...rest } = w.snapshots.stavka.debrief as { markdown: unknown };
-    const says = JSON.stringify(rest).includes(WHY[last]);
-    if (!says) {
-      knownBug("a-debrief-without-a-model-says-why", {
-        issue: "https://github.com/Reidond/stavka/issues/309",
-      });
-    }
     assert(
-      says,
+      JSON.stringify(rest).includes(WHY[last]),
       "a-debrief-without-a-model-says-why",
       `nothing in it says "${WHY[last]}": ${shown}`,
     );

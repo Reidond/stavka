@@ -40,6 +40,9 @@ const LENT = {
   hq: { revision: 4, seat: "vacant", options: [] },
 };
 
+/** Inference's words for a tier that may spend nothing more today. */
+const REFUSED = "tier stavka/heavy reached its daily spend cap of 5 USD";
+
 /** As many commands as a session lists, newest first; the place of the last is told apart from them. */
 const FULL = Array.from({ length: 200 }, (_, at) => ({ command_id: `c3-${240 - at}` }));
 
@@ -89,6 +92,12 @@ const CASES: Readonly<Record<string, Case>> = {
     }),
     says: ["daily spend cap", "higher cap", "renew the grant", "00:00 UTC"],
     never: ["spend_cap"],
+  },
+  "a debrief the cap refused": {
+    args: ["session", "debrief", ...ONE],
+    told: answer(`${S}/debrief`, { without_model: "model_failed", model_error: REFUSED }),
+    says: [REFUSED],
+    never: ["was asked"],
   },
   "a seat that ticks": {
     args: ["session", "show", NATIVE, FACTION],

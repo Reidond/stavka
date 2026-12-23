@@ -1129,7 +1129,7 @@ export const debriefPlan = (
 
 /** Whether a model wrote the debrief, and when none did, why not. */
 export const debriefWriterText = (
-  debrief: Pick<Debrief, "model" | "without_model" | "status">,
+  debrief: Pick<Debrief, "model" | "without_model" | "model_error" | "status">,
 ): string => {
   if (debrief.status === "writing") return "The model (stavka/heavy) is writing it.";
   if (debrief.model !== null) return `Written by the model ${debrief.model}.`;
@@ -1141,7 +1141,7 @@ export const debriefWriterText = (
     case "grant_expired":
       return "No model was used: the AI grant had expired when the session went away. This is the decision log.";
     case "model_failed":
-      return "The model (stavka/heavy) was asked and did not return a debrief. This is the decision log.";
+      return `The model (stavka/heavy) did not write it${debrief.model_error === undefined ? "" : `: ${debrief.model_error}`}. This is the decision log.`;
     default:
       return "No model was used. This is the decision log.";
   }
