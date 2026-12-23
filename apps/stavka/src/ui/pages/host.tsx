@@ -20,6 +20,7 @@ import {
   installRunning,
   type LogFilter,
   parseWaitSeconds,
+  scriptErrorsView,
   serverTone,
   unreachableAdvice,
   unreachableTitle,
@@ -68,6 +69,7 @@ function ServerPanel(props: {
     void lifecycle.run(action).then(() => setRunning(null));
   };
   const bridge = bridgeView(server);
+  const errors = scriptErrorsView(server);
   const missing = server.state === "missing";
   const up = server.state === "running" || server.state === "starting";
   const down = server.state === "stopped" || server.state === "failed";
@@ -97,6 +99,9 @@ function ServerPanel(props: {
         {bridge.stops.map(({ title, explanation }) => (
           <Banner key={title + explanation} tone="error" title={title} description={explanation} />
         ))}
+        {errors === null || errors.note === null ? null : (
+          <Banner tone="warn" title={errors.note.title} description={errors.note.text} />
+        )}
         <dl className="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
           <Fact label="State">{server.state}</Fact>
           <Fact label="Game version">{server.game_version ?? unknown}</Fact>
@@ -126,6 +131,13 @@ function ServerPanel(props: {
             </Fact>
           ))}
           <Fact label="Mission epoch">{bridge.epoch ?? unknown}</Fact>
+          {errors === null ? null : (
+            <Fact label="Script errors">
+              <span className={errors.note === null ? "text-fg-muted" : "text-warn"}>
+                {errors.label}
+              </span>
+            </Fact>
+          )}
           <Fact label="Container">{server.container}</Fact>
           <Fact label="Image">{server.image ?? unknown}</Fact>
         </dl>
