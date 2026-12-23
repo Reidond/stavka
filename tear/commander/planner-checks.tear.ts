@@ -34,6 +34,15 @@ const ORDERS: ReadonlyArray<Order> = [
   { action: "reinforce", objective_id: HQ.id },
 ];
 
+/** The same decision with the two orders for g-twice the other way round: the first is the one that counts. */
+const SWAPPED: ReadonlyArray<Order> = ORDERS.map((order) =>
+  order.group_id !== "g-twice"
+    ? order
+    : order.action === "defend"
+      ? { action: "attack", group_id: "g-twice", objective_id: AIRPORT.id }
+      : { action: "defend", group_id: "g-twice", objective_id: HQ.id },
+);
+
 /** 280 m from the airport, so it defends it, and too far from every squad to concern a sergeant. */
 const DEFENDER: Vector3 = [808, 38, 2652];
 
@@ -54,7 +63,7 @@ type Act =
   | { readonly op: "tick"; readonly supply: Supply; readonly soundTaken: boolean }
   | { readonly op: "map" }
   | { readonly op: "grant" }
-  | { readonly op: "decide"; readonly call: string };
+  | { readonly op: "decide"; readonly call: string; readonly swapped: boolean };
 
 interface State {
   game: Game;
@@ -70,6 +79,8 @@ interface State {
   decided: number;
   /** The general has decided on what the game last reported. */
   settled: boolean;
+  /** What the general's last decision wants of g-twice. */
+  twice: "attack_group" | "defend_group";
 }
 
 interface Command {
@@ -114,11 +125,14 @@ const wrong = (
 
 const whatItSays = ({ type, params }: Command): string => JSON.stringify([type, params]);
 
-/** The newest decision shown is the general's and was applied, so its orders are the last word. */
+/**
+ * The newest decision made is the general's and was applied, so its orders are the last word.
+ * One it is still asked for has decided nothing: here the next call is open as soon as one is answered.
+ */
 const lastDecisionStands = (detail: Detail): boolean => {
-  const [latest] = [...detail.decisions].sort(
-    (left, right) => sequence(right.id) - sequence(left.id),
-  );
+  const [latest] = detail.decisions
+    .filter((entry) => entry.status !== "pending")
+    .sort((left, right) => sequence(right.id) - sequence(left.id));
   return latest?.actor === "general" && latest.status === "applied";
 };
 
@@ -139,6 +153,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     running: {},
     decided: 0,
     settled: false,
+    twice: "defend_group",
   }),
   choices(w): Choice<Act>[] {
     const { state } = w;
@@ -153,7 +168,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       ...ticks,
       ...(state.mapped ? [] : [choice<Act>({ op: "map" }, 8)]),
       ...(shown === null ? [choice<Act>({ op: "grant" }, 40)] : []),
-      ...asked.map((call) => choice<Act>({ op: "decide", call: call.id }, state.settled ? 5 : 30)),
+      ...asked.flatMap((call) =>
+        [false, true].map((swapped) =>
+          choice<Act>({ op: "decide", call: call.id, swapped }, state.settled ? 5 : 15),
+        ),
+      ),
     ];
   },
   act(w, action) {
@@ -189,7 +208,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       case "decide":
         state.decided += 1;
         state.settled = true;
-        w.services["llm"]?.reply(action.call, decision(ORDERS));
+        state.twice = action.swapped ? "attack_group" : "defend_group";
+        w.services["llm"]?.reply(action.call, decision(action.swapped ? SWAPPED : ORDERS));
     }
   },
   reply(w, sent, reply) {
@@ -265,7 +285,8 @@ export default test<Act, State, { stavka: typeof stack }>({
         `${entry.id} gives two orders to one squad: ${squadsOrdered.join(", ")}`,
       );
     }
-    if (state.decided > 0 && !state.taken.includes("g-sound")) {
+    // A player who had the squad since the last decision ended its order.
+    if (state.settled && !state.taken.includes("g-sound")) {
       const attack = open.some(
         (row) => row.order.group_id === "g-sound" && row.order.command.type === "attack_group",
       );
@@ -273,6 +294,22 @@ export default test<Act, State, { stavka: typeof stack }>({
         attack || !lastDecisionStands(detail),
         "a-sound-order-is-given",
         "g-sound can attack the airport, was told to, and has no such order",
+      );
+    }
+    if (state.decided > 0) {
+      const newest = open
+        .filter((row) => row.order.group_id === "g-twice")
+        .sort((left, right) => sequence(right.command_id) - sequence(left.command_id))[0];
+      const counts = newest?.order.command.type === state.twice || !lastDecisionStands(detail);
+      // The first order was dropped as a repeat, or another still waits to leave after it.
+      if (!counts)
+        knownBug("another-order-than-the-last-decision", {
+          issue: "https://github.com/Reidond/stavka/issues/137",
+        });
+      assert(
+        counts,
+        "the-last-decision-counts",
+        `the last decision gives g-twice ${state.twice} first, and its newest open order is ${String(newest?.order.command.type)}`,
       );
     }
   },
