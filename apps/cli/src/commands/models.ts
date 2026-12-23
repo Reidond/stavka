@@ -1,4 +1,4 @@
-import { ago, count, latency, usd, utcDay } from "@stavka/app/view/format";
+import { ago, count, latency, serverNow, usd, utcDay } from "@stavka/app/view/format";
 import {
   capText,
   type Drafts,
@@ -113,7 +113,7 @@ export const modelsTiers = define({
   run: () =>
     Effect.gen(function* () {
       const operator = yield* Operator;
-      const now = Date.now();
+      const now = serverNow();
       const today = utcDay(now);
       const [mapping, usage] = yield* Effect.all(
         [
@@ -122,7 +122,9 @@ export const modelsTiers = define({
         ],
         { concurrency: 2 },
       );
-      yield* emit({ mapping, usage }, (value) => tiersText(value.mapping, value.usage, Date.now()));
+      yield* emit({ mapping, usage }, (value) =>
+        tiersText(value.mapping, value.usage, serverNow()),
+      );
     }),
 });
 
@@ -141,7 +143,7 @@ export const modelsProviders = define({
       const mapping = yield* operator.call((api) => api.models.tiers());
       yield* emit(
         { credentials: mapping.credentials, detached_calls: mapping.detached_calls ?? null },
-        () => providersText(mapping, Date.now()),
+        () => providersText(mapping, serverNow()),
       );
     }),
 });
@@ -187,7 +189,7 @@ export const modelsProbe = define({
       );
       yield* emit(
         result,
-        (value) => `${tier} · ${value.operation}: ${probeText(value, Date.now())}`,
+        (value) => `${tier} · ${value.operation}: ${probeText(value, serverNow())}`,
       );
       if (result.status !== "ok") {
         return yield* failure(
@@ -288,11 +290,11 @@ export const modelsSave = define({
           ),
         );
       const usage = yield* operator.call((api) => {
-        const today = utcDay(Date.now());
+        const today = utcDay(serverNow());
         return api.models.usage({ query: { from: today, to: today } });
       });
       yield* emit({ mapping: next, usage }, (value) =>
-        blocks("The mapping was saved.", tiersText(value.mapping, value.usage, Date.now())),
+        blocks("The mapping was saved.", tiersText(value.mapping, value.usage, serverNow())),
       );
     }),
 });
@@ -316,7 +318,7 @@ export const modelsUsage = define({
   run: (input) =>
     Effect.gen(function* () {
       const operator = yield* Operator;
-      const now = Date.now();
+      const now = serverNow();
       const to = Option.getOrElse(input.to, () => utcDay(now));
       const from = Option.getOrElse(input.from, () => utcDay(Date.parse(`${to}T00:00:00Z`), 6));
       const usage = yield* operator.call((api) => api.models.usage({ query: { from, to } }));

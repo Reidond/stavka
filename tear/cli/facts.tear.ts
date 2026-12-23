@@ -88,6 +88,15 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["Stavka can create HQ tasks"],
     never: ["sends no ticks"],
   },
+  "a seat that ticks, read on a computer whose clock is a minute ahead": {
+    args: ["session", "show", NATIVE, FACTION],
+    get told(): ReadonlyArray<Told> {
+      const but = { summary: { last_tick_at_ms: Date.now() - 60_000 } };
+      return [{ route: N, answers: [{ but, aheadMs: -60_000 }] }];
+    },
+    says: ["Stavka can create HQ tasks"],
+    never: ["sends no ticks"],
+  },
   "a seat of a game that went silent": {
     args: ["session", "show", NATIVE, FACTION],
     told: answer(N, { summary: { last_tick_at_ms: Date.now() - 30_000 } }),

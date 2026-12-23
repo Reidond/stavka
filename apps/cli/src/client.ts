@@ -1,3 +1,4 @@
+import { heardAt } from "@stavka/app/view/format";
 import { OperatorApi } from "@stavka/operator-api";
 import { Context, Effect, Layer, Redacted } from "effect";
 import { FetchHttpClient, Headers, HttpClient, HttpClientRequest } from "effect/unstable/http";
@@ -42,9 +43,13 @@ export const OperatorLive = Layer.effect(
         );
         const api = yield* HttpApiClient.make(OperatorApi, {
           baseUrl: settings.origin,
-          transformClient: HttpClient.mapRequest(
-            HttpClientRequest.setHeader(ACCESS_TOKEN_HEADER, Redacted.value(token)),
-          ),
+          transformClient: (client) =>
+            client.pipe(
+              HttpClient.mapRequest(
+                HttpClientRequest.setHeader(ACCESS_TOKEN_HEADER, Redacted.value(token)),
+              ),
+              HttpClient.tap((response) => Effect.sync(() => heardAt(response.headers["date"]))),
+            ),
         }).pipe(Effect.provideService(HttpClient.HttpClient, http));
         return { settings, api };
       }),

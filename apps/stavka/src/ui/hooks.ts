@@ -1,7 +1,9 @@
+import type { ReceiptEntry } from "@stavka/commander-api";
 import type { Effect } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BROKEN, type Failure, type OperatorClient, request, TIMED_OUT } from "./client";
+import { serverNow } from "./format";
 
 export interface PollOptions {
   /**
@@ -120,7 +122,7 @@ export function usePolled<A>(
     const start = () => {
       running?.controller.abort();
       const controller = new AbortController();
-      const mine = { controller, startedAt: Date.now() };
+      const mine = { controller, startedAt: serverNow() };
       running = mine;
       nextAt = undefined;
       publish({ reading: true, nextAt: undefined });
@@ -128,7 +130,7 @@ export function usePolled<A>(
         // A read that was replaced or cancelled reports nothing.
         if (stopped || running !== mine) return;
         running = null;
-        const now = Date.now();
+        const now = serverNow();
         if (outcome.ok) {
           known.failures = 0;
           known.updatedAt = now;
@@ -144,7 +146,7 @@ export function usePolled<A>(
 
     const beat = () => {
       if (stopped || !visible()) return;
-      const now = Date.now();
+      const now = serverNow();
       if (running !== null) {
         if (now - running.startedAt > timeoutMs + STUCK_MARGIN_MS) start();
         return;
@@ -161,7 +163,7 @@ export function usePolled<A>(
       if (stopped || !visible()) return;
       // A value read once is not read again once a read has succeeded.
       if (intervalMs === undefined && known.updatedAt !== undefined) return;
-      const now = Date.now();
+      const now = serverNow();
       if (running !== null) {
         if (replace && now - running.startedAt > FRESH_READ_MS) start();
         return;
@@ -228,6 +230,21 @@ export function useLatest<A>(
   return seen.current.latest;
 }
 
+/**
+ * Reads an open page of the log again once more commands have changed between
+ * two live reads than the live list holds, as when the tab comes back from the
+ * background: what became of the page's rows meanwhile is in neither.
+ */
+export function useCaughtUp(live: ReadonlyArray<ReceiptEntry>, refresh: () => void): void {
+  const newest = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const seen = newest.current;
+    newest.current = live[0]?.updated_at_ms;
+    const oldest = live.at(-1)?.updated_at_ms;
+    if (seen !== undefined && oldest !== undefined && oldest > seen) refresh();
+  }, [live, refresh]);
+}
+
 export interface Action<Input> {
   readonly run: (input: Input) => Promise<boolean>;
   readonly pending: boolean;
@@ -278,9 +295,9 @@ export function useAction<Input, A>(
 
 /** Re-render on a fixed beat, so relative times ("12 s ago") stay true between reads. */
 export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
+    const timer = setInterval(() => setNow(serverNow()), intervalMs);
     return () => clearInterval(timer);
   }, [intervalMs]);
   return now;
