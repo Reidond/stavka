@@ -32,7 +32,7 @@ import { ObservationRepository } from "./observation-repository";
 import { outputChecker } from "./output-schema";
 import { RepositoryError } from "./sql";
 import { type SavedTier, TierMappingRepository } from "./tier-mapping-repository";
-import { NANO_USD, UsageRepository } from "./usage-repository";
+import { NANO_USD, type OpenCall, UsageRepository } from "./usage-repository";
 
 /** The request broke the contract: HTTP 400. */
 export class BadRequestError extends Data.TaggedError("BadRequestError")<{
@@ -123,16 +123,6 @@ type Outcome<A> =
       /** `false` when no request left the service. */
       readonly sent?: false;
     };
-
-/** The daily cap a call is made under, and the most that call can cost. */
-interface Cap {
-  /** What the cap bounds, as its message names it. */
-  readonly of: string;
-  readonly day: string;
-  readonly usd: number;
-  readonly spentNanoUsd: Effect.Effect<number, RepositoryError>;
-  readonly ceilingNanoUsd: number;
-}
 
 interface Meter {
   input_tokens: number;
@@ -426,61 +416,46 @@ export const InferenceServiceLive = Layer.effect(
       );
     };
 
-    /** The most that the calls being made now can cost, by day and cap. */
-    const reserved = new Map<string, number>();
-
     /**
      * Makes a call under its daily cap, or refuses it. What a call cost is
      * known only when it has ended, so until `call` has recorded that, the most
-     * it can cost counts against the calls that come after it. A call with no
-     * other beside it starts while the cap is not reached, however little is
-     * left, so a day ends above the cap by less than one call.
+     * it can cost counts against the calls that come after it, also when the
+     * object restarts meanwhile. A call with no other beside it starts while the
+     * cap is not reached, however little is left, so a day ends above the cap by
+     * less than one call.
      */
     const underCap = <A, E>(
-      cap: Cap,
+      open: OpenCall,
+      capUsd: number,
       call: Effect.Effect<A, E>,
       refused: (outcome: Outcome<never>) => A,
     ): Effect.Effect<A, E | RepositoryError> => {
-      const key = `${cap.day} ${cap.of}`;
-      const limit = cap.usd * NANO_USD;
+      const name = open.capped === "probes" ? "probes" : `tier ${open.capped}`;
+      const cap = `its daily spend cap of ${capUsd} USD`;
       return Effect.acquireUseRelease(
-        // Before the spend is read: a call that ends in between is then counted
-        // twice, and never missed.
-        Effect.sync(() => {
-          const others = reserved.get(key) ?? 0;
-          reserved.set(key, others + cap.ceilingNanoUsd);
-          return others;
-        }),
-        (others) =>
-          Effect.gen(function* () {
-            const spent = yield* cap.spentNanoUsd;
-            if (spent >= limit) {
-              return refused({
-                status: "limited",
-                reason: "spend_cap",
-                reset_at_ms: nextUtcMidnight(Date.parse(cap.day)),
-                message: `${cap.of} reached its daily spend cap of ${cap.usd} USD`,
-              });
-            }
-            if (spent + others >= limit) {
-              return refused({
-                status: "limited",
-                reason: "spend_cap",
-                // The cap is not reached yet, and may not be when they end.
-                reset_at_ms: null,
-                message:
-                  `${cap.of} can reach its daily spend cap of ${cap.usd} USD with the calls ` +
-                  "being made now; ask again when they have ended",
-              });
-            }
-            return yield* call;
-          }),
-        () =>
-          Effect.sync(() => {
-            const left = (reserved.get(key) ?? 0) - cap.ceilingNanoUsd;
-            if (left > 0) reserved.set(key, left);
-            else reserved.delete(key);
-          }),
+        usageRepository.hold(open, capUsd * NANO_USD),
+        ({ held, spent_nano_usd }) =>
+          held !== null
+            ? call
+            : Effect.succeed(
+                refused({
+                  status: "limited",
+                  reason: "spend_cap",
+                  ...(spent_nano_usd >= capUsd * NANO_USD
+                    ? {
+                        reset_at_ms: nextUtcMidnight(Date.parse(open.day)),
+                        message: `${name} reached ${cap}`,
+                      }
+                    : {
+                        // The cap is not reached yet, and may not be when they end.
+                        reset_at_ms: null,
+                        message:
+                          `${name} can reach ${cap} with the calls being made now; ` +
+                          "ask again when they have ended",
+                      }),
+                }),
+              ),
+        ({ held }) => (held === null ? Effect.void : usageRepository.release(held)),
       );
     };
 
@@ -573,12 +548,12 @@ export const InferenceServiceLive = Layer.effect(
           });
           return yield* underCap(
             {
-              of: `tier ${request.tier}`,
               day,
-              usd: saved.daily_spend_cap_usd,
-              spentNanoUsd: usageRepository.spendNanoUsd(request.tier, day),
-              ceilingNanoUsd: spendOf(saved.model, options.ceiling(saved.model)) ?? 0,
+              capped: request.tier,
+              model: saved.model,
+              ceiling_nano_usd: spendOf(saved.model, options.ceiling(saved.model)) ?? 0,
             },
+            saved.daily_spend_cap_usd,
             call,
             refused,
           );
@@ -776,13 +751,13 @@ export const InferenceServiceLive = Layer.effect(
         });
       }
       const { model, operation } = request;
-      const ceilingNanoUsd = spendOf(
+      const ceiling = spendOf(
         model,
         operation === "classify"
           ? backend.classifyCeiling({ model, request: PROBE_CLASSIFY })
           : backend.decideCeiling({ model, request: PROBE_DECIDE }),
       );
-      if (ceilingNanoUsd === undefined) {
+      if (ceiling === undefined) {
         return yield* new BadRequestError({
           message: `no price is configured for ${model}, so the cost of its probe cannot be counted`,
         });
@@ -810,13 +785,8 @@ export const InferenceServiceLive = Layer.effect(
         return { outcome, latency_ms };
       });
       const { outcome, latency_ms } = yield* underCap(
-        {
-          of: "probes",
-          day,
-          usd: PROBE_DAILY_SPEND_CAP_USD,
-          spentNanoUsd: usageRepository.probeSpendNanoUsd(day),
-          ceilingNanoUsd,
-        },
+        { day, capped: "probes", model, ceiling_nano_usd: ceiling },
+        PROBE_DAILY_SPEND_CAP_USD,
         call,
         (refused) => ({ outcome: refused, latency_ms: 0 }),
       );
@@ -953,6 +923,7 @@ export const InferenceServiceLive = Layer.effect(
       return {
         rows: (yield* usageRepository.report(range)).map(inUsd),
         probes: (yield* usageRepository.reportProbes(range)).map(inUsd),
+        lost: inUsd(yield* usageRepository.lost(range)),
       } satisfies UsageReport;
     });
 

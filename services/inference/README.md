@@ -302,6 +302,14 @@ every `classify` and `decide` answers `failed`.
   back when they end. A call with no other beside it starts whenever the cap is
   not reached, so a cap smaller than that most still works, and the day ends
   above the cap by less than one call.
+- **Calls open at a restart.** When the object stops with a call open, as in a
+  deployment, the provider may bill it and nobody learns what it cost. That
+  most is therefore a row of `open_call` from before the call starts until its
+  cost is recorded. A row still there when the object starts is added to the
+  usage of its day as one call without tokens that cost the most it can, and
+  is kept, marked `lost`. `GET /v1/usage` reports how many of its calls these
+  are and what they count for as `lost`, and the Models page and
+  `stavka models` say it in words.
 - **Prices are required.** A model without a price cannot be saved to a tier or
   probed.
 - **Classify has no retry and no repair.** One call per request, on either
@@ -334,9 +342,9 @@ every `classify` and `decide` answers `failed`.
 One SQLite database in the Durable Object. Every table is created with
 `CREATE TABLE IF NOT EXISTS` when the object starts, and nothing is dropped or
 rewritten: `tier_mapping`, `tier_mapping_meta`, `usage_daily` and the
-idempotency table are as they were; `provider_observation`, `service_counter`
-and `probe_usage_daily` were added empty next to them. An object that already
-holds a mapping and usage keeps both.
+idempotency table are as they were; `provider_observation`, `service_counter`,
+`probe_usage_daily` and `open_call` were added empty next to them. An object
+that already holds a mapping and usage keeps both.
 
 ## What is known about a call left waiting
 

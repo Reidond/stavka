@@ -3,11 +3,11 @@
 // has the request and charges for it, and nobody is left to read its answer.
 //
 // - lost-calls-counted: the day's usage has every call and every probe that
-//   the provider received, at no less than it charged; at exactly that while
-//   no answer was lost.
+//   the provider received, at no less than it charged, and says how many of them
+//   were lost; without those it is exactly what the provider charged for the rest.
 // - cap-remembers: what the provider charged a tier ends above its cap by less
 //   than one call, however often the service restarted.
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -16,7 +16,6 @@ const OPUS = "anthropic/claude-opus-5.6";
 const INPUT = 100;
 /** Nano-dollars the provider charges for a reply of so many tokens. */
 const charge = (output: number): number => INPUT * 4_000 + output * 20_000;
-const ISSUE = { issue: "https://github.com/Reidond/stavka/issues/203" };
 
 type Act =
   /** The owner sets the tier's cap to today's spend plus this many dollars. */
@@ -33,7 +32,9 @@ interface Tally {
   /** What the provider received and charged. */
   calls: number;
   charged: number;
+  /** Of these, the calls whose answer came to a service that had stopped. */
   lost: number;
+  lostCharge: number;
 }
 
 interface State {
@@ -47,7 +48,7 @@ interface State {
 }
 
 const inference = inferenceHost();
-const none = (): Tally => ({ calls: 0, charged: 0, lost: 0 });
+const none = (): Tally => ({ calls: 0, charged: 0, lost: 0, lostCharge: 0 });
 
 export default test<Act, State, { inference: typeof inference }>({
   id: "inference-lost-calls",
@@ -143,12 +144,15 @@ export default test<Act, State, { inference: typeof inference }>({
     const tally = act.op === "ask" ? ask : probe;
     tally.calls += sent;
     tally.charged += sent * charge(act.output);
-    if (act.restart) tally.lost += sent;
+    if (act.restart) {
+      tally.lost += sent;
+      tally.lostCharge += sent * charge(act.output);
+    }
     if (act.op === "ask") w.state.dearest = Math.max(w.state.dearest, sent * charge(act.output));
   },
   check(w) {
     const { ask, probe, limit, dearest } = w.state;
-    const { usage, probes } = w.snapshots.inference;
+    const { usage, probes, lost } = w.snapshots.inference;
     const heavy = Object.entries(usage)
       .filter(([key]) => key.includes(` ${HEAVY} `))
       .reduce(
@@ -158,21 +162,26 @@ export default test<Act, State, { inference: typeof inference }>({
         }),
         { calls: 0, spend_nano_usd: 0 },
       );
-    if (limit !== null && ask.charged - limit >= Math.max(1, dearest)) {
-      knownBug("cap-remembers", ISSUE);
+    if (limit !== null) {
+      expect(ask.charged - limit < Math.max(1, dearest), "cap-remembers").toEqual(true);
     }
+    expect(
+      {
+        calls: [heavy.calls, probes.calls],
+        lost: lost.calls,
+        rest: heavy.spend_nano_usd + probes.spend_nano_usd - lost.spend_nano_usd,
+      },
+      "lost-calls-counted",
+    ).toEqual({
+      calls: [ask.calls, probe.calls],
+      lost: ask.lost + probe.lost,
+      rest: ask.charged - ask.lostCharge + probe.charged - probe.lostCharge,
+    });
     for (const [shown, had] of [
       [heavy, ask],
       [probes, probe],
     ] as const) {
-      if (had.lost > 0 && (shown.calls < had.calls || shown.spend_nano_usd < had.charged)) {
-        knownBug("lost-calls-counted", ISSUE);
-      }
-      expect(
-        { calls: shown.calls, charged: Math.min(shown.spend_nano_usd, had.charged) },
-        "lost-calls-counted",
-      ).toEqual({ calls: had.calls, charged: had.charged });
-      if (had.lost === 0) expect(shown.spend_nano_usd, "lost-calls-counted").toEqual(had.charged);
+      expect(shown.spend_nano_usd >= had.charged, "lost-calls-counted").toEqual(true);
     }
   },
 });
