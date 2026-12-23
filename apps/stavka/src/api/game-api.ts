@@ -6,7 +6,7 @@ import {
   TickResponse,
 } from "@stavka/protocol";
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 /**
  * The engine posts JSON bytes labelled `application/x-www-form-urlencoded`.
@@ -20,7 +20,8 @@ export const RawGameBody = Schema.Uint8Array.pipe(
 /**
  * What the addon does with each status: 5xx, 408 and 429 are retried with the
  * identical body; any other 4xx stops the bridge until the operator fixes
- * configuration, except a 400 `EMPTY_REQUEST_BODY`, retried up to three times.
+ * configuration, except a 400 `EMPTY_REQUEST_BODY`, retried up to three times,
+ * and a 401 or 403 after the connect, retried for ten minutes first.
  */
 export const GameBadRequest = errorEnvelope(400, [
   "EMPTY_REQUEST_BODY",

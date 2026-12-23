@@ -92,7 +92,7 @@ class StavkaMatchesSmoke
 
   static bool Header()
   {
-    return StavkaHqSeatComponent.Controls(GetGame().GetFactionManager().GetFactionByKey(FACTION));
+    return StavkaHqSeatView.Controls(GetGame().GetFactionManager().GetFactionByKey(FACTION));
   }
 
   static int GameTasks()

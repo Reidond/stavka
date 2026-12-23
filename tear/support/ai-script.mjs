@@ -6,7 +6,7 @@
 //
 // An entry:
 //   { id, contains?, lacks?, model?, times?,
-//     answer: { status, json? | text? | wellFormed?, delayMs?, hold? } }
+//     answer: { status, json? | text? | wellFormed?, delayMs?, hold?, drop? } }
 // - `contains`: a text the request body must contain (a marker the test put
 //   into `state` or `input`); `lacks`: a text it must not contain.
 // - `model`: the `cf-consn-model-id` the binding sent.
@@ -18,6 +18,8 @@
 //   `{"ok": true}`. An Opus or Sonnet asked not to think is refused with a
 //   400 instead, as Anthropic's API does since version 5.5.
 // - `hold`: never answer; the call stays open until the binding gives up on it.
+// - `drop`: the connection is lost once the call has been read: `unanswered`,
+//   before any answer, or `halfway`, in the middle of its body.
 //
 // Every model call is logged with the model it named and whether it was
 // answered, so a test can count the calls a request caused and see which
@@ -160,6 +162,11 @@ export const answerFromScript = async (call, response) => {
   }
   if (typeof answer.delayMs === "number" && answer.delayMs > 0) await sleep(answer.delayMs);
   if (gone) return true;
+  if (answer.drop === "unanswered") {
+    call.closed = "aborted";
+    response.destroy();
+    return true;
+  }
   const refused = answer.wellFormed === true && thinkingRefused(call.model, call.text);
   const json = refused
     ? THINKING_REFUSED
@@ -171,6 +178,11 @@ export const answerFromScript = async (call, response) => {
     "content-type": json !== undefined ? "application/json" : "text/plain",
     "content-length": Buffer.byteLength(text),
   });
+  if (answer.drop === "halfway") {
+    call.closed = "aborted";
+    response.write(text.slice(0, text.length / 2), () => response.destroy());
+    return true;
+  }
   response.end(text);
   call.closed = "answered";
   return true;

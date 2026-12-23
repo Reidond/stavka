@@ -129,7 +129,7 @@ class StavkaSnapshot
       hqJson = ",\"hq\":" + registry.hq.ToJson();
       registry.hq.endedSent = registry.hq.endedJson.Count();
     }
-    string resources = "{\"manpower\":" + config.manpower.ToString() + ",\"vehicle_pool\":0,\"reinforcement_cooldown_seconds\":0,\"max_active_units\":" + config.maxGroups.ToString() + "}";
+    string resources = "{\"manpower\":" + config.manpower.ToString() + ",\"vehicle_pool\":0,\"reinforcement_cooldown_seconds\":0,\"max_active_units\":" + registry.SquadCap().ToString() + "}";
     string body = "{" + config.IdentityJson() + ",\"tick_id\":" + tick.ToString() + ",\"timestamp\":" + System.GetUnixTime().ToString()
       + ",\"full_snapshot_interval\":" + config.fullInterval.ToString() + ",\"sergeant_reports\":[],\"events\":" + Join(registry.events)
       + ",\"command_results\":" + Join(receiptJson);
