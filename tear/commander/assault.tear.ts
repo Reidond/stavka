@@ -1,0 +1,91 @@
+// Pass 1. When an assault is given up (`PRODUCT.md` section 5.3, "The rules
+// fight by strength"): the rule commander "withdraws the whole assault when
+// its squads are outnumbered by the known defenders", withdraws a squad that
+// falls to half strength, and remembers the most defenders it saw for ten
+// minutes after they are out of sight, which is longer than a trial.
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
+
+import { type Call, stavkaHost } from "../support/host.ts";
+import { type Detail, group, OBJECTIVES } from "../support/wire.ts";
+import { contact, full } from "./field.ts";
+import { acknowledged, type Game, newGame } from "./game.ts";
+import { attacks, standing } from "./standing.ts";
+
+const [, AIRPORT] = OBJECTIVES;
+const SQUADS = ["g-1", "g-2", "g-3"] as const;
+
+type Act =
+  /** What the squads see at the airport now. */
+  | { readonly op: "see"; readonly defenders: number }
+  /** One squad falls to half strength; `null`: all are at full strength again. */
+  | { readonly op: "hurt"; readonly squad: (typeof SQUADS)[number] | null };
+
+interface State {
+  game: Game;
+  inSight: number;
+  most: number;
+  hurt: string[];
+}
+
+const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
+
+export default test<Act, State, { stavka: typeof stack }>({
+  id: "commander-assault",
+  maxSteps: 6,
+  hosts: { stavka: stack },
+  state: () => ({ game: newGame(), inSight: 0, most: 0, hurt: [] }),
+  choices: (w): Choice<Act>[] => [
+    choice<Act>({ op: "see", defenders: 0 }, 3),
+    choice<Act>({ op: "see", defenders: 4 }, 2),
+    choice<Act>({ op: "see", defenders: 14 }),
+    ...SQUADS.filter((squad) => !w.state.hurt.includes(squad)).map((squad) =>
+      choice<Act>({ op: "hurt", squad }),
+    ),
+    ...(w.state.hurt.length > 0 ? [choice<Act>({ op: "hurt", squad: null }, 2)] : []),
+  ],
+  act(w, action) {
+    const { state } = w;
+    if (action.op === "see") state.inSight = action.defenders;
+    else if (action.squad === null) state.hurt = [];
+    else state.hurt.push(action.squad);
+    state.most = Math.max(state.most, state.inSight);
+    const [x, y, z] = AIRPORT.position;
+    const groups = SQUADS.map((id, index) => ({
+      ...group(id),
+      position: [x + 400 + index * 10, y, z] as const,
+      status: "moving" as const,
+      strength: { current: state.hurt.includes(id) ? 3 : 6, max: 6 },
+    }));
+    const contacts = Array.from({ length: state.inSight }, (_, index) =>
+      contact(`e-${index}`, SQUADS[0], [x - index, y, z]),
+    );
+    w.hosts.stavka.send(full(state.game, { groups, contacts, resources: { manpower: 0 } }));
+  },
+  reply(w, sent, reply) {
+    const answer = reply as { status: number; body: unknown };
+    acknowledged(w.state.game, sent.action as Call, answer);
+  },
+  check(w) {
+    const { state } = w;
+    const detail = w.snapshots.stavka.detail as Detail | null;
+    if (detail === null) return;
+    const assault = standing(detail).filter(attacks);
+    const weak = assault.filter((row) => state.hurt.includes(row.squad));
+    assert(
+      weak.length === 0,
+      "a-squad-at-half-strength-leaves-the-assault",
+      `${weak.map((row) => row.squad).join(", ")} attack(s) at half strength`,
+    );
+    assert(
+      assault.length === 0 || assault.length * 6 >= state.most,
+      "an-outnumbered-assault-is-given-up",
+      `${assault.length * 6} soldiers attack an airport where ${state.most} defenders were seen, ${state.inSight} of them in sight`,
+    );
+    if (state.most > 0 || state.hurt.length > 0) return;
+    assert(
+      assault.length > 0,
+      "an-airport-nobody-defends-is-attacked",
+      `${SQUADS.length} sound squads leave an empty airport alone`,
+    );
+  },
+});

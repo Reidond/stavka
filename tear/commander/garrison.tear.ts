@@ -1,19 +1,21 @@
-// Pass 1. A garrison gives its squads back (`PRODUCT.md` section 5.3, "Orders
-// are stable": "a garrison above the doctrine's share returns its newest
-// defenders to the attack"). While no base can be taken every squad holds the
-// headquarters; once one can be taken, those above the share attack it.
+// Pass 1. Orders follow the bases (`PRODUCT.md` section 5.3, "Orders are
+// stable"): a squad keeps its order while that still has a point, so none
+// attacks a base the faction holds or defends one it lost; and "a garrison
+// above the doctrine's share returns its newest defenders to the attack" as
+// soon as there is a base to take.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { type Detail, OBJECTIVES, sequence } from "../support/wire.ts";
-import { contact, full, type Ordered, ordered, type Row } from "./field.ts";
+import { type Detail, OBJECTIVES } from "../support/wire.ts";
+import { contact, type Row } from "./field.ts";
 import { acknowledged, type Game, newGame, squads } from "./game.ts";
+import { attacks, type Bases, baseOf, defends, report, standing } from "./standing.ts";
 
 const [HQ, AIRPORT] = OBJECTIVES;
 
-/** The game tells whether the airport can be taken now, and whether an enemy stands near home. */
+/** What the game says of the airport, and whether an enemy stands near the headquarters. */
 interface Act {
-  readonly open: boolean;
+  readonly airport: "out of reach" | "to take" | "ours";
   readonly threat: boolean;
 }
 
@@ -23,74 +25,69 @@ interface State {
   now: Act;
 }
 
-const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
-
-/** The newest order shown for each squad. */
-const standing = (detail: Detail): ReadonlyArray<Ordered> => {
-  const newest = new Map<string, Ordered>();
-  for (const row of ordered(detail)) {
-    const squad = row.order.group_id;
-    if (squad === null) continue;
-    const other = newest.get(squad);
-    if (other === undefined || sequence(other.command_id) < sequence(row.command_id)) {
-      newest.set(squad, row);
-    }
-  }
-  return [...newest.values()];
+const SAYS: Readonly<Record<Act["airport"], Bases>> = {
+  "out of reach": { [AIRPORT.id]: { status: "enemy", capturable: false } },
+  "to take": { [AIRPORT.id]: { status: "enemy", capturable: true } },
+  ours: { [AIRPORT.id]: { status: "friendly" } },
 };
+
+const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-garrison",
-  maxSteps: 5,
+  maxSteps: 6,
   hosts: { stavka: stack },
   state: () => ({
     game: newGame(),
-    // Four squads: a balanced garrison is two of them at most.
-    squads: squads("g-1", "g-2", "g-3", "g-4").map((squad) => ({ ...squad, status: "defending" })),
-    now: { open: false, threat: false },
+    // Four squads: a balanced garrison is two of them.
+    squads: squads("g-1", "g-2", "g-3", "g-4").map((squad) => ({ ...squad, status: "moving" })),
+    now: { airport: "out of reach", threat: false },
   }),
   choices: (): Choice<Act>[] => [
-    choice<Act>({ open: false, threat: false }, 2),
-    choice<Act>({ open: true, threat: false }, 2),
-    choice<Act>({ open: true, threat: true }),
+    choice<Act>({ airport: "out of reach", threat: false }, 2),
+    choice<Act>({ airport: "to take", threat: false }, 3),
+    choice<Act>({ airport: "to take", threat: true }),
+    choice<Act>({ airport: "ours", threat: false }, 2),
   ],
   act(w, action) {
     const { state } = w;
     state.now = action;
     const enemy = [HQ.position[0] - 100, HQ.position[1], HQ.position[2]] as const;
-    const call = full(state.game, {
+    const says = {
       groups: state.squads,
       contacts: action.threat ? [contact("e-home", "g-1", enemy)] : [],
       // Too little to raise a squad with.
       resources: { manpower: 0 },
-    }) as Extract<Call, { as: "game" }>;
-    const snapshot = call.body["snapshot"] as Record<string, unknown>;
-    const objectives = OBJECTIVES.map((base) =>
-      base.id === AIRPORT.id ? { ...base, capturable: action.open } : base,
-    );
-    w.hosts.stavka.send({ ...call, body: { ...call.body, snapshot: { ...snapshot, objectives } } });
+    };
+    w.hosts.stavka.send(report(state.game, says, SAYS[action.airport]));
   },
   reply(w, sent, reply) {
     const answer = reply as { status: number; body: unknown };
     acknowledged(w.state.game, sent.action as Call, answer);
   },
   check(w) {
-    const { now, squads: all } = w.state;
+    const { now, squads: all, game } = w.state;
     const detail = w.snapshots.stavka.detail as Detail | null;
-    if (detail === null || w.state.game.acked === null) return;
+    if (detail === null || game.acked === null) return;
     const orders = standing(detail);
-    const home = orders.filter((row) => row.order.command.type === "defend_group").length;
-    const away = orders.filter((row) => row.order.command.type === "attack_group").length;
+    const held = now.airport === "ours" ? [HQ.id, AIRPORT.id] : [HQ.id];
+    const pointless = orders.filter((row) => {
+      const base = baseOf(row);
+      const ours = (held as ReadonlyArray<unknown>).includes(base);
+      return attacks(row) ? ours || now.airport === "out of reach" : !ours;
+    });
     assert(
-      home >= 1,
-      "home-is-never-left-empty",
-      `${away} of ${all.length} squads attack and none holds the headquarters`,
+      orders.length === all.length && pointless.length === 0,
+      "every-order-has-a-point",
+      `the airport is ${now.airport}; ${pointless.map((row) => `${row.squad} has ${row.order.command.type} at ${String(baseOf(row))}`).join(", ") || `${orders.length} of ${all.length} squads have an order`}`,
     );
-    if (!now.open || now.threat) return;
+    const home = orders.filter((row) => defends(row) && baseOf(row) === HQ.id).length;
+    assert(home >= 1, "home-is-never-left-empty", "no squad holds the headquarters");
+    if (now.airport !== "to take" || now.threat) return;
     assert(
-      home <= all.length / 2 && away === all.length - home,
+      home <= all.length / 2,
       "a-garrison-gives-its-squads-back",
-      `the airport can be taken and nobody threatens home; ${home} of ${all.length} squads hold the headquarters and ${away} attack`,
+      `the airport can be taken and nobody threatens home, and ${home} of ${all.length} squads hold the headquarters`,
     );
   },
 });

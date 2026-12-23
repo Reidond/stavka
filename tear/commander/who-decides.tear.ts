@@ -3,7 +3,7 @@
 // grant stands, has requests left and has not expired, and the owner did not
 // switch it off; in every other case the rule commander, which orders the
 // squads at once. The owner can switch the general on only when a grant pays
-// for it.
+// for it, and no switch gives back a request already used.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -31,6 +31,8 @@ interface State {
   off: boolean;
   /** Whether a grant paid for the general just before this step; `null`: its last request was open. */
   paid: boolean | null;
+  /** The requests used when the owner switched the general on or off in this step; else 0. */
+  used: number;
 }
 
 const SHORT_MS = 400;
@@ -66,6 +68,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     grant: "none",
     off: false,
     paid: false,
+    used: 0,
   }),
   choices(w): Choice<Act>[] {
     const { state } = w;
@@ -96,6 +99,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.hosts.stavka.send(call);
     };
     state.paid = pays(w);
+    state.used = 0;
     switch (action.op) {
       case "tick":
         state.squads = [group(`g-${state.born}`), group(`g-${state.born + 1}`, 1)];
@@ -114,6 +118,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           state.grant = "none";
           return send({ as: "operator", method: "DELETE", path: "{session}/grant" });
         }
+        state.used = grantShown(w.snapshots.stavka.detail)?.requests_used ?? 0;
         const body = { mode: action.does };
         return send({ as: "operator", method: "PUT", path: "{session}/mode", body });
       }
@@ -163,6 +168,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       mode === decider && (shown === null) === (state.grant === "none"),
       "the-war-room-says-who-decides",
       `the session is ${mode} and shows ${shown === null ? "no grant" : `${shown.requests_used} of ${shown.request_budget} requests used`}; the grant is ${state.grant} and the owner ${state.off ? "switched the general off" : "left the general on"}`,
+    );
+    assert(
+      shown === null || shown.requests_used >= state.used,
+      "a-switch-gives-no-request-back",
+      `the owner switched the general on or off and requests_used went from ${state.used} to ${shown?.requests_used}`,
     );
     if (decider === "llm") return;
     for (const squad of state.squads) {
