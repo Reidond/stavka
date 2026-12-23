@@ -37,6 +37,8 @@ interface Act {
   readonly id: "a" | "b";
   /** The request asks something else than the others with its id. */
   readonly other: boolean;
+  /** Its opposite is sent with it: one of the two asks something else. */
+  readonly paired: boolean;
   readonly deadline: number;
   /** How the provider answers the call this request causes, if it causes one. */
   readonly upstream: "fast" | "slow" | "hold";
@@ -99,6 +101,7 @@ export default test<Act, State, { inference: typeof inference }>({
           op: g.element(["classify", "decide"] as const),
           id: g.element(["a", "b"] as const),
           other: g.frequency<boolean>([3, g.constant(false)], [1, g.constant(true)]),
+          paired: g.frequency<boolean>([3, g.constant(false)], [1, g.constant(true)]),
           deadline: g.element([600, 1200]),
           upstream: g.frequency<"fast" | "slow" | "hold">(
             [3, g.constant("fast")],
@@ -116,17 +119,19 @@ export default test<Act, State, { inference: typeof inference }>({
       w.state.sent = [];
     }
     const id = `{trial}-deadline-${action.op}-${action.id}`;
-    w.state.sent.push({ id, other: action.other });
-    w.hosts.inference.send({
-      as: "inference",
-      method: "POST",
-      path: `/v1/${action.op}`,
-      marker: id,
-      upstream: [{ contains: id, answer: answer(action) }],
-      withinMs: action.deadline + SLACK_MS,
-      ...(action.givesUp ? { giveUpAfterMs: GIVE_UP_MS } : {}),
-      body: body(action, id),
-    } satisfies Call);
+    for (const other of action.paired ? [action.other, !action.other] : [action.other]) {
+      w.state.sent.push({ id, other });
+      w.hosts.inference.send({
+        as: "inference",
+        method: "POST",
+        path: `/v1/${action.op}`,
+        marker: id,
+        upstream: [{ contains: id, answer: answer(action) }],
+        withinMs: action.deadline + SLACK_MS,
+        ...(action.givesUp ? { giveUpAfterMs: GIVE_UP_MS } : {}),
+        body: body({ ...action, other }, id),
+      } satisfies Call);
+    }
   },
   reply(w, sent, raw) {
     const call = sent.action as Extract<Call, { as: "inference" }>;
