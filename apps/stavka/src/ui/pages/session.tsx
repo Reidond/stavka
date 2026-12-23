@@ -1,4 +1,9 @@
-import type { DecisionEntry, ReceiptEntry, SessionDetail } from "@stavka/commander-api";
+import type {
+  DecisionEntry,
+  ReceiptEntry,
+  SessionDetail,
+  SessionNote,
+} from "@stavka/commander-api";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Effect } from "effect";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
@@ -25,7 +30,7 @@ import { Button } from "../kit/button";
 import { cn, label, type Tone } from "../kit/cn";
 import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { segment, Segmented } from "../kit/form";
-import { PageHeader, Pane, Panel, Table } from "../kit/layout";
+import { PageHeader, Pane, Panel, SectionLabel, Table } from "../kit/layout";
 import { Markdown } from "../kit/markdown";
 import { finalView, type LiveView, liveView } from "../live-view";
 import { RouteLink } from "../router";
@@ -39,6 +44,7 @@ import {
   decisionsCutText,
   decisionsTabLabel,
   earlierEpoch,
+  earlierMatchText,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
   hqOptionRows,
@@ -438,20 +444,10 @@ function Debrief(props: {
   );
 }
 
-/** The session's own notes: mode changes with their cause, grants, disconnects. */
-function SessionLog(props: { readonly notes: SessionDetail["notes"] }) {
-  const notes = props.notes;
-  if (notes === undefined || notes.length === 0) {
-    return (
-      <Empty
-        title="Nothing logged yet"
-        description="Mode changes with their cause, grants and disconnects appear here, newest first."
-      />
-    );
-  }
+function Notes(props: { readonly notes: ReadonlyArray<SessionNote> }) {
   return (
-    <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0">
-      {notes.map((note, index) => (
+    <ol className="m-0 list-none p-0">
+      {props.notes.map((note, index) => (
         <li
           key={`${note.at_ms}-${index}`}
           className="flex gap-3 border-b border-line px-3 py-1.5 text-sm last:border-b-0"
@@ -463,6 +459,35 @@ function SessionLog(props: { readonly notes: SessionDetail["notes"] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/**
+ * The session's own notes: mode changes with their cause, grants, disconnects.
+ * Below this match's, each earlier match with its result and its notes.
+ */
+function SessionLog(props: { readonly detail: Pick<SessionDetail, "notes" | "earlier_matches"> }) {
+  const { notes = [], earlier_matches: earlier = [] } = props.detail;
+  if (notes.length === 0 && earlier.length === 0) {
+    return (
+      <Empty
+        title="Nothing logged yet"
+        description="Mode changes with their cause, grants and disconnects appear here, newest first."
+      />
+    );
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+      <Notes notes={notes} />
+      {earlier.map((match) => (
+        <section key={match.mission_epoch}>
+          <div className="border-y border-line px-3 py-2">
+            <SectionLabel>{earlierMatchText(match)}</SectionLabel>
+          </div>
+          <Notes notes={match.notes} />
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -872,7 +897,7 @@ const Workspace = memo(function Workspace(props: {
           />
         </TabsPanel>
         <TabsPanel value="log" className={panel}>
-          <SessionLog notes={detail.notes} />
+          <SessionLog detail={detail} />
         </TabsPanel>
       </Tabs>
     </div>

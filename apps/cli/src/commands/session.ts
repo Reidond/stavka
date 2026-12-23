@@ -10,6 +10,7 @@ import {
   decisionsCutText,
   decisionsTabLabel,
   earlierEpoch,
+  earlierMatchText,
   endMissionText,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
@@ -55,6 +56,7 @@ import {
   type LoggedJson,
   type ReceiptEntry,
   type SessionDetail,
+  type SessionNote,
   SessionParams,
   type SessionSummary,
   type UnmatchedReceipt,
@@ -274,6 +276,9 @@ const showText = (detail: SessionDetail): string => {
           ),
     ),
     `Tabs: ${decisionsTabLabel(detail)}, ${commandsTabLabel(detail)}, Log ${detail.notes?.length ?? 0}. Read them with \`stavka session decisions\`, \`commands\`, \`log\` and \`debrief\`.`,
+    detail.earlier_matches === undefined || detail.earlier_matches.length === 0
+      ? null
+      : `Earlier matches: ${detail.earlier_matches.length}. Read them with \`stavka session matches\`.`,
   );
 };
 
@@ -732,6 +737,9 @@ export const sessionUnmatched = define({
     }),
 });
 
+const noteLines = (notes: ReadonlyArray<SessionNote>): string =>
+  notes.map((note) => `${dateTime(note.at_ms)}  ${note.text}`).join("\n");
+
 export const sessionLog = define({
   path: ["session", "log"],
   page: "Session",
@@ -744,7 +752,26 @@ export const sessionLog = define({
       yield* emit(detail.notes ?? [], (notes) =>
         notes.length === 0
           ? "Nothing logged yet. Mode changes with their cause, grants and disconnects appear here, newest first."
-          : notes.map((note) => `${dateTime(note.at_ms)}  ${note.text}`).join("\n"),
+          : noteLines(notes),
+      );
+    }),
+});
+
+export const sessionMatches = define({
+  path: ["session", "matches"],
+  page: "Session",
+  control: "the earlier matches under the Log tab",
+  summary: "The matches played before the current one: how each ended, and its notes",
+  config: session,
+  run: (input) =>
+    Effect.gen(function* () {
+      const detail = yield* readDetail(input);
+      yield* emit(detail.earlier_matches ?? [], (matches) =>
+        matches.length === 0
+          ? "No earlier matches. One is kept here when the game starts the next mission epoch, newest first."
+          : blocks(
+              ...matches.map((match) => section(earlierMatchText(match), noteLines(match.notes))),
+            ),
       );
     }),
 });
