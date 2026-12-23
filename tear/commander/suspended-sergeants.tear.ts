@@ -87,10 +87,9 @@ const after = ({ failures, pause }: Tier, how: How, clock: number): Tier => {
 const now = (state: Readonly<State>, calls: number): Tier => {
   const { plan, clock, asked } = state;
   if (plan === null) return state.tier;
-  return Array.from({ length: calls - asked }, (_, index) => howOf(plan, asked + index)).reduce<Tier>(
-    (tier, how) => after(tier, how, clock),
-    state.tier,
-  );
+  return Array.from({ length: calls - asked }, (_, index) =>
+    howOf(plan, asked + index),
+  ).reduce<Tier>((tier, how) => after(tier, how, clock), state.tier);
 };
 
 const stack = stavkaHost(

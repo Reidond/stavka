@@ -8,7 +8,8 @@
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { type Detail, group, type TakenCall } from "../support/wire.ts";
+import type { TakenCall } from "../support/stack.ts";
+import { type Detail, group } from "../support/wire.ts";
 import { contact, full } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { decision, grant, tierOf } from "./provider.ts";
@@ -140,7 +141,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       `the sergeant said ${JSON.stringify(heard.slice(asked))}, and the general was ${general ? "" : "not "}asked`,
     );
     const said = heard.map(({ says }) => says);
-    const orders = said.filter((says, index) => says !== "call_support" && says !== said[index - 1]);
+    const orders = said.filter(
+      (says, index) => says !== "call_support" && says !== said[index - 1],
+    );
     const given = line.flatMap((entry) => entry.orders).length;
     assert(
       given <= orders.length,
