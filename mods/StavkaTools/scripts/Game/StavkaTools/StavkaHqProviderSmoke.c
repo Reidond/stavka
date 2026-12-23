@@ -335,7 +335,9 @@ class StavkaHqProviderSmoke
     }
     if (phase == 18)
     {
-      Check(!bridge.active && StavkaHq.ForFaction("US") == null, "the grant ends: the bridge hands back and stops");
+      Check(bridge.active && !hq.InControl() && !Offers("establish:1") && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("US"), "the grant ends: the seat goes to the game's AI, no establish option is listed, and the bridge goes on");
+      bridge.Stop();
+      Check(StavkaHq.ForFaction("US") == null, "the bridge stops: the seat is released");
       mark = provider.Calls();
       return;
     }

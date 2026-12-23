@@ -62,10 +62,10 @@
 //            recruitment, new build or lease path may follow but one Return.
 //            A layout completed before the trigger leaves the case unproven.
 //   release  during a real crewed drive (stage to_site or to_load, a live
-//            waypoint logistics owns on the group, before any offer) the tick
-//            replies say mode "rule"; from the reply's receipt (the seat's
-//            release event) the bridge sends exactly one final ack tick and
-//            stops; that tick lists no option (the revision moved if some
+//            waypoint logistics owns on the group, before any offer) the
+//            mission ends, as the game's end data says it (the game itself
+//            goes on); from the seat's release event the bridge sends exactly
+//            one final ack tick, with the outcome, and stops; that tick lists no option (the revision moved if some
 //            were listed) and reports the task with its id, kind, target and
 //            the game's state and an idle activity, no stale activity on any
 //            task; none of logistics' waypoints is on the group at the first
@@ -354,6 +354,7 @@ class StavkaHqLogisticsSmoke
       Check(wire.Saw("/api/connect", "\"hq_construction\":true") && hq.ConstructionAccepted(), engine + ": the connect declared hq_construction and its 200 accepted it");
       Holds(StavkaHqConstructionChecks.NotAsked(other), other + ": a faction that never negotiated hq_construction is not asked");
       wire.mode = "llm";
+      wire.reportOutcome = true;
       Enter("control", now);
       return;
     }
@@ -602,7 +603,7 @@ class StavkaHqLogisticsSmoke
   static const float ACK_SECONDS = 5;
   // How long the released world is watched before the case's verdict.
   static const float RELEASE_WATCH_SECONDS = 30;
-  // Until the release event, after the tick replies turned to "rule".
+  // Until the release event, after the mission's end.
   static const float RELEASE_EVENT_SECONDS = 10;
   // stays: from the first get-out that hangs until the crew walks.
   static const float STAYS_SECONDS = 90;
@@ -646,8 +647,8 @@ class StavkaHqLogisticsSmoke
     Print("[StavkaHqLogisticsSmoke] case " + caseName + ": the squads ended the lease of " + squad + " to " + lessee + " (" + why + ") at " + Math.Round(Now()).ToString() + " s.", LogLevel.NORMAL);
   }
 
-  // The seat's release, observed: inside the bridge's handling of the tick
-  // reply that ended the grant, so this is the reply's receipt.
+  // The seat's release, observed: inside the bridge's handling of the
+  // mission's end.
   void OnReleased(string faction, string why)
   {
     if (faction != engine || releasedAt >= 0) return;
@@ -1037,7 +1038,7 @@ class StavkaHqLogisticsSmoke
 
   // release: a real crewed drive (to_site or to_load), the squad's driver
   // and leader in the truck, which is moving, a waypoint logistics owns live
-  // on the group, no offer yet. The tick replies then say "rule".
+  // on the group, no offer yet. The mission then ends.
   bool ReleaseTrigger(StavkaHqBuild build, float now)
   {
     if (caseTriggered || round != 1 || build.done || build.truck) return false;
@@ -1073,8 +1074,10 @@ class StavkaHqLogisticsSmoke
     {
       caseOwned.Insert(waypoint);
     }
-    Print("[StavkaHqLogisticsSmoke] case release: " + taskId + " stage " + stage + ", crewed, " + (Math.Round(Speed(truck) * 10) / 10).ToString() + " m/s, box " + caseBox.ToString() + ", " + held.Count().ToString() + " held waypoints (current " + current.GetPrefabData().GetPrefabName() + "), " + onGroup.Count().ToString() + " on the group; tick replies now say rule.", LogLevel.NORMAL);
-    wire.mode = "rule";
+    Print("[StavkaHqLogisticsSmoke] case release: " + taskId + " stage " + stage + ", crewed, " + (Math.Round(Speed(truck) * 10) / 10).ToString() + " m/s, box " + caseBox.ToString() + ", " + held.Count().ToString() + " held waypoints (current " + current.GetPrefabData().GetPrefabName() + "), " + onGroup.Count().ToString() + " on the group; the mission ends now.", LogLevel.NORMAL);
+    array<int> winners = {};
+    winners.Insert(GetGame().GetFactionManager().GetFactionIndex(bridge.hq.OwnFaction()));
+    bridge.End(SCR_GameModeEndData.Create(EGameOverTypes.FACTION_VICTORY_SCORE, null, winners));
     return true;
   }
 
@@ -1084,19 +1087,19 @@ class StavkaHqLogisticsSmoke
     {
       if (now - caseAt <= RELEASE_EVENT_SECONDS) return;
       caseClosed = true;
-      CaseCheck(false, "the rule reply reached the bridge and released the seat", "no release within " + RELEASE_EVENT_SECONDS.ToString() + " s of mode rule");
+      CaseCheck(false, "the mission's end released the seat", "no release within " + RELEASE_EVENT_SECONDS.ToString() + " s of the end");
       Finish("case release: no release");
       return;
     }
     if (now - releasedAt < RELEASE_WATCH_SECONDS) return;
     caseClosed = true;
-    CaseCheck(releasedWhy.Contains("mode rule"), "the rule reply ended the grant and released the seat", releasedWhy + ", " + (Math.Round((releasedAt - caseAt) * 10) / 10).ToString() + " s after mode rule");
+    CaseCheck(releasedWhy == "mission ended", "the mission's end released the seat", releasedWhy + ", " + (Math.Round((releasedAt - caseAt) * 10) / 10).ToString() + " s after the end");
     // At the release (observed directly, frame resolution).
     CaseCheck(earlyAt >= 0 && earlyAt <= 1 && earlyKept == 0, "at release: none of logistics' waypoints is on the group within 1 s", "seen " + earlyAt.ToString() + " s after the release event, " + earlyKept.ToString() + " of logistics' kept, " + earlyOnGroup.ToString() + " on the group");
     int ticksAfter = wire.Count("/api/tick") - ticksAtRelease;
     string inactive = "still active";
-    if (inactiveAt >= 0) inactive = "inactive " + (Math.Round((inactiveAt - releasedAt) * 100) / 100).ToString() + " s after the receipt";
-    CaseCheck(bridge && !bridge.active && inactiveAt >= 0 && inactiveAt - releasedAt <= ACK_SECONDS && ticksAfter == 1 && StavkaHq.ForFaction(engine) == null, "at release: from the reply's receipt the bridge sent exactly one final ack tick and stopped", inactive + ", " + ticksAfter.ToString() + " ticks after the receipt");
+    if (inactiveAt >= 0) inactive = "inactive " + (Math.Round((inactiveAt - releasedAt) * 100) / 100).ToString() + " s after the release";
+    CaseCheck(bridge && !bridge.active && inactiveAt >= 0 && inactiveAt - releasedAt <= ACK_SECONDS && ticksAfter == 1 && StavkaHq.ForFaction(engine) == null, "at release: the bridge sent exactly one final ack tick and stopped", inactive + ", " + ticksAfter.ToString() + " ticks after the release");
     // The final ack tick, as the bridge sent it (Last: nothing came after).
     // Its hq object is the last key of the body.
     string last = wire.Last("/api/tick");

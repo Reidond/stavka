@@ -60,7 +60,7 @@ const CASES: Readonly<Record<string, Case>> = {
     args: ["session", "show", NATIVE, FACTION],
     told: answer(N, LENT),
     says: ["Degraded: timeout"],
-    never: ["does not take it back", "The rule commander has the session"],
+    never: ["since the grant ended", "The rule commander has the session"],
   },
   "players of a side nobody counts": {
     args: ["session", "show", ...ONE],

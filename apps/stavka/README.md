@@ -26,7 +26,7 @@ Disconnected sessions can resume, so their controls remain available under Detai
 
 ## Actions on a mission
 
-An action that cannot be taken back in the running mission is confirmed in a dialog: `Revoke AI`,
+An action that ends something in the running mission is confirmed in a dialog: `Revoke AI`,
 `End mission` and, on a native seat, `Switch to rules`, which gives the seat back to the game. A
 grant and `End mission` name the epoch of the mission their dialog was opened for, so when the
 mission restarts while the dialog is open the Commander refuses them (`STALE_EPOCH`) and the new

@@ -1006,7 +1006,7 @@ export const sessionMode = define({
   details: [
     'Switching to llm needs an AI grant: without one the answer is GRANT_REQUIRED, as the button is disabled with "Grant AI first".',
     "Only the Commander enters degraded mode; it cannot be chosen.",
-    "On a native seat, switching to rule gives the seat back to the game for the rest of the mission: it asks for confirmation unless --yes.",
+    "On a native seat, switching to rule gives the seat to the game's own AI commander until llm mode or a new grant takes it back: it asks for confirmation unless --yes.",
     "On a native HQ session whose mission has ended, llm is refused (BAD_REQUEST): the seat is back with the game, and a grant only pays for the debrief. The war room shows no mode switch then.",
   ],
   config: {
