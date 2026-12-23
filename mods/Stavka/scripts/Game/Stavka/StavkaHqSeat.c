@@ -1,43 +1,162 @@
 // What every player's map may know about the native HQ seat: which factions'
-// AI commander seat Stavka is acting in right now. The server spawns one
-// StavkaHqSeat entity in HQ mode and sets a faction's bit only while the seat
-// is held, a grant is live, it is not released and no player holds the role;
-// replication carries it to every client, joiners included. Nothing here
-// changes a role or a player's name. What the general wants is no property:
-// it goes to the players of its side one by one (SendIntents), so no other
-// machine ever holds it. What a seat's model wanted is a property, for every
-// machine, and stays empty until the game has ended (SetAfterEnd).
-class StavkaHqSeatComponentClass : ScriptComponentClass
+// AI commander seat Stavka is acting in right now. The server sets a faction's
+// bit only while the seat is held, a grant is live, it is not released and no
+// player holds the role; replication carries it to every client, joiners
+// included. Nothing here changes a role or a player's name. What the general
+// wants is no property: it goes to the players of its side one by one
+// (StavkaSendIntents), so no other machine ever holds it. What a seat's model
+// wanted is a property, for every machine, and stays empty until the game has
+// ended (StavkaSetAfterEnd).
+//
+// The bits stand on the game mode's own component, beside the game's commander
+// ids. An entity of the addon's own does not work: replication refuses one whose
+// prefab is not in a resourceDatabase.rdb, and an addon loaded as loose files
+// has none. The server then has the entity, and no client gets it.
+modded class SCR_CampaignFactionCommanderHandlerComponent
 {
-}
-
-class StavkaHqSeatComponent : ScriptComponent
-{
-  static const ResourceName PREFAB = "{5A7D3C9E1B2F4086}Prefabs/Stavka/StavkaHqSeat.et";
-
   // Bit i: the faction with index i in the FactionManager.
-  [RplProp(onRplName: "OnControlChanged")]
-  protected int m_iControlled;
+  [RplProp(onRplName: "StavkaOnControlChanged")]
+  protected int m_iStavkaControlled;
 
   // For the end screen: one record for each seat whose Commander sent lines
   // with its answer to the game's result, "KEY|line|line|line", one record a
   // text line. Empty while the match runs.
-  [RplProp(onRplName: "OnAfterEndChanged")]
-  protected string m_sAfterEnd;
-
-  protected static StavkaHqSeatComponent s_Instance;
-  protected static ref ScriptInvoker s_OnChanged;
-  protected static ref ScriptInvoker s_OnAfterEnd;
+  [RplProp(onRplName: "StavkaOnAfterEndChanged")]
+  protected string m_sStavkaAfterEnd;
 
   // This machine's own player: what they have been told, and of which side.
-  static const float NOTICE_SECONDS = 8;
-  protected ref StavkaHqSeatNotice m_Notice;
-  protected Faction m_NoticeFaction;
+  protected static const float STAVKA_NOTICE_SECONDS = 8;
+  protected ref StavkaHqSeatNotice m_StavkaNotice;
+  protected Faction m_StavkaNoticeFaction;
 
-  static StavkaHqSeatComponent GetInstance()
+  protected int StavkaBit(Faction faction)
   {
-    return s_Instance;
+    FactionManager factions = GetGame().GetFactionManager();
+    if (!faction || !factions) return 0;
+    int index = factions.GetFactionIndex(faction);
+    if (index < 0 || index > 30) return 0;
+    return 1 << index;
   }
+
+  bool StavkaControls(Faction faction)
+  {
+    return (m_iStavkaControlled & StavkaBit(faction)) != 0;
+  }
+
+  // Server only.
+  void StavkaSetControl(Faction faction, bool control)
+  {
+    if (!Replication.IsServer()) return;
+    int bit = StavkaBit(faction);
+    int next = m_iStavkaControlled & ~bit;
+    if (control) next = next | bit;
+    if (next == m_iStavkaControlled) return;
+    m_iStavkaControlled = next;
+    Replication.BumpMe();
+    StavkaOnControlChanged();
+  }
+
+  protected void StavkaOnControlChanged()
+  {
+    StavkaHqSeatView.GetOnChanged().Invoke();
+  }
+
+  // Server only, and only from a bridge whose game has ended (StavkaRuntime):
+  // what the model in this faction's seat wanted, for every player. Once for a
+  // seat; a second bridge of the same faction replaces it.
+  bool StavkaSetAfterEnd(string factionKey, notnull array<string> lines)
+  {
+    if (!Replication.IsServer() || !StavkaWire.IsPlayersDebrief(lines)) return false;
+    if (factionKey.IsEmpty() || factionKey.Contains("|") || factionKey.Contains("\n")) return false;
+    array<ref StavkaAfterEnd> told = {};
+    StavkaHqSeatView.ReadAfterEnd(m_sStavkaAfterEnd, told);
+    string next;
+    foreach (StavkaAfterEnd seat : told)
+    {
+      if (seat.faction != factionKey) next += seat.Record() + "\n";
+    }
+    StavkaAfterEnd own = new StavkaAfterEnd();
+    own.faction = factionKey;
+    own.lines.Copy(lines);
+    next += own.Record();
+    if (next == m_sStavkaAfterEnd) return true;
+    m_sStavkaAfterEnd = next;
+    Replication.BumpMe();
+    StavkaOnAfterEndChanged();
+    return true;
+  }
+
+  protected void StavkaOnAfterEndChanged()
+  {
+    StavkaHqSeatView.GetOnAfterEnd().Invoke();
+  }
+
+  // The replicated text as it stands on this machine.
+  string StavkaAfterEndText()
+  {
+    return m_sStavkaAfterEnd;
+  }
+
+  // Once a second on a machine with a player: tell them, in the game's own
+  // popup, who commands their side. Read from what is replicated anyway, so
+  // nothing is sent for it. Not before they are in the world: the popup would
+  // wait for that, and be old by then.
+  protected void StavkaTellPlayer()
+  {
+    SCR_BaseGameMode mode = SCR_BaseGameMode.Cast(GetGame().GetGameMode());
+    SCR_Faction faction = SCR_Faction.Cast(SCR_FactionManager.SGetLocalPlayerFaction());
+    if (!mode || !mode.IsRunning() || !faction || !SCR_PlayerController.GetLocalControlledEntity()) return;
+    if (!m_StavkaNotice || m_StavkaNoticeFaction != faction)
+    {
+      m_StavkaNotice = new StavkaHqSeatNotice();
+      m_StavkaNoticeFaction = faction;
+    }
+    string detail;
+    string title = m_StavkaNotice.Next(StavkaHqSeatView.Holder(faction), GetGame().GetWorld().GetWorldTime() * 0.001, detail);
+    SCR_PopUpNotification popup = SCR_PopUpNotification.GetInstance();
+    if (title.IsEmpty() || !popup) return;
+    popup.PopupMsg(title, STAVKA_NOTICE_SECONDS, detail);
+    Print("[Stavka] HQ notice to this player (" + faction.GetFactionKey() + "): " + title + ". " + detail, LogLevel.NORMAL);
+  }
+
+  // The server, once a second: every player has the line of the side they are
+  // on, or none. So somebody who joins or changes sides has the right one a
+  // second later, and one message goes out when it changes.
+  protected void StavkaSendIntents()
+  {
+    PlayerManager manager = GetGame().GetPlayerManager();
+    array<int> players = {};
+    manager.GetPlayers(players);
+    foreach (int playerId : players)
+    {
+      PlayerController controller = manager.GetPlayerController(playerId);
+      if (!controller) continue;
+      SCR_CampaignFactionCommanderPlayerComponent player = SCR_CampaignFactionCommanderPlayerComponent.Cast(controller.FindComponent(SCR_CampaignFactionCommanderPlayerComponent));
+      Faction side = SCR_FactionManager.SGetPlayerFaction(playerId);
+      if (player) player.StavkaSendIntent(side, StavkaHqSeatView.IntentFor(side));
+    }
+  }
+
+  override void EOnInit(IEntity owner)
+  {
+    super.EOnInit(owner);
+    if (Replication.IsServer()) GetGame().GetCallqueue().CallLater(StavkaSendIntents, 1000, true);
+    if (!System.IsConsoleApp()) GetGame().GetCallqueue().CallLater(StavkaTellPlayer, 1000, true);
+  }
+
+  override void OnDelete(IEntity owner)
+  {
+    GetGame().GetCallqueue().Remove(StavkaSendIntents);
+    GetGame().GetCallqueue().Remove(StavkaTellPlayer);
+    super.OnDelete(owner);
+  }
+}
+
+// The seat as any machine can ask about it.
+class StavkaHqSeatView
+{
+  protected static ref ScriptInvoker s_OnChanged;
+  protected static ref ScriptInvoker s_OnAfterEnd;
 
   static ScriptInvoker GetOnChanged()
   {
@@ -49,138 +168,6 @@ class StavkaHqSeatComponent : ScriptComponent
   {
     if (!s_OnAfterEnd) s_OnAfterEnd = new ScriptInvoker();
     return s_OnAfterEnd;
-  }
-
-  // The server's entity, spawned once.
-  static StavkaHqSeatComponent Spawn()
-  {
-    if (s_Instance) return s_Instance;
-    Resource resource = Resource.Load(PREFAB);
-    if (!resource || !resource.IsValid()) return null;
-    IEntity entity = GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld());
-    if (!entity) return null;
-    return StavkaHqSeatComponent.Cast(entity.FindComponent(StavkaHqSeatComponent));
-  }
-
-  static int Bit(Faction faction)
-  {
-    FactionManager factions = GetGame().GetFactionManager();
-    if (!faction || !factions) return 0;
-    int index = factions.GetFactionIndex(faction);
-    if (index < 0 || index > 30) return 0;
-    return 1 << index;
-  }
-
-  // On any machine: is Stavka acting in this faction's AI commander seat?
-  static bool Controls(Faction faction)
-  {
-    int bit = Bit(faction);
-    return s_Instance && bit != 0 && (s_Instance.m_iControlled & bit) != 0;
-  }
-
-  static StavkaHqHolder Holder(notnull SCR_Faction faction)
-  {
-    if (!faction.IsAICommander()) return StavkaHqHolder.PLAYER;
-    if (Controls(faction)) return StavkaHqHolder.STAVKA;
-    return StavkaHqHolder.GAME;
-  }
-
-  // Once a second on a machine with a player: tell them, in the game's own
-  // popup, who commands their side. Read from what is replicated anyway, so
-  // nothing is sent for it. Not before they are in the world: the popup would
-  // wait for that, and be old by then.
-  protected void TellPlayer()
-  {
-    SCR_BaseGameMode mode = SCR_BaseGameMode.Cast(GetGame().GetGameMode());
-    SCR_Faction faction = SCR_Faction.Cast(SCR_FactionManager.SGetLocalPlayerFaction());
-    if (!mode || !mode.IsRunning() || !faction || !SCR_PlayerController.GetLocalControlledEntity()) return;
-    if (!m_Notice || m_NoticeFaction != faction)
-    {
-      m_Notice = new StavkaHqSeatNotice();
-      m_NoticeFaction = faction;
-    }
-    string detail;
-    string title = m_Notice.Next(Holder(faction), GetGame().GetWorld().GetWorldTime() * 0.001, detail);
-    SCR_PopUpNotification popup = SCR_PopUpNotification.GetInstance();
-    if (title.IsEmpty() || !popup) return;
-    popup.PopupMsg(title, NOTICE_SECONDS, detail);
-    Print("[Stavka] HQ notice to this player (" + faction.GetFactionKey() + "): " + title + ". " + detail, LogLevel.NORMAL);
-  }
-
-  // What the players of a side may read of what its general wants, or empty.
-  static string IntentFor(Faction faction)
-  {
-    if (!faction) return "";
-    StavkaHq hq = StavkaHq.ForFaction(faction.GetFactionKey());
-    if (!hq) return "";
-    return hq.PlayersIntent();
-  }
-
-  // The server, once a second: every player has the line of the side they are
-  // on, or none. So somebody who joins or changes sides has the right one a
-  // second later, and one message goes out when it changes.
-  protected void SendIntents()
-  {
-    PlayerManager manager = GetGame().GetPlayerManager();
-    array<int> players = {};
-    manager.GetPlayers(players);
-    foreach (int playerId : players)
-    {
-      PlayerController controller = manager.GetPlayerController(playerId);
-      if (!controller) continue;
-      SCR_CampaignFactionCommanderPlayerComponent player = SCR_CampaignFactionCommanderPlayerComponent.Cast(controller.FindComponent(SCR_CampaignFactionCommanderPlayerComponent));
-      Faction side = SCR_FactionManager.SGetPlayerFaction(playerId);
-      if (player) player.StavkaSendIntent(side, IntentFor(side));
-    }
-  }
-
-  // Server only.
-  void SetControl(Faction faction, bool control)
-  {
-    if (!Replication.IsServer()) return;
-    int bit = Bit(faction);
-    if (bit == 0) return;
-    int next = m_iControlled & ~bit;
-    if (control) next = next | bit;
-    if (next == m_iControlled) return;
-    m_iControlled = next;
-    Replication.BumpMe();
-    OnControlChanged();
-  }
-
-  protected void OnControlChanged()
-  {
-    if (s_OnChanged) s_OnChanged.Invoke();
-  }
-
-  // Server only, and only from a bridge whose game has ended (StavkaRuntime):
-  // what the model in this faction's seat wanted, for every player. Once for a
-  // seat; a second bridge of the same faction replaces it.
-  bool SetAfterEnd(string factionKey, notnull array<string> lines)
-  {
-    if (!Replication.IsServer() || !StavkaWire.IsPlayersDebrief(lines)) return false;
-    if (factionKey.IsEmpty() || factionKey.Contains("|") || factionKey.Contains("\n")) return false;
-    array<ref StavkaAfterEnd> told = {};
-    ReadAfterEnd(m_sAfterEnd, told);
-    string next;
-    foreach (StavkaAfterEnd seat : told)
-    {
-      if (seat.faction != factionKey) next += seat.Record() + "\n";
-    }
-    StavkaAfterEnd own = new StavkaAfterEnd();
-    own.faction = factionKey;
-    own.lines.Copy(lines);
-    next += own.Record();
-    if (next == m_sAfterEnd) return true;
-    m_sAfterEnd = next;
-    Replication.BumpMe();
-    OnAfterEndChanged();
-    return true;
-  }
-
-  protected void OnAfterEndChanged()
-  {
-    if (s_OnAfterEnd) s_OnAfterEnd.Invoke();
   }
 
   // The records of a replicated text that hold: a faction of this world and one
@@ -209,30 +196,32 @@ class StavkaHqSeatComponent : ScriptComponent
   static void AfterEnd(notnull array<ref StavkaAfterEnd> seats)
   {
     seats.Clear();
-    if (s_Instance) ReadAfterEnd(s_Instance.m_sAfterEnd, seats);
+    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
+    if (handler) ReadAfterEnd(handler.StavkaAfterEndText(), seats);
   }
 
-  override void OnPostInit(IEntity owner)
+  // Is Stavka acting in this faction's AI commander seat?
+  static bool Controls(Faction faction)
   {
-    super.OnPostInit(owner);
-    s_Instance = this;
-    OnControlChanged();
-    OnAfterEndChanged();
-    if (Replication.IsServer()) GetGame().GetCallqueue().CallLater(SendIntents, 1000, true);
-    if (!System.IsConsoleApp()) GetGame().GetCallqueue().CallLater(TellPlayer, 1000, true);
+    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
+    return handler && handler.StavkaControls(faction);
   }
 
-  override void OnDelete(IEntity owner)
+  static StavkaHqHolder Holder(notnull SCR_Faction faction)
   {
-    GetGame().GetCallqueue().Remove(SendIntents);
-    GetGame().GetCallqueue().Remove(TellPlayer);
-    if (s_Instance == this)
-    {
-      s_Instance = null;
-      OnControlChanged();
-      OnAfterEndChanged();
-    }
-    super.OnDelete(owner);
+    if (!faction.IsAICommander()) return StavkaHqHolder.PLAYER;
+    if (Controls(faction)) return StavkaHqHolder.STAVKA;
+    return StavkaHqHolder.GAME;
+  }
+
+  // What the players of a side may read of what its general wants, or empty.
+  // Known to the server alone.
+  static string IntentFor(Faction faction)
+  {
+    if (!faction) return "";
+    StavkaHq hq = StavkaHq.ForFaction(faction.GetFactionKey());
+    if (!hq) return "";
+    return hq.PlayersIntent();
   }
 }
 
@@ -340,7 +329,7 @@ modded class SCR_CampaignFactionCommanderPlayerComponent
     m_sStavkaIntent = line;
     m_sStavkaIntentSide = side;
     Print("[Stavka] HQ intent for this player (" + side + "): " + line, LogLevel.NORMAL);
-    StavkaHqSeatComponent.GetOnChanged().Invoke();
+    StavkaHqSeatView.GetOnChanged().Invoke();
   }
 
   // Empty for a side the line was not sent for.
@@ -360,13 +349,13 @@ modded class SCR_CampaignMapInfoDisplay
   override bool DisplayStartDrawInit(IEntity owner)
   {
     bool result = super.DisplayStartDrawInit(owner);
-    StavkaHqSeatComponent.GetOnChanged().Insert(StavkaOnSeatChanged);
+    StavkaHqSeatView.GetOnChanged().Insert(StavkaOnSeatChanged);
     return result;
   }
 
   override void DisplayStopDraw(IEntity owner)
   {
-    StavkaHqSeatComponent.GetOnChanged().Remove(StavkaOnSeatChanged);
+    StavkaHqSeatView.GetOnChanged().Remove(StavkaOnSeatChanged);
     super.DisplayStopDraw(owner);
   }
 
@@ -434,7 +423,7 @@ modded class SCR_CampaignMapInfoDisplay
     StavkaDrawIntent("");
     if (!m_wCommanderNameWrapper || !m_wCommanderName || !m_wCommanderNameWrapper.IsVisible()) return;
     SCR_Faction faction = SCR_Faction.Cast(SCR_FactionManager.SGetLocalPlayerFaction());
-    if (!faction || !faction.IsAICommander() || !StavkaHqSeatComponent.Controls(faction)) return;
+    if (!faction || !faction.IsAICommander() || !StavkaHqSeatView.Controls(faction)) return;
     SCR_CampaignFactionCommanderPlayerComponent player = SCR_CampaignFactionCommanderPlayerComponent.GetLocalCampaignCommanderComponent();
     if (player) StavkaDrawIntent(player.StavkaIntent(faction));
     m_wCommanderName.SetTextFormat(CURRENT_COMMANDER_PLAYER_TEXT, WidgetManager.Translate(CURRENT_COMMANDER_AI_TEXT) + " (Stavka)");

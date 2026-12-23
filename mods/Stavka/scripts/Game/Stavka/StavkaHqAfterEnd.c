@@ -1,7 +1,7 @@
 // The game's own end screen, under its sentence about who won: what the model
 // in each AI commander seat Stavka held wanted, in a few plain lines, for the
 // players of every side. The lines come from the Commander with its answer to
-// the game's result (StavkaHqSeatComponent.SetAfterEnd), so there are none
+// the game's result (StavkaSetAfterEnd in StavkaHqSeat.c), so there are none
 // while a match runs, and this draws none before the game mode says it is
 // over. The viewer's own side first.
 modded class SCR_GameOverScreenContentUIComponent
@@ -19,14 +19,14 @@ modded class SCR_GameOverScreenContentUIComponent
   override void InitContent(SCR_GameOverScreenUIContentData endScreenUIContent)
   {
     super.InitContent(endScreenUIContent);
-    StavkaHqSeatComponent.GetOnAfterEnd().Remove(StavkaDrawAfterEnd);
-    StavkaHqSeatComponent.GetOnAfterEnd().Insert(StavkaDrawAfterEnd);
+    StavkaHqSeatView.GetOnAfterEnd().Remove(StavkaDrawAfterEnd);
+    StavkaHqSeatView.GetOnAfterEnd().Insert(StavkaDrawAfterEnd);
     StavkaDrawAfterEnd();
   }
 
   override void HandlerDeattached(Widget w)
   {
-    StavkaHqSeatComponent.GetOnAfterEnd().Remove(StavkaDrawAfterEnd);
+    StavkaHqSeatView.GetOnAfterEnd().Remove(StavkaDrawAfterEnd);
     super.HandlerDeattached(w);
   }
 
@@ -74,7 +74,7 @@ modded class SCR_GameOverScreenContentUIComponent
     WorkspaceWidget workspace = GetGame().GetWorkspace();
     if (!m_wRoot || !workspace || !mode || mode.GetState() != SCR_EGameModeState.POSTGAME) return;
     array<ref StavkaAfterEnd> seats = {};
-    StavkaHqSeatComponent.AfterEnd(seats);
+    StavkaHqSeatView.AfterEnd(seats);
     if (seats.IsEmpty()) return;
     // The column the game's own sentence stands in
     // (UI/layouts/HUD/GameOver/EndScreen/EndScreenContent_Default.layout).

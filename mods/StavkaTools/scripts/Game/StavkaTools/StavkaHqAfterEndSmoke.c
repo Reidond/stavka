@@ -5,7 +5,7 @@
 // players.
 //
 // A server has no screen, so this run reads what a client's end screen reads
-// (StavkaHqSeatComponent.AfterEnd) and asks the heading it would draw; the
+// (StavkaHqSeatView.AfterEnd) and asks the heading it would draw; the
 // screen itself takes a client. First by tables: which lines the bridge takes
 // from a tick reply, which replicated records a machine shows, and whose
 // commander a block is called. Then by two real seats: the US and the USSR
@@ -133,7 +133,7 @@ class StavkaHqAfterEndSmoke
   static string Shown(string text)
   {
     array<ref StavkaAfterEnd> seats = {};
-    StavkaHqSeatComponent.ReadAfterEnd(text, seats);
+    StavkaHqSeatView.ReadAfterEnd(text, seats);
     return Told(seats);
   }
 
@@ -172,7 +172,7 @@ class StavkaHqAfterEndSmoke
   string Published()
   {
     array<ref StavkaAfterEnd> seats = {};
-    StavkaHqSeatComponent.AfterEnd(seats);
+    StavkaHqSeatView.AfterEnd(seats);
     return Told(seats);
   }
 
@@ -232,7 +232,7 @@ class StavkaHqAfterEndSmoke
     {
       Check(!ussr.active && Published() == "US:" + OPENING + "|" + RESULT + "|" + LAST + ";USSR:" + OTHER_OPENING + "|" + OTHER_RESULT, "the answer that took it publishes the USSR seat's lines beside the US seat's", Published());
       FactionManager factions = GetGame().GetFactionManager();
-      Check(StavkaHq.ForFaction("US") == null && StavkaHq.ForFaction("USSR") == null && !StavkaHqSeatComponent.Controls(factions.GetFactionByKey("US")) && !StavkaHqSeatComponent.Controls(factions.GetFactionByKey("USSR")), "both seats are the game's again, and the map header is the game's own");
+      Check(StavkaHq.ForFaction("US") == null && StavkaHq.ForFaction("USSR") == null && !StavkaHqSeatView.Controls(factions.GetFactionByKey("US")) && !StavkaHqSeatView.Controls(factions.GetFactionByKey("USSR")), "both seats are the game's again, and the map header is the game's own");
       Finish();
     }
   }

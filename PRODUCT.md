@@ -304,11 +304,11 @@ used and latency.
 - `request_id` is idempotent for 24 hours: a repeat returns the stored result.
 - Each tier carries an owner-set daily spend cap; reaching it returns `limited`.
   The most that the calls under way can cost counts against the next one, so a
-  day ends above the cap by less than one call. A call that timed out, or was
-  open when the service restarted, counts as the most it can have cost, because
-  its cost is never learned, and the Models page says so. Probes are counted
-  apart and have a daily cap of their own of $1. A model without a price cannot
-  be saved or probed.
+  day ends above the cap by less than one call. A call that timed out, lost its
+  connection, or was open when the service restarted, counts as the most it can
+  have cost, because its cost is never learned, and the Models page says so.
+  Probes are counted apart and have a daily cap of their own of $1. A model
+  without a price cannot be saved or probed.
 - There is no automatic fall-through between providers or from a subscription
   to metered billing. The fallback is always the rule commander.
 
@@ -695,17 +695,18 @@ order, still open and failed, so the debrief does not call one the other.
 sides. When the game ends a match on the native seat, the Commander answers that
 tick with at most three plain lines of 160 characters: the first plan the model
 stated, the game's result with the bases it held at its high point and at the
-end, and its last plan. They are built from the decision log without a model, so
-they cost nothing and need no grant at that moment. Nothing of it is sent while
-a match runs, also not after the owner's "End mission". A match the model
-decided nothing in has none. The addon draws the lines on the game's own end
-screen, under the game's sentence about who won, as "Your commander (Stavka
-AI)" for the seat's side and "Enemy commander (Stavka AI)" for the other; the
-screen stays for 60 s on the release server. The addon reads the lines from the
-one answer that took the game's result, so a Commander cannot make it show them
-earlier. **Not proven:** nobody has seen the block on a client; an offline run
-with two seats proves what is published and when. **Not built:** a squad
-session (Arland) is not asked for the result, so it gets none.
+end, and its last plan. They are built without a model from what the session
+kept of the match (the first plan, the last, and the most bases any tick showed
+since the first), so they cost nothing and need no grant at that moment. Nothing
+of it is sent while a match runs, also not after the owner's "End mission". A
+match the model decided nothing in has none. The addon draws the lines on the
+game's own end screen, under the game's sentence about who won, as "Your
+commander (Stavka AI)" for the seat's side and "Enemy commander (Stavka AI)" for
+the other; the screen stays for 60 s on the release server. The addon reads the
+lines from the one answer that took the game's result, so a Commander cannot
+make it show them earlier. **Not proven:** nobody has seen the block on a
+client; an offline run with two seats proves what is published and when. **Not
+built:** a squad session (Arland) is not asked for the result, so it gets none.
 
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
@@ -769,12 +770,15 @@ covering the same endpoints.
 
 | Page | Shows | Actions |
 |---|---|---|
-| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend | Open a session |
+| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session |
 | Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log, and the log and result of its earlier matches; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
-The shell shows the deployed commit and warns when the three services differ.
+The shell shows the deployed commit and warns when the three services differ, and while the
+alarm has something to say. The app makes the alarm's check every two minutes on its own; a
+monitor in the Cloudflare account can send the owner an e-mail when it fails
+(`apps/stavka/README.md`, "The alarm").
 
 There is one origin. Test sessions are separated by `session_id` and by AI
 being off until granted, not by a staging hostname: the addon refuses any
@@ -884,7 +888,7 @@ longer keeps.
 
 **Receipts.** `command_results` entries carry `command_id`, a `status` of
 `accepted`, `completed` or `failed`, and a `reason` on failure such as
-`invalid_position`, `reinforcement_limit`, `group_not_controllable`,
+`invalid_position`, `reinforcement_limit`, `ai_limit`, `group_not_controllable`,
 `destination_not_reached`, `native_capture_is_engine_owned` or `control_lost`
 (a player took the squad). A `select_hq_task` fails with `hq_revision_stale`,
 `hq_option_unavailable`, `hq_seat_held_by_player`, `hq_native_refused` or
@@ -907,14 +911,17 @@ resent until the tick that carried them is acknowledged.
 **Limits.** 900,000 bytes per body; 64 commands per reply; 256 receipts and
 256 events per tick; 32 options and 32 tasks in `hq`; text fields 1–128
 characters (UTF-16 code units) with no control characters, escaped ones
-included, and no leading or trailing whitespace; coordinates finite, within
-±1,000,000, three decimal places. A body over a limit is refused whole (400,
-or 413 for its size).
+included, and no space at either end (the plain one: the game's own `Trim`
+takes no other off); coordinates finite, within ±1,000,000, three decimal
+places. A body over a limit is refused whole (400, or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
 the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
-resent up to three times. In a native-seat epoch three failed requests in a
+resent up to three times, and for a 401 or 403 on a session that was connected,
+which is retried in the same way for ten minutes before it stops the bridge
+(a key that is being replaced is refused for a while). Each case is one line in
+the server log (`mods/Stavka/README.md`, "When Stavka does not command"). In a native-seat epoch three failed requests in a
 row lend the seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
@@ -954,11 +961,16 @@ owner, 2026-12-22: the published addon holds only the product.*
 ### Direct squads: what the backend can rely on
 
 - **Squads and manpower.** Squads are spawned from an allowlist of native
-  prefabs. Each costs six manpower, under a group cap (default 12, maximum 20:
-  the server stops at 128 AI characters, and 20 squads of six leave eight for
-  the mission's own). A spawn that ends in a failed receipt deletes its squad
-  and returns the six. A squad that is still forming up takes no order: it fails
-  with `group_initializing`.
+  prefabs. Each costs six manpower, under a group cap (default 12, maximum 20).
+  A spawn that ends in a failed receipt deletes its squad and returns the six. A
+  squad that is still forming up takes no order: it fails with
+  `group_initializing`.
+- **Room for players' soldiers.** The engine stops at 128 active AI, and then
+  refuses the soldiers a player asks for at a barracks. No squad appears that
+  would take the commander's soldiers above half of that limit (ten whole squads
+  of six) or all active AI above 90% of it, the rule of the native seat's squads
+  below. Such a spawn fails with `ai_limit`, and the group cap on the wire is
+  then the number of squads there are, so the Commander does not ask for more.
 - **Income.** Every campaign base the faction holds, its headquarters
   included, returns one manpower a minute, never above the manpower the mission
   started with (48 by default). With the Commander's reserve of 12 that is six
@@ -1064,9 +1076,6 @@ direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
 the model's intent in one line under it, and the side's players get a popup when
 Stavka takes, hands over or takes back the seat. The other side is told neither.
-On a real client all of it works only when the addon has its resource database,
-as a packed one has; from loose files, as on the live host, the header reads
-"AI" and no popup comes (#278).
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.
@@ -1197,8 +1206,9 @@ the host itself.
   operator opens them.
 - **Built differently:** the plan had a `workbench` container. The Tools live in
   the game client's Steam library instead, and Workbench runs in that container
-  under Proton. Packing is a manual run described in `host/README.md`; no `pnpm`
-  command does it.
+  under Proton. `pnpm mod:pack` packs with it, started through the Steam of that
+  container, which has to be signed in, so packing cannot run in CI
+  (`host/README.md`, "Packing for the Workshop").
 
 ### 9.2 Connectivity
 
@@ -1259,6 +1269,7 @@ minutes.
 | `pnpm mod:check` | Sync the sources of both addons, compile, run a scenario on a throwaway server, print one JSON result | Built |
 | `pnpm mod:deploy` | Install the current build on `reforger-server` and wait until the bridge connects | Built |
 | `pnpm mod:logs` | Bounded, filtered server log | Built |
+| `pnpm mod:pack` | Pack the addon of a commit the way a server and a player load it, check the pack against the commit, write a manifest; publishes nothing | Built |
 | `pnpm mod:doctor` | Check the host is ready | Built |
 | `mod:docs` | Search an index of the offline Enforce API reference | Not built |
 | `mod:resources` | Look up prefab paths and GUIDs | Not built |
@@ -1370,7 +1381,7 @@ recorded a walk through the war room in a browser during a live match.
 |---|---|---|
 | Several simultaneous clients | One retail client on the live server: 59.9–60 FPS with 69–87 AI characters | Two or more. There is one game licence |
 | BattlEye on | A stock server without Stavka, with BattlEye on and one retail client joined by a Direct Join code, 60 FPS (2026-12-16) | BattlEye with Stavka. It needs `-config`, and `-config` loads only Workshop addons |
-| Installed from the Workshop | The addon packs under Proton (one `data.pak` of 52,021 bytes at `f2c24c0`), and the packed build passes `compile` and `smoke` | Publishing, which only the owner can do, and an installed run |
+| Installed from the Workshop | `pnpm mod:pack` packs the addon (2026-12-23, `bad9559`: 18 files in a `data.pak` of 158,664 bytes, no test code), and the pack passes `compile` and the smokes on an offline server | Publishing, which only the owner can do, and an installed run |
 | Controlled from the Host page through the tunnel | Status is read through it | Any start, stop, restart, install or check through it |
 | Live group ceiling on the Workshop page | 128 AI characters is the engine's limit; the live match peaked at 10 groups | A measured ceiling with players and combat, and the page |
 
@@ -1418,7 +1429,7 @@ the HQ seat on Everon, which has no sergeants.
 
 | | Question | State | Blocks |
 |---|---|---|---|
-| S1 | Do Workbench's validate and pack run under Proton in a container on silverblue? | **Partly answered 2026-12-15.** Packing runs offline in the game client's container, started through Steam, and needs that container's display and one Steam sign-in. The packed build passes `compile` and `smoke`. Open: a command-line validate, and packing without a manual start | M4 |
+| S1 | Do Workbench's validate and pack run under Proton in a container on silverblue? | **Answered for the pack 2026-12-23.** `pnpm mod:pack` packs in the game client's container with nobody at the screen. Workbench has to be started by a Steam that is signed in there; without Steam it stops before it packs. The pack passes `compile` and the smokes on an offline server. Open: a command-line validate | M4 |
 | S2 | Can the Claude runtime's login be driven headless in a container with the URL relayed out and the code relayed in? Which files hold its credentials, and how does refresh behave? | **Open** | After release |
 | S3 | `codex app-server` in a Cloudflare Container: memory, cold start, several homes side by side | **Open** | After release |
 | S4 | Does the Linux server load the addon without a Workbench pack? | **Answered** for loose and for packed files, with `-addonsDir <parent> -addons 6A4B4D6187F605E0`. The script directory must be spelled `scripts/`. `-config` cannot be combined with `-addons`, so a server with a local addon is started with `-server <world>`, and the game's server browser does not list it. A client joins it by address when the world is named by path without its GUID. **Open:** `-config` with the Workshop-installed addon, which is also the way to a listed server | M4 |

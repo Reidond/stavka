@@ -206,6 +206,10 @@ const observationOf = (
   }
 };
 
+/** The provider or the gateway gave up, or the connection was lost: the provider may still charge. */
+const unanswered = (error: BackendError): boolean =>
+  error._tag === "BackendTimeout" || (error._tag === "BackendFailed" && error.answered === false);
+
 /**
  * Makes one attempt, which is open from when it is sent, and not while it waits
  * for that, until the provider or the gateway has answered it.
@@ -222,7 +226,7 @@ const attempted = <A>(
     usage.open = ceiling;
   }).pipe(
     Effect.tap(() => answered),
-    Effect.tapError((error) => (error._tag === "BackendTimeout" ? Effect.void : answered)),
+    Effect.tapError((error) => (unanswered(error) ? Effect.void : answered)),
   );
 };
 

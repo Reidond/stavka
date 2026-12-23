@@ -2,8 +2,8 @@
 // from $profile:stavka.json; that file must never be packed into an addon.
 class StavkaConfig
 {
-  // The dedicated server stops at 128 AI characters (PRODUCT.md S8): 20 squads
-  // of six leave eight for the mission's own AI.
+  // The most squads a profile may ask for, whatever they have left. The engine's
+  // limit of 128 active AI holds fewer whole ones (StavkaGroups.AIRoom).
   static const int MAX_GROUPS_CEILING = 20;
   static const string PINNED_ORIGIN = "https://stavka.sands.red";
   static const string PROFILE_PATH = "$profile:stavka.json";
@@ -59,6 +59,9 @@ class StavkaConfig
   // Why a profile that exists was refused: a field name, never a value. Empty
   // when there is no profile or it is turned off, which is nobody's mistake.
   string rejected;
+  // There is no profile file at all.
+  bool missing;
+  static const string NOT_JSON = "the file (not JSON)";
 
   // The worlds this process has started a bridge from the profile in. A static
   // outlives its world.
@@ -192,13 +195,76 @@ class StavkaConfig
     return false;
   }
 
+  // What the server's owner reads when no bridge starts (Load was false): one
+  // plain line that says the addon is off, why, and the file, key or start
+  // parameter to look at. A name, never a value. The host agent takes
+  // `Profile refused: ` with `; bridge disabled` for a stop and an `Off: `
+  // line for nothing (host/agent/src/bridge.ts).
+  string Off()
+  {
+    string stock = "this server plays the stock game";
+    if (missing) return "Off: no profile (" + PROFILE_PATH + " is not there), so " + stock + ". The AI commander is a service that serves only its author's server; there is nothing to set up here.";
+    if (rejected.IsEmpty()) return "Off: \"enabled\" is false in " + PROFILE_PATH + ", so " + stock + ".";
+    string what = rejected + " in " + PROFILE_PATH + " is missing or not acceptable";
+    if (rejected == NOT_JSON) what = PROFILE_PATH + " is not valid JSON";
+    // A start parameter's name also stands for the profile key it replaces
+    // (ApplyStartParameters).
+    else if (rejected.StartsWith("stavka")) what = "the start parameter -" + rejected + ", or the key it replaces in " + PROFILE_PATH + ", is not acceptable";
+    return "Profile refused: " + what + "; bridge disabled, so " + stock + ". Correct it and restart the server.";
+  }
+
+  // The profile keys an HTTP status refuses: 401 is the service's own check of
+  // api_key, 403 is Cloudflare Access's check of the two access keys
+  // (apps/stavka/src/worker/game-handlers.ts). Empty for any other status.
+  static string RefusedKeys(int status)
+  {
+    if (status == 401) return "api_key";
+    if (status == 403) return "access_client_id and access_client_secret";
+    return "";
+  }
+
+  // The line for an answer that ends the bridge: asking again would be
+  // refused again. `waitedMinutes` is how long a session the service had
+  // accepted went on asking first (KeysRefused). The host agent reads
+  // `Bridge stopped after HTTP <status>`.
+  static string Stopped(int status, int waitedMinutes = 0)
+  {
+    string line = "Bridge stopped after HTTP " + status.ToString();
+    string after = " The game goes on without the AI commander.";
+    string keys = RefusedKeys(status);
+    if (keys.IsEmpty()) return line + ": the service refused the request and would refuse it again." + after + " Restart the server to try again.";
+    string check = " Check " + keys + " in " + PROFILE_PATH + " and restart the server.";
+    if (waitedMinutes > 0) return line + ": the service refused " + keys + " for " + waitedMinutes.ToString() + " minutes." + after + check;
+    return line + ": the service refused " + keys + "." + after + check + " The service gives keys to its author's server only.";
+  }
+
+  // The line for keys refused on a session the service had accepted, which
+  // is not final at once: a key that is being replaced is refused for a while.
+  static string KeysRefused(int status, int minutes)
+  {
+    return "Waiting: the service refused " + RefusedKeys(status) + " (HTTP " + status.ToString() + ") on a session it had accepted. The game goes on without new orders and the bridge keeps asking for "
+      + minutes.ToString() + " minutes before it stops. This passes by itself while the service is being changed; if a key was replaced, put the new one in " + PROFILE_PATH + " and restart the server.";
+  }
+
+  // The line for a service that gives no answer the bridge can use, at the
+  // first request of an outage. `status` is 0 without an HTTP status: no
+  // REST client, a timeout, or a reply that was not understood.
+  string Waiting(int status)
+  {
+    string answer = "no usable reply";
+    if (status > 0) answer = "HTTP " + status.ToString();
+    return "Waiting: the service at " + origin + " does not answer (" + answer + "). The game goes on without new orders and the bridge keeps asking. " + PROFILE_PATH
+      + " needs no change; check that this server reaches the internet and was not started with -noBackend.";
+  }
+
   // False with `rejected` empty: no profile, or one that says it is off.
   bool LoadFrom(string path)
   {
     JsonLoadContext context = new JsonLoadContext();
     rejected = "";
-    if (!FileIO.FileExists(path)) return false;
-    if (!context.LoadFromFile(path)) return Refuse("the file (not JSON)");
+    missing = !FileIO.FileExists(path);
+    if (missing) return false;
+    if (!context.LoadFromFile(path)) return Refuse(NOT_JSON);
     if (!context.ReadValue("enabled", enabled)) return Refuse("enabled");
     if (!enabled) return false;
     if (!StavkaWire.ReadText(context, "session_id", sessionId)) return Refuse("session_id");
