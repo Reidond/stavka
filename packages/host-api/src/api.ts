@@ -6,7 +6,7 @@ import {
   HttpApiMiddleware,
   HttpApiSchema,
   HttpApiSecurity,
-} from "effect/unstable/httpapi";
+} from "effect/http-api";
 
 import {
   BuildList,

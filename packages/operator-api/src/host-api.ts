@@ -15,7 +15,7 @@ import {
   StartCheckRequest,
 } from "@stavka/host-api";
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
+import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import { errorEnvelope } from "./errors";
 import { OperatorBadRequest, OperatorInternal, OwnerGate, RefusedRequest } from "./operator-api";
