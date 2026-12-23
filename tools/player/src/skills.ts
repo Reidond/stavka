@@ -181,8 +181,9 @@ export const tasks = (play: Play) =>
     // The panel takes no click while it slides in.
     for (let now = opened; now !== "closed" && now.tab !== "All"; now = yield* panel) {
       if (tries++ > 3) break;
-      // And the pointer off the panel, where it would cover what is asked next.
-      yield* play.act("wait 300", ...click(now.all.x, now.all.y), "move 960 900 150", "wait 200");
+      yield* play.act("wait 300", ...click(now.all.x, now.all.y), "wait 200");
+      // The pointer would cover what is asked next. If it left with the button, the click is lost.
+      yield* play.act("move 960 900 150", "wait 200");
     }
     const all = yield* expect(
       play,
