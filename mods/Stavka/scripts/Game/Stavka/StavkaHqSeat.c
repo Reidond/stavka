@@ -15,6 +15,12 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
   // Bit i: the faction with index i in the FactionManager.
   [RplProp(onRplName: "StavkaOnControlChanged")]
   protected int m_iStavkaControlled;
+  // Direct squads (Arland), where Stavka holds no seat: whose AI squads it gives
+  // their orders, and for which of these sides a language model decides now.
+  [RplProp()]
+  protected int m_iStavkaSquads;
+  [RplProp()]
+  protected int m_iStavkaSquadsModel;
 
   // This machine's own player: what they have been told, and of which side.
   protected static const float STAVKA_NOTICE_SECONDS = 8;
@@ -37,10 +43,36 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
     return (m_iStavkaControlled & StavkaBit(faction)) != 0;
   }
 
-  // Is Stavka acting in the seat of a side this one fights?
+  // Is Stavka acting in the seat of a side this one fights, or giving its
+  // squads their orders?
   bool StavkaControlsEnemyOf(notnull Faction faction)
   {
-    return (m_iStavkaControlled & ~StavkaBit(faction)) != 0;
+    return ((m_iStavkaControlled | m_iStavkaSquads) & ~StavkaBit(faction)) != 0;
+  }
+
+  // Who gives a side's AI squads their orders where Stavka holds no seat: GAME
+  // when nobody does.
+  StavkaHqHolder StavkaSquadsHolder(Faction faction)
+  {
+    int bit = StavkaBit(faction);
+    if ((m_iStavkaSquads & bit) == 0) return StavkaHqHolder.GAME;
+    if ((m_iStavkaSquadsModel & bit) == 0) return StavkaHqHolder.SQUADS_RULES;
+    return StavkaHqHolder.SQUADS_MODEL;
+  }
+
+  // Server only.
+  void StavkaSetSquads(Faction faction, bool ordered, bool model)
+  {
+    if (!Replication.IsServer()) return;
+    int bit = StavkaBit(faction);
+    int squads = m_iStavkaSquads & ~bit;
+    int models = m_iStavkaSquadsModel & ~bit;
+    if (ordered) squads = squads | bit;
+    if (ordered && model) models = models | bit;
+    if (squads == m_iStavkaSquads && models == m_iStavkaSquadsModel) return;
+    m_iStavkaSquads = squads;
+    m_iStavkaSquadsModel = models;
+    Replication.BumpMe();
   }
 
   // Server only.
@@ -73,7 +105,7 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
     if (!mode || !mode.IsRunning() || !faction || !SCR_PlayerController.GetLocalControlledEntity()) return;
     if (!m_StavkaNotice || m_StavkaNoticeFaction != faction)
     {
-      m_StavkaNotice = new StavkaHqSeatNotice();
+      m_StavkaNotice = new StavkaHqSeatNotice(faction.GetFactionKey());
       m_StavkaNoticeFaction = faction;
     }
     IEntity body = SCR_PlayerController.GetLocalMainEntity();
@@ -83,7 +115,7 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
     SCR_CampaignFactionCommanderPlayerComponent player = SCR_CampaignFactionCommanderPlayerComponent.GetLocalCampaignCommanderComponent();
     if (player) plan = player.StavkaIntent(faction);
     string detail;
-    string title = m_StavkaNotice.Next(StavkaHqSeatView.Holder(faction), GetGame().GetWorld().GetWorldTime() * 0.001, detail, plan, spawned, StavkaControlsEnemyOf(faction));
+    string title = m_StavkaNotice.Next(StavkaHqSeatView.Holder(faction), GetGame().GetWorld().GetWorldTime() * 0.001, detail, plan, spawned, StavkaControlsEnemyOf(faction), m_iStavkaSquads != 0);
     SCR_PopUpNotification popup = SCR_PopUpNotification.GetInstance();
     if (title.IsEmpty() || !popup) return;
     popup.PopupMsg(title, STAVKA_NOTICE_SECONDS, detail);
@@ -149,6 +181,8 @@ class StavkaHqSeatView
 
   static StavkaHqHolder Holder(notnull SCR_Faction faction)
   {
+    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
+    if (handler && handler.StavkaSquadsHolder(faction) != StavkaHqHolder.GAME) return handler.StavkaSquadsHolder(faction);
     if (!faction.IsAICommander()) return StavkaHqHolder.PLAYER;
     if (Controls(faction)) return StavkaHqHolder.STAVKA;
     return StavkaHqHolder.GAME;
@@ -172,12 +206,15 @@ class StavkaHqSeatView
   }
 }
 
-// Who acts in a side's commander seat, as every machine can tell.
+// Who acts in a side's commander seat, as every machine can tell; or, where
+// Stavka holds no seat, what gives the side's AI squads their orders.
 enum StavkaHqHolder
 {
   GAME,
   STAVKA,
-  PLAYER
+  PLAYER,
+  SQUADS_RULES,
+  SQUADS_MODEL
 }
 
 // What one player is told, and when: who commands their side; at a spawn what
@@ -209,11 +246,19 @@ class StavkaHqSeatNotice
   // Since when Stavka commands the enemy; -1 while it does not.
   protected float m_fEnemySince = -1;
   protected bool m_bEnemyTold;
+  // The side as the game writes it, for what is said of its squads.
+  protected string m_sSide;
+
+  void StavkaHqSeatNotice(string side = "")
+  {
+    m_sSide = side;
+  }
 
   // Asked about once a second. The notice to show now with its second line, or
   // empty. `plan` is what the player may read of their general's, `spawned`
-  // that they came into the world since the last time.
-  string Next(StavkaHqHolder holder, float now, out string detail, string plan = "", bool spawned = false, bool enemy = false)
+  // that they came into the world since the last time, `squads` that Stavka
+  // orders squads directly and holds no seat.
+  string Next(StavkaHqHolder holder, float now, out string detail, string plan = "", bool spawned = false, bool enemy = false, bool squads = false)
   {
     detail = "";
     if (holder != m_eSeen)
@@ -240,6 +285,11 @@ class StavkaHqSeatNotice
       {
         m_bEnemyTold = true;
         title = "Stavka's AI commands the enemy side";
+        if (squads)
+        {
+          title = "Stavka commands the enemy's AI squads";
+          detail = "A language model decides, or simple rules while it is off.";
+        }
       }
     }
     if (title.IsEmpty()) return "";
@@ -258,7 +308,9 @@ class StavkaHqSeatNotice
     }
     else if (now - m_fSince < SETTLE_SECONDS || now < m_fQuietUntil) return "";
     bool stavkaLeft = m_eTold == StavkaHqHolder.STAVKA;
+    StavkaHqHolder before = m_eTold;
     m_eTold = holder;
+    if (OfSquads(before) || OfSquads(holder)) return SquadsTold(before, holder, detail);
     if (holder != StavkaHqHolder.STAVKA && !stavkaLeft) return "";
     if (holder == StavkaHqHolder.PLAYER)
     {
@@ -279,6 +331,32 @@ class StavkaHqSeatNotice
     if (m_bStavkaTold) return "Stavka's AI commands your side again";
     m_bStavkaTold = true;
     return "Stavka's AI commands your side";
+  }
+
+  protected static bool OfSquads(StavkaHqHolder holder)
+  {
+    return holder == StavkaHqHolder.SQUADS_RULES || holder == StavkaHqHolder.SQUADS_MODEL;
+  }
+
+  // Direct squads: what gives them their orders now, in place of `before`.
+  protected string SquadsTold(StavkaHqHolder before, StavkaHqHolder holder, out string detail)
+  {
+    if (!OfSquads(holder))
+    {
+      detail = m_sSide + " AI squads get no new orders.";
+      return "Stavka has stopped commanding";
+    }
+    if (holder == StavkaHqHolder.SQUADS_RULES)
+    {
+      detail = "Simple rules give the orders, not a language model. You get none.";
+      if (before != StavkaHqHolder.SQUADS_MODEL) return "Stavka commands " + m_sSide + " squads";
+      detail = "Simple rules give " + m_sSide + " squads their orders now.";
+      return "Stavka's AI has stopped commanding";
+    }
+    detail = "A language model gives the game's AI soldiers their orders. You get none.";
+    if (m_bStavkaTold) return "Stavka's AI commands " + m_sSide + " squads again";
+    m_bStavkaTold = true;
+    return "Stavka's AI commands " + m_sSide + " squads";
   }
 }
 

@@ -54,6 +54,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
 | `-stavkaSmokeOff 1`, same world | A service that refuses or does not answer | `stavka-off-smoke-result.json` |
 | `-stavkaSmokeCaptureTime 1`, same world | What an antenna costs a capture | `stavka-capture-time-result.json` |
+| `-stavkaSmokeNotice 1`, same world | What the players of both sides are told on Arland | `stavka-notice-smoke-result.json` |
 | `-stavkaSmokeMatches none` or `grant` | Two matches in one process | `stavka-matches-smoke-result.json` |
 | `-stavkaSmokeEvening <minutes>`, either world | Matches one after the other for hours | `stavka-evening-smoke-result.json` |
 | `-stavkaSmokeWire 1` | What the bridge writes and reads, at its limits | `stavka-wire-smoke-result.json` |
@@ -733,6 +734,22 @@ popup of a new objective. A client on the USSR side must show one, "Stavka's AI
 commands the enemy side". For the takeover by a real player use the run below:
 the same popup comes 5 s after the vote, and "again" 30 s after the withdraw,
 but not before 3 minutes have passed since the last notice.
+
+**On Arland** `-stavkaSmoke 1 -stavkaSmokeNotice 1` runs `StavkaNoticeSmoke.c`,
+under three minutes, with no player: the same rule for squads Stavka orders
+directly. After its table a real bridge for the USSR has rules only, a grant, a
+model away for 20 s, a grant that ends, a service that does not answer and one
+that ends the session (409), and each step asks what a player of either side
+reads. For a client add `-stavkaSmokeNoticeSpeed 1`: the run then waits for the
+first player in the world and takes 21 minutes from there. On the USSR side
+three popups must come, and none after them:
+
+1. half a minute in, "Stavka commands USSR squads";
+2. about 4½ minutes in, "Stavka's AI commands USSR squads";
+3. about 13 minutes in, "Stavka's AI has stopped commanding".
+
+On the US side one must come, half a minute in: "Stavka commands the enemy's AI
+squads".
 
 **The line under the commander's name** takes a client too, in the same slow
 run. Open the map on the US side and look at the header at the top right:

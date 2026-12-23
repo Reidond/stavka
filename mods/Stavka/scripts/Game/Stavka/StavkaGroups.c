@@ -662,6 +662,7 @@ class StavkaGroups
   {
     if (left || hq) return;
     left = true;
+    Say(false, false);
     allowAISeizing = false;
     SCR_CampaignSeizingComponent.s_bStavkaAISeizing = false;
     foreach (string id, StavkaManagedGroup managed : groups)
@@ -671,6 +672,17 @@ class StavkaGroups
       managed.state.status = "idle";
     }
     Print("[Stavka] The bridge is over: seizing a base needs a player again; " + groups.Count().ToString() + " squads stay in the world without orders, " + antennas.Count().ToString() + " antennas stay.", LogLevel.NORMAL);
+  }
+
+  // Lets every player's machine know whether this side's squads get orders, and
+  // whether a language model decides them (StavkaHqSeat.c). The HQ seat says it
+  // itself (StavkaHq.Publish).
+  void Say(bool ordered, bool model)
+  {
+    if (hq || (ordered && left)) return;
+    SCR_CampaignFactionCommanderHandlerComponent handler = StavkaHq.Handler();
+    FactionManager factions = GetGame().GetFactionManager();
+    if (handler && factions) handler.StavkaSetSquads(factions.GetFactionByKey(config.engineFaction), ordered, model);
   }
 
   // The waypoint of an order, placed and given to the squad; null when the

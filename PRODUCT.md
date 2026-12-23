@@ -972,6 +972,11 @@ owner, 2026-12-22: the published addon holds only the product.*
   of six) or all active AI above 90% of it, the rule of the native seat's squads
   below. Such a spawn fails with `ai_limit`, and the group cap on the wire is
   then the number of squads there are, so the Commander does not ask for more.
+- **The players know who commands.** The side's own players read in the game's
+  popup that Stavka's AI commands their squads, that simple rules do while no
+  model does, and that nobody does any more. The other side reads once a match
+  that Stavka commands its enemy. The texts and when they come are in
+  `mods/Stavka/README.md` ("What the players are told").
 - **Income.** Every campaign base the faction holds, its headquarters
   included, returns one manpower a minute, never above the manpower the mission
   started with (48 by default). With the Commander's reserve of 12 that is six

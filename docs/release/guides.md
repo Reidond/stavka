@@ -20,8 +20,8 @@ play against it, or on its side.
   are there.
 - On its side you can recruit its soldiers. The rest of that squad keeps its
   orders, and a soldier you let go returns to it.
-- Sometimes a simpler, rule-based commander plays. That is normal. The game does not
-  say which one it is.
+- Sometimes a simpler, rule-based commander plays. That is normal. A message on your
+  screen says which one commands your side.
 - When a match ends, the server restarts and you are dropped. Rejoin after a
   few minutes.
 
