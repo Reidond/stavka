@@ -82,7 +82,7 @@ export const seatDecision = (intent: string, optionId: string | null) =>
 /** An answer that is not the JSON the general was asked for. */
 export const prose = () => text("Certainly! Here is my plan: attack.");
 
-export const debrief = () => text({ markdown: "# Debrief\n\nThe airport was attacked." });
+export const debrief = (markdown = "# Debrief\n\nThe airport was attacked.") => text({ markdown });
 
 /** The key is refused, or the provider is down. */
 export const refusal = () =>
