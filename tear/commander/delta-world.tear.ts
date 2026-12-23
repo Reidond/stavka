@@ -1,8 +1,9 @@
 // Pass 1. The Commander's picture is the game's (`PRODUCT.md` section 5.2):
 // a delta is merged only when it follows the last acknowledged tick, any
 // other one is answered with `request_full_snapshot` until a full snapshot
-// comes, and what the war room shows is what the game has reported. While it
-// knows of an enemy it asks the game to report more often than at rest.
+// comes, and what the war room shows is what the game has reported, also when
+// the Commander stopped and started again from its storage between two ticks.
+// While it knows of an enemy it asks the game to report more often than at rest.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -15,6 +16,7 @@ type Change = (typeof CHANGES)[number];
 
 type Act =
   | { readonly op: "full" }
+  | { readonly op: "evict" }
   /** The next delta, with one thing that happened since the last tick. */
   | { readonly op: "delta"; readonly change: Change }
   /** That tick is lost on the way, or its reply is: `base` is the tick the next delta builds on. */
@@ -94,6 +96,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (game.acked === null) return [choice<Act>({ op: "full" })];
     return [
       choice<Act>({ op: "full" }, 6),
+      choice<Act>({ op: "evict" }, 6),
       ...CHANGES.flatMap((change) => [
         choice<Act>({ op: "delta", change }, 4),
         choice<Act>({ op: "gap", base: "unknown", change }),
@@ -104,6 +107,10 @@ export default test<Act, State, { stavka: typeof stack }>({
   act(w, action) {
     const { state } = w;
     const { game, world } = state;
+    if (action.op === "evict") {
+      w.hosts.stavka.send({ as: "evict" });
+      return;
+    }
     if (action.op === "full" || game.acked === null) {
       const { groups, contacts, manpower } = world;
       w.hosts.stavka.send(full(game, { groups, contacts, resources: { manpower } }));
@@ -128,7 +135,8 @@ export default test<Act, State, { stavka: typeof stack }>({
   },
   reply(w, sent, got) {
     const { state } = w;
-    const call = sent.action as Extract<Call, { as: "game" }>;
+    const call = sent.action as Call;
+    if (call.as !== "game") return;
     const reply = got as { status: number; body: unknown };
     const answered = tickReply(reply);
     assert(answered !== null, "tick-accepted", `a tick was answered ${JSON.stringify(reply)}`);

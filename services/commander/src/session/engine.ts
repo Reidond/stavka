@@ -2204,7 +2204,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   };
 
   const startSergeants = (state: State) =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
       const { meta, now } = state;
       if (
         meta.mode !== "llm" ||
@@ -2231,6 +2231,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       // for the next one, events for triage included.
       const roundAt = meta.sergeant_round_at_ms ?? null;
       if (roundAt !== null && now - roundAt < settings.sergeantRoundMs) return null;
+      const orders = currentOrders(yield* repo.listCommands(meta.mission_epoch, OPEN));
       const cases: Array<SergeantCase> = [];
       for (const group of state.world.groups) {
         const memory = memoryOf(state, group.id);
@@ -2244,6 +2245,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         const entry = sergeantCase(
           group,
           memory,
+          orders[group.id],
           state.world,
           now,
           settings,
@@ -3006,16 +3008,34 @@ export const makeSessionEngine = Effect.gen(function* () {
       const stored = yield* repo.loadMeta;
       const mission = body.type === "full" ? body.snapshot.mission : body.changes.mission;
       // A tick for a session this object has never seen: adopt it rather than
-      // answer a 4xx the operator could do nothing about.
+      // answer a 4xx the operator could do nothing about. After a forget it is
+      // the game of the forgotten session, which was only silent and connects
+      // no second time: the session is the one it connected as in this epoch.
+      const forgotten = stored === null ? yield* repo.loadForgotten : null;
+      const asConnected =
+        forgotten?.connect.mission_epoch === body.mission_epoch ? forgotten.connect : null;
       const state: State =
         stored === null
           ? {
-              meta: newMeta(
-                body,
-                { mission_id: mission.id, map_name: mission.map, doctrine: "balanced" },
-                now,
-                yield* repo.loadForgotten,
-              ),
+              meta: {
+                ...newMeta(
+                  body,
+                  {
+                    mission_id: mission.id,
+                    map_name: mission.map,
+                    doctrine: asConnected?.doctrine ?? "balanced",
+                  },
+                  now,
+                  forgotten,
+                ),
+                ...(asConnected === null
+                  ? {}
+                  : {
+                      hq_mode: asConnected.hq_mode,
+                      hq_squads: asConnected.hq_squads,
+                      hq_construction: asConnected.hq_construction,
+                    }),
+              },
               world: emptyWorld,
               tactical: emptyTactical,
               now,
@@ -3900,6 +3920,13 @@ export const makeSessionEngine = Effect.gen(function* () {
     yield* repo.forget({
       next_command: state.meta.next_command,
       next_request: state.meta.next_request,
+      connect: {
+        mission_epoch: state.meta.mission_epoch,
+        doctrine: state.meta.doctrine,
+        hq_mode: isHq(state.meta),
+        hq_squads: hqSquads(state.meta),
+        hq_construction: hqConstruction(state.meta),
+      },
     });
     // A model call still out is dropped when it answers.
     forgets += 1;

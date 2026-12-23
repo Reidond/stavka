@@ -5,7 +5,7 @@
 // soon as there is a base to take, unless an enemy is near their own. Squads at
 // half strength cannot attack: those that come home take the place of sound
 // ones, which go.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, OBJECTIVES } from "../support/wire.ts";
@@ -14,7 +14,6 @@ import { acknowledged, type Game, newGame, squads } from "./game.ts";
 import { attacks, type Bases, baseOf, defends, report, standing } from "./standing.ts";
 
 const [HQ, AIRPORT] = OBJECTIVES;
-const ISSUE = "https://github.com/Reidond/stavka/issues/319";
 
 /** What the game says of the airport, and whether an enemy stands near the headquarters. */
 interface Act {
@@ -135,12 +134,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       "the-newest-defenders-go",
       `${left.map(({ squad, since }) => `${squad} (step ${since})`).join(", ")} left the headquarters and ${stayed.map(({ squad, since }) => `${squad} (step ${since})`).join(", ")} stayed`,
     );
-    const enough = home.length <= all.length / 2 || home.every((squad) => weak.includes(squad));
-    if (!enough && home.some((squad) => weak.includes(squad))) {
-      knownBug("sound-squads-stay-home-with-weak-ones", { issue: ISSUE });
-    }
     assert(
-      enough,
+      home.length <= all.length / 2 || home.every((squad) => weak.includes(squad)),
       "a-garrison-gives-its-squads-back",
       `the airport can be taken and nobody threatens home, and ${home.join(", ")} hold the headquarters, ${weak.join(", ") || "none"} of them at half strength`,
     );

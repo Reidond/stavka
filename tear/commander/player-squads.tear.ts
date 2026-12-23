@@ -3,7 +3,8 @@
 // receipt that says the squad is not controllable, no command names it until
 // the game says the player let it go; then it is ordered again. The game
 // says who has a squad only when every reply asks it to, and it repeats its
-// events until a reply comes.
+// events until a reply comes. A Commander that stopped and started again from
+// its storage still knows what a receipt told it.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -21,7 +22,8 @@ type Act =
   | { readonly op: "take"; readonly squad: Squad; readonly late: boolean }
   /** An order meets a player who has just taken the squad: only the receipt says so yet. */
   | { readonly op: "refuse"; readonly squad: Squad }
-  | { readonly op: "release"; readonly squad: Squad };
+  | { readonly op: "release"; readonly squad: Squad }
+  | { readonly op: "evict" };
 
 interface State {
   game: Game;
@@ -46,6 +48,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const out: Choice<Act>[] = [choice<Act>({ op: "tick", again: false }, 2)];
     if (state.game.acked === null) return out;
     if (state.last.length > 0) out.push(choice<Act>({ op: "tick", again: true }, 2));
+    if (Object.values(state.held).includes("refused")) out.push(choice<Act>({ op: "evict" }, 3));
     for (const squad of SQUADS) {
       if (state.held[squad] === undefined) {
         out.push(
@@ -59,6 +62,10 @@ export default test<Act, State, { stavka: typeof stack }>({
   },
   act(w, action) {
     const { state } = w;
+    if (action.op === "evict") {
+      w.hosts.stavka.send({ as: "evict" });
+      return;
+    }
     const detail = w.snapshots.stavka.detail as Detail | null;
     const events: GameEvent[] = [];
     const receipts: Receipt[] = [];
@@ -70,27 +77,22 @@ export default test<Act, State, { stavka: typeof stack }>({
         const id = `ev-${state.events}`;
         events.push({ id, type, timestamp: 5, significance, group_id: squad, position: at });
       };
-      const open = ordered(detail)
-        .filter(
-          (row) => row.order.group_id === squad && ["sent", "accepted"].includes(row.order.state),
-        )
-        .at(-1);
+      // The game answers every order it holds for the squad.
+      const open = ordered(detail).filter(
+        (row) => row.order.group_id === squad && ["sent", "accepted"].includes(row.order.state),
+      );
+      const failed = (reason: string) =>
+        open.map(({ command_id }): Receipt => ({ command_id, status: "failed", reason }));
       if (action.op === "take") {
         state.held[squad] = "reported";
         delete state.released[squad];
         if (!action.late) happened("group_control_lost", "urgent");
-        if (open !== undefined && !action.late) {
-          receipts.push({ command_id: open.command_id, status: "failed", reason: "control_lost" });
-        }
+        if (!action.late) receipts.push(...failed("control_lost"));
       } else if (action.op === "refuse") {
-        if (open !== undefined) {
+        if (open.length > 0) {
           state.held[squad] = "refused";
           delete state.released[squad];
-          receipts.push({
-            command_id: open.command_id,
-            status: "failed",
-            reason: "group_not_controllable",
-          });
+          receipts.push(...failed("group_not_controllable"));
         }
       } else {
         delete state.held[squad];
@@ -108,8 +110,10 @@ export default test<Act, State, { stavka: typeof stack }>({
   },
   reply(w, sent, reply) {
     const { state } = w;
+    const call = sent.action as Call;
+    if (call.as === "evict") return;
     const answer = reply as { status: number; body: unknown };
-    const answered = acknowledged(state.game, sent.action as Call, answer);
+    const answered = acknowledged(state.game, call, answer);
     const asks = (answer.body as { config_updates?: Record<string, unknown> } | null)
       ?.config_updates;
     assert(
