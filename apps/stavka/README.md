@@ -39,6 +39,16 @@ which it is, the missions covered so far with the requests of each, and, when th
 the running mission, why. While a grant waits for the next mission an ended session keeps its
 actions, so that the grant can be revoked.
 
+`Stop all AI` ends the grants of every session at once. It is a component of its own
+(`src/ui/components/stop-all-ai.tsx`) in two places: the head of the Sessions page, and the top bar of
+every other page, so also above the war room. It is there while the list of sessions shows a live
+grant, which the bar reads every ten seconds, and while the last read of that list failed: a grant may
+have been given since the one before. A disconnected session whose row could not be written when it was
+granted shows no grant there, and so may bring no button; `pnpm stavka sessions stop-ai` stops it. Its
+dialog says what goes on (the game) and what is still paid for. It stays open with the result: each
+session that stopped and what its grant had used, and apart from those each session that did not, with
+`Try again`.
+
 `Forget session` removes a session whose game is not connected: everything the Commander stored of
 it (decisions, commands and receipts, log, debrief, earlier matches, map, grant) and its row in the list. Its dialog
 says so, nothing is exported first and it cannot be undone. While the game is connected the button
@@ -78,7 +88,7 @@ and for a match that has none.
 Everything the operator UI shows and does is also a command of the `stavka` CLI (`apps/cli`), over
 the same operator API: `pnpm stavka --help` lists the commands by page. `pnpm verify` fails when
 the contract, the UI and the CLI stop covering the same endpoints (`tools/tasks/src/parity.ts`).
-The view modules `src/ui/{format,host-view,models-view,revision-view,session-view}.ts` are exported
+The view modules `src/ui/{format,host-view,models-view,revision-view,session-view,stop-view}.ts` are exported
 as `@stavka/app/view/*` so the CLI prints the texts the pages and dialogs show.
 
 The CLI signs in as the owner through Cloudflare Access, never with the game's service token. Once

@@ -217,6 +217,32 @@ export type Match = typeof Match.Type;
 export const SessionList = Schema.Struct({ sessions: Schema.Array(SessionSummary) });
 export type SessionList = typeof SessionList.Type;
 
+/** A session whose live grant "Stop all AI" ended. */
+export const StoppedSession = Schema.Struct({
+  /** The session after it: without a grant, in `rule`. */
+  summary: SessionSummary,
+  /** The grant as it ended. `requests_used` counts a request still on its way to a model. */
+  grant: AiGrant,
+});
+export type StoppedSession = typeof StoppedSession.Type;
+
+/** A session that did not answer, or refused: its grant may still be live. */
+export const UnstoppedSession = Schema.Struct({
+  session_id: Text,
+  faction: Text,
+  /** The grant as the list of sessions last had it; `null` when the list shows none. */
+  grant: Schema.NullOr(AiGrant),
+  message: Schema.String,
+});
+export type UnstoppedSession = typeof UnstoppedSession.Type;
+
+/** What "Stop all AI" did. Every session is asked on its own: one that fails keeps no other from stopping. */
+export const StoppedAi = Schema.Struct({
+  stopped: Schema.Array(StoppedSession),
+  not_stopped: Schema.Array(UnstoppedSession),
+});
+export type StoppedAi = typeof StoppedAi.Type;
+
 /** What happened to one order after the planner saw it. */
 export const OrderOutcome = Schema.Literals([
   "rejected",
