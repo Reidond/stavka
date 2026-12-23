@@ -874,8 +874,8 @@ change, the task's completion and the victory.
 - **Dropped waypoints.** A waypoint the engine drops (the `EMoveError` is
   logged) is given again once from the base's own position. After a second
   drop the squad leaves that task for 300 s. A squad that stands still on its
-  way, no further than 10 m in 120 s, is treated the same, so another squad may
-  have the task. One that stands still inside the seizing area holds there.
+  way, its middle no further than 10 m in 120 s, is treated the same, so another
+  squad may have the task. One that stands still inside the seizing area holds there.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same
     tick.

@@ -66,7 +66,7 @@ class StavkaHqSquad
   // (lost: no live soldier in its group; it takes no task, and becomes idle
   // again if the game puts a soldier back in the group)
   string phase = "idle";
-  // Where it was when it last went on, and when; stuck: too long ago.
+  // Where its middle was when it last went on, and when; stuck: too long ago.
   vector wentFrom;
   float lastProgressAt;
   bool stuck;
@@ -193,7 +193,8 @@ class StavkaHqSquads
   static const float UNMANNED_SECONDS = 60;
   static const float MOVE_PROGRESS_SECONDS = 30;
   // A squad on its way stands still when it gets no further than this for that
-  // long. Not measured towards the base: the way there may lead round a bay.
+  // long. Not measured towards the base: the way there may lead round a bay. The
+  // middle of the squad, not one soldier: one may be left behind.
   static const float STILL_METRES = 10;
   static const float STUCK_SECONDS = 120;
   // A squad that lost its way to a task leaves it alone this long.
@@ -541,6 +542,21 @@ class StavkaHqSquads
     return vector.Zero;
   }
 
+  // The middle of its live soldiers.
+  vector Middle(StavkaHqSquad squad)
+  {
+    vector sum;
+    int count;
+    foreach (IEntity member : squad.members)
+    {
+      if (!Alive(member)) continue;
+      sum += member.GetOrigin();
+      count++;
+    }
+    if (count == 0) return Position(squad);
+    return sum * (1.0 / count);
+  }
+
   // Why a player has the squad, in the engine's terms, or "".
   string PlayerHold(StavkaHqSquad squad)
   {
@@ -770,11 +786,11 @@ class StavkaHqSquads
       }
       if (inControl) EndFlights(squad);
       if (squad.phase != "moving" || !squad.target) continue;
-      vector at = Position(squad);
-      float distance = vector.DistanceXZ(at, squad.target.GetOwner().GetOrigin());
-      if (vector.DistanceXZ(at, squad.wentFrom) > STILL_METRES)
+      float distance = vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin());
+      vector middle = Middle(squad);
+      if (vector.DistanceXZ(middle, squad.wentFrom) > STILL_METRES)
       {
-        squad.wentFrom = at;
+        squad.wentFrom = middle;
         squad.lastProgressAt = now;
       }
       squad.stuck = now - squad.lastProgressAt > STUCK_SECONDS;
@@ -1060,7 +1076,7 @@ class StavkaHqSquads
     squad.taskId = taskId;
     squad.target = base;
     squad.phase = "moving";
-    squad.wentFrom = Position(squad);
+    squad.wentFrom = Middle(squad);
     squad.lastProgressAt = now;
     squad.stuck = false;
     squad.reissued = again;
