@@ -190,7 +190,7 @@ rules: the Commander records that switch only for a grant that covers later miss
 | `server`    | The game server is not running.                                               |
 | `bridge`    | A bridge of the server has stopped, which only a restart of the server mends. |
 | `disk`      | `doctor` warns about the host's disk (less than 10 GiB free).                 |
-| `session`   | The game has stopped sending, in a mission that has not ended.                |
+| `session`   | The game stopped sending or was refused, in a mission that has not ended.     |
 | `grant`     | The grant's requests are used up, or it does not cover the running mission.   |
 | `model`     | No model answers, a reached spend cap included: rules or the game command.    |
 | `sergeants` | The squads' fast model is off for the same reasons.                           |
