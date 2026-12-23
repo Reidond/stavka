@@ -95,13 +95,13 @@ class StavkaHqReport
     return "the enemy's main base";
   }
 
-  // "A squad cost Levie 300 supplies, 585 are left there." What is left is the
+  // "New squad: 300 supplies from Levie, 585 left there." What is left is the
   // stock right after the purchase, not a promise.
   static string Purchase(StavkaHqSquads executor, float now)
   {
     if (executor.ledger.IsEmpty()) return "";
     StavkaHqRecruit last = executor.ledger[executor.ledger.Count() - 1];
     if (now - last.at > PURCHASE_SECONDS) return "";
-    return "A squad cost " + last.payerName + " " + last.price.ToString() + " supplies, " + Math.Round(last.after).ToString() + " are left there.";
+    return "New squad: " + last.price.ToString() + " supplies from " + last.payerName + ", " + Math.Round(last.after).ToString() + " left there.";
   }
 }

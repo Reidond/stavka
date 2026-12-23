@@ -568,7 +568,7 @@ squads and truck are going and, for three minutes after a purchase, what it cost
 and what the base has left:
 
 ```text
-Squads: 2 to Levie, 1 taking Laruns, 1 holding Morton, 1 waiting. Truck: on its way to build a base toward Levie. A squad cost Levie 300 supplies, 585 are left there.
+Squads: 2 to Levie, 1 taking Laruns, 1 holding Morton, 1 waiting. Truck: on its way to build a base toward Levie. New squad: 300 supplies from Levie, 585 left there.
 ```
 
 The addon puts it together from its own state (`StavkaHqReport`); no word of it
