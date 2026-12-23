@@ -22,7 +22,9 @@ export interface Trial {
   readonly root: string;
   /** Somebody else's command that waits for a slot. */
   readonly other: ChildProcess;
+  /** The `up` that waits, until somebody ends it or its session. */
   up: ChildProcess | null;
+  interrupted: boolean;
   /** The runs `up` was asked for, in order. */
   readonly runs: Array<string>;
   down: { readonly code: number | null; readonly said: string } | null;
@@ -31,6 +33,8 @@ export interface Trial {
 export interface Snap {
   readonly runs: ReadonlyArray<string>;
   readonly interrupted: boolean;
+  /** The `up` ended while its server still waited, and nobody had asked it to. */
+  readonly gaveUp: boolean;
   /** The runs whose server waits for a slot. */
   readonly waiting: ReadonlyArray<string>;
   readonly otherWaits: boolean;
@@ -91,12 +95,13 @@ export const session = () =>
         stdio: "ignore",
       });
       await until(() => waiting(root).includes("other"));
-      return { root, other, up: null, runs: [], down: null };
+      return { root, other, up: null, interrupted: false, runs: [], down: null };
     },
     async act(trial, call) {
       trial.down = null;
       if (call.as === "up") {
         trial.runs.push(call.run);
+        trial.interrupted = false;
         trial.up = cli(trial.root, ["up", call.run]);
         const { up } = trial;
         await until(() => waiting(trial.root).includes(call.run) || over(up));
@@ -104,6 +109,7 @@ export const session = () =>
         await sleep(500);
       } else if (call.as === "interrupt") {
         const { up } = trial;
+        trial.interrupted = true;
         up?.kill("SIGINT");
         await until(() => up === null || over(up));
       } else {
@@ -115,14 +121,17 @@ export const session = () =>
         // An `up` that still waited has nothing to wait for now.
         await until(() => up === null || over(up), 3);
         trial.down = { code, said: said.trim() };
+        up?.kill("SIGKILL");
+        trial.up = null;
       }
       return null;
     },
     settle: () => Promise.resolve(),
-    observe: ({ root, runs, up, down, other }) =>
+    observe: ({ root, runs, up, interrupted, down, other }) =>
       Promise.resolve({
         runs: [...runs],
-        interrupted: up !== null && over(up),
+        interrupted,
+        gaveUp: up !== null && over(up) && !interrupted,
         waiting: waiting(root).filter((run) => run !== "other"),
         otherWaits: !over(other) && waiting(root).includes("other"),
         down,
