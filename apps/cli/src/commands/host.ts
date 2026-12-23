@@ -1,3 +1,4 @@
+import { Undici } from "@effect/platform-node";
 import { ago, bytes, clock, dateTime, latency, span } from "@stavka/app/view/format";
 import {
   addonText,
@@ -34,6 +35,7 @@ import {
 import type { HostStatus } from "@stavka/operator-api";
 import { Duration, Effect, Option } from "effect";
 import { Argument, Flag } from "effect/unstable/cli";
+import { FetchHttpClient } from "effect/unstable/http";
 
 import { Operator } from "../client";
 import { define } from "../command";
@@ -347,6 +349,16 @@ export const hostInstallStatus = define({
     }),
 });
 
+/**
+ * `fetch` without its limit of 300 s for an answer: an install that is waited
+ * for inside one request can take longer, and only the host knows how long.
+ */
+const fetchWithoutLimit = ((url: string, init: Undici.RequestInit) =>
+  Undici.fetch(url, {
+    ...init,
+    dispatcher: new Undici.Agent({ headersTimeout: 0 }),
+  })) as unknown as typeof globalThis.fetch;
+
 export const hostInstallWait = define({
   path: ["host", "install-wait"],
   page: "Host",
@@ -363,9 +375,11 @@ export const hostInstallWait = define({
       const operator = yield* Operator;
       yield* confirmInstall(input.build, input.waitSeconds);
       const result = yield* operator.call((api) =>
-        api.host.installAddon({
-          payload: { build: input.build, wait_seconds: input.waitSeconds },
-        }),
+        api.host
+          .installAddon({
+            payload: { build: input.build, wait_seconds: input.waitSeconds },
+          })
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, fetchWithoutLimit)),
       );
       yield* emit(result, (value) =>
         blocks(endingText(value), serverText(value.server, Date.now())),
