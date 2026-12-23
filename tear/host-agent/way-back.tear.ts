@@ -3,8 +3,10 @@
 // the new build, or, when the server crashed on it or its bridge did not
 // connect where the one before was connected, on the build that ran before,
 // after one more restart and never another; an operator who prunes the builds
-// meanwhile changes nothing about that. How a build behaves is the
-// test's: the server does it whenever that build is the one it loads.
+// meanwhile changes nothing about that, and neither does a server that takes
+// longer to stop than the install waits: the wait is for the new process. How a
+// build behaves is the test's: the server does it whenever that build is the
+// one it loads.
 import { assert, choice, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { BUILDS } from "./support/agent.ts";
@@ -33,6 +35,8 @@ interface InstallAct {
   readonly wait: 0 | 1;
   /** When an operator runs `prune-builds` meanwhile, if one does. */
   readonly pruned: "json" | "restart" | null;
+  /** Whether the process that runs before takes its time to stop. */
+  readonly slow: boolean;
 }
 type Act =
   | InstallAct
@@ -73,6 +77,7 @@ export default test<Act, State, { agent: typeof agent }>({
             [2, g.constant<InstallAct["pruned"]>(null)],
             [1, g.element(["json", "restart"] as const)],
           ),
+          slow: g.frequency<boolean>([2, g.constant(false)], [1, g.constant(true)]),
         }) as never,
         6,
       ),
@@ -92,7 +97,7 @@ export default test<Act, State, { agent: typeof agent }>({
       }
       return;
     }
-    const { build, game, pruned } = action;
+    const { build, game, pruned, slow } = action;
     // The process after the crash connects a moment later; only an install that waits sees which.
     const wait = game === "crashes-then-connects" ? 1 : action.wait;
     const snap = w.snapshots.agent;
@@ -104,6 +109,7 @@ export default test<Act, State, { agent: typeof agent }>({
       restarts: restartsOf(snap),
     };
     w.hosts.agent.send({ as: "game", game, build });
+    if (slow && snap.server.state === "running") w.hosts.agent.send({ as: "slow-stop" });
     const body = { build, wait_seconds: wait };
     w.hosts.agent.send(
       pruned === null

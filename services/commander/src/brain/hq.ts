@@ -1,8 +1,9 @@
-import type { HqState } from "@stavka/protocol";
+import { type HqState, MAX_PLAYERS_LINE_LENGTH } from "@stavka/protocol";
 import { Schema } from "effect";
 
 import type { CommandRecord, DecisionRecord, OrderDraft, World } from "../session/model";
 import { distance, round } from "../session/world";
+import type { EndedTask } from "./timeline";
 
 /**
  * The native HQ path (`hq_mode`, `packages/protocol/README.md`): the model
@@ -18,11 +19,20 @@ What wins: a faction wins by holding enough control points for long enough. A se
 You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. "targets" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: "friendly" (yours), "enemy", "neutral" (which may also mean out of your radio range, so unknown) or "contested" (enemies near the base's owner), and "capture_progress" (1 on a base you hold; between 0 and 1 while your capture runs). "bases_held" counts the bases your map shows as yours. "bases_under_threat" lists those of them with enemies near ("contested") or with an enemy capture running ("capture_progress" below 1). You have no task that defends a base; one you lose no longer counts for you, and what its radio reached may go out of reach with it. "players_online" is how many players your faction has in the game now; without it the number is not known. On an option, "target_status" is that same status of the base it would seize, and "distance_meters" is the straight line to that base, or to the site of an establish option, from the nearest base your map shows as yours: squads and trucks start from your bases, so a shorter one is reached sooner. A task that is no longer live was not necessarily carried out: only a target that reads "friendly" was taken. When an option or task has "squads", the game's AI squads carry out your tasks: "can_capture" means they can take that base, "cannot_capture" means only players can, so AI squads will not take it, and with no player online nobody will. When a live task has "activity", it is what the addon reports doing for it now: "groups" and "members_alive" count the AI squads on it, "stage" is the addon's own step ("capturing" only while the game's capture timer runs), and on an establish task "supplies" ("delivered" against "required"), "vehicles" and, once placed, "build" ("value" against "required"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.
 
 Answer with one JSON object that matches the schema:
-- "intent": one line stating what you want the faction to achieve now.
+- "intent": one short sentence, at most 160 characters, stating what you want the faction to achieve now. The faction's own players read it on their map, so use the names of places and no ids.
 - "option_id": the "option_id" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).
 - "reason": one line on why this option and not another.
 
 "recent_decisions" lists the newest first. There, "hq_native_refused" and "hq_option_unavailable" are the game refusing that very option: when the newest decision shows one, choose another option or nothing this time, even if the refused one is the only control point. "hq_revision_stale", "hq_seat_held_by_player" and "hq_grant_ended" say nothing against the option, only that the list, the seat or the grant changed before your choice arrived: choose it again if it is still offered and still the best. Use only ids that appear in "options".`;
+
+/** How to read "ended_tasks": only for a situation that has it. */
+const ENDED_TASKS_INSTRUCTIONS = `"ended_tasks" lists your tasks that ended lately, newest first. "outcome" is how the game ended it: "completed", "cancelled", "failed" or "deleted" (gone, with no result set). "reason" is what the game showed at that moment; without it nobody knows why. When the base is out of your radio reach, only an option the game offers again can bring it back. When a player held the commander role, that player could cancel or finish the task. "Stavka cancelled it" means the AI crew could not carry it out, for the reason given. "seconds_ago" is how long you have known.`;
+
+/** The instructions for a situation; an addon that reports no ends leaves them as they are. */
+export const hqInstructions = (situation: ReturnType<typeof buildHqSituation>): string =>
+  situation.ended_tasks === undefined
+    ? HQ_INSTRUCTIONS
+    : `${HQ_INSTRUCTIONS}\n\n${ENDED_TASKS_INSTRUCTIONS}`;
 
 /** The JSON Schema sent to inference as `output_schema`. */
 export const HQ_OUTPUT_SCHEMA = {
@@ -49,6 +59,9 @@ export interface HqSituationInput {
   readonly trigger: string;
   /** The ids of the objectives the faction holds, one the enemy is capturing now included. */
   readonly held: ReadonlyArray<string>;
+  /** How the last tasks ended, oldest first; empty when the addon reported none. */
+  readonly ended: ReadonlyArray<EndedTask>;
+  readonly nowMs: number;
   /** Selections not yet terminal. */
   readonly pending: ReadonlyArray<CommandRecord>;
   /** Recent HQ decisions, newest first, with their commands. */
@@ -57,6 +70,27 @@ export interface HqSituationInput {
     readonly commands: ReadonlyArray<CommandRecord>;
   }>;
 }
+
+/**
+ * An intent as the side's players read it in the game (`PlayersLine` of the
+ * protocol): the model's own words, without what the game's text widgets could
+ * read as anything but text, cut at a word. `null` when nothing is left.
+ */
+export const playersLine = (intent: string): string | null => {
+  const plain = intent
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .replaceAll(/[\u2018\u2019]/g, "'")
+    .replaceAll(/[\u201C\u201D]/g, '"')
+    .replaceAll(/[\u2010-\u2015]/g, "-")
+    .replaceAll(/[^A-Za-z0-9.,;:!?'"()/+-]+/g, " ")
+    .trim();
+  if (!/[A-Za-z0-9]/.test(plain)) return null;
+  if (plain.length <= MAX_PLAYERS_LINE_LENGTH) return plain;
+  const cut = plain.slice(0, MAX_PLAYERS_LINE_LENGTH - 3);
+  const word = plain[cut.length] === " " ? cut.length : cut.lastIndexOf(" ");
+  return `${cut.slice(0, word > 0 ? word : cut.length).trimEnd()}...`;
+};
 
 const optionOf = (command: CommandRecord): string =>
   command.command.type === "select_hq_task"
@@ -152,8 +186,17 @@ export const buildHqSituation = (input: HqSituationInput) => {
       ...(task.squads === undefined ? {} : { squads: task.squads }),
       ...(task.activity === undefined ? {} : { activity: task.activity }),
     })),
+    ...(input.ended.length === 0
+      ? {}
+      : {
+          ended_tasks: [...input.ended].reverse().map(({ at_ms, ...task }) => ({
+            ...task,
+            seconds_ago: round((input.nowMs - at_ms) / 1000),
+          })),
+        }),
     targets: targetsOf(world, [
       ...(hq.tasks ?? []).map((task) => task.target_id),
+      ...input.ended.map((task) => task.target_id),
       ...input.recent.flatMap(({ commands }) => commands.map((command) => command.objective_id)),
     ]),
     bases_held: held.length,

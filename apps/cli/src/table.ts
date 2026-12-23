@@ -30,8 +30,10 @@ import {
   sessionDecisions,
   sessionEnd,
   sessionExport,
+  sessionForget,
   sessionGrant,
   sessionLog,
+  sessionMatches,
   sessionMode,
   sessionRenew,
   sessionRevoke,
@@ -59,7 +61,7 @@ type Commands = readonly [OperatorCommand, ...Array<OperatorCommand>];
  */
 export const operatorCommands = {
   "sessions.list": [sessionsList],
-  "sessions.get": [sessionShow, sessionUnmatched, sessionLog],
+  "sessions.get": [sessionShow, sessionUnmatched, sessionLog, sessionMatches],
   "sessions.decisions": [sessionDecisions],
   "sessions.commands": [sessionCommands],
   "sessions.decision": [sessionDecision],
@@ -70,6 +72,7 @@ export const operatorCommands = {
   "sessions.revoke": [sessionRevoke],
   "sessions.setMode": [sessionMode],
   "sessions.endMission": [sessionEnd],
+  "sessions.forget": [sessionForget],
   "models.tiers": [modelsTiers, modelsProviders],
   "models.probe": [modelsProbe],
   "models.putTiers": [modelsSave],

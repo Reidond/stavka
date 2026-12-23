@@ -65,6 +65,17 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   `bridge.state === "connected"`. `bridgeStopCause` and `bridgeStopMessage`
   give the usual cause of a stop by its status (401/403: credentials or the
   Access policy; 409: a replayed epoch; 400: a body the Commander refused).
+- **`ServerStatus.bridges` (agent 0.6.0) are the bridges of a server with both
+  HQ seats on** (`hq_dual`), which runs one for each side: the fields of
+  `bridge` and `side`, `US` or `USSR`. A third one with `side: null` is a
+  bridge that stopped with a line that does not say whose it was. `bridge` is
+  then the one that is worst off (stopped, then unknown, connecting,
+  connected), its side in front of `stopped_reason`, so `bridge_connected` and
+  an install's `connected` hold only when both are connected. The list is empty
+  on a server with one bridge, `null` when the server is not running, and
+  optional, so that the reply of an older agent still decodes. An older app
+  ignores it and shows `bridge`. `bridgeStops` gives every stop, one for sides
+  that stopped for the same reason.
 - **`installAddon` installs a build that is already on the host** (by `build`
   id, under the agent's builds directory), restarts the server and waits up to
   `wait_seconds` (default 90, at most 300) for the bridge to connect.
@@ -140,5 +151,8 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   `LogQuery`.
 - **Doctor never fails for a sick host**: it returns 200 with `ok: false` and
   one finding per problem. 503 is only for "the agent cannot reach Podman at
-  all" on the other endpoints; doctor reports that as a finding.
+  all" on the other endpoints; doctor reports that as a finding. While the
+  server runs there is one for its bridge (agent 0.6.0): `bridge`, or
+  `bridge-US` and `bridge-USSR` with both HQ seats on, a warning when that one
+  stopped or the log does not tell.
 - **Times are epoch milliseconds** in fields ending `_at_ms`, as elsewhere.

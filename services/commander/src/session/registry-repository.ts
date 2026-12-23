@@ -20,6 +20,8 @@ export interface RegistryRepositoryShape {
     limit: number,
     liveSinceMs: number,
   ) => Effect.Effect<ReadonlyArray<RegistryEntry>, StorageError>;
+  /** Whether there was a row. */
+  readonly remove: (sessionId: string, faction: string) => Effect.Effect<boolean, StorageError>;
   /**
    * Drops the rows last updated before `deadBeforeMs`, and those of sessions
    * that never sent a tick last updated before `unusedBeforeMs`.
@@ -73,6 +75,14 @@ export const makeRegistryRepository = (
             atMs,
           ),
         ).pipe(Effect.asVoid),
+      remove: (sessionId, faction) =>
+        attempt("remove session", () =>
+          sql.run(
+            "DELETE FROM sessions WHERE session_id = ? AND faction = ? RETURNING session_id",
+            sessionId,
+            faction,
+          ),
+        ).pipe(Effect.map((rows) => rows.length > 0)),
       prune: (deadBeforeMs, unusedBeforeMs) =>
         attempt("prune sessions", () =>
           sql.run(

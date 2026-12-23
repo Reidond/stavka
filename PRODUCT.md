@@ -300,13 +300,13 @@ used and latency.
   to 5 seconds) is `failed` with its own message and is never sent from the
   request instead.
 - `request_id` is idempotent for 24 hours: a repeat returns the stored result.
-- Each tier carries an owner-set daily spend cap; reaching it returns
-  `limited`. The most that the calls under way can cost counts against the
-  next one, so a day ends above the cap by less than one call. A call that was
-  open when the service restarted counts as that most, because its cost is
-  never learned, and the Models page says so. Probes are counted apart and have
-  a daily cap of their own of $1. A model without a price cannot be saved or
-  probed.
+- Each tier carries an owner-set daily spend cap; reaching it returns `limited`.
+  The most that the calls under way can cost counts against the next one, so a
+  day ends above the cap by less than one call. A call that timed out, or was
+  open when the service restarted, counts as the most it can have cost, because
+  its cost is never learned, and the Models page says so. Probes are counted
+  apart and have a daily cap of their own of $1. A model without a price cannot
+  be saved or probed.
 - There is no automatic fall-through between providers or from a subscription
   to metered billing. The fallback is always the rule commander.
 
@@ -651,6 +651,12 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   about 2 s, or after 8 s: a choice made from an older step is refused.
 - The safety net is the game's own AI commander: without a grant the seat goes
   back to it.
+- After `degraded` the general is tried again with the seat still lent, also
+  while the game lists no option. The mode stays `degraded` to the game and to
+  the owner until the general has answered. *Away decision, 2026-12-23.* Before
+  it the mode was `llm` during each try: with the daily cap reached the seat
+  went to Stavka and back after 2, 4, 8 and then every 15 minutes, and each time
+  the Seize tasks the game's AI had made, and no player took, were withdrawn.
 - The model can decide everything the scripted commanders of the acceptance
   runs decide (PR 103). Asked 192 times with Opus 5.6 about simulated Everon
   situations, every reply was valid and every choice legal. With a harbour far
@@ -677,7 +683,8 @@ the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
 The model and the export read "the owner"; who that is stays on the session
 page. Beside the log it gets a short timeline of what the game reported: bases
-that changed hands, squads and men left, and on the HQ seat how each task went.
+that changed hands, squads and men left, and on the HQ seat how each task went
+and how the game ended it.
 It holds at most 100 entries, and the text written without a model has it too.
 A squad session's log keeps apart orders carried out, replaced by a newer
 order, still open and failed, so the debrief does not call one the other.
@@ -695,6 +702,13 @@ order, still open and failed, so the debrief does not call one the other.
 - The game loads the next mission about a minute after the last one ended. The
   last debrief stays readable and exportable then, marked with its epoch, until
   the next one is written.
+- The session keeps the last 20 matches before the current one: how each ended,
+  as the game reported it, and the session's log it had (at most 50 lines). A
+  start of the game with no tick and no result is not kept, also under a grant:
+  a server that crashes at every start would push the real matches out. The log
+  and the result of the current match hold nothing of them. *Away decision,
+  2026-12-23.* Before it a restart emptied both, so after a night of matches the
+  owner saw the last one only.
 
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
@@ -738,7 +752,7 @@ covering the same endpoints.
 | Page | Shows | Actions |
 |---|---|---|
 | Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend | Open a session |
-| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
+| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log, and the log and result of its earlier matches; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
@@ -783,8 +797,9 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
   `report_player_control: true`, and for how the game ended with
   `report_outcome: true`: `mission.outcome` on every tick after the end and
   `outcome` on the `mission_ended` disconnect (`packages/protocol/README.md`,
-  "How the game ended"). Bodies are decoded closed, so the addon sends a key
-  added after release only to a Commander that asked for it.
+  "How the game ended"). In a native-seat epoch it also asks how each task
+  ended, with `report_ended_tasks: true`. Bodies are decoded closed, so the
+  addon sends a key added after release only to a Commander that asked for it.
 - A group row carries `controllable: false` while a player has the squad
   (section 8); the key is absent otherwise.
 
@@ -798,6 +813,10 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
   optionally, `tasks` (the tasks Stavka made or took over that are still live).
   `revision` covers the seat and the options and only goes forward within an
   epoch.
+- `ended_tasks` (optional) says how tasks ended: `outcome` is `completed`,
+  `cancelled`, `failed` or `deleted` as the game set it, and `reason` is what
+  the game showed then, absent when it showed nothing. The general is shown the
+  last eight, and the debrief tells each.
 - An option holds `option_id`, `kind`, `label` and optionally `target_id`,
   `position` and `squads`. A task holds `task_id`, `kind`, `state` (`created`
   or `assigned`) and optionally `target_id`, `squads` and `activity`.
@@ -1023,7 +1042,9 @@ which task is made, the addon makes it with the game's own call, and the
 faction's players see it in their task list and on the map. While the bridge is
 healthy the game's automatic fill is paused for that faction. Everything the
 direct path changes is off: no capture rule lifted, no antenna, no patrols
-woken, no abstract reserve. The map's commander header reads "AI (Stavka)".
+woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
+the model's intent in one line under it, and the side's players get a popup when
+Stavka takes, hands over or takes back the seat. The other side is told neither.
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.
@@ -1057,7 +1078,8 @@ role. The bridge goes on asking: a grant that arrives after the 300 s, or after
 an earlier one ended, still takes the seat, within a minute and at any time of
 the match, and under a live grant the addon takes the seat again, at most once a
 minute. The Seize tasks the game made meanwhile, and no player took, are
-withdrawn then.
+withdrawn then. A truck under way or a build waits up to 300 s with its crew and
+goes on when the seat is back.
 
 **Known limits:**
 

@@ -1,9 +1,11 @@
 import { randomBytes } from "node:crypto";
 
 import {
-  bridgeStopMessage,
-  type AddonSource,
   type BridgeStatus,
+  type BridgeStop,
+  bridgeStopMessage,
+  bridgeStops,
+  type AddonSource,
   type BuildList,
   CHECK_OUTER_GRACE_SECONDS,
   CHECK_SCENARIOS,
@@ -30,7 +32,7 @@ import {
 } from "@stavka/host-api";
 import { Clock, Context, Data, Duration, Effect, Layer, Option } from "effect";
 
-import { type BridgeScan, continueScan } from "./bridge";
+import { type Bridges, type BridgeScan, continueScan } from "./bridge";
 import { AGENT_VERSION, AgentConfig, TEST_CONTAINER_PREFIX } from "./config";
 import { lastPlayerCount, selectLines } from "./log-lines";
 import { type ContainerInfo, Podman, type PodmanError, type RawLogLine } from "./podman";
@@ -230,6 +232,31 @@ export const checkLimits = (
       }
     : { run: Math.max(1, override - CHECK_OUTER_GRACE_SECONDS), wait: Math.max(1, override) };
 
+/**
+ * What `doctor` says of each bridge of the running server. A bridge that is not
+ * connected is a warning: the host itself is ready.
+ */
+const bridgeFindings = ({ bridge, bridges }: ServerStatus): ReadonlyArray<DoctorFinding> => {
+  const finding = (name: string, of: BridgeStatus, stop: BridgeStop): DoctorFinding => {
+    const epoch = of.mission_epoch === null ? "" : `, mission epoch ${of.mission_epoch}`;
+    switch (of.state) {
+      case "connected":
+      case "connecting":
+        return { name, status: "ok", message: `${of.state}${epoch}` };
+      case "stopped":
+        return { name, status: "warning", message: cut(bridgeStopMessage(stop), 2000) };
+      case "unknown":
+        return { name, status: "warning", message: "the server log says nothing about its state" };
+    }
+  };
+  if (bridge === undefined || bridge === null) return [];
+  return bridges === undefined || bridges === null || bridges.length === 0
+    ? [finding("bridge", bridge, { sides: [], bridge })]
+    : bridges.map(({ side, ...of }) =>
+        finding(`bridge-${side ?? "unnamed"}`, of, { sides: [side], bridge: of }),
+      );
+};
+
 export const HostLive = Layer.effect(
   Host,
   Effect.gen(function* () {
@@ -270,6 +297,7 @@ export const HostLive = Layer.effect(
           player_count: null,
           bridge_connected: null,
           bridge: null,
+          bridges: null,
           checked_at_ms: now,
         };
       }
@@ -288,19 +316,19 @@ export const HostLive = Layer.effect(
           })),
         );
       let lines: ReadonlyArray<RawLogLine> = [];
-      let bridge: BridgeStatus | null = null;
+      let known: Bridges | null = null;
       if (running) {
         const startedAtMs = info.startedAtMs ?? 0;
         const stored = yield* store.bridgeScan.pipe(Effect.orElseSucceed(() => null));
         const previous = stored !== null && stored.started_at_ms === startedAtMs ? stored : null;
         // The deep first read can be larger than the agent accepts; the usual one never is.
         const window =
-          previous === null
+          previous === null || previous.scanned_to_ms === null
             ? yield* read(DEEP_SCAN_LINES).pipe(Effect.catch(() => read(LOG_SCAN_LINES)))
             : yield* read(LOG_SCAN_LINES);
         lines = window.lines;
         const scan: BridgeScan = continueScan(previous, startedAtMs, lines, window.tail);
-        bridge = scan.bridge;
+        known = scan;
         if (JSON.stringify(scan) !== JSON.stringify(previous)) {
           // Not being able to record the scan only makes the next read start over.
           yield* store.setBridgeScan(scan).pipe(Effect.ignore);
@@ -320,8 +348,9 @@ export const HostLive = Layer.effect(
             ? Math.max(0, Math.floor((now - info.startedAtMs) / 1000))
             : null,
         player_count: running ? lastPlayerCount(lines) : null,
-        bridge_connected: bridge === null ? null : bridge.state === "connected",
-        bridge,
+        bridge_connected: known === null ? null : known.bridge.state === "connected",
+        bridge: known?.bridge ?? null,
+        bridges: known?.bridges ?? null,
         checked_at_ms: now,
       };
     });
@@ -420,30 +449,38 @@ export const HostLive = Layer.effect(
           : { build, connected: bridge?.state === "connected" };
       }).pipe(Effect.orElseSucceed(() => null));
 
-    /** Copy a build and restart the server on it; when the restart began. */
+    /**
+     * Copy a build and restart the server on it: when the restart began, and
+     * when the new process was there. Between the two the old one stops, which
+     * may take it as long as a whole wait.
+     */
     const restartOn = (build: string) =>
       Effect.uninterruptible(
-        store.installBuild(build).pipe(
-          Effect.andThen(Clock.currentTimeMillis),
-          Effect.tap(() => podman.restart(server, settings.stopTimeoutSeconds)),
-        ),
+        Effect.gen(function* () {
+          yield* store.installBuild(build);
+          const began = yield* Clock.currentTimeMillis;
+          yield* podman.restart(server, settings.stopTimeoutSeconds);
+          return { began, up: yield* Clock.currentTimeMillis };
+        }),
       );
 
     /**
      * Read the status after a restart until the bridge connected or the time
-     * is over. A server that is no longer up cannot connect: one that refuses
-     * to start without its profile, or one that exited, ends the wait at once.
-     * So does a bridge that stopped, until the next restart, and, when
-     * `crashEnds`, a server that crashed and that Podman started again.
+     * is over; the last look begins no earlier than that. A server that is no
+     * longer up cannot connect: one that refuses to start without its profile,
+     * or one that exited, ends the wait at once. So does a bridge that stopped,
+     * until the next restart, and, when `crashEnds`, a server that crashed and
+     * that Podman started again.
      */
     const follow = (deadline: number, crashEnds: boolean) =>
       Effect.gen(function* () {
         // The restart before this set Podman's count to 0, so any other is from a crash since.
         const look = Effect.gen(function* () {
+          const atMs = yield* Clock.currentTimeMillis;
           const found = yield* podman.inspect(server);
           const current = yield* status;
           const again = Option.isSome(found) && (found.value.restarts ?? 0) > 0;
-          return { current, crashed: again || current.state === "failed" };
+          return { atMs, current, crashed: again || current.state === "failed" };
         });
         let seen = yield* look;
         while (
@@ -451,7 +488,7 @@ export const HostLive = Layer.effect(
           seen.current.bridge?.state !== "stopped" &&
           isUp(seen.current.state) &&
           !(crashEnds && seen.crashed) &&
-          (yield* Clock.currentTimeMillis) < deadline
+          seen.atMs < deadline
         ) {
           yield* Effect.sleep(Duration.millis(settings.pollIntervalMs));
           seen = yield* look;
@@ -462,9 +499,9 @@ export const HostLive = Layer.effect(
     /** Go back to the build from before, once, whatever becomes of it; what to say about that. */
     const goBack = (before: Before) =>
       Effect.gen(function* () {
-        const began = yield* restartOn(before.build);
+        const { up } = yield* restartOn(before.build);
         const patience = before.connected ? settings.wayBackSeconds * 1000 : 0;
-        const { current } = yield* follow(began + patience, false);
+        const { current } = yield* follow(up + patience, false);
         const went = `The host went back to build ${before.build}`;
         if (!isUp(current.state)) {
           return `${went}, but the server did not stay up on it either: it is ${current.state}. Read the server log.`;
@@ -489,15 +526,15 @@ export const HostLive = Layer.effect(
           running.wait_seconds === 0 || settings.wayBackSeconds === 0
             ? null
             : yield* runsBefore(running.build);
-        const began = yield* restartOn(running.build);
+        const { began, up } = yield* restartOn(running.build);
         const patience =
           before?.connected === true
             ? Math.max(running.wait_seconds, settings.wayBackSeconds)
             : running.wait_seconds;
-        const { current, crashed } = yield* follow(began + patience * 1000, before !== null);
+        const { current, crashed } = yield* follow(up + patience * 1000, before !== null);
         const bridge = current.bridge?.state;
-        const stopped =
-          current.bridge?.state === "stopped" ? bridgeStopMessage(current.bridge) : null;
+        const stops = bridgeStops(current).map(bridgeStopMessage);
+        const stopped = stops.length === 0 ? null : stops.join(" ");
         // A crash counts even when the process Podman started after it has connected by now.
         const fault =
           before === null
@@ -969,6 +1006,10 @@ export const HostLive = Layer.effect(
           .pipe(Effect.orElseSucceed(() => false));
         if (image) note("image", "ok", settings.reforgerImage);
         else note("image", "warning", `the image ${settings.reforgerImage} is not on the host`);
+      }
+      if (serverInfo?.state === "running") {
+        const current = yield* status.pipe(Effect.orElseSucceed(() => null));
+        if (current !== null) findings.push(...bridgeFindings(current));
       }
 
       const disk = yield* store.disk;

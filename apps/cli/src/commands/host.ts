@@ -65,14 +65,14 @@ const serverText = (server: ServerStatus, now: number): string => {
             : `${span(server.uptime_seconds)} (started ${dateTime(server.started_at_ms)})`,
         ],
         ["Players", server.player_count === null ? "Unknown" : String(server.player_count)],
-        [
-          "Stavka bridge",
-          `${bridge.label}${
-            bridge.lastLineAtMs === null
+        ...bridge.lines.map(({ name, label, lastLineAtMs }): [string, string] => [
+          name,
+          `${label}${
+            lastLineAtMs === null
               ? ""
-              : ` (last bridge line in the server log ${dateTime(bridge.lastLineAtMs)})`
+              : ` (last bridge line in the server log ${dateTime(lastLineAtMs)})`
           }`,
-        ],
+        ]),
         ["Mission epoch", bridge.epoch === null ? "Unknown" : String(bridge.epoch)],
         ["Container", server.container],
         ["Image", server.image ?? "Unknown"],
@@ -82,7 +82,7 @@ const serverText = (server: ServerStatus, now: number): string => {
     server.state === "missing"
       ? "There is no game server container on the host. The host agent starts and stops the container but never creates it; the host's own unit does. Start, stop, restart and install need it."
       : null,
-    bridge.stopped === null ? null : `${bridge.stopped.title}. ${bridge.stopped.explanation}`,
+    ...bridge.stops.map(({ title, explanation }) => `${title}. ${explanation}`),
   );
 };
 

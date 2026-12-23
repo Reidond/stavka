@@ -1,38 +1,62 @@
-// Pass 1. Calls that are open when the service restarts (`PRODUCT.md` 4.5,
-// `services/inference/README.md` "Spend cap"), as in a deployment: the provider
-// has the request and charges for it, and nobody is left to read its answer.
+// Pass 1. Calls whose answer never comes (`PRODUCT.md` 4.5,
+// `services/inference/README.md` "Decisions"): the service restarts, as in a
+// deployment, or the deadline passes, or the gateway gives up on the provider.
+// The provider has the request and may charge for it, and nobody learns that.
+// Or the deadline passes while the call waits for a late alarm to send it, and the
+// provider never has it: that costs nothing.
 //
 // - lost-calls-counted: the day's usage has every call and every probe that
 //   the provider received, at no less than it charged, and says how many of them
 //   were lost; without those it is exactly what the provider charged for the rest.
+// - counted-at-most: a call that timed out counts as no more than its attempts
+//   can have cost: what was learned of an answered one, and the bytes and
+//   `max_tokens` of the one without an answer. One not sent costs nothing.
 // - cap-remembers: what the provider charged a tier ends above its cap by less
-//   than one call, however often the service restarted.
+//   than one call, however often the service restarted or a call timed out.
 import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
-import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
+import { type Call, calledAs, inferenceHost, type Reply } from "../support/inference.ts";
 
 const HEAVY = "stavka/heavy";
 const OPUS = "anthropic/claude-opus-5.6";
+const JEV = "typesafe/jev-1.13.0";
+type Model = typeof OPUS | typeof JEV;
+/** Nano-dollars per token, and the tokens a reply ends at (`max_tokens`). */
+const PRICE = {
+  [OPUS]: { input: 4_000, output: 20_000, longest: 8192 },
+  [JEV]: { input: 42, output: 0, longest: 0 },
+};
 const INPUT = 100;
-/** Nano-dollars the provider charges for a reply of so many tokens. */
-const charge = (output: number): number => INPUT * 4_000 + output * 20_000;
+/** What the provider charges for a reply of so many tokens. */
+const charge = (model: Model, output: number): number =>
+  INPUT * PRICE[model].input + output * PRICE[model].output;
+/** The most it can charge for an attempt whose body has so many characters. */
+const most = (model: Model, length: number): number =>
+  length * PRICE[model].input + PRICE[model].longest * PRICE[model].output;
+
+/**
+ * How a call ends: a `repair` is one whose second attempt the gateway gives up
+ * on, and the deadline of an `unsent` one passes before the alarm sends it.
+ */
+const ENDS = ["answer", "restart", "gateway"] as const;
+type End = (typeof ENDS)[number] | "deadline" | "repair" | "unsent";
 
 type Act =
   /** The owner sets the tier's cap to today's spend plus this many dollars. */
   | { readonly op: "cap"; readonly above: number }
-  /** A session asks the tier, or the owner probes its model. */
+  /** A session asks the tier, or the owner probes a model. */
   | {
       readonly op: "ask" | "probe";
+      readonly model: Model;
       readonly output: number;
-      /** The service restarts while the provider works on it. */
-      readonly restart: boolean;
+      readonly end: End;
     };
 
 interface Tally {
   /** What the provider received and charged. */
   calls: number;
   charged: number;
-  /** Of these, the calls whose answer came to a service that had stopped. */
+  /** Of these, the calls whose answer nobody read. */
   lost: number;
   lostCharge: number;
 }
@@ -43,6 +67,9 @@ interface State {
   limit: number | null;
   dearest: number;
   act: Act | null;
+  /** What was counted for lost calls before this step, and the most this one may add. */
+  counted: number;
+  most: number | null;
   ask: Tally;
   probe: Tally;
 }
@@ -54,7 +81,16 @@ export default test<Act, State, { inference: typeof inference }>({
   id: "inference-lost-calls",
   maxSteps: 7,
   hosts: { inference },
-  state: () => ({ sent: 0, limit: null, dearest: 0, act: null, ask: none(), probe: none() }),
+  state: () => ({
+    sent: 0,
+    limit: null,
+    dearest: 0,
+    act: null,
+    counted: 0,
+    most: null,
+    ask: none(),
+    probe: none(),
+  }),
   choices: (w): Choice<Act>[] =>
     w.state.limit === null
       ? [
@@ -68,8 +104,9 @@ export default test<Act, State, { inference: typeof inference }>({
             "ask",
             g.object({
               op: "ask" as const,
+              model: g.element([OPUS] as const),
               output: g.element([1500, 8000]),
-              restart: g.bool(),
+              end: g.element([...ENDS, "deadline", "repair", "unsent"] as const),
             }) as never,
             2,
           ),
@@ -77,14 +114,19 @@ export default test<Act, State, { inference: typeof inference }>({
             "probe",
             g.object({
               op: "probe" as const,
+              model: g.element([OPUS, JEV] as const),
               output: g.element([50, 1500]),
-              restart: g.bool(),
+              end: g.element(ENDS),
             }) as never,
           ),
         ],
   act(w, action) {
     const { state } = w;
-    state.act = action;
+    Object.assign(state, {
+      act: action,
+      counted: w.snapshots.inference.lost.spend_nano_usd,
+      most: null,
+    });
     if (action.op === "cap") {
       state.limit = Math.round(action.above * 1_000_000_000);
       w.hosts.inference.send({ as: "cap", tier: HEAVY, aboveUsd: action.above });
@@ -92,33 +134,42 @@ export default test<Act, State, { inference: typeof inference }>({
     }
     state.sent += 1;
     const id = `{trial}-lost-${state.sent}`;
-    const answer = {
+    const { end, model } = action;
+    const usage = { input_tokens: INPUT, output_tokens: model === JEV ? 0 : action.output };
+    const restart = end === "restart";
+    const answers = {
       status: 200,
-      // Long enough for a restart to come before it.
-      ...(action.restart ? { delayMs: 1000 } : {}),
-      json: {
-        content: [{ type: "text", text: '{"ok": true}' }],
-        stop_reason: "end_turn",
-        usage: { input_tokens: INPUT, output_tokens: action.output },
-      },
+      // Long enough for a restart or the deadline to come before it.
+      ...(restart || end === "deadline" ? { delayMs: restart ? 1000 : 3000 } : {}),
+      json:
+        model === JEV
+          ? { model: "jev-1.13.0", answers: { clear: { type: "noul", noul: 0.4 } }, usage }
+          : {
+              content: [{ type: "text", text: end === "repair" ? '{"ok": 1}' : '{"ok": true}' }],
+              stop_reason: "end_turn",
+              usage,
+            },
     };
+    const gaveUp = { status: 504, text: "the request to the provider timed out" };
+    const script = end === "gateway" ? [gaveUp] : end === "repair" ? [answers, gaveUp] : [answers];
     w.hosts.inference.send(
       (action.op === "probe"
         ? {
             as: "operator",
             method: "POST",
             path: "/models/probe",
-            restart: action.restart,
-            upstream: [{ model: OPUS, answer }],
-            body: { operation: "decide", model: OPUS },
+            restart,
+            upstream: script.map((answer) => ({ model: calledAs(model), answer })),
+            body: { operation: model === JEV ? "classify" : "decide", model },
           }
         : {
             as: "inference",
             method: "POST",
             path: "/v1/decide",
             marker: id,
-            restart: action.restart,
-            upstream: [{ contains: id, answer }],
+            restart,
+            ...(end === "unsent" ? { lateAlarmMs: 600 } : {}),
+            upstream: script.map((answer) => ({ contains: id, answer })),
             body: {
               request_id: id,
               tier: HEAVY,
@@ -129,7 +180,7 @@ export default test<Act, State, { inference: typeof inference }>({
                 properties: { ok: { type: "boolean" } },
                 required: ["ok"],
               },
-              deadline_ms: 5000,
+              deadline_ms: end === "unsent" ? 100 : end === "deadline" ? 1000 : 5000,
             },
           }) satisfies Call,
     );
@@ -137,18 +188,37 @@ export default test<Act, State, { inference: typeof inference }>({
   reply(w, _sent, raw) {
     const { act, ask, probe } = w.state;
     if (act === null || act.op === "cap") return;
-    const { status, upstream } = raw as Reply;
-    // A call the cap refused was not sent; there is nothing open to lose then.
-    const sent = upstream.length;
-    if (!act.restart || sent === 0) expect(status, "answered").toEqual(200);
+    const { status, body, upstream } = raw as Reply;
+    // A call the cap refused was not sent; there is nothing to lose then.
+    const attempts = upstream.length;
+    const sent = attempts > 0 ? 1 : 0;
+    const charged = attempts * charge(act.model, act.output);
+    const timedOut = act.end !== "answer" && act.end !== "restart";
+    const said = (body as { status?: string } | null)?.status;
     const tally = act.op === "ask" ? ask : probe;
-    tally.calls += sent;
-    tally.charged += sent * charge(act.output);
-    if (act.restart) {
-      tally.lost += sent;
-      tally.lostCharge += sent * charge(act.output);
+    if (act.end === "unsent" && sent === 0 && said === "timeout") {
+      // It is a call of the tier's all the same, and cost nothing.
+      tally.calls += 1;
+      w.state.most = 0;
+      return;
     }
-    if (act.op === "ask") w.state.dearest = Math.max(w.state.dearest, sent * charge(act.output));
+    if (act.end !== "restart" || sent === 0) {
+      expect([status, said], "answered").toEqual([
+        200,
+        sent === 0 ? "limited" : timedOut ? "timeout" : "ok",
+      ]);
+    }
+    tally.calls += sent;
+    tally.charged += charged;
+    if (act.end !== "answer") {
+      tally.lost += sent;
+      tally.lostCharge += charged;
+    }
+    const last = upstream.at(-1);
+    if (timedOut && last !== undefined) {
+      w.state.most = (attempts - 1) * charge(act.model, act.output) + most(act.model, last.length);
+    }
+    if (act.op === "ask") w.state.dearest = Math.max(w.state.dearest, charged);
   },
   check(w) {
     const { ask, probe, limit, dearest } = w.state;
@@ -162,6 +232,10 @@ export default test<Act, State, { inference: typeof inference }>({
         }),
         { calls: 0, spend_nano_usd: 0 },
       );
+    if (w.state.most !== null) {
+      const added = lost.spend_nano_usd - w.state.counted;
+      expect(added <= w.state.most, "counted-at-most").toEqual(true);
+    }
     if (limit !== null) {
       expect(ask.charged - limit < Math.max(1, dearest), "cap-remembers").toEqual(true);
     }

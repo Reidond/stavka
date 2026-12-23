@@ -4,6 +4,7 @@ import {
   DECISION_LIST_LIMITS,
   type DecisionEntry,
   type DecisionOrderDetail,
+  type EarlierMatch,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
   type ModelPause,
@@ -14,7 +15,7 @@ import {
 } from "@stavka/commander-api";
 import type { Command, GroupState, HqState, ObjectiveState, Vector3 } from "@stavka/protocol";
 
-import { clock, duration, span } from "./format";
+import { clock, dateTime, duration, span } from "./format";
 
 /** A disconnected mission may resume. Only an explicit mission end is final. */
 export const sessionGroups = (rows: ReadonlyArray<SessionSummary>) => ({
@@ -42,6 +43,12 @@ const HQ_GRANT_WINDOW =
 /** While no model answers, the bridge lends the seat and keeps asking (the same section of `mods/Stavka/README.md`). */
 const HQ_LENT =
   "The seat is lent to the game's AI commander: Stavka takes it back under the same grant once a model answers.";
+
+/**
+ * A game that ticks every second or two and has been silent for this long has
+ * most likely failed the three requests after which the addon lends the seat.
+ */
+const HQ_SILENT_MS = 15_000;
 
 /** A native-seat session whose mission has ended: the seat is the game's, LLM mode is refused. */
 export const hqEnded = (
@@ -79,6 +86,21 @@ const endMissionConsequences = (
   summary.hq_mode === true
     ? `Ends mission epoch ${epoch} of ${session}, faction ${faction}, for the Commander. The commander seat goes back to the game's own AI commander, native tasks already created stay, selections not yet sent are dropped, and the debrief is written. The game server keeps running. This cannot be undone for this epoch; Stavka takes the seat again only in a new mission.`
     : `Ends mission epoch ${epoch} of ${session}, faction ${faction}, for the Commander. It issues no more orders in this epoch, orders that have not been sent are dropped, and the debrief is written. The game server is not stopped: groups keep their last orders. This cannot be undone for this epoch; the Commander decides again when the mission restarts or the server reconnects.`;
+
+/**
+ * The Forget session dialog, on the page and in `stavka session forget`: what
+ * goes, and that the game is not touched.
+ */
+export const forgetDialog = (session: string, faction: string) => ({
+  title: `Forget ${session} · ${faction}?`,
+  description:
+    "Removes everything the Commander stored of this session: its decisions, commands and receipts, its log, its debrief, its earlier matches, its map, its grant and its row in the list of sessions. Nothing is exported first, and this cannot be undone. The game server is not touched: when a game connects under this session id and faction again, a new session starts.",
+  action: "Forget session",
+});
+
+/** Why a session whose game is connected is not forgotten, on the button. */
+export const FORGET_CONNECTED =
+  "The game of this session is connected. Stop the server, or wait a minute after its last tick, and forget the session then.";
 
 export const revokeDialog = (
   session: string,
@@ -349,6 +371,10 @@ export const outcomeText = (
     : `${result} · winner ${outcome.winner_factions.join(", ")} · ${outcome.end_reason}`;
 };
 
+/** Over the log of an earlier match: which one it was, and how it ended. */
+export const earlierMatchText = (match: EarlierMatch): string =>
+  `Epoch ${match.mission_epoch} · ${match.map_name} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
+
 /** Above the native task table: a created task is not evidence that anyone carried it out. */
 export const HQ_EXECUTION_NOT_REPORTED =
   "A task here says only that the game created it, and Activity only what the addon reports doing for it. A base is taken only when its objective reads friendly, and built only when the game reports the new base.";
@@ -401,15 +427,19 @@ export const hqEpochGranted = (detail: {
  * sessions never claim live control. A revoke clears the grant, so a seat
  * returned before any decision reads as waiting, with the window that limits it.
  */
-export const hqControl = (detail: {
-  readonly summary: Pick<
-    SessionSummary,
-    "mode" | "grant" | "mission_ended" | "connected" | "mission_epoch"
-  >;
-  readonly hq?: HqState | undefined;
-  readonly decisions: ReadonlyArray<Pick<DecisionEntry, "id">>;
-  readonly receipts: ReadonlyArray<Pick<ReceiptEntry, "command_id">>;
-}): {
+export const hqControl = (
+  detail: {
+    readonly summary: Pick<
+      SessionSummary,
+      "mode" | "grant" | "mission_ended" | "connected" | "mission_epoch" | "last_tick_at_ms"
+    >;
+    readonly hq?: HqState | undefined;
+    readonly decisions: ReadonlyArray<Pick<DecisionEntry, "id">>;
+    readonly receipts: ReadonlyArray<Pick<ReceiptEntry, "command_id">>;
+  },
+  /** When `detail` was read, against which its last tick is old or not. */
+  readAt: number,
+): {
   readonly word: string;
   readonly text: string;
   readonly detail: string | null;
@@ -435,6 +465,16 @@ export const hqControl = (detail: {
       word: "PLAYER",
       text: "A human holds the seat; Stavka selects nothing.",
       detail: null,
+      tone: "warn",
+    };
+  const silent =
+    summary.last_tick_at_ms !== null && readAt - summary.last_tick_at_ms >= HQ_SILENT_MS;
+  if (summary.mode === "llm" && silent)
+    return {
+      word: "SILENT",
+      text: "The game sends no ticks: its own AI commander may have the seat.",
+      detail:
+        "The addon lends the seat to the game's AI commander after three failed requests, and takes it back under the same grant once the Commander answers it again.",
       tone: "warn",
     };
   if (summary.mode === "llm")
@@ -1100,6 +1140,13 @@ export const verdictTone: Record<DecisionOrderDetail["verdict"], Tone> = {
   rejected: "red",
   dropped: "orange",
 };
+
+/**
+ * What became of an order, in the list of decisions. The contract's `queued`
+ * also covers a command that was sent: the Commands list says which.
+ */
+export const orderOutcomeText = (outcome: DecisionEntry["orders"][number]["outcome"]): string =>
+  outcome === "queued" ? "no answer yet" : outcome;
 
 /** What the planner did with an order, and why, in a sentence. */
 export const verdictText = (

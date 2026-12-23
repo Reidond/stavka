@@ -883,7 +883,9 @@ class StavkaHqConstruction
     }
     if (task && system)
     {
+      StavkaHq.s_sCancelling = why;
       system.SetTaskState(task, SCR_ETaskState.CANCELLED);
+      StavkaHq.s_sCancelling = "";
       system.DeleteTask(task);
     }
     Finish(build, doneWhy, why);
@@ -955,6 +957,13 @@ class StavkaHqConstruction
     live.Progress(build);
     Print("[Stavka] build " + engineFaction + ": truck accepted for " + taskId + " at " + Math.Round(vector.DistanceXZ(truck.GetOrigin(), build.placePos)).ToString() + " m from the HQ point; " + Math.Round(Supplies(truck)).ToString() + " supplies aboard.", LogLevel.NORMAL);
     return true;
+  }
+
+  // The delivery outlived a time in which the seat was not Stavka's.
+  static void DeliveryGoesOn(string engineFaction, string taskId)
+  {
+    StavkaHqBuild build = ForFaction(engineFaction).Find(taskId);
+    if (build) build.lapsed = false;
   }
 
   static void TruckUnavailable(string engineFaction, string taskId, string why)
@@ -1408,7 +1417,7 @@ class StavkaHqConstruction
   {
     if (build.blocked == "not_in_control")
     {
-      if (Now() - build.pausedSince >= LAPSE_SECONDS) LapseRelease(build);
+      if (Now() - build.pausedSince >= LAPSE_SECONDS && !StavkaHqSquads.Lent(faction)) LapseRelease(build);
       return;
     }
     build.blocked = "not_in_control";
@@ -1417,10 +1426,10 @@ class StavkaHqConstruction
     Print("[Stavka] build " + faction + ": " + build.taskId + " paused; the commander seat is not Stavka's right now.", LogLevel.NORMAL);
   }
 
-  // The seat stayed away past LAPSE_SECONDS with no seat event: the crew
-  // and lease go back; a placed layout and its task stay for anyone until the
-  // seat is back (TakeBack); an unplaced task is then cancelled through the
-  // game.
+  // The seat stayed away past LAPSE_SECONDS with no seat event, and is not only
+  // lent (StavkaHqSquads.Lent): the crew and lease go back; a placed layout and
+  // its task stay for anyone until the seat is back (TakeBack); an unplaced task
+  // is then cancelled through the game.
   void LapseRelease(StavkaHqBuild build)
   {
     if (build.done) return;
@@ -2679,7 +2688,9 @@ class StavkaHqConstruction
         SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
         if (stale && system && !owed.placeAttempted && TaskRefusal(owed).IsEmpty())
         {
+          StavkaHq.s_sCancelling = "the commander seat was not Stavka's for " + LAPSE_SECONDS.ToString() + " s";
           system.SetTaskState(stale, SCR_ETaskState.CANCELLED);
+          StavkaHq.s_sCancelling = "";
           system.DeleteTask(stale);
           Print("[Stavka] build " + faction + ": " + owed.taskId + " cancelled through the game after the seat lapse.", LogLevel.NORMAL);
         }

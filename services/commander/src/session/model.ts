@@ -6,12 +6,14 @@ import {
   Doctrine,
   GameEvent,
   GroupState,
+  HqEndedTask,
   HqState,
   KnownEnemy,
   MapBriefing,
   MissionOutcome,
   MissionState,
   ObjectiveState,
+  PlayersLine,
   type ReceiptStatus,
   Resources,
 } from "@stavka/protocol";
@@ -177,6 +179,14 @@ export const Tactical = Schema.Struct({
       ),
     }),
   ),
+  /**
+   * How the last native tasks ended (`hq.ended_tasks`), oldest first, at most
+   * `ENDED_TASKS_KEPT`; `at_ms` is when the tick came. Absent until the addon
+   * reports one, so always for an addon that does not know the key.
+   */
+  ended_tasks: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ ...HqEndedTask.fields, at_ms: Nat })),
+  ),
 });
 export type Tactical = typeof Tactical.Type;
 
@@ -233,6 +243,14 @@ export const Meta = Schema.Struct({
    * run of changes that began at `since_ms` (`hqSettledAt`). Optional, as above.
    */
   hq_changing: Schema.optionalKey(Schema.Struct({ since_ms: Nat, last_at_ms: Nat })),
+  /**
+   * The native seat's last applied intent, as its side's players read it, and
+   * the grant it was decided under: another grant does not show it. Optional,
+   * as above.
+   */
+  hq_intent: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ granted_at_ms: Nat, line: PlayersLine })),
+  ),
   /**
    * When the session's last classify round was sent; the next waits
    * `sergeantRoundMs`. Optional, as above.
@@ -300,6 +318,15 @@ export const Meta = Schema.Struct({
   ),
 });
 export type Meta = typeof Meta.Type;
+
+/**
+ * What stays of a forgotten session: the numbers its commands and its model
+ * requests had reached. The game keeps a receipt for every command id and the
+ * inference service an answer for every request id, so the session that
+ * begins afterwards goes on from them.
+ */
+export const Forgotten = Schema.Struct({ next_command: Nat, next_request: Nat });
+export type Forgotten = typeof Forgotten.Type;
 
 export const World = Schema.Struct({
   mission: Schema.NullOr(MissionState),

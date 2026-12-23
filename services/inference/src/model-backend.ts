@@ -100,11 +100,18 @@ export type BackendError =
 
 /**
  * The only way the service reaches a model. Both operations are one turn with
- * no tools, and both must stop when the calling fiber is interrupted.
+ * no tools, and both must stop when the calling fiber is interrupted. `started`
+ * is called when the request is sent, which a call can wait for and end before.
  */
 export interface ModelBackendShape {
-  readonly classify: (call: ClassifyCall) => Effect.Effect<ClassifyOutput, BackendError>;
-  readonly decide: (call: DecideCall) => Effect.Effect<DecideOutput, BackendError>;
+  readonly classify: (
+    call: ClassifyCall,
+    started: () => void,
+  ) => Effect.Effect<ClassifyOutput, BackendError>;
+  readonly decide: (
+    call: DecideCall,
+    started: () => void,
+  ) => Effect.Effect<DecideOutput, BackendError>;
   /** The most tokens the call can be charged with, known before it is made. */
   readonly classifyCeiling: (call: ClassifyCall) => Usage;
   readonly decideCeiling: (call: DecideCall) => Usage;

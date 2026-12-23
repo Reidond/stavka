@@ -10,7 +10,9 @@ import {
   type DecisionEntry,
   type DecisionOrderDetail,
   type DecisionPage,
+  EARLIER_MATCH_LIMIT,
   type EndMissionRequest,
+  type ForgottenSession,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
   type GrantRequest,
@@ -21,6 +23,7 @@ import {
   type ReceiptOrder,
   type RewriteDebriefRequest,
   type SessionDetail,
+  type SessionNote,
   type SessionSummary,
   UNMATCHED_RECEIPT_LIMIT,
   type UnmatchedReceipt,
@@ -56,7 +59,7 @@ import {
   type DebriefInput,
   DEBRIEF_OUTPUT_SCHEMA,
   DebriefOutput,
-  HQ_DEBRIEF_INSTRUCTIONS,
+  hqDebriefInstructions,
   ruleDebrief,
   withoutAddress,
 } from "../brain/debrief";
@@ -71,8 +74,9 @@ import { type DigestInput, situationDigest } from "../brain/general-digest";
 import {
   buildHqSituation,
   checkSelection,
+  playersLine,
   selectableOptions,
-  HQ_INSTRUCTIONS,
+  hqInstructions,
   HQ_OUTPUT_SCHEMA,
   HqOutput,
   toHqPlan,
@@ -100,7 +104,13 @@ import {
 } from "../brain/sergeant";
 import { stoodAt } from "../brain/standstill";
 import { raiseDefenders, rememberDefenders } from "../brain/strength";
-import { rememberFacts } from "../brain/timeline";
+import {
+  ENDED_TASKS_KEPT,
+  ENDED_TASKS_LIMIT,
+  newlyEnded,
+  rememberEnds,
+  rememberFacts,
+} from "../brain/timeline";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
@@ -114,6 +124,7 @@ import {
   type Degraded,
   emptyTactical,
   emptyWorld,
+  type Forgotten,
   groupIdOf,
   type GroupMemory,
   type LoggedOrder,
@@ -141,6 +152,9 @@ export class DecisionNotFound extends Data.TaggedError("DecisionNotFound")<{
   readonly message: string;
 }> {}
 export class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
+export class SessionConnected extends Data.TaggedError("SessionConnected")<{
+  readonly message: string;
+}> {}
 
 export type EngineError =
   | StaleEpoch
@@ -149,6 +163,7 @@ export type EngineError =
   | SessionNotFound
   | DecisionNotFound
   | BadRequest
+  | SessionConnected
   | StorageError;
 
 /** A page asked for, as `listDecisions` of the contract takes it. */
@@ -184,6 +199,8 @@ export interface SessionEngineShape {
   readonly endMission: (request: EndMissionRequest) => Effect.Effect<SessionSummary, EngineError>;
   /** The owner authorizes one `stavka/heavy` call to replace a debrief written without a model. */
   readonly rewriteDebrief: (request: RewriteDebriefRequest) => Effect.Effect<Debrief, EngineError>;
+  /** The owner has the session forgotten: everything it stored goes. Not while its game is connected. */
+  readonly forget: Effect.Effect<ForgottenSession, EngineError>;
   /** The Durable Object alarm: housekeeping, rules, sergeants, the general. */
   readonly alarm: Effect.Effect<void, StorageError>;
 }
@@ -377,6 +394,8 @@ const charged = (grant: AiGrant, epoch: number, count: 1 | -1): AiGrant => ({
 
 interface GeneralJob {
   readonly decisionId: string;
+  /** `forgets` when the call was made. */
+  readonly generation: number;
   readonly epoch: number;
   readonly request: DecideRequest;
   readonly charge: Charge;
@@ -389,6 +408,7 @@ interface GeneralJob {
 }
 
 interface DebriefJob {
+  readonly generation: number;
   readonly epoch: number;
   readonly request: DecideRequest;
   readonly charge: Charge;
@@ -397,6 +417,7 @@ interface DebriefJob {
 }
 
 interface SergeantJob {
+  readonly generation: number;
   readonly epoch: number;
   readonly batches: ReadonlyArray<{
     readonly decisionSeq: number;
@@ -422,6 +443,12 @@ export const makeSessionEngine = Effect.gen(function* () {
     Semaphore.withPermit(lock)(effect);
 
   let mapCache: MapIndex | null | undefined;
+  /**
+   * How many times this object forgot its session. A model call is awaited in
+   * memory, so its answer finds the count it was made under changed: it is not
+   * for the session that began afterwards.
+   */
+  let forgets = 0;
   /** A round of the sergeants is awaited (`onAlarm`); an eviction ends the wait too. */
   let sergeantsAsked = false;
   const loadMapIndex = Effect.gen(function* () {
@@ -483,6 +510,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       readonly doctrine: Doctrine;
     },
     now: number,
+    /** `loadForgotten`: the session after a forgotten one goes on from its numbers. */
+    forgotten: Forgotten | null,
   ): Meta => ({
     session_id: identity.session_id,
     faction: identity.faction,
@@ -498,9 +527,9 @@ export const makeSessionEngine = Effect.gen(function* () {
     last_tick_at_ms: null,
     baseline: false,
     grant: null,
-    next_command: 1,
+    next_command: forgotten?.next_command ?? 1,
     next_decision: 1,
-    next_request: 1,
+    next_request: forgotten?.next_request ?? 1,
     general_last_at_ms: null,
     general_inflight_since_ms: null,
     general_inflight_id: null,
@@ -531,7 +560,34 @@ export const makeSessionEngine = Effect.gen(function* () {
    * request did since. The grant itself stays: it still pays for the debrief.
    */
   const seatReleased = (meta: Meta): boolean => isHq(meta) && meta.mission_ended;
-  const shownMode = (meta: Meta): Meta["mode"] => (seatReleased(meta) ? "rule" : meta.mode);
+
+  /**
+   * The general of a native seat is tried again after a `degraded` pause. The
+   * addon takes the seat back on a reply in `llm`, and that cancels tasks of
+   * the game's own AI, so the seat stays lent until the general has answered.
+   */
+  const seatOnTrial = (meta: Meta): boolean =>
+    isHq(meta) && meta.mode === "llm" && meta.degraded !== null;
+
+  /** The mode the addon and the owner are told. */
+  const shownMode = (meta: Meta): Meta["mode"] =>
+    seatReleased(meta) ? "rule" : seatOnTrial(meta) ? "degraded" : meta.mode;
+
+  /** A lent seat lists no option, and its general is tried again all the same. */
+  const nothingToChoose = (meta: Meta, hq: HqState): boolean =>
+    selectableOptions(hq).length === 0 && !seatOnTrial(meta);
+
+  /** The seat's intent for its side's players, while the model decides in it. */
+  const toldPlayers = ({ meta, world }: State): { readonly intent?: string } => {
+    const told = meta.hq_intent;
+    return isHq(meta) &&
+      told != null &&
+      told.granted_at_ms === meta.grant?.granted_at_ms &&
+      shownMode(meta) === "llm" &&
+      world.hq?.seat === "vacant"
+      ? { intent: told.line }
+      : {};
+  };
 
   /**
    * The grant still covers a selection already paid for: this epoch's, not
@@ -792,6 +848,35 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* background.run(registry.publish(summaryOf(state)));
     });
 
+  /** The session's own log as the owner reads it, newest first. */
+  const shownNotes = (meta: Meta): ReadonlyArray<SessionNote> =>
+    meta.notes
+      .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
+      .reverse();
+
+  /** Keeps the log and the result of the match that is over, apart from the next one's. */
+  const keepMatch = (state: State) =>
+    Effect.gen(function* () {
+      const { mission_epoch, map_name, last_tick_at_ms, outcome } = summaryOf(state);
+      // A game that dies at every start must not push out the matches that were
+      // played. Without a tick no model was asked, whatever the grant.
+      if (last_tick_at_ms === null && outcome === undefined) return;
+      const earlier = yield* repo.loadEarlierMatches;
+      const match = {
+        mission_epoch,
+        map_name,
+        last_tick_at_ms,
+        ...(outcome === undefined ? {} : { outcome }),
+        notes: shownNotes(state.meta),
+      };
+      yield* repo.saveEarlierMatches(
+        [match, ...earlier.filter((one) => one.mission_epoch !== mission_epoch)].slice(
+          0,
+          EARLIER_MATCH_LIMIT,
+        ),
+      );
+    });
+
   /**
    * The grant as the next epoch starts, and what the epoch's first note says of
    * it. One for this mission only ends here. One for later missions goes on
@@ -852,6 +937,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
       }
+      yield* keepMatch(state);
       const { grant, told } = grantOfNextEpoch(state, epoch, seat);
       state.meta = {
         ...state.meta,
@@ -872,6 +958,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_inflight_id: null,
         general_early: null,
         general_seen: null,
+        hq_intent: null,
         general_recalls: 0,
         general_quiet: null,
         general_failures: 0,
@@ -902,7 +989,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         isHq(meta) &&
         (state.world.hq === undefined ||
           state.world.hq.seat !== "vacant" ||
-          selectableOptions(state.world.hq).length === 0 ||
+          nothingToChoose(meta, state.world.hq) ||
           !grantLive(meta, now));
       if (meta.mode === "llm") {
         const settledAt = isHq(meta) ? hqSettledAt(meta) : 0;
@@ -1656,6 +1743,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       });
       const job: GeneralJob = {
         decisionId: decision.id,
+        generation: forgets,
         epoch: meta.mission_epoch,
         request,
         charge,
@@ -1668,7 +1756,8 @@ export const makeSessionEngine = Effect.gen(function* () {
   /**
    * The native HQ path's decision: one model call that may pick one of the
    * game's own legal options. Only while the seat is the AI's, an option is
-   * listed and no selection is still open.
+   * listed (or the general is tried again, `seatOnTrial`) and no selection is
+   * still open.
    */
   const startHq = (state: State) =>
     Effect.gen(function* () {
@@ -1683,7 +1772,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         !grantLive(meta, now) ||
         hq === undefined ||
         hq.seat !== "vacant" ||
-        selectableOptions(hq).length === 0 ||
+        nothingToChoose(meta, hq) ||
         now < hqSettledAt(meta)
       ) {
         return null;
@@ -1733,6 +1822,8 @@ export const makeSessionEngine = Effect.gen(function* () {
             ({ id: base, status }) => base === id && status !== "neutral",
           ),
         ),
+        ended: (state.tactical.ended_tasks ?? []).slice(-ENDED_TASKS_LIMIT),
+        nowMs: now,
         pending: open,
         recent: decisions.map((decision) => ({
           decision,
@@ -1743,7 +1834,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const request: DecideRequest = {
         request_id: nextRequestId(state, "h"),
         tier: "stavka/commander",
-        instructions: HQ_INSTRUCTIONS,
+        instructions: hqInstructions(input),
         input: input as unknown as DecideRequest["input"],
         output_schema: HQ_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
         deadline_ms: settings.generalDeadlineMs,
@@ -1780,6 +1871,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       });
       const job: GeneralJob = {
         decisionId: decision.id,
+        generation: forgets,
         epoch: meta.mission_epoch,
         request,
         charge,
@@ -1881,6 +1973,15 @@ export const makeSessionEngine = Effect.gen(function* () {
         }
         state.meta = { ...state.meta, general_seen: job.seen };
         if (orders.some((order) => order.rejection !== null)) recall(state);
+        else {
+          // What the players read. Not of a choice that was not made: the
+          // general is asked again at once, and the last one stands.
+          const line = playersLine(output.intent);
+          state.meta = {
+            ...state.meta,
+            hq_intent: line === null ? null : { granted_at_ms: job.charge, line },
+          };
+        }
         yield* repo.saveDecision({
           ...base,
           status: "applied",
@@ -1913,8 +2014,11 @@ export const makeSessionEngine = Effect.gen(function* () {
   const finishGeneral = (job: GeneralJob, result: DecideResult) =>
     Effect.gen(function* () {
       const state = yield* load;
+      // The session was forgotten while the general was deciding: the answer is
+      // not for the session that began after it.
+      if (state === null || job.generation !== forgets) return;
       const record = yield* repo.findDecision(job.decisionId);
-      if (state === null || record === null) return;
+      if (record === null) return;
       const latency = result.status === "ok" ? result.latency_ms : state.now - record.started_at_ms;
       const base: DecisionRecord = {
         ...record,
@@ -1943,8 +2047,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_last_at_ms: state.now,
       };
       if (job.hq !== undefined) {
+        const before = shownMode(state.meta);
         yield* finishHq(state, { ...job, hq: job.hq }, base, result, stillOwned);
-        yield* publishIfModeChanged(state, "llm");
+        yield* publishIfModeChanged(state, before);
         yield* commit(state);
         return;
       }
@@ -2029,7 +2134,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     });
 
   const publishIfModeChanged = (state: State, before: Meta["mode"]) =>
-    state.meta.mode === before ? Effect.void : publish(state);
+    shownMode(state.meta) === before ? Effect.void : publish(state);
 
   // --- sergeants and triage ---------------------------------------------------
 
@@ -2153,7 +2258,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (batches.length === 0) return null;
       state.tactical = { ...state.tactical, untriaged: [] };
       state.meta = { ...state.meta, sergeant_round_at_ms: now };
-      const job: SergeantJob = { epoch: meta.mission_epoch, batches };
+      const job: SergeantJob = {
+        generation: forgets,
+        epoch: meta.mission_epoch,
+        batches,
+      };
       return job;
     });
 
@@ -2163,7 +2272,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   ) =>
     Effect.gen(function* () {
       const state = yield* load;
-      if (state === null) return;
+      if (state === null || job.generation !== forgets) return;
       for (const [index, batch] of job.batches.entries()) {
         const answer = results[index];
         if (answer !== undefined) settle(state, batch.charge, job.epoch, answer.result);
@@ -2366,6 +2475,7 @@ export const makeSessionEngine = Effect.gen(function* () {
   const finishDebrief = (job: DebriefJob, result: DecideResult) =>
     Effect.gen(function* () {
       const state = yield* load;
+      if (job.generation !== forgets) return;
       const doc = yield* repo.loadDebrief;
       if (state !== null) {
         const before = state.meta.grant;
@@ -2427,7 +2537,9 @@ export const makeSessionEngine = Effect.gen(function* () {
   const debriefRequest = (state: State, input: DebriefInput): DecideRequest => ({
     request_id: nextRequestId(state, "h"),
     tier: "stavka/heavy",
-    instructions: isHq(state.meta) ? HQ_DEBRIEF_INSTRUCTIONS : DEBRIEF_INSTRUCTIONS,
+    instructions: isHq(state.meta)
+      ? hqDebriefInstructions(state.tactical.ended_tasks !== undefined)
+      : DEBRIEF_INSTRUCTIONS,
     input: buildDebriefInput(input) as unknown as DecideRequest["input"],
     output_schema: DEBRIEF_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
     deadline_ms: settings.debriefDeadlineMs,
@@ -2478,7 +2590,12 @@ export const makeSessionEngine = Effect.gen(function* () {
       const request = debriefRequest(state, input);
       const charge = spend(state);
       yield* repo.saveDebrief({ ...doc, request_id: request.request_id });
-      const job: DebriefJob = { epoch, request, charge };
+      const job: DebriefJob = {
+        generation: forgets,
+        epoch,
+        request,
+        charge,
+      };
       return job;
     });
 
@@ -2849,6 +2966,7 @@ export const makeSessionEngine = Effect.gen(function* () {
                 body,
                 { mission_id: mission.id, map_name: mission.map, doctrine: "balanced" },
                 now,
+                yield* repo.loadForgotten,
               ),
               world: emptyWorld,
               tactical: emptyTactical,
@@ -2925,7 +3043,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (
         hq !== undefined &&
         !hqConstruction(state.meta) &&
-        [...hq.options, ...(hq.tasks ?? [])].some((item) => item.kind === "establish")
+        [...hq.options, ...(hq.tasks ?? []), ...(hq.ended_tasks ?? [])].some(
+          (item) => item.kind === "establish",
+        )
       ) {
         return yield* new BadRequest({
           message: "establish is sent only in an epoch whose connect set hq_construction",
@@ -2968,6 +3088,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const before = state.meta.mode;
       const worldBefore = state.world;
       const wasConnected = isConnected(state.meta, now);
+      const firstTick = state.meta.last_tick_at_ms === null;
       const grantUntold = hqGrantUntold(state.meta);
       let requestFull = false;
       if (body.type === "full") {
@@ -2987,12 +3108,26 @@ export const makeSessionEngine = Effect.gen(function* () {
         const { outcome: _outcome, ...mission } = state.world.mission;
         state.world = { ...state.world, mission };
       }
+      // Nor does it carry how tasks ended: that is news once, kept apart.
+      if (state.world.hq?.ended_tasks !== undefined) {
+        const { ended_tasks: _ended, ...seat } = state.world.hq;
+        state.world = { ...state.world, hq: seat };
+      }
       const lost = requestFull ? [] : rememberGround(state);
+      // The addon sends an end until a tick is answered, applied or not.
+      const { timeline, ended_tasks: kept = [] } = state.tactical;
+      const news = newlyEnded(kept, hq, timeline, now);
+      const endedTasks = [...kept, ...news].slice(-ENDED_TASKS_KEPT);
+      if (news.length > 0) state.tactical = { ...state.tactical, ended_tasks: endedTasks };
       if (!requestFull && !state.meta.mission_ended) {
-        const { timeline } = state.tactical;
         state.tactical = {
           ...state.tactical,
-          timeline: rememberFacts(timeline, worldBefore, state.world, now),
+          timeline: rememberFacts(timeline, worldBefore, state.world, now, endedTasks),
+        };
+      } else if (news.length > 0 && timeline !== undefined && !state.meta.mission_ended) {
+        state.tactical = {
+          ...state.tactical,
+          timeline: rememberEnds(timeline, state.world, now, news),
         };
       }
       state.meta = {
@@ -3072,7 +3207,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
         config_updates: isHq(state.meta)
-          ? { report_outcome: true }
+          ? { report_outcome: true, report_ended_tasks: true }
           : { report_capturable: true, report_player_control: true },
         commander_status: {
           mode: shownMode(state.meta),
@@ -3080,6 +3215,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           decision_pending: state.meta.general_inflight_since_ms !== null,
           active_groups: state.world.groups.length,
           doctrine: state.meta.doctrine,
+          ...toldPlayers(state),
         },
         commands,
       };
@@ -3093,7 +3229,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       const stale =
         state.meta.published_at_ms === null ||
         now - state.meta.published_at_ms >= settings.registryPublishMs;
-      if (stale || !wasConnected || state.meta.mode !== before || endedNow) {
+      // The connect published the epoch without a tick and without groups.
+      if (stale || firstTick || !wasConnected || state.meta.mode !== before || endedNow) {
         yield* publish(state);
       }
       yield* commit(state);
@@ -3111,7 +3248,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         epochAhead(body.mission_epoch, now) ?? (existing === null ? unaddressable(body) : null);
       if (refused !== null) return yield* new BadRequest({ message: refused });
       const state: State = existing ?? {
-        meta: newMeta(body, body, now),
+        meta: newMeta(body, body, now, yield* repo.loadForgotten),
         world: emptyWorld,
         tactical: emptyTactical,
         now,
@@ -3377,9 +3514,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_id: receipt.tick_id,
         received_at_ms: receipt.received_at_ms,
       })),
-      notes: state.meta.notes
-        .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
-        .reverse(),
+      notes: shownNotes(state.meta),
+      earlier_matches: yield* repo.loadEarlierMatches,
       ...(isHq(state.meta) && state.world.hq !== undefined ? { hq: state.world.hq } : {}),
     };
     return detail;
@@ -3636,6 +3772,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         return yield* new BadRequest({ message: `nothing to rewrite: ${why}` });
       }
       const job: DebriefJob = {
+        generation: forgets,
         epoch,
         request: debriefRequest(state, yield* debriefInput(state)),
         charge: null,
@@ -3687,6 +3824,28 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* commit(state);
       return { summary: summaryOf(state), job };
     });
+
+  const forget = Effect.gen(function* () {
+    const state = yield* requireState;
+    if (isConnected(state.meta, state.now)) {
+      return yield* new SessionConnected({
+        message:
+          "the game of this session is connected; a session is forgotten once its game has stopped or has sent no tick for a minute",
+      });
+    }
+    yield* repo.forget({
+      next_command: state.meta.next_command,
+      next_request: state.meta.next_request,
+    });
+    // A model call still out is dropped when it answers.
+    forgets += 1;
+    mapCache = undefined;
+    const forgotten: ForgottenSession = {
+      session_id: state.meta.session_id,
+      faction: state.meta.faction,
+    };
+    return forgotten;
+  });
 
   // --- the alarm --------------------------------------------------------------
 
@@ -3892,6 +4051,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         yield* writeDebrief(job);
         return debrief;
       }),
+    forget: locked(forget),
     alarm: onAlarm,
   };
   return shape;

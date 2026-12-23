@@ -3,7 +3,8 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqHandback 1
 //   [-stavkaSmokeHqFaction US|USSR]            (default US)
 //   [-stavkaSmokeHqHandbackCase drive|layout]  (default: both, in this order)
-//   [-stavkaSmokeHqHandbackBy outage]          (default: a player takes the role)
+//   [-stavkaSmokeHqHandbackBy outage|visit]    (default: a player takes the role)
+//   [-stavkaSmokeHqHandbackLent N]             (outage: seconds lent, default 25)
 //   [-stavkaSmokeMinutes N]                    (default 40; the wall on world time)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
@@ -23,7 +24,10 @@
 //           the one charge it had.
 // With `outage` the seat is not taken but lent: the fixture answers `degraded`
 // (SIMULATED: a Commander without a model) and then `llm` again; nobody is
-// assigned to the task.
+// assigned to the task. Lent for less than 300 s, the same squad goes on with the
+// same task. With `visit` a player takes the role while
+// it is lent, and gives it back before the Commander has its model again: the
+// squad's lease must end at once.
 // In both, nothing Stavka does may change while the role is held, and the
 // truck's box may only ever lose the one catalog price. A delivery that fails
 // before anything is placed is followed by another site; a case that never came
@@ -41,6 +45,8 @@ class StavkaHqHandbackSmoke
   static const float PAID_SECONDS = 10 * 60;
   static const float BUILT_SECONDS = 25 * 60;
   static const float HOLD_SECONDS = 25;
+  // Lent for less than this, a delivery or a build goes on afterwards.
+  static const float LENT_SECONDS = 300;
   static const float ASSIGNED_SECONDS = 15;
   // How long Stavka has to work on the task again or offer another one.
   static const float AGAIN_SECONDS = 180;
@@ -54,7 +60,12 @@ class StavkaHqHandbackSmoke
   bool wantDrive = true;
   bool wantLayout = true;
   bool outage;
+  bool visit;
+  float hold = HOLD_SECONDS;
   float lentAt;
+  string crew;
+  string visitFault;
+  bool wentOn;
   ref array<string> results = {};
   ref array<string> unproven = {};
   bool failed;
@@ -72,6 +83,8 @@ class StavkaHqHandbackSmoke
 
   // The takeover under way: "drive" or "layout", and what held at it.
   string which;
+  // A tick said that Stavka cancelled the task, and why.
+  bool endTold;
   ref StavkaHqPlayerCounters before;
   IEntity truck;
   float box = -1;
@@ -103,7 +116,10 @@ class StavkaHqHandbackSmoke
       wantLayout = named != "drive";
     }
     string by;
-    outage = System.GetCLIParam("stavkaSmokeHqHandbackBy", by) && by == "outage";
+    if (System.GetCLIParam("stavkaSmokeHqHandbackBy", by)) visit = by == "visit";
+    outage = by == "outage" || visit;
+    string lent;
+    if (outage && System.GetCLIParam("stavkaSmokeHqHandbackLent", lent) && lent.ToInt() > 0) hold = lent.ToInt();
     StavkaConfig shared = new StavkaConfig();
     shared.enabled = true;
     shared.hqMode = true;
@@ -119,6 +135,7 @@ class StavkaHqHandbackSmoke
     config.hqSquads = true;
     config.hqConstruction = true;
     wire = new StavkaFixtureTransport();
+    wire.reportEndedTasks = true;
     bridge = new StavkaRuntime();
     bridge.transport = wire;
     if (!bridge.Start(config)) bridge = null;
@@ -188,18 +205,26 @@ class StavkaHqHandbackSmoke
     return StavkaHqConstruction.Live(SCR_TaskSystem.GetTaskFromTaskID(taskId, false));
   }
 
+  // The squad leased for the task, or null.
+  StavkaHqSquad Leased()
+  {
+    StavkaHqSquads executor = StavkaHqSquads.Running(engine);
+    if (!executor) return null;
+    foreach (StavkaHqSquad squad : executor.squads)
+    {
+      if (squad.phase == "leased" && squad.leaseTask == taskId && squad.alive > 0) return squad;
+    }
+    return null;
+  }
+
   // The task is worked on by a squad Stavka holds for it: "" or what is seen.
   string AtWork()
   {
     StavkaHqBuild build = Build();
     if (!build || build.done || !TaskLive()) return "";
-    StavkaHqSquads executor = StavkaHqSquads.Running(engine);
-    if (!executor) return "";
-    foreach (StavkaHqSquad squad : executor.squads)
-    {
-      if (squad.phase == "leased" && squad.leaseTask == taskId && squad.alive > 0) return squad.id + " leased to " + squad.lessee + " for " + taskId;
-    }
-    return "";
+    StavkaHqSquad squad = Leased();
+    if (!squad) return "";
+    return squad.id + " leased to " + squad.lessee + " for " + taskId;
   }
 
   void SetCommander(int playerId)
@@ -214,8 +239,12 @@ class StavkaHqHandbackSmoke
 
   void Take(string name, IEntity vehicle, float now)
   {
+    wentOn = false;
+    visitFault = "";
     which = name;
     truck = vehicle;
+    crew = "";
+    if (Leased()) crew = Leased().id;
     if (outage)
     {
       lentAt = now;
@@ -272,7 +301,11 @@ class StavkaHqHandbackSmoke
   {
     string changed = Changed();
     if (holdFault.IsEmpty() && !changed.IsEmpty()) holdFault = changed;
-    if (now - phaseAt < HOLD_SECONDS) return;
+    if (visit && now - phaseAt >= 5 && now - phaseAt < 6) SetCommander(FAKE_PLAYER_ID);
+    if (visit && now - phaseAt >= 8 && visitFault.IsEmpty() && Leased()) visitFault = Leased().id + " is still leased to " + Leased().lessee + " after " + Math.Round(now - phaseAt - 5).ToString() + " s";
+    if (visit && now - phaseAt >= hold - 5 && now - phaseAt < hold - 4) SetCommander(SCR_Faction.AI_COMMANDER_ID);
+    if (now - phaseAt < hold) return;
+    if (visit) Check(visitFault.IsEmpty() && !crew.IsEmpty(), which + ": a player who takes the role while it is lent ends the lease at once", crew + visitFault);
     if (outage)
     {
       Check(hq.yielded && !hq.InControl() && !Establish(hq), which + ": the seat is lent to the game and no Establish option is listed", "seat " + hq.seat);
@@ -340,8 +373,28 @@ class StavkaHqHandbackSmoke
     string label = which + ": after the role came back Stavka works on the task again or is offered another Establish option";
     StavkaHqOption option = Establish(hq);
     string work = AtWork();
+    if (wire.Saw("/api/tick", "\"outcome\":\"cancelled\",\"reason\":\"Stavka cancelled it: no HQ layout of Stavka's stands\"}")) endTold = true;
+    bool settled = hq.InControl() && (now - phaseAt >= 10 || !TaskLive());
+    if (outage && !settled) { Late(now, AGAIN_SECONDS, label, "the seat is not Stavka's again"); return; }
+    // Four soldiers finish a layout in seconds: it may be built by now.
+    StavkaHqBuild finished = Build();
+    if (which == "layout" && finished && finished.doneWhy == "placed_built")
+    {
+      Check(true, label, Math.Round(now - phaseAt).ToString() + " s: " + taskId + " is built");
+      Check(finished.composition == layout && finished.charges == 1, "layout: it is the same layout, with its one charge", finished.charges.ToString() + " charge(s), " + finished.charged.ToString());
+      Enter("built", now);
+      return;
+    }
+    if (outage && !visit && hold < LENT_SECONDS && !wentOn)
+    {
+      wentOn = true;
+      Check(!crew.IsEmpty() && work.StartsWith(crew + " "), which + ": after " + hold.ToString() + " s lent the same squad goes on with the same task", "was " + crew + " for " + taskId + "; now: " + work);
+    }
     if (option && !TaskLive() && hq.InControl())
     {
+      // The tick that says so follows the end.
+      if (which == "drive" && !endTold && now - phaseAt < TASK_SECONDS) return;
+      if (which == "drive") Check(endTold, "drive: the Commander is told that Stavka cancelled the task, and why");
       Check(true, label, Math.Round(now - phaseAt).ToString() + " s: " + taskId + " ended " + StavkaHqConstructionChecks.TaskOutcome(engine, taskId) + ", offered " + option.id);
       Check(Math.AbsFloat(StavkaHqConstruction.Supplies(truck) - box) < 0.5, which + ": the truck still holds what it had", box.ToString() + " -> " + StavkaHqConstruction.Supplies(truck).ToString());
       if (which == "layout")

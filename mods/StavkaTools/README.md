@@ -51,10 +51,12 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHq 1` | HQ seat | `stavka-hq-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
+| `-stavkaSmokeHqNotice 1` | What players are told about who commands | `stavka-hq-notice-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
+| `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
@@ -148,7 +150,8 @@ it and got a 200, off where it was not declared; a grant by tick reply for
 one side only; selections and receipts per side with the same command id; one
 side's Commander silent for three ticks (the game's AI gets that seat and its
 own task, the retries are the same bytes) and answering again (the seat is
-Stavka's, the game's unclaimed task is gone); a player in one role; one side's
+Stavka's, the game's unclaimed task is gone); a player in one role; that each
+side's players read what their own general wants and never the other's; one side's
 Commander in mode `degraded` (the seat is lent, offers nothing, and comes back
 no sooner than a minute after its last return); one side's grant ending (the seat
 is lent, the bridge asks about every 30 s, and a new grant in the same match
@@ -299,6 +302,30 @@ native HQ seat" with these arguments:
 The player takeover in this run is simulated. A real client takeover is a
 separate test.
 
+## How the seat's tasks end
+
+`-stavkaSmoke 1 -stavkaSmokeHqEnds 1` runs `StavkaHqEndsSmoke.c` on Conflict HQ
+Commander, about four minutes, with no player. Both seats run on real bridges;
+the one the game offers more bases makes Seize tasks. What the bridge sent is
+read from its ticks. It checks that:
+
+- a Commander that never asked is told nothing of how a task ended;
+- a task the run cancels, fails or deletes the way the game does is reported so,
+  once, with no reason;
+- while no tick is answered the entry is sent again, and it is gone after the
+  answer;
+- a cancel while a (simulated) player holds the role says that;
+- a base out of radio reach, after the main base's radio was cut to 1 m, has its
+  task cancelled, and one given to the side by the game's owner change has it
+  completed, both by the game itself;
+- of 20 ends at once 16 are sent, and an answer clears only what its tick
+  carried;
+- the other side hears nothing of these tasks.
+
+A start that offers neither side a base ends `inconclusive`. That Stavka's own
+cancel of an Establish task says why is checked in the handback run (case
+`drive`).
+
 ## What squads may take and hold
 
 `-stavkaSmoke 1 -stavkaSmokeHqLimits 1 [-stavkaSmokeHqFaction US|USSR]` runs
@@ -365,6 +392,57 @@ made on the base nearest that point. The seat's own code recruits. It checks tha
 - the game's own barracks sells no squad;
 - a refusal for supplies names every base that was asked.
 
+## What players are told about who commands
+
+`-stavkaSmoke 1 -stavkaSmokeHqNotice 1` runs `StavkaHqNoticeSmoke.c` on
+Conflict HQ Commander, under four minutes, with no player. A server has no
+screen, so it asks the rule every client asks (`StavkaHqSeatNotice`) and keeps
+the answers: first for a table of holders and times, among them lapses under
+30 s, a player who joins late and a seat that changes hands every 40 s for an
+hour; then for a real US seat that is granted, lapses for 20 s, is taken and
+given back by a simulated player commander, and lapses for good. The rule's
+clock runs ten times faster than the match. The USSR side must hear nothing.
+
+The same run checks the general's line (`commander_status.intent`): which lines
+the tick decoder takes, with markup, format parameters, string-table keys, a line
+break and 161 characters among those it must not, and in each step above what
+the server would send to a US player, to a USSR player and to one of no side.
+
+**The popup itself** takes a client. Start the server with
+`-stavkaSmokeHqNoticeSpeed 1` as well, which makes the run 27 minutes long, and
+join the US side in the first minute. The server's log names each notice as it
+is due; the client must show the same four popups, each within a few seconds of
+its line, and log `[Stavka] HQ notice to this player (US): …`:
+
+1. about 5½ minutes into the world, "Stavka's AI commands your side";
+2. nothing during the lapse about 9 minutes in;
+3. about 14 minutes in, "Stavka's AI has handed over command";
+4. about 18½ minutes in, "Stavka's AI commands your side again";
+5. about 23 minutes in, "The game's AI commands your side for now".
+
+Look at whether the two lines fit the popup, and whether one lands on the
+popup of a new objective. A client on the USSR side must show none of them. For
+the takeover by a real player use the run below: the same popup comes 5 s after
+the vote, and "again" 30 s after the withdraw, but not before 3 minutes have
+passed since the last notice.
+
+**The line under the commander's name** takes a client too, in the same slow
+run. Open the map on the US side and look at the header at the top right:
+
+1. from about 5¼ minutes, under "AI (Stavka)": "Take Laruns, then the relay on
+   the hill.";
+2. from about 9¾ minutes: "Hold what we have; build a base toward Levie
+   (north).", also when the map was open all the time;
+3. from about 14 minutes, while the simulated player commands: no line; from
+   about 18 minutes the second line again; from about 22 minutes none.
+
+The client logs each change as `[Stavka] HQ intent for this player (US): …`, and
+an empty line when it is taken back. Look at whether the line stays inside the
+header's width, wraps, and covers nothing. Then change to the USSR side: within
+two seconds the log has an empty line for USSR, the header shows none, and
+nothing more is logged. A client that is on the USSR side from the start must
+log no such line at all.
+
 ## Construction after a takeover
 
 `StavkaHqHandbackSmoke.c` checks a takeover during an Establish task in both
@@ -380,7 +458,10 @@ simulated (`SetFactionCommander` with an id no player has), offline:
 `-stavkaSmokeHqHandbackCase drive` takes the role only while the truck is on
 its way, `layout` only with a paid layout partly built; without it both run in
 one match. `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
-fixture answers `degraded`, then `llm` again. `-stavkaSmokeHqFaction US|USSR`
+fixture answers `degraded`, then `llm` again, after 25 s or
+`-stavkaSmokeHqHandbackLent N`. For less than 300 s the same squad must go on
+with the same task. With `visit` a player also takes the role and leaves it
+while the seat is lent, and the squad's lease must end at once. `-stavkaSmokeHqFaction US|USSR`
 (default US) and `-stavkaSmokeMinutes N` (default 40) are as in the other runs.
 The result is `<profile>/profile/stavka-hq-handback-smoke-result.json`.
 

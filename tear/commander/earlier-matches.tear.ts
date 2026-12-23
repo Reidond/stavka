@@ -2,15 +2,14 @@
 // 5.4). A server plays on through the night: every restart is a new epoch of
 // the same session. In the morning the owner sees for each match how the game
 // ended and the log it had, as it was shown last while it played, and the log
-// of the match that plays now holds nothing of the others.
-import { choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+// of the match that plays now holds nothing of the others. A game that died
+// before its first tick was no match, also when a grant for later missions
+// covered it.
+import { choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, disconnect } from "../support/wire.ts";
 import { acknowledged, type Game, newGame, restart, tick } from "./game.ts";
-import { grant } from "./provider.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/257";
 
 type Outcome = NonNullable<Detail["summary"]["outcome"]>;
 
@@ -35,7 +34,8 @@ interface War extends Detail {
 
 type Act =
   | { readonly op: "tick" | "evict" | "restart" }
-  | { readonly op: "grant"; readonly budget: number }
+  /** For this match only, or for the later ones too. */
+  | { readonly op: "grant"; readonly budget: number; readonly later: boolean }
   | { readonly op: "end"; readonly result: "won" | "lost" };
 
 interface State {
@@ -66,8 +66,12 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({ game: newGame(), grants: 0, played: [] }),
   choices(w): Choice<Act>[] {
     const { state } = w;
-    if (state.game.acked === null) return [choice<Act>({ op: "tick" })];
-    const { summary } = w.snapshots.stavka.detail as War;
+    const detail = w.snapshots.stavka.detail as War | null;
+    if (detail === null) return [choice<Act>({ op: "tick" })];
+    if (state.game.acked === null) {
+      return [choice<Act>({ op: "tick" }), choice<Act>({ op: "restart" })];
+    }
+    const { summary } = detail;
     const over = summary.mission_ended;
     return [
       choice<Act>({ op: "restart" }, over ? 6 : 2),
@@ -77,7 +81,8 @@ export default test<Act, State, { stavka: typeof stack }>({
         : [
             choice<Act>({ op: "end", result: "won" }, 2),
             choice<Act>({ op: "end", result: "lost" }, 2),
-            choice<Act>({ op: "grant", budget: 10 + state.grants }, 4),
+            choice<Act>({ op: "grant", budget: 10 + state.grants, later: false }),
+            choice<Act>({ op: "grant", budget: 10 + state.grants, later: true }, 3),
           ]),
     ];
   },
@@ -90,7 +95,17 @@ export default test<Act, State, { stavka: typeof stack }>({
         return;
       case "grant":
         state.grants += 1;
-        w.hosts.stavka.send(grant(game.epoch, action.budget));
+        w.hosts.stavka.send({
+          as: "operator",
+          method: "PUT",
+          path: "{session}/grant",
+          body: {
+            mission_epoch: game.epoch,
+            request_budget: action.budget,
+            expires_in_ms: 600_000,
+            ...(action.later ? { later_missions: true } : {}),
+          },
+        });
         return;
       case "end": {
         const outcome = {
@@ -107,7 +122,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         return;
       case "restart": {
         const { summary, notes } = w.snapshots.stavka.detail as War;
-        state.played.unshift(told({ ...summary, notes }));
+        if (game.acked !== null) state.played.unshift(told({ ...summary, notes }));
         w.hosts.stavka.send(restart(game));
       }
     }
@@ -121,13 +136,16 @@ export default test<Act, State, { stavka: typeof stack }>({
     const detail = w.snapshots.stavka.detail as War | null;
     if (detail === null) return;
     const old = played.flatMap(({ log }) => grantsIn(log));
+    const { mission_ended, outcome } = detail.summary;
     expect(
-      grantsIn(detail.notes.map(({ text }) => text)).filter((budget) => old.includes(budget)),
-      "the-log-of-a-match-is-its-own",
-    ).toEqual([]);
+      {
+        grants: grantsIn(detail.notes.map(({ text }) => text)).filter((one) => old.includes(one)),
+        result: mission_ended ? null : (outcome ?? null),
+      },
+      "a-match-is-told-by-itself",
+    ).toEqual({ grants: [], result: null });
     if (played.length === 0) return;
     const kept = detail.earlier_matches;
-    if (kept === undefined) knownBug("only-the-last-match-is-shown", { issue: ISSUE });
     expect<ReadonlyArray<Told>>(
       (kept ?? []).map(told).map((match, at) => ({
         ...match,

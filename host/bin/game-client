@@ -7,37 +7,42 @@
 #
 #   host/bin/game-client build          build the image on the host from host/client
 #   host/bin/game-client start          start the client (display only) in the game
-#                                       server's network namespace, and the viewer
-#   host/bin/game-client stop           remove both containers; Steam's state stays
+#                                       server's network namespace
+#   host/bin/game-client stop           remove the container; Steam's state stays
 #   host/bin/game-client restart        stop, then start
-#   host/bin/game-client status         both containers, and whether the client still
-#                                       shares the running server's network
+#   host/bin/game-client status         the container, and whether it still shares the
+#                                       running server's network
 #   host/bin/game-client gpu-check      Vulkan device, OpenGL renderer, vkcube
 #   host/bin/game-client steam [args]   start Steam on the display (sign-in is the
-#                                       owner's, through the viewer)
+#                                       owner's, with a QR code; host/README.md)
 #   host/bin/game-client play [args]    start the game through Steam as a client of
 #                                       the server at 127.0.0.1 with the server's addon
 #   host/bin/game-client shot [name] [file]
 #                                       screenshot into ~/stavka/client/evidence on the
 #                                       host; with a file, also copy the PNG there
-#   host/bin/game-client xdo <args>     xdotool on the display (clicks, keys)
+#   host/bin/game-client act <step>...  keyboard and mouse: a list of steps, each one
+#                                       argument ('move 960 540' 'click'); without a
+#                                       step, the steps there are
+#   host/bin/game-client type           for a person: asks for one line without showing
+#                                       it and types it where the cursor is; it is
+#                                       not stored or logged
+#   host/bin/game-client windows        the windows, and which workspace is shown
+#   host/bin/game-client show <steam|game>  show that workspace
 #   host/bin/game-client capture <start|stop|status|privacy> <stream-id> [args]
 #                                       client-capture in the container: a continuous
 #                                       recording of the display and the game's sound
 #                                       into ~/stavka/client/evidence/capture/<stream-id>
 #   host/bin/game-client stage <stream-id> [dir]
-#                                       copy the closed segments and the stream's
+#                                       copy the video and the stream's
 #                                       metadata to dir (default output/battle-capture/
 #                                       <stream-id> in this checkout) and check them
 #   host/bin/game-client exec <cmd>     a command inside the client container
 #   host/bin/game-client logs           the display's and Steam's recent output
 #
-# Two containers from one image, localhost/stavka/game-client:latest:
-#   stavka-game-client       Xvnc on the GPU, Steam, Proton, the game. It joins the
-#                            network namespace of reforger-server, so the game server
-#                            is 127.0.0.1:2001 for it and neither container publishes
-#                            a game port. It opens no port; its VNC is a Unix socket.
-#   stavka-game-client-view  noVNC, published on the host's 127.0.0.1:6080 only.
+# One container, stavka-game-client, from localhost/stavka/game-client:latest:
+# a headless display on the GPU, Steam, Proton and the game. It joins the network
+# namespace of reforger-server, so the game server is 127.0.0.1:2001 for it, and
+# it opens no port.
 # State is under ~/stavka/client on the host, owner-only.
 set -eu
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,7 +55,6 @@ image="${STAVKA_CLIENT_IMAGE:-localhost/stavka/game-client:latest}"
 [[ "$image" =~ ^localhost/stavka/game-client:[A-Za-z0-9_.-]+$ || "$image" =~ ^(sha256:)?[0-9a-f]{64}$ ]] \
   || { echo "game-client: STAVKA_CLIENT_IMAGE takes localhost/stavka/game-client:<tag> or a full image id" >&2; exit 64; }
 client="stavka-game-client"
-view="stavka-game-client-view"
 # STAVKA_CLIENT_SERVER: the game server container whose network the client
 # joins (default the live one). STAVKA_CLIENT_ADDONS: the directory it mounts
 # at /addons, which must be the one that server loads its addons from: the
@@ -65,7 +69,6 @@ if [ "$addons_dir" != "stavka/agent/addons" ]; then
     || { echo "game-client: STAVKA_CLIENT_ADDONS takes stavka/agent/addons or a path under stavka/test/ (no . or .. segments)" >&2; exit 64; }
 fi
 state="stavka/client"
-view_port=6080
 # The game: Steam app, the addon's project id, and the launch parameters that
 # make it a client of the server on this network namespace's loopback.
 app_id=1874880
@@ -87,9 +90,6 @@ quote() { local out="" arg; for arg in "$@"; do out+=" $(printf '%q' "$arg")"; d
 
 cmd="${1:-}"
 [ "$#" -gt 0 ] && shift
-
-viewer="http://127.0.0.1:$view_port/vnc.html?autoconnect=1&resize=scale"
-[ "$host" = local ] || viewer="ssh -N -L $view_port:127.0.0.1:$view_port $host, then $viewer"
 
 start_script="set -eu
 mkdir -p ~/$state/home ~/$state/run ~/$state/evidence
@@ -122,24 +122,15 @@ podman run -d --rm --name $client \
   -v ~/$state/evidence:/evidence \
   -v ~/$addons_dir:/addons:ro \
   $image >/dev/null
-if ! podman container exists $view; then
-  podman run -d --name $view \
-    -p 127.0.0.1:$view_port:$view_port \
-    --userns=keep-id --user \$uid:\$gid \
-    --security-opt label=disable \
-    -v ~/$state/run:/run/stavka-client \
-    $image /usr/local/bin/client-view >/dev/null
-fi
 echo \"game-client: $client runs image \$(podman inspect $client --format '{{.Image}}')\"
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-  [ -S ~/$state/run/vnc.sock ] && break
+for attempt in \$(seq 1 40); do
+  [ -S ~/$state/run/hand.sock ] && break
   sleep 0.5
 done
-[ -S ~/$state/run/vnc.sock ] || { podman logs --tail 20 $client >&2; echo 'game-client: the display did not start' >&2; exit 70; }
-echo 'game-client: started. Viewer: $viewer'"
+[ -S ~/$state/run/hand.sock ] || { tail -n 20 ~/$state/run/sway.log ~/$state/run/hand.log >&2; echo 'game-client: the display did not start' >&2; exit 70; }
+echo 'game-client: started'"
 
 stop_script="podman rm -f -t 20 $client >/dev/null 2>&1 || true
-podman rm -f -t 5 $view >/dev/null 2>&1 || true
 echo 'game-client: stopped'"
 
 case "$cmd" in
@@ -164,13 +155,13 @@ fi"
     ;;
   gpu-check) in_client "client-gpu-check" ;;
   steam)
-    in_client ". /run/stavka-client/session.env; nohup steam $(quote "$@") >/run/stavka-client/steam.log 2>&1 &"
-    echo "game-client: Steam is starting; watch it with shot or the viewer" >&2
+    in_client ". /run/stavka-client/session.env; nohup env -u WAYLAND_DISPLAY steam $(quote "$@") >/run/stavka-client/steam.log 2>&1 &"
+    echo "game-client: Steam is starting; watch it with shot" >&2
     ;;
   play)
     # -client: connect to the server on this machine (the shared loopback).
     # -addonsDir/-addons: the same loose addon directory the server loads.
-    in_client ". /run/stavka-client/session.env; nohup steam -applaunch $app_id -client $addon_args -window -noSplash $(quote "$@") >>/run/stavka-client/steam.log 2>&1 &"
+    in_client ". /run/stavka-client/session.env; nohup env -u WAYLAND_DISPLAY steam -applaunch $app_id -client $addon_args -window -noSplash $(quote "$@") >>/run/stavka-client/steam.log 2>&1 &"
     ;;
   shot)
     name="${1:-}"; file="${2:-}"
@@ -178,12 +169,24 @@ fi"
     echo "$host:~/$state/evidence/${path#/evidence/}"
     if [ -n "$file" ]; then on_host "cat ~/$state/evidence/$(printf '%q' "${path#/evidence/}")" > "$file"; fi
     ;;
-  xdo) in_client "xdotool $(quote "$@")" ;;
+  act) if [ "$#" -gt 0 ]; then in_client "client-hand act $(quote "$@")"; else in_client "client-hand steps"; fi ;;
+  type)
+    [ -t 0 ] || { echo "game-client: type is for a person at a terminal" >&2; exit 64; }
+    IFS= read -rs -p "Typed on the display, shown nowhere: " line; echo
+    printf '%s\n' "$line" | on_host "podman exec -i $client client-hand type"
+    ;;
+  windows)
+    in_client "swaymsg -t get_tree | jq -r '.. | objects | select(.type == \"workspace\" and .name != \"__i3_scratch\") | .name as \$w
+      | (.. | objects | select(.pid? and .window_properties?) | \"\(\$w): \(.window_properties.class) \\\"\(.name)\\\" \(.rect.width)x\(.rect.height)\(if .focused then \" focused\" else \"\" end)\")'
+      swaymsg -t get_workspaces | jq -r '.[] | select(.visible) | \"shown: \(.name)\"'"
+    ;;
+  show)
+    case "${1:-}" in steam|game) in_client "swaymsg workspace $1 >/dev/null" ;; *) echo "game-client: show takes steam or game" >&2; exit 64 ;; esac
+    ;;
   capture)
-    # CAPTURE_FPS, CAPTURE_SIZE, CAPTURE_QP, CAPTURE_SEGMENT and CAPTURE_ENCODER
-    # set here reach client-capture, which checks them.
+    # CAPTURE_FPS and CAPTURE_QP set here reach client-capture, which checks them.
     env=""
-    for v in CAPTURE_FPS CAPTURE_SIZE CAPTURE_QP CAPTURE_SEGMENT CAPTURE_ENCODER; do
+    for v in CAPTURE_FPS CAPTURE_QP; do
       [ -z "${!v:-}" ] || env+="$v=$(printf '%q' "${!v}") "
     done
     in_client "${env}client-capture $(quote "$@")"
@@ -203,52 +206,20 @@ fi"
     else
       ( umask 077 && mkdir -p "$dest" )
     fi
-    # Closed segments only: the muxer lists a segment once it is closed, so the
-    # open one of a running capture, or one an encoder crash left behind, is
-    # never copied. Read by client-capture's rule: every row complete
-    # ("seg-NNNNN.mkv,%f,%f"), the last one with or without its newline, the
-    # names seg-00000.mkv, seg-00001.mkv, ... in order. A truncated or
-    # malformed row, a path, a repeat or a gap stops the copy. No list at all
-    # is a running capture before its first segment closed: metadata only.
-    csv="$(on_host "cat ~/$src/segments.csv 2>/dev/null" || true)"
-    row='^(seg-[0-9]{5}\.mkv),-?[0-9]+\.[0-9]{6},-?[0-9]+\.[0-9]{6}$'
-    i=0; names=""
-    if [ -n "$csv" ]; then
-      while IFS= read -r line || [ -n "$line" ]; do
-        [[ "$line" =~ $row && "${BASH_REMATCH[1]}" = "$(printf 'seg-%05d.mkv' "$i")" ]] \
-          || { echo "game-client: segments.csv of $id line $((i + 1)) is '$line' where a complete row for seg-$(printf '%05d' "$i").mkv belongs; nothing staged" >&2; exit 70; }
-        names+="${BASH_REMATCH[1]}"$'\n'; i=$((i + 1))
-      done <<< "$csv"
-    fi
-    # A closed segment never changes, so the usual size-and-time check skips
-    # one already here. The sidecars change (a privacy entry rewrites
-    # privacy.json and SHA256SUMS, possibly within the second and at the same
-    # size), so they are always copied again.
-    printf '%s' "$names" \
-      | rsync -a --chmod=D700,F600 --files-from=- -e "$ssh_cmd" "$host:$src/" "$dest/"
-    # A SHA256SUMS staged earlier is never checked against newer files.
-    rm -f "$dest/SHA256SUMS"
-    printf '%s\n' segments.csv capture.json clock.csv privacy.json ffmpeg.log stop.txt SHA256SUMS \
-      | rsync -a --ignore-times --chmod=D700,F600 --files-from=- --ignore-missing-args -e "$ssh_cmd" "$host:$src/" "$dest/"
-    if [ -f "$dest/stop.txt" ] && [ "$i" -eq 0 ]; then
-      echo "game-client: $id was stopped with no closed segment; nothing to stage" >&2
-      exit 70
-    elif [ -f "$dest/stop.txt" ] && [ ! -f "$dest/SHA256SUMS" ]; then
-      echo "game-client: $id was stopped but has no SHA256SUMS; its stop failed, see ffmpeg.log and client-capture's message" >&2
-      exit 70
-    elif [ -f "$dest/stop.txt" ]; then
-      # Every file SHA256SUMS lists must be here and match: an incomplete copy fails.
-      ( cd "$dest" && sha256sum --check --quiet --strict SHA256SUMS ) \
-        || { echo "game-client: staged $id in $dest does not match its SHA256SUMS" >&2; exit 70; }
-      echo "game-client: staged $id in $dest, checksums match"
-    else
-      echo "game-client: $id has not been stopped; staged its closed segments so far in $dest, without checksums"
-    fi
+    on_host "[ -f ~/$src/SHA256SUMS ]" \
+      || { echo "game-client: $id has not been stopped; nothing to stage" >&2; exit 70; }
+    # The videos never change after the stop. The small files beside them do, and
+    # one that was written again within the same second has the same time.
+    rsync -a --chmod=D700,F600 --include 'video.*' --exclude '*' -e "$ssh_cmd" "$host:$src/" "$dest/"
+    rsync -a --ignore-times --chmod=D700,F600 --exclude 'video.*' --exclude recorder.pid -e "$ssh_cmd" "$host:$src/" "$dest/"
+    ( cd "$dest" && sha256sum --check --quiet --strict SHA256SUMS ) \
+      || { echo "game-client: staged $id in $dest does not match its SHA256SUMS" >&2; exit 70; }
+    echo "game-client: staged $id in $dest, checksums match"
     ;;
   exec) in_client "$(quote "$@")" ;;
   logs)
-    on_host "podman logs --tail 20 $client; tail -n 40 ~/$state/run/xvnc.log ~/$state/run/steam.log 2>/dev/null"
+    on_host "podman logs --tail 20 $client; tail -n 40 ~/$state/run/sway.log ~/$state/run/hand.log ~/$state/run/steam.log 2>/dev/null"
     ;;
-  -h|--help|help|'') sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help|'') sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "game-client: unknown command $cmd" >&2; exit 64 ;;
 esac

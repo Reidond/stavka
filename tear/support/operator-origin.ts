@@ -369,6 +369,7 @@ const answers = (
     ["GET", session, () => [200, detail]],
     ["GET", native, () => [200, { ...detail, summary: summary(seat) }]],
     ["PUT", `${native}/mode`, (body) => [200, summary({ ...seat, mode: field(body, "mode") })]],
+    ["DELETE", session, () => [200, { session_id: SESSION, faction: FACTION }]],
     ["PUT", `${session}/grant`, () => [200, summary()]],
     ["DELETE", `${session}/grant`, () => [200, summary({ grant: null, mode: "rule" })]],
     ["PUT", `${session}/mode`, (body) => [200, summary({ mode: field(body, "mode") })]],

@@ -162,7 +162,7 @@ class StavkaRuntime
     if (config.hqMode)
     {
       hq = new StavkaHq(config, registry);
-      if (!hq.Hold()) { hq = null; Print("[Stavka] HQ mode could not start; bridge disabled, the game is vanilla.", LogLevel.ERROR); return false; }
+      if (!hq.Hold()) { hq = null; Print(Tag() + "HQ mode could not start; bridge disabled, the game is vanilla.", LogLevel.ERROR); return false; }
       registry.hq = hq;
       hqStartedAt = registry.Now();
     }
@@ -223,7 +223,7 @@ class StavkaRuntime
         if (pendingBody.IsEmpty())
         {
           active = false;
-          Print("[Stavka] Terrain extraction failed; bridge stopped. Check world bounds and resolution.", LogLevel.ERROR);
+          Print(Tag() + "Terrain extraction failed; bridge stopped. Check world bounds and resolution.", LogLevel.ERROR);
           return;
         }
       }
@@ -242,13 +242,13 @@ class StavkaRuntime
     if (pendingBody.IsEmpty())
     {
       active = false;
-      Print("[Stavka] Empty protocol envelope; bridge stopped before POST. Tick " + tick.ToString(), LogLevel.ERROR);
+      Print(Tag() + "Empty protocol envelope; bridge stopped before POST. Tick " + tick.ToString(), LogLevel.ERROR);
       return;
     }
     if (pendingBody.Length() > StavkaWire.MAX_BYTES)
     {
       active = false;
-      Print("[Stavka] Protocol envelope exceeds native REST limit; bridge stopped.", LogLevel.ERROR);
+      Print(Tag() + "Protocol envelope exceeds native REST limit; bridge stopped.", LogLevel.ERROR);
       return;
     }
     generation++;
@@ -257,7 +257,7 @@ class StavkaRuntime
     int sent = transport.Post(this, generation, config, pendingPath, pendingBody);
     if (sent == StavkaRestTransport.NO_CONTEXT) { Fail(0); return; }
     if (sent == StavkaRestTransport.HEADERS_REJECTED)
-    { busy = false; active = false; Print("[Stavka] REST headers rejected.", LogLevel.ERROR); return; }
+    { busy = false; active = false; Print(Tag() + "REST headers rejected.", LogLevel.ERROR); return; }
   }
 
   void Response(int requestGeneration, int status, string body)
@@ -338,6 +338,11 @@ class StavkaRuntime
         reportOutcome = true;
         Print(Tag() + "The stock mission's outcome will be reported at its end.", LogLevel.NORMAL);
       }
+      if (reply.reportEndedTasks && hq && !hq.reportEnded)
+      {
+        hq.reportEnded = true;
+        Print(Tag() + "HQ: how each native task ends will be reported (ended_tasks).", LogLevel.NORMAL);
+      }
       if (reply.reportPlayerControl && !StavkaGroupState.s_bReportPlayerControl)
       {
         StavkaGroupState.s_bReportPlayerControl = true;
@@ -374,6 +379,7 @@ class StavkaRuntime
         Print(Tag() + "HQ: the grant ended; the bridge goes on asking for a new one every " + HQ_GRANT_WAIT_SECONDS.ToString() + " s.", LogLevel.NORMAL);
         hq.Yield("grant ended, Commander mode " + reply.mode);
       }
+      if (hq) hq.Tell(reply.intent);
       forceFull = reply.full;
       if (tick == 0) Print(Tag() + "First snapshot acknowledged.", LogLevel.NORMAL);
       else if (tick % 60 == 0) Print(Tag() + "Snapshot acknowledged: tick=" + tick.ToString(), LogLevel.NORMAL);

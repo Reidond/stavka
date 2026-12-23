@@ -400,9 +400,10 @@ within 300 s of the bridge starting (`HQ_GRANT_WINDOW_SECONDS`), the seat is
 lent to the game's AI commander (`StavkaHq.Yield`): its own fill makes the
 tasks and a player may take the role, as in a game without the addon. The
 bridge goes on with one tick every 30 s (`HQ_GRANT_WAIT_SECONDS`), so a grant
-given at any time of the match still takes the seat, within half a minute. Each
-mission needs its own grant, and a world the process loads again is a new
-mission, so this is also what a second match of an evening does.
+given at any time of the match still takes the seat, within half a minute. A
+world the process loads again is a new mission. A second match of an evening
+does the same, unless the first one's grant covers later missions too
+(`PRODUCT.md` section 5.3): then its first reply says `llm`.
 
 **When a grant ends.** A reply after a grant says `rule`: the grant expired, was
 revoked, spent its requests or was switched to rules. The seat is lent in the
@@ -412,15 +413,17 @@ grant. A new grant in the same match takes the seat again; so does a switch back
 to `llm` under a grant that still runs.
 
 **When the Commander does not answer.** After three failed requests in a row
-(`HQ_FAILURES`; a reply late by 25 s is one), about six seconds of quick
-errors, the seat is lent to the game's AI commander in the same way, so the
-faction is not left waiting. The bridge does not stop: it sends the same
-request again after 8, 16, 32 and then every 60 s. Squads, construction and
-logistics pause as in any lapse of control. The Commander keeps a silent
-session, its epoch and its grant, and answers a tick it already took with the
-stored reply, so no new connect is needed. A reply that says `rule` after a
-grant ends the grant as above. A seat lent without a grant stays the game's
-until one comes, and the bridge asks for it every 30 s as above.
+(`HQ_FAILURES`; a reply late by 25 s is one), about six seconds of quick errors,
+the seat is lent to the game's AI commander in the same way, so the faction is
+not left waiting. The bridge does not stop: it sends the same request again
+after 8, 16, 32 and then every 60 s. Squads, construction and logistics pause as
+in any lapse of control. A leased squad stays with its truck or its build for up
+to 300 s (`StavkaHqSquads.LENT_SECONDS`) and goes on with it when the seat is
+back. The Commander keeps a silent session, its epoch and its grant, and answers
+a tick it already took with the stored reply, so no new connect is needed. A
+reply that says `rule` after a grant ends the grant as above. A seat lent
+without a grant stays the game's until one comes, and the bridge asks for it
+every 30 s as above.
 
 **When the Commander has no model.** After three failed model calls, a rate
 limit or a rejected key the Commander answers `degraded` for two minutes or
@@ -485,6 +488,50 @@ the log:
 [Stavka] HQ: takeover; the USSR map header reads AI (Stavka) at r1.
 [Stavka] HQ: the USSR map header is the game's own again.
 ```
+
+**What the general wants.** Under the commander's name in the same header the
+players of the side read the general's own sentence, such as "Take Laruns, then
+the relay on the hill." It comes with the tick reply
+(`commander_status.intent`, "What the seat wants" in
+`packages/protocol/README.md`) and is there only while Stavka is in control.
+`StavkaWire.IsPlayersLine` lets through one line of plain text, and the widget
+looks up no string table, so nothing in it is read as markup.
+
+The line is no replicated property. The server sends it to each player of the
+side alone (`SCR_CampaignFactionCommanderPlayerComponent.StavkaSendIntent`, an
+owner RPC), looks once a second who is on which side, and takes it back from a
+player who leaves the side. The other side's machines never receive it. The
+server's log and the client's:
+
+```text
+[Stavka] HQ: the players of US read: Take Laruns, then the relay on the hill.
+[Stavka] HQ intent for this player (US): Take Laruns, then the relay on the hill.
+```
+
+**What the players of the side are told.** A player whose side Stavka commands
+sees the game's own popup (`SCR_PopUpNotification`, the one of a new
+objective), for 8 s:
+
+| When                                                  | Popup                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Stavka took the seat, or the player joined after that | **Stavka's AI commands your side** A language model chooses your side's new objectives.                 |
+| The seat is lent to the game's AI, or given back      | **The game's AI commands your side for now** Stavka's AI gives no orders until it is back.              |
+| A player took the role from Stavka                    | **Stavka's AI has handed over command** It gives no orders while a player commands your side.           |
+| Stavka is back                                        | **Stavka's AI commands your side again** A language model chooses your side's new objectives.           |
+
+- A new holder is told of after 30 s in the seat, a player after 5 s. So a lapse
+  of half a minute says nothing.
+- After a notice the next one waits 180 s, and is not shown when the seat is back
+  by then. Only that a player took over does not wait.
+- What passes between the game's AI and a player is left to the game, which has a
+  radio line for it. A side Stavka never commanded is told nothing.
+
+Each client decides this for its own player from the replicated bit and the
+game's commander id (`StavkaHqSeatComponent.TellPlayer`, `StavkaHqSeatNotice`).
+The server sends nothing for it, and the other side's players see nothing. The
+player's own setting "show notifications" turns it off, and an open map covers
+it, as with every popup of the game. The client's log has the line
+`[Stavka] HQ notice to this player (US): …`.
 
 **Start parameters.** These override the profile for one game process, so an
 isolated server can use the operator's profile read-only: `-stavkaHqMode 1`,
@@ -564,6 +611,32 @@ tick and an outcome tick never carry the last moving activity, and an ended
 task drops out. After the release no seat-change event fires and nothing
 claims the seat back; the release event alone ends Stavka's work. A player
 in the role is not a release: tasks stay the provider's.
+
+**How a task ended.** The game sets a task's final state and deletes the task in
+the same frame, so a look once a second only finds it gone. The seat therefore
+listens to `SCR_Task.GetOnTaskStateChanged()`. To a Commander that sent
+`config_updates.report_ended_tasks` it says on `hq.ended_tasks` how each task it
+reported ended, on every tick until one is acknowledged, at most the newest 16:
+
+```json
+{"task_id":"US_SeizeCampaignMilitaryBase_47","kind":"seize","target_id":"base-Farm","outcome":"cancelled","reason":"the base is out of the faction's radio reach"}
+```
+
+`outcome` is the state the game set: `completed`, `failed` or `cancelled`.
+`deleted` is a task that is gone with no final state seen. The game keeps no
+reason, so `reason` is only what can be read from it at that moment:
+
+| `reason`                                       | Read from                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------ |
+| `the base is the faction's`                    | A completed Seize task whose base the faction holds          |
+| `the base is out of the faction's radio reach` | A cancelled Seize task: `IsHQRadioTrafficPossible()` is false |
+| `a player held the faction's commander role`   | Any other end while the role was a player's                  |
+| `Stavka cancelled it: <why>`                   | Construction gave the Establish task up (its own section)    |
+
+The second and third can both hold; then both are given, with `; ` between them.
+Anything else, such as a Game Master's cancel, has no reason. A task still live
+when the seat is given back for good is not followed further. In the log:
+`[Stavka] HQ US task US_SeizeCampaignMilitaryBase_47 ended: cancelled (…).`
 
 **For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the
 unreleased seat or null; `InControl()` is false while it is lent to the game. `GetOnTaskMade()` is invoked (faction, task id, base)
@@ -807,9 +880,9 @@ stopped one, with its counters.
   (a WARNING).
 - `GetOnLeaseEnded()` is invoked with (faction, squad id, lessee, why) when the
   game ends a lease. `why` is `player` (a player holds the squad or a
-  soldier), `suspended` (a player commander or the grant paused),
-  `released` (the seat was given back) or `lost` (no live soldier in its
-  group). After it, a Return is refused.
+  soldier), `suspended` (a player commander, the grant ended, or the seat was
+  lent for longer than 300 s), `released` (the seat was given back) or `lost`
+  (no live soldier in its group). After it, a Return is refused.
 - `StavkaHqSquads.NavPoint(group, asked, halfExtents, out note)` is the
   soldier-navmesh point the squads use.
 - `ledger` holds one `StavkaHqRecruit` per recruitment: `squadId`, `payer`,
@@ -1051,8 +1124,8 @@ the task and any layout stay with the game, reported read only. While such a
 task lives no second Establish is offered or paid; what happens to it once a
 player gives the role back is below. The game ending its task after placement
 stops work the same way. A short lapse of control with no seat event pauses;
-after 10 s the build is released, and settled like a takeover once the seat is
-back.
+after 10 s, or 300 s when the seat is only lent under a live grant, the build is
+released, and settled like a takeover once the seat is back.
 A task is cancelled through the game only while the live seat is Stavka's.
 A stuck step ends after 240 s, and so does any build with 240 s of control
 (paused time excluded) and no real progress: a stage advance, a new closest
@@ -1068,8 +1141,8 @@ at all: the task stays, and another truck and crew are asked for. When none can
 be had for 60 s the task is cancelled, and options come back as soon as a truck
 is free again; the third time at one task they come back after 300 s, so a
 player cannot make Stavka buy crews without end. A delivery that ended because
-the seat was taken or lent counts as no failure at all: once the seat is back
-its task is cancelled, and options come back at once.
+the seat was taken, or lent for longer than 300 s, counts as no failure at all:
+once the seat is back its task is cancelled, and options come back at once.
 
 **A paid layout and its crews.** Once the layout is paid for, a crew that got
 nowhere, was lost or was taken by a player is not the end of the build. The
@@ -1442,8 +1515,9 @@ game's task live and read-only, and its `Done("player")` or
 
 If Stavka's control lapses without a seat event (a brief `InControl()` false
 before the seat poll), the delivery pauses: its waypoints come off at once,
-and after 10 s the lease goes back too. Control back in time resumes the
-stage; back after the lease went home, the task is reported `no_squad` once.
+and after 10 s the lease goes back too, unless the seat is only lent
+(`StavkaHqSquads.Lent`). Control back in time resumes the stage; back after the
+lease went home, the task is reported `no_squad` once.
 A stopped delivery that construction has not finished 5 s after Stavka is in
 control again returns its lease and is reported once, so no build waits
 forever. Nothing is reported while a player holds the seat.

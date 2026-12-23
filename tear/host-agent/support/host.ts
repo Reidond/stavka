@@ -58,6 +58,8 @@ export type Call =
    * the server, or its restart, an operator prunes all builds the rule lets go.
    */
   | { readonly as: "install-pruned"; readonly at: "json" | "restart"; readonly body: unknown }
+  /** The game process that runs now takes longer to stop than an install of one second waits. */
+  | { readonly as: "slow-stop" }
   /** Lets wall-clock time pass: nothing is sent. */
   | { readonly as: "wait"; readonly ms: number };
 
@@ -158,6 +160,10 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
   if (call.as === "game") {
     if (call.build === undefined) agent.podman.game = call.game;
     else agent.podman.games.set(call.build, call.game);
+    return { status: 0, body: null };
+  }
+  if (call.as === "slow-stop") {
+    agent.podman.slowToStop = true;
     return { status: 0, body: null };
   }
   if (call.as === "agent-restart") {

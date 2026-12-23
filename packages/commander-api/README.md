@@ -9,18 +9,19 @@ implements it with `HttpApiBuilder` and `apps/stavka` calls it with
 import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api";
 ```
 
-| Group      | Id             | Endpoint                                                  | Payload             | Success           |
-| ---------- | -------------- | --------------------------------------------------------- | ------------------- | ----------------- |
-| `game`     | `connect`      | `POST /v1/game/connect`                                   | `ConnectRequest`    | `ConnectResponse` |
-| `game`     | `map`          | `POST /v1/game/map`                                       | `MapRequest`        | `Acknowledgement` |
-| `game`     | `tick`         | `POST /v1/game/tick`                                      | `TickRequest`       | `TickResponse`    |
-| `game`     | `disconnect`   | `POST /v1/game/disconnect`                                | `DisconnectRequest` | `Acknowledgement` |
-| `operator` | `listSessions` | `GET /v1/sessions`                                        | —                   | `SessionList`     |
-| `operator` | `getSession`   | `GET /v1/sessions/:session_id/factions/:faction`          | —                   | `SessionDetail`   |
-| `operator` | `grantAi`      | `PUT /v1/sessions/:session_id/factions/:faction/grant`    | `GrantRequest`      | `SessionSummary`  |
-| `operator` | `revokeAi`     | `DELETE /v1/sessions/:session_id/factions/:faction/grant` | —                   | `SessionSummary`  |
-| `operator` | `setMode`      | `PUT /v1/sessions/:session_id/factions/:faction/mode`     | `ModeRequest`       | `SessionSummary`  |
-| `operator` | `getDebrief`   | `GET /v1/sessions/:session_id/factions/:faction/debrief`  | —                   | `Debrief`         |
+| Group      | Id              | Endpoint                                                  | Payload             | Success            |
+| ---------- | --------------- | --------------------------------------------------------- | ------------------- | ------------------ |
+| `game`     | `connect`       | `POST /v1/game/connect`                                   | `ConnectRequest`    | `ConnectResponse`  |
+| `game`     | `map`           | `POST /v1/game/map`                                       | `MapRequest`        | `Acknowledgement`  |
+| `game`     | `tick`          | `POST /v1/game/tick`                                      | `TickRequest`       | `TickResponse`     |
+| `game`     | `disconnect`    | `POST /v1/game/disconnect`                                | `DisconnectRequest` | `Acknowledgement`  |
+| `operator` | `listSessions`  | `GET /v1/sessions`                                        | —                   | `SessionList`      |
+| `operator` | `getSession`    | `GET /v1/sessions/:session_id/factions/:faction`          | —                   | `SessionDetail`    |
+| `operator` | `forgetSession` | `DELETE /v1/sessions/:session_id/factions/:faction`       | —                   | `ForgottenSession` |
+| `operator` | `grantAi`       | `PUT /v1/sessions/:session_id/factions/:faction/grant`    | `GrantRequest`      | `SessionSummary`   |
+| `operator` | `revokeAi`      | `DELETE /v1/sessions/:session_id/factions/:faction/grant` | —                   | `SessionSummary`   |
+| `operator` | `setMode`       | `PUT /v1/sessions/:session_id/factions/:faction/mode`     | `ModeRequest`       | `SessionSummary`   |
+| `operator` | `getDebrief`    | `GET /v1/sessions/:session_id/factions/:faction/debrief`  | —                   | `Debrief`          |
 
 ## Decisions
 
@@ -52,6 +53,19 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   session keeps what it stored, answers under its own path and is listed
   again when its game comes back. A session that is not connected can still
   be past the 200: it is listed again when its game connects.
+- **`forgetSession` removes a session that is not connected**: everything its
+  object stored, its earlier matches included, and its row in the list. While
+  its game is connected (the summary's `connected`) it is a 409
+  `SESSION_CONNECTED` and nothing is touched. A session and faction that
+  stored nothing is a 404, unless only a row was left of it: that row goes and
+  the answer is the 200. A game that connects under the same names afterwards
+  starts a new session, also in the same mission epoch. All the object keeps
+  is the numbers the session's commands and model requests had reached. The
+  new session goes on from them, because the game holds a receipt for every
+  command id and the inference service an answer for every request id: no
+  `c<epoch>-<seq>` and no request id of these names comes twice. The answer
+  to a model call that was still out when the session was forgotten is
+  dropped, whether or not a new session has begun by then.
 - **A grant is one object per session and faction**: `mission_epoch`,
   `request_budget`, `expires_at_ms`, `granted_by`. `PUT` replaces it, `DELETE`
   removes it, and both return the `SessionSummary`. A grant for another epoch
@@ -70,12 +84,20 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   Commander. `llm` without a live grant is a 409 `GRANT_REQUIRED`.
 - **`SessionSummary` says why a model path is paused.** `degraded` is set while
   the general's tier is limited, unauthenticated or failing (the mode is then
-  `degraded`, or `llm` again during the one-call retry); `sergeants_suspended`
+  `degraded`, or `llm` again during the one-call retry; on a native seat it
+  stays `degraded` until that call succeeds); `sergeants_suspended`
   is set while only the sergeant tier is, and the mode stays `llm`. Each is a
   `ModelPause`: `reason`, `since_ms`, `until_ms` (when it is tried again) and
   `flagged` (a key was rejected; the operator has to act). `SessionDetail.notes`
   is the session's own log of mode changes, newest first, at most 50. All three
   keys are optional on the wire: a Commander from before them sends none.
+- **`SessionDetail.earlier_matches` is what is left of the matches before.** A
+  restart of the game starts a new mission epoch, and `notes` and
+  `summary.outcome` start empty with it. The ended one is kept as an
+  `EarlierMatch`: epoch, map, last tick, outcome and its notes; newest first,
+  at most `EARLIER_MATCH_LIMIT` (20). An epoch with no tick and no outcome
+  is not kept, also under a grant, so a game that dies at every start pushes no
+  match out. Matches from before a Commander that keeps them are not in it.
 - **`endMission` is the owner's end of a mission**: `POST …/end` with the
   `mission_epoch` (another epoch is a 409 `STALE_EPOCH`) and `ended_by`, the
   Access identity the app verified. The Commander marks the mission ended,

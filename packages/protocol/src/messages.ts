@@ -15,6 +15,7 @@ import {
   PositiveFinite,
   PositiveInteger,
   PROTOCOL_VERSION,
+  PlayersLine,
   Text,
   uniqueBy,
 } from "./primitives";
@@ -181,6 +182,12 @@ export const ConfigUpdates = Schema.Struct({
    * update ignores it and never sends the key.
    */
   report_outcome: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `true` asks the addon to report how each native task ended
+   * (`hq.ended_tasks`), for the rest of the game process. An addon that does
+   * not know this update ignores it and never sends the key.
+   */
+  report_ended_tasks: Schema.optionalKey(Schema.Boolean),
 });
 export type ConfigUpdates = typeof ConfigUpdates.Type;
 
@@ -190,6 +197,13 @@ export const CommanderStatus = Schema.Struct({
   decision_pending: Schema.Boolean,
   active_groups: Natural,
   doctrine: Text,
+  /**
+   * What the model in the faction's native seat wants now, for the players of
+   * that faction and nobody else (`packages/protocol/README.md`, "What the
+   * seat wants"). Only in an `hq_mode` epoch, in mode `llm`, while the seat is
+   * `vacant`. An addon that does not know the key ignores it.
+   */
+  intent: Schema.optionalKey(PlayersLine),
 });
 export type CommanderStatus = typeof CommanderStatus.Type;
 
