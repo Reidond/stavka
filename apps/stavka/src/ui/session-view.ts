@@ -35,9 +35,7 @@ export const noMatchingSessions = "No matching sessions";
 
 /** When a grant can still reach the seat in a native-seat epoch (`mods/Stavka/README.md`, "When the seat goes back to the game"). */
 const HQ_GRANT_WINDOW =
-  "A grant reaches the seat at any time of the mission, unless an earlier grant ended, was revoked or was switched to rules: then the seat stays with the game until a new mission. Without a grant the game's own AI commander acts from 5 minutes after the bridge started, and a later grant takes the seat within half a minute.";
-
-const HQ_RETURN_FINAL = "a new grant does not take it back; that needs a new mission.";
+  "A grant reaches the seat at any time of the mission, also after an earlier grant ended. Without a grant the game's own AI commander acts from 5 minutes after the bridge started, and a later grant takes the seat within a minute.";
 
 /** While no model answers, the bridge lends the seat and keeps asking (the same section of `mods/Stavka/README.md`). */
 const HQ_LENT =
@@ -75,15 +73,15 @@ export const revokeDialog = (
   title: `Revoke AI for ${session} · ${faction}?`,
   description:
     summary?.hq_mode === true
-      ? `The grant ends immediately and the commander seat goes back to the game's own AI commander for the rest of this mission: ${HQ_RETURN_FINAL} Without a new grant, the mission debrief will use no model.`
+      ? "The grant ends immediately and the commander seat goes back to the game's own AI commander. A new grant takes it again within a minute. Without a new grant, the mission debrief will use no model."
       : "The rule commander takes over and the grant ends immediately. Without a new grant, the mission debrief will use no model.",
   action: "Revoke AI",
 });
 
 /**
- * The dialog before a native seat is switched to rules, which gives the seat
- * up for the rest of the mission as a revoke does; `null` on a squad session,
- * where the owner can switch back.
+ * The dialog before a native seat is switched to rules, which hands the seat
+ * to the game's own AI commander as a revoke does; `null` on a squad session,
+ * where the rule commander takes over at once.
  */
 export const rulesDialog = (
   session: string,
@@ -94,7 +92,8 @@ export const rulesDialog = (
     ? {
         action: "Switch to rules",
         title: `Switch ${session} · ${faction} to rules?`,
-        description: `The commander seat goes back to the game's own AI commander for the rest of this mission: ${HQ_RETURN_FINAL}`,
+        description:
+          "The commander seat goes back to the game's own AI commander. Switching to LLM again, or a new grant, takes it back within a minute.",
       }
     : null;
 
@@ -358,7 +357,8 @@ export const hqControl = (detail: {
     return {
       word: "GAME AI",
       text: "The game's AI commander has the seat again.",
-      detail: `The seat went back to the game when the grant ended or the session was switched to rules: ${HQ_RETURN_FINAL}`,
+      detail:
+        "The game has the seat since the grant ended or the session was switched to rules. A new grant takes it back within a minute.",
       tone: "muted",
     };
   return {

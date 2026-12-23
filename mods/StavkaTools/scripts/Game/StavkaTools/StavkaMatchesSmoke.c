@@ -213,7 +213,7 @@ class StavkaMatchesSmoke
       Check(!first.IsEmpty() && !first.Contains("\"capturable\"") && !first.Contains("\"controllable\""), "second match: the first tick has no key only the first match's Commander asked for");
       Check(first.Contains("\"seat\":\"vacant\"") && first.Contains("\"tasks\":[]") && first.Contains("\"command_results\":[]"), "second match: the first tick has none of the first match's tasks or receipts");
       Check(Holds() && !hq.InControl() && !Header(), "second match: the new bridge has the seat, and without a grant nothing says Stavka");
-      Check(StavkaHqSquads.Running(FACTION) == null, "second match: no squad execution of the first match goes on");
+      Check(StavkaHqSquads.Running(FACTION) == null && StavkaHqSquads.Last(FACTION) == null, "second match: no squad execution of the first match is left");
       Check(!SCR_CampaignSeizingComponent.s_bStavkaAISeizing, "second match: bases need a player");
       nextAt = SETTLE_SECONDS;
       phase = 21;

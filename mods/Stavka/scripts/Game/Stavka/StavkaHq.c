@@ -299,11 +299,11 @@ class StavkaHq
     return true;
   }
 
-  // The Commander cannot be reached, or has no model (mode "degraded"): the
-  // game's AI commander acts in the seat meanwhile, so nobody waits. Not a
-  // release: the bridge goes on, and takes the seat again under a live grant
-  // (Retake). Squads, construction and logistics pause by InControl(), as in
-  // any lapse of control.
+  // The Commander cannot be reached, has no model (mode "degraded") or no
+  // grant (none came in the window, or it ended): the game's AI commander acts
+  // in the seat meanwhile, so nobody waits. Not a release: the bridge goes on,
+  // and takes the seat again under a live grant (Retake). Squads, construction
+  // and logistics pause by InControl(), as in any lapse of control.
   void Yield(string why)
   {
     if (released || yielded) return;

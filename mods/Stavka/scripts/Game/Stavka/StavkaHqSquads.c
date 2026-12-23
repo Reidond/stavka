@@ -249,6 +249,18 @@ class StavkaHqSquads
   // Every recruitment this executor paid for, in order.
   ref array<ref StavkaHqRecruit> ledger = {};
 
+  // The executors of a world that was restarted without its game mode's end
+  // go: a new one starts with this world's first task.
+  static void ResetWorld()
+  {
+    if (s_Executors)
+    {
+      foreach (string key, StavkaHqSquads old : s_Executors) GetGame().GetCallqueue().Remove(old.Tick);
+    }
+    s_Executors = null;
+    s_Establish = null;
+  }
+
   // Subscribes once per process. Nothing acts until a task is made for a
   // seat whose connect accepted hq_squads.
   static void Subscribe()

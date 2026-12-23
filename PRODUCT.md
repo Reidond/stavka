@@ -785,10 +785,9 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
 - The Commander asks such an epoch for `report_outcome`. The first `outcome`
   (`winner_factions`, `end_reason`, `own_result` of `won`, `lost` or `none`)
   ends the side's mission.
-- A reply whose mode is `degraded` reaches such a game too. Its addon lends the
-  seat to the game's own AI commander and takes it again when the mode is `llm`
-  again. Only `rule` after a grant gives the seat back for the rest of the
-  mission (`mods/Stavka/README.md`).
+- A reply whose mode is `degraded` or `rule` reaches such a game too. Its
+  addon lends the seat to the game's own AI commander until a reply says `llm`
+  again (`mods/Stavka/README.md`).
 
 **Commands.** Each has a unique `command_id`, a `type` and `params`. The id is
 `c<mission_epoch>-<number>`, the number growing with every command of the
@@ -1004,18 +1003,19 @@ A base on which the player left a Seize task is offered to the model like any
 other; choosing it takes that task over, with the players assigned to it.
 A player in a squad or in the truck takes that squad or truck.
 
-**When the seat goes back to the game.** When the grant ends, on an HTTP 4xx that
-stops the bridge (section 7), and at mission end. The game's own fill resumes;
-no task is cancelled. Each mission needs a grant of its own, also the next one
-in the same process. At mission end the addon reports the game's own result.
+**When the seat goes back to the game.** On an HTTP 4xx that stops the bridge
+(section 7), and at mission end. The game's own fill resumes; no task is
+cancelled. Each mission needs a grant of its own, also the next one in the same
+process. At mission end the addon reports the game's own result.
 
-**When the seat is only lent.** When no grant arrives within 300 s, after three
-failed requests, and while the Commander has no model (`degraded`). Meanwhile
-the game's AI commander acts and players may take the role. The bridge goes on
-asking: a grant that arrives after the 300 s still takes the seat, within half a
-minute and at any time of the match, and under a live grant the addon takes the
-seat again, at most once a minute. The Seize tasks the game made meanwhile, and
-no player took, are withdrawn then.
+**When the seat is only lent.** When no grant arrives within 300 s, when the
+grant ends, after three failed requests, and while the Commander has no model
+(`degraded`). Meanwhile the game's AI commander acts and players may take the
+role. The bridge goes on asking: a grant that arrives after the 300 s, or after
+an earlier one ended, still takes the seat, within a minute and at any time of
+the match, and under a live grant the addon takes the seat again, at most once a
+minute. The Seize tasks the game made meanwhile, and no player took, are
+withdrawn then.
 
 **Known limits:**
 

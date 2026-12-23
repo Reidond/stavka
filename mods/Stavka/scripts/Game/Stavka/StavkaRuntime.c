@@ -75,10 +75,8 @@ class StavkaRuntime
   ref StavkaOpposition opposition;
   // The native HQ seat; null unless the profile or `-stavkaHqMode 1` asks.
   ref StavkaHq hq;
-  // HQ mode: when the bridge started, and whether it stops after the next
-  // acknowledged tick (a grant ended; that tick carries the last receipts).
+  // HQ mode: when the bridge started.
   float hqStartedAt;
-  bool hqStopAfterAck;
   // The stock mission ended (End). With a Commander that asked for the
   // outcome the bridge sends ticks carrying `mission.outcome` until one is
   // acknowledged, then disconnects with it; `endTick` is that tick.
@@ -90,9 +88,9 @@ class StavkaRuntime
   // How long the seat waits for a first grant before the game's AI commander
   // acts in it: time for players to join before the Commander is granted.
   static const float HQ_GRANT_WINDOW_SECONDS = 300;
-  // Seconds between ticks from then on, while the bridge waits for a grant
-  // that may come at any time of the match. Under the 60 s after which the
-  // Commander calls a session disconnected.
+  // Seconds between ticks from then on, and after a grant ended, while the
+  // bridge waits for a grant that may come at any time of the match. Under the
+  // 60 s after which the Commander calls a session disconnected.
   static const float HQ_GRANT_WAIT_SECONDS = 30;
   // Failed requests in a row after which the game's AI commander acts in the
   // seat, until the Commander answers again.
@@ -196,7 +194,7 @@ class StavkaRuntime
       registry.Refresh();
       if (opposition) opposition.Refresh(registry);
       if (hq) hq.Refresh();
-      if (hq && !hq.granted && !hq.released && !hq.yielded && !hqStopAfterAck && now > hqStartedAt + HQ_GRANT_WINDOW_SECONDS)
+      if (hq && !hq.granted && !hq.released && !hq.yielded && now > hqStartedAt + HQ_GRANT_WINDOW_SECONDS)
       {
         Print(Tag() + "HQ: no grant within " + HQ_GRANT_WINDOW_SECONDS.ToString() + " s of the bridge starting; the bridge goes on asking every " + HQ_GRANT_WAIT_SECONDS.ToString() + " s.", LogLevel.NORMAL);
         hq.Yield("no grant within " + HQ_GRANT_WINDOW_SECONDS.ToString() + " s");
@@ -280,6 +278,7 @@ class StavkaRuntime
       Fail(status);
       return;
     }
+    bool grantEnded;
     if (pendingPath == "/api/connect")
     {
       float interval;
@@ -324,12 +323,6 @@ class StavkaRuntime
         Stop();
         return;
       }
-      if (hqStopAfterAck)
-      {
-        active = false;
-        Print(Tag() + "HQ: last receipts delivered; bridge stopped.", LogLevel.NORMAL);
-        return;
-      }
       config.interval = StavkaWire.TickIntervalSeconds(reply.interval);
       if (reply.fullInterval > 0) config.fullInterval = Math.ClampInt(reply.fullInterval, 1, 120);
       if (reply.movementThreshold >= 0) config.movementThreshold = Math.Clamp(reply.movementThreshold, 0, 100);
@@ -356,8 +349,9 @@ class StavkaRuntime
       // to hear when the model is back. A seat lent then, or while the
       // Commander was silent, is taken again here, before the orders run.
       // Mode "rule" after a grant ends it before the commands run, so nothing
-      // is selected while the seat goes back to the game; the bridge sends one
-      // more tick with their receipts and stops.
+      // is selected while the seat goes back to the game. One more tick soon
+      // carries their receipts; then the bridge waits for a new grant as it
+      // did for the first.
       if (hq && !hq.released && reply.mode == "degraded")
       {
         hq.Yield("Commander mode degraded");
@@ -376,8 +370,9 @@ class StavkaRuntime
       else if (hq && !ended && reply.mode == "rule" && hq.granted)
       {
         hq.granted = false;
-        hq.Release("grant ended, Commander mode " + reply.mode);
-        hqStopAfterAck = true;
+        grantEnded = true;
+        Print(Tag() + "HQ: the grant ended; the bridge goes on asking for a new one every " + HQ_GRANT_WAIT_SECONDS.ToString() + " s.", LogLevel.NORMAL);
+        hq.Yield("grant ended, Commander mode " + reply.mode);
       }
       forceFull = reply.full;
       if (tick == 0) Print(Tag() + "First snapshot acknowledged.", LogLevel.NORMAL);
@@ -398,7 +393,7 @@ class StavkaRuntime
     nextRequest = registry.Now() + config.interval;
     // The game has the seat and nothing has been granted: the next tick only
     // asks for a grant.
-    if (pendingPath == "/api/tick" && hq && hq.yielded && !hq.released && !hq.granted) nextRequest = registry.Now() + Math.Max(config.interval, HQ_GRANT_WAIT_SECONDS);
+    if (pendingPath == "/api/tick" && !grantEnded && hq && hq.yielded && !hq.released && !hq.granted) nextRequest = registry.Now() + Math.Max(config.interval, HQ_GRANT_WAIT_SECONDS);
   }
 
   void Fail(int status)
@@ -507,7 +502,6 @@ class StavkaRuntime
     }
     snapshot.outcomeJson = outcome;
     ended = true;
-    hqStopAfterAck = false;
     endDeadline = registry.Now() + END_SECONDS;
     nextRequest = 0;
   }
@@ -552,8 +546,7 @@ modded class SCR_BaseGameMode
     SCR_CampaignSeizingComponent.s_bStavkaAISeizing = false;
     StavkaObjectiveState.s_bReportCapturable = false;
     StavkaGroupState.s_bReportPlayerControl = false;
-    // Squad execution follows the seats' events; it keeps no state across
-    // worlds that the reset above would need to clear.
+    StavkaHqSquads.ResetWorld();
     StavkaHqSquads.Subscribe();
     StavkaHqSquads.RegisterActivity();
     StavkaRuntime.StartAll(m_aStavkaRuntimes);

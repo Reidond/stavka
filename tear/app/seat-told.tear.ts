@@ -2,15 +2,16 @@
 // players (`mods/Stavka/README.md`, "When the seat goes back to the game" and
 // "What it reads"), in the built client over the built Workers
 // (`../support/owner-tab.ts`). A Commander whose model does not answer lends
-// the seat to the game and takes it again under the same grant; a revoke or a
-// switch to rules gives it up for the rest of the mission.
+// the seat to the game and takes it again under the same grant; after a revoke
+// or a switch to rules the game has it until a new grant.
 //
 // - lent-is-not-lost: while the session is degraded under its grant, nothing
-//   says that the seat is gone, or that the rules play a native one.
+//   says that the grant ended, or that the rules play a native one.
 // - rules-play-squads: of a degraded mission with squads of its own, the page
 //   says that the rule commander has it.
-// - lost-is-not-open: once the page says that a new grant does not take the
-//   seat back, it does not say that the model may select under one.
+// - a-grant-takes-it: while a running mission's native seat is without a model,
+//   before the first grant and after one was taken back, the page says that a
+//   grant takes the seat.
 // - unknown-is-not-zero: the game reports no count of the other side's
 //   players, and the page does not say there are none.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
@@ -26,7 +27,8 @@ type Act =
   | { readonly op: "players" };
 
 const page = ownerTabHost("{session}", 3);
-const GONE = "a new grant does not take it back";
+const ENDED = "since the grant ended";
+const OPEN = ["A grant reaches the seat at any time", "A new grant takes it back"];
 const RULES = "The rule commander has the session.";
 
 interface State {
@@ -87,24 +89,26 @@ export default test<Act, State, { page: typeof page }>({
     }
   },
   check(w) {
-    const { look, epoch } = w.snapshots.page;
+    const { look, epoch, summary } = w.snapshots.page;
     if (epoch === 0 || look.dialog !== null) return;
     const { text } = look;
     if (text.includes("Degraded: ")) {
       const native = w.state.seat === "native";
       assert(native || text.includes(RULES), "rules-play-squads", "the page names nobody");
-      const untrue = [GONE, ...(native ? [RULES] : [])].filter((each) => text.includes(each));
+      const untrue = [ENDED, ...(native ? [RULES] : [])].filter((each) => text.includes(each));
       assert(
         untrue.length === 0,
         "lent-is-not-lost",
         `the seat is lent, and the page says: ${untrue}`,
       );
     }
-    assert(
-      !(text.includes(GONE) && text.includes("the model may select under a grant")),
-      "lost-is-not-open",
-      "the page says both that the seat is gone and that it is open",
-    );
+    if (w.state.seat === "native" && summary?.mode === "rule") {
+      assert(
+        OPEN.some((each) => text.includes(each)),
+        "a-grant-takes-it",
+        `the game has the seat, and the page does not say that a grant takes it: ${text}`,
+      );
+    }
     assert(
       !(w.state.players && text.includes("friendly, 0 enemy")),
       "unknown-is-not-zero",
