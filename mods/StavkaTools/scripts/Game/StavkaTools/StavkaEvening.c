@@ -160,7 +160,13 @@ class StavkaEvening
   void Grant(float now)
   {
     grantedAt = now;
-    Check(!bridges.IsEmpty(), "the bridges start from the profile", bridges.Count().ToString());
+    // A side whose bridge did not start is missing here; the others know that
+    // the profile asked for both.
+    int wanted = 1;
+    if (!bridges.IsEmpty() && bridges[0].config.hqDual) wanted = 2;
+    string sides;
+    foreach (StavkaRuntime started : bridges) sides += " " + Side(started);
+    Check(bridges.Count() == wanted, "every side of the profile has its bridge", bridges.Count().ToString() + " of " + wanted.ToString() + ":" + sides);
     if (bridges.IsEmpty()) { Finish(); return; }
     if (s_iMatch == 1) s_iFirstEpoch = bridges[0].config.epoch;
     foreach (StavkaRuntime runtime : bridges)
@@ -260,14 +266,16 @@ class StavkaEvening
     int holding;
     foreach (string id, StavkaManagedGroup managed : registry.groups)
     {
-      if (!managed.pendingCommand.IsEmpty()) { if (managed.state.status == "initializing") forming++; continue; }
+      // The bridge keeps a defend order pending for as long as the squad holds.
+      bool holds = managed.state.status == "defending";
+      if (!holds && !managed.pendingCommand.IsEmpty()) { if (managed.state.status == "initializing") forming++; continue; }
       if (managed.state.current <= 0 || !registry.Commandable(managed)) continue;
       if (managed.state.current * 2 <= managed.state.maximum)
       {
         Order(i, runtime, "despawn_group", "\"group_id\":" + StavkaWire.Quote(id));
         continue;
       }
-      if (managed.state.status == "defending") holding++;
+      if (holds) holding++;
       else if (managed.state.status == "idle") idle.Insert(managed);
     }
     if (forming == 0 && registry.groups.Count() < runtime.config.maxGroups && runtime.config.manpower >= StavkaGroups.SPAWN_COST)
