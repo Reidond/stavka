@@ -295,8 +295,10 @@ class StavkaHqConstruction
   // base it creates. Used only to rank sites; the range itself is the game's.
   static const float NEW_BASE_RANGE = 1000;
   static const float SITE_MARGIN = 100;
-  // An HQ this far from a control point has it in radio reach: the game's base
-  // stands up to 7 m from the HQ point.
+  // The game's base stands up to this far from the HQ point, so an HQ point
+  // brings a control point into radio reach only from that much nearer (OptionJson);
+  // the sites chosen for it lie REACH_MARGIN nearer.
+  static const float BASE_OFFSET = 7;
   static const float REACH_MARGIN = 10;
   // CONSTRUCTION_TRUCK_BUILDING_RADIUS of SCR_EstablishBaseMapCommandCursor.
   static const float TRUCK_RADIUS = 35;
@@ -925,7 +927,7 @@ class StavkaHqConstruction
   {
     string label = "Establish base at grid " + SCR_MapEntity.GetGridLabel(site.position) + " toward " + site.targetName + " (" + Math.Round(site.targetDistance).ToString() + " m)";
     string notes;
-    if (site.targetDistance < NEW_BASE_RANGE) notes = "; brings it into radio reach";
+    if (site.targetDistance <= NEW_BASE_RANGE - BASE_OFFSET) notes = "; brings it into radio reach";
     StavkaGroups registry = Registry(faction);
     if (registry && StavkaHqSquads.CaptureVerdict(registry.bases.Get(site.targetId)) == "cannot_capture") notes += "; only players can take it";
     int failures = failedBuilds.Get(site.targetId);

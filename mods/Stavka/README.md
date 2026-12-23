@@ -1042,6 +1042,8 @@ file is the disclosed adaptation, and the only one:
    990 m from the control point, where the new base's own radio (1000 m)
    reaches it, on the line or up to 45 degrees off it. That one build opens the
    control point, and the option's label says `; brings it into radio reach`.
+   It says so of any site within 993 m: the game's base stands up to 7 m from
+   the HQ point.
    Where the game allows none of those: a step of
    `min(range, 1000) - 100` m, on the line or turned up to 45 degrees. A point
    counts when the game's own rules accept it
