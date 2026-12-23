@@ -1095,6 +1095,22 @@ minute. The Seize tasks the game made meanwhile, and no player took, are
 withdrawn then. A truck under way or a build waits up to 300 s with its crew and
 goes on when the seat is back.
 
+**Players on one side.** `"player_faction": "US"` or `"USSR"` in the profile,
+off by default, lets players join that side only; the other sides are closed by
+the game's own player limit and the enemy side goes on under Stavka. It is for a
+server where people play together against the AI, the AI wish with the most voices
+in 11,200 Steam reviews of the game (2026-12-23). What it does not give is a
+strong enemy, and "too easy" is the known complaint about such servers:
+
+- the general completed no attack in the live match of 2026-12-15 (section 11, M2);
+- its best match, 48 minutes on 2026-12-23, had no players: four bases for one
+  side, three for the other;
+- a seat has at most 32 soldiers, in teams of four, on foot;
+- without a grant the closed side has no squads at all.
+
+Nobody has played such a match yet. Whether the public server uses the key is the
+owner's decision.
+
 **Known limits:**
 
 - Harbours, piers and docks relay radio for 1 m only, so taking them never

@@ -607,6 +607,40 @@ only. In dual mode every bridge line of the log names its seat:
 `[Stavka] US: Commander connected.` `-stavkaEngineFaction` and
 `-stavkaFaction` do not apply.
 
+**One side for the players.** `"player_faction": "US"` (or `"USSR"`) in the
+profile, with HQ mode, lets players join that side only; the other is Stavka's
+(`StavkaPlayers.c`). Off without the key: nothing of it runs. It needs
+`hq_mode`, and with one seat (`engine_faction`) it must name the other side; with
+`hq_dual` either will do, and Stavka also commands the players' own side while no
+player holds its commander role. Any other value refuses the profile and the log
+names the key. There is no start parameter for it.
+
+- **How.** One frame after the match starts, the addon sets the game's own player
+  limit of every other joinable faction, FIA too, to 0
+  (`SCR_Faction.SetPlayerLimit`). The server then refuses each request to join
+  one (`SCR_PlayerFactionAffiliationComponent.CanRequestFaction_S`), and the deploy
+  screen does not offer it (`SCR_FactionRequestUIComponent`). The log says
+  `[Stavka] Players: they may join US only (player_faction); USSR is Stavka's, and FIA, USSR are closed to players.`
+- **Not `SetIsPlayable`.** In Conflict that call does nothing: its faction manager
+  sets `m_bCanChangeFactionsPlayable 0`. Where it works, a side that is not
+  playable takes no base, gets no task and cannot win. The limit leaves
+  `IsPlayable` alone on the server, so the closed side recruits, takes bases,
+  builds and wins as before. In a scenario whose manager does allow the change
+  the key does nothing, and the log says so.
+- **Every match.** A new match, also one in the same process, closes the sides
+  again. Nobody is moved: a player who is already on a closed side stays there.
+- **When the bridge stops for good** (section "When Stavka does not command") the
+  sides open again: `[Stavka] Players: they may join USSR, FIA again (bridge stopped).`
+  A player who joined while they were closed may see them only after
+  reconnecting. While the seat is only lent (no grant, no answer) they stay
+  closed, and the players' enemy is then the game's own AI commander, which has
+  no squads.
+- **A Game Master** can still put a player on a closed side by giving them one of
+  its characters. The server browser shows nothing of it.
+- **What it is not good for.** "Too easy" is what players say of matches against
+  AI, and Stavka has not been shown to be a match for a team: `PRODUCT.md`
+  section 8, "Players on one side".
+
 **Squad execution.** `"hq_squads": true` or `-stavkaHqSquads 1`, with HQ
 mode, adds `"hq_squads":true` to each bridge's connect, so the Commander shows
 it before a grant. An older Commander refuses the key with a 400, which stops

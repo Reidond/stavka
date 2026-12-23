@@ -61,6 +61,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqOff 1` | The seat while the service refuses or does not answer | `stavka-hq-off-smoke-result.json` |
 | `-stavkaSmokeHqNotice 1` | What players are told about who commands | `stavka-hq-notice-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
+| `-stavkaSmokeOneSide 1` | Players may join one side only | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
@@ -408,6 +409,34 @@ native HQ seat" with these arguments:
 
 The player takeover in this run is simulated. A real client takeover is a
 separate test.
+
+## Players on one side
+
+`-stavkaSmoke 1 -stavkaSmokeOneSide 1 [-stavkaSmokePlayerFaction US|USSR]
+[-stavkaSmokeMinutes N]` runs `StavkaOneSideSmoke.c` on Conflict HQ Commander
+with no player. It is the squads' run above with both seats, under the profile
+key `player_faction` (default `US`, so the USSR is closed) and without the
+simulated takeovers. It checks besides that:
+
+- the key takes `US` and `USSR`, and any other value, the key without `hq_mode` and
+  the side of the only seat are refused with the line that names the key;
+- one second into the match a player could join the named side only, while the
+  game still counts the closed sides as playable; `SetIsPlayable(false)` changes
+  nothing in Conflict;
+- after a scenario restart the second match closes them again; everything below
+  is in that match;
+- a bridge of the closed side whose keys are refused opens every side again, and
+  a new bridge closes them;
+- the closed side recruits, and its squads take a base on foot; the run waits for
+  that, and is `inconclusive` when it does not come in time or that side's start
+  reaches no base;
+- the closed side wins: the run gives it the control points it lacks by the
+  game's owner change, the game starts its victory clock, and the run moves that
+  clock from fifteen minutes to five seconds.
+
+`-stavkaSmokePlayerFaction US|USSR` alone gives the key to any other run that
+starts bridges. What a player sees and whether the server refuses a real request
+needs a real client.
 
 ## How the seat's tasks end
 
