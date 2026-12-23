@@ -20,6 +20,8 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
   protected static const float STAVKA_NOTICE_SECONDS = 8;
   protected ref StavkaHqSeatNotice m_StavkaNotice;
   protected Faction m_StavkaNoticeFaction;
+  // The character this player had when last looked at.
+  protected IEntity m_StavkaBody;
 
   protected int StavkaBit(Faction faction)
   {
@@ -33,6 +35,12 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
   bool StavkaControls(Faction faction)
   {
     return (m_iStavkaControlled & StavkaBit(faction)) != 0;
+  }
+
+  // Is Stavka acting in the seat of a side this one fights?
+  bool StavkaControlsEnemyOf(notnull Faction faction)
+  {
+    return (m_iStavkaControlled & ~StavkaBit(faction)) != 0;
   }
 
   // Server only.
@@ -54,9 +62,10 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
   }
 
   // Once a second on a machine with a player: tell them, in the game's own
-  // popup, who commands their side. Read from what is replicated anyway, so
-  // nothing is sent for it. Not before they are in the world: the popup would
-  // wait for that, and be old by then.
+  // popup, who commands their side and the enemy's, and at a spawn what their
+  // general wants. Read from what their machine has anyway, so nothing is sent
+  // for it. Not before they are in the world: the popup would wait for that,
+  // and be old by then.
   protected void StavkaTellPlayer()
   {
     SCR_BaseGameMode mode = SCR_BaseGameMode.Cast(GetGame().GetGameMode());
@@ -67,8 +76,14 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
       m_StavkaNotice = new StavkaHqSeatNotice();
       m_StavkaNoticeFaction = faction;
     }
+    IEntity body = SCR_PlayerController.GetLocalMainEntity();
+    bool spawned = body && body != m_StavkaBody;
+    if (body) m_StavkaBody = body;
+    string plan;
+    SCR_CampaignFactionCommanderPlayerComponent player = SCR_CampaignFactionCommanderPlayerComponent.GetLocalCampaignCommanderComponent();
+    if (player) plan = player.StavkaIntent(faction);
     string detail;
-    string title = m_StavkaNotice.Next(StavkaHqSeatView.Holder(faction), GetGame().GetWorld().GetWorldTime() * 0.001, detail);
+    string title = m_StavkaNotice.Next(StavkaHqSeatView.Holder(faction), GetGame().GetWorld().GetWorldTime() * 0.001, detail, plan, spawned, StavkaControlsEnemyOf(faction));
     SCR_PopUpNotification popup = SCR_PopUpNotification.GetInstance();
     if (title.IsEmpty() || !popup) return;
     popup.PopupMsg(title, STAVKA_NOTICE_SECONDS, detail);
@@ -83,13 +98,19 @@ modded class SCR_CampaignFactionCommanderHandlerComponent
     PlayerManager manager = GetGame().GetPlayerManager();
     array<int> players = {};
     manager.GetPlayers(players);
+    // Put together once for each side, however many players it has.
+    map<string, string> reports = new map<string, string>();
     foreach (int playerId : players)
     {
       PlayerController controller = manager.GetPlayerController(playerId);
       if (!controller) continue;
       SCR_CampaignFactionCommanderPlayerComponent player = SCR_CampaignFactionCommanderPlayerComponent.Cast(controller.FindComponent(SCR_CampaignFactionCommanderPlayerComponent));
       Faction side = SCR_FactionManager.SGetPlayerFaction(playerId);
-      if (player) player.StavkaSendIntent(side, StavkaHqSeatView.IntentFor(side));
+      if (!player) continue;
+      string key;
+      if (side) key = side.GetFactionKey();
+      if (!reports.Contains(key)) reports.Set(key, StavkaHqSeatView.ReportFor(side));
+      player.StavkaSendIntent(side, StavkaHqSeatView.IntentFor(side), reports.Get(key));
     }
   }
 
@@ -142,6 +163,13 @@ class StavkaHqSeatView
     if (!hq) return "";
     return hq.PlayersIntent();
   }
+
+  // What they may read of what its AI does, or empty. Known to the server alone.
+  static string ReportFor(Faction faction)
+  {
+    if (!faction) return "";
+    return StavkaHqReport.For(faction.GetFactionKey());
+  }
 }
 
 // Who acts in a side's commander seat, as every machine can tell.
@@ -152,26 +180,40 @@ enum StavkaHqHolder
   PLAYER
 }
 
-// What one player is told about who commands their side, and when. Only a
-// holder that stays is told, so a seat that changes hands twice in half a
-// minute says nothing; and no more than one notice in QUIET_SECONDS, except
-// that a player has taken the seat from Stavka. What is between the game's AI
-// and a player is the game's to say.
+// What one player is told, and when: who commands their side; at a spawn what
+// their general wants now; and once that Stavka commands the enemy, never what
+// it wants there. Only a holder that stays is told, so a seat that changes
+// hands twice in half a minute says nothing; and no more than one notice in
+// QUIET_SECONDS, except that a player has taken the seat from Stavka. What is
+// between the game's AI and a player is the game's to say.
+//
+// No more than PER_HOUR an hour come without the player's own doing. One that
+// is due then waits, and is dropped if it is no longer true. A spawn is the
+// player's own doing; the same plan is not told twice.
 class StavkaHqSeatNotice
 {
   static const float SETTLE_SECONDS = 30;
   static const float PLAYER_SETTLE_SECONDS = 5;
   static const float QUIET_SECONDS = 180;
+  static const int PER_HOUR = 3;
+  static const float HOUR_SECONDS = 3600;
 
   protected StavkaHqHolder m_eSeen = StavkaHqHolder.GAME;
   protected float m_fSince;
   protected StavkaHqHolder m_eTold = StavkaHqHolder.GAME;
   protected float m_fQuietUntil;
   protected bool m_bStavkaTold;
+  // When each notice of the last hour came that no spawn brought.
+  protected ref array<float> m_aTold = {};
+  protected string m_sPlanTold;
+  // Since when Stavka commands the enemy; -1 while it does not.
+  protected float m_fEnemySince = -1;
+  protected bool m_bEnemyTold;
 
   // Asked about once a second. The notice to show now with its second line, or
-  // empty.
-  string Next(StavkaHqHolder holder, float now, out string detail)
+  // empty. `plan` is what the player may read of their general's, `spawned`
+  // that they came into the world since the last time.
+  string Next(StavkaHqHolder holder, float now, out string detail, string plan = "", bool spawned = false, bool enemy = false)
   {
     detail = "";
     if (holder != m_eSeen)
@@ -179,6 +221,36 @@ class StavkaHqSeatNotice
       m_eSeen = holder;
       m_fSince = now;
     }
+    if (!enemy) m_fEnemySince = -1;
+    else if (m_fEnemySince < 0) m_fEnemySince = now;
+    while (!m_aTold.IsEmpty() && now - m_aTold[0] >= HOUR_SECONDS) m_aTold.RemoveOrdered(0);
+    bool mayTell = m_aTold.Count() < PER_HOUR;
+    string title;
+    if (mayTell) title = Seat(holder, now, plan, detail);
+    if (title.IsEmpty() && now >= m_fQuietUntil)
+    {
+      if (spawned && holder == StavkaHqHolder.STAVKA && m_eTold == holder && !plan.IsEmpty() && plan != m_sPlanTold)
+      {
+        m_fQuietUntil = now + QUIET_SECONDS;
+        m_sPlanTold = plan;
+        detail = plan;
+        return "The AI commander's plan";
+      }
+      if (mayTell && !m_bEnemyTold && enemy && now - m_fEnemySince >= SETTLE_SECONDS)
+      {
+        m_bEnemyTold = true;
+        title = "Stavka's AI commands the enemy side";
+      }
+    }
+    if (title.IsEmpty()) return "";
+    m_fQuietUntil = now + QUIET_SECONDS;
+    m_aTold.Insert(now);
+    return title;
+  }
+
+  // Who commands the player's side, if that is to be told now.
+  protected string Seat(StavkaHqHolder holder, float now, string plan, out string detail)
+  {
     if (holder == m_eTold) return "";
     if (holder == StavkaHqHolder.PLAYER)
     {
@@ -188,10 +260,9 @@ class StavkaHqSeatNotice
     bool stavkaLeft = m_eTold == StavkaHqHolder.STAVKA;
     m_eTold = holder;
     if (holder != StavkaHqHolder.STAVKA && !stavkaLeft) return "";
-    m_fQuietUntil = now + QUIET_SECONDS;
     if (holder == StavkaHqHolder.PLAYER)
     {
-      detail = "It gives no orders while a player commands your side.";
+      detail = "It returns if the commander steps down or is relieved by vote (player list).";
       return "Stavka's AI has handed over command";
     }
     if (holder == StavkaHqHolder.GAME)
@@ -199,40 +270,49 @@ class StavkaHqSeatNotice
       detail = "Stavka's AI gives no orders until it is back.";
       return "The game's AI commands your side for now";
     }
-    detail = "A language model chooses your side's new objectives.";
+    detail = "Its plan is on the map, under the commander's name.";
+    if (!plan.IsEmpty())
+    {
+      detail = plan;
+      m_sPlanTold = plan;
+    }
     if (m_bStavkaTold) return "Stavka's AI commands your side again";
     m_bStavkaTold = true;
     return "Stavka's AI commands your side";
   }
 }
 
-// One player's own line of what their side's general wants: on the server what
-// was last sent to them, on their machine what came. The message goes to the
-// player's own machine only (RplRcver.Owner).
+// One player's own lines of what their side's general wants and its AI does: on
+// the server what was last sent to them, on their machine what came. The message
+// goes to the player's own machine only (RplRcver.Owner).
 modded class SCR_CampaignFactionCommanderPlayerComponent
 {
   protected string m_sStavkaIntent;
+  protected string m_sStavkaReport;
   protected string m_sStavkaIntentSide;
 
   // Server only.
-  void StavkaSendIntent(Faction side, string line)
+  void StavkaSendIntent(Faction side, string line, string report)
   {
-    if (line.IsEmpty() && m_sStavkaIntent.IsEmpty()) return;
+    if (line.IsEmpty() && m_sStavkaIntent.IsEmpty() && report.IsEmpty() && m_sStavkaReport.IsEmpty()) return;
     string key;
     if (side) key = side.GetFactionKey();
-    if (line == m_sStavkaIntent && key == m_sStavkaIntentSide) return;
+    if (line == m_sStavkaIntent && report == m_sStavkaReport && key == m_sStavkaIntentSide) return;
     m_sStavkaIntent = line;
+    m_sStavkaReport = report;
     m_sStavkaIntentSide = key;
-    Rpc(StavkaRpcDo_Intent, key, line);
+    Rpc(StavkaRpcDo_Intent, key, line, report);
   }
 
   [RplRpc(RplChannel.Reliable, RplRcver.Owner)]
-  protected void StavkaRpcDo_Intent(string side, string line)
+  protected void StavkaRpcDo_Intent(string side, string line, string report)
   {
     if (!StavkaWire.IsPlayersLine(line)) line = "";
+    if (line != m_sStavkaIntent || side != m_sStavkaIntentSide) Print("[Stavka] HQ intent for this player (" + side + "): " + line, LogLevel.NORMAL);
+    if (report != m_sStavkaReport || side != m_sStavkaIntentSide) Print("[Stavka] HQ report for this player (" + side + "): " + report, LogLevel.NORMAL);
     m_sStavkaIntent = line;
+    m_sStavkaReport = report;
     m_sStavkaIntentSide = side;
-    Print("[Stavka] HQ intent for this player (" + side + "): " + line, LogLevel.NORMAL);
     StavkaHqSeatView.GetOnChanged().Invoke();
   }
 
@@ -242,12 +322,18 @@ modded class SCR_CampaignFactionCommanderPlayerComponent
     if (side.GetFactionKey() != m_sStavkaIntentSide) return "";
     return m_sStavkaIntent;
   }
+
+  string StavkaReport(notnull Faction side)
+  {
+    if (side.GetFactionKey() != m_sStavkaIntentSide) return "";
+    return m_sStavkaReport;
+  }
 }
 
 // The faction map's commander header says "AI (Stavka)" while Stavka acts in
 // the AI seat of the local player's faction, and under it what its general
-// wants. A player commander's name, a vacant seat Stavka does not hold, and
-// every other map are left as the game draws them.
+// wants and what its AI does. A player commander's name, a vacant seat Stavka
+// does not hold, and every other map are left as the game draws them.
 modded class SCR_CampaignMapInfoDisplay
 {
   override bool DisplayStartDrawInit(IEntity owner)
@@ -274,9 +360,14 @@ modded class SCR_CampaignMapInfoDisplay
   // more while the countdown to the end runs between them.
   protected static const float STAVKA_INTENT_TOP = 84;
   protected static const float STAVKA_COUNTDOWN = 70;
-  protected static const float STAVKA_HEADER_HEIGHT = 260;
-  protected static const float STAVKA_INTENT_WIDTH = 340;
-  protected static const ResourceName STAVKA_INTENT_FONT = "{3E7733BAC8C831F6}UI/Fonts/RobotoCondensed/RobotoCondensed_Regular.fnt";
+  protected static const float STAVKA_HEADER_HEIGHT = 400;
+  protected static const float STAVKA_INTENT_WIDTH = 356;
+  protected static const float STAVKA_INTENT_SIDES = 8;
+  protected static const float STAVKA_INTENT_ENDS = 4;
+  // How dark the map is made behind the words: snow and bare rock are as white
+  // as they are.
+  protected static const float STAVKA_INTENT_SHADE = 0.4;
+  protected static const ResourceName STAVKA_INTENT_FONT = "{EABA4FE9D014CCEF}UI/Fonts/RobotoCondensed/RobotoCondensed_Bold.fnt";
   protected Widget m_wStavkaIntentBox;
   protected TextWidget m_wStavkaIntent;
 
@@ -297,8 +388,22 @@ modded class SCR_CampaignMapInfoDisplay
     OverlaySlot.SetHorizontalAlign(box, LayoutHorizontalAlign.Right);
     OverlaySlot.SetVerticalAlign(box, LayoutVerticalAlign.Top);
     m_wStavkaIntentBox = box;
-    m_wStavkaIntent = TextWidget.Cast(workspace.CreateWidget(WidgetType.TextWidgetTypeID, flags | WidgetFlags.BLEND | WidgetFlags.RALIGN | WidgetFlags.WRAP_TEXT | WidgetFlags.NO_LOCALIZATION, Color.White, 0, box));
+    Widget layers = workspace.CreateWidget(WidgetType.OverlayWidgetTypeID, flags, Color.White, 0, box);
+    if (!layers) return false;
+    SizeLayoutSlot.SetHorizontalAlign(layers, LayoutHorizontalAlign.Stretch);
+    ImageWidget shade = ImageWidget.Cast(workspace.CreateWidget(WidgetType.ImageWidgetTypeID, flags | WidgetFlags.BLEND | WidgetFlags.STRETCH, new Color(0, 0, 0, STAVKA_INTENT_SHADE), 0, layers));
+    if (!shade) return false;
+    // Its own size would be 64, more than one line of words.
+    shade.SetSize(1, 1);
+    OverlaySlot.SetHorizontalAlign(shade, LayoutHorizontalAlign.Stretch);
+    OverlaySlot.SetVerticalAlign(shade, LayoutVerticalAlign.Stretch);
+    m_wStavkaIntent = TextWidget.Cast(workspace.CreateWidget(WidgetType.TextWidgetTypeID, flags | WidgetFlags.BLEND | WidgetFlags.WRAP_TEXT | WidgetFlags.NO_LOCALIZATION, Color.White, 0, layers));
     if (!m_wStavkaIntent) return false;
+    OverlaySlot.SetHorizontalAlign(m_wStavkaIntent, LayoutHorizontalAlign.Stretch);
+    OverlaySlot.SetPadding(m_wStavkaIntent, STAVKA_INTENT_SIDES, STAVKA_INTENT_ENDS, STAVKA_INTENT_SIDES, STAVKA_INTENT_ENDS);
+    // A new text widget is centred, and while it is, RALIGN does nothing.
+    m_wStavkaIntent.ClearFlags(WidgetFlags.CENTER | WidgetFlags.VCENTER);
+    m_wStavkaIntent.SetFlags(WidgetFlags.RALIGN);
     m_wStavkaIntent.SetFont(STAVKA_INTENT_FONT);
     m_wStavkaIntent.SetExactFontSize(15);
     m_wStavkaIntent.SetTextWrapping(true);
@@ -329,7 +434,13 @@ modded class SCR_CampaignMapInfoDisplay
     SCR_Faction faction = SCR_Faction.Cast(SCR_FactionManager.SGetLocalPlayerFaction());
     if (!faction || !faction.IsAICommander() || !StavkaHqSeatView.Controls(faction)) return;
     SCR_CampaignFactionCommanderPlayerComponent player = SCR_CampaignFactionCommanderPlayerComponent.GetLocalCampaignCommanderComponent();
-    if (player) StavkaDrawIntent(player.StavkaIntent(faction));
+    if (player)
+    {
+      string lines = player.StavkaIntent(faction);
+      string report = player.StavkaReport(faction);
+      if (!lines.IsEmpty() && !report.IsEmpty()) lines += "\n\n";
+      StavkaDrawIntent(lines + report);
+    }
     m_wCommanderName.SetTextFormat(CURRENT_COMMANDER_PLAYER_TEXT, WidgetManager.Translate(CURRENT_COMMANDER_AI_TEXT) + " (Stavka)");
   }
 }

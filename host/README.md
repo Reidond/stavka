@@ -790,6 +790,8 @@ Between `up` and `down` single commands do the same by hand: `pnpm player help`
 lists them. A round of play is `know` (what the server says about you and what
 is near), `see` (a picture, its path printed), then a skill (`walk X Z`,
 `recruit`, `commander take`) or `act STEP...` for anything there is no skill for.
+`watch SECONDS`, beside other commands, prints a line for each thing that changes
+in the match: a task, a squad's work and strength, who holds a base, who commands.
 
 - **Only its own server.** `up` starts `host/bin/player-server` in a test slot
   ("Test slots", above): this checkout's addons on Everon, the scripted
@@ -1032,7 +1034,7 @@ interval may order nothing: `commands: []` is not a failure.
 | `BearerRefused` | Access passed, the app answered 401 `MACHINE_AUTH_REQUIRED` | Make `STAVKA_GAME_BEARER` equal the Worker's `GAME_BEARER` |
 | `ProtocolInvalidReply` | A 2xx reply the addon would discard | A defect in the app or the Commander; `expected` names the rule |
 | `ReplayTimeout` | No reply within the timeout, retries included | Check the deployment and the Commander binding |
-| `RequestRefused` | Another 4xx, on which the addon stops its bridge | Read `steps[].reply.error_code`; for a 409 run again with a fresh session id |
+| `RequestRefused` | Another 4xx. The addon stops its bridge on it, or builds again a tick the app could not read | Read `steps[].reply.error_code`; for a 409 run again with a fresh session id |
 | `OriginUnavailable` | 5xx, 408, 429 or no connection, retries included | `INGRESS_MISCONFIGURED` means `GAME_BEARER` is unset on the Worker |
 | `CaptureInvalid`, `SessionReplayUsage` | The capture directory or an option is wrong | Nothing was sent |
 | `ReplayInterrupted` | Stopped by the operator | The disconnect was still sent |

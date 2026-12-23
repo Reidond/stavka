@@ -681,7 +681,7 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   model, tokens, latency. Stored in the Durable Object. The war room opens one
   decision end to end from it: the facts given, the raw answer, each order with
   the planner's verdict and reason, the command it became and its receipt.
-  The log is kept for 60 days: older entries are dropped when a mission
+  The log is kept for 60 days: older entries and matches are dropped when a mission
   starts, so a server that never stops playing does not fill its object
   (10 GB). Export to R2 is **not built**; it is added when an older log is
   needed.
@@ -708,15 +708,22 @@ order, still open and failed, so the debrief does not call one the other.
   another reason gets one interim debrief per epoch, which a real end replaces.
   A session with no grant or no decisions gets none.
 - The game loads the next mission about a minute after the last one ended. The
-  last debrief stays readable and exportable then, marked with its epoch, until
-  the next one is written.
-- The session keeps the last 20 matches before the current one: how each ended,
-  as the game reported it, and the session's log it had (at most 50 lines). A
-  start of the game with no tick and no result is not kept, also under a grant:
-  a server that crashes at every start would push the real matches out. The log
-  and the result of the current match hold nothing of them. *Away decision,
-  2026-12-23.* Before it a restart emptied both, so after a night of matches the
-  owner saw the last one only.
+  last debrief stays on the Debrief tab then, marked with its epoch, until the
+  current match has one.
+- Every match that is over stays with the session as long as the log: how it
+  ended, as the game reported it, what the game reported meanwhile, the session's
+  log it had (at most 50 lines) and its own debrief. The owner opens each one,
+  also while a later match is played. A debrief the model is still writing when
+  the next match starts lands on the match it is of.
+- A match that nothing ended (the server crashed or was restarted) keeps the
+  interim debrief it has, or none, when the next one starts. No model is asked
+  then. The owner can have the model write the debrief of any match that is over
+  and has no model's words: one call, once for each match, outside any grant.
+- A match takes about 12 KB, and 50 KB with 128 squads; at most 1000 are kept.
+  A start of the game with no tick and no result is not kept, also under a
+  grant. The log and the result of the current match hold nothing of the others.
+  *Away decision, 2026-12-23.* Before it the session had room for one debrief, so
+  after a night of matches the owner read only how the last one went.
 
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
@@ -760,7 +767,7 @@ covering the same endpoints.
 | Page | Shows | Actions |
 |---|---|---|
 | Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session |
-| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log, and the log and result of its earlier matches; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
+| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log; every match that is over, with its result, timeline, log and debrief; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
@@ -906,12 +913,15 @@ places. A body over a limit is refused whole (400, or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
-the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
-resent up to three times, and for a 401 or 403 on a session that was connected,
-which is retried in the same way for ten minutes before it stops the bridge
-(a key that is being replaced is refused for a while). Each case is one line in
-the server log (`mods/Stavka/README.md`, "When Stavka does not command"). In a native-seat epoch three failed requests in a
-row lend the seat to the game's AI commander until the Commander answers.
+the operator fixes configuration, with three exceptions. A 400
+`EMPTY_REQUEST_BODY` is resent up to three times. A 401 or 403 on a session that
+was connected is retried in the same way for ten minutes before it stops the
+bridge (a key that is being replaced is refused for a while). A tick the app
+could not read (400 `MALFORMED_BODY` or `INVALID_MESSAGE`) never reached the
+Commander: the addon builds it again under the same tick id, with the same
+back-off. Each case is one line in the server log (`mods/Stavka/README.md`,
+"When Stavka does not command"). In a native-seat epoch three failed requests in
+a row lend the seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
 
@@ -1079,8 +1089,11 @@ faction's players see it in their task list and on the map. While the bridge is
 healthy the game's automatic fill is paused for that faction. Everything the
 direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
-the model's intent in one line under it, and the side's players get a popup when
-Stavka takes, hands over or takes back the seat. The other side is told neither.
+the model's intent in one line under it, and below that, in the addon's own
+words, where its squads and truck are going and what a squad it bought just now cost.
+The side's players get a popup when Stavka takes, hands over or takes back the
+seat, and at a spawn with what the general wants if that is new. The other side
+is told once that Stavka commands its enemy, and never what the general wants.
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.

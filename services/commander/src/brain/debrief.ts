@@ -1,7 +1,7 @@
 import type { ObjectiveState } from "@stavka/protocol";
 import { Schema } from "effect";
 
-import type { CommandRecord, DecisionRecord, Meta, World } from "../session/model";
+import type { CommandCount, CommandRecord, DecisionRecord, Meta, World } from "../session/model";
 import { shownTrigger } from "../session/model";
 import { round } from "../session/world";
 import { ATTACK_STALLED, shownStatus } from "./orders";
@@ -47,12 +47,25 @@ export const DEBRIEF_OUTPUT_SCHEMA = {
 export const DebriefOutput = Schema.Struct({ markdown: Schema.String.check(Schema.isNonEmpty()) });
 
 export interface DebriefInput {
-  readonly meta: Meta;
+  readonly meta: Pick<
+    Meta,
+    | "mission_id"
+    | "map_name"
+    | "faction"
+    | "doctrine"
+    | "hq_mode"
+    | "last_tick_at_ms"
+    | "outcome"
+    | "notes"
+  >;
   readonly world: World;
-  readonly timeline?: Timeline;
+  readonly timeline?: Pick<Timeline, "facts" | "left_out">;
   /** Oldest first. */
   readonly decisions: ReadonlyArray<DecisionRecord>;
+  /** The orders of these decisions, oldest first. */
   readonly commands: ReadonlyArray<CommandRecord>;
+  /** What became of the orders of every other decision of the mission. */
+  readonly others: ReadonlyArray<CommandCount>;
   /** Deciders whose list reached its limit: older entries of theirs were not read. */
   readonly capped?: ReadonlyArray<DecisionRecord["actor"]>;
 }
@@ -62,7 +75,7 @@ export interface DebriefInput {
  * the addon ends an order that a newer one replaced as `failed`, and an
  * `accepted` one is not known to have been carried out.
  */
-const outcomeOf = (command: CommandRecord): string => {
+const outcomeOf = (command: Pick<CommandRecord, "status" | "reason">): string => {
   if (command.reason === "superseded") return "replaced";
   if (command.status === "accepted") return "open";
   if (command.status === "queued" || command.status === "sent") return "unanswered";
@@ -85,9 +98,9 @@ const started = (command: CommandRecord): boolean =>
   command.status === "completed" ||
   (command.status === "failed" && ENDED_UNDER_WAY.has(command.reason));
 
-const count = (keys: ReadonlyArray<string>) => {
+const tally = (entries: ReadonlyArray<readonly [key: string, times: number]>) => {
   const counts: Record<string, number> = {};
-  for (const key of keys) counts[key] = (counts[key] ?? 0) + 1;
+  for (const [key, times] of entries) counts[key] = (counts[key] ?? 0) + times;
   return counts;
 };
 
@@ -127,13 +140,20 @@ export const buildDebriefInput = (input: DebriefInput) => {
   const actors = new Map(input.decisions.map((decision) => [decision.id, decision.actor]));
   const actorOf = (command: CommandRecord) =>
     command.decision_id === null ? undefined : actors.get(command.decision_id);
+  /** Every decision from this number on was read; an older one may be followed by some that were not. */
+  const allReadFrom = Math.max(
+    0,
+    ...(input.capped ?? []).map(
+      (actor) => input.decisions.find((decision) => decision.actor === actor)?.seq ?? 0,
+    ),
+  );
   /**
    * Whose order took the place of this one, or nothing when the log does not
    * settle it: a later order may have been refused by the game, or never
    * answered, and then a still later one may be the one that replaced it.
    */
-  const replacedBy = (command: CommandRecord) => {
-    if (command.reason !== "superseded") return {};
+  const replacedBy = (command: CommandRecord, decision: DecisionRecord) => {
+    if (command.reason !== "superseded" || decision.seq < allReadFrom) return {};
     const later = input.commands
       .filter((other) => other.group_id === command.group_id && other.seq > command.seq)
       .sort((left, right) => left.seq - right.seq);
@@ -147,10 +167,13 @@ export const buildDebriefInput = (input: DebriefInput) => {
     const [actor, ...others] = new Set(candidates.map(actorOf));
     return actor === undefined || others.length > 0 ? {} : { replaced_by: actor };
   };
-  /** Orders of decisions beyond `capped`: whose they were was not read. */
-  const older = input.commands.some((command) => actorOf(command) === undefined);
-  const outcomesOf = (whose: (actor: DecisionRecord["actor"] | undefined) => boolean) =>
-    count(input.commands.filter((command) => whose(actorOf(command))).map(outcomeOf));
+  const older = input.others.length > 0;
+  const outcomesOf = (...whose: ReadonlyArray<DecisionRecord["actor"] | undefined>) =>
+    tally(
+      input.commands
+        .filter((command) => whose.includes(actorOf(command)))
+        .map((command) => [outcomeOf(command), 1]),
+    );
   /** A time on the mission's clock: the last tick carried its reading then. */
   const clock = (atMs: number) => {
     const elapsed = input.world.mission?.time_elapsed_seconds;
@@ -224,7 +247,7 @@ export const buildDebriefInput = (input: DebriefInput) => {
             ? { outcome: command.status, reason: command.reason }
             : {
                 outcome: outcomeOf(command),
-                ...replacedBy(command),
+                ...replacedBy(command, decision),
                 reason: command.reason === "superseded" ? null : command.reason,
               }),
         })),
@@ -238,11 +261,22 @@ export const buildDebriefInput = (input: DebriefInput) => {
       })),
     sergeants: { decisions: sergeants.length, actions: sergeantActions },
     ...(hq
-      ? { order_outcomes: count(input.commands.map((command) => command.status)) }
+      ? {
+          order_outcomes: tally([
+            ...input.others.map(({ status, times }) => [status, times] as const),
+            ...input.commands.map(({ status }) => [status, 1] as const),
+          ]),
+        }
       : {
-          order_outcomes: outcomesOf((actor) => actor === "general" || actor === "rule"),
-          sergeant_order_outcomes: outcomesOf((actor) => actor === "sergeant"),
-          ...(older ? { older_order_outcomes: outcomesOf((actor) => actor === undefined) } : {}),
+          order_outcomes: outcomesOf("general", "rule"),
+          sergeant_order_outcomes: outcomesOf("sergeant"),
+          ...(older
+            ? {
+                older_order_outcomes: tally(
+                  input.others.map((other) => [outcomeOf(other), other.times]),
+                ),
+              }
+            : {}),
         }),
     // Present only when the log was longer than what was read, so the writer
     // does not take the start of the list for the start of the mission.
@@ -271,6 +305,13 @@ const outcomeLine = (
 
 const entryLine = (entry: { readonly at_seconds?: number; readonly text: string }): string =>
   `- ${entry.at_seconds === undefined ? "" : `${entry.at_seconds} s: `}${entry.text}`;
+
+/**
+ * The most characters of a log laid out as text. A match of many hours with a
+ * hundred squads has more; SQLite refuses a row above 2 MB, and a character
+ * can take three bytes.
+ */
+const TEXT_LIMIT = 400_000;
 
 /**
  * The debrief without a model: the same log laid out as Markdown. Used when no
@@ -347,5 +388,8 @@ export const ruleDebrief = (input: DebriefInput): string => {
     ...(digest.mode_changes.length === 0 ? ["None."] : digest.mode_changes.map(entryLine)),
     "",
   );
-  return lines.join("\n");
+  const text = lines.join("\n");
+  return text.length <= TEXT_LIMIT
+    ? text
+    : `${text.slice(0, TEXT_LIMIT)}\n\n(The text is cut here: ${text.length - TEXT_LIMIT} more characters. The decisions and commands of this match are in the session's log.)\n`;
 };

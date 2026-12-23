@@ -131,8 +131,9 @@ Models read that as a lost fight, so neither document says it:
   changes on the mission's clock. `replaced_by` says whose order took its
   place, only when the log settles it: an order the game may have refused can
   have replaced nothing. Sergeants' orders are counted apart, and so are those
-  of decisions beyond the number read (`older_order_outcomes`). The native
-  seat's log gives an order's status as stored.
+  of decisions beyond the number read (`older_order_outcomes`): the database
+  counts them, because a mission of a week has more orders than fit in the
+  object's 128 MB. The native seat's log gives an order's status as stored.
 - Both debriefs, with or without a model, also get a `timeline` of what the game
   reported (`Tactical.timeline`, `src/brain/timeline.ts`): who held which base at
   the first report, each base known to change hands or new on the map, squads
@@ -146,6 +147,26 @@ Models read that as a lost fight, so neither document says it:
 - The native seat's general is shown the last `ENDED_TASKS_LIMIT` (8) of those
   ends (`Tactical.ended_tasks`), with a paragraph of instructions about them.
   An addon that does not report them leaves both prompts as they were.
+
+## What is kept of each match
+
+When the next mission epoch starts, `startEpoch` keeps the match before it as
+one row of the table `matches` (`KeptMatch` in `src/session/model.ts`): result,
+notes, timeline, and what a debrief is written from, so that one can still be
+asked for. Its debrief is in the same row, stored by its own epoch, so an answer
+that comes late cannot land on another match. A match without a debrief stays
+without one until the owner asks for it (`rewriteDebrief`).
+
+Measured on the built Worker, record and debrief together: 12 KB for a short
+match of 8 squads, 48 KB for one of 128. SQLite allows a row 2 MB, so a text laid
+out from the log is cut at 400,000 characters. A week-long match with a squad
+general comes near that cut (370 KB). `pruneLog` drops a match with its log,
+after 60 days, and keeps at most `MATCHES_KEPT` (1000), some 50 MB of the 10 GB
+an object has.
+
+A session stored before this table had two documents instead: `debrief`, the
+last one of whichever match, and `earlier_matches`. The first start of the
+object moves both into the table.
 
 ## What the players are told
 

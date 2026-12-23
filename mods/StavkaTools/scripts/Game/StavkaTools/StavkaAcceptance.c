@@ -59,12 +59,14 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqLimitsSmoke m_StavkaHqLimitsSmoke;
   protected ref StavkaHqChoicesSmoke m_StavkaHqChoicesSmoke;
   protected ref StavkaHqLapseSmoke m_StavkaHqLapseSmoke;
+  protected ref StavkaHqDropsSmoke m_StavkaHqDropsSmoke;
   protected ref StavkaHqRecruitSmoke m_StavkaHqRecruitSmoke;
   protected ref StavkaHqAsideSmoke m_StavkaHqAsideSmoke;
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
   protected ref StavkaFramesRun m_StavkaFramesRun;
   protected ref StavkaReporter m_StavkaReporter;
   protected ref StavkaWireSmoke m_StavkaWireSmoke;
+  protected ref StavkaHqErrorsSmoke m_StavkaHqErrorsSmoke;
   protected bool m_StavkaSmokeChecked;
 
   static bool StavkaSmokeRequested()
@@ -124,6 +126,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqLapse 1`: what squads do when the seat is
     // lost and back, and when they stand still (StavkaHqLapseSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqLapseSmoke.Requested()) { m_StavkaHqLapseSmoke = new StavkaHqLapseSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqDrops 1`: what a squad does whose waypoint
+    // goes before it is there (StavkaHqDropsSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqDropsSmoke.Requested()) { m_StavkaHqDropsSmoke = new StavkaHqDropsSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqRecruit 1`: where squads are recruited once
     // the side holds a control point (StavkaHqRecruitSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqRecruitSmoke.Requested()) { m_StavkaHqRecruitSmoke = new StavkaHqRecruitSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -139,6 +144,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeWire 1`: the texts, numbers, replies and the
     // largest bodies of the wire, with both seats (StavkaWireSmoke.c).
     if (StavkaSmokeRequested() && StavkaWireSmoke.Requested()) { m_StavkaWireSmoke = new StavkaWireSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqErrors 1`: what one script error costs
+    // (StavkaHqErrorsSmoke.c). Its bridges are this game mode's own.
+    if (StavkaSmokeRequested() && StavkaHqErrorsSmoke.Requested()) { m_StavkaHqErrorsSmoke = new StavkaHqErrorsSmoke(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
     // the seat here, before the game's first seize-task fill.
     if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -180,11 +188,13 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqLimitsSmoke) m_StavkaHqLimitsSmoke.Update(timeSlice);
     if (m_StavkaHqChoicesSmoke) m_StavkaHqChoicesSmoke.Update(timeSlice);
     if (m_StavkaHqLapseSmoke) m_StavkaHqLapseSmoke.Update(timeSlice);
+    if (m_StavkaHqDropsSmoke) m_StavkaHqDropsSmoke.Update(timeSlice);
     if (m_StavkaHqRecruitSmoke) m_StavkaHqRecruitSmoke.Update(timeSlice);
     if (m_StavkaHqAsideSmoke) m_StavkaHqAsideSmoke.Update(timeSlice);
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
     if (m_StavkaFramesRun) m_StavkaFramesRun.Update(timeSlice);
     if (m_StavkaWireSmoke) m_StavkaWireSmoke.Update(timeSlice);
+    if (m_StavkaHqErrorsSmoke) m_StavkaHqErrorsSmoke.Update();
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
     if (m_StavkaOffSmoke) m_StavkaOffSmoke.Update(timeSlice);

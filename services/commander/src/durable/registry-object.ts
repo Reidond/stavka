@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
 import type { RegistryCall } from "../api/sessions-live";
-import type { CallResult } from "../api/sessions";
+import { type CallResult, unknownOperation } from "../api/sessions";
 import { CommanderConfigDefault } from "../config";
 import type { Env } from "../env";
 import { TimeLive } from "../services";
@@ -39,12 +39,16 @@ export class CommanderRegistry extends DurableObject<Env> {
       Effect.gen(function* () {
         const registry = yield* Registry;
         const request = JSON.parse(call) as RegistryCall;
-        const work: Effect.Effect<unknown, { readonly operation: string }> =
+        const work: Effect.Effect<unknown, { readonly operation: string }> | null =
           request.op === "upsert"
             ? Effect.as(registry.upsert(request.summary), null)
             : request.op === "remove"
               ? registry.remove(request)
-              : registry.list;
+              : request.op === "list"
+                ? registry.list
+                : null;
+        // Not the list: the caller would take it for the answer it asked for.
+        if (work === null) return JSON.stringify(unknownOperation(request.op));
         const result: CallResult<unknown> = yield* work.pipe(
           Effect.map((value): CallResult<unknown> => ({ ok: true, value })),
           Effect.catch((error) =>

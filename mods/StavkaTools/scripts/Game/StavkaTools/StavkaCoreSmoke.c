@@ -9,8 +9,10 @@
 // that the squads leave room under the engine's AI limit for players' soldiers;
 // what a base out of radio range says, with and without a squad at it;
 // the status of a squad at its first objective; a contact who dies out of
-// sight; what the bridge leaves behind when a 409 stops it in the middle of a
-// capture; and where a base's antenna goes, and how often. The result is $profile:stavka-core-smoke-result.json.
+// sight; a squad sent where one of its soldiers already stands; what the bridge
+// leaves behind when a 409 stops it in the middle of a capture; and where a
+// base's antenna goes, and how often. The result is
+// $profile:stavka-core-smoke-result.json.
 class StavkaCoreSmoke
 {
   // World time before the bridge starts: the campaign gives its bases owners.
@@ -233,7 +235,7 @@ class StavkaCoreSmoke
       }
       if (now - phaseAt < 45) return;
       Unproven("an enemy who dies out of sight stays a contact", "the squad saw no enemy within 45 s");
-      StartSeizing();
+      SendAfterOne();
       return;
     }
     if (phase == 6)
@@ -241,7 +243,7 @@ class StavkaCoreSmoke
       if (!victim || !StavkaGroups.Alive(victim) || !bridge.registry.contacts.Contains(victimId))
       {
         Unproven("an enemy who dies out of sight stays a contact", "he did not outlive the first contact");
-        StartSeizing();
+        SendAfterOne();
         return;
       }
       SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.GetDamageManager(victim);
@@ -253,6 +255,17 @@ class StavkaCoreSmoke
     {
       bool dead = !victim || !StavkaGroups.Alive(victim);
       Check(dead && bridge.registry.contacts.Contains(victimId), "an enemy who dies out of every squad's sight stays a contact until he expires", "dead " + dead.ToString());
+      SendAfterOne();
+      return;
+    }
+    if (phase == 12)
+    {
+      StavkaCommandReceipt going = bridge.registry.receipts.Get("core-behind");
+      if ((!going || going.status == "accepted") && now - phaseAt < 150) return;
+      StavkaManagedGroup whole = Squad("core-first");
+      if (!whole || !going) { Check(false, "the squad with a soldier at its destination stays alive and has its order"); Finish(); return; }
+      Check(going.status == "completed", "one soldier at the destination does not end the squad's move before its leader is there",
+        going.status + " " + going.reason + ", the leader " + Math.Round(vector.DistanceXZ(whole.state.position, Inland(200))).ToString() + " m from it, " + Math.Round(now - phaseAt).ToString() + " s on");
       StartSeizing();
       return;
     }
@@ -760,15 +773,21 @@ class StavkaCoreSmoke
     return false;
   }
 
-  // The whole fire team, 700 m inland.
-  void MoveEnemy()
+  // A place that many metres from the headquarters, towards the island's middle.
+  vector Inland(float metres)
   {
     vector minimum, maximum;
     GetGame().GetWorld().GetBoundBox(minimum, maximum);
     vector away = (minimum + maximum) * 0.5 - At(home);
     away[1] = 0;
     away.Normalize();
-    vector place = At(home) + away * 700;
+    return At(home) + away * metres;
+  }
+
+  // The whole fire team, 700 m inland.
+  void MoveEnemy()
+  {
+    vector place = Inland(700);
     array<AIAgent> agents = {};
     enemy.GetAgents(agents);
     foreach (int index, AIAgent agent : agents)
@@ -785,9 +804,39 @@ class StavkaCoreSmoke
     }
   }
 
-  void StartSeizing()
+  // Sends the squad to a place where one of its soldiers already stands.
+  void SendAfterOne()
   {
     if (enemy) DeleteSquad(enemy);
+    StavkaManagedGroup squad = Squad("core-first");
+    vector place = Inland(200);
+    Check(squad && LeaveBehind(squad, place), "one soldier of a squad stands where the squad goes next");
+    wire.queued.Insert(Order("core-behind", "move_group", "\"group_id\":\"g-core-first\",\"destination\":" + StavkaWire.Position(place)));
+    Go(12, 1);
+  }
+
+  // Puts one soldier who does not lead the squad at a place.
+  bool LeaveBehind(StavkaManagedGroup squad, vector place)
+  {
+    array<AIAgent> agents = {};
+    squad.entity.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent || agent == squad.entity.GetLeaderAgent()) continue;
+      BaseGameEntity member = BaseGameEntity.Cast(agent.GetControlledEntity());
+      if (!member) continue;
+      vector transform[4];
+      member.GetWorldTransform(transform);
+      place[1] = GetGame().GetWorld().GetSurfaceY(place[0], place[2]) + 0.2;
+      transform[3] = place;
+      member.Teleport(transform);
+      return true;
+    }
+    return false;
+  }
+
+  void StartSeizing()
+  {
     wire.queued.Insert(SpawnAt("core-seize-a", At(nearBase)));
     wire.queued.Insert(SpawnAt("core-seize-b", At(nearBase)));
     Go(8, 1);
