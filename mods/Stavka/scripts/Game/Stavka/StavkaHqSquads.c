@@ -996,7 +996,8 @@ class StavkaHqSquads
   // spawns among its soldiers and it does not leave through them. The game
   // spawns a base's players at any of the places within its radius that carry
   // SCR_SpawnPositionComponent, so it is kept clear of each. Without room all
-  // around, a place where a player would spawn now, as the game picks it.
+  // around, open ground near a place where a player would spawn now, as the game
+  // picks it.
   static vector Aside(SCR_SpawnPoint respawn, vector target)
   {
     vector middle = respawn.GetOrigin();
@@ -1012,13 +1013,33 @@ class StavkaHqSquads
         vector asked = middle + StavkaHqConstruction.Rotate(forward, turn) * (ASIDE_METRES + ring * ASIDE_STEP);
         asked[1] = GetGame().GetWorld().GetSurfaceY(asked[0], asked[2]);
         vector place;
-        if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, ASIDE_SEARCH, SPAWN_CLEAR, 2) && ClearOfSpawns(place)) return place;
+        if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, ASIDE_SEARCH, SPAWN_CLEAR, 2) && ClearOfSpawns(place) && CanLeave(place)) return place;
       }
     }
     vector angles;
     vector at;
     respawn.GetPositionAndRotation(at, angles);
-    return at;
+    return OpenGround(at, SPAWN_SEARCH, SPAWN_CLEAR);
+  }
+
+  // The game's search for open ground takes the waterline, a steep slope and
+  // ground off the soldiers' navmesh. A navmesh tile that is not streamed in
+  // cannot tell: it is asked for, and the place taken. The engine then puts each
+  // soldier on the navmesh within 10 m, if there is any.
+  static bool CanLeave(vector place)
+  {
+    if (!StavkaHqConstruction.LandRefusal(place).IsEmpty()) return false;
+    AIWorld aiWorld = GetGame().GetAIWorld();
+    if (!aiWorld) return true;
+    NavmeshWorldComponent navmesh = aiWorld.GetNavmeshWorldComponent("Soldiers");
+    if (!navmesh) return true;
+    if (!navmesh.IsTileLoaded(place))
+    {
+      navmesh.LoadTileIn(place);
+      return true;
+    }
+    vector somewhere;
+    return navmesh.GetReachablePoint(place, ASIDE_CLEAR, somewhere);
   }
 
   static bool ClearOfSpawns(vector place)
@@ -1332,7 +1353,7 @@ class StavkaHqSquads
     if (crew && !bestSlot && bestDistance > homeDistance) { reason += "; " + BaseLabel(best) + " is too far for a crew"; return null; }
     reason = "";
     bootstrap = best.IsHQ();
-    if (bestSlot) at = bestSlot.GetOwner().GetOrigin();
+    if (bestSlot) at = OpenGround(bestSlot.GetOwner().GetOrigin(), SPAWN_SEARCH, SPAWN_CLEAR);
     else at = Aside(best.GetSpawnPoint(), target);
     return best;
   }
@@ -1490,10 +1511,9 @@ class StavkaHqSquads
   {
     nextRecruit = now + RECRUIT_SECONDS;
     Resource resource = Resource.Load(entry.GetPrefab());
-    vector position = OpenGround(at, SPAWN_SEARCH, SPAWN_CLEAR);
     EntitySpawnParams parameters = new EntitySpawnParams();
     parameters.TransformMode = ETransformMode.WORLD;
-    parameters.Transform[3] = position;
+    parameters.Transform[3] = at;
     SCR_AIGroup group = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
     if (!group || !group.GetFaction() || group.GetFaction().GetFactionKey() != faction)
     {

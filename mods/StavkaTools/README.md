@@ -57,6 +57,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
+| `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
@@ -377,8 +378,9 @@ would carry them. It checks that:
 - once a player of the side has deployed (the same stand-in) no build is offered
   in the first five minutes of the match (two when the side has no base in
   reach), and from then on it is; it is offered at any time while nobody has
-  deployed or the side has no player. The match's clock stands still on a server
-  with no player, so the run sets what it reads;
+  deployed or the side has no player. A player who fell before a truck and a
+  worker were ready counts too. The match's clock stands still on a server with
+  no player, so the run sets what it reads;
 - the label of a site that leads to such a base says so, and after one and two
   failed builds the labels of the sites toward that base say how many failed,
   and no others do.
@@ -401,6 +403,21 @@ made on the base nearest that point. The seat's own code recruits. It checks tha
   nearer to the HQ;
 - the game's own barracks sells no squad;
 - a refusal for supplies names every base that was asked.
+
+## Where squads stand up at every base
+
+`-stavkaSmoke 1 -stavkaSmokeHqAside 1` runs `StavkaHqAsideSmoke.c` on any
+Conflict world, with no seat and no player. A FIA fire team, which the patrols at
+the bases do not fight, stands up at the place the addon picks beside the
+respawn point of every base, eight bases at a time, and is sent to the nearest
+other base. It checks for each that the place is dry, not steep, on the soldiers'
+navmesh, at least 20 m from every place the game spawns players at and within
+130 m of the respawn point, and that all its soldiers are 60 m away within two
+minutes. A team that does not set out may have no way to that base: it is sent to
+a place players respawn at, and must get there within a minute. Nothing harms the
+teams, so the map's own mines on the way do not count. It also logs how many of
+the places round the respawn point the game's own search accepts at the
+waterline, on a slope or off the navmesh.
 
 ## What players are told about who commands
 

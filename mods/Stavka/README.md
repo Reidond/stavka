@@ -744,7 +744,10 @@ change, the task's completion and the victory.
   there is no room, on the side toward the task if it can
   (`StavkaHqSquads.Aside`). The game spawns a base's players at any of the
   places in it that carry `SCR_SpawnPositionComponent`; the squad is at least
-  25 m from each, so that nobody spawns among its soldiers.
+  25 m from each, so that nobody spawns among its soldiers. The game's search for
+  open ground (`SCR_WorldTools.FindEmptyTerrainPosition`) refuses the open sea,
+  but takes the waterline and a steep slope. Such a place is passed over for the
+  next side, as is one off the soldiers' navmesh (`StavkaHqSquads.CanLeave`).
   - Only where the game lets the faction's players respawn now: a base in radio
     contact with the HQ that nobody is capturing.
   - A barracks that does sell the squad, for example another addon's, comes

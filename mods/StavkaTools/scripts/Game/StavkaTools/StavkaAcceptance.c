@@ -48,6 +48,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqLimitsSmoke m_StavkaHqLimitsSmoke;
   protected ref StavkaHqChoicesSmoke m_StavkaHqChoicesSmoke;
   protected ref StavkaHqRecruitSmoke m_StavkaHqRecruitSmoke;
+  protected ref StavkaHqAsideSmoke m_StavkaHqAsideSmoke;
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
   protected ref StavkaReporter m_StavkaReporter;
   protected bool m_StavkaSmokeChecked;
@@ -100,6 +101,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqRecruit 1`: where squads are recruited once
     // the side holds a control point (StavkaHqRecruitSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqRecruitSmoke.Requested()) { m_StavkaHqRecruitSmoke = new StavkaHqRecruitSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqAside 1`: where a squad stands up at every
+    // base of the map (StavkaHqAsideSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqAsideSmoke.Requested()) { m_StavkaHqAsideSmoke = new StavkaHqAsideSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqEnds 1`: how the seat's tasks end and what
     // the Commander hears of it (StavkaHqEndsSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqEndsSmoke.Requested()) { m_StavkaHqEndsSmoke = new StavkaHqEndsSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -138,6 +142,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqLimitsSmoke) m_StavkaHqLimitsSmoke.Update(timeSlice);
     if (m_StavkaHqChoicesSmoke) m_StavkaHqChoicesSmoke.Update(timeSlice);
     if (m_StavkaHqRecruitSmoke) m_StavkaHqRecruitSmoke.Update(timeSlice);
+    if (m_StavkaHqAsideSmoke) m_StavkaHqAsideSmoke.Update(timeSlice);
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
