@@ -183,12 +183,13 @@ the installed build again.
 **Works as it is:** status, start, stop, restart, logs, player count, bridge state
 and doctor. They act on the container by name and read its log.
 
-**Wrong on a Workshop server:** the build list and Install. Install copies a build
-to a directory the Workshop server does not load, restarts, sees the bridge
-connect and reports success (`performInstall` in `host/agent/src/host.ts`). Status
-then names that build (`addon_build`), while the Workshop version is what runs.
+**Install is refused** (agent 0.5.0). A server started with `-config` never loads
+the directory installs go to, so the agent changes nothing and says why; the Host
+page and `stavka host install` say the same. Status has `addon_source`: `workshop`
+there, `build` on a server that runs installed builds.
 
-**Proposal**, small and for the agent's owner to accept or change:
+**Still open: changing the version.** A proposal, small and for the agent's owner to
+accept or change:
 
 1. One operation, `POST /v1/server/workshop` with `{"version": "0.1.1"}`. Only
    three numbers separated by dots pass. No addon id, no path, no free text.
@@ -197,8 +198,7 @@ then names that build (`addon_build`), while the Workshop version is what runs.
    `server.json`, so it never sees the passwords.
 3. It then does what Install does now: take the lock, restart, wait for the
    bridge, record the result. Going back is the same call with the old version.
-4. Status gains `addon_source`: `build` or `workshop`, with the version. While it
-   is `workshop`, Install is refused with a clear message.
+4. Status names the version beside `addon_source`.
 5. By the parity rule in AGENTS.md it also needs an operator endpoint, a Host page
    control and a CLI command.
 

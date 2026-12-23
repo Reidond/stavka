@@ -58,8 +58,11 @@ export type HostStatus = typeof HostStatus.Type;
 
 /** The agent's own 404, passed through. */
 export const HostNotFound = errorEnvelope(404, ["RUN_NOT_FOUND", "BUILD_NOT_FOUND"]);
-/** The agent's own 409, passed through: an operation is running, or there is no server container. */
-export const HostConflict = errorEnvelope(409, ["BUSY", "SERVER_MISSING"]);
+/**
+ * The agent's own 409, passed through: an operation is running, there is no
+ * server container, or the server would not run an installed build.
+ */
+export const HostConflict = errorEnvelope(409, ["BUSY", "SERVER_MISSING", "ADDON_FROM_WORKSHOP"]);
 /** No usable answer from the host agent; see `HostUnreachableReason`. */
 export const HostBadGateway = errorEnvelope(502, [
   "HOST_UNREACHABLE",

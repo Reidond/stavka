@@ -43,6 +43,8 @@ const refuse = (failure: AgentError | HostUnreachable): Effect.Effect<never, Hos
       return Effect.fail(errorBody("BUSY", failure.message));
     case "SERVER_MISSING":
       return Effect.fail(errorBody("SERVER_MISSING", failure.message));
+    case "ADDON_FROM_WORKSHOP":
+      return Effect.fail(errorBody("ADDON_FROM_WORKSHOP", failure.message));
     case "PODMAN_UNAVAILABLE":
       return Effect.fail(errorBody("PODMAN_UNAVAILABLE", failure.message));
     case "INTERNAL":

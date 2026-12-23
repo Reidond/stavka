@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import { HttpApiBuilder, HttpApiMiddleware } from "effect/unstable/httpapi";
 
 import {
+  type AddonFromWorkshop,
   type BadInput,
   type BuildNotFound,
   type Busy,
@@ -18,6 +19,10 @@ const wire = {
   Busy: (error: Busy) => ({ code: "BUSY" as const, message: error.message }),
   ServerMissing: (error: ServerMissing) => ({
     code: "SERVER_MISSING" as const,
+    message: error.message,
+  }),
+  AddonFromWorkshop: (error: AddonFromWorkshop) => ({
+    code: "ADDON_FROM_WORKSHOP" as const,
     message: error.message,
   }),
   RunNotFound: (error: RunNotFound) => ({ code: "RUN_NOT_FOUND" as const, message: error.message }),

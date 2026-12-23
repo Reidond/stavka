@@ -6,7 +6,14 @@
 import { host } from "@anomaly/tear/mbt";
 
 import { Agent, type AgentOptions, type BearerKind, type Reply } from "./agent.ts";
-import { CHECK_PREFIX, type Game, type Outcome, type PodmanView, SERVER } from "./fake-podman.ts";
+import {
+  type AddonSource,
+  CHECK_PREFIX,
+  type Game,
+  type Outcome,
+  type PodmanView,
+  SERVER,
+} from "./fake-podman.ts";
 
 export type Call =
   | {
@@ -21,6 +28,8 @@ export type Call =
   | { readonly as: "exit"; readonly run: string; readonly outcome: Outcome }
   /** Podman starts or stops refusing to create, or to remove, check containers. */
   | { readonly as: "fault"; readonly failCreate?: boolean; readonly failRemove?: boolean }
+  /** The host's unit changes where the game server loads the addon from. */
+  | { readonly as: "unit"; readonly addon: AddonSource }
   /** What the game server's next processes do. */
   | { readonly as: "game"; readonly game: Game }
   /**
@@ -67,8 +76,14 @@ export interface Snap {
   readonly runs: ReadonlyArray<CheckRunView>;
   readonly locks: ReadonlyArray<string>;
   readonly install: unknown;
-  readonly server: { readonly state: unknown; readonly addon_build: unknown };
+  readonly server: {
+    readonly state: unknown;
+    readonly addon_build: unknown;
+    readonly addon_source: unknown;
+  };
   readonly builds: ReadonlyArray<string>;
+  /** The build the list marks as installed. */
+  readonly installed: string | null;
   /** Check runs in the data directory, those the API does not list included. */
   readonly kept: ReturnType<Agent["kept"]>;
   readonly podman: PodmanView;
@@ -127,6 +142,10 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
   if (call.as === "fault") {
     agent.podman.failCreate = call.failCreate ?? agent.podman.failCreate;
     agent.podman.failRemove = call.failRemove ?? agent.podman.failRemove;
+    return { status: 0, body: null };
+  }
+  if (call.as === "unit") {
+    agent.podman.setAddon(call.addon);
     return { status: 0, body: null };
   }
   if (call.as === "game") {
@@ -264,7 +283,11 @@ export const observe = async (trial: Trial): Promise<Snap> => {
   const locks = ((doctor.body as { locks?: unknown } | null)?.locks ?? []) as ReadonlyArray<{
     name: string;
   }>;
-  const status = server.body as { state?: unknown; addon_build?: unknown } | null;
+  const status = server.body as Partial<Snap["server"]> | null;
+  const listed = ((builds.body as { builds?: unknown } | null)?.builds ?? []) as ReadonlyArray<{
+    build: string;
+    installed: boolean;
+  }>;
   return {
     runs: ordered.map((run) => ({
       run: alias(trial, String(run["run_id"])),
@@ -277,12 +300,13 @@ export const observe = async (trial: Trial): Promise<Snap> => {
     })),
     locks: locks.map((lock) => lock.name).sort(),
     install: stable(trial, (install.body as { install?: unknown } | null)?.install ?? null),
-    server: { state: status?.state ?? null, addon_build: status?.addon_build ?? null },
-    builds: (
-      ((builds.body as { builds?: unknown } | null)?.builds ?? []) as ReadonlyArray<{
-        build: string;
-      }>
-    ).map((entry) => entry.build),
+    server: {
+      state: status?.state ?? null,
+      addon_build: status?.addon_build ?? null,
+      addon_source: status?.addon_source ?? null,
+    },
+    builds: listed.map((entry) => entry.build),
+    installed: listed.find((entry) => entry.installed)?.build ?? null,
     kept: agent.kept(),
     podman: stable(trial, {
       ...view,

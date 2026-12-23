@@ -136,6 +136,18 @@ subject to it. A 180 s wait with no response bytes is therefore unproven on
 that path, and Cloudflare's own advice for longer work is to poll. With
 `start` every request of the app to the agent is short.
 
+### A server that loads the addon from the Workshop
+
+A unit that starts the game with `-config` (`docs/release/server.md`) makes the
+game download the addon its configuration names; it never looks at
+`addons/Stavka`. The agent reads the container's command from Podman to tell
+the two apart: `addon_source` in the status is `build` or `workshop`. On
+`workshop` an install is refused with 409 `ADDON_FROM_WORKSHOP` (the CLI exits
+1 with the same words) before anything is copied, recorded or restarted, and
+`addon_build` is `null` even when a build was installed before the unit
+changed. The agent never opens the server configuration, which holds
+passwords. Everything else works as on any server.
+
 ### When the agent stops in the middle
 
 The CLI's commands run in the container of `serve` and die with it, so when

@@ -27,6 +27,7 @@ export interface AgentError {
     | "BUILD_NOT_FOUND"
     | "BUSY"
     | "SERVER_MISSING"
+    | "ADDON_FROM_WORKSHOP"
     | "PODMAN_UNAVAILABLE"
     | "INTERNAL";
   readonly message: string;
@@ -38,6 +39,7 @@ const agentCodes: ReadonlySet<string> = new Set<AgentError["code"]>([
   "BUILD_NOT_FOUND",
   "BUSY",
   "SERVER_MISSING",
+  "ADDON_FROM_WORKSHOP",
   "PODMAN_UNAVAILABLE",
   "INTERNAL",
 ]);

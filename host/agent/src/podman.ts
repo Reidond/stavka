@@ -22,6 +22,8 @@ export interface ContainerInfo {
   readonly startedAtMs: number | null;
   readonly createdAtMs: number | null;
   readonly labels: Readonly<Record<string, string>>;
+  /** The command it was created with; `null` in a list, which does not say it in full. */
+  readonly command: ReadonlyArray<string> | null;
 }
 
 export interface RawLogLine {

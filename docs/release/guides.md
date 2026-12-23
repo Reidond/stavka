@@ -77,9 +77,8 @@ Host page.
 4. Restart from the Host page. Players get the new version when they join.
 5. To go back, set the old version and restart.
 
-Do not use **Install** on the Host page for a Workshop server. It reports success but
-changes nothing the server loads ([server.md](server.md), "What the host agent
-needs").
+**Install** on the Host page is not for a Workshop server: the host refuses it and
+says why ([server.md](server.md), "What the host agent needs").
 
 **Admin commands in the game chat:** `#login <password>`, then `#players`,
 `#kick <id>`, `#ban create <id> <seconds>`, `#shutdown`. To restart, use the Host page.

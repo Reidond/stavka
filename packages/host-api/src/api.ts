@@ -47,9 +47,11 @@ export const NotFound = Schema.Struct({
  * HTTP 409. `BUSY`: another operation on the same container, or another check
  * run, holds the host lock. `SERVER_MISSING`: the `reforger-server` container
  * has not been created on the host, so there is nothing to start or stop.
+ * `ADDON_FROM_WORKSHOP`, for an install only: the server loads the published
+ * addon and would not run an installed build, so nothing was changed.
  */
 export const Conflict = Schema.Struct({
-  code: Schema.Literals(["BUSY", "SERVER_MISSING"]),
+  code: Schema.Literals(["BUSY", "SERVER_MISSING", "ADDON_FROM_WORKSHOP"]),
   message: Schema.String,
 }).pipe(HttpApiSchema.status(409));
 

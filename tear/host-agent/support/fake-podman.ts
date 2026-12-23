@@ -89,7 +89,7 @@ export interface Container {
   readonly labels: Readonly<Record<string, string>>;
   readonly create: CreateBody | null;
   /** The command its unit gave it, for the containers the agent did not create. */
-  readonly command?: ReadonlyArray<string>;
+  command?: ReadonlyArray<string>;
   /** How the test ended it; `null` while it runs or for the server. */
   outcome: Outcome | null;
   log: Array<{ readonly atMs: number; readonly text: string }>;
@@ -276,6 +276,12 @@ export class FakePodman {
   /** Whether a start, stop or restart of this container is being carried out. */
   working(name: string): boolean {
     return (this.#busy.get(name) ?? 0) > 0;
+  }
+
+  /** The host's unit now starts the server with the addon from there. */
+  setAddon(addon: AddonSource): void {
+    const entry = this.#containers.get(SERVER);
+    if (entry !== undefined) entry.command = SERVER_COMMANDS[addon].split(" ");
   }
 
   /** The game server's process ends by itself; Podman has given up restarting it. */

@@ -8,11 +8,13 @@ import { LogsPanel } from "../components/host-logs";
 import { ago, bytes, dateTime, duration, span } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
 import {
+  addonText,
   type BridgeView,
   bridgeView,
   buildSource,
   defaultLogFilter,
   hostLayout,
+  installNote,
   type LogFilter,
   parseWaitSeconds,
   serverTone,
@@ -99,7 +101,7 @@ function ServerPanel(props: {
         <dl className="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
           <Fact label="State">{server.state}</Fact>
           <Fact label="Game version">{server.game_version ?? unknown}</Fact>
-          <Fact label="Addon build">{server.addon_build ?? unknown}</Fact>
+          <Fact label="Addon build">{addonText(server) ?? unknown}</Fact>
           <Fact label="Uptime">
             {server.uptime_seconds === null ? (
               <span className="text-fg-subtle">{up ? "Unknown" : "Not running"}</span>
@@ -269,8 +271,13 @@ function InstallPanel(props: {
 
   const parsedWait = parseWaitSeconds(wait);
   const list = builds.data;
+  const note = installNote(props.server);
   const blocked =
-    parsedWait === undefined || props.server.state === "missing" || running || start.pending;
+    parsedWait === undefined ||
+    props.server.state === "missing" ||
+    note !== null ||
+    running ||
+    start.pending;
 
   return (
     <Panel
@@ -278,12 +285,13 @@ function InstallPanel(props: {
       className="shrink-0"
       aside={
         <>
-          <span>Installed: {props.server.addon_build ?? "unknown"}</span>
+          <span>Installed: {addonText(props.server) ?? "unknown"}</span>
           <span>Builds read {ago(builds.updatedAt, props.now)}</span>
         </>
       }
     >
       <div className="flex flex-col gap-3 p-3">
+        {note === null ? null : <Banner tone="warn" title={note.title} description={note.text} />}
         <div className="flex flex-wrap items-start gap-2.5">
           <TextField
             className="w-56"
