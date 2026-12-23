@@ -130,30 +130,29 @@ as the server starts it by path. The public server above does not use it.
 
 ## Install it
 
-After the addon is on the Workshop. All commands run in a checkout on a developer
-machine that reaches the host over SSH as `silverblue`.
+After the addon is on the Workshop. All commands run in a checkout on the game
+host, as the user whose Podman runs the server.
 
 The game and the bridge profile (`~/stavka/server/profile/profile/stavka.json`)
 are already on the host. On a new host, first follow "Setup" in
 [host/README.md](../../host/README.md) and
 [the profile template](../../host/reforger/profile.example/README.md).
 
-1. Copy the example to the host:
+1. Copy the example to its place:
 
    ```bash
-   ssh silverblue 'mkdir -p ~/stavka/server/config && chmod 700 ~/stavka/server/config'
-   scp docs/release/server-config.example.json silverblue:stavka/server/config/server.json
-   ssh silverblue 'chmod 600 ~/stavka/server/config/server.json'
+   mkdir -p ~/stavka/server/config && chmod 700 ~/stavka/server/config
+   install -m 600 docs/release/server-config.example.json ~/stavka/server/config/server.json
    ```
 
    In the copy, `mods[].version` must be a version that is on the Workshop.
 
-2. **Owner:** open the file on the host and replace both `SET-ON-THE-HOST` values,
+2. **Owner:** open that copy and replace both `SET-ON-THE-HOST` values,
    `password` (players) and `passwordAdmin`. No spaces in the admin password. This
    must then print 0:
 
    ```bash
-   ssh silverblue grep -c SET-ON stavka/server/config/server.json
+   grep -c SET-ON ~/stavka/server/config/server.json
    ```
 
 3. **Owner:** forward UDP 2001 and UDP 17777 on the router to the game host. The

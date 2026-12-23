@@ -55,7 +55,8 @@ Support for other operators is planned for after 0.1 (PRODUCT.md, section 11).
 
 ## Next, without the owner
 
-Operator commands, run from a developer machine that reaches the game host.
+Operator commands, run in a checkout on the game host, or on a machine that
+reaches it ([host/README.md](../../host/README.md), "Where the commands run").
 
 1. `host/bin/host-setup`, then `host/bin/agent-update`. The image and the agent on
    the host are from before #175. Until then `pnpm mod:check` answers `blocked`

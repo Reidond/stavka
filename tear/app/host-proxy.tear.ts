@@ -12,7 +12,7 @@ import { Agent, BUILDS, SCENARIOS, type Scenario } from "../host-agent/support/a
 import { observe, settle, type Snap } from "../host-agent/support/host.ts";
 import { type Stack, stavka } from "../support/stack.ts";
 import { type Answer, errorCode, send, signer, type Signer } from "./support/gate.ts";
-import { type Exchange, Tunnel, type TunnelMode } from "./support/tunnel.ts";
+import { type Exchange, Tunnel, type TunnelMode } from "../support/tunnel.ts";
 
 const H = "/api/operator/host";
 const GONE_BUILD = "b-20261130T100000-gone";

@@ -8,6 +8,7 @@ import {
   type CheckStatus,
   expectedDuration,
   type LogLevel,
+  type LogPage,
   type LogSource,
   MAX_LOG_LINES,
   runScenario,
@@ -67,6 +68,9 @@ export const installNote = (
       }
     : null;
 
+const GOES_BACK =
+  "If the server crashes on the build, or the bridge does not connect where it was connected before, the host goes back to the build before, once, which can take some minutes more.";
+
 /** What an install does, for the question that is asked before one. */
 export const installEffects = (server: ServerStatus | null, waitSeconds: number): string =>
   `The build replaces the installed addon (${
@@ -74,8 +78,14 @@ export const installEffects = (server: ServerStatus | null, waitSeconds: number)
   }) and the server restarts: anyone connected is dropped and the running mission ends. ${
     waitSeconds === 0
       ? "The host does not wait for the Stavka bridge, so it keeps the build even if that does not work."
-      : `The host then waits up to ${waitSeconds} s for the Stavka bridge to connect. If the server crashes on the build, or the bridge does not connect where it was connected before, the host goes back to the build before, once, which can take some minutes more.`
+      : `The host then waits up to ${waitSeconds} s for the Stavka bridge to connect. ${GOES_BACK}`
   }`;
+
+/** What the host does while an install runs. */
+export const installRunning = (waitSeconds: number): string =>
+  waitSeconds === 0
+    ? "The host copies the build and restarts the server. It does not wait for the Stavka bridge."
+    : `The host copies the build, restarts the server and waits up to ${waitSeconds} s for the Stavka bridge. ${GOES_BACK}`;
 
 /**
  * How an install that has ended is told. With a message the host ended the
@@ -310,6 +320,26 @@ export const defaultLogFilter: LogFilter = {
   limit: 100,
   contains: "",
   runId: "",
+};
+
+/**
+ * What an answer from a log leaves out, and what an empty one means; `null`
+ * for lines with nothing left out. The host searches only the newest part of a
+ * long log, so that nothing was found there does not say that there is nothing.
+ */
+export const logNote = (page: LogPage, limit: number): string | null => {
+  const found = page.lines.length;
+  if (page.truncated && found >= limit) {
+    return `Older matching lines were dropped: only the last ${found} are shown. Narrow the filter to see further back.`;
+  }
+  const cut = "The log is longer than the part the host searched, so older lines may match too.";
+  if (found > 0) return page.truncated ? cut : null;
+  const none =
+    page.level === "error"
+      ? "No error lines match. Widen the level to see warnings or everything."
+      : "Nothing in this log matches the filter.";
+  if (!page.truncated) return none;
+  return page.level === "error" ? `${cut} Widen the level to see warnings or everything.` : cut;
 };
 
 export interface LogQueryInput {

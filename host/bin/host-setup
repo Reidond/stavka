@@ -16,8 +16,8 @@
 set -eu
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-host="${STAVKA_HOST:-silverblue}" # `local`: this machine is the game host
-PATH="$here:$PATH" # host-ssh, for rsync too
+PATH="$here:$PATH" # game-host, and host-ssh for rsync too
+host="$(game-host)" # `local`: this machine is the game host
 # One tag for every user of the image: checks, the server unit, the host agent.
 image="localhost/stavka/reforger-server:latest"
 volume="stavka-reforger-server"

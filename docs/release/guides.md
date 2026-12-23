@@ -49,8 +49,8 @@ This is for the owner's own server. Nobody else can run the commander with this 
 
 1. Host page: the server runs and the bridge is connected. Same from a terminal:
    `pnpm stavka host status`.
-2. Check that the game version is still the public one:
-   `ssh silverblue podman run --rm localhost/stavka/reforger-server:latest public`.
+2. Check that the game version is still the public one, on the game host:
+   `podman run --rm localhost/stavka/reforger-server:latest public`.
    `status=moved` means players on the new version cannot join. Follow "Which build"
    in [host/README.md](../../host/README.md).
 3. Models page: the caps are what you want to spend today.

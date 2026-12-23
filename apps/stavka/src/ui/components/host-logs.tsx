@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import { ago, clock } from "../format";
 import { usePolled } from "../hooks";
-import { type LogFilter, logQuery } from "../host-view";
+import { type LogFilter, logNote, logQuery } from "../host-view";
 import { Button } from "../kit/button";
 import { cn } from "../kit/cn";
 import { Empty, FailureBanner } from "../kit/feedback";
@@ -98,6 +98,7 @@ export function LogsPanel(props: {
     10_000,
   );
   const page = request.ok ? (logs.data ?? null) : null;
+  const note = page === null ? null : logNote(page, filter.limit);
   const apply = () => onFilter({ ...filter, contains, runId });
 
   return (
@@ -162,22 +163,12 @@ export function LogsPanel(props: {
           <p className="m-0 border-t border-line p-3 text-sm text-fg-muted">Reading the log…</p>
         ) : null
       ) : page.lines.length === 0 ? (
-        <Empty
-          title="No matching lines"
-          description={
-            filter.level === "error"
-              ? "No error lines match. Widen the level to see warnings or everything."
-              : "Nothing in this log matches the filter."
-          }
-        />
+        <Empty title="No matching lines" description={note ?? ""} />
       ) : (
         <>
-          {page.truncated ? (
-            <p className="m-0 shrink-0 border-t border-line px-3 py-2 text-xs text-warn">
-              Older matching lines were dropped: only the last {page.lines.length} are shown. Narrow
-              the filter to see further back.
-            </p>
-          ) : null}
+          {note === null ? null : (
+            <p className="m-0 shrink-0 border-t border-line px-3 py-2 text-xs text-warn">{note}</p>
+          )}
           <Lines key={key} lines={page.lines} />
         </>
       )}
