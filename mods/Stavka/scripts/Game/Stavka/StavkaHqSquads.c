@@ -1931,8 +1931,8 @@ class StavkaHqSquads
       foreach (AIAgent agent : agents)
       {
         if (!agent) continue;
-        int before = agent.GetPermanentLOD();
-        if (squad.awake.Contains(agent)) before = squad.awake.Get(agent);
+        int before;
+        if (!squad.awake.Find(agent, before)) before = agent.GetPermanentLOD();
         awake.Set(agent, before);
         agent.SetPermanentLOD(0);
         agent.ActivateAI();

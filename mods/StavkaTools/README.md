@@ -542,7 +542,8 @@ seat with an id no player has. It checks that:
 
 - the squads walk to their tasks;
 - a squad on its way, and a squad that holds a base, shoot back at an enemy squad
-  in sight, which the run keeps awake (shots are counted by the game's own event);
+  in sight, which the run keeps awake (shots are the rounds that leave the
+  magazines; the game's own event comes only for players);
 - the game does not delete a garrison when its base is captured;
 - a squad a delivery takes and lets go of stays awake;
 - a soldier who leaves a squad gets their own LOD back, and so do all when a

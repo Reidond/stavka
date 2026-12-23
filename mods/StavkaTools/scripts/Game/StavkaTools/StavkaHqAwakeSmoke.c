@@ -27,7 +27,8 @@ class StavkaHqAwakeSmoke
   // A squad walks 3 m/s once it has formed up.
   static const float WALK_SECONDS = 30;
   static const float WALK_METRES = 25;
-  static const float FIGHT_SECONDS = 60;
+  // They see each other when they are about 30 m apart.
+  static const float FIGHT_SECONDS = 90;
   static const float HOLD_SECONDS = 20;
   static const float CHANGE_SECONDS = 15;
   static const float SWITCH_SECONDS = 10;
@@ -60,9 +61,12 @@ class StavkaHqAwakeSmoke
   SCR_AIGroup enemy;
   vector enemyAt;
   vector squadAt;
-  ref set<IEntity> heard = new set<IEntity>();
+  // Rounds fired, by what left the magazines: the game raises its event for a
+  // shot only for players. Of each soldier, the muzzle in use and its rounds.
   int ownShots;
   int enemyShots;
+  ref map<IEntity, BaseMuzzleComponent> muzzles = new map<IEntity, BaseMuzzleComponent>();
+  ref map<IEntity, int> rounds = new map<IEntity, int>();
   AIAgent leaver;
 
   static bool Requested()
@@ -174,14 +178,20 @@ class StavkaHqAwakeSmoke
     return GetGame().GetWorld().TraceMove(trace, StavkaHqConstruction.Blocking) >= 1;
   }
 
-  // A place 50 to 80 m from `at` that sees it.
-  static bool Opposite(vector at, out vector place)
+  // A place 30 to 45 m from `at` that sees it, as straight toward `goal` as can be.
+  static bool Opposite(vector at, vector goal, out vector place)
   {
-    for (int metres = 80; metres >= 50; metres -= 10)
+    float ahead = Math.Atan2(goal[0] - at[0], goal[2] - at[2]);
+    for (int metres = 45; metres >= 30; metres -= 5)
     {
-      for (int turn = 0; turn < 360; turn += 15)
+      for (int turn = 0; turn < 24; turn++)
       {
-        vector asked = Ground(at + Vector(Math.Sin(turn * Math.DEG2RAD) * metres, 0, Math.Cos(turn * Math.DEG2RAD) * metres));
+        // 0, 15, -15, 30, -30 and so on to 180 degrees.
+        int step = (turn + 1) / 2;
+        float angle = step * 15 * Math.DEG2RAD;
+        if (turn % 2 == 0) angle = -angle;
+        angle += ahead;
+        vector asked = Ground(at + Vector(Math.Sin(angle) * metres, 0, Math.Cos(angle) * metres));
         if (!Sees(at, asked) || !SCR_WorldTools.FindEmptyTerrainPosition(place, asked, 4, 1.5, 2)) continue;
         place = Ground(place);
         if (Sees(at, place)) return true;
@@ -264,22 +274,24 @@ class StavkaHqAwakeSmoke
 
   // ---------------------------------------------------------------- the enemy
 
-  void OnOwnShot(int playerId, BaseWeaponComponent weapon, IEntity entity) { ownShots++; }
-  void OnEnemyShot(int playerId, BaseWeaponComponent weapon, IEntity entity) { enemyShots++; }
-
-  void Hear(SCR_AIGroup group, bool own)
+  // How many rounds the group fired since the last look, twice a second.
+  int Fired(SCR_AIGroup group)
   {
+    int fired;
     foreach (AIAgent agent : Agents(group))
     {
       IEntity body;
       if (agent) body = agent.GetControlledEntity();
-      if (!body || heard.Contains(body)) continue;
-      EventHandlerManagerComponent events = EventHandlerManagerComponent.Cast(body.FindComponent(EventHandlerManagerComponent));
-      if (!events) continue;
-      heard.Insert(body);
-      if (own) events.RegisterScriptHandler("OnProjectileShot", this, OnOwnShot);
-      else events.RegisterScriptHandler("OnProjectileShot", this, OnEnemyShot);
+      if (!body) continue;
+      BaseWeaponManagerComponent weapons = BaseWeaponManagerComponent.Cast(body.FindComponent(BaseWeaponManagerComponent));
+      if (!weapons || !weapons.GetCurrentWeapon() || !weapons.GetCurrentWeapon().GetCurrentMuzzle()) continue;
+      BaseMuzzleComponent muzzle = weapons.GetCurrentWeapon().GetCurrentMuzzle();
+      int left = muzzle.GetAmmoCount();
+      if (muzzles.Get(body) == muzzle && left < rounds.Get(body)) fired += rounds.Get(body) - left;
+      muzzles.Set(body, muzzle);
+      rounds.Set(body, left);
     }
+    return fired;
   }
 
   int Enemies()
@@ -310,11 +322,11 @@ class StavkaHqAwakeSmoke
   }
 
   // The enemy stands up first; the squad comes when it is complete.
-  bool Call(string what, vector at, float now)
+  bool Call(string what, vector at, vector goal, float now)
   {
     work = what;
     squadAt = at;
-    if (!Opposite(at, enemyAt)) return false;
+    if (!Opposite(at, goal, enemyAt)) return false;
     ResourceName team = USSR_TEAM;
     if (engine == "USSR") team = US_TEAM;
     EntitySpawnParams parameters = new EntitySpawnParams();
@@ -338,12 +350,12 @@ class StavkaHqAwakeSmoke
       vector at = Ground(start + (goal - start) * part);
       vector clear;
       if (at[1] < 3 || !SCR_WorldTools.FindEmptyTerrainPosition(clear, at, 20, 3, 2)) continue;
-      if (Call("marches", Ground(clear), now)) return true;
+      if (Call("marches", Ground(clear), goal, now)) return true;
     }
     return false;
   }
 
-  void Fought(float now)
+  void Fought()
   {
     string label = "a squad that " + work + " shoots back at an enemy";
     string detail = squad.id + " " + squad.phase + " fired " + ownShots.ToString() + " and has " + Living(soldiers).ToString() + " of " + soldiers.Count().ToString();
@@ -455,8 +467,6 @@ class StavkaHqAwakeSmoke
       KeepEnemyAwake();
       if (Enemies() < 4 && waited < 20) return;
       if (work == "marches") Place(squad, squadAt);
-      Hear(squad.group, true);
-      Hear(enemy, false);
       Attack();
       Enter("fight", now);
       return;
@@ -464,8 +474,11 @@ class StavkaHqAwakeSmoke
     if (phase == "fight")
     {
       KeepEnemyAwake();
-      if (waited < FIGHT_SECONDS && Living(soldiers) > 0 && Enemies() > 0) return;
-      Fought(now);
+      ownShots += Fired(squad.group);
+      enemyShots += Fired(enemy);
+      bool both = ownShots > 0 && enemyShots > 0 && waited > 30;
+      if (waited < FIGHT_SECONDS && Living(soldiers) > 0 && Enemies() > 0 && !both) return;
+      Fought();
       if (work == "marches") Guard(now);
       else Change(now);
       return;
@@ -475,7 +488,7 @@ class StavkaHqAwakeSmoke
       if (waited < HOLD_SECONDS) return;
       if (work == "guards")
       {
-        if (Call("holds a base", executor.Position(squad), now)) return;
+        if (Call("holds a base", executor.Position(squad), home.GetOwner().GetOrigin(), now)) return;
         Unproven("a squad that holds a base shoots back at an enemy", "no place in sight of it");
         Change(now);
         return;
