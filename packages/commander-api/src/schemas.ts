@@ -4,6 +4,7 @@ import {
   Doctrine,
   GroupState,
   HqState,
+  isTrimmedByTheGame,
   KnownEnemy,
   MissionOutcome,
   MissionState,
@@ -13,7 +14,8 @@ import {
 } from "@stavka/protocol";
 import { Schema } from "effect";
 
-const Text = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128), Schema.isTrimmed());
+/** It carries the game's own names back, so it takes every text the protocol does. */
+const Text = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128), isTrimmedByTheGame);
 const Finite = Schema.Number.check(Schema.isFinite());
 const Natural = Finite.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 const PositiveInteger = Natural.check(Schema.isGreaterThan(0));

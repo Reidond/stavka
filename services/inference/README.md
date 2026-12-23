@@ -320,6 +320,12 @@ every `classify` and `decide` answers `failed`.
   not sent, because the deadline passed while it waited for the alarm, as
   nothing. The call's row of `open_call` is kept, marked `lost`.
   Six probes of Opus that time out on one day therefore reach the probes' cap.
+- **Calls whose connection is lost** before the whole answer has come count the
+  same way: the provider has the request. The binding throws an answered HTTP
+  error as `InferenceUpstreamError`, or with the gateway's code, and that costs
+  nothing. What else it throws, such as `Error: Network connection lost.`,
+  counts as a lost connection, so an error of an unknown kind can close a cap
+  too early and never lets it be passed.
 - **What was not learned is told.** `GET /v1/usage` reports how many of its
   calls are `lost` and what they count for, and the Models page and
   `stavka models` say it in words.
@@ -426,6 +432,8 @@ still assumptions:
   `AiGatewayError: 7003: … Typesafe is not available in your region`; a
   refusal worded differently and without `451` in its text stays a plain
   `failed`.
+- How a lost connection reads when thrown by the deployed binding. workerd's
+  source and the built service give `Error: Network connection lost.`.
 - That setting the alarm again while one is pending does not delay it. The
   pauses double so that a slow alarm has room to run between two attempts.
 - Whether the alarm is ever late in practice, and by how much:

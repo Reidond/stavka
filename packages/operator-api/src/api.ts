@@ -1,5 +1,6 @@
 import { HttpApi } from "effect/http-api";
 
+import { AlarmGroup } from "./alarm-api";
 import { HostGroup } from "./host-api";
 import { MeGroup, ModelsGroup, SessionsGroup } from "./operator-api";
 import { DeploymentGroup } from "./revision-api";
@@ -14,4 +15,5 @@ export const OperatorApi = HttpApi.make("stavka-operator")
   .add(SessionsGroup)
   .add(ModelsGroup)
   .add(HostGroup)
-  .add(DeploymentGroup);
+  .add(DeploymentGroup)
+  .add(AlarmGroup);

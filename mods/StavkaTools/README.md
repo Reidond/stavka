@@ -18,7 +18,9 @@ playable one needs no hook:
 | `StavkaSmoke.c`, `StavkaOppositionSmoke.c` | The base smoke |
 | `StavkaTrials.c` | The first-order trials |
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
+| `StavkaOffSmoke.c` | What a bridge does when the service refuses it or does not answer |
 | `StavkaMatchesSmoke.c` | Two matches in one server process |
+| `StavkaWireSmoke.c` | What the bridge writes and reads, at its limits |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
 | `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
 | `StavkaReporter.c` | What a test needs to know about the players ("The report about the players", below) |
@@ -48,10 +50,13 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeChain 1`, same world | Base smoke, then two more bases | `stavka-smoke-result.json` |
 | `-stavkaSmokeFirstOrder <trials>`, same world | First-order trials | `stavka-smoke-result.json` |
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
+| `-stavkaSmokeOff 1`, same world | A service that refuses or does not answer | `stavka-off-smoke-result.json` |
 | `-stavkaSmokeMatches none` or `grant` | Two matches in one process | `stavka-matches-smoke-result.json` |
+| `-stavkaSmokeWire 1` | What the bridge writes and reads, at its limits | `stavka-wire-smoke-result.json` |
 | `-stavkaSmokeHq 1` | HQ seat | `stavka-hq-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
+| `-stavkaSmokeHqOff 1` | The seat while the service refuses or does not answer | `stavka-hq-off-smoke-result.json` |
 | `-stavkaSmokeHqNotice 1` | What players are told about who commands | `stavka-hq-notice-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
@@ -69,18 +74,68 @@ and `-stavkaSourceHash` are copied into its result.
 
 ## The bridge's own rules
 
-`-stavkaSmoke 1 -stavkaSmokeCore 1` runs `StavkaCoreSmoke.c`, about six
-minutes. A direct-squad bridge talks to `StavkaFixtureTransport.c`. The run
-checks which of a mission's groups are adopted, 8193 orders in one epoch with
-old ones asked again, the manpower of a spawn whose squad is destroyed, ordered
-or despawned while it forms up, what a base out of radio range says with and
-without a squad at it, that a squad at its first objective reads `idle`, and
-that an enemy killed 700 m from every squad stays a contact. Last, a 409 stops
-the bridge while two squads capture a base: the capture ends, the base asks for
-a player again and is not taken in the next 45 s. Then a registry of its own
-places antennas: at a base where the engine finds no clear ground for ten
-seconds, and at one whose antenna is deleted. No client is connected, so an
-enemy player's absence from `player_count` is not shown.
+`-stavkaSmoke 1 -stavkaSmokeCore 1` runs `StavkaCoreSmoke.c`, about six minutes.
+A direct-squad bridge talks to `StavkaFixtureTransport.c`. The run checks which
+of a mission's groups are adopted, 8193 orders in one epoch with old ones asked
+again, the manpower of a spawn whose squad is destroyed, ordered or despawned
+while it forms up, that eight squads asked for under an engine AI limit of 40
+and one asked for in its last tenth leave a player's barracks open, what a base
+out of radio range says with and without a squad at it, that a squad at its
+first objective reads `idle`, and that an enemy killed 700 m from every squad
+stays a contact. Last, a 409 stops the bridge while two squads capture a base:
+the capture ends, the base asks for a player again and is not taken in the next
+45 s. Then a registry of its own places antennas: at a base where the engine
+finds no clear ground for ten seconds, and at one whose antenna is deleted. No
+client is connected, so an enemy player's absence from `player_count` is not
+shown.
+
+## A service that refuses or does not answer
+
+`-stavkaSmoke 1 -stavkaSmokeOff 1` runs `StavkaOffSmoke.c`, about a minute and
+a half on Conflict Arland. It first reads what the log would say of a profile
+that is not there, is turned off, is not JSON, lacks a key or has a wrong value
+(`StavkaConfig.Off`, from a file of its own), and that no line holds a value of
+the profile. Then direct-squad bridges, one after the other, talk to
+`StavkaFixtureTransport.c`. An HTTP 401 and a 403 at the first connect each stop
+a bridge after one request, and bases need a player again. A third bridge gets
+no status at all three times and connects once the fixture answers; then a 503
+and a 401 at its ticks leave it running, with AI squads alone still able to take
+a base, and it goes on with the same session and no new connect. Last, a 403 at
+a tick is waited out too, the run moves the start of that wait ten minutes back
+(not the clock), and the next 403 stops the bridge.
+
+`-stavkaSmoke 1 -stavkaSmokeHqOff 1` is the same file on the HQ world, about two
+minutes: one bridge in the US commander seat under a grant. Three ticks answered
+503 lend the seat to the game and the next answer takes it again; three answered
+401 do the same, on the same session.
+
+The run checks what the bridges do. What the owner reads is in the server log
+of the same run, after `[Stavka] ` (`mods/Stavka/README.md`, "When Stavka does
+not command"). To see a server say the lines for a profile, start it with
+`-noBackend`, that profile and no `-stavkaSmoke`; one whose keys are the word
+`placeholder` connects to nothing and says that the service does not answer.
+
+## What the bridge writes and reads
+
+`-stavkaSmoke 1 -stavkaSmokeWire 1` runs `StavkaWireSmoke.c`, about two minutes
+on the HQ world. No request leaves it: the run calls `StavkaWire`, the snapshot
+and the bridge's builders and reads what they return.
+
+- How the engine reads and writes what the wire rests on: escapes, characters
+  of several bytes at the end of a text and at the cut, the spaces `Trim` takes
+  off, numbers with many digits, too large, or not numbers.
+- Replies: every optional key present and absent, unknown keys at each level,
+  another order of keys, 64 orders with the longest texts, and an order the
+  bridge cannot read between two it can.
+- The end of a match for each side under each name `stavka.json` may give it: the
+  winner is never named as this side when this side lost.
+- The largest bodies, each under the 900,000 bytes the bridge may send:
+  Everon's terrain, both HQ seats with every list full, and the direct squad
+  bridge at its own ceilings.
+
+The bodies are left in the profile as `stavka-wire-<bridge>-<body>.json`, to be
+sent to a built Commander. What the Commander takes is held by
+`tear/commander/addon-limits.tear.ts` and `addon-recorded.tear.ts`.
 
 ## Two matches in one process
 
@@ -193,6 +248,12 @@ through `SetFactionCommander(faction, 4242)`, a player id no client holds.
 After the US release, the game's fill made the second task. A copy with the
 `CreateSeizeTask` guard removed fails ("the seat lists bases the game would
 task"), because the game had already filled them.
+
+A server cannot see a client's map. What it can check, and does, is that
+replication has the component with the header's flag (`Replication.FindItemId`):
+without that no client gets it, whatever the server itself reads. That the
+header, the popup and the line then show takes a client ("What players are told
+about who commands").
 
 With the map header (27 assertions), on 1.9.0.42:
 
@@ -414,8 +475,7 @@ the server would send to a US player, to a USSR player and to one of no side.
 **The popup itself** takes a client. Start the server with
 `-stavkaSmokeHqNoticeSpeed 1` as well, which makes the run 27 minutes long, and
 join the US side in the first minute; `pnpm player` does both and checks the
-four (`host/README.md`, "Playing it"). The addon copy needs its
-`resourceDatabase.rdb` (#278). The server's log names each notice as it
+four (`host/README.md`, "Playing it"). The server's log names each notice as it
 is due; the client must show the same four popups, each within a few seconds of
 its line, and log `[Stavka] HQ notice to this player (US): …`:
 

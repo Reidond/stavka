@@ -41,7 +41,7 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `e
 - **Errors are `{ code, message }` with an HTTP status**: 400 `BAD_REQUEST`,
   404 `SESSION_NOT_FOUND`, 409 `STALE_EPOCH` / `TICK_REPLAYED` /
   `GRANT_REQUIRED`, 500 `INTERNAL`. The app decides what the addon sees;
-  remember the addon stops on any 4xx except 408 and 429, so a stale epoch
+  remember the addon stops on each of these 4xx, so a stale epoch
   stopping the bridge is intended and a 5xx is retried with the same body.
 - **A repeated tick is a success**, not an error: the same `tick_id` with the
   same body returns the stored `TickResponse`.

@@ -1,8 +1,9 @@
-import { ConfigProvider, Layer } from "effect";
+import { ConfigProvider, Effect, Layer, ManagedRuntime } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { AppApi } from "../api";
+import { AlarmHandlersLive, checkAlarm } from "./alarm";
 import { AccessGate, type AccessKeys, AccessKeysRemote } from "./access";
 import { StaticRoutesLive } from "./assets";
 import { GameHandlersLive } from "./game-handlers";
@@ -42,19 +43,44 @@ export const makeApp = (env: WorkerEnv, options: AppOptions = {}) => {
       ModelsHandlersLive,
       HostHandlersLive,
       DeploymentHandlersLive,
+      AlarmHandlersLive,
     ]),
     Layer.provide([OwnerGateLive, RefusedRequestLive]),
   );
 
+  const ConfiguredLive = Layer.mergeAll(
+    Layer.succeed(Bindings, env),
+    ConfigProvider.layer(configProviderFromEnv(env)),
+  );
+  const ServicesLive = Layer.mergeAll(CommanderLive, InferenceLive, HostAgentLive);
+
   const AppLive = Layer.mergeAll(ApiLive, StaticRoutesLive).pipe(
     Layer.provide(AccessGate),
-    Layer.provide([CommanderLive, InferenceLive, HostAgentLive]),
+    Layer.provide(ServicesLive),
     Layer.provide(options.accessKeys ?? AccessKeysRemote),
     Layer.provide(SettingsLive),
-    Layer.provide(Layer.succeed(Bindings, env)),
-    Layer.provide(ConfigProvider.layer(configProviderFromEnv(env))),
+    Layer.provide(ConfiguredLive),
     Layer.provide(HttpServer.layerServices),
   );
 
-  return HttpRouter.toWebHandler(AppLive, { disableLogger: options.disableLogger ?? false });
+  const scheduled = ManagedRuntime.make(
+    ServicesLive.pipe(Layer.provide(SettingsLive), Layer.provide(ConfiguredLive)),
+  );
+
+  return {
+    ...HttpRouter.toWebHandler(AppLive, { disableLogger: options.disableLogger ?? false }),
+    /** One run of the Worker's schedule: it fails when something is wrong, so that the run counts as failed. */
+    runAlarm: (): Promise<void> =>
+      scheduled.runPromise(
+        checkAlarm.pipe(
+          Effect.flatMap(({ troubles }) =>
+            troubles.length === 0
+              ? Effect.void
+              : Effect.fail(
+                  new Error(`Alarm: ${troubles.map((trouble) => trouble.message).join(" ")}`),
+                ),
+          ),
+        ),
+      ),
+  };
 };

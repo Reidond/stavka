@@ -180,6 +180,10 @@ are already on the host. On a new host, first follow "Setup" in
    rootless container have never been tried on this host, so test B can fail for
    that reason alone.
 
+7. **Owner, once:** have Cloudflare send an e-mail when a granted session has no
+   model at work, so that nobody has to watch the page
+   ([apps/stavka/README.md](../../apps/stavka/README.md), "An e-mail when nobody looks").
+
 **To go back:** revert the pull request, then repeat step 5. The server then plays
 the installed build again.
 
