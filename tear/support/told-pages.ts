@@ -28,7 +28,7 @@ export interface Shown {
   readonly markers: ReadonlyArray<Marker>;
   /** The controls of `press` that were not to be had. */
   readonly missing: ReadonlyArray<string>;
-  /** What the page read from the API, as `<path>?<query>`. */
+  /** What the page read from the API, as `<path>?<query>`, the query's names in alphabetical order. */
   readonly reads: ReadonlyArray<string>;
   /** What the page asked the API to change. */
   readonly writes: ReadonlyArray<{ readonly route: string; readonly body: object | null }>;
@@ -83,7 +83,11 @@ const visit = async ({ origin }: Bench, wanted: Visit): Promise<Shown> => {
       missing,
       reads: asked
         .filter(({ method }) => method === "GET")
-        .map((request) => `${request.path}?${new URLSearchParams(request.query)}`),
+        .map((request) => {
+          const query = new URLSearchParams(request.query);
+          query.sort();
+          return `${request.path}?${query}`;
+        }),
       writes: asked
         .filter(({ method }) => method !== "GET")
         .map(({ method, path: written, body }) => ({
