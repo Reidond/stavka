@@ -29,7 +29,7 @@
 //   Alarm               An alarm can be late, as Cloudflare documents of its own: a
 //                       request to the inference Worker with the header
 //                       `tear-late-alarm` holds that Worker's alarms back for so
-//                       many milliseconds.
+//                       many milliseconds, after the first `tear-alarms-on-time`.
 //   Eviction            On request every Durable Object stops as it is and
 //                       starts again from its storage with the next request.
 //   Assets              The built UI (`pnpm build`), served as the app's
@@ -149,12 +149,20 @@ const inferenceWorker = (() => {
     export default worker;
     export class ${store} extends Store {
       #heldUntil = 0;
+      #onTime = 0;
       fetch(request) {
         const late = Number(request.headers.get("tear-late-alarm"));
-        if (late > 0) this.#heldUntil = Date.now() + late;
+        if (late > 0) {
+          this.#heldUntil = Date.now() + late;
+          this.#onTime = Number(request.headers.get("tear-alarms-on-time"));
+        }
         return super.fetch(request);
       }
       async alarm() {
+        if (this.#onTime > 0) {
+          this.#onTime -= 1;
+          return super.alarm();
+        }
         const left = this.#heldUntil - Date.now();
         if (left > 0) await new Promise((done) => setTimeout(done, left));
         return super.alarm();
