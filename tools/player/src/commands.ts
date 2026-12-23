@@ -21,6 +21,7 @@ import {
   leave,
   map,
   recruit,
+  respawn,
   type Side,
   tasks,
 } from "./skills";
@@ -232,6 +233,11 @@ export const commands: Readonly<Record<string, PlayerCommand>> = {
     takes: "",
     does: "go into the world at the main base",
     run: plays((play) => deploy(play).pipe(Effect.as("deployed"))),
+  },
+  respawn: {
+    takes: "",
+    does: "give this life up in the game's menu and deploy again; about 25 seconds",
+    run: plays((play) => respawn(play).pipe(Effect.as("deployed again"))),
   },
   map: {
     takes: "open|close",

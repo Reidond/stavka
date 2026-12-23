@@ -15,7 +15,7 @@ import { report } from "./standing.ts";
 const [HQ, , FARM] = OBJECTIVES;
 
 type Act =
-  /** `idle`: a squad nobody gave work stands at the farm. */
+  /** `idle`: a squad nobody gave work stands 140 m from the farm. */
   | { readonly op: "tick"; readonly idle: boolean }
   /** The squad on its way appears and marches off. */
   | { readonly op: "appears"; readonly id: string };
@@ -72,7 +72,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
     if (state.idle) state.born += 1;
     // A squad the Commander never saw: nobody has given it an order yet.
-    const idle = state.idle ? [{ ...group(`g-idle-${state.born}`), position: FARM.position }] : [];
+    const beside: Vector3 = [FARM.position[0] + 140, FARM.position[1], FARM.position[2]];
+    const idle = state.idle ? [{ ...group(`g-idle-${state.born}`), position: beside }] : [];
     const groups = [march("g-1", 0), march("g-2", 1), ...state.raised, ...idle];
     w.hosts.stavka.send(
       report(state.game, { groups, receipts }, { [FARM.id]: { status: "friendly" } }),

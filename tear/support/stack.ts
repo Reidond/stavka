@@ -410,7 +410,10 @@ export class Stack {
     return calls.map(({ model, body }) => ({ model, body }));
   }
 
-  /** Where the Workers AI stand-in sends model calls: a Tear fake service, or nowhere. */
+  /**
+   * Where the Workers AI stand-in sends model calls: a Tear fake service, or
+   * nowhere. It answers the calls that are open there itself.
+   */
   async modelCallsTo(url: string | null): Promise<void> {
     await fetch(`${this.info.controlUrl}/__control/ai-target`, {
       method: "POST",

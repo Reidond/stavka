@@ -203,6 +203,18 @@ class StavkaHqSquads
   static const float LENT_SECONDS = 300;
   static const float SPAWN_SEARCH = 40;
   static const float SPAWN_CLEAR = 4;
+  // A squad stands up this far from the middle of the players' respawn area, or
+  // further out by this much twice, on open ground found this near to that spot,
+  // and this clear of every place the game spawns players at.
+  static const float ASIDE_METRES = 45;
+  static const float ASIDE_STEP = 35;
+  static const float ASIDE_SEARCH = 15;
+  static const float ASIDE_CLEAR = 25;
+  // On the navmesh, from a place on it, the engine always finds a point this
+  // near. From some it finds one 25 m off only most times.
+  static const float ON_NAVMESH = 5;
+  // Room for one soldier.
+  static const float SOLDIER_CLEAR = 1.5;
   // The approach is a plain move into the seizing area; the squad then
   // defends the base, where the engine's seizing counts it. A search and
   // destroy waypoint completes on its own timer (m_holdingTime 600).
@@ -984,6 +996,87 @@ class StavkaHqSquads
     return asked;
   }
 
+  // Where a squad stands up that is recruited where players respawn: beside the
+  // respawn point, on the side toward `target` if there is room, so that nobody
+  // spawns among its soldiers and it does not leave through them. The game
+  // spawns a base's players at any of the places within its radius that carry
+  // SCR_SpawnPositionComponent, so it is kept clear of each. Without room all
+  // around, open ground near a place where a player would spawn now, as the game
+  // picks it.
+  static vector Aside(SCR_SpawnPoint respawn, vector target)
+  {
+    vector middle = respawn.GetOrigin();
+    vector forward = target - middle;
+    forward[1] = 0;
+    if (forward.Length() < 1) forward = "0 0 1";
+    forward.Normalize();
+    array<float> turns = {0, 45, -45, 90, -90, 135, -135, 180};
+    vector spare;
+    for (int ring = 0; ring < 3; ring++)
+    {
+      foreach (float turn : turns)
+      {
+        vector asked = middle + StavkaHqConstruction.Rotate(forward, turn) * (ASIDE_METRES + ring * ASIDE_STEP);
+        asked[1] = GetGame().GetWorld().GetSurfaceY(asked[0], asked[2]);
+        vector place;
+        if (!SCR_WorldTools.FindEmptyTerrainPosition(place, asked, ASIDE_SEARCH, SPAWN_CLEAR, 2) || !ClearOfSpawns(place) || !CanLeave(place)) continue;
+        if (RoomForAll(place)) return place;
+        if (spare == vector.Zero) spare = place;
+      }
+    }
+    if (spare != vector.Zero) return spare;
+    vector angles;
+    vector at;
+    respawn.GetPositionAndRotation(at, angles);
+    return OpenGround(at, SPAWN_SEARCH, SPAWN_CLEAR);
+  }
+
+  // The game's search for open ground takes the waterline, a steep slope and
+  // ground off the soldiers' navmesh. A navmesh tile that is not streamed in
+  // cannot tell: it is asked for, and the place taken. The engine then puts each
+  // soldier on the navmesh within 10 m, if there is any.
+  static bool CanLeave(vector place)
+  {
+    if (!StavkaHqConstruction.LandRefusal(place).IsEmpty()) return false;
+    AIWorld aiWorld = GetGame().GetAIWorld();
+    if (!aiWorld) return true;
+    NavmeshWorldComponent navmesh = aiWorld.GetNavmeshWorldComponent("Soldiers");
+    if (!navmesh) return true;
+    if (!navmesh.IsTileLoaded(place))
+    {
+      navmesh.LoadTileIn(place);
+      return true;
+    }
+    vector somewhere;
+    return navmesh.GetReachablePoint(place, ON_NAVMESH, somewhere);
+  }
+
+  // The game stands a group up in a wedge, the last ones 8.5 m behind the first
+  // (SCR_AIGroup.SpawnGroupMember; to the south, as the group is not turned), and
+  // puts each on the nearest navmesh. Beside something low that can be the top of
+  // it, and the soldier never gets down. Room for five: the squads of both sides
+  // (SquadEntry) have four.
+  static bool RoomForAll(vector place)
+  {
+    array<vector> wedge = {"3 0 -3", "-3 0 -3", "6 0 -6", "-6 0 -6"};
+    foreach (vector offset : wedge)
+    {
+      vector spot = place + offset;
+      spot[1] = GetGame().GetWorld().GetSurfaceY(spot[0], spot[2]);
+      vector room;
+      if (!SCR_WorldTools.FindEmptyTerrainPosition(room, spot, SOLDIER_CLEAR, SOLDIER_CLEAR, 2)) return false;
+    }
+    return true;
+  }
+
+  static bool ClearOfSpawns(vector place)
+  {
+    SCR_SpawnPositionComponentManager manager = SCR_SpawnPositionComponentManager.GetInstance(false);
+    if (!manager) return true;
+    array<SCR_SpawnPositionComponent> near = {};
+    return manager.GetSpawnPositionsInRange(place, ASIDE_CLEAR, near) == 0;
+  }
+
   // The point a squad is sent to near a base, on the soldiers' navmesh as
   // the engine places group members (SCR_AIGroup.SpawnGroupMember): open
   // ground first; a reissue after a drop takes the base's own position
@@ -1222,8 +1315,8 @@ class StavkaHqSquads
   // GetRequestState and PerformSpawn): the entry is in its asset list, supplies
   // consumption is on, and a spawn slot is free, where the squad appears. If one
   // of these fails, that base recruits nothing. The stock barracks sell no squad
-  // on 1.9.0.42. Where none is sold it is the base's respawn point, while the
-  // game lets the faction's players respawn there
+  // on 1.9.0.42. Where none is sold it is beside the base's respawn point
+  // (Aside), while the game lets the faction's players respawn there
   // (SCR_CampaignMilitaryBaseComponent.HandleSpawnPointFaction: the base is in
   // radio contact with the HQ and nobody is capturing it).
   // `bootstrap` says that it is the HQ.
@@ -1287,9 +1380,8 @@ class StavkaHqSquads
     if (crew && !bestSlot && bestDistance > homeDistance) { reason += "; " + BaseLabel(best) + " is too far for a crew"; return null; }
     reason = "";
     bootstrap = best.IsHQ();
-    vector angles;
-    if (bestSlot) at = bestSlot.GetOwner().GetOrigin();
-    else best.GetSpawnPoint().GetPositionAndRotation(at, angles);
+    if (bestSlot) at = OpenGround(bestSlot.GetOwner().GetOrigin(), SPAWN_SEARCH, SPAWN_CLEAR);
+    else at = Aside(best.GetSpawnPoint(), target);
     return best;
   }
 
@@ -1446,10 +1538,9 @@ class StavkaHqSquads
   {
     nextRecruit = now + RECRUIT_SECONDS;
     Resource resource = Resource.Load(entry.GetPrefab());
-    vector position = OpenGround(at, SPAWN_SEARCH, SPAWN_CLEAR);
     EntitySpawnParams parameters = new EntitySpawnParams();
     parameters.TransformMode = ETransformMode.WORLD;
-    parameters.Transform[3] = position;
+    parameters.Transform[3] = at;
     SCR_AIGroup group = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
     if (!group || !group.GetFaction() || group.GetFaction().GetFactionKey() != faction)
     {

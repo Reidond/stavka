@@ -5,7 +5,9 @@
 // them nothing more goes to the game, so no order is shown as one that "goes
 // out with the next tick reply", nor as one whose answer is still awaited; an
 // answer that comes after all is shown. A connection that is only lost ends
-// nothing: what waited goes out when the game is back.
+// nothing: what waited goes out when the game is back. A game that restarts
+// without a word leaves no order of the mission before open either, and none
+// it never answered reads as answered.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -33,6 +35,8 @@ interface State {
   over: By | null;
   /** Orders the game was sent and has not answered. */
   sent: string[];
+  /** Those of the missions before that it never answered. */
+  dropped: string[];
   /** Orders shown as waiting for the next reply when the tick of this step left. */
   waiting: string[];
 }
@@ -48,7 +52,15 @@ export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-unsent-at-the-end",
   maxSteps: 10,
   hosts: { stavka: stack },
-  state: () => ({ game: newGame(), born: 0, squads: [], over: null, sent: [], waiting: [] }),
+  state: () => ({
+    game: newGame(),
+    born: 0,
+    squads: [],
+    over: null,
+    sent: [],
+    dropped: [],
+    waiting: [],
+  }),
   choices(w): Choice<Act>[] {
     const { over, sent, game } = w.state;
     // A game that said goodbye does not tick again; one the owner ended does.
@@ -64,6 +76,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "tick" }),
       choice<Act>({ op: "same" }, 2),
       choice<Act>({ op: "lose" }),
+      choice<Act>({ op: "restart" }, sent.length > 0 ? 4 : 1),
       ...(["owner", "tick"] as const).map((by) => choice<Act>({ op: "end", by }, 2)),
       choice<Act>({ op: "end", by: "disconnect" }),
     ];
@@ -83,6 +96,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     };
     switch (action.op) {
       case "restart":
+        state.dropped.push(...state.sent);
         Object.assign(state, { over: null, sent: [] });
         return send(restart(game));
       case "tick":
@@ -149,7 +163,24 @@ export default test<Act, State, { stavka: typeof stack }>({
   check(w) {
     const { over } = w.state;
     const detail = w.snapshots.stavka.detail as Detail | null;
-    if (detail === null || over === null) return;
+    if (detail === null) return;
+    const old = inState(detail, "queued", "sent", "resent").filter(
+      (id) => !id.startsWith(`c${w.state.game.epoch}-`),
+    );
+    assert(
+      old.length === 0,
+      "no-order-of-an-earlier-game-is-open",
+      `the game restarted (epoch ${w.state.game.epoch}) and the war room shows ${old.join(", ")} as still open`,
+    );
+    for (const id of w.state.dropped) {
+      const order = ordered(detail).find((row) => row.command_id === id)?.order;
+      assert(
+        order?.state === "expired" && order.answer === null,
+        "an-order-nobody-answered-is-shown-so",
+        `the game never answered ${id} and restarted; the war room shows ${JSON.stringify(order ?? null)}`,
+      );
+    }
+    if (over === null) return;
     const waiting = inState(detail, "queued");
     assert(
       waiting.length === 0,

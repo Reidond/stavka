@@ -45,7 +45,9 @@ export type Call =
   /**
    * The clock of the stack moves forward, in a host made with `moves`. An alarm
    * set before still comes after the real time it was set for: the next tick,
-   * or an interval of a fraction of a second, has the Commander look again.
+   * or an interval of a fraction of a second, has the Commander look again. The
+   * timers do not move with it: with a provider call open over the jump, the
+   * next call may never reach the provider, which does not happen in real time.
    */
   | { readonly as: "clock"; readonly seconds: number; readonly faction?: never }
   /**
@@ -68,6 +70,8 @@ export interface Trial {
   /** What the last settle ended on; `null` once something was sent since. */
   settled: string | null;
   readonly openedAt: number;
+  /** Whether a look opens every match of the session (`Snap.matches`). */
+  readonly opensMatches: boolean;
   /** The scripted provider answers of the trial, dropped when it closes. */
   readonly scripted: number[];
 }
@@ -86,6 +90,8 @@ export interface Snap {
   readonly degradedForMs: number | null;
   /** The model calls the trial's script took (`provider` of a `wait`); no service of the test sees them. */
   readonly scripted: ReadonlyArray<TakenCall>;
+  /** Every match so far by its epoch, as the owner opens it, in a host made with `matches`. */
+  readonly matches: Readonly<Record<number, HttpReply>>;
   /** Every faction's view, by faction, in a host of several factions; the first is also above. */
   readonly sides: Readonly<Record<string, { readonly detail: unknown; readonly debrief: unknown }>>;
 }
@@ -179,6 +185,19 @@ const observeSide = async (trial: Trial, faction: string) => {
   };
 };
 
+/** Every match of the session, the running one's epoch included, each opened by its epoch. */
+const openMatches = async (trial: Trial, detail: unknown): Promise<Snap["matches"]> => {
+  const summary = (detail as { summary?: { mission_epoch: number } } | null)?.summary;
+  if (!trial.opensMatches || summary === undefined) return {};
+  const epochs = Array.from({ length: summary.mission_epoch }, (_, at) => at + 1);
+  const answers = await Promise.all(
+    epochs.map((epoch) => trial.stack.operator("GET", `${sessionPath(trial)}/matches/${epoch}`)),
+  );
+  return Object.fromEntries(
+    answers.map(({ status, body }, at) => [epochs[at], { status, body: withoutClock(body) }]),
+  );
+};
+
 const observe = async (trial: Trial): Promise<Snap> => {
   const [views, scripted] = await Promise.all([
     Promise.all(trial.factions.map((faction) => observeSide(trial, faction))),
@@ -188,6 +207,7 @@ const observe = async (trial: Trial): Promise<Snap> => {
   return {
     ...first,
     scripted,
+    matches: await openMatches(trial, first.detail),
     resendDue: trial.stack.now() - trial.openedAt >= RESEND_MS,
     sides: Object.fromEntries(
       trial.factions.map((faction, index) => [
@@ -198,6 +218,8 @@ const observe = async (trial: Trial): Promise<Snap> => {
   };
 };
 
+const debriefOf = ({ body }: HttpReply): unknown => (body as { debrief?: unknown } | null)?.debrief;
+
 /** The session's own log is rewritten by looks that change nothing; it is not progress. */
 const progress = async (trial: Trial): Promise<string> => {
   const [snap, calls] = await Promise.all([observe(trial), trial.stack.modelCalls()]);
@@ -205,19 +227,21 @@ const progress = async (trial: Trial): Promise<string> => {
     const detail = side.detail as { notes?: unknown } | null;
     return [{ ...detail, notes: undefined }, side.debrief];
   });
-  return JSON.stringify([sides, calls]);
+  return JSON.stringify([sides, calls, Object.values(snap.matches).map(debriefOf)]);
 };
 
 /**
  * The deployment as one host. `commanderVars` are the Commander's tuning
  * variables for this test's stack. A test that declares the fake service
  * `llm` gets every model call of the trial as an open call on it. `moves`: a
- * test can move the clock of the stack forward.
+ * test can move the clock of the stack forward. `matches`: every look opens
+ * every match of the session, too.
  */
 export const stavkaHost = (
   commanderVars: Readonly<Record<string, string>> = {},
   factions: ReadonlyArray<string> = [FACTION],
   moves = false,
+  matches = false,
 ) =>
   host<Trial, Call, HttpReply, Snap>({
     async open(ctx) {
@@ -229,6 +253,7 @@ export const stavkaHost = (
         factions,
         settled: null,
         openedAt: stack.now(),
+        opensMatches: matches,
         scripted: [],
       };
     },

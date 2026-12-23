@@ -62,10 +62,13 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `e
   `SESSION_CONNECTED` and nothing is touched. A session and faction that
   stored nothing is a 404, unless only a row was left of it: that row goes and
   the answer is the 200. A game that connects under the same names afterwards
-  starts a new session, also in the same mission epoch. All the object keeps
-  is the numbers the session's commands and model requests had reached. The
-  new session goes on from them, because the game holds a receipt for every
-  command id and the inference service an answer for every request id: no
+  starts a new session, also in the same mission epoch. A game that was only
+  silent connects no second time: its next tick starts the new session, as
+  what the game connected as in that epoch, with its native seat (`hq_mode`,
+  `hq_squads`, `hq_construction`) and its doctrine. All the object keeps is
+  that, and the numbers the session's commands and model requests had reached.
+  The new session goes on from those numbers, because the game holds a receipt
+  for every command id and the inference service an answer for every request id: no
   `c<epoch>-<seq>` and no request id of these names comes twice. The answer
   to a model call that was still out when the session was forgotten is
   dropped, whether or not a new session has begun by then.
@@ -115,10 +118,11 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `e
 - **`Debrief.without_model` says why no model wrote it**: `no_grant` (none for
   the epoch, or revoked), `budget_spent`, `grant_expired` (interim debriefs
   only: a final one may make its one `stavka/heavy` call after the grant's
-  expiry) or `model_failed`. `Debrief.rewritable` is true for a final,
-  model-less debrief that has not been rewritten. Both keys are optional on
-  the wire. While the model writes, `markdown` is the text without a model: it
-  is what stays if the model fails.
+  expiry) or `model_failed`, with what inference answered in
+  `Debrief.model_error`. `Debrief.rewritable` is true for a final, model-less
+  debrief that has not been rewritten. All three keys are optional on the wire.
+  While the model writes, `markdown` is the text without a model: it is what
+  stays if the model fails.
 - **`getDebrief` answers the last debrief there is.** The game starts the next
   mission epoch about a minute after a mission ends. Until that epoch has a
   debrief of its own the last one stays, with `Debrief.earlier_mission_epoch`

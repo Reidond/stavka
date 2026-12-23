@@ -1,7 +1,8 @@
 // Pass 1. Who is called home (`PRODUCT.md` section 5.3, "The rules fight by
 // strength"): with a known enemy within 300 m of the headquarters and nobody
 // on it, the only squad leaves its attack and defends it, unless it is in
-// contact itself or farther away than 1,000 m; then it goes on attacking.
+// contact with another enemy or farther away than 1,000 m; then it goes on
+// attacking. The one that threatens home keeps nobody away from it.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -13,11 +14,11 @@ import { attacks, baseOf, defends, standing } from "./standing.ts";
 const [HQ] = OBJECTIVES;
 
 interface Act {
-  /** 600 m or 1,300 m from the headquarters. */
-  readonly squad: "near" | "far";
+  /** 350 m, 600 m or 1,300 m from the headquarters; the first sees the enemy there itself. */
+  readonly squad: "beside" | "near" | "far";
   /** An enemy 200 m from the squad, on the side away from every base. */
   readonly fights: boolean;
-  /** An enemy 100 m from the headquarters. */
+  /** An enemy 100 m from the headquarters, on the side of the squad. */
   readonly threat: boolean;
 }
 
@@ -30,7 +31,7 @@ interface State {
 
 const SQUAD = "g-only";
 const east = (metres: number): Vector3 => [HQ.position[0] + metres, 1.2, HQ.position[2]];
-const METRES = { near: 600, far: 1300 } as const;
+const METRES = { beside: 350, near: 600, far: 1300 } as const;
 
 const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
 
@@ -50,7 +51,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const order = orderOf(w.snapshots.stavka.detail as Detail | null);
     // Only an attack under way is called off.
     const threats = order !== undefined && attacks(order) ? [true] : [false];
-    return (["near", "far"] as const).flatMap((squad) =>
+    return (["beside", "near", "far"] as const).flatMap((squad) =>
       [false, true].flatMap((fights) =>
         threats.map((threat) => choice<Act>({ squad, fights, threat })),
       ),
@@ -64,7 +65,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const at = METRES[action.squad];
     const contacts = [
       ...(action.fights ? [contact("e-far", SQUAD, east(at + 200))] : []),
-      ...(action.threat ? [contact("e-home", SQUAD, east(-100))] : []),
+      ...(action.threat ? [contact("e-home", SQUAD, east(100))] : []),
     ];
     const squad = { ...group(SQUAD), position: east(at), status: "moving" as const };
     const resources = { manpower: 0 };
@@ -78,12 +79,12 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { now, attacking } = w.state;
     const order = orderOf(w.snapshots.stavka.detail as Detail | null);
     if (!attacking || order === undefined) return;
-    const free = now.squad === "near" && !now.fights;
+    const free = now.squad !== "far" && !now.fights;
     const home = defends(order) && baseOf(order) === HQ.id;
     assert(
       now.threat && free ? home : attacks(order),
       "a-squad-is-called-home-when-it-can-come",
-      `the squad is ${METRES[now.squad]} m away, ${now.fights ? "in contact" : "free"}, and home is ${now.threat ? "" : "not "}threatened; its order is ${order.order.command.type} at ${String(baseOf(order))}`,
+      `the squad is ${METRES[now.squad]} m away, ${now.fights ? "in contact with another enemy" : "free"}, and home is ${now.threat ? "" : "not "}threatened; its order is ${order.order.command.type} at ${String(baseOf(order))}`,
     );
   },
 });

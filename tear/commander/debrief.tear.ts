@@ -2,8 +2,8 @@
 // the grant", and 5.4): the owner's or the game's end always writes the final
 // one, in place of an interim one; the model writes it when a grant has
 // requests left, also after its expiry; otherwise it says why no model did,
-// and the owner may have the model rewrite it once. A session nobody granted
-// that only goes away has none.
+// and the owner may have the model rewrite it once, outside any grant. A
+// session nobody granted that only goes away has none (`interim-debrief`).
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -43,6 +43,8 @@ interface State {
   /** The first end: whose it was, the newest call then, and why no model may write, if so. */
   over: { cause: string; at: number; without: string | null } | null;
   rewrites: number;
+  /** The grant's requests used when the owner first asked for a rewrite. */
+  used: number | null;
 }
 
 interface Debrief {
@@ -68,6 +70,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     left: false,
     over: null,
     rewrites: 0,
+    used: null,
   }),
   choices(w): Choice<Act>[] {
     const { state } = w;
@@ -138,6 +141,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         return;
       }
       case "rewrite":
+        state.used ??= grantShown(w.snapshots.stavka.detail)?.requests_used ?? null;
         w.hosts.stavka.send({
           as: "operator",
           method: "POST",
@@ -178,6 +182,12 @@ export default test<Act, State, { stavka: typeof stack }>({
       "the-war-room-says-whether-the-game-is-there-and-over",
       `the session is shown ${connected ? "" : "not "}connected and ${ended ? "" : "not "}ended; the game ${state.left ? "left" : "is there"} and is ${over === null ? "not " : ""}over`,
     );
+    const gaveUp = shown.without_model === "model_failed";
+    assert(
+      shown.status === "writing" || (shown.status === "failed") === gaveUp,
+      "a-debrief-the-model-could-not-write-says-so",
+      `the debrief is ${shown.status}, without a model because ${String(shown.without_model)}`,
+    );
     if (over === null) {
       assert(
         state.granted || shown.status === "unavailable",
@@ -192,6 +202,12 @@ export default test<Act, State, { stavka: typeof stack }>({
       calls === paid + state.rewrites && state.rewrites <= 1,
       "the-model-writes-it-when-paid-and-once-more-when-asked",
       `${calls} debrief call(s) after the end, with ${over.without ?? "a grant that has requests left"} and ${state.rewrites} rewrite(s) accepted`,
+    );
+    const used = grantShown(detail)?.requests_used ?? null;
+    assert(
+      state.used === null || used === state.used,
+      "a-rewrite-is-charged-to-no-grant",
+      `the grant had ${state.used} request(s) used before the owner asked for a rewrite, and has ${used} after it`,
     );
     const writing = w.calls.some((call) => tierOf(call) === "heavy");
     const told = shown.model !== null || shown.without_model !== undefined;

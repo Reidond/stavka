@@ -234,8 +234,9 @@ Everything else that needs the host for itself takes `~/stavka/lock` as
 before: `host-setup --install-game`, a volume restore, the scenarios with
 network, a script with plain `flock ~/stavka/lock`. A slot holds that lock
 shared, so such work waits for the running tests to end, or with `flock -n`
-is refused, and no new test starts while it waits or runs. The host agent
-takes neither lock.
+is refused, and no new test starts while it waits or runs. `test-slot` finds
+the work that waits by its `flock` process, so wait for the lock with that
+command. The host agent takes neither lock.
 
 Measured on 2026-12-22 on the host (24 threads, 62 GB, the live server and
 other work beside), game 1.9.0.42, Everon, servers started together:
@@ -749,9 +750,11 @@ host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
   frames a second, encoded on the GPU by VAAPI at constant QP 24, a keyframe
   every 2 s. `CAPTURE_FPS` and `CAPTURE_QP` change the defaults.
 - **Sound.** AAC, 48 kHz stereo.
-- **Files**, in `~/stavka/client/evidence/capture/<stream-id>/`: `video.mkv`,
-  which plays up to the last moment whatever ends the recorder; `video.mp4`,
-  the same streams for any player, made at the stop without encoding again;
+- **Files**, in `~/stavka/client/evidence/capture/<stream-id>/`: during the
+  recording `video.mkv`, which plays up to the last moment whatever ends the
+  recorder; from the stop on `video.mp4`, the same streams for any player,
+  without encoding again (`video.mkv` goes once every packet of both is the
+  same, and stays, with a warning, when not);
   `capture.json`, with `pts0_host_utc_ns` at the stop: the host UTC of the
   video's time 0; `privacy.json` (spans to hide: UTC from and to, `full` or a
   `WxH+X+Y` rectangle); the recorder's log; and `SHA256SUMS` over all of them.
@@ -804,7 +807,11 @@ is near), `see` (a picture, its path printed), then a skill (`walk X Z`,
 - **Closed loops.** `turn`, `aim`, `walk` and `follow` read the report
   about eight times a second and correct with the mouse, so the caller names a
   place and not a movement. `walk` climbs over or goes around what is in the
-  way, but knows no map: from inside a tent it may take a minute.
+  way, but knows no map: from inside a tent or a yard it may take a minute, and
+  into a house it does not find the door.
+- **`respawn`** gives the life up in the game's menu and deploys again; the game
+  makes a player wait a quarter of a minute for it. Nobody can change sides in
+  one stay: the game closes the other sides after the first choice.
 - **Driving** is not a skill. `board` and `alight` get in and out; with `act` one
   can drive, but both tries at a closed loop for it killed the player (a jeep
   turned over at 55 km/h, another drove into a tent).
