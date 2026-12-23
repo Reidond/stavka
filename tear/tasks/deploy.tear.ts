@@ -41,7 +41,7 @@ const task = deployment();
 export default test<Call, State, { task: typeof task }>({
   id: "tasks-deploy",
   // A deployment takes a few seconds: short trials, most steps a deployment.
-  maxSteps: 3,
+  maxSteps: 4,
   hosts: { task },
   state: () => ({ merged: true, clean: true }),
   choices: ({ state }): Choice<Call>[] => [
@@ -49,9 +49,12 @@ export default test<Call, State, { task: typeof task }>({
     ...(state.merged
       ? [choice<Call>({ as: "commit" }, 8)]
       : [choice<Call>({ as: "commit" }), choice<Call>({ as: "merge" })]),
-    choice<Call>({ as: "edit" }, state.clean ? 3 : 1),
+    choice<Call>({ as: "edit" }, state.clean && state.merged ? 8 : 1),
     choice<Call>({ as: "deploy", dryRun: true, fault: null, elsewhere: null }),
-    choice<Call>({ as: "deploy", dryRun: false, fault: null, elsewhere: null }, 2),
+    choice<Call>(
+      { as: "deploy", dryRun: false, fault: null, elsewhere: null },
+      state.merged && state.clean ? 2 : 14,
+    ),
     ...FAULTS.map((fault) => choice<Call>({ as: "deploy", dryRun: false, fault, elsewhere: null })),
     generated<Call>(
       "deploy elsewhere",
