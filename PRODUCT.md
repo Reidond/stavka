@@ -303,11 +303,11 @@ used and latency.
 - `request_id` is idempotent for 24 hours: a repeat returns the stored result.
 - Each tier carries an owner-set daily spend cap; reaching it returns `limited`.
   The most that the calls under way can cost counts against the next one, so a
-  day ends above the cap by less than one call. A call that timed out, or was
-  open when the service restarted, counts as the most it can have cost, because
-  its cost is never learned, and the Models page says so. Probes are counted
-  apart and have a daily cap of their own of $1. A model without a price cannot
-  be saved or probed.
+  day ends above the cap by less than one call. A call that timed out, lost its
+  connection, or was open when the service restarted, counts as the most it can
+  have cost, because its cost is never learned, and the Models page says so.
+  Probes are counted apart and have a daily cap of their own of $1. A model
+  without a price cannot be saved or probed.
 - There is no automatic fall-through between providers or from a subscription
   to metered billing. The fallback is always the rule commander.
 
@@ -752,12 +752,15 @@ covering the same endpoints.
 
 | Page | Shows | Actions |
 |---|---|---|
-| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend | Open a session |
+| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session |
 | Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log, and the log and result of its earlier matches; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
-The shell shows the deployed commit and warns when the three services differ.
+The shell shows the deployed commit and warns when the three services differ, and while the
+alarm has something to say. The app makes the alarm's check every two minutes on its own; a
+monitor in the Cloudflare account can send the owner an e-mail when it fails
+(`apps/stavka/README.md`, "The alarm").
 
 There is one origin. Test sessions are separated by `session_id` and by AI
 being off until granted, not by a staging hostname: the addon refuses any

@@ -422,6 +422,13 @@ export class Stack {
     if (!response.ok) throw new Error(`the eviction failed: ${await response.text()}`);
   }
 
+  /** The app's schedule comes round once: how the platform counts the run, `ok` or `exception`. */
+  async scheduledRun(): Promise<string> {
+    const response = await fetch(`${this.info.controlUrl}/__control/schedule`, { method: "POST" });
+    if (!response.ok) throw new Error(`the scheduled run failed: ${await response.text()}`);
+    return ((await response.json()) as { outcome: string }).outcome;
+  }
+
   /** Where the app's `HOST_AGENT` binding leads: a host agent's origin, or nowhere (a tunnel that is down). */
   async hostAgentAt(url: string | null): Promise<void> {
     await fetch(`${this.info.controlUrl}/__control/host-target`, {
