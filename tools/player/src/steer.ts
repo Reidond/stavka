@@ -3,6 +3,7 @@ import { Clock, Effect } from "effect";
 import { SkillFailed } from "./failure";
 import type { Play } from "./play";
 import { bearing, distance, type Place, turnTo } from "./report";
+import { free, mark, type Marks, wayTo } from "./way";
 
 /**
  * The closed loops: they look at the report several times a second and correct
@@ -55,8 +56,8 @@ export interface WalkOptions {
   readonly seconds?: number;
 }
 
-/** How far off the goal a way around is tried, one after the other, each longer than the last. */
-const ASIDE = [70, -70, 110, -110, 150, -150];
+/** Higher or lower than this, and steeper than a slope, is another floor: a roof, or the ground below a platform. */
+const FLOOR = 1.8;
 
 /** Go straight on a bearing for so many metres, or until something is in the way. */
 const leg = (play: Play, to: number, metres: number) =>
@@ -75,30 +76,34 @@ const leg = (play: Play, to: number, metres: number) =>
   });
 
 /**
- * Go to a place, or after one that moves, in a straight line. When something is
- * in the way it climbs over it, as over a fence, and when that does not help
- * backs off and goes round it, a little further each time.
+ * Go to a place, or after one that moves. When something is in the way it climbs
+ * over it, as over a fence, and when that does not help goes round it (way.ts).
+ * Above or below the place, as on the roof of its tent, it walks on and comes
+ * back.
  */
 export const walk = <E>(play: Play, target: Effect.Effect<Place, E>, options: WalkOptions = {}) =>
   Effect.gen(function* () {
     const within = options.within ?? 1.5;
     const start = yield* Clock.currentTimeMillis;
-    const began = (yield* play.body).at;
-    let from = began;
+    let from = (yield* play.body).at;
     const limit = options.seconds ?? 60 + distance(from, yield* target) / 1.5;
     yield* turn(play, bearing(from, yield* target), 0);
     const forward = options.sprint === true ? ["down shift", "down w"] : ["down w"];
     yield* play.act(...forward);
     let since = yield* Clock.currentTimeMillis;
     let detours = 0;
-    let tries = 0;
-    let stuckAt = Number.POSITIVE_INFINITY;
+    const marks: Marks = new Map();
+    const climbed: Array<Place> = [];
+    const stopped: Array<Place> = [];
     while (true) {
       const now = yield* Clock.currentTimeMillis;
       const { at, looks, up } = yield* play.body;
       const goal = yield* target;
+      free(marks, at);
       const left = distance(at, goal);
-      if (left <= within) {
+      const over = at[1] - goal[1];
+      const otherFloor = Math.abs(over) > Math.max(FLOOR, left);
+      if (left <= within && !otherFloor) {
         // The player takes another step before they stand.
         yield* play.act("up w", "up shift", "wait 400");
         return { seconds: Math.round((now - start) / 1000), left: round(left), detours };
@@ -107,44 +112,47 @@ export const walk = <E>(play: Play, target: Effect.Effect<Place, E>, options: Wa
         yield* play.act("up w", "up shift");
         return yield* new SkillFailed({
           skill: "walk",
-          message: `still ${round(left)} m away after ${Math.round(limit)} s and ${detours} detours, at ${at.map(round).join(" ")}`,
+          message: `still ${round(left)} m away${otherFloor ? ` and ${round(Math.abs(over))} m ${over > 0 ? "above" : "below"} it` : ""} after ${Math.round(limit)} s and ${detours} detours, at ${at.map(round).join(" ")}`,
         });
       }
-      if (now - since > 1200) {
-        if (distance(from, at) < 0.6) {
-          // Something new is in the way: begin again with a climb over it.
-          if (left < stuckAt - 10) tries = 0;
-          stuckAt = left;
-          detours++;
-          if (tries++ % 2 === 0) yield* play.act("key space 150", "wait 1300");
-          else {
-            yield* play.act("up w", "up shift", "hold s 400");
-            // Where the walk began is free ground; where it stopped may be the inside of a tent.
-            const back = distance(at, began);
-            if (back > 2 && back < 20) yield* leg(play, bearing(at, began), back - 1);
-            const [off = 0] = ASIDE.slice((tries / 2 - 1) % ASIDE.length);
-            const here = (yield* play.body).at;
-            yield* leg(play, bearing(here, goal) + off, Math.min(6 + tries, 24));
-            yield* turn(play, bearing((yield* play.body).at, goal), 0);
-            yield* play.act(...forward);
-          }
-        }
-        from = (yield* play.body).at;
-        since = yield* Clock.currentTimeMillis;
-        continue;
-      }
-      const right = turnTo(looks, bearing(at, goal));
-      // Far off course at close range a run overshoots: turn on the spot.
-      if (Math.abs(right) > 60) {
+      if (left <= within) {
+        detours++;
         yield* play.act("up w", "up shift");
-        yield* turn(play, bearing(at, goal), 0);
-        yield* play.act(...forward);
-      } else if (Math.abs(right) > 2 || Math.abs(up) > 8) {
-        yield* play.act(`turn ${points(right)} ${points(up)} 100`, "wait 100");
+        yield* leg(play, looks + (detours % 2 === 0 ? 70 : -70), 8);
+      } else if (now - since > 900) {
+        const gone = distance(from, at);
+        from = at;
+        since = now;
+        if (gone > 0.6) continue;
+        detours++;
+        if (climbed.every((place) => distance(place, at) > 3)) {
+          climbed.push(at);
+          yield* play.act("key space 150", "wait 1300");
+          since = yield* Clock.currentTimeMillis;
+          if (distance((yield* play.body).at, at) > 0.8) continue;
+        }
+        mark(marks, at, looks, stopped);
+        stopped.push(at);
+        yield* play.act("up w", "up shift", "hold s 200");
       } else {
-        yield* play.act("wait 100");
+        const right = turnTo(looks, bearing(at, wayTo(marks, at, goal)));
+        if (Math.abs(right) <= 60) {
+          yield* Math.abs(right) > 2 || Math.abs(up) > 8
+            ? play.act(`turn ${points(right)} ${points(up)} 100`, "wait 100")
+            : play.act("wait 100");
+          continue;
+        }
+        // Far off course at close range a run overshoots: turn on the spot.
+        yield* play.act("up w", "up shift");
       }
+      const here = (yield* play.body).at;
+      yield* turn(play, bearing(here, wayTo(marks, here, yield* target)), 0);
+      yield* play.act(...forward);
+      from = (yield* play.body).at;
+      since = yield* Clock.currentTimeMillis;
     }
   });
 
-export const toPlace = (x: number, z: number): Effect.Effect<Place> => Effect.succeed([x, 0, z]);
+/** A place whose height nobody named: any floor there will do. */
+export const toPlace = (x: number, z: number): Effect.Effect<Place> =>
+  Effect.succeed([x, Number.NaN, z]);

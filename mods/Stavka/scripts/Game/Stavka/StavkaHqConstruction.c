@@ -108,7 +108,11 @@ class StavkaHqTruckSource
 class StavkaHqSite
 {
   string id;
+  // Where the HQ goes, and where the task for it is ordered (OrderPoint).
   vector position;
+  vector order;
+  // From the own base it was computed from.
+  float link;
   string targetId;
   string targetName;
   float targetDistance;
@@ -291,6 +295,15 @@ class StavkaHqConstruction
   // base it creates. Used only to rank sites; the range itself is the game's.
   static const float NEW_BASE_RANGE = 1000;
   static const float SITE_MARGIN = 100;
+  // The game's base stands up to this far from the HQ point, so an HQ point
+  // brings a control point into radio reach only from that much nearer
+  // (OptionJson); the sites chosen for it lie REACH_MARGIN nearer. Height does
+  // not count: the game links two radios by their flat distance
+  // (SCR_RadioCoverageSystem.HandleRanges).
+  static const float BASE_OFFSET = 7;
+  static const float REACH_MARGIN = 10;
+  // CONSTRUCTION_TRUCK_BUILDING_RADIUS of SCR_EstablishBaseMapCommandCursor.
+  static const float TRUCK_RADIUS = 35;
   static const int MAX_OPTIONS = 4;
   static const float TICK_SECONDS = 1;
   static const float BACKOFF_SECONDS = 300;
@@ -385,6 +398,8 @@ class StavkaHqConstruction
   ref array<ref StavkaHqSite> sites = {};
   ref array<ref StavkaHqBuild> builds = {};
   ref map<string, bool> barred = new map<string, bool>();
+  // Sites with no road near to tell if a truck can get there.
+  ref map<string, bool> noRoad = new map<string, bool>();
   // Sites a crew or a truck once failed to get to: barred the second time.
   ref map<string, bool> faulted = new map<string, bool>();
   // Builds that failed, by the base they were to reach. The Commander reads
@@ -609,7 +624,44 @@ class StavkaHqConstruction
     return LandRefusal(position);
   }
 
-  // Own bases the faction's radio really reaches both ways, with their range.
+  // Where the game lets a commander order a base from `from` that is then built
+  // at `position` (SCR_EstablishBaseMapCommandCursor.CanExecuteCommand): the
+  // task no farther out than the base's radio range less the task's radius and
+  // the truck's, the HQ anywhere in the task's radius. False when it does not.
+  bool OrderPoint(SCR_CampaignMilitaryBaseComponent from, vector position, out vector order)
+  {
+    SCR_CampaignFactionCommanderHandlerComponent handler = SCR_CampaignFactionCommanderHandlerComponent.Cast(SCR_FactionCommanderHandlerComponent.GetInstance());
+    if (!handler) return false;
+    vector a = from.GetOwner().GetOrigin();
+    float radius = handler.GetBaseEstablishingRadius();
+    float limit = from.GetRadioRange() - radius - TRUCK_RADIUS - 1;
+    order = position;
+    if (vector.Distance(a, position) > limit)
+    {
+      // The game measures in 3D.
+      vector heading = Vector(position[0] - a[0], 0, position[2] - a[2]).Normalized();
+      float rise = SCR_TerrainHelper.GetTerrainY(a + heading * limit, GetGame().GetWorld(), true) - a[1];
+      order = a + heading * Math.Sqrt(Math.Max(0, limit * limit - rise * rise));
+      order[1] = SCR_TerrainHelper.GetTerrainY(order, GetGame().GetWorld(), true);
+    }
+    return vector.DistanceXZ(order, position) < radius && OrderRefusal(order).IsEmpty();
+  }
+
+  // The rest of that check, at the point the task is ordered.
+  string OrderRefusal(vector order)
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    SCR_CampaignFactionCommanderHandlerComponent handler = SCR_CampaignFactionCommanderHandlerComponent.Cast(SCR_FactionCommanderHandlerComponent.GetInstance());
+    SCR_CampaignFaction own = OwnFaction();
+    if (!campaign || !campaign.GetBaseManager() || !handler || !own) return "no_campaign";
+    if (!campaign.GetBaseManager().CanFactionBuildNewBase(own)) return "base_limit";
+    if (!campaign.GetBaseManager().IsPositionInFactionRadioSignal(order, own, -handler.GetBaseEstablishingRadius() - TRUCK_RADIUS)) return "out_of_radio";
+    string text;
+    if (!SCR_FactionCommanderEstablishBaseMenuHandlerHelper.CanEstablishBase(own, 0, order, null, text)) return "too_close";
+    return "";
+  }
+
+  // Own bases the faction's radio reaches, with their range.
   void Network(SCR_CampaignFaction own, notnull array<SCR_CampaignMilitaryBaseComponent> into)
   {
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
@@ -620,15 +672,28 @@ class StavkaHqConstruction
     {
       if (!base || !base.IsInitialized() || base.GetCampaignFaction() != own) continue;
       if (base.GetRadioRange() <= 1) continue;
-      if (!base.IsHQRadioTrafficPossible(own, SCR_ERadioCoverageStatus.BOTH_WAYS)) continue;
+      if (!base.IsHQRadioTrafficPossible(own)) continue;
       into.Insert(base);
     }
   }
 
+  // The HQ points toward the control point at `b` from the base at `a`, best
+  // first. The first 11 lie where the new base's own radio reaches the control
+  // point, seen from it up to 45 degrees off the line: that one build opens it.
+  // The other 7 are a step of a longer way: just inside both that base's range
+  // and the new base's, on the line or turned by up to 45 degrees.
+  static void Points(vector a, vector b, float range, notnull array<vector> into)
+  {
+    vector direction = Vector(b[0] - a[0], 0, b[2] - a[2]).Normalized();
+    array<int> around = {0, 4, -4, 8, -8, 15, -15, 30, -30, 45, -45};
+    foreach (int angle : around) into.Insert(b - Rotate(direction, angle) * (NEW_BASE_RANGE - REACH_MARGIN));
+    array<int> turns = {0, 15, -15, 30, -30, 45, -45};
+    foreach (int turn : turns) into.Insert(a + Rotate(direction, turn) * (Math.Min(range, NEW_BASE_RANGE) - SITE_MARGIN));
+  }
+
   // Sites toward every control point the faction does not own and cannot
-  // already seize: from each own relaying base, the point just inside both
-  // that base's range and the new base's, on the line to the control point,
-  // or turned by up to 45 degrees if that point is not legal.
+  // already seize: from each own relaying base the first of Points that the
+  // game lets a commander order and an HQ stand on.
   void Refresh(StavkaGroups registry)
   {
     sites.Clear();
@@ -650,13 +715,12 @@ class StavkaHqConstruction
       {
         vector a = from.GetOwner().GetOrigin();
         vector b = target.GetOwner().GetOrigin();
-        float gap = vector.DistanceXZ(a, b);
-        float step = Math.Min(from.GetRadioRange(), NEW_BASE_RANGE) - SITE_MARGIN;
-        if (step <= 0) continue;
-        if (gap <= step) continue;
-        vector direction = Vector(b[0] - a[0], 0, b[2] - a[2]).Normalized();
-        array<int> turns = {0, 15, -15, 30, -30, 45, -45};
-        foreach (int index, int turn : turns)
+        if (vector.DistanceXZ(a, b) <= from.GetRadioRange()) continue;
+        array<vector> points = {};
+        Points(a, b, from.GetRadioRange(), points);
+        StavkaHqSite fallback = null;
+        bool settled = false;
+        foreach (int index, vector point : points)
         {
           string id = "establish:" + from.GetCallsign().ToString() + "-" + target.GetCallsign().ToString() + "-" + index.ToString();
           if (barred.Contains(id)) continue;
@@ -666,19 +730,28 @@ class StavkaHqConstruction
           StavkaHqSite site = known.Get(id);
           if (site)
           {
-            if (!SiteRefusal(site.position).IsEmpty() || NoWay(site.position) || Obstructed(site.position)) continue;
+            if (!OrderRefusal(site.order).IsEmpty() || !SiteRefusal(site.position).IsEmpty() || NoWay(site.position) || Obstructed(site.position)) continue;
+            if (noRoad.Contains(id))
+            {
+              if (!fallback) fallback = site;
+              continue;
+            }
             found.Insert(site);
+            settled = true;
             break;
           }
-          vector heading = Rotate(direction, turn);
-          vector position = Vector(a[0] + heading[0] * step, 0, a[2] + heading[2] * step);
+          vector order;
+          vector position = point;
           position[1] = SCR_TerrainHelper.GetTerrainY(position, GetGame().GetWorld(), true);
+          if (!OrderPoint(from, position, order)) continue;
           // A point placement would refuse (the same obstruction trace), or
           // one beside a point no truck could drive to, is never offered.
           if (!SiteRefusal(position).IsEmpty() || NoWay(position) || Obstructed(position)) continue;
           site = new StavkaHqSite();
           site.id = id;
           site.position = position;
+          site.order = order;
+          site.link = vector.DistanceXZ(a, position);
           site.targetName = StavkaGroups.BaseName(target, "base " + target.GetCallsign().ToString());
           site.targetDistance = vector.DistanceXZ(position, b);
           if (registry)
@@ -690,15 +763,18 @@ class StavkaHqConstruction
           }
           known.Set(id, site);
           found.Insert(site);
+          settled = true;
           break;
         }
+        if (!settled && fallback) found.Insert(fallback);
       }
     }
-    // Nearest to its control point first; sites the game would refuse as one
-    // another's neighbours (450 m) are not both listed. A site no truck can
-    // get to from a road is barred (the next refresh tries the next turn); one
-    // the truck source is still judging keeps its place and is not listed yet.
-    // One with no road near is listed only when there is no other.
+    // Nearest to its control point first, then nearest to its own base; sites
+    // the game would refuse as one another's neighbours (450 m) are not both
+    // listed. A site no truck can get to from a road is barred, and one with no
+    // road near steps back (the next refresh tries the next point); one the
+    // truck source is still judging keeps its place and is not listed yet. One
+    // with no road near is listed only when there is no other.
     int judging;
     array<ref StavkaHqSite> roadless = {};
     while (!found.IsEmpty() && sites.Count() + judging < MAX_OPTIONS)
@@ -706,7 +782,8 @@ class StavkaHqConstruction
       int best = 0;
       for (int i = 1; i < found.Count(); i++)
       {
-        if (found[i].targetDistance < found[best].targetDistance || (found[i].targetDistance == found[best].targetDistance && found[i].id < found[best].id)) best = i;
+        float nearer = Math.Round(found[best].targetDistance) - Math.Round(found[i].targetDistance);
+        if (nearer > 0 || (nearer == 0 && found[i].link < found[best].link)) best = i;
       }
       StavkaHqSite chosen = found[best];
       found.Remove(best);
@@ -720,6 +797,11 @@ class StavkaHqConstruction
       if (s_Source) way = s_Source.Way(faction, chosen.position);
       if (way < 0) barred.Set(chosen.id, true);
       else if (way == 0) judging++;
+      else if (way == 2 && !noRoad.Contains(chosen.id))
+      {
+        noRoad.Set(chosen.id, true);
+        judging++;
+      }
       else if (way == 2) roadless.Insert(chosen);
       else sites.Insert(chosen);
     }
@@ -863,8 +945,9 @@ class StavkaHqConstruction
   {
     string label = "Establish base at grid " + SCR_MapEntity.GetGridLabel(site.position) + " toward " + site.targetName + " (" + Math.Round(site.targetDistance).ToString() + " m)";
     string notes;
+    if (site.targetDistance <= NEW_BASE_RANGE - BASE_OFFSET) notes = "; brings it into radio reach";
     StavkaGroups registry = Registry(faction);
-    if (registry && StavkaHqSquads.CaptureVerdict(registry.bases.Get(site.targetId)) == "cannot_capture") notes = "; only players can take it";
+    if (registry && StavkaHqSquads.CaptureVerdict(registry.bases.Get(site.targetId)) == "cannot_capture") notes += "; only players can take it";
     int failures = failedBuilds.Get(site.targetId);
     if (failures == 1) notes += "; 1 build toward it failed";
     else if (failures > 1) notes += "; " + failures.ToString() + " builds toward it failed";
@@ -899,9 +982,9 @@ class StavkaHqConstruction
     SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
     SCR_GroupTaskManagerComponent manager = SCR_GroupTaskManagerComponent.GetInstance();
     if (!own || !system || !manager) return "hq_native_refused";
-    if (!SiteRefusal(site.position).IsEmpty()) return "hq_option_unavailable";
+    if (!OrderRefusal(site.order).IsEmpty() || !SiteRefusal(site.position).IsEmpty()) return "hq_option_unavailable";
     string id = string.Format(SCR_FactionCommanderPlayerComponent.TASK_ID, own.GetFactionKey(), SCR_FactionCommanderPlayerComponent.GenerateTaskID());
-    SCR_Task task = system.CreateTask(ESTABLISH_TASK, id, "", "", site.position);
+    SCR_Task task = system.CreateTask(ESTABLISH_TASK, id, "", "", site.order);
     if (!task) return "hq_native_refused";
     system.SetTaskOwnership(task, SCR_ETaskOwnership.EXECUTOR);
     system.SetTaskVisibility(task, SCR_ETaskVisibility.GROUP);
@@ -928,7 +1011,7 @@ class StavkaHqConstruction
     // not from the bridge's next Options call.
     listed.Clear();
     taskId = id;
-    Print("[Stavka] build " + faction + ": native task " + id + " (" + optionId + ", grid " + SCR_MapEntity.GetGridLabel(site.position) + ", toward " + site.targetName + ") made by the AI commander seat; HQ costs " + build.suppliesRequired.ToString() + " supplies.", LogLevel.NORMAL);
+    Print("[Stavka] build " + faction + ": native task " + id + " (" + optionId + ", grid " + SCR_MapEntity.GetGridLabel(site.position) + ", toward " + site.targetName + ", " + Math.Round(site.targetDistance).ToString() + " m from it, " + Math.Round(site.link).ToString() + " m from its own base) made by the AI commander seat; HQ costs " + build.suppliesRequired.ToString() + " supplies.", LogLevel.NORMAL);
     // Want comes on the next Tick (StartDelivery), never from inside Select.
     return "";
   }

@@ -194,22 +194,41 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
     play: (play) =>
       Effect.gen(function* () {
         yield* firstTask(play);
-        const { at } = yield* play.body;
-        const marching = (world: World) =>
-          world.squads
-            .flatMap((one) =>
-              one.faction === SIDE && one.phase === "moving" && one.at
-                ? [{ ...one, at: one.at }]
-                : [],
-            )
-            .toSorted((one, other) => distance(at, one.at) - distance(at, other.at));
-        const { value } = yield* until(play.world, (world) => marching(world).length > 0, 30);
-        const [squad] = marching(value);
-        const task = value.tasks.find(({ id }) => id === squad?.task);
-        if (squad === undefined || task === undefined) {
-          return yield* new SkillFailed({ skill: "escort", message: "no squad goes on foot" });
+        /** The nearest squad on its way to a task: to this one, or to any. */
+        const marching = (wanted?: string) =>
+          Effect.gen(function* () {
+            const { at } = yield* play.body;
+            const near = (world: World) =>
+              world.squads
+                .flatMap((one) =>
+                  one.faction === SIDE &&
+                  one.phase === "moving" &&
+                  one.at &&
+                  (wanted === undefined || one.task === wanted)
+                    ? [{ ...one, at: one.at }]
+                    : [],
+                )
+                .toSorted((one, other) => distance(at, one.at) - distance(at, other.at));
+            const { value } = yield* until(play.world, (world) => near(world).length > 0, 60);
+            const [squad] = near(value);
+            const task = value.tasks.find(({ id }) => id === squad?.task);
+            if (squad === undefined || task === undefined) {
+              return yield* new SkillFailed({
+                skill: "escort",
+                message: `no squad goes on foot to ${wanted ?? "a task"}`,
+              });
+            }
+            return { squad, task };
+          });
+        let { squad, task } = yield* marching();
+        let took = 0;
+        while (true) {
+          const went = yield* follow(play, squad.id, task.at, NEAR_TASK, 480 - took, task.id);
+          took += went.seconds;
+          if (!went.lost) break;
+          // A squad that cannot go on leaves its task, and the commander sends another.
+          ({ squad, task } = yield* marching(task.id));
         }
-        const went = yield* follow(play, squad.id, task.at, NEAR_TASK, 480);
         yield* play.see("at-the-task");
         yield* expect(
           play,
@@ -219,7 +238,7 @@ export const scenarios: Readonly<Record<string, Scenario>> = {
             distance(now.squad.at, task.at) < NEAR_TASK &&
             distance(now.body.at, task.at) < NEAR_TASK + 15,
           (now) =>
-            `${squad.id} ${Math.round(distance(now.squad.at, task.at))} m and the player ${Math.round(distance(now.body.at, task.at))} m from ${task.id} after ${went.seconds} s`,
+            `${squad.id} ${Math.round(distance(now.squad.at, task.at))} m and the player ${Math.round(distance(now.body.at, task.at))} m from ${task.id} after ${took} s`,
         );
         return [];
       }),
