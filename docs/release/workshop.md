@@ -45,10 +45,11 @@ The field limits come from the 2024 page. The dialog shows the current ones.
 
 ## Question S1: what is solved
 
-**Packing is solved.** Workbench packs the addon under Proton in the game client's
-container, with no input. Five packs were made between 15 and 18 December, and
-packed builds load on the Linux server and compile. The command is in
-[host/README.md](../../host/README.md), "Packing for the Workshop".
+**Packing is solved.** `pnpm mod:pack` packs `mods/Stavka` of a commit with
+Workbench under Proton in the game client's container, checks the pack against the
+commit and publishes nothing. Nobody has to be at the screen, but Steam in that
+container has to be signed in, so it does not run in CI
+([host/README.md](../../host/README.md), "Packing for the Workshop").
 
 **Not solved:**
 
@@ -124,7 +125,8 @@ under it.
 
 1. Pack the release commit with `pnpm mod:pack` and run the packed checks from
    [host/README.md](../../host/README.md), "Packing for the Workshop". An agent
-   can do this.
+   can do this. The pack is for these checks and for a server that loads it from a
+   directory; **Publish Project** packs once more by itself.
 2. **Owner:** `StavkaTest` (`68B1A0F0C0DE0001`) is public, version 1.0.2 for game
    1.6, and describes the old design. Open
    `mods/StavkaTest` in Workbench as in "First upload", with the same Bohemia
