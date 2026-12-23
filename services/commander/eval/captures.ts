@@ -662,35 +662,35 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
   {
     name: "arma-1.9.0.47-conflict-rules-every-5s",
     description:
-      "The Conflict bodies with RULE_INTERVAL_SECONDS=5. The rule commander orders the captured group against the nearest base and keeps it on that order when a nearer objective appears; the capture cannot answer, and when tick 37 reports the group gone the order is closed (`group_gone`) and never sent again. One reinforcement is on order at a time.",
+      "The Conflict bodies with RULE_INTERVAL_SECONDS=5. The rule commander keeps the captured group, the only squad, at the headquarters until a second one can go with it, and leaves it on that order when a nearer objective appears; the capture cannot answer, and when tick 37 reports the group gone the order is closed (`group_gone`) and never sent again. One reinforcement is on order at a time.",
     capture: "arma-1.9.0.47-conflict",
     settings: { ruleIntervalMs: 5_000 },
   },
   {
     name: "arma-1.9.0.47-seize-defaults",
     description:
-      "The 31 bodies of the seize script on the Conflict world, under the release defaults: two squads the scripted endpoint spawned take Moss Hill, which goes from `enemy` through `contested` with rising capture progress to `friendly` at tick 24. The session lasts about a minute, so the rule commander decides twice: a reinforcement at the headquarters, then one captured squad to take Moss Hill and one to hold it.",
+      "The 31 bodies of the seize script on the Conflict world, under the release defaults: two squads the scripted endpoint spawned take Moss Hill, which goes from `enemy` through `contested` with rising capture progress to `friendly` at tick 24. The session lasts about a minute, so the rule commander decides twice: a reinforcement at the headquarters, then one captured squad to hold Moss Hill and the other, which would attack alone, to gather at the headquarters.",
     capture: "arma-1.9.0.47-seize",
     settings: {},
   },
   {
     name: "arma-1.9.0.47-seize-rules-every-5s",
     description:
-      "The seize bodies with RULE_INTERVAL_SECONDS=5, so the rule commander decides while the base is being taken and after it is held. While Moss Hill is contested it sends one captured squad to take it and one to hold it; in the cycle after the base is reported `friendly` it reinforces again and sends the first squad on to the next base, Arleville. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
+      "The seize bodies with RULE_INTERVAL_SECONDS=5, so the rule commander decides while the base is being taken and after it is held. While Moss Hill is contested it orders one captured squad to hold it and gathers the other, which would attack alone, at the headquarters; in the cycle after the base is reported `friendly` it reinforces again and gathers that squad at Moss Hill, for the next base. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
     capture: "arma-1.9.0.47-seize",
     settings: { ruleIntervalMs: 5_000 },
   },
   {
     name: "arma-1.9.0.47-capturable-defaults",
     description:
-      "The 36 bodies of the seize script recorded once the endpoint asked for `capturable`: from tick 1 every base the faction does not hold says whether it can be taken now, and only Airport Base can. Under the release defaults the rule commander decides twice: a reinforcement at the headquarters, then one captured squad to hold the headquarters and one to take Airport Base, the only target it has.",
+      "The 36 bodies of the seize script recorded once the endpoint asked for `capturable`: from tick 1 every base the faction does not hold says whether it can be taken now, and only Airport Base can. Under the release defaults the rule commander decides twice: a reinforcement at the headquarters, then both captured squads at the headquarters, one to hold it and one to gather for Airport Base, the only target it has, which one squad does not attack alone.",
     capture: "arma-1.9.0.47-capturable",
     settings: {},
   },
   {
     name: "arma-1.9.0.47-capturable-rules-every-5s",
     description:
-      "The same bodies with RULE_INTERVAL_SECONDS=5. The rule commander sends one captured squad against Airport Base and keeps the other at the headquarters; once Airport Base is reported `friendly` the six bases left all say `capturable: false`, so it attacks none of them and holds the two bases it has. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
+      "The same bodies with RULE_INTERVAL_SECONDS=5. The rule commander keeps both captured squads at the headquarters, one to hold it and one to gather for an assault on Airport Base; once Airport Base is reported `friendly` the six bases left all say `capturable: false`, so it attacks none of them and holds the two bases it has. The capture cannot answer its orders, so each is resent and then closed (`receipt_timeout`).",
     capture: "arma-1.9.0.47-capturable",
     settings: { ruleIntervalMs: 5_000 },
   },
@@ -704,7 +704,7 @@ export const captureScenarios: ReadonlyArray<Omit<CaptureCase, "expect">> = [
   {
     name: "arma-1.9.0.47-combat-rules-every-5s",
     description:
-      "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, seventeen decisions in all. Only the first, before any contact, sends squads against Airport Base; after it every order follows from the contacts and casualties the bodies carry: weak squads withdraw to the headquarters, the others gather there for a stronger assault, and a squad is raised there while manpower allows. No squad reported at one soldier of six is sent in.",
+      "The combat bodies with RULE_INTERVAL_SECONDS=5. The rule commander re-plans whenever an order has timed out, sixteen decisions in all. Two squads go against Airport Base before any contact, and while their attack runs the headquarters' squad joins it, because a weak one that came back holds its post; after that every order follows from the contacts and casualties the bodies carry: weak squads withdraw to the headquarters, the others gather there for a stronger assault, and a squad is raised there while manpower allows. No squad reported at one soldier of six is sent in.",
     capture: "arma-1.9.0.47-combat",
     settings: { ruleIntervalMs: 5_000 },
   },

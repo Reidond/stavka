@@ -21,15 +21,17 @@ SLOTS=3
 # most this load, less than this many % of the last 10 s stalled on memory.
 read -r min_free_gib max_load max_stalled <<< "${STAVKA_SLOT_QUIET:-30 16 1}"
 root="${STAVKA_HOST_ROOT:-$HOME/stavka}"
-wait_s=7200
+wait_s=7200; unknown=""
 while :; do
   case "${1:-}" in
     -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    --wait) wait_s="${2:-}"; shift 2 || break ;;
-    -*) echo "test-slot: unknown option $1" >&2; exit 64 ;;
+    --wait) case "${2:-}" in -h|--help) shift; continue ;; esac; wait_s="${2:-}"; shift 2 || break ;;
+    # Refused only behind the loop: `--help` may follow.
+    -*) unknown="${unknown:-$1}"; shift ;;
     *) break ;;
   esac
 done
+[ -z "$unknown" ] || { echo "test-slot: unknown option $unknown" >&2; exit 64; }
 case "$wait_s" in ''|*[!0-9]*) echo "test-slot: --wait takes whole seconds" >&2; exit 64 ;; esac
 [ "$#" -gt 0 ] || { echo "usage: test-slot [--wait SECONDS] COMMAND [ARGUMENT...]" >&2; exit 64; }
 

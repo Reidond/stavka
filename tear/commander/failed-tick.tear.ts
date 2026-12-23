@@ -3,7 +3,9 @@
 // is retried with the same body"). So a tick that was not answered must have
 // changed nothing: what it reported is applied by the tick that is answered,
 // once and whole. Here a tick reports that an order of the rule commander
-// failed, and with it an event that makes the tick fail.
+// failed, sometimes with an event about a squad called `constructor`. That
+// event made the tick fail until #298 was fixed; no input is known since that
+// makes a tick fail, so the first invariant now holds without being tried.
 //
 // - a-refused-tick-changes-nothing: a command shows the game's answer only when
 //   a tick that was answered 200 reported it.
@@ -11,22 +13,15 @@
 //   order failed, the rules give the squad its next order within three ticks.
 //   One failure is reported in a trial: what the rules do with a squad whose
 //   orders keep failing is theirs to decide.
-//
-// Known bug (#297): what a failed tick wrote before it failed stays. The
-// command shows `failed` at once, and the tick that is answered then skips the
-// receipt as already final: the squad's memory never learns of the failure, and
-// the rules leave the squad without an order for two minutes.
-import { assert, type Choice, choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { connect, deltaTick, type Detail, fullTick, group, tickReply } from "../support/wire.ts";
 
-const ISSUE = "https://github.com/Reidond/stavka/issues/297";
-
 type Act =
   | { readonly op: "connect" }
   | { readonly op: "tick" }
-  /** A tick reports that the squad's order failed; `breaks`: with the event the tick fails on. */
+  /** A tick reports that the squad's order failed; `breaks`: with the event a tick once failed on. */
   | { readonly op: "fail"; readonly breaks: boolean }
   /** The tick that got a 5xx, with the same body, as the addon sends it again. */
   | { readonly op: "again" };
@@ -53,8 +48,8 @@ const REISSUE_WITHIN_TICKS = 3;
 
 /**
  * An event about a squad the game never listed. Its id is a name every
- * JavaScript object has, which the Commander fails on after it has applied the
- * receipts of the tick (#298).
+ * JavaScript object has, which the Commander failed on after it had applied
+ * the receipts of the tick (#298).
  */
 const BREAKING_EVENT = {
   id: `tear:${EPOCH}:breaks`,
@@ -167,21 +162,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     for (const row of detail.receipts) {
       const answer = row.order.answer;
       if (answer === null) continue;
-      const reported = (state.reported[row.command_id] ?? []).includes(answer.status);
-      if (!reported && state.refused !== null) {
-        knownBug("a-failed-tick-is-half-applied", { issue: ISSUE });
-      }
       assert(
-        reported,
+        (state.reported[row.command_id] ?? []).includes(answer.status),
         "a-refused-tick-changes-nothing",
         `${row.command_id} shows the game's answer ${answer.status}; the ticks that were answered reported ${JSON.stringify(state.reported[row.command_id] ?? [])} for it`,
       );
     }
     if (state.owedSince === null || state.acked === null) return;
     const waited = state.acked - state.owedSince;
-    if (waited >= REISSUE_WITHIN_TICKS && state.failed) {
-      knownBug("a-failed-tick-is-half-applied", { issue: ISSUE });
-    }
     assert(
       waited < REISSUE_WITHIN_TICKS,
       "a-failed-order-is-reissued",

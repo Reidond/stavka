@@ -3,7 +3,14 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 
 import { type CommanderSettings, CommanderConfig, defaultSettings } from "../../src/config";
 import type { Inference } from "../../src/inference/inference";
-import { Alarm, Background, BackgroundInline, RegistrySink, Time } from "../../src/services";
+import {
+  Alarm,
+  Background,
+  BackgroundInline,
+  RegistrySink,
+  Time,
+  TransactionNone,
+} from "../../src/services";
 import {
   SessionEngine,
   SessionEngineLive,
@@ -44,6 +51,7 @@ export const makeHarness = async (options: HarnessOptions): Promise<Harness> => 
     layerSessionRepository(memorySql()),
     options.inference,
     Layer.succeed(Time, { now: Effect.sync(() => clock.now) }),
+    TransactionNone,
     Layer.succeed(Alarm, {
       set: (atMs) =>
         Effect.sync(() => {
