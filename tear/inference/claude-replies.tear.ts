@@ -3,20 +3,32 @@
 // `stavka/commander`, mapped to `anthropic/claude-sonnet-5.5`, and the test
 // draws what the provider answers to the first attempt and to the repair.
 //
-// - A reply that does not match the output schema, or that was cut off at
-//   `max_tokens`, is asked again once, with the problems; the decision is
-//   `ok` when the second reply matches and `invalid` otherwise.
-// - A refusal (`stop_reason: "refusal"`) ends the decision as `invalid`
-//   without a second call: the same request is refused, and billed, again.
+// - A reply that does not match the output schema, that was cut off at
+//   `max_tokens` or that Anthropic could not hold to its schema
+//   (`schema_enforcement_failed`) is asked again once, with the problems; the
+//   decision is `ok` when the second reply matches and `invalid` otherwise.
+// - What asking again cannot change ends the decision as `invalid` without a
+//   second call: a refusal (`refusal`), a full context window
+//   (`model_context_window_exceeded`: the repair's prompt is longer) and a
+//   response that is no Anthropic message.
 // - Usage counts the request once, with the tokens of every reply received.
-import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply, type UsageDelta } from "../support/inference.ts";
 
 const COMMANDER = "stavka/commander";
 
-type First = "ok" | "wrong" | "cut" | "refusal";
+type First = "ok" | "wrong" | "cut" | "unenforced" | "refusal" | "window" | "no message";
 type Second = "ok" | "wrong" | "refusal";
+
+/** The replies that are asked again, and those whose `stop_reason` is not `end_turn`. */
+const REPAIRED: ReadonlyArray<First> = ["wrong", "cut", "unenforced"];
+const STOPS: Partial<Record<First, string>> = {
+  cut: "max_tokens",
+  unenforced: "schema_enforcement_failed",
+  refusal: "refusal",
+  window: "model_context_window_exceeded",
+};
 
 interface Act {
   readonly op: "decide";
@@ -38,17 +50,27 @@ interface State {
 const message = (kind: First | Second, input: number, output: number) => ({
   status: 200,
   json: {
-    content:
-      kind === "refusal"
-        ? []
-        : [
-            {
-              type: "text",
-              text:
-                kind === "ok" ? '{"ok": true}' : kind === "wrong" ? '{"ok": "no"}' : '{"ok": tr',
-            },
-          ],
-    stop_reason: kind === "refusal" ? "refusal" : kind === "cut" ? "max_tokens" : "end_turn",
+    ...(kind === "no message"
+      ? { completion: '{"ok": true}' }
+      : {
+          content:
+            kind === "refusal"
+              ? []
+              : [
+                  // Opus 5.6 always thinks; its thinking comes first, without text.
+                  { type: "thinking", thinking: "", signature: "dGVhcg==" },
+                  {
+                    type: "text",
+                    text:
+                      kind === "wrong"
+                        ? '{"ok": "no"}'
+                        : kind === "cut" || kind === "window"
+                          ? '{"ok": tr'
+                          : '{"ok": true}',
+                  },
+                ],
+          stop_reason: STOPS[kind] ?? "end_turn",
+        }),
     usage: { input_tokens: input, output_tokens: output },
   },
 });
@@ -83,7 +105,15 @@ export default test<Act, State, { inference: typeof inference }>({
         "decide",
         g.object({
           op: "decide" as const,
-          first: g.element<First>(["ok", "wrong", "cut", "refusal"]),
+          first: g.element<First>([
+            "ok",
+            "wrong",
+            "cut",
+            "unenforced",
+            "refusal",
+            "window",
+            "no message",
+          ]),
           second: g.element<Second>(["ok", "wrong", "refusal"]),
           tokens: g.int(500, 9000),
         }),
@@ -127,19 +157,19 @@ export default test<Act, State, { inference: typeof inference }>({
     const { first, second, tokens } = (call.body as { input: Omit<Act, "op"> }).input;
     const body = reply.body as { status: string; message?: string };
     assert(reply.status === 200, "decide-answered", `decide answered HTTP ${reply.status}`);
-    const repaired = first === "wrong" || first === "cut";
-    expect(
-      reply.upstream.length,
-      first === "refusal" ? "refusal-asked-once" : "one-repair",
-    ).toEqual(repaired ? 2 : 1);
+    const repaired = REPAIRED.includes(first);
+    if ((first === "window" || first === "no message") && reply.upstream.length === 2) {
+      knownBug("pointless-repair", { issue: "https://github.com/Reidond/stavka/issues/183" });
+    }
+    expect(reply.upstream.length, repaired ? "one-repair" : "asked-once").toEqual(repaired ? 2 : 1);
     expect(body.status, "decision-status").toEqual(
       first === "ok" || (repaired && second === "ok") ? "ok" : "invalid",
     );
-    if (first === "refusal") {
+    if (first === "refusal" || first === "window") {
       assert(
-        String(body.message).includes("refusal"),
-        "refusal-named",
-        `a refused decision reads: ${String(body.message)}`,
+        String(body.message).includes(String(STOPS[first])),
+        "stop-named",
+        `a decision that stopped with ${String(STOPS[first])} reads: ${String(body.message)}`,
       );
     }
     w.state.calls += 1;
