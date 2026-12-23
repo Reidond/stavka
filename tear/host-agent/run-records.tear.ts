@@ -56,7 +56,7 @@ export default test<Act, undefined, { agent: typeof agent }>({
       expect(
         [command[1], command[command.indexOf("--timeout") + 1]],
         "command-has-the-scenarios-limit",
-      ).toEqual([run.scenario, String(run.timeout_seconds)]);
+      ).toEqual([String(run.scenario), String(run.timeout_seconds)]);
       if (LIVE.has(String(run.status)) || check.outcome === null) continue;
       expect({ run: run.run, status: run.status }, "status-from-result").toEqual({
         run: run.run,

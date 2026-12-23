@@ -148,7 +148,7 @@ export default test<Act, State, { inference: typeof inference }>({
     }
   },
   reply(w, sent, raw) {
-    const call = sent.action as Call;
+    const call = sent.action as Extract<Call, { as: "cap" | "inference" }>;
     const reply = raw as Reply;
     expect(reply.status, "answered").toEqual(200);
     if (call.as === "cap") return;
@@ -157,7 +157,7 @@ export default test<Act, State, { inference: typeof inference }>({
     expect(
       [body.status, body.reason ?? null, reply.upstream.length],
       "asked-once-or-refused",
-    ).toEqual(refused ? ["limited", "spend_cap", 0] : ["ok", null, call.upstream?.length]);
+    ).toEqual(refused ? ["limited", "spend_cap", 0] : ["ok", null, call.upstream?.length ?? 0]);
     const { tier } = call.body as { readonly tier: string };
     if (tier === COMMANDER || (w.state.heavy === 1 && !w.state.closed)) {
       expect([tier, body.status], "a-cap-is-for-one-tier").toEqual([tier, "ok"]);
