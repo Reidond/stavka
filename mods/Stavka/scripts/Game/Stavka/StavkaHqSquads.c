@@ -908,6 +908,24 @@ class StavkaHqSquads
     Seize(spare, unmanned.id, now, false);
   }
 
+  // A build or a capture may bring a control point into reach just after a
+  // squad set out for another base. If that point is nearer to the squad than
+  // the base it walks to, it turns; one squad a tick.
+  void Turn(float now)
+  {
+    foreach (StavkaHqSquad squad : squads)
+    {
+      if (squad.phase != "moving" || squad.target.IsControlPoint()) continue;
+      StavkaHqTask point = tasks.Get(NeediestTask(squad, now));
+      if (!point || !point.base.IsControlPoint()) continue;
+      float left = vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin());
+      if (vector.DistanceXZ(Position(squad), point.base.GetOwner().GetOrigin()) >= left) continue;
+      Log(squad.id + " turns from " + BaseLabel(squad.target) + ", " + Math.Round(left).ToString() + " m away: a control point is nearer.");
+      Seize(squad, point.id, now, false);
+      return;
+    }
+  }
+
   // Orders, from what was observed, only in control and only for a task that
   // is live now.
   void Issue(StavkaHq hq, float now)
@@ -962,6 +980,7 @@ class StavkaHqSquads
         if (!next.IsEmpty()) Seize(squad, next, now, false);
       }
     }
+    Turn(now);
     Release(now);
   }
 
