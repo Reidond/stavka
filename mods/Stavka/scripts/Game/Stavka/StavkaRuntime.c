@@ -114,10 +114,11 @@ class StavkaRuntime
   // This process has said why it starts no bridge. A static outlives its world.
   protected static bool s_bSaidOff;
   // How long a session the service had accepted goes on asking while its keys
-  // are refused (401, 403), before the bridge stops for good; and when the
-  // first such answer of this outage came, below zero when none has.
+  // are refused (401, 403), before the bridge stops for good; whether this
+  // outage has had such an answer, and when the first came.
   static const int KEYS_WAIT_MINUTES = 10;
-  float keysRefusedAt = -1;
+  bool keysRefused;
+  float keysRefusedAt;
 
   // The bridges this process runs: one, or in dual HQ mode one per seat (US
   // as BLUFOR, USSR as OPFOR) on the same session, mission, epoch and
@@ -132,9 +133,10 @@ class StavkaRuntime
       // Names the file, the refused field or the start parameter only; a
       // profile value is never printed. A refusal is said for every world,
       // which the host agent reads; that there is nothing to start, once.
-      if (!loaded.rejected.IsEmpty()) Print("[Stavka] " + loaded.Off(), LogLevel.ERROR);
-      else if (!s_bSaidOff) Print("[Stavka] " + loaded.Off(), LogLevel.NORMAL);
-      if (loaded.rejected.IsEmpty()) s_bSaidOff = true;
+      if (!loaded.rejected.IsEmpty()) { Print("[Stavka] " + loaded.Off(), LogLevel.ERROR); return; }
+      if (s_bSaidOff) return;
+      s_bSaidOff = true;
+      Print("[Stavka] " + loaded.Off(), LogLevel.NORMAL);
       return;
     }
     if (!loaded.hqDual)
@@ -425,14 +427,15 @@ class StavkaRuntime
     // silently invent a new epoch, reset tick ids or replay under a new identity.
     // An outage begins with the first request that fails after an answer, which
     // set `failures` to 0.
-    if (failures == 0) keysRefusedAt = -1;
+    if (failures == 0) keysRefused = false;
     // Keys refused on a session the service had accepted are not final at
     // once: while a key is replaced, part of the service still refuses the
     // new one for about a minute. The session is kept and asked again like in
     // any other outage, for KEYS_WAIT_MINUTES. At the first connect it is final.
     bool keys = connected && (status == 401 || status == 403);
-    if (keys && keysRefusedAt < 0)
+    if (keys && !keysRefused)
     {
+      keysRefused = true;
       keysRefusedAt = registry.Now();
       Print(Tag() + StavkaConfig.KeysRefused(status, KEYS_WAIT_MINUTES), LogLevel.WARNING);
     }

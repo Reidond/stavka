@@ -197,9 +197,9 @@ class StavkaConfig
 
   // What the server's owner reads when no bridge starts (Load was false): one
   // plain line that says the addon is off, why, and the file, key or start
-  // parameter to look at. A name, never a value. The host agent reads
-  // `Profile refused: ` and `; bridge disabled` (host/agent/src/bridge.ts),
-  // and nothing in a server that was never meant to have a commander.
+  // parameter to look at. A name, never a value. The host agent takes
+  // `Profile refused: ` with `; bridge disabled` for a stop and an `Off: `
+  // line for nothing (host/agent/src/bridge.ts).
   string Off()
   {
     string stock = "this server plays the stock game";

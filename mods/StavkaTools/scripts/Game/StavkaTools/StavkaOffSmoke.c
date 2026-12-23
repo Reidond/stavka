@@ -122,6 +122,46 @@ class StavkaOffSmoke
     Check(!AiSeizes(), "after an HTTP " + status.ToString() + " at the first connect bases need a player, as in the stock game");
   }
 
+  // The line for a profile with this text, or for none when the text is
+  // empty: read from the run's own file, never from $profile:stavka.json.
+  static string ProfileLine(string text)
+  {
+    string path = "$profile:stavka-off-smoke-profile.json";
+    if (!text.IsEmpty())
+    {
+      FileHandle file = FileIO.OpenFile(path, FileMode.WRITE);
+      if (!file) return "";
+      file.Write(text);
+      file.Close();
+    }
+    StavkaConfig probe = new StavkaConfig();
+    string line = "loads";
+    if (!probe.LoadFrom(path)) line = probe.Off();
+    if (!text.IsEmpty()) FileIO.DeleteFile(path);
+    return line;
+  }
+
+  // What StavkaRuntime.StartAll prints for each profile that starts no bridge
+  // (StavkaConfig.Off). The host agent takes `Profile refused: ` with
+  // `; bridge disabled` for a stop, and must take the two `Off: ` for nothing.
+  void CheckProfileLines()
+  {
+    string keys = "\"api_key\":\"off-smoke-key-value\",\"access_client_id\":\"off-smoke-id-value\",\"access_client_secret\":\"off-smoke-secret-value\"";
+    string none = ProfileLine("");
+    Check(none.StartsWith("Off: no profile ($profile:stavka.json is not there)") && !none.Contains("; bridge"), "no profile: the line says that the addon is off and names the file", none);
+    string disabled = ProfileLine("{\"enabled\":false," + keys + "}");
+    Check(disabled.StartsWith("Off: \"enabled\" is false in $profile:stavka.json") && !disabled.Contains("; bridge"), "a profile turned off: the line says so", disabled);
+    string broken = ProfileLine("this is not JSON");
+    Check(broken.StartsWith("Profile refused: $profile:stavka.json is not valid JSON; bridge disabled"), "a profile that is not JSON: the line names the file", broken);
+    string field = ProfileLine("{\"enabled\":true,\"session_id\":\"off-smoke\",\"mission_id\":\"off-smoke\",\"mission_epoch\":1,\"api_key\":\"\",\"access_client_id\":\"off-smoke-id-value\",\"access_client_secret\":\"off-smoke-secret-value\"}");
+    Check(field.StartsWith("Profile refused: api_key in $profile:stavka.json is missing or not acceptable; bridge disabled"), "a profile without a key: the line names the key", field);
+    string wrong = ProfileLine("{\"enabled\":true,\"session_id\":\"off-smoke\",\"mission_id\":\"off-smoke\",\"mission_epoch\":1," + keys + ",\"doctrine\":\"off-smoke-doctrine-value\"}");
+    Check(wrong.StartsWith("Profile refused: doctrine in $profile:stavka.json is missing or not acceptable; bridge disabled"), "a profile with a wrong value: the line names the key", wrong);
+    string all = none + disabled + broken + field + wrong + StavkaConfig.Stopped(401) + StavkaConfig.Stopped(403) + StavkaConfig.Stopped(401, 10) + StavkaConfig.KeysRefused(403, 10);
+    Check(!all.Contains("-value"), "no line holds a value of the profile");
+    Check(ProfileLine("{\"enabled\":true,\"session_id\":\"off-smoke\",\"mission_id\":\"off-smoke\",\"mission_epoch\":1," + keys + "}") == "loads", "a whole profile loads");
+  }
+
   // What the game gives a bridge to send with in this process: a server
   // started with -noBackend, as every check is, may have no REST client. Only
   // asked, never used: no request leaves this run.
@@ -155,6 +195,7 @@ class StavkaOffSmoke
     if (phase == 0)
     {
       NoteRestClient();
+      CheckProfileLines();
       Begin(401);
       Go(1, 5);
       return;
@@ -223,7 +264,7 @@ class StavkaOffSmoke
     }
     if (phase == 9)
     {
-      Check(bridge.active && bridge.keysRefusedAt >= 0, "an HTTP 403 at a tick is waited out in the same way", Asked());
+      Check(bridge.active && bridge.keysRefused, "an HTTP 403 at a tick is waited out in the same way", Asked());
       // The rest of the wait, without waiting for it: its start moves, not the clock.
       bridge.keysRefusedAt -= StavkaRuntime.KEYS_WAIT_MINUTES * 60;
       Go(10, 10);

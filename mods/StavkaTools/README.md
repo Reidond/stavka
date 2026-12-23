@@ -88,7 +88,10 @@ enemy player's absence from `player_count` is not shown.
 ## A service that refuses or does not answer
 
 `-stavkaSmoke 1 -stavkaSmokeOff 1` runs `StavkaOffSmoke.c`, about a minute and
-a half on Conflict Arland. Direct-squad bridges, one after the other, talk to
+a half on Conflict Arland. It first reads what the log would say of a profile
+that is not there, is turned off, is not JSON, lacks a key or has a wrong value
+(`StavkaConfig.Off`, from a file of its own), and that no line holds a value of
+the profile. Then direct-squad bridges, one after the other, talk to
 `StavkaFixtureTransport.c`. An HTTP 401 and a 403 at the first connect each stop
 a bridge after one request, and bases need a player again. A third bridge gets
 no status at all three times and connects once the fixture answers; then a 503
@@ -104,8 +107,9 @@ minutes: one bridge in the US commander seat under a grant. Three ticks answered
 
 The run checks what the bridges do. What the owner reads is in the server log
 of the same run, after `[Stavka] ` (`mods/Stavka/README.md`, "When Stavka does
-not command"). The lines for a missing or refused profile need no run of this
-addon: start the playable addon alone with `-noBackend` and that profile.
+not command"). To see a server say the lines for a profile, start it with
+`-noBackend`, that profile and no `-stavkaSmoke`; one whose keys are the word
+`placeholder` connects to nothing and says that the service does not answer.
 
 ## Two matches in one process
 
