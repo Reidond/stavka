@@ -64,7 +64,10 @@ const CASES: Readonly<Record<string, Case>> = {
   },
   "a seat that ticks": {
     args: ["session", "show", NATIVE, FACTION],
-    told: [],
+    // Read as the answer is sent: a slow machine comes to this case late.
+    get told() {
+      return answer(N, { summary: { last_tick_at_ms: Date.now() } });
+    },
     says: ["Stavka can create HQ tasks"],
     never: ["sends no ticks"],
   },
