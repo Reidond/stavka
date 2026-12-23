@@ -141,7 +141,12 @@ export class Agent {
       writeFileSync(join(agent.data, "tools", "addon.gproj"), "tools\n");
     }
     await agent.podman.listen();
-    await agent.#serve();
+    try {
+      await agent.#serve();
+    } catch (error) {
+      await agent.close();
+      throw error;
+    }
     return agent;
   }
 
