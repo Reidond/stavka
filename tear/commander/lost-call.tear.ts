@@ -8,19 +8,13 @@
 //   is never shown as applied afterwards.
 // - one-call-out: the session shows at most one decision of the general as
 //   pending.
-//
-// Known bug (#322): the late answer is applied all the same, and it takes
-// the next call's place as the one in flight, so a third call starts while
-// the second is still out.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, OBJECTIVES } from "../support/wire.ts";
 import { acknowledged, type Game, newGame, SQUADS, tick } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
 import { decision, grant, tierOf } from "./provider.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/322";
 
 type Act =
   | { readonly op: "tick" }
@@ -33,8 +27,6 @@ interface State {
   game: Game;
   /** The decisions of the general that the session has shown as failed. */
   givenUp: string[];
-  /** An answer was given after a call had been given up. */
-  answeredLate: boolean;
 }
 
 /** The deadline of a call to the general is 60 s; it is given up 30 s later. */
@@ -55,7 +47,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   maxSteps: 10,
   hosts: { stavka: stack },
   services: ["llm"],
-  state: () => ({ game: newGame(), givenUp: [], answeredLate: false }),
+  state: () => ({ game: newGame(), givenUp: [] }),
   choices(w): Choice<Act>[] {
     const { state } = w;
     if (state.game.acked === null) return [choice<Act>({ op: "tick" })];
@@ -82,7 +74,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (action.op === "tick") return send(tick(state.game, { groups: SQUADS }));
     if (action.op === "grant") return send(grant(state.game.epoch, 20));
     if (action.op === "late") return send({ as: "clock", seconds: LATE_SECONDS });
-    if (state.givenUp.length > 0) state.answeredLate = true;
     w.services["llm"]?.reply(action.call, ATTACK);
   },
   reply(w, sent, reply) {
@@ -101,9 +92,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       (entry) => state.givenUp.includes(entry.id) && entry.status === "applied",
     );
     const pending = decisions.filter((entry) => entry.status === "pending");
-    if (state.answeredLate && (revived.length > 0 || pending.length > 1)) {
-      knownBug("a-late-answer-is-applied-and-frees-the-next-call", { issue: ISSUE });
-    }
     assert(
       revived.length === 0,
       "a-call-given-up-decides-nothing",
