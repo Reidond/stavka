@@ -67,9 +67,11 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
 | `-stavkaSmokeHqLapse 1` | What squads do when the seat is lost and back | `stavka-hq-lapse-smoke-result.json` |
+| `-stavkaSmokeHqDrops 1` | What a squad does whose waypoint goes too early | `stavka-hq-drops-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
+| `-stavkaSmokeHqErrors 1` | What one script error costs | `stavka-hq-errors-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
@@ -485,6 +487,33 @@ A start that offers neither side a base ends `inconclusive`. That Stavka's own
 cancel of an Establish task says why is checked in the handback run (case
 `drive`).
 
+## What one script error costs
+
+`-stavkaSmoke 1 -stavkaSmokeHqErrors 1` runs `StavkaHqErrorsSmoke.c` on Conflict
+HQ Commander, about three minutes, with no player. Both seats run on the game
+mode's own bridges, so its frame and its end of the match are the real ones. The
+run first checks what the engine does after an error ("After a script error" in
+`mods/Stavka/README.md`), then plants errors, a field read or a method call on
+nothing, in one side at a time. It checks that:
+
+- an error in every refresh of the registry or of the seat comes once a second,
+  that bridge ticks on, and so does the other;
+- the same in the squads' timer and in construction's, which both sides share;
+- an order that ends in an error is answered `failed`, and the same order again
+  is not carried out again;
+- an error in what a side is offered sends neither the other side's options nor
+  a tick without any; one that cuts a tick off sends no older tick in its place;
+  one that leaves an empty text in a tick has that tick refused; each costs that
+  tick, and the next one is good;
+- errors in every tick lend the seat, which comes back when they stop, with no
+  new connect;
+- a tick the app cannot read ends a wait for refused keys, so an old refusal
+  does not stop the bridge at the next one;
+- the match ends as the game ends it, with an error in one bridge's end and one
+  in the trucks' end.
+
+The `Virtual Machine Exception` lines of this run are the planted ones.
+
 ## What squads may take and hold
 
 `-stavkaSmoke 1 -stavkaSmokeHqLimits 1 [-stavkaSmokeHqFaction US|USSR]` runs
@@ -548,7 +577,7 @@ would carry them. It checks that:
 ## Losing the seat and having it back
 
 `-stavkaSmoke 1 -stavkaSmokeHqLapse 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqLapseSmoke.c` on Conflict HQ Commander, about nine minutes, with no
+`StavkaHqLapseSmoke.c` on Conflict HQ Commander, about eleven minutes, with no
 player. The seat's own code recruits two squads. One is moved to a base that the
 game's owner change then gives its side; the other is on its way to a base that
 is no control point, and a control point is open. The seat is lent (the fixture
@@ -561,11 +590,34 @@ that:
 - after the takeover a squad does not go back to a base its side lost meanwhile,
   and a squad with somebody else's waypoint keeps only that one;
 - a squad on its way that left its first soldier behind (the others are moved on)
-  keeps its order;
+  keeps its order. It walks out of the base first: when somebody takes a base, the
+  game deletes the soldiers in it whose AI is switched off;
 - a squad on its way that stands still (its soldiers' AI is switched off) gets one
   new order after 120 s and leaves the task after 120 s more.
 
 The crew that leaves its truck is checked in the handback run (case `drive`).
+
+## A waypoint that goes before the squad is there
+
+`-stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about fourteen minutes, with no
+player. The seat's own code recruits one squad. A failed move is simulated with
+the call and the reason the game uses for one; the last case is the game's own.
+It checks that:
+
+- a squad whose move fails five times, each time 40 m closer to the base, still
+  goes there;
+- a squad whose moves fail at one place is sent to three other points of the
+  seizing area and then leaves the task. With no other task open it goes there
+  again within 75 s; with another one open it takes that;
+- when one soldier stands at the waypoint and the others are 200 m behind, the
+  game completes the waypoint, the squad has arrived, and the others follow into
+  the seizing area;
+- a squad whose AI the engine has switched off (the maximum LOD is set) still has
+  the same order after 135 s;
+- a squad that an enemy squad pins on its way (nobody can be hurt, and both are put
+  back when they leave their places) still has its task after 270 s. That a squad
+  that only stands still leaves it is checked in the lapse run.
 
 ## Where squads are recruited after the first control point
 

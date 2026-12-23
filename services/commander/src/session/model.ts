@@ -463,6 +463,11 @@ export interface CommandRecord {
   readonly updated_at_ms: number;
 }
 
+/** How many commands ended the same way. */
+export interface CommandCount extends Pick<CommandRecord, "status" | "reason"> {
+  readonly times: number;
+}
+
 /**
  * A receipt for a command id this session did not send in the receipt's epoch:
  * no such command, one of an earlier epoch, or one the planner rejected before

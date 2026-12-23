@@ -1,17 +1,17 @@
 // Pass 1. A caller with one connection that it keeps between its requests, as
-// `cloudflared` and the models' own `fetch` do. The agent must not hang up
-// first: a request sent while it does is lost, and the caller cannot send an
-// install or a restart again, because it does not know whether the agent got it.
+// `cloudflared` and the models' own `fetch` do (`host/agent/README.md`, "What
+// it can and cannot do"). The agent must not hang up first: a request sent
+// while it does is lost, and an install or a restart cannot be sent again.
 //
 // - idle-connection-is-answered: a request on a connection that was idle for
-//   6.5 s is answered. The agent closes it after 6 s (#361).
+//   longer than Node's default 5 s (and the second it adds) is answered.
+// - agent-outlasts-its-callers: every answer announces that the connection is
+//   kept for longer than Cloudflare's 15 minutes.
 import { connect, type Socket } from "node:net";
 
-import { type Choice, expect, g, generated, host, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { Agent } from "./support/agent.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/361";
 
 const ASKS = {
   status: ["GET", "/v1/server"],
@@ -29,6 +29,8 @@ interface Act {
 interface Answer {
   /** `null`: the agent closed the connection and gave no answer. */
   readonly status: number | null;
+  /** The seconds of `Keep-Alive: timeout=`; `null` when none is announced. */
+  readonly kept_s: number | null;
 }
 
 /** One connection to the agent, never opened again. */
@@ -62,7 +64,11 @@ class Caller {
       await sleep(5);
     }
     const status = /^HTTP\/1\.1 (\d{3})/.exec(this.#received)?.[1];
-    return { status: status === undefined ? null : Number(status) };
+    const kept = /^keep-alive:.*\btimeout=(\d+)/im.exec(this.#received)?.[1];
+    return {
+      status: status === undefined ? null : Number(status),
+      kept_s: kept === undefined ? null : Number(kept),
+    };
   }
 
   /** Whether the answer is there to its last byte, so that the next one starts a new text. */
@@ -114,14 +120,16 @@ export default test<Act, undefined, { caller: typeof caller }>({
   },
   reply(_w, sent, raw) {
     const { ask, idle_ms } = sent.action as Act;
-    const { status } = raw as Answer;
-    if (idle_ms > 0 && status === null) {
-      knownBug("an-idle-connection-is-closed-by-the-agent", { issue: ISSUE });
-    }
+    const { status, kept_s } = raw as Answer;
     expect({ ask, idle_ms, status }, "idle-connection-is-answered").toEqual({
       ask,
       idle_ms,
       status: 200,
     });
+    assert(
+      kept_s !== null && kept_s > 900,
+      "agent-outlasts-its-callers",
+      `the agent keeps an idle connection for ${kept_s} s, a caller may keep it for 900 s`,
+    );
   },
 });
