@@ -130,6 +130,8 @@ const fromCommander = (error: unknown): Effect.Effect<never, SessionError> => {
       return Effect.fail(errorBody("SESSION_NOT_FOUND", known.message));
     case "DECISION_NOT_FOUND":
       return Effect.fail(errorBody("DECISION_NOT_FOUND", known.message));
+    case "MATCH_NOT_FOUND":
+      return Effect.fail(errorBody("MATCH_NOT_FOUND", known.message));
     case "STALE_EPOCH":
       return Effect.fail(errorBody("STALE_EPOCH", known.message));
     case "TICK_REPLAYED":
