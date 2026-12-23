@@ -110,6 +110,13 @@ class StavkaRuntime
   float nextRequest;
   float watchdog;
   float refreshAt;
+  // Two sides do their once-a-second work this far apart, so that no frame
+  // pays for both. When a side of this process did it last, and which one; and
+  // whether this one has put off its next for that.
+  static const float APART_SECONDS = 0.5;
+  protected static float s_RefreshedAt;
+  protected static string s_RefreshedFor;
+  protected bool m_PutOff;
 
   // This process has said why it starts no bridge. A static outlives its world.
   protected static bool s_bSaidOff;
@@ -197,14 +204,32 @@ class StavkaRuntime
     return true;
   }
 
+  // A side that is due with the other's work, or soon after it, waits until
+  // APART_SECONDS after it. That sets the two apart at the start and again
+  // whenever they have come close: each period is a second and up to a frame, so
+  // the distance wanders. Once per refresh, so that long frames never keep a
+  // side waiting; and never with one side, which has no other to wait for.
+  protected bool PutOff(float now)
+  {
+    float since = now - s_RefreshedAt;
+    // Below zero: a static outlives its world, and the new one's clock is behind.
+    if (m_PutOff || s_RefreshedFor == config.engineFaction || since < 0 || since >= APART_SECONDS / 2) return false;
+    refreshAt = s_RefreshedAt + APART_SECONDS;
+    m_PutOff = true;
+    return true;
+  }
+
   void Update(float timeSlice)
   {
     // A bridge that stopped leaves the game's own rules behind.
     if (!active) Leave("bridge stopped");
     if (!active || !Replication.IsServer()) return;
     float now = registry.Now();
-    if (now >= refreshAt)
+    if (now >= refreshAt && !PutOff(now))
     {
+      s_RefreshedAt = now;
+      s_RefreshedFor = config.engineFaction;
+      m_PutOff = false;
       registry.Refresh();
       if (opposition) opposition.Refresh(registry);
       if (hq) hq.Refresh();

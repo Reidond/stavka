@@ -718,7 +718,9 @@ The Commander keeps each (session, faction) apart. Each bridge has its own
 registry, snapshot, receipts, request generation, grant, 300 s window,
 failure count and stop; one that stops, loses its grant, is refused or cannot
 reach the Commander gives back its own seat only, and the other keeps running. The seize fill is paused per
-held faction, and a selection passes the hold only for its own faction. The
+held faction, and a selection passes the hold only for its own faction. Each
+bridge reads the bases and its seat once a second, the two half a second apart, so
+that no frame pays for both. The
 map header bit is per faction. A player who takes one role stops that seat
 only. In dual mode every bridge line of the log names its seat:
 `[Stavka] US: Commander connected.` `-stavkaEngineFaction` and
@@ -1174,8 +1176,9 @@ stopped one, with its counters.
 [Stavka] Capacity v1 f=US live=2 chars=8 tasks=1 assigned=2 moving=2 stuck=0 reached=0 captures=0 spawn_fail=0 refused_res=0 refused_cap=0 lost=0 wp_drop=0 orders=2 lag_ms=0
 ```
 
-A `Capacity v1` line per faction, and one `f=*` line with `active_ai` and
-`ai_limit`, come every 5 s.
+A `Capacity v1` line per faction comes within 5 s of a change of any number in it
+but `lag_ms`, every minute otherwise, and when the seat's squads stop. One `f=*`
+line with `active_ai` and `ai_limit` comes with each line of the first faction.
 
 **Stock header flags.** `-server` with a world and no mission header leaves
 the game flags at 0, so SpawnAI and SpawnVehicles are off, unlike the stock
