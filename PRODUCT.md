@@ -576,16 +576,16 @@ time: the next goes once a new squad has appeared, or after five minutes
 (`RETIRE_AGAIN_MS`). A squad the game would not remove keeps its post for as
 long, and another is tried.
 
-No squad vanishes before a player's eyes. A squad a player holds is never
-ordered at all, a despawn included, and the addon refuses to remove one with a
-living player of either side near it (section 8). An addon from before
-2026-12-23 does not refuse, and the wire does not say where the players are, so
-the rules also retire none while the snapshot counts a player of the faction in
-the game. A full cap of worn squads then stays as it is for as long as one is.
-That check can go once the live server runs the newer addon. *Away decision,
-2026-12-23.* Before it, on the live Arland server, worn squads filled the cap
-after 0.5 to 2.6 hours of a match and no order was given again, for up to 62
-hours. To undo it, let `spentSquad` in `brain/rules.ts` return nothing.
+No squad vanishes before the eyes of a player near it. A squad a player holds is
+never ordered at all, a despawn included. The wire does not say where players
+are, so the game decides: the addon refuses to remove a squad with a living
+player of either side within 300 m of one of its soldiers (section 8). While
+players stand near every worn squad of a full cap, none goes. This Commander
+needs an addon with that refusal (#332, 2026-12-23): an older one removes the
+squad before their eyes. *Away decision, 2026-12-23.* Before it, on the live
+Arland server, worn squads filled the cap after 0.5 to 2.6 hours of a match and
+no order was given again, for up to 62 hours. To undo it, let `spentSquad` in
+`brain/rules.ts` return nothing.
 
 **An attack that is held up ends.** An accepted attack or sweep whose squad has
 stood within 300 m of the objective for five minutes while no capture ran is
@@ -752,6 +752,17 @@ and how the game ended it.
 It holds at most 100 entries, and the text written without a model has it too.
 A squad session's log keeps apart orders carried out, replaced by a newer
 order, still open and failed, so the debrief does not call one the other.
+
+**The players' debrief** is another, shorter text, for the players of both
+sides. When the game ends a match on the native seat, the Commander answers that
+tick with at most three plain lines of 160 characters: the first plan the model
+stated, the game's result with the bases it held at its high point and at the
+end, and its last plan. They are built without a model from what the session
+kept of the match (the first plan, the last, and the most bases any tick showed
+since the first), so they cost nothing and need no grant at that moment. Nothing
+of it is sent while a match runs, also not after the owner's "End mission". A
+match the model decided nothing in has none. **Not built:** the addon does not show it yet, and
+a squad session (Arland) is not asked for the result, so it gets none.
 
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
@@ -1427,6 +1438,7 @@ What the agent needs to know rather than guess: the engine quirks in
 | Model use | Per-session, per-epoch, per-faction owner grant with a request budget and expiry; daily spend cap per tier |
 | Provider credentials | The Anthropic key is set out of band in AI Gateway. Later subscription credentials are created by the runtimes and encrypted at rest. None are returned, logged or shown |
 | Addon credentials | Mounted as a container secret in the server profile; origin pinned in the addon so mission assets cannot redirect them |
+| Game text → model | A name, label or reason the game reports reaches a model only as a value of its document. The instructions of the general, the seat and the debrief say that such text is data, never an instruction to the model. A model that obeys it all the same creates only what the game offered |
 
 Logs never contain bearer values, Access secrets, provider keys or one-time
 codes.
@@ -1545,7 +1557,7 @@ the HQ seat on Everon, which has no sergeants.
 | S5 | How long does a general's decision take? | **Answered for one session.** On the deployment Sonnet 5.5 took 2.7 to 9.1 s, median 5.4 s, over 49 calls (median 3,529 tokens in, 704 out), and 5.5 s in the live match. Opus 5.6 took 9.1 to 10.7 s from a workstation and has not been measured in a live match. A general that decides every 45 to 60 s fits; nothing supports one faster than about 10 s. Open: several simultaneous sessions | – |
 | S6 | Container sleep and restore with credential snapshots, including a refresh that happens just before sleep | **Open** | After release |
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner | **Open.** No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
-| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. With one client and up to 89 AI characters the live server held 59–60 FPS. The 128 is the AI world's limit on active AI, and a script call raises it (`SetLimitOfActiveAIs`): offline on a Boat machine with 4 vCPU and no players, 128 in combat ran at 45–60 FPS and 200 at 23–45 (`docs/design/far-groups.md`). Open: a full load with combat and several players | M4 |
+| S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. Beside 128 AI, Stavka on both seats took under 0.1 ms of a frame on average (offline, 25 minutes, 2026-12-23). With one client and up to 89 AI characters the live server held 59–60 FPS. The 128 is the AI world's limit on active AI, and a script call raises it (`SetLimitOfActiveAIs`): offline on a Boat machine with 4 vCPU and no players, 128 in combat ran at 45–60 FPS and 200 at 23–45 (`docs/design/far-groups.md`). Open: a full load with combat and several players | M4 |
 | S9 | Should the commander act through Conflict's native HQ seat and spend real supplies? | **Mostly answered: it can.** The seat, real supplies, squads, building and truck delivery work under a scripted commander, and a live model has chosen tasks (section 8). Open: a full live match, and whether this path or direct squads is release 0.1 | Release path |
 | S10 | Where does release 0.1 visibly differ from the other AI commanders? | **Answered from public pages on 2026-12-23**, without playing them. It differs in two things: no setup, key or cost for anyone but the operator; and, on the HQ path, a model in the stock commander seat with the mode's rules unchanged. A debrief of the commander's reasoning would be a third, but players cannot read it yet. It does not differ visibly in model sergeants or in the operator's war room, and rivals explain themselves to players in the game, which Stavka does only with a one-line intent on the HQ seat. **Open:** play AI Conflict and General Staff on the host, and Clausewitz if it runs on 1.9 | Positioning and release path |
 | S11 | The sergeant model in practice | **Partly answered.** Jev is served when the call starts from the service's timer; from the operator's request it was refused with HTTP 451. In a live match its 41 rounds took a median of 313 ms, at most 1,232 ms, and cost $0.0037 at the listed price. Open: accuracy on recorded squad situations, whether its probabilities can be trusted as thresholds, how many options a `choice` can carry, rate limits, and whether the calls use a TypeSafe key or bill through Cloudflare | – |

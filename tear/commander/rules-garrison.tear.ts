@@ -58,7 +58,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const detail = w.snapshots.stavka.detail as Detail | null;
     // The squads accept whatever was sent to them.
     const receipts: Receipt[] = (detail === null ? [] : ordered(detail))
-      .filter((row) => row.status === "sent" && row.order.group_id !== null)
+      .filter((row) => row.order.state === "sent" && row.order.group_id !== null)
       .map((row) => ({ command_id: row.command_id, status: "accepted" }));
     const tickId = state.game.next;
     state.game.next += 1;

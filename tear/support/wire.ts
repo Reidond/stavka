@@ -37,6 +37,8 @@ export interface TickReply {
     readonly decision_pending: boolean;
     /** What the native seat's model wants, for the side's players. */
     readonly intent?: string;
+    /** What it wanted in the match that is over, for the players of every side. */
+    readonly players_debrief?: ReadonlyArray<string>;
   };
   readonly commands: ReadonlyArray<Command>;
 }

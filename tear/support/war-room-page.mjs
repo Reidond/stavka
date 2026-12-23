@@ -136,9 +136,20 @@ const playerHeld = () => {
   return held;
 };
 
+/** What hovering over that cell's value says, or `null`: of the mission, which epoch it is. */
+const cellHint = (label) => {
+  for (const term of window.document.querySelectorAll("dt")) {
+    if (term.textContent.trim() !== label) continue;
+    return term.nextElementSibling?.querySelector("[title]")?.getAttribute("title") ?? null;
+  }
+  return null;
+};
+
 const read = () => {
-  const view = cell("View");
-  const tick = /\(tick (\d+)\)/.exec(cell("Last tick") ?? "");
+  // The strip has a View cell only while the view is stale or disconnected: a
+  // strip without one is the page's claim to be current, which reads LIVE here.
+  const view = cell("View") ?? (cell("In control") === null ? null : "LIVE");
+  const tick = /\(tick (\d+)\)/.exec(cell("Mission") ?? "");
   return {
     view: /^(CONNECTING|LIVE|STALE|DISCONNECTED)/.exec(view ?? "")?.[1] ?? null,
     text: view,
@@ -230,6 +241,7 @@ const look = () => {
     text: visibleText(window.document.body),
     control: cell("In control"),
     view: cell("View"),
+    mission: cellHint("Mission"),
     dialog:
       dialog === null
         ? null

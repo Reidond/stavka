@@ -96,6 +96,7 @@ import {
   STALL_RADIUS_METERS,
 } from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
+import { playersDebrief, storyAfterPlan, storyAfterTick } from "../brain/players-debrief";
 import { type RuleInput, ruleOrders, stuckSetbacks, THREAT_RANGE_METERS } from "../brain/rules";
 import { coolingDown, setbacksAfter, UNREACHABLE_COOLDOWN_MS } from "../brain/setbacks";
 import {
@@ -640,6 +641,12 @@ export const makeSessionEngine = Effect.gen(function* () {
   const nothingToChoose = (meta: Meta, hq: HqState): boolean =>
     selectableOptions(hq).length === 0 && !seatOnTrial(meta);
 
+  /** What the map shows as the faction's now: `held` also remembers a base out of sight. */
+  const shownHeld = ({ tactical, world }: State): ReadonlyArray<string> =>
+    (tactical.held ?? []).filter((id) =>
+      world.objectives.some(({ id: base, status }) => base === id && status !== "neutral"),
+    );
+
   /** The seat's intent for its side's players, while the model decides in it. */
   const toldPlayers = ({ meta, world }: State): { readonly intent?: string } => {
     const told = meta.hq_intent;
@@ -650,6 +657,29 @@ export const makeSessionEngine = Effect.gen(function* () {
       world.hq?.seat === "vacant"
       ? { intent: told.line }
       : {};
+  };
+
+  /** The faction's ground as its own map shows it now, with the game's clock. */
+  const seatGround = (state: State) => ({
+    bases: shownHeld(state).length,
+    elapsedSeconds: Math.max(0, Math.round(state.world.mission?.time_elapsed_seconds ?? 0)),
+  });
+
+  /**
+   * What the seat's model wanted, for the players of every side, once the game
+   * itself has ended the match (`brain/players-debrief.ts`). Read from what
+   * the session kept (`Tactical.seat_story`), so a tick the addon sends again
+   * is answered the same.
+   */
+  const toldAfterEnd = (state: State): { readonly players_debrief?: ReadonlyArray<string> } => {
+    const { outcome } = state.meta;
+    if (!isHq(state.meta) || outcome == null) return {};
+    const lines = playersDebrief({
+      story: state.tactical.seat_story,
+      basesHeld: shownHeld(state).length,
+      outcome,
+    });
+    return lines === null ? {} : { players_debrief: lines };
   };
 
   /**
@@ -1926,12 +1956,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         world: state.world,
         hq,
         trigger: shownTrigger(trigger),
-        // What the map shows as the faction's now: `held` also remembers a base out of sight.
-        held: (state.tactical.held ?? []).filter((id) =>
-          state.world.objectives.some(
-            ({ id: base, status }) => base === id && status !== "neutral",
-          ),
-        ),
+        held: shownHeld(state),
         ended: (state.tactical.ended_tasks ?? []).slice(-ENDED_TASKS_LIMIT),
         nowMs: now,
         pending: open,
@@ -2091,6 +2116,17 @@ export const makeSessionEngine = Effect.gen(function* () {
             ...state.meta,
             hq_intent: line === null ? null : { granted_at_ms: job.charge, line },
           };
+          // And what they read after the match: its first plan and its last.
+          if (line !== null) {
+            state.tactical = {
+              ...state.tactical,
+              seat_story: storyAfterPlan(
+                state.tactical.seat_story,
+                output.intent,
+                seatGround(state),
+              ),
+            };
+          }
         }
         yield* repo.saveDecision({
           ...base,
@@ -3296,6 +3332,14 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.world = { ...state.world, hq: seat };
       }
       const lost = requestFull ? [] : rememberGround(state);
+      // The most bases the map showed since the model's first plan, for the
+      // players' debrief: in any applied tick, not only when the model decided.
+      if (!requestFull && state.tactical.seat_story !== undefined) {
+        state.tactical = {
+          ...state.tactical,
+          seat_story: storyAfterTick(state.tactical.seat_story, seatGround(state)),
+        };
+      }
       // The addon sends an end until a tick is answered, applied or not.
       const { timeline, ended_tasks: kept = [] } = state.tactical;
       const news = newlyEnded(kept, hq, timeline, now);
@@ -3381,6 +3425,10 @@ export const makeSessionEngine = Effect.gen(function* () {
       const commands =
         requestFull || state.meta.outcome != null ? [] : yield* dispatch(state, body.tick_id);
 
+      // Only a tick that itself says the game is over is told what the seat
+      // wanted: nothing of it leaves while a match runs.
+      const afterEnd = requestFull || reported === undefined ? {} : toldAfterEnd(state);
+
       // Contact is a known enemy. A group's `engaged` status only says it holds
       // an attack or sweep order (`StavkaGroups.c`), enemy in sight or not.
       const active = state.world.contacts.length > 0;
@@ -3399,6 +3447,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           active_groups: state.world.groups.length,
           doctrine: state.meta.doctrine,
           ...toldPlayers(state),
+          ...afterEnd,
         },
         commands,
       };

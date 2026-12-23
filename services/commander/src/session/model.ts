@@ -202,6 +202,22 @@ export const Tactical = Schema.Struct({
   ended_tasks: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...HqEndedTask.fields, at_ms: Nat })),
   ),
+  /**
+   * What the players of both sides read once the game has ended
+   * (`brain/players-debrief.ts`): the first and the last plan the model stated
+   * in the native seat in this epoch, in its own words, the bases the
+   * faction's map showed at the first plan, and the most it showed in any tick
+   * since, with the game's clock then. Absent until the model's first applied
+   * choice, so always in a match it decided nothing in.
+   */
+  seat_story: Schema.optionalKey(
+    Schema.Struct({
+      first: Schema.String,
+      last: Schema.String,
+      bases_at_first: Nat,
+      most: Schema.Struct({ bases: Nat, elapsed_seconds: Nat }),
+    }),
+  ),
 });
 export type Tactical = typeof Tactical.Type;
 
