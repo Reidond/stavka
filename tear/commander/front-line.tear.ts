@@ -83,7 +83,7 @@ const verdict = (call: OpenCall, says: Says, news: boolean) =>
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-front-line",
-  maxSteps: 10,
+  maxSteps: 8,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({

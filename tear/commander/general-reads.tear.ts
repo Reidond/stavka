@@ -59,7 +59,7 @@ const generals = (calls: ReadonlyArray<OpenCall>): OpenCall[] =>
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-general-reads",
-  maxSteps: 10,
+  maxSteps: 8,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({

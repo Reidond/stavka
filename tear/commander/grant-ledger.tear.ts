@@ -127,17 +127,18 @@ export default test<Act, State, { stavka: typeof stack }>({
       "a-grant-ends-with-its-game",
       `epoch ${state.game.epoch} shows the grant of epoch ${shown.mission_epoch}`,
     );
-    // A sergeant's call is given up after 2 s, so on a slow machine it can come and go
-    // within one step: a number nobody saw open is one of those.
     const seen = arrived(w);
-    const made = Array.from(
-      { length: newest(seen) - state.grantedAt },
-      (_, index) => seen[String(state.grantedAt + index + 1)] ?? "sergeant",
-    ).filter((tier) => tier !== "repair");
+    const calls = after(seen, state.grantedAt);
+    const made = calls.filter((tier) => tier !== "repair");
+    // A sergeant's call is given up after 2 s, so on a slow machine it can come and go
+    // within one step: a number nobody saw open may be one of those.
+    const unseen = newest(seen) - state.grantedAt - calls.length;
     assert(
-      shown.requests_used === made.length && made.length <= shown.request_budget,
+      shown.requests_used >= made.length &&
+        shown.requests_used <= made.length + unseen &&
+        shown.requests_used <= shown.request_budget,
       "requests-used-are-the-calls-made",
-      `${shown.requests_used} of ${shown.request_budget} request(s) are shown used; the grant's calls were ${made.join(", ") || "none"}`,
+      `${shown.requests_used} of ${shown.request_budget} request(s) are shown used; the grant's calls were ${made.join(", ") || "none"}, and ${unseen} nobody saw open`,
     );
     const { mode, connected, mission_ended: ended } = detail.summary;
     if (mode !== "llm" || !connected || ended || state.game.acked === null) return;

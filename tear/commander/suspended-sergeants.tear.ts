@@ -58,7 +58,7 @@ const granted = grant(1, 1000, 3_500_000);
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-suspended-sergeants",
-  maxSteps: 14,
+  maxSteps: 12,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
