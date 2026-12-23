@@ -70,7 +70,10 @@ class StavkaHqSquad
   vector wentFrom;
   float lastProgressAt;
   bool stuck;
-  bool reissued;
+  // Orders given again since it last got closer to its target, and how close
+  // it was at the last of its orders that found it closer.
+  int tries;
+  float closest;
   // Seen this tick, acted on when orders may be given.
   bool arrived;
   bool dropped;
@@ -196,8 +199,13 @@ class StavkaHqSquads
   // long. Not measured towards the base: the way there may lead round a bay.
   static const float STILL_METRES = 10;
   static const float STUCK_SECONDS = 120;
-  // A squad that lost its way to a task leaves it alone this long.
+  // A dropped waypoint is given again this often while the squad gets no closer,
+  // each time to another point of the seizing area.
+  static const int DROP_TRIES = 3;
+  // A squad that lost its way to a task leaves it alone this long, or this long
+  // when no other task is open for it.
   static const float BAN_SECONDS = 300;
+  static const float ONLY_TASK_BAN_SECONDS = 60;
   // A refused recruitment is reported as the task's wait this long.
   static const float WAITING_SECONDS = 120;
   // A group whose members never appear is a failed spawn after this long.
@@ -541,6 +549,17 @@ class StavkaHqSquads
     return vector.Zero;
   }
 
+  // How far the member nearest to this point is from it.
+  float Nearest(StavkaHqSquad squad, vector point)
+  {
+    float best = vector.DistanceXZ(Position(squad), point);
+    foreach (IEntity member : squad.members)
+    {
+      if (Alive(member)) best = Math.Min(best, vector.DistanceXZ(member.GetOrigin(), point));
+    }
+    return best;
+  }
+
   // Why a player has the squad, in the engine's terms, or "".
   string PlayerHold(StavkaHqSquad squad)
   {
@@ -782,11 +801,16 @@ class StavkaHqSquads
       // Without it, the engine completed or dropped it.
       bool given = HasOwnWaypoint(squad);
       if (!given) squad.waypoint = null;
-      if (distance <= SeizeRadius(squad.target) && (!given || squad.stuck))
+      // The game completes a move when any one member is there; the others may
+      // be far behind, and Hold brings them.
+      float nearest = Nearest(squad, squad.target.GetOwner().GetOrigin());
+      if (nearest <= SeizeRadius(squad.target) && (!given || squad.stuck))
       {
         squad.arrived = true;
         reached++;
-        Log(squad.id + " is in " + BaseLabel(squad.target) + "'s seizing area (" + Math.Round(distance).ToString() + " m).");
+        string behind;
+        if (distance > SeizeRadius(squad.target)) behind = "; the squad is " + Math.Round(distance).ToString() + " m away and follows";
+        Log(squad.id + " is in " + BaseLabel(squad.target) + "'s seizing area (" + Math.Round(nearest).ToString() + " m" + behind + ").");
       }
       else if (!given)
       {
@@ -956,21 +980,7 @@ class StavkaHqSquads
       }
       if (squad.phase == "moving" && (squad.dropped || squad.stuck))
       {
-        string metres = Math.Round(squad.dropDistance).ToString() + " m";
-        if (!squad.reissued)
-        {
-          if (squad.dropped) Log("the engine dropped " + squad.id + "'s waypoint " + metres + " from " + BaseLabel(squad.target) + " (" + squad.dropReason + "); given again once.");
-          else Log(squad.id + " stood still for " + STUCK_SECONDS.ToString() + " s, " + metres + " from " + BaseLabel(squad.target) + "; its waypoint is given again once.", LogLevel.WARNING);
-          Seize(squad, squad.taskId, now, true);
-        }
-        else
-        {
-          squad.bannedTask = squad.taskId;
-          squad.bannedUntil = now + BAN_SECONDS;
-          string again = "it stood still for " + STUCK_SECONDS.ToString() + " s after a second order, " + metres + " out";
-          if (squad.dropped) again = "the engine dropped its waypoint after a second order, " + metres + " out (" + squad.dropReason + ")";
-          Idle(squad, again + "; it leaves this task for " + BAN_SECONDS.ToString() + " s");
-        }
+        Lost(squad, now);
         continue;
       }
       if (squad.phase == "idle" && squad.alive > 0)
@@ -982,6 +992,34 @@ class StavkaHqSquads
     }
     Turn(now);
     Release(now);
+  }
+
+  // The way to a task ended before the base: the engine dropped the waypoint, or
+  // the squad stands still with it. A squad that got closer since has not failed.
+  void Lost(StavkaHqSquad squad, float now)
+  {
+    if (squad.closest - squad.dropDistance > STILL_METRES) squad.tries = 0;
+    squad.closest = Math.Min(squad.closest, squad.dropDistance);
+    // To stand still takes two minutes to see: one new order, not three.
+    int tries = DROP_TRIES;
+    if (!squad.dropped) tries = 1;
+    string what = "the engine dropped " + squad.id + "'s waypoint (" + squad.dropReason + ")";
+    if (!squad.dropped) what = squad.id + " stood still for " + STUCK_SECONDS.ToString() + " s";
+    what += " " + Math.Round(squad.dropDistance).ToString() + " m from " + BaseLabel(squad.target);
+    if (squad.tries < tries)
+    {
+      squad.tries++;
+      Log(what + "; given again, " + squad.tries.ToString() + " of " + tries.ToString() + ".", LogLevel.WARNING);
+      Seize(squad, squad.taskId, now, true);
+      return;
+    }
+    squad.bannedTask = squad.taskId;
+    squad.bannedUntil = now + BAN_SECONDS;
+    Idle(squad, what + " after " + squad.tries.ToString() + " more orders and got no closer");
+    float rest = BAN_SECONDS;
+    if (NeediestTask(squad, now).IsEmpty()) rest = ONLY_TASK_BAN_SECONDS;
+    squad.bannedUntil = now + rest;
+    Log(squad.id + " leaves task " + squad.bannedTask + " for " + rest.ToString() + " s.");
   }
 
   // A waypoint on open ground near the point, as the Conflict base places
@@ -996,13 +1034,24 @@ class StavkaHqSquads
 
   // The point a squad is sent to near a base, on the soldiers' navmesh as
   // the engine places group members (SCR_AIGroup.SpawnGroupMember): open
-  // ground first; a reissue after a drop takes the base's own position
-  // instead, searched wider. A navmesh tile not yet streamed in is asked for.
-  vector Approach(StavkaHqSquad squad, SCR_CampaignMilitaryBaseComponent base, bool again, out string note)
+  // ground first. After a drop the base's own position, searched wider, then
+  // the side of the seizing area the squad comes from, then the side next to
+  // it. A navmesh tile not yet streamed in is asked for.
+  vector Approach(StavkaHqSquad squad, SCR_CampaignMilitaryBaseComponent base, int tried, out string note)
   {
     vector asked = base.GetOwner().GetOrigin();
     vector extents = "30 30 30";
-    if (!again)
+    if (tried > 1)
+    {
+      vector side = Position(squad) - asked;
+      side[1] = 0;
+      side.Normalize();
+      if (tried > 2) side = Vector(side[2], 0, -side[0]);
+      asked = asked + side * (SeizeRadius(base) * 0.5);
+      asked[1] = GetGame().GetWorld().GetSurfaceY(asked[0], asked[2]);
+      extents = "15 30 15";
+    }
+    if (tried == 0)
     {
       asked = OpenGround(asked, SeizeRadius(base) * 0.5, SPAWN_CLEAR);
       extents = "10 10 10";
@@ -1055,7 +1104,12 @@ class StavkaHqSquads
     if (!task || task.verdict != "can_capture") return;
     SCR_CampaignMilitaryBaseComponent base = task.base;
     string note;
-    vector point = Approach(squad, base, again, note);
+    if (!again)
+    {
+      squad.tries = 0;
+      squad.closest = vector.DistanceXZ(Position(squad), base.GetOwner().GetOrigin());
+    }
+    vector point = Approach(squad, base, squad.tries, note);
     if (!Give(squad, WP_SEIZE, point, SeizeRadius(base) * 0.4)) { Log(squad.id + " could not be given its waypoint.", LogLevel.WARNING); return; }
     squad.taskId = taskId;
     squad.target = base;
@@ -1063,7 +1117,6 @@ class StavkaHqSquads
     squad.wentFrom = Position(squad);
     squad.lastProgressAt = now;
     squad.stuck = false;
-    squad.reissued = again;
     string route = Math.Round(vector.DistanceXZ(Position(squad), point)).ToString() + " m away (from " + Position(squad).ToString() + " to " + point.ToString() + ", " + note + ")";
     if (again) Log(squad.id + " is sent again to " + BaseLabel(base) + ", " + route + ".");
     else Log(squad.id + " moves on " + BaseLabel(base) + " for task " + taskId + ", " + route + ".");
@@ -1121,7 +1174,7 @@ class StavkaHqSquads
   void Hold(StavkaHqSquad squad, SCR_CampaignMilitaryBaseComponent base, float now)
   {
     string note;
-    vector point = Approach(squad, base, false, note);
+    vector point = Approach(squad, base, 0, note);
     if (!Give(squad, WP_HOLD, point, SeizeRadius(base) * 0.6)) return;
     squad.target = base;
     squad.phase = "holding";

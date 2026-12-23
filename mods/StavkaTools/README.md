@@ -57,6 +57,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
 | `-stavkaSmokeHqLapse 1` | What squads do when the seat is lost and back | `stavka-hq-lapse-smoke-result.json` |
+| `-stavkaSmokeHqDrops 1` | What a squad does whose waypoint goes too early | `stavka-hq-drops-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
@@ -398,6 +399,23 @@ that:
   new order after 120 s and leaves the task after 120 s more.
 
 The crew that leaves its truck is checked in the handback run (case `drive`).
+
+## A waypoint that goes before the squad is there
+
+`-stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about six minutes, with no
+player. The seat's own code recruits one squad. A failed move is simulated with
+the call and the reason the game uses for one; the last case is the game's own.
+It checks that:
+
+- a squad whose move fails five times, each time 40 m closer to the base, still
+  goes there;
+- a squad whose moves fail at one place is sent to three other points of the
+  seizing area and then leaves the task. With no other task open it goes there
+  again within 75 s; with another one open it takes that;
+- when one soldier stands at the waypoint and the others are 200 m behind, the
+  game completes the waypoint, the squad has arrived, and the others follow into
+  the seizing area.
 
 ## Where squads are recruited after the first control point
 

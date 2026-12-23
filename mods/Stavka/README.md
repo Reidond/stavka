@@ -832,11 +832,18 @@ change, the task's completion and the victory.
   run Stavka ends it with the game's own `Fail()`, as construction does for a
   crew. It does so for the squads it orders, not for one on lease, under a
   player or an outside order, or while Stavka is not in control.
-- **Dropped waypoints.** A waypoint the engine drops (the `EMoveError` is
-  logged) is given again once from the base's own position. After a second
-  drop the squad leaves that task for 300 s. A squad that stands still on its
-  way, no further than 10 m in 120 s, is treated the same, so another squad may
-  have the task. One that stands still inside the seizing area holds there.
+- **Arrived.** The game completes a move waypoint when any one member is
+  there. The squad has then arrived, also when the others are far behind: it
+  gets its Defend waypoint, and they follow.
+- **Dropped waypoints.** A waypoint the engine drops with nobody in the seizing
+  area (the `EMoveError` is logged) is given again, up to three times: to the
+  base's own position, to the side of the area the squad comes from, and to the
+  side next to it. A squad that got more than 10 m closer to the base since has
+  its three tries again. After the last one it leaves that task for 300 s, or
+  for 60 s when no other task is open for it.
+- **Standing still.** A squad that gets no further than 10 m in 120 s has one new
+  order and then leaves the task in the same way, so another squad may have it.
+  One that stands still inside the seizing area holds there.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same
     tick.
