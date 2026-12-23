@@ -50,6 +50,8 @@ export type Script =
       readonly script: "mod-check";
       readonly link: Link;
       readonly verdict: "passed" | "failed";
+      /** Whether it is given a pack to check (`--addon`) in the place of the checkout's addon. */
+      readonly pack: boolean;
       readonly other: Other;
     }
   | {
@@ -75,6 +77,8 @@ export interface Ran {
   readonly mountedStay: boolean;
   /** Whether the agent's `sources` and `tools` are now this checkout's addons. */
   readonly synced: boolean;
+  /** Which playable addon the check's container had; `null` when none ran. */
+  readonly checked: "pack" | "checkout" | "another" | null;
 }
 
 /** The runs on the host before the first script: this many finished ones, newer than two others. */
@@ -157,6 +161,7 @@ if (first === "run" && args.includes("-d")) {
   const mount = after("-v").find((volume) => volume.includes(":/run/stavka"));
   const run = after("--label").find((label) => label.startsWith("stavka.run=")).slice("stavka.run=".length);
   state.containers.push({ name: after("--name")[0], run, volume: "stavka-reforger-server" });
+  state.addons = after("-v").find((volume) => volume.includes(":/addons:")).split(":")[0];
   save();
   writeFileSync(mount.split(":")[0] + "/out/report.json", JSON.stringify({
     run_id: run, status: process.env.TEAR_VERDICT, timings_ms: { total: "__TOTAL_MS__" },
@@ -180,6 +185,8 @@ export interface Bench {
 
 const RUNS = join("home", "stavka", "runs");
 const AGENT = join("home", "stavka", "agent");
+/** A packed addon on the operator's machine. */
+const PACK = join("packed", "Stavka");
 
 /** Puts the stand-ins on the trial's own `PATH` and makes the operator's home. */
 export const makeBench = (prefix: string, commands: Readonly<Record<string, string>>): Bench => {
@@ -238,14 +245,17 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
   const state = join(bench.dir, "podman.json");
   const others =
     script.other === "none" ? [] : [{ ...OTHERS[script.other], volume: "stavka-reforger-server" }];
-  writeFileSync(state, JSON.stringify({ containers: others, installedUnder: null }));
+  writeFileSync(state, JSON.stringify({ containers: others, installedUnder: null, addons: null }));
   const agent = join(bench.dir, AGENT);
   // A mount follows the directory, not its name.
   const mounted = statSync(join(agent, "sources")).ino;
   const before = JSON.stringify(treeOf(join(agent, "sources")));
   const [program, args] =
     script.script === "mod-check"
-      ? ["mod-check", ["--scenario", "compile"]]
+      ? [
+          "mod-check",
+          ["--scenario", "compile", ...(script.pack ? ["--addon", join(bench.dir, PACK)] : [])],
+        ]
       : ["host-setup", ["--install-game"]];
   return new Promise((done, fail) => {
     const child = spawn(join(HOST, "bin", program), args, {
@@ -275,7 +285,10 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
       const left = JSON.parse(readFileSync(state, "utf8")) as {
         containers: ReadonlyArray<{ name: string }>;
         installedUnder: ReadonlyArray<string> | null;
+        addons: string | null;
       };
+      const had = (addon: string): boolean =>
+        left.addons !== null && sameTree(join(left.addons, "Stavka"), addon);
       done({
         exit,
         document:
@@ -293,6 +306,14 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
         synced:
           sameTree(join(agent, "sources"), join(HOST, "..", "mods", "Stavka")) &&
           sameTree(join(agent, "tools"), join(HOST, "..", "mods", "StavkaTools")),
+        checked:
+          left.addons === null
+            ? null
+            : had(join(bench.dir, PACK))
+              ? "pack"
+              : had(join(HOST, "..", "mods", "Stavka"))
+                ? "checkout"
+                : "another",
       });
     });
   });
@@ -305,6 +326,10 @@ export const hostScripts = () =>
       for (const tree of ["sources", "tools"]) {
         mkdirSync(join(dir, AGENT, tree), { recursive: true });
         writeFileSync(join(dir, AGENT, tree, "addon.gproj"), "synced yesterday\n");
+      }
+      mkdirSync(join(dir, PACK), { recursive: true });
+      for (const file of ["addon.gproj", "data.pak", "resourceDatabase.rdb"]) {
+        writeFileSync(join(dir, PACK, file), `packed ${file}\n`);
       }
       for (let run = 0; run < FINISHED; run++) seedRun(dir, `finished-${run}`, 1, true);
       seedRun(dir, WAITING, 2, false);

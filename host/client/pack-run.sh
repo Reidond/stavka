@@ -6,12 +6,13 @@
 #
 # The container is the game client's image under a name of its own. It joins no
 # network, so nothing can be published from it, and it gets no Steam sign-in:
-# only the three programs of the client's Steam library that Workbench needs,
-# which it cannot change.
+# only the three programs of the client's Steam library that Workbench needs and
+# Steam's client library, none of which it can change.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 image="${STAVKA_CLIENT_IMAGE:-localhost/stavka/game-client:latest}"
-library="$HOME/stavka/client/home/.local/share/Steam/steamapps/common"
+steam="$HOME/stavka/client/home/.local/share/Steam"
+library="$steam/steamapps/common"
 name="stavka-pack-$(basename "$here")"
 timeout_s=180 # a pack takes about 20 s
 
@@ -22,6 +23,8 @@ for program in "Arma Reforger" "Arma Reforger Tools" "Proton - Experimental"; do
   # O: Proton and Workbench write beside themselves; what they write goes with the container.
   mounts+=(-v "$library/$program:/library/$program:O")
 done
+[ -f "$steam/linux64/steamclient.so" ] || { echo "pack: no Steam client library in $steam/linux64" >&2; exit 66; }
+mounts+=(-v "$steam/linux64:/library/steam:ro")
 
 mkdir -p "$here/out"
 trap 'podman rm -f -t 0 "$name" >/dev/null 2>&1' EXIT

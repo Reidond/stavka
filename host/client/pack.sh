@@ -4,11 +4,15 @@
 #
 # /work/src/Stavka  the addon, writable: Workbench writes its index beside it
 # /work/out/Stavka  what it packs
-# /library          the game, the Tools and Proton of the client's Steam library
+# /library          the game, the Tools and Proton of the client's Steam library,
+#                   and steam/steamclient.so
 set -u
 run=/work/run
-mkdir -p "$run/steam" "$run/compat" "$run/tmp" && mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-export TMPDIR="$run/tmp"
+mkdir -p "$run/home/.steam" "$run/compat" "$run/tmp" && mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+export HOME="$run/home" TMPDIR="$run/tmp"
+# Proton aborts when it cannot load Steam's client library from here. Steam
+# itself does not have to run, and does not.
+ln -sfn /library/steam "$HOME/.steam/sdk64"
 
 # Workbench is a window program, so it gets the display of client-session: sway
 # with no screen, whose Xwayland is :0.
@@ -19,7 +23,7 @@ xprop -root >/dev/null 2>&1 || { echo "pack: the display did not start" >&2; tai
 
 # Workbench ends with 0 whatever happened: its log says whether it packed.
 cd "/library/Arma Reforger Tools/Workbench" || exit 66
-STEAM_COMPAT_DATA_PATH="$run/compat" STEAM_COMPAT_CLIENT_INSTALL_PATH="$run/steam" \
+STEAM_COMPAT_DATA_PATH="$run/compat" STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.steam" \
   SteamAppId=1874910 SteamGameId=1874910 WINEDEBUG=-all \
   env -u WAYLAND_DISPLAY "/library/Proton - Experimental/proton" waitforexitandrun \
   ./ArmaReforgerWorkbenchSteamDiag.exe -wbModule=ResourceManager \

@@ -12,6 +12,7 @@
 #
 #   host/bin/mod-check [--scenario smoke|compile|chain|seize|combat|capture|stats] [--timeout SECONDS]
 #                      [--host SSH_ALIAS|local] [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
+#                      [--addon DIR]   (a pack of `pnpm mod:pack` in the place of mods/Stavka)
 #
 # `pnpm mod:check` runs this script and, when no --timeout is given, passes the
 # scenario's own limit from the one list of scenarios
@@ -26,15 +27,17 @@ repo="$(cd "$here/../.." && pwd)"
 PATH="$here:$PATH" # game-host, and host-ssh for rsync too
 host="" # `local`: this machine is the game host
 scenario="smoke"; timeout_s=240; passthrough=()
+stavka="$repo/mods/Stavka"; tools="$repo/mods/StavkaTools"
 slot_wait_s=1800 # how long an offline scenario waits for a test slot (test-slot)
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host) host="$2"; shift 2 ;;
+    --addon) stavka="$2"; shift 2 ;;
     --scenario) scenario="$2"; shift 2 ;;
     --timeout) timeout_s="$2"; shift 2 ;;
     --groups|--duration|--ai-limit) passthrough+=("$1" "$2"); shift 2 ;;
     --fail) passthrough+=("$1"); shift ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "mod-check: unknown argument $1" >&2; exit 64 ;;
   esac
 done
@@ -62,18 +65,18 @@ blocked() { # reason, message
 }
 
 [ -n "$host" ] || host="$(game-host 2>&1)" || blocked host_unknown "$host"
-for addon in Stavka StavkaTools; do
-  [ -f "$repo/mods/$addon/addon.gproj" ] || blocked sources_missing "mods/$addon/addon.gproj not found under $repo"
+for addon in "$stavka" "$tools"; do
+  [ -f "$addon/addon.gproj" ] || blocked sources_missing "no addon.gproj in $addon"
 done
 # Same definition as check.sh: sha256 over the sorted "<sha256>  <path>" list.
 hasher=(sha256sum); command -v sha256sum >/dev/null 2>&1 || hasher=(shasum -a 256)
 hash_sources() {
-  echo "sha256:$(cd "$repo/mods/$1" && find . -type f \
+  echo "sha256:$(cd "$1" && find . -type f \
     \( -name '*.c' -o -name '*.gproj' -o -name '*.conf' -o -name '*.meta' -o -name '*.ent' -o -name '*.layer' \) \
     | sort | tr '\n' '\0' | xargs -0 "${hasher[@]}" | "${hasher[@]}" | cut -d' ' -f1)"
 }
-source_hash="$(hash_sources Stavka)"
-tools_hash="$(hash_sources StavkaTools)"
+source_hash="$(hash_sources "$stavka")"
+tools_hash="$(hash_sources "$tools")"
 
 # One multiplexed connection for the whole run; BatchMode so an interactive
 # Tailscale check fails fast as `blocked` instead of hanging.
@@ -85,7 +88,8 @@ trap 'host-ssh "${ssh_opts[@]}" -O exit "$host" >/dev/null 2>&1' EXIT
 # them while this one waits, and from there to the host agent's `sources` and
 # `tools`, so the agent's own `check` (CLI or HTTP) runs the trees synced last. A
 # check of the agent may have the old ones mounted: the new ones take their
-# places whole, and the old ones stay for a day under names of their own.
+# places whole, and the old ones stay for a day under names of their own. A pack
+# (--addon) goes to its own run only: it is not the sources.
 err="$(host-ssh "${ssh_opts[@]}" "$host" "mkdir -p ~/stavka/agent ~/stavka/bin ~/stavka/runs/$run_id/addons" 2>&1)" \
   || blocked host_unreachable "host-ssh $host: $(printf '%s' "$err" | tail -n 1)"
 place="set -e; cd ~/stavka/agent
@@ -97,8 +101,9 @@ cp -a ~/stavka/runs/$run_id/addons/StavkaTools tools.$run_id
     mv -T \$tree.$run_id \$tree
   done ) 9>sources.lock
 find . -maxdepth 1 -type d \( -name 'sources.*' -o -name 'tools.*' \) -cmin +1440 -exec rm -rf {} +"
-err="$(rsync -a -e "host-ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/runs/$run_id/addons/Stavka/" 2>&1 \
-      && rsync -a -e "host-ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/StavkaTools/" "$host:stavka/runs/$run_id/addons/StavkaTools/" 2>&1 \
+[ "$stavka" = "$repo/mods/Stavka" ] || place=true
+err="$(rsync -a -e "host-ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$stavka/" "$host:stavka/runs/$run_id/addons/Stavka/" 2>&1 \
+      && rsync -a -e "host-ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$tools/" "$host:stavka/runs/$run_id/addons/StavkaTools/" 2>&1 \
       && host-ssh "${ssh_opts[@]}" "$host" "$place" 2>&1 \
       && rsync -a -e "host-ssh ${ssh_opts[*]}" "$here/test-slot" "$host:stavka/bin/test-slot" 2>&1 \
       && rsync -a -e "host-ssh ${ssh_opts[*]}" "$repo/host/reforger/run-check.sh" "$host:stavka/bin/run-check" 2>&1)" \
