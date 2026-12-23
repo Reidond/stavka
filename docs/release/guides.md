@@ -45,6 +45,11 @@ name or ID. The full list is on the Workshop page.
 
 This is for the owner's own server. Nobody else can run the commander with this addon.
 
+The pages and `pnpm stavka` need the owner's sign-in ([README.md](README.md), "Needs the
+owner", step 8). Without it, on the game host,
+`podman exec stavka-host-agent host-agent status` shows the server and the bridge, and
+`host-agent` alone lists the other commands ([host/agent](../../host/agent/README.md)).
+
 **Before a session**
 
 1. Host page: the server runs and the bridge is connected. Same from a terminal:
@@ -71,7 +76,8 @@ Host page.
 
 **Publish and install a new version**
 
-1. Merge and pack the release commit. Run the packed checks.
+1. Merge, and pack the release commit with `pnpm mod:pack`. Run the packed checks
+   (`host/README.md`, "Packing for the Workshop").
 2. Publish it with a higher version number ([workshop.md](workshop.md)).
 3. When nobody is playing, change `version` in `~/stavka/server/config/server.json`
    on the host.

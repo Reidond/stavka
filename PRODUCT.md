@@ -119,7 +119,7 @@ and 2026-12-23. The addons updated since November target game 1.9, and so does
 ## 3. System
 
 ```
- Game host (silverblue) — containers only        Cloudflare
+ Game host (winbutt) — containers only           Cloudflare
 ┌─────────────────────────────────┐   ┌──────────────────────────────────────────┐
 │ reforger-server                 │   │ Stavka app — stavka.sands.red, Access    │
 │  └─ mods/Stavka (authority)     │──►│  ├─ game ingress /api/connect|map|tick|  │
@@ -964,7 +964,8 @@ owner, 2026-12-22: the published addon holds only the product.*
 - **Waypoints.** Movement uses the forced-move waypoint. Attack, defend, patrol
   and sweep use their native waypoints.
 - **Mission groups** already in the world are adopted only when configured and
-  can never be despawned.
+  can never be despawned. A squad of the commander's own is not despawned while a
+  living player is within 300 m of one of its soldiers: `cannot_despawn_now`.
 - **A player joining a group revokes Commander control of it**, for as long as
   the player has it: a player is in the group or its master or slave group,
   controls one of its characters, or recruited one of its soldiers. The addon
@@ -1136,7 +1137,7 @@ to the addon, not a tuning knob.
 
 ## 9. Game host
 
-`silverblue` is the game host: Fedora Silverblue, 24 cores, 62 GB RAM, Radeon
+`winbutt` is the game host: Fedora Kinoite, 24 cores, 62 GB RAM, Radeon
 RX 9070, rootless Podman. It holds the `reforger-server` image built from
 `host/reforger/Dockerfile` and the dedicated server in the named volume
 `stavka-reforger-server`, installed by anonymous SteamCMD: Steam app 1874900,
@@ -1188,8 +1189,9 @@ the host itself.
   operator opens them.
 - **Built differently:** the plan had a `workbench` container. The Tools live in
   the game client's Steam library instead, and Workbench runs in that container
-  under Proton. Packing is a manual run described in `host/README.md`; no `pnpm`
-  command does it.
+  under Proton. `pnpm mod:pack` packs with it, started through the Steam of that
+  container, which has to be signed in, so packing cannot run in CI
+  (`host/README.md`, "Packing for the Workshop").
 
 ### 9.2 Connectivity
 
@@ -1250,6 +1252,7 @@ minutes.
 | `pnpm mod:check` | Sync the sources of both addons, compile, run a scenario on a throwaway server, print one JSON result | Built |
 | `pnpm mod:deploy` | Install the current build on `reforger-server` and wait until the bridge connects | Built |
 | `pnpm mod:logs` | Bounded, filtered server log | Built |
+| `pnpm mod:pack` | Pack the addon of a commit the way a server and a player load it, check the pack against the commit, write a manifest; publishes nothing | Built |
 | `pnpm mod:doctor` | Check the host is ready | Built |
 | `mod:docs` | Search an index of the offline Enforce API reference | Not built |
 | `mod:resources` | Look up prefab paths and GUIDs | Not built |
@@ -1312,7 +1315,7 @@ commit `6c9e3fc`. What `main` has beyond it is not deployed.
 
 | | Milestone | Done when | Status on 2026-12-22 |
 |---|---|---|---|
-| M0 | Host and loop | Containers run on silverblue; the addon is ported to the current game; `mod:check` returns a structured result inside the time budget; real connect, map and tick bodies are captured to files | **Done** |
+| M0 | Host and loop | Containers run on winbutt; the addon is ported to the current game; `mod:check` returns a structured result inside the time budget; real connect, map and tick bodies are captured to files | **Done** |
 | M1 | Wire and Commander | Protocol restored and decoding the M0 captures; app ingress and Commander deployed; the rule commander plays a live Conflict session and receipts return | **Done** |
 | M2 | Models | Inference serves Jev classify and Claude decide; a granted session runs with model sergeants and an LLM general; the planner rejects bad orders; limits fall to `degraded`; replay evaluation runs with no provider call | **Done as written.** The general does not yet play well, see below |
 | M3 | Explain | Every order carries an intent; the war room shows decisions and outcomes live; a debrief is written at mission end | **Done**, except a recorded walk through the live war room |
@@ -1361,7 +1364,7 @@ recorded a walk through the war room in a browser during a live match.
 |---|---|---|
 | Several simultaneous clients | One retail client on the live server: 59.9–60 FPS with 69–87 AI characters | Two or more. There is one game licence |
 | BattlEye on | A stock server without Stavka, with BattlEye on and one retail client joined by a Direct Join code, 60 FPS (2026-12-16) | BattlEye with Stavka. It needs `-config`, and `-config` loads only Workshop addons |
-| Installed from the Workshop | The addon packs under Proton (one `data.pak` of 52,021 bytes at `f2c24c0`), and the packed build passes `compile` and `smoke` | Publishing, which only the owner can do, and an installed run |
+| Installed from the Workshop | `pnpm mod:pack` packs the addon (2026-12-23, `bad9559`: 18 files in a `data.pak` of 158,664 bytes, no test code), and the pack passes `compile` and the smokes on an offline server | Publishing, which only the owner can do, and an installed run |
 | Controlled from the Host page through the tunnel | Status is read through it | Any start, stop, restart, install or check through it |
 | Live group ceiling on the Workshop page | 128 AI characters is the engine's limit; the live match peaked at 10 groups | A measured ceiling with players and combat, and the page |
 
@@ -1409,7 +1412,7 @@ the HQ seat on Everon, which has no sergeants.
 
 | | Question | State | Blocks |
 |---|---|---|---|
-| S1 | Do Workbench's validate and pack run under Proton in a container on silverblue? | **Partly answered 2026-12-15.** Packing runs offline in the game client's container, started through Steam, and needs that container's display and one Steam sign-in. The packed build passes `compile` and `smoke`. Open: a command-line validate, and packing without a manual start | M4 |
+| S1 | Do Workbench's validate and pack run under Proton in a container on winbutt? | **Answered for the pack 2026-12-23.** `pnpm mod:pack` packs in the game client's container with nobody at the screen. Workbench has to be started by a Steam that is signed in there; without Steam it stops before it packs. The pack passes `compile` and the smokes on an offline server. Open: a command-line validate | M4 |
 | S2 | Can the Claude runtime's login be driven headless in a container with the URL relayed out and the code relayed in? Which files hold its credentials, and how does refresh behave? | **Open** | After release |
 | S3 | `codex app-server` in a Cloudflare Container: memory, cold start, several homes side by side | **Open** | After release |
 | S4 | Does the Linux server load the addon without a Workbench pack? | **Answered** for loose and for packed files, with `-addonsDir <parent> -addons 6A4B4D6187F605E0`. The script directory must be spelled `scripts/`. `-config` cannot be combined with `-addons`, so a server with a local addon is started with `-server <world>`, and the game's server browser does not list it. A client joins it by address when the world is named by path without its GUID. **Open:** `-config` with the Workshop-installed addon, which is also the way to a listed server | M4 |
