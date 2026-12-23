@@ -877,11 +877,14 @@ change, the task's completion and the victory.
 - **Dropped waypoints.** A waypoint the engine drops with nobody in the seizing
   area (the `EMoveError` is logged) is given again, up to three times: to the
   base's own position, to the side of the area the squad comes from, and to the
-  side next to it. A squad that got more than 10 m closer to the base since has
-  its three tries again. After the last one it leaves that task for 300 s, or
-  for 60 s when no other task is open for it.
-- **Standing still.** A squad that gets no further than 10 m in 120 s has one new
-  order and then leaves the task in the same way, so another squad may have it.
+  side next to it. The first is given at once, the second after 10 s, the third
+  after 20 s: what blocks a squad where it stands is often gone after a while.
+  A squad that got more than 10 m closer to the base since has its three tries
+  again. After the last one it leaves that task for 300 s, or for 60 s when no
+  other task is open for it.
+- **Standing still.** A squad whose middle gets no further than 10 m in 120 s has
+  one new order and then leaves the task in the same way, so another squad may
+  have it.
   One that stands still inside the seizing area holds there.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same

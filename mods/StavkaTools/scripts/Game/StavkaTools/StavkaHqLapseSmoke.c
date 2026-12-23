@@ -3,7 +3,7 @@
 // authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqLapse 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about seven minutes.
+// credentials, model or players; about nine minutes.
 //
 // The seat is a real bridge (StavkaRuntime) that declares hq_squads; only its
 // transport is the acceptance fixture. The run makes its Seize tasks with the
@@ -16,6 +16,8 @@
 //   taken   a player takes the role (SIMULATED: an id no player has), orders the
 //           second squad about, and the garrison's base is lost: the garrison
 //           must not go back to it, and the ordered squad stays the player's;
+//   behind  the first soldier of a squad on its way stands still (SIMULATED: his
+//           AI is switched off) and the others walk on: no new order;
 //   still   the soldiers of a squad on its way stand still (SIMULATED: their AI
 //           is switched off, the waypoint stays): one new order, then the squad
 //           leaves the task, so another one may have it.
@@ -35,6 +37,8 @@ class StavkaHqLapseSmoke
   // 120 s each, and a few to see it.
   static const float AGAIN_SECONDS = 135;
   static const float GIVEN_UP_SECONDS = 265;
+  // The others have walked on when their middle is this far from the one behind.
+  static const float WALKED_METRES = 40;
 
   ref StavkaRuntime bridge;
   ref StavkaFixtureTransport wire;
@@ -47,7 +51,8 @@ class StavkaHqLapseSmoke
   bool done;
   float startedAt = -1;
   float lastStep;
-  // settle | control | squads | arrive | posted | lent | taken | still | again
+  // settle | control | squads | arrive | posted | lent | taken | behind | still |
+  // again
   string phase = "settle";
   float phaseAt;
   // The base the garrison takes, a base that is no control point, and an open
@@ -69,6 +74,7 @@ class StavkaHqLapseSmoke
   string standingTask;
   AIWaypoint standingOrder;
   vector standingAt;
+  IEntity left;
 
   static bool Requested()
   {
@@ -225,12 +231,29 @@ class StavkaHqLapseSmoke
   }
 
   // Everybody's AI off or on again; the group keeps its waypoint.
-  static void Freeze(StavkaHqSquad squad, bool still)
+  // Here too, so that the run compiles with an older StavkaHqSquads.c.
+  static vector Middle(StavkaHqSquad squad)
+  {
+    vector sum;
+    int count;
+    foreach (IEntity member : squad.members)
+    {
+      if (!StavkaHqSquads.Alive(member)) continue;
+      sum += member.GetOrigin();
+      count++;
+    }
+    if (count == 0) return sum;
+    return sum * (1.0 / count);
+  }
+
+  // All of them, or the one given.
+  static void Freeze(StavkaHqSquad squad, bool still, IEntity only = null)
   {
     array<AIAgent> agents = {};
     squad.group.GetAgents(agents);
     foreach (AIAgent agent : agents)
     {
+      if (only && agent.GetControlledEntity() != only) continue;
       if (still) agent.DeactivateAI();
       else agent.ActivateAI();
     }
@@ -384,6 +407,27 @@ class StavkaHqLapseSmoke
       standing = garrison;
       if (standing.phase != "moving") { Unproven("still: a squad that stands still gets one new order", "no squad on its way;" + Squads()); Finish("complete"); return; }
       standingTask = standing.taskId;
+      standingOrder = standing.waypoint;
+      standingAt = executor.Position(standing);
+      foreach (IEntity soldier : standing.members)
+      {
+        if (!StavkaHqSquads.Alive(soldier)) continue;
+        left = soldier;
+        break;
+      }
+      Freeze(standing, true, left);
+      Print("[StavkaHqLapseSmoke] SIMULATED: the first soldier of " + standing.id + " stands still.", LogLevel.NORMAL);
+      Enter("behind", now);
+      return;
+    }
+    if (phase == "behind")
+    {
+      if (waited < AGAIN_SECONDS) return;
+      string walked = "after " + Math.Round(waited).ToString() + " s; the first soldier " + Math.Round(vector.DistanceXZ(standingAt, executor.Position(standing))).ToString() + " m on, the squad's middle "
+        + Math.Round(vector.DistanceXZ(standingAt, Middle(standing))).ToString() + " m;" + Say(standing);
+      string behind = "behind: a squad that walks on without one soldier keeps its order";
+      if (vector.DistanceXZ(standingAt, Middle(standing)) < WALKED_METRES) Unproven(behind, walked);
+      else Check(standing.phase == "moving" && standing.taskId == standingTask && standing.waypoint && standing.waypoint == standingOrder, behind, walked);
       standingOrder = standing.waypoint;
       standingAt = executor.Position(standing);
       Freeze(standing, true);
