@@ -5,8 +5,8 @@ import {
   type InstallState,
 } from "@stavka/host-api";
 import { Context, Data, Duration, Effect, Layer, Option, type Redacted, Schedule } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/unstable/http";
-import { HttpApiClient } from "effect/unstable/httpapi";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 
 import type { HostUnreachableReason } from "../api";
 import { Settings } from "./settings";

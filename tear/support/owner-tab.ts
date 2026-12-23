@@ -38,6 +38,8 @@ export type Call =
   | { readonly as: "debrief"; readonly markdown: string }
   /** A whole company of new squads joins the mission, and the game collects an order for each. */
   | { readonly as: "company" }
+  /** All squads of the companies but the first are lost. */
+  | { readonly as: "losses" }
   /** The game answers these commands in one tick: accepted. */
   | { readonly as: "accept"; readonly commands: ReadonlyArray<string> }
   /** The game reports who holds each of the mission's three bases now, in one tick. */
@@ -48,6 +50,12 @@ export type Call =
   | { readonly as: "mission-ends" }
   /** Presses the control with this name, in the open dialog when there is one. */
   | { readonly as: "press"; readonly name: string }
+  /** Tab until the keyboard is on one of these, once round the page at most, and then these keys. */
+  | {
+      readonly as: "keys";
+      readonly to: ReadonlyArray<string>;
+      readonly keys: ReadonlyArray<string>;
+    }
   | { readonly as: "fault"; readonly requests: Requests; readonly link: Link }
   /** `ms` of the tab's own time pass. */
   | { readonly as: "wait"; readonly ms: number }
@@ -56,6 +64,8 @@ export type Call =
 
 export interface Snap {
   readonly look: Look;
+  /** What the last `keys` found with Tab, and what the keyboard was on after each of them. */
+  readonly walked: ReadonlyArray<string | null>;
   /** Every write the tab sent. */
   readonly writes: ReadonlyArray<Write>;
   /** The running mission's epoch; 0 before the first. */
@@ -83,6 +93,7 @@ export interface Trial {
   /** The running mission's last tick. */
   tickId: number;
   readonly commands: string[];
+  walked: ReadonlyArray<string | null>;
   /** The squads of every company so far. */
   readonly squads: Group[];
   /** The script entries that refuse the general. */
@@ -259,6 +270,7 @@ export const ownerTabHost = (
         epoch: 0,
         tickId: 0,
         commands: [],
+        walked: [],
         squads: [],
         refusals: [],
         debriefs: [],
@@ -322,17 +334,23 @@ export const ownerTabHost = (
           ]);
           return true;
         case "company":
+        case "losses":
         case "accept":
         case "holders":
-          await (call.as === "company"
-            ? company(trial)
-            : call.as === "holders"
-              ? tick(trial, null, [], call.holders)
-              : tick(
-                  trial,
-                  null,
-                  call.commands.map((command_id) => ({ command_id, status: "accepted" })),
-                ));
+          if (call.as === "company") {
+            await company(trial);
+          } else if (call.as === "losses") {
+            trial.squads.splice(1);
+            await tick(trial, trial.squads);
+          } else if (call.as === "holders") {
+            await tick(trial, null, [], call.holders);
+          } else {
+            await tick(
+              trial,
+              null,
+              call.commands.map((command_id) => ({ command_id, status: "accepted" })),
+            );
+          }
           await until(trial, `tick ${trial.tickId}`, (look) =>
             look.text.includes(`(tick ${trial.tickId})`),
           );
@@ -355,6 +373,20 @@ export const ownerTabHost = (
           await settled(trial);
           await read(trial);
           return pressed;
+        }
+        case "keys": {
+          const { focus, stops } = await trial.tab.look();
+          let at = focus;
+          for (let left = stops.length; left >= 0; left -= 1) {
+            if (at !== null && call.to.includes(at)) break;
+            at = await trial.tab.key("Tab");
+          }
+          const walked = [at];
+          for (const key of call.keys) walked.push(await trial.tab.key(key));
+          trial.walked = walked;
+          await settled(trial);
+          await read(trial);
+          return true;
         }
         case "fault": {
           const { requests, link } = call;
@@ -386,6 +418,7 @@ export const ownerTabHost = (
       const detail = await detailOf(trial);
       return {
         look: await trial.tab.look(),
+        walked: trial.walked,
         writes: [...trial.edge.writes],
         epoch: trial.epoch,
         commands: [...trial.commands],

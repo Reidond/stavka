@@ -172,7 +172,7 @@ export const player = () =>
       );
       writeFileSync(
         join(root, "session.json"),
-        JSON.stringify({ run: RUN, recording: RUN, launcher: 0 }),
+        JSON.stringify({ run: RUN, recording: RUN, launcher: { pid: 0, began: "" } }),
       );
       const server = createServer((socket) => listen(trial, socket));
       const trial: Trial = {
