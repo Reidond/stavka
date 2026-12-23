@@ -76,7 +76,8 @@ Host page.
 
 **Publish and install a new version**
 
-1. Merge and pack the release commit. Run the packed checks.
+1. Merge, and pack the release commit with `pnpm mod:pack`. Run the packed checks
+   (`host/README.md`, "Packing for the Workshop").
 2. Publish it with a higher version number ([workshop.md](workshop.md)).
 3. When nobody is playing, change `version` in `~/stavka/server/config/server.json`
    on the host.

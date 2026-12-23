@@ -153,7 +153,7 @@ time, size, breakage), more than any other reason (counted on 2026-12-23). The n
 Before the owner decides:
 
 - `<size>` is the size of the pack of the release commit, which nobody has measured.
-  The pack of `f2c24c0` was 52 KB ([host/README.md](../../host/README.md), "Packing
+  The pack of `f48a2eb` was 161 KB ([host/README.md](../../host/README.md), "Packing
   for the Workshop").
 - "PvE-friendly" promises more than a setting can keep: nothing closes a side to
   players.
