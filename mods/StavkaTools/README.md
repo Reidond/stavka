@@ -487,6 +487,9 @@ would carry them. It checks that:
   deployed or the side has no player. A player who fell before a truck and a
   worker were ready counts too. The match's clock stands still on a server with
   no player, so the run sets what it reads;
+- the label of a site says whether a base there brings its control point into
+  radio reach, by the distance between the two (993 m at most, since the game's
+  base stands up to 7 m from the site);
 - the label of a site that leads to such a base says so, and after one and two
   failed builds the labels of the sites toward that base say how many failed,
   and no others do.

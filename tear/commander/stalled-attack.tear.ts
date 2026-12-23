@@ -4,8 +4,8 @@
 // counts as held by at least as many as attacked, too many for the only squad,
 // until nobody has seen a defender there for ten minutes; then the squad is
 // sent again. The model moves the clock through those minutes. Before the
-// stall it stays under a minute a step: a game silent for longer counts as
-// gone, and with its return the five minutes begin again.
+// stall it mostly stays under a minute a step: a game silent for longer counts
+// as gone, and with its return the five minutes begin again.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -16,6 +16,8 @@ import { attacks, baseOf, report, standing } from "./standing.ts";
 const [, AIRPORT] = OBJECTIVES;
 const STALL_SECONDS = 300;
 const MEMORY_SECONDS = 600;
+/** Longer than this without a report, and the game counts as gone. */
+const GONE_SECONDS = 60;
 
 interface Act {
   /** The time that passes before the game reports. */
@@ -74,6 +76,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ seconds, squad: "there", capture: false }, 12),
       choice<Act>({ seconds, squad: "there", capture: true }),
       choice<Act>({ seconds, squad: "on its way", capture: false }),
+      ...(state.accepted
+        ? [choice<Act>({ seconds: GONE_SECONDS + 5, squad: "there", capture: false }, 2)]
+        : []),
     ];
   },
   act(w, action) {
@@ -83,7 +88,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.accepted ||= state.sent.length > 0;
     if (state.stalled === null) {
       const heldUp = state.accepted && action.squad === "there" && !action.capture;
-      state.since = heldUp ? (state.since ?? state.clock) : null;
+      const before = action.seconds > GONE_SECONDS ? null : state.since;
+      state.since = heldUp ? (before ?? state.clock) : null;
       if (state.since !== null && state.clock - state.since >= STALL_SECONDS) {
         state.stalled = state.clock;
       }

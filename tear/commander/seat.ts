@@ -17,9 +17,11 @@ export interface Seat {
 
 interface SeatOption {
   readonly option_id: string;
-  readonly kind: "seize";
+  readonly kind: "seize" | "establish";
   readonly target_id: string;
   readonly label: string;
+  /** Of an `establish` option only: the site. */
+  readonly position?: readonly number[];
 }
 
 interface SeatTask {
