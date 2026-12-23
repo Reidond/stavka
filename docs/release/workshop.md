@@ -160,11 +160,9 @@ under it.
 3. Start Workbench without the pack options:
 
    ```bash
-   host/bin/game-client exec sh -c '. /run/stavka-client/session.env
-     nohup steam -applaunch 1874910 -wbModule=ResourceManager \
-       -gproj "Z:\\home\\player\\stavka-publish\\Stavka\\addon.gproj" \
-       -addonsDir "Z:\\home\\player\\.local\\share\\Steam\\steamapps\\common\\Arma Reforger\\addons" \
-       >>/run/stavka-client/steam.log 2>&1 &'
+   host/bin/game-client steam -applaunch 1874910 -wbModule=ResourceManager \
+     -gproj 'Z:\home\player\stavka-publish\Stavka\addon.gproj' \
+     -addonsDir 'Z:\home\player\.local\share\Steam\steamapps\common\Arma Reforger\addons'
    ```
 
 4. **Workbench > Link**: sign in to the Bohemia Account that owns the Workshop
