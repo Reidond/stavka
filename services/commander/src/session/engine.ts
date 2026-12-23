@@ -3041,7 +3041,15 @@ export const makeSessionEngine = Effect.gen(function* () {
       const epoch = state.meta.mission_epoch;
       const replay = yield* repo.findTickReply(epoch, body.tick_id);
       if (replay !== null) {
-        if (replay.body_hash === bodyHash) return { reply: replay.reply, job: null };
+        if (replay.body_hash === bodyHash) {
+          // The game that was refused goes on after all.
+          if (state.meta.refusal != null) {
+            state.meta = { ...state.meta, refusal: null };
+            yield* publish(state);
+            yield* commit(state);
+          }
+          return { reply: replay.reply, job: null };
+        }
         return yield* new TickReplayed({
           message: `tick ${body.tick_id} was already answered for a different body in epoch ${epoch}`,
         });
@@ -3415,22 +3423,25 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * One call of the game. The addon stops its bridge for good on a refusal, so
-   * the owner has to learn of it: it is kept in an operation of its own, since
-   * the refused one changes nothing.
+   * the owner has to learn of it: it is kept after the refused operation, which
+   * changes nothing itself, and in the same turn of the lock, so that a call
+   * accepted later is not shown as refused.
    */
   const game = <A>(call: GameCall, operation: Effect.Effect<A, EngineError>) =>
-    locked(operation).pipe(
-      Effect.tapError((error) => {
-        const status =
-          error._tag === "BadRequest"
-            ? 400
-            : error._tag === "StaleEpoch" || error._tag === "TickReplayed"
-              ? 409
-              : null;
-        return status === null
-          ? Effect.void
-          : quiet(locked(keepRefusal({ call, status, message: error.message })));
-      }),
+    locked(
+      operation.pipe(
+        Effect.tapError((error) => {
+          const status =
+            error._tag === "BadRequest"
+              ? 400
+              : error._tag === "StaleEpoch" || error._tag === "TickReplayed"
+                ? 409
+                : null;
+          return status === null
+            ? Effect.void
+            : quiet(keepRefusal({ call, status, message: error.message }));
+        }),
+      ),
     );
 
   // --- operator ---------------------------------------------------------------
