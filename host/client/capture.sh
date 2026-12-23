@@ -68,7 +68,9 @@ case "$cmd" in
     wf-recorder -y -D -r "$fps" -c h264_vaapi -d "$node" -p "qp=$qp" -p "g=$((fps * 2))" -b 0 \
       --audio=game.monitor -C aac -R 48000 -f "$dir/video.mkv" > "$dir/recorder.log" 2>&1 &
     echo $! > "$pidfile"
-    for _ in $(seq 1 50); do [ -s "$dir/video.mkv" ] && break; sleep 0.1; done
+    # Its first bytes come with the first full block: at once with a moving
+    # picture, after some seconds with a still one.
+    for _ in $(seq 1 200); do [ -s "$dir/video.mkv" ] && break; recording || break; sleep 0.1; done
     recording && [ -s "$dir/video.mkv" ] || { echo "client-capture: wf-recorder does not record" >&2; tail -20 "$dir/recorder.log" >&2; exit 70; }
     echo "client-capture: recording $id into $dir"
     ;;
