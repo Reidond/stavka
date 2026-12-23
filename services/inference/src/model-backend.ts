@@ -29,15 +29,25 @@ export interface DecideCall {
   };
 }
 
+/**
+ * What a reply was billed for. `input_tokens` counts every input token; the
+ * two cache counts say how many of them were read from the provider's prompt
+ * cache or written to it, which have prices of their own.
+ */
+export interface Billed extends Usage {
+  readonly cache_read_tokens?: number;
+  readonly cache_write_tokens?: number;
+}
+
 export interface ClassifyOutput {
   readonly answers: Readonly<Record<string, Answer>>;
-  readonly usage: Usage;
+  readonly usage: Billed;
 }
 
 export interface DecideOutput {
   /** The model's text, expected to be one JSON value. The service parses it. */
   readonly text: string;
-  readonly usage: Usage;
+  readonly usage: Billed;
 }
 
 /** Rate limit or exhausted allowance reported by the backend: `limited`. */
@@ -64,7 +74,7 @@ export class BackendTimeout extends Data.TaggedError("BackendTimeout")<{
  */
 export class BackendInvalid extends Data.TaggedError("BackendInvalid")<{
   readonly message: string;
-  readonly usage: Usage;
+  readonly usage: Billed;
   readonly final?: true;
 }> {}
 
@@ -81,7 +91,7 @@ export class BackendFailed extends Data.TaggedError("BackendFailed")<{
   readonly sent?: false;
   readonly answered?: false;
   /** Set when the provider answered and charged for it. */
-  readonly usage?: Usage;
+  readonly usage?: Billed;
 }> {}
 
 /**

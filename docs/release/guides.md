@@ -18,8 +18,8 @@ play against it, or on its side.
 - The commander plans in seconds, not instantly. Its soldiers are the game's own AI.
 - It knows only what its squads notice. If nobody notices you, it does not know you
   are there.
-- On its side you can recruit its soldiers. That squad stops taking its orders until
-  you let it go.
+- On its side you can recruit its soldiers. The rest of that squad keeps its
+  orders, and a soldier you let go returns to it.
 - Sometimes a simpler, rule-based commander plays. That is normal. The game does not
   say which one it is.
 - When a match ends, the server restarts and you are dropped. Rejoin after a
@@ -68,7 +68,7 @@ owner", step 8). Without it, on the game host,
    rule commander plays. On HQ Commander Everon the game's own AI acts from 5 minutes
    after the start of the match until you grant.
 2. Watch the decisions, their reasons and the results on the same page.
-3. After the end, read or export the debrief.
+3. After the end, read or export the debrief. The Matches tab has that of every match of the evening.
 
 **Stop the model at once:** **Revoke AI** on the session page. The rule commander
 takes over, or on Everon the game's own AI. To stop everything, use **Stop** on the
