@@ -81,16 +81,12 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeMatches none|grant`: two matches in this
     // process (StavkaMatchesSmoke.c); super has started the bridge.
     if (StavkaSmokeRequested() && StavkaMatchesSmoke.Requested()) { m_StavkaMatchesSmoke = new StavkaMatchesSmoke(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
-<<<<<<< HEAD
     // `-stavkaSmoke 1 -stavkaSmokeFrames match|stock|sites`: what Stavka costs
     // the frames (StavkaFramesRun.c).
     if (StavkaSmokeRequested() && StavkaFramesRun.Requested()) { m_StavkaFramesRun = new StavkaFramesRun(); m_StavkaSmokeChecked = true; return; }
-||||||| cb75c67d
-=======
     // `-stavkaSmoke 1 -stavkaSmokeEvening MINUTES`: matches one after the other
     // for hours (StavkaEvening.c); super has started the bridges.
     if (StavkaSmokeRequested() && StavkaEvening.Requested()) { m_StavkaEvening = new StavkaEvening(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
->>>>>>> origin/main
     // `-stavkaSmoke 1 -stavkaSmokeHqSquads 1`: the squad execution run owns
     // the process (StavkaHqSquadsSmoke.c). It starts here, after the reset,
     // so its seats do not depend on the order of modded game modes.
