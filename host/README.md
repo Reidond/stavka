@@ -23,6 +23,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/game-host` | Where the game host is: this machine, or the one `STAVKA_HOST` names (below) |
 | `bin/host-ssh` | How the scripts here and `pnpm mod:*` reach the host: SSH, or directly on the host itself (below) |
 | `bin/test-slot` | Runs one offline game test in one of the host's test slots (below) |
+| `bin/boat-arena` | Runs one offline game test on a Boat machine of its own ("Test runs on Boat", below) |
 | `client/` | The `game-client` image: Steam for Linux, a headless display on the GPU and the tools to drive and record it. No game files, no account. For tests that need a player ("The game client", below) |
 | `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
 | `bin/player-server` | The throwaway server `pnpm player` plays on, run through `test-slot` ("Playing it", below) |
@@ -276,6 +277,68 @@ The smoke runner is not in the playable addon. It is in the development-only
 
 `acceptance_addon` in the document has the development addon's GUID and source
 hash, or null when the run did not load it.
+
+### Test runs on Boat
+
+A throwaway offline run needs nothing of this host, so it can run on a machine
+of [Boat](https://docs.boat.dev) instead of in a test slot, as many at a time as
+there are machines:
+
+```bash
+host/bin/boat-arena --limit 600 -- -stavkaSmoke 1 -stavkaSmokeHqNotice 1
+```
+
+For more than one run, give the first `--keep`: it leaves the machine and prints
+its id. Give every other run `--on <id>`, and end with `boat delete <id> --yes`.
+
+Without `--on` it takes a new Default machine (4 vCPU, 8 GB) from a saved
+snapshot with the game server, copies the two addons of this checkout there,
+starts the server as
+`mods/StavkaTools/README.md` does, waits for the result file, brings the profile
+with the logs back to `out/arena/<run>` and deletes the machine. Its first lines
+say what the options are. Several runs at a time are several calls.
+
+A new machine first waits a minute or two until Boat has fetched the 12 GB of
+the game: a server started before that reads through the network and hangs in
+its frames. A kept machine has them.
+
+The account may start a limited number of machines in 24 hours, for all its
+projects, and a start past that costs money. The script reads what is left and
+starts no machine when it is under 40; only the operator may decide otherwise,
+with `--spend-last-starts`. When Boat has no machine for the moment, it tries
+again each minute, five times in all.
+
+What keeps it apart from everything else:
+
+- The container has no network, and the machine reaches nothing but Boat. The
+  script refuses a `stavka.json` with credentials, and the machine is made
+  without the account's stored secrets.
+- The machine is deleted at the end, also after a signal. If the script itself is
+  killed, Boat erases the machine within 20 minutes of the run's limit, and one
+  that `--keep` left an hour after it.
+- It never takes another size than Default, and stops if Boat reports one.
+- The snapshot `stavka-arena-<build>` holds the game's files. It is private to
+  the account: never make a share code for it.
+
+`host/bin/boat-arena --prepare` makes that snapshot, once for each build in
+`reforger/game.lock`: anonymous SteamCMD install with the image built from this
+directory, which works only while Steam's public branch serves the pinned build.
+It takes up to ten minutes. Remove the snapshot of an old build with
+`boat snapshot rm`.
+
+Measured on 2026-12-23, game 1.9.0.42, the notice smoke (46 assertions):
+
+| | Boat Default | This host |
+|---|---|---|
+| Result | passed, twice | passed |
+| From the world to the last assertion | 212.3 s, 212.5 s | 213.2 s |
+| Frame rate after the start | 60.0 | 57–60 |
+| Memory of the server | 2.5 GiB | 2.5–4 GiB (above) |
+| From the call to the running match | 81 s, 17 s on a kept machine | the wait for a slot |
+
+A machine's processors are shared with others. The script prints the lowest and
+the median frame rate of each run; a run far below 60 says nothing about timing.
+What needs a player, the engine's REST API or the deployment stays on this host.
 
 ### The scenarios and their limits
 
@@ -1024,19 +1087,30 @@ from Workbench; nothing here does it.
 
 ### BattlEye
 
-**Measured.** The live server does not run BattlEye: a server started with
-`-server <world>` has no server config and logs no BattlEye line. BattlEye is
-a property of the server config (`game.gameProperties.battlEye`), and
-`-config` cannot be combined with a loose addon, so BattlEye with Stavka needs
-the packed addon. In a throwaway container (no network, the volume read-only,
-`-config` with `battlEye: true` and no mods, `-noBackend`) the server logged
-`BattlEye Server: Initialized (v1.220, Arma Reforger 1.9.0.42)`, and the game
-then stopped with `Backend services are not available` and `Unable to
-initialize the game`: a `-config` server needs Bohemia's backend.
+**One line of the server's configuration, once Stavka is on the Workshop.** The image,
+the unit of [server.md](../docs/release/server.md) and the ports stay as they are.
 
-**Not shown.** A `-config` server with outbound network, which registers a
-server with Bohemia's backend and is a live action; and whether BattlEye then
-wants to update its library in the read-only volume.
+| | |
+|---|---|
+| Switch | `game.gameProperties.battlEye` of a `-config` server. A `-server <world>` start, as today, has no configuration and never loads BattlEye |
+| The addon | From the Workshop; Unlisted is enough. `-config` refuses `-addons`, and with `-addonsDir` a packed local copy ends in `Addon was not found on workshop` |
+| Ports | UDP 2001, which BattlEye shares with the game (`MasterPort 2001`), and UDP 17777 for the query. RCON stays off |
+| Container | The library comes with the game and loads from the read-only volume. It connects outwards to BattlEye when the first player joins |
+| A player | Sees nothing of it. One whose game runs without BattlEye is kicked with the reason, usually `Game restart required`, and starts the game through Steam |
+| The log | Gets each player's IP address and Steam ID beside the name: more personal data than today |
+
+**Measured** on 2026-12-16 on a stock `-config` server that was registered with
+Bohemia: BattlEye 1.220 started, connected to its master, and one retail client played
+with it for 12 minutes and was not kicked. Without a network the same configuration, also with
+Stavka's packed copy and the undocumented `-addonsForceLocal`, gets as far as
+`BattlEye Server: Initialized` and then stops with `Backend services are not
+available` (2026-12-23), so a test slot cannot show more.
+
+**Not shown.** Stavka under BattlEye, which is test A of
+[test-plan.md](../docs/release/test-plan.md); and an update of BattlEye itself. The
+library can replace its own file, which the read-only volume does not allow. If
+players are kicked for an outdated BattlEye, update the game with
+`host/bin/host-setup --install-game` while the server is stopped.
 
 ## What is left for the operator
 
