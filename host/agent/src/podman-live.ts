@@ -106,6 +106,7 @@ const Inspect = Schema.Struct({
   }),
   Config: Schema.optionalKey(
     Schema.Struct({
+      Cmd: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
       Labels: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.String))),
     }),
   ),
@@ -227,6 +228,7 @@ export const makePodman = (socketPath: string): Effect.Effect<PodmanShape> =>
                   startedAtMs: time(raw.State.StartedAt),
                   createdAtMs: time(raw.Created),
                   labels: raw.Config?.Labels ?? {},
+                  command: raw.Config?.Cmd ?? null,
                 }),
               ),
             );
@@ -246,6 +248,7 @@ export const makePodman = (socketPath: string): Effect.Effect<PodmanShape> =>
             startedAtMs: time(row.StartedAt),
             createdAtMs: time(row.Created),
             labels: row.Labels ?? {},
+            command: null,
           })),
         ),
       ),

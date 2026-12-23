@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import {
   bridgeStopMessage,
+  type AddonSource,
   type BridgeStatus,
   type BuildList,
   CHECK_OUTER_GRACE_SECONDS,
@@ -39,6 +40,9 @@ export class Busy extends Data.TaggedError("Busy")<{ readonly message: string }>
 export class ServerMissing extends Data.TaggedError("ServerMissing")<{
   readonly message: string;
 }> {}
+export class AddonFromWorkshop extends Data.TaggedError("AddonFromWorkshop")<{
+  readonly message: string;
+}> {}
 export class RunNotFound extends Data.TaggedError("RunNotFound")<{ readonly message: string }> {}
 export class BuildNotFound extends Data.TaggedError("BuildNotFound")<{
   readonly message: string;
@@ -46,6 +50,8 @@ export class BuildNotFound extends Data.TaggedError("BuildNotFound")<{
 export class BadInput extends Data.TaggedError("BadInput")<{ readonly message: string }> {}
 
 type Infra = PodmanError | StoreError;
+/** Why an install is not begun. Nothing on the host has changed then. */
+type InstallRefused = Busy | ServerMissing | AddonFromWorkshop | BuildNotFound;
 
 export interface LogRequest {
   readonly source?: LogSource;
@@ -67,11 +73,11 @@ export interface HostShape {
   readonly restart: Effect.Effect<ServerStatus, Infra | Busy | ServerMissing>;
   readonly installAddon: (
     request: InstallAddonRequest,
-  ) => Effect.Effect<InstallAddonResult, Infra | Busy | ServerMissing | BuildNotFound>;
+  ) => Effect.Effect<InstallAddonResult, Infra | InstallRefused>;
   /** Returns as soon as the install is recorded; it continues in the background. */
   readonly startInstall: (
     request: InstallAddonRequest,
-  ) => Effect.Effect<InstallState, Infra | Busy | ServerMissing | BuildNotFound>;
+  ) => Effect.Effect<InstallState, Infra | InstallRefused>;
   /** The install in progress, or the last one. */
   readonly installState: Effect.Effect<InstallProgress, Infra>;
   /** Newest first, at most `MAX_BUILDS`. */
@@ -157,6 +163,15 @@ export const serverState = (info: ContainerInfo): ServerState => {
   }
 };
 
+/**
+ * Where the game server loads the addon from. Its unit either names the addons
+ * directory, where installs go, or a server configuration, and then the game
+ * downloads the addon that names from the Workshop; it takes no loose addon
+ * beside it (`../../README.md`, "Findings"). `null` when Podman does not say.
+ */
+export const addonSource = (info: ContainerInfo): AddonSource | null =>
+  info.command === null ? null : info.command.includes("-config") ? "workshop" : "build";
+
 const isLive = (run: CheckRun): boolean => run.status === "queued" || run.status === "running";
 
 const cut = (text: string, length: number): string => text.slice(0, length);
@@ -232,7 +247,7 @@ export const HostLive = Layer.effect(
 
     const status: HostShape["status"] = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const addonBuild = yield* store.addonBuild;
+      const recorded = yield* store.addonBuild;
       const found = yield* podman.inspect(server);
       if (Option.isNone(found)) {
         return {
@@ -240,7 +255,8 @@ export const HostLive = Layer.effect(
           container: server,
           image: null,
           game_version: null,
-          addon_build: addonBuild,
+          addon_build: recorded,
+          addon_source: null,
           started_at_ms: null,
           uptime_seconds: null,
           player_count: null,
@@ -252,6 +268,7 @@ export const HostLive = Layer.effect(
       const info = found.value;
       const state = serverState(info);
       const running = state === "running";
+      const source = addonSource(info);
       const read = (tail: number) =>
         podman.logs(server, { sinceMs: info.startedAtMs ?? undefined, tail }).pipe(
           Effect.map((lines) => ({
@@ -286,7 +303,9 @@ export const HostLive = Layer.effect(
         container: server,
         image: info.image === "" ? null : cut(info.image, 2000),
         game_version: info.labels["stavka.game-version"] ?? null,
-        addon_build: addonBuild,
+        // An install from before the unit changed is not what runs now.
+        addon_build: source === "workshop" ? null : recorded,
+        addon_source: source,
         started_at_ms: running ? info.startedAtMs : null,
         uptime_seconds:
           running && info.startedAtMs !== null
@@ -348,7 +367,7 @@ export const HostLive = Layer.effect(
 
     const installHolder = (build: string) => `install ${build}`;
 
-    /** What must hold before an install is recorded: the build and the container exist. */
+    /** What must hold before an install is recorded: the build exists, and the server would run it. */
     const admitInstall = (request: InstallAddonRequest) =>
       Effect.gen(function* () {
         if (!(yield* store.buildExists(request.build))) {
@@ -356,7 +375,12 @@ export const HostLive = Layer.effect(
             message: `no build ${request.build} in the agent's builds directory`,
           });
         }
-        yield* requireServer;
+        if (addonSource(yield* requireServer) === "workshop") {
+          return yield* new AddonFromWorkshop({
+            message:
+              "This server loads the addon from the Workshop, so it would not run an installed build. To change the addon, change its version in the server's configuration on the host and restart the server.",
+          });
+        }
         const state: InstallState = {
           build: request.build,
           status: "running",
@@ -506,8 +530,16 @@ export const HostLive = Layer.effect(
       };
     });
 
+    /** The build the server loads; the list of builds does not need Podman for the rest. */
+    const runsBuild = Effect.gen(function* () {
+      const found = yield* podman.inspect(server).pipe(Effect.orElseSucceed(() => Option.none()));
+      return Option.isSome(found) && addonSource(found.value) === "workshop"
+        ? null
+        : yield* store.addonBuild;
+    });
+
     const listBuilds: HostShape["listBuilds"] = Effect.gen(function* () {
-      const installed = yield* store.addonBuild;
+      const installed = yield* runsBuild;
       const all = yield* store.builds;
       const listed = all.slice(0, MAX_BUILDS);
       const builds = yield* Effect.forEach(

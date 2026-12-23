@@ -10,10 +10,11 @@
 // its own event loop has turned some times with nothing left to answer.
 import { host } from "@anomaly/tear/mbt";
 
-import { Agent } from "../host-agent/support/agent.ts";
+import { Agent, type AgentOptions } from "../host-agent/support/agent.ts";
 import type { Game } from "../host-agent/support/fake-podman.ts";
 import { accepted, startMission } from "./owner-tab.ts";
 import { FACTION, type Stack, stavka, type TIERS } from "./stack.ts";
+import { Follow } from "./stavka-follow.ts";
 import { Edge, type Look, Tab } from "./war-room.ts";
 import { disconnect } from "./wire.ts";
 
@@ -42,7 +43,16 @@ export type Call =
   /** What the game server's next processes do. */
   | { readonly as: "game"; readonly game: Game }
   /** The install under way ends, and the page has read that, if it still reads. */
-  | { readonly as: "install-ends" };
+  | { readonly as: "install-ends" }
+  /** The owner asks for an install without the page: the operator API, or the `stavka` CLI. */
+  | { readonly as: "operator"; readonly path: string; readonly body: unknown }
+  | { readonly as: "stavka"; readonly args: ReadonlyArray<string> };
+
+/** What the operator API answered (its status), or a `stavka` command said (its exit code). */
+export interface Answered {
+  readonly status: number;
+  readonly said: string;
+}
 
 export interface Pressed {
   /** Whether the control was there and could be pressed. */
@@ -108,6 +118,8 @@ export interface Trial {
   spends: number;
   /** The script entries that refuse a model. */
   refusals: ReadonlyArray<number>;
+  /** What is special about the game host, beside the app's bearer. */
+  readonly host: AgentOptions;
   agent: Agent | null;
   /** The other caller's restart of the game server. */
   other: Promise<unknown> | null;
@@ -144,7 +156,10 @@ const press = async (trial: Trial, name: string): Promise<Pressed> => {
 /** The game host, with its server running, whatever became of it before, and nobody at work on it. */
 const gameHost = async (trial: Trial): Promise<void> => {
   if (trial.agent === null) {
-    trial.agent = await Agent.start(trial.seed, { bearer: trial.stack.info.hostBearer });
+    trial.agent = await Agent.start(trial.seed, {
+      ...trial.host,
+      bearer: trial.stack.info.hostBearer,
+    });
     await trial.stack.hostAgentAt(trial.agent.url);
   }
   const { agent } = trial;
@@ -241,7 +256,7 @@ const installEnds = async (trial: Trial): Promise<void> => {
   await settled(trial);
 };
 
-const act = async (trial: Trial, call: Call): Promise<Pressed | null> => {
+const act = async (trial: Trial, call: Call): Promise<Pressed | Answered | null> => {
   const { stack, tab } = trial;
   switch (call.as) {
     case "open":
@@ -294,6 +309,16 @@ const act = async (trial: Trial, call: Call): Promise<Pressed | null> => {
     case "install-ends":
       await installEnds(trial);
       return null;
+    case "operator": {
+      const { status, body } = await stack.operator("POST", call.path, call.body);
+      return { status, said: JSON.stringify(body) };
+    }
+    case "stavka": {
+      const run = await Follow.start(stack, call.args);
+      await until(() => run.exit !== null);
+      await run.close();
+      return { status: run.exit ?? -1, said: run.stdout + run.stderr };
+    }
   }
 };
 
@@ -354,9 +379,12 @@ const withMinutes = (body: unknown, atMs: number): unknown => {
 /**
  * `speed`: how many times faster than the wall the tab's clock runs. `noon`:
  * its clock starts at noon of today, so that no trial runs over midnight.
+ * `host`: how the game host differs from the one every other trial has.
  */
-export const ownerPages = (options: { readonly speed?: number; readonly noon?: boolean } = {}) =>
-  host<Trial, Call, Pressed | null, Snap>({
+export const ownerPages = (
+  options: { readonly speed?: number; readonly noon?: boolean; readonly host?: AgentOptions } = {},
+) =>
+  host<Trial, Call, Pressed | Answered | null, Snap>({
     async open(ctx) {
       const stack = await stavka();
       const session = stack.nextSession();
@@ -377,6 +405,7 @@ export const ownerPages = (options: { readonly speed?: number; readonly noon?: b
         noon,
         spends: 0,
         refusals: [],
+        host: options.host ?? {},
         agent: null,
         other: null,
       };

@@ -66,6 +66,14 @@ export const BridgeStatus = Schema.Struct({
 });
 export type BridgeStatus = typeof BridgeStatus.Type;
 
+/**
+ * Where the game server loads the addon from: `build`, the build installed on
+ * the host, or `workshop`, the published addon its server configuration names,
+ * which the game downloads itself. The agent installs nothing on the second.
+ */
+export const AddonSource = Schema.Literals(["build", "workshop"]);
+export type AddonSource = typeof AddonSource.Type;
+
 /** The public game server (`reforger-server`). Unknown values are `null`. */
 export const ServerStatus = Schema.Struct({
   state: ServerState,
@@ -73,8 +81,13 @@ export const ServerStatus = Schema.Struct({
   image: Schema.NullOr(Message),
   /** The pinned game version the server files were installed at. */
   game_version: Schema.NullOr(Text),
-  /** The addon build installed by the last `installAddon`. */
+  /** The addon build installed by the last `installAddon`; `null` on a server that would not run it. */
   addon_build: Schema.NullOr(Slug),
+  /**
+   * `null` when there is no container or Podman does not say. Optional so that
+   * the reply of an agent older than 0.5.0 still decodes.
+   */
+  addon_source: Schema.optionalKey(Schema.NullOr(AddonSource)),
   started_at_ms: Schema.NullOr(EpochMs),
   uptime_seconds: Schema.NullOr(Natural),
   player_count: Schema.NullOr(Natural),

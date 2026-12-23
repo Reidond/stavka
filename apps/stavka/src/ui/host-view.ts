@@ -52,6 +52,21 @@ export const serverTone: Record<ServerState, Tone> = {
   failed: "red",
 };
 
+/** The addon build the server runs, or that it takes the addon from the Workshop; `null` when unknown. */
+export const addonText = (server: ServerStatus): string | null =>
+  server.addon_source === "workshop" ? "From the Workshop" : server.addon_build;
+
+/** Why no build can be installed on this server, which the host then refuses; `null` when one can. */
+export const installNote = (
+  server: ServerStatus,
+): { readonly title: string; readonly text: string } | null =>
+  server.addon_source === "workshop"
+    ? {
+        title: "This server loads the addon from the Workshop",
+        text: "It would not run an installed build. To change the addon, change its version in the server's configuration on the host and restart the server.",
+      }
+    : null;
+
 /** What the Host page says about the addon's bridge to the Commander. */
 export interface BridgeView {
   readonly tone: Tone;

@@ -39,9 +39,9 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   Worker secret on the app, never in the contract or the UI.
 - **Errors are `{ code, message }` with an HTTP status**, as in the other
   contracts: 400 `BAD_REQUEST`, 401 `UNAUTHORIZED`, 404 `RUN_NOT_FOUND` /
-  `BUILD_NOT_FOUND`, 409 `BUSY` / `SERVER_MISSING`, 503 `PODMAN_UNAVAILABLE`,
-  500 `INTERNAL`. A request the contract refuses is a 400 whose message names
-  the part that is wrong (`HostAgentRefusedRequest`).
+  `BUILD_NOT_FOUND`, 409 `BUSY` / `SERVER_MISSING` / `ADDON_FROM_WORKSHOP`,
+  503 `PODMAN_UNAVAILABLE`, 500 `INTERNAL`. A request the contract refuses is
+  a 400 whose message names the part that is wrong (`HostAgentRefusedRequest`).
 - **Lifecycle calls return the `ServerStatus` after the action** and are
   idempotent: starting a running server or stopping a stopped one is a
   success. A `missing` server (container never created on the host) is a 409
@@ -60,8 +60,8 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   reason in `stopped_reason`; it stays stopped until the server restarts) and
   `unknown` (no bridge line of this process that the agent could read). It is
   `null` when the server is not running. The field was added in agent 0.3.0
-  and is the one optional key in the contract, so that the reply of an older
-  agent still decodes; `bridge_connected` is kept for older callers and is
+  and is optional, as `addon_source` is, so that the reply of an older agent
+  still decodes; `bridge_connected` is kept for older callers and is
   `bridge.state === "connected"`. `bridgeStopCause` and `bridgeStopMessage`
   give the usual cause of a stop by its status (401/403: credentials or the
   Access policy; 409: a replayed epoch; 400: a body the Commander refused).
@@ -75,11 +75,16 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   Uploading a build through
   this API is not in the contract: builds reach the host by the modding loop
   (`pnpm mod:deploy`), and the Host page lists and installs them.
+- **Nothing is installed on a server that would not run it.** `addon_source`
+  (agent 0.5.0) says where the game server loads the addon from: `build`, the
+  directory installs go to, or `workshop`, the published addon that its server
+  configuration names. On `workshop` both install calls are a 409
+  `ADDON_FROM_WORKSHOP` that has changed nothing, and `addon_build` is `null`.
 - **An install can be started without waiting for it.** `startInstall` takes
   the same request, answers 202 as soon as the install is recorded as
   `running`, and refuses what `installAddon` refuses (404 `BUILD_NOT_FOUND`,
-  409 `SERVER_MISSING`, 409 `BUSY`). `installState` returns the host's one
-  install record, `{ install: InstallState | null }`: `running`, then
+  409 `SERVER_MISSING`, `ADDON_FROM_WORKSHOP` or `BUSY`). `installState`
+  returns the host's one install record, `{ install: InstallState | null }`: `running`, then
   `connected`, `installed` or `failed` with a `message`. Every install is
   recorded there, including `installAddon`'s and the CLI's. A caller behind a
   proxy with a response-header timeout uses this pair; the app does, because a
@@ -94,7 +99,9 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   uploads or deletes a build.
 - **The contract only grows.** The three operations above were added after
   the first deployment; nothing was changed or removed, so an app built from
-  the earlier contract keeps working against a newer agent.
+  the earlier contract keeps working against a newer agent. An error code or a
+  status it does not know reads as `HOST_BAD_REPLY` there, so the app is
+  deployed before the agent when one is added.
 - **A check is asynchronous.** `startCheck` returns 202 with a `run_id`;
   `getCheck` returns the run, whose `status` is `queued` or `running` until it
   reaches one of the four terminal values of `PRODUCT.md` section 9.4:

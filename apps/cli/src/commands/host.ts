@@ -1,10 +1,12 @@
 import { ago, bytes, clock, dateTime, duration, span } from "@stavka/app/view/format";
 import {
+  addonText,
   bridgeView,
   buildSource,
   checkChoices,
   checkNote,
   defaultLogFilter,
+  installNote,
   isActive,
   logQuery,
   runSummary,
@@ -47,7 +49,7 @@ const serverText = (server: ServerStatus, now: number): string => {
       facts([
         ["State", server.state],
         ["Game version", server.game_version ?? "Unknown"],
-        ["Addon build", server.addon_build ?? "Unknown"],
+        ["Addon build", addonText(server) ?? "Unknown"],
         [
           "Uptime",
           server.uptime_seconds === null
@@ -261,6 +263,10 @@ const waitFlag = Flag.integer("wait-seconds").pipe(
 const confirmInstall = (build: string, waitSeconds: number) =>
   Effect.gen(function* () {
     const server = yield* readServer;
+    const note = server === null ? null : installNote(server);
+    if (note !== null) {
+      return yield* failure("refused", "ADDON_FROM_WORKSHOP", `${note.title}. ${note.text}`);
+    }
     yield* confirm({
       title: `Install build ${build}?`,
       description: [
