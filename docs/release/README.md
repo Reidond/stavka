@@ -58,11 +58,10 @@ Support for other operators is planned for after 0.1 (PRODUCT.md, section 11).
 Operator commands, run in a checkout on the game host, or on a machine that
 reaches it ([host/README.md](../../host/README.md), "Where the commands run").
 
-1. `host/bin/host-setup`, then `host/bin/agent-update`. The image and the agent on
-   the host are from before #175. Until then `pnpm mod:check` answers `blocked`
-   (`invalid_arguments`).
-2. `pnpm mod:check`, then `pnpm mod:deploy`. The live server still runs the addon
-   of 11 December. Its configuration does not change
+1. `host/bin/agent-update`. The agent on the host is 0.5.0 (`6c9e3fc`), from
+   before #273.
+2. `pnpm mod:check`, then `pnpm mod:deploy`. The live server runs the addon of
+   `6c9e3fc` (23 December). Its configuration does not change
    ([server.md](server.md), "The live server and the next deploy").
 3. Pack the release commit with `pnpm mod:pack` and run the packed checks
    ([host/README.md](../../host/README.md), "Packing for the Workshop"). The game
