@@ -19,6 +19,7 @@ import {
   DecisionPage,
   DecisionParams,
   EndMissionRequest,
+  ForgottenSession,
   GrantRequest,
   ModeRequest,
   RewriteDebriefRequest,
@@ -54,6 +55,12 @@ export const DecisionNotFound = Schema.Struct({
  */
 export const Conflict = Schema.Struct({
   code: Schema.Literals(["STALE_EPOCH", "TICK_REPLAYED", "GRANT_REQUIRED"]),
+  message: Schema.String,
+}).pipe(HttpApiSchema.status(409));
+
+/** HTTP 409 of `forgetSession`: the session's game is connected. */
+export const SessionConnected = Schema.Struct({
+  code: Schema.Literal("SESSION_CONNECTED"),
   message: Schema.String,
 }).pipe(HttpApiSchema.status(409));
 
@@ -105,6 +112,12 @@ export const OperatorGroup = HttpApiGroup.make("operator").add(
     params: SessionParams,
     success: SessionDetail,
     error: operatorErrors,
+  }),
+  /** Removes a session that is not connected: what it stored and its row in the list. */
+  HttpApiEndpoint.delete("forgetSession", session, {
+    params: SessionParams,
+    success: ForgottenSession,
+    error: [BadRequest, SessionNotFound, SessionConnected, InternalError],
   }),
   HttpApiEndpoint.put("grantAi", `${session}/grant`, {
     params: SessionParams,

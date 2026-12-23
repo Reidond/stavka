@@ -113,6 +113,10 @@ export type EndMissionRequest = typeof EndMissionRequest.Type;
 export const RewriteDebriefRequest = Schema.Struct({ mission_epoch: Natural, requested_by: Text });
 export type RewriteDebriefRequest = typeof RewriteDebriefRequest.Type;
 
+/** The session the owner had the Commander forget: nothing of it is stored any more. */
+export const ForgottenSession = Schema.Struct({ session_id: Text, faction: Text });
+export type ForgottenSession = typeof ForgottenSession.Type;
+
 /** An operator chooses `rule` or `llm`; only the Commander enters `degraded`. */
 export const ModeRequest = Schema.Struct({ mode: Schema.Literals(["rule", "llm"]) });
 export type ModeRequest = typeof ModeRequest.Type;
