@@ -5,9 +5,12 @@ import { host } from "@anomaly/tear/mbt";
 
 import {
   type Bearer,
+  type Broken,
   FACTION,
+  type Fault,
   type HttpReply,
   type Identity,
+  ITS_ROW,
   type ScriptEntry,
   type Stack,
   stavka,
@@ -40,6 +43,10 @@ export type Call =
       readonly faction?: string;
       readonly identity?: Identity;
       readonly bearer?: Bearer;
+      /** While this request is on its way, the Commander's session of this side does not work. */
+      readonly broken?: { readonly faction: string; readonly how: Fault };
+      /** While it is on its way, the session it is for cannot write its row in the list of sessions. */
+      readonly unlisted?: true;
     }
   /** The Durable Objects of every side stop and start again from their storage (`Stack.evict`). */
   | { readonly as: "evict"; readonly faction?: never }
@@ -119,6 +126,9 @@ const degradedFor = (detail: unknown): number | null => {
 /** `commandResendMs` of the Commander: a command with no receipt is sent again after this long. */
 const RESEND_MS = 15_000;
 
+/** `DELETE`: "Stop all AI" (`packages/operator-api/README.md`). */
+export const STOP_ALL = "/sessions/grants";
+
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** The list of sessions without those of the process's earlier trials. */
@@ -127,11 +137,53 @@ const ownSessions = (trial: Trial, body: unknown): unknown => {
   return { sessions: sessions?.filter((row) => row.session_id === trial.session) };
 };
 
+/** The answer of "Stop all AI" without the sessions of the process's earlier trials. */
+const ownStops = (trial: Trial, body: unknown): unknown => {
+  const { stopped, not_stopped } = body as {
+    readonly stopped: ReadonlyArray<{ readonly summary: { readonly session_id: string } }>;
+    readonly not_stopped: ReadonlyArray<{ readonly session_id: string }>;
+  };
+  return {
+    stopped: stopped.filter((each) => each.summary.session_id === trial.session),
+    not_stopped: not_stopped.filter((each) => each.session_id === trial.session),
+  };
+};
+
+const brokenBy = (trial: Trial, call: Call): Broken[] => {
+  if (call.as !== "operator") return [];
+  const { broken, unlisted } = call;
+  const faction = call.faction ?? trial.factions[0] ?? FACTION;
+  return [
+    ...(broken === undefined
+      ? []
+      : [{ named: [trial.session, broken.faction], how: broken.how } as const]),
+    ...(unlisted === undefined
+      ? []
+      : [{ named: [trial.session, faction, ITS_ROW], how: "fails" } as const]),
+  ];
+};
+
+/** The requests go out together, and what they say is broken is so until all are answered. */
+const sendAll = async (trial: Trial, calls: ReadonlyArray<Call>): Promise<HttpReply[]> => {
+  const broken = calls.flatMap((call) => brokenBy(trial, call));
+  if (broken.length > 0) await trial.stack.broken(broken);
+  const replies = await Promise.all(calls.map((call) => send(trial, call)));
+  if (broken.length > 0) await trial.stack.broken([]);
+  return replies;
+};
+
 /** Replies lose their wall-clock fields, so a replay of the same steps reads the same. */
 const send = async (trial: Trial, call: Call): Promise<HttpReply> => {
   const { status, body } = await request(trial, call);
-  const listed = call.as === "operator" && call.path === "/sessions" && status === 200;
-  return { status, body: withoutClock(listed ? ownSessions(trial, body) : body) };
+  const own =
+    call.as !== "operator" || status !== 200
+      ? body
+      : call.path === "/sessions"
+        ? ownSessions(trial, body)
+        : call.path === STOP_ALL
+          ? ownStops(trial, body)
+          : body;
+  return { status, body: withoutClock(own) };
 };
 
 const request = (trial: Trial, call: Call): Promise<HttpReply> => {
@@ -322,9 +374,9 @@ export const stavkaHost = (
         scripted: [],
       };
     },
-    act: (trial, call) => send(trial, call),
+    act: async (trial, call) => (await sendAll(trial, [call]))[0]!,
     // Requests of one round are on the wire together, as a tick and an owner's click can be.
-    round: (trial, calls) => Promise.all(calls.map((call) => send(trial, call))),
+    round: sendAll,
     async settle(trial) {
       trial.settled = await trial.stack.quiet(() => progress(trial), trial.settled);
     },

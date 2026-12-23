@@ -146,6 +146,35 @@ export const SESSION_NOTE_LIMIT = 50;
 export const SessionNote = Schema.Struct({ at_ms: EpochMs, text: Schema.String });
 export type SessionNote = typeof SessionNote.Type;
 
+/** The four calls of protocol v1. */
+export const GameCall = Schema.Literals(["connect", "map", "tick", "disconnect"]);
+export type GameCall = typeof GameCall.Type;
+
+/**
+ * A game call that was refused. The addon stops its bridge on it for good, but
+ * for a tick that is `undecoded`: that one it builds again. `message` is the
+ * Commander's own; nothing of the refused body is in it but the numbers the
+ * Commander compared.
+ */
+export const Refusal = Schema.Struct({
+  call: GameCall,
+  status: Schema.Literals([400, 409]),
+  /** The app could not decode it, so the Commander never had it (`UndecodedCall`). */
+  undecoded: Schema.Boolean,
+  message: Schema.String,
+  refused_at_ms: EpochMs,
+});
+export type Refusal = typeof Refusal.Type;
+
+/** A call that names a session but is not a message of protocol v1: the app could not decode it. */
+export const UndecodedCall = Schema.Struct({
+  ...SessionParams,
+  /** Absent when the body has none that can be read. */
+  mission_epoch: Schema.optionalKey(Natural),
+  call: GameCall,
+});
+export type UndecodedCall = typeof UndecodedCall.Type;
+
 export const SessionSummary = Schema.Struct({
   session_id: Text,
   faction: Text,
@@ -200,6 +229,8 @@ export const SessionSummary = Schema.Struct({
    * Commander that predates the key. Never inferred.
    */
   outcome: Schema.optionalKey(Schema.Struct({ ...MissionOutcome.fields, reported_at_ms: EpochMs })),
+  /** The last refusal of a game call. Absent once a connect or a tick is accepted again. */
+  refusal: Schema.optionalKey(Refusal),
 });
 export type SessionSummary = typeof SessionSummary.Type;
 
@@ -216,6 +247,32 @@ export type Match = typeof Match.Type;
 
 export const SessionList = Schema.Struct({ sessions: Schema.Array(SessionSummary) });
 export type SessionList = typeof SessionList.Type;
+
+/** A session whose live grant "Stop all AI" ended. */
+export const StoppedSession = Schema.Struct({
+  /** The session after it: without a grant, in `rule`. */
+  summary: SessionSummary,
+  /** The grant as it ended. `requests_used` counts a request still on its way to a model. */
+  grant: AiGrant,
+});
+export type StoppedSession = typeof StoppedSession.Type;
+
+/** A session that did not answer, or refused: its grant may still be live. */
+export const UnstoppedSession = Schema.Struct({
+  session_id: Text,
+  faction: Text,
+  /** The grant as the list of sessions last had it; `null` when the list shows none. */
+  grant: Schema.NullOr(AiGrant),
+  message: Schema.String,
+});
+export type UnstoppedSession = typeof UnstoppedSession.Type;
+
+/** What "Stop all AI" did. Every session is asked on its own: one that fails keeps no other from stopping. */
+export const StoppedAi = Schema.Struct({
+  stopped: Schema.Array(StoppedSession),
+  not_stopped: Schema.Array(UnstoppedSession),
+});
+export type StoppedAi = typeof StoppedAi.Type;
 
 /** What happened to one order after the planner saw it. */
 export const OrderOutcome = Schema.Literals([

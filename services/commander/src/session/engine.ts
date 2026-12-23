@@ -12,6 +12,7 @@ import {
   type DecisionPage,
   type EndMissionRequest,
   type ForgottenSession,
+  type GameCall,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
   type GrantRequest,
@@ -23,10 +24,13 @@ import {
   type ModelPause,
   type ReceiptEntry,
   type ReceiptOrder,
+  type Refusal,
   type RewriteDebriefRequest,
   type SessionDetail,
   type SessionNote,
   type SessionSummary,
+  type StoppedSession,
+  type UndecodedCall,
   UNMATCHED_RECEIPT_LIMIT,
   type UnmatchedReceipt,
 } from "@stavka/commander-api";
@@ -92,6 +96,7 @@ import {
   STALL_RADIUS_METERS,
 } from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
+import { playersDebrief, storyAfterPlan, storyAfterTick } from "../brain/players-debrief";
 import { type RuleInput, ruleOrders, stuckSetbacks, THREAT_RANGE_METERS } from "../brain/rules";
 import { coolingDown, setbacksAfter, UNREACHABLE_COOLDOWN_MS } from "../brain/setbacks";
 import {
@@ -127,6 +132,7 @@ import {
   emptyTactical,
   emptyWorld,
   type Forgotten,
+  grantCanPay,
   groupIdOf,
   type GroupMemory,
   type KeptMatch,
@@ -199,9 +205,13 @@ export interface SessionEngineShape {
   readonly map: (body: MapRequest) => Effect.Effect<Acknowledgement, EngineError>;
   readonly tick: (body: TickRequest) => Effect.Effect<TickResponse, EngineError>;
   readonly disconnect: (body: DisconnectRequest) => Effect.Effect<Acknowledgement, EngineError>;
+  /** The app refused this call of the game: it is not a message of protocol v1. */
+  readonly undecoded: (call: UndecodedCall) => Effect.Effect<Acknowledgement, EngineError>;
   readonly getSession: Effect.Effect<SessionDetail, EngineError>;
   readonly grantAi: (request: GrantRequest) => Effect.Effect<SessionSummary, EngineError>;
   readonly revokeAi: Effect.Effect<SessionSummary, EngineError>;
+  /** "Stop all AI" for this session: a revoke, and `null` when there was no live grant to end. */
+  readonly stopAi: Effect.Effect<StoppedSession | null, EngineError>;
   readonly setMode: (mode: "rule" | "llm") => Effect.Effect<SessionSummary, EngineError>;
   readonly getDebrief: Effect.Effect<Debrief, EngineError>;
   /** A page of the whole log of decisions, or of commands: `getSession` holds only the newest. */
@@ -229,6 +239,8 @@ export class SessionEngine extends Context.Service<SessionEngine, SessionEngineS
 ) {}
 
 const ACK: Acknowledgement = { protocol_version: 1, accepted: true };
+const undecodedMessage = (call: GameCall): string =>
+  `the ${call} is not a protocol v1 message this deployment knows`;
 const OPEN: ReadonlyArray<CommandRecord["status"]> = ["queued", "sent", "accepted"];
 const MISSION_ENDED = "mission_ended";
 /** A debrief written because the session went away, not because the mission ended. */
@@ -629,6 +641,12 @@ export const makeSessionEngine = Effect.gen(function* () {
   const nothingToChoose = (meta: Meta, hq: HqState): boolean =>
     selectableOptions(hq).length === 0 && !seatOnTrial(meta);
 
+  /** What the map shows as the faction's now: `held` also remembers a base out of sight. */
+  const shownHeld = ({ tactical, world }: State): ReadonlyArray<string> =>
+    (tactical.held ?? []).filter((id) =>
+      world.objectives.some(({ id: base, status }) => base === id && status !== "neutral"),
+    );
+
   /** The seat's intent for its side's players, while the model decides in it. */
   const toldPlayers = ({ meta, world }: State): { readonly intent?: string } => {
     const told = meta.hq_intent;
@@ -639,6 +657,29 @@ export const makeSessionEngine = Effect.gen(function* () {
       world.hq?.seat === "vacant"
       ? { intent: told.line }
       : {};
+  };
+
+  /** The faction's ground as its own map shows it now, with the game's clock. */
+  const seatGround = (state: State) => ({
+    bases: shownHeld(state).length,
+    elapsedSeconds: Math.max(0, Math.round(state.world.mission?.time_elapsed_seconds ?? 0)),
+  });
+
+  /**
+   * What the seat's model wanted, for the players of every side, once the game
+   * itself has ended the match (`brain/players-debrief.ts`). Read from what
+   * the session kept (`Tactical.seat_story`), so a tick the addon sends again
+   * is answered the same.
+   */
+  const toldAfterEnd = (state: State): { readonly players_debrief?: ReadonlyArray<string> } => {
+    const { outcome } = state.meta;
+    if (!isHq(state.meta) || outcome == null) return {};
+    const lines = playersDebrief({
+      story: state.tactical.seat_story,
+      basesHeld: shownHeld(state).length,
+      outcome,
+    });
+    return lines === null ? {} : { players_debrief: lines };
   };
 
   /**
@@ -837,6 +878,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     ...(hqSquads(state.meta) ? { hq_squads: true as const } : {}),
     ...(hqConstruction(state.meta) ? { hq_construction: true as const } : {}),
     ...(state.meta.outcome == null ? {} : { outcome: state.meta.outcome }),
+    ...(state.meta.refusal == null ? {} : { refusal: state.meta.refusal }),
   });
 
   /**
@@ -905,7 +947,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       return yield* startDebrief(state, "mission_ended");
     });
 
-  /** Sent by `locked`, once the operation is stored. */
+  /** Sent by `stored`, once the operation is. */
   const publish = (state: State) =>
     Effect.sync(() => {
       state.meta = { ...state.meta, published_at_ms: state.now };
@@ -1914,12 +1956,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         world: state.world,
         hq,
         trigger: shownTrigger(trigger),
-        // What the map shows as the faction's now: `held` also remembers a base out of sight.
-        held: (state.tactical.held ?? []).filter((id) =>
-          state.world.objectives.some(
-            ({ id: base, status }) => base === id && status !== "neutral",
-          ),
-        ),
+        held: shownHeld(state),
         ended: (state.tactical.ended_tasks ?? []).slice(-ENDED_TASKS_LIMIT),
         nowMs: now,
         pending: open,
@@ -2079,6 +2116,17 @@ export const makeSessionEngine = Effect.gen(function* () {
             ...state.meta,
             hq_intent: line === null ? null : { granted_at_ms: job.charge, line },
           };
+          // And what they read after the match: its first plan and its last.
+          if (line !== null) {
+            state.tactical = {
+              ...state.tactical,
+              seat_story: storyAfterPlan(
+                state.tactical.seat_story,
+                output.intent,
+                seatGround(state),
+              ),
+            };
+          }
         }
         yield* repo.saveDecision({
           ...base,
@@ -3165,7 +3213,15 @@ export const makeSessionEngine = Effect.gen(function* () {
       const epoch = state.meta.mission_epoch;
       const replay = yield* repo.findTickReply(epoch, body.tick_id);
       if (replay !== null) {
-        if (replay.body_hash === bodyHash) return { reply: replay.reply, job: null };
+        if (replay.body_hash === bodyHash) {
+          // The game that was refused goes on after all.
+          if (state.meta.refusal != null) {
+            state.meta = { ...state.meta, refusal: null };
+            yield* publish(state);
+            yield* commit(state);
+          }
+          return { reply: replay.reply, job: null };
+        }
         return yield* new TickReplayed({
           message: `tick ${body.tick_id} was already answered for a different body in epoch ${epoch}`,
         });
@@ -3249,6 +3305,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const before = state.meta.mode;
       const worldBefore = state.world;
       const wasConnected = isConnected(state.meta, now);
+      const wasRefused = state.meta.refusal != null;
       const firstTick = state.meta.last_tick_at_ms === null;
       const grantUntold = hqGrantUntold(state.meta);
       let requestFull = false;
@@ -3275,6 +3332,14 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.world = { ...state.world, hq: seat };
       }
       const lost = requestFull ? [] : rememberGround(state);
+      // The most bases the map showed since the model's first plan, for the
+      // players' debrief: in any applied tick, not only when the model decided.
+      if (!requestFull && state.tactical.seat_story !== undefined) {
+        state.tactical = {
+          ...state.tactical,
+          seat_story: storyAfterTick(state.tactical.seat_story, seatGround(state)),
+        };
+      }
       // The addon sends an end until a tick is answered, applied or not.
       const { timeline, ended_tasks: kept = [] } = state.tactical;
       const news = newlyEnded(kept, hq, timeline, now);
@@ -3296,6 +3361,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         connected: true,
         last_tick_id: body.tick_id,
         last_tick_at_ms: now,
+        refusal: null,
       };
       // Ticks are back after a silence: the general looks at the world anew.
       if (!wasConnected) {
@@ -3359,6 +3425,10 @@ export const makeSessionEngine = Effect.gen(function* () {
       const commands =
         requestFull || state.meta.outcome != null ? [] : yield* dispatch(state, body.tick_id);
 
+      // Only a tick that itself says the game is over is told what the seat
+      // wanted: nothing of it leaves while a match runs.
+      const afterEnd = requestFull || reported === undefined ? {} : toldAfterEnd(state);
+
       // Contact is a known enemy. A group's `engaged` status only says it holds
       // an attack or sweep order (`StavkaGroups.c`), enemy in sight or not.
       const active = state.world.contacts.length > 0;
@@ -3377,6 +3447,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           active_groups: state.world.groups.length,
           doctrine: state.meta.doctrine,
           ...toldPlayers(state),
+          ...afterEnd,
         },
         commands,
       };
@@ -3391,7 +3462,14 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.meta.published_at_ms === null ||
         now - state.meta.published_at_ms >= settings.registryPublishMs;
       // The connect published the epoch without a tick and without groups.
-      if (stale || firstTick || !wasConnected || state.meta.mode !== before || endedNow) {
+      if (
+        stale ||
+        firstTick ||
+        !wasConnected ||
+        wasRefused ||
+        state.meta.mode !== before ||
+        endedNow
+      ) {
         yield* publish(state);
       }
       yield* commit(state);
@@ -3459,6 +3537,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         // it (`PRODUCT.md` section 5.4). A new epoch has started afresh above.
         // Whatever the addon had acknowledged, it starts again from a full snapshot.
         baseline: false,
+        refusal: null,
       };
       recall(state);
       yield* publish(state);
@@ -3517,6 +3596,46 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* commit(state);
       return { ack: ACK, job };
     });
+
+  /** `epoch` is that of the refused call; `null` when it had none that could be read. */
+  const keepRefusal = (refusal: Omit<Refusal, "refused_at_ms">, epoch: number | null) =>
+    Effect.gen(function* () {
+      const state = yield* load;
+      if (state === null) return;
+      // Nothing says that it was the game that plays now: a straggler, as far as is known.
+      const straggler = epoch === null || epoch < state.meta.mission_epoch;
+      if (straggler && isConnected(state.meta, state.now)) return;
+      state.meta = { ...state.meta, refusal: { ...refusal, refused_at_ms: state.now } };
+      yield* publish(state);
+      yield* commit(state);
+    });
+
+  /**
+   * One call of the game. The addon stops its bridge for good on a refusal from
+   * here, so the owner has to learn of it: it is kept in a transaction of its
+   * own, since the refused operation leaves nothing behind, and in the same turn
+   * of the lock, so that a call accepted later is not shown as refused.
+   */
+  const game = <A>(call: GameCall, epoch: number, operation: Effect.Effect<A, EngineError>) =>
+    Semaphore.withPermit(lock)(
+      stored(operation).pipe(
+        Effect.tapError((error) => {
+          const status =
+            error._tag === "BadRequest"
+              ? 400
+              : error._tag === "StaleEpoch" || error._tag === "TickReplayed"
+                ? 409
+                : null;
+          return status === null
+            ? Effect.void
+            : quiet(
+                stored(
+                  keepRefusal({ call, status, undecoded: false, message: error.message }, epoch),
+                ),
+              );
+        }),
+      ),
+    );
 
   // --- operator ---------------------------------------------------------------
 
@@ -3793,23 +3912,47 @@ export const makeSessionEngine = Effect.gen(function* () {
       return summaryOf(state);
     });
 
+  const endGrant = (state: State) =>
+    Effect.gen(function* () {
+      yield* voidSelections(state);
+      state.meta = {
+        ...state.meta,
+        grant: null,
+        mode: "rule",
+        degraded: null,
+        sergeants_suspended: null,
+        general_early: null,
+        alarm_at_ms: null,
+      };
+    });
+
   const revokeAi = Effect.gen(function* () {
     const state = yield* requireState;
     const had = state.meta.grant !== null;
-    yield* voidSelections(state);
-    state.meta = {
-      ...state.meta,
-      grant: null,
-      mode: "rule",
-      degraded: null,
-      sergeants_suspended: null,
-      general_early: null,
-      alarm_at_ms: null,
-    };
+    yield* endGrant(state);
     if (had) note(state, "rule mode: the grant was revoked");
     yield* publish(state);
     yield* commit(state);
     return summaryOf(state);
+  });
+
+  const stopAi = Effect.gen(function* () {
+    const state = yield* requireState;
+    const { grant, mission_ended } = state.meta;
+    if (grant === null || !grantCanPay(grant, mission_ended, state.now)) return null;
+    yield* endGrant(state);
+    note(
+      state,
+      `rule mode: all AI was stopped; the grant had used ${grant.requests_used} of ${grant.request_budget} request(s)`,
+    );
+    // An expired grant could still pay for a debrief, so it ends too. The owner
+    // saw no AI at work under it: it is not in the answer, and a session of
+    // days ago does not go to the top of the list for it.
+    const live = grant.expires_at_ms > state.now;
+    if (live) yield* publish(state);
+    yield* commit(state);
+    const stopped: StoppedSession = { summary: summaryOf(state), grant };
+    return live ? stopped : null;
   });
 
   const setMode = (mode: "rule" | "llm") =>
@@ -4252,23 +4395,31 @@ export const makeSessionEngine = Effect.gen(function* () {
   yield* quiet(locked(closeLostCalls));
 
   const shape: SessionEngineShape = {
-    connect: (body) => locked(connect(body)),
-    map: (body) => locked(map(body)),
+    connect: (body) => game("connect", body.mission_epoch, connect(body)),
+    map: (body) => game("map", body.mission_epoch, map(body)),
     tick: (body) =>
       Effect.gen(function* () {
-        const { reply, job } = yield* locked(tick(body));
+        const { reply, job } = yield* game("tick", body.mission_epoch, tick(body));
         yield* writeDebrief(job);
         return reply;
       }),
     disconnect: (body) =>
       Effect.gen(function* () {
-        const { ack, job } = yield* locked(disconnect(body));
+        const { ack, job } = yield* game("disconnect", body.mission_epoch, disconnect(body));
         yield* writeDebrief(job);
         return ack;
       }),
+    undecoded: ({ call, mission_epoch }) =>
+      locked(
+        keepRefusal(
+          { call, status: 400, undecoded: true, message: undecodedMessage(call) },
+          mission_epoch ?? null,
+        ),
+      ).pipe(Effect.as(ACK)),
     getSession: locked(getSession),
     grantAi: (request) => locked(grantAi(request)),
     revokeAi: locked(revokeAi),
+    stopAi: locked(stopAi),
     setMode: (mode) => locked(setMode(mode)),
     getDebrief: locked(getDebrief),
     listMatches: (page) => locked(listMatches(page)),

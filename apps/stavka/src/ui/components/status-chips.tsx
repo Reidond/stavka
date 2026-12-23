@@ -9,6 +9,7 @@ import { Dot } from "../kit/feedback";
 import { staleAfterMs } from "../live-view";
 import { RouteLink } from "../router";
 import { sessionGroups } from "../session-view";
+import { StopAllAi } from "./stop-all-ai";
 
 /** Slower than the pages' own reads: the bar is a glance, not the working view. */
 const SESSIONS_MS = 10_000;
@@ -154,6 +155,8 @@ function AlarmChip() {
  */
 export function StatusChips({ host }: { readonly host: boolean }) {
   const {
+    now,
+    sessions,
     groups: { live },
     llm,
     degraded,
@@ -163,6 +166,7 @@ export function StatusChips({ host }: { readonly host: boolean }) {
 
   return (
     <>
+      <StopAllAi sessions={sessions} now={now} />
       <AlarmChip />
       <Chip
         to="/"

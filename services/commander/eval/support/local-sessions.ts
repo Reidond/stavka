@@ -7,6 +7,7 @@ import {
   type SessionAddress,
   type SessionCall,
   Sessions,
+  stopping,
 } from "../../src/api/sessions";
 import { CommanderConfigDefault, type CommanderSettings } from "../../src/config";
 import type { Inference } from "../../src/inference/inference";
@@ -74,6 +75,10 @@ export const makeLocalSessions = async (
         ),
       ),
     list: registry.list.pipe(Effect.mapError(() => internal("the registry failed"))),
+    stopAll: stopping(
+      registry.known.pipe(Effect.mapError(() => internal("the registry failed"))),
+      (address) => service.call(address, { op: "stopAi" }),
+    ),
     forget: (address) =>
       forgetting(
         address,
