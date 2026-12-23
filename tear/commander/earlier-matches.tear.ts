@@ -28,8 +28,6 @@ interface Told {
 
 interface War extends Detail {
   readonly notes: Match["notes"];
-  /** Newest first. */
-  readonly earlier_matches?: ReadonlyArray<Match>;
 }
 
 type Act =
@@ -47,7 +45,7 @@ interface State {
 
 const WINNERS = { won: ["OPFOR"], lost: ["BLUFOR"] } as const;
 
-const stack = stavkaHost();
+const stack = stavkaHost({}, undefined, false, true);
 
 const told = ({ mission_epoch, outcome, notes }: Match): Told => ({
   mission_epoch,
@@ -144,10 +142,12 @@ export default test<Act, State, { stavka: typeof stack }>({
       },
       "a-match-is-told-by-itself",
     ).toEqual({ grants: [], result: null });
-    if (played.length === 0) return;
-    const kept = detail.earlier_matches;
+    const { listed, matches } = w.snapshots.stavka;
+    const kept = listed
+      .filter((epoch) => epoch !== detail.summary.mission_epoch)
+      .map((epoch) => matches[epoch]?.body as Match);
     expect<ReadonlyArray<Told>>(
-      (kept ?? []).map(told).map((match, at) => ({
+      kept.map(told).map((match, at) => ({
         ...match,
         // The restart itself may add a line.
         log: match.log.filter((text) => played[at]?.log.includes(text)),

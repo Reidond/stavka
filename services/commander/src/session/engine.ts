@@ -10,7 +10,6 @@ import {
   type DecisionEntry,
   type DecisionOrderDetail,
   type DecisionPage,
-  EARLIER_MATCH_LIMIT,
   type EndMissionRequest,
   type ForgottenSession,
   GRANT_MISSION_LIMIT,
@@ -18,6 +17,9 @@ import {
   type GrantRequest,
   LIST_PAGE_LIMIT,
   type LoggedJson,
+  type Match,
+  type MatchDetail,
+  type MatchPage,
   type ModelPause,
   type ReceiptEntry,
   type ReceiptOrder,
@@ -127,7 +129,9 @@ import {
   type Forgotten,
   groupIdOf,
   type GroupMemory,
+  type KeptMatch,
   type LoggedOrder,
+  type MatchOnRecord,
   type Meta,
   newGroupMemory,
   type OrderDraft,
@@ -151,6 +155,9 @@ export class SessionNotFound extends Data.TaggedError("SessionNotFound")<{
 export class DecisionNotFound extends Data.TaggedError("DecisionNotFound")<{
   readonly message: string;
 }> {}
+export class MatchNotFound extends Data.TaggedError("MatchNotFound")<{
+  readonly message: string;
+}> {}
 export class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
 export class SessionConnected extends Data.TaggedError("SessionConnected")<{
   readonly message: string;
@@ -162,6 +169,7 @@ export type EngineError =
   | GrantRequired
   | SessionNotFound
   | DecisionNotFound
+  | MatchNotFound
   | BadRequest
   | SessionConnected
   | StorageError;
@@ -180,6 +188,12 @@ export interface CommandPageRequest {
   readonly limit?: number;
 }
 
+export interface MatchPageRequest {
+  /** The mission epoch of the last match of the page before. */
+  readonly before?: number;
+  readonly limit?: number;
+}
+
 export interface SessionEngineShape {
   readonly connect: (body: ConnectRequest) => Effect.Effect<ConnectResponse, EngineError>;
   readonly map: (body: MapRequest) => Effect.Effect<Acknowledgement, EngineError>;
@@ -195,6 +209,10 @@ export interface SessionEngineShape {
   readonly listCommands: (page: CommandPageRequest) => Effect.Effect<CommandPage, EngineError>;
   /** One decision in full: what it was given, what the model said, what became of each order. */
   readonly getDecision: (decisionId: string) => Effect.Effect<DecisionDetail, EngineError>;
+  /** The matches that are over, a page at a time. */
+  readonly listMatches: (page: MatchPageRequest) => Effect.Effect<MatchPage, EngineError>;
+  /** What is kept of the match of one mission epoch: result, timeline, notes and debrief. */
+  readonly getMatch: (epoch: number) => Effect.Effect<MatchDetail, EngineError>;
   /** The owner ends the mission: nothing more is decided in this epoch and the debrief is written. */
   readonly endMission: (request: EndMissionRequest) => Effect.Effect<SessionSummary, EngineError>;
   /** The owner authorizes one `stavka/heavy` call to replace a debrief written without a model. */
@@ -285,6 +303,12 @@ const LOST_CALLS_READ = 10;
  * and night with the general and its sergeants adds about 0.1 GB a day.
  */
 const LOG_RETENTION_MS = 60 * 24 * 3_600_000;
+/**
+ * A match is kept as long as its log, and no more than this many are: sixteen
+ * a day of that time. One takes 10 to 50 KB with its debrief, and never more
+ * than the 2 MB SQLite allows a row.
+ */
+const MATCHES_KEPT = 1000;
 /**
  * What the debrief reads of one epoch: five hours of the general or of the
  * rule commander at their 45-second interval, listed in full, and the newest
@@ -848,33 +872,52 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* background.run(registry.publish(summaryOf(state)));
     });
 
-  /** The session's own log as the owner reads it, newest first. */
-  const shownNotes = (meta: Meta): ReadonlyArray<SessionNote> =>
-    meta.notes
-      .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
-      .reverse();
+  /** Lines of a log in the contract's terms. */
+  const shownNotes = (notes: Meta["notes"]): ReadonlyArray<SessionNote> =>
+    notes.map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }));
 
-  /** Keeps the log and the result of the match that is over, apart from the next one's. */
-  const keepMatch = (state: State) =>
+  /** The running match, as it is kept when the next one begins. */
+  const matchOf = (state: State, unanswered: ReadonlyArray<string> = []): MatchOnRecord => {
+    const { meta, tactical, world } = state;
+    const { mission_epoch, map_name, last_tick_at_ms, outcome } = summaryOf(state);
+    return {
+      mission_epoch,
+      map_name,
+      last_tick_at_ms,
+      ...(outcome === undefined ? {} : { outcome }),
+      notes: meta.notes,
+      ...(tactical.timeline === undefined
+        ? {}
+        : { timeline: { facts: tactical.timeline.facts, left_out: tactical.timeline.left_out } }),
+      source: {
+        mission_id: meta.mission_id,
+        map_name,
+        faction: meta.faction,
+        doctrine: meta.doctrine,
+        ...(isHq(meta) ? { hq_mode: true } : {}),
+        next_decision: meta.next_decision,
+        world: { ...world, contacts: [] },
+        ends_reported: tactical.ended_tasks !== undefined,
+        unanswered,
+      },
+    };
+  };
+
+  /** Keeps the match that is over apart from the next one's, beside the debrief it has, if any. */
+  const keepMatch = (state: State, unanswered: ReadonlyArray<string>) =>
     Effect.gen(function* () {
-      const { mission_epoch, map_name, last_tick_at_ms, outcome } = summaryOf(state);
+      const match = matchOf(state, unanswered);
+      const { mission_epoch, last_tick_at_ms, outcome } = match;
       // A game that dies at every start must not push out the matches that were
       // played. Without a tick no model was asked, whatever the grant.
-      if (last_tick_at_ms === null && outcome === undefined) return;
-      const earlier = yield* repo.loadEarlierMatches;
-      const match = {
-        mission_epoch,
-        map_name,
-        last_tick_at_ms,
-        ...(outcome === undefined ? {} : { outcome }),
-        notes: shownNotes(state.meta),
-      };
-      yield* repo.saveEarlierMatches(
-        [match, ...earlier.filter((one) => one.mission_epoch !== mission_epoch)].slice(
-          0,
-          EARLIER_MATCH_LIMIT,
-        ),
-      );
+      if (
+        last_tick_at_ms === null &&
+        outcome === undefined &&
+        (yield* repo.loadDebrief(mission_epoch)) === null
+      ) {
+        return;
+      }
+      yield* repo.keepMatch(match, last_tick_at_ms ?? state.now);
     });
 
   /**
@@ -937,7 +980,10 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
       }
-      yield* keepMatch(state);
+      yield* keepMatch(
+        state,
+        open.filter(({ status }) => status === "sent").map(({ command_id }) => command_id),
+      );
       const { grant, told } = grantOfNextEpoch(state, epoch, seat);
       state.meta = {
         ...state.meta,
@@ -971,7 +1017,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       state.tactical = emptyTactical;
       note(state, `${epochStartNote(epoch)}${told}`);
       yield* repo.pruneTickReplies(epoch, 0);
-      yield* repo.pruneLog(state.now - LOG_RETENTION_MS);
+      yield* repo.pruneLog(state.now - LOG_RETENTION_MS, MATCHES_KEPT);
       // The next mission may be on another map, and the addon may not upload it.
       yield* repo.clearMap;
       mapCache = null;
@@ -1059,11 +1105,7 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   const schedule = (state: State) =>
     Effect.gen(function* () {
-      const debrief = yield* repo.loadDebrief;
-      const at = nextAlarmAt(
-        state,
-        debrief?.status === "writing" && debrief.mission_epoch === state.meta.mission_epoch,
-      );
+      const at = nextAlarmAt(state, (yield* repo.listWritingDebriefs).length > 0);
       if (at === null) return;
       const current = state.meta.alarm_at_ms;
       if (current !== null && current <= at && current >= state.now - 5_000) return;
@@ -2446,28 +2488,41 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   const newestDecisionFirst = (left: DecisionRecord, right: DecisionRecord) => right.seq - left.seq;
 
-  /** The newest decisions of each decider up to its own limit, merged newest first. */
-  const listDecisionsByActor = (limits: Readonly<Record<Actor, number>>) =>
-    Effect.forEach(ACTORS, (actor) => repo.listDecisions(limits[actor], actor)).pipe(
-      Effect.map((lists) => lists.flat().sort(newestDecisionFirst)),
+  /** The newest decisions of a match of each decider up to its own limit, merged newest first. */
+  const listDecisionsOf = ({ mission_epoch, source }: MatchOnRecord) =>
+    Effect.forEach(ACTORS, (actor) =>
+      repo.listDecisions(DEBRIEF_DECISIONS[actor], actor, source.next_decision),
+    ).pipe(
+      Effect.map((lists) =>
+        lists
+          .flat()
+          .filter((decision) => decision.mission_epoch === mission_epoch)
+          .sort(newestDecisionFirst),
+      ),
     );
 
-  const debriefInput = (state: State) =>
+  const debriefInput = (match: MatchOnRecord) =>
     Effect.gen(function* () {
-      const epoch = state.meta.mission_epoch;
-      const decisions = (yield* listDecisionsByActor(DEBRIEF_DECISIONS)).filter(
-        (decision) => decision.mission_epoch === epoch,
-      );
-      // An order the end closed is one the game never answered, not one that failed.
-      const commands = (yield* repo.listCommandsOfEpoch(epoch)).map((command) =>
-        command.status === "failed" && command.reason === MISSION_ENDED
-          ? { ...command, status: "sent" as const, reason: null }
-          : command,
-      );
+      const { source, timeline } = match;
+      const decisions = yield* listDecisionsOf(match);
+      const unanswered = new Set(source.unanswered);
+      // An order the end closed is one the game never answered, or took and said
+      // no more of; it is not one that failed.
+      const commands = (yield* repo.listCommandsOfEpoch(match.mission_epoch)).map((command) => {
+        if (command.status !== "failed") return command;
+        const { reason, command_id } = command;
+        if (reason !== MISSION_ENDED && reason !== EPOCH_ENDED) return command;
+        const answered = reason === EPOCH_ENDED && !unanswered.has(command_id);
+        return {
+          ...command,
+          status: answered ? ("accepted" as const) : ("sent" as const),
+          reason: null,
+        };
+      });
       const input: DebriefInput = {
-        meta: state.meta,
-        world: state.world,
-        ...(state.tactical.timeline === undefined ? {} : { timeline: state.tactical.timeline }),
+        meta: { ...match, ...source },
+        world: source.world,
+        ...(timeline === undefined ? {} : { timeline }),
         decisions: [...decisions].reverse(),
         commands,
         // A decider at its limit may have older entries the debrief did not read.
@@ -2486,7 +2541,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     Effect.gen(function* () {
       const state = yield* load;
       if (job.generation !== forgets) return;
-      const doc = yield* repo.loadDebrief;
+      const doc = yield* repo.loadDebrief(job.epoch);
       if (state !== null) {
         const before = state.meta.grant;
         settle(state, job.charge, job.epoch, result);
@@ -2495,7 +2550,6 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (
         state === null ||
         doc === null ||
-        doc.mission_epoch !== job.epoch ||
         doc.status !== "writing" ||
         // A final debrief was started while this interim one was being written.
         (doc.request_id != null && doc.request_id !== job.request.request_id)
@@ -2521,8 +2575,6 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* repo.saveDebrief({
         ...(job.rewrite === true && refusedBeforeProvider(result) ? kept : doc),
         status: "failed",
-        markdown: doc.markdown ?? ruleDebrief(yield* debriefInput(state)),
-        model: null,
         written_at_ms: state.now,
         without_model: "model_failed",
         model_error: (result.status === "ok"
@@ -2548,12 +2600,15 @@ export const makeSessionEngine = Effect.gen(function* () {
     return null;
   };
 
-  const debriefRequest = (state: State, input: DebriefInput): DecideRequest => ({
+  const debriefRequest = (
+    state: State,
+    { source }: MatchOnRecord,
+    input: DebriefInput,
+  ): DecideRequest => ({
     request_id: nextRequestId(state, "h"),
     tier: "stavka/heavy",
-    instructions: isHq(state.meta)
-      ? hqDebriefInstructions(state.tactical.ended_tasks !== undefined)
-      : DEBRIEF_INSTRUCTIONS,
+    instructions:
+      source.hq_mode === true ? hqDebriefInstructions(source.ends_reported) : DEBRIEF_INSTRUCTIONS,
     input: buildDebriefInput(input) as unknown as DecideRequest["input"],
     output_schema: DEBRIEF_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
     deadline_ms: settings.debriefDeadlineMs,
@@ -2563,23 +2618,24 @@ export const makeSessionEngine = Effect.gen(function* () {
    * One debrief per epoch. `mission_ended` and `operator` always write it. A
    * session that only went away (`disconnected`, `timed_out`) gets one if it
    * was granted AI in this epoch and logged a decision, never otherwise; that
-   * one is interim, and a later real end of the same epoch replaces it.
+   * one is interim, and a later real end of the same epoch replaces it. Of a
+   * match that is over without any the owner can still have one written
+   * (`rewriteDebrief`).
    */
   const startDebrief = (state: State, cause: DebriefCause) =>
     Effect.gen(function* () {
       const epoch = state.meta.mission_epoch;
       const interim = INTERIM_DEBRIEF.has(cause);
-      const existing = yield* repo.loadDebrief;
-      if (existing !== null && existing.mission_epoch === epoch) {
-        if (interim || !INTERIM_DEBRIEF.has(existing.cause)) return null;
-      }
+      const existing = yield* repo.loadDebrief(epoch);
+      if (existing !== null && (interim || !INTERIM_DEBRIEF.has(existing.cause))) return null;
       if (interim) {
         const granted = state.meta.grant !== null && state.meta.grant.mission_epoch === epoch;
         if (!granted) return null;
         const newest = yield* repo.listDecisions(1);
         if (newest[0]?.mission_epoch !== epoch) return null;
       }
-      const input = yield* debriefInput(state);
+      const match = matchOf(state);
+      const input = yield* debriefInput(match);
       const doc: DebriefDoc = {
         mission_epoch: epoch,
         status: "writing",
@@ -2601,7 +2657,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
         return null;
       }
-      const request = debriefRequest(state, input);
+      const request = debriefRequest(state, match, input);
       const charge = spend(state);
       yield* repo.saveDebrief({ ...doc, request_id: request.request_id });
       const job: DebriefJob = {
@@ -3546,8 +3602,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_id: receipt.tick_id,
         received_at_ms: receipt.received_at_ms,
       })),
-      notes: shownNotes(state.meta),
-      earlier_matches: yield* repo.loadEarlierMatches,
+      notes: [...shownNotes(state.meta.notes)].reverse(),
       ...(isHq(state.meta) && state.world.hq !== undefined ? { hq: state.world.hq } : {}),
     };
     return detail;
@@ -3741,21 +3796,42 @@ export const makeSessionEngine = Effect.gen(function* () {
       return summaryOf(state);
     });
 
-  /**
-   * A final debrief of this epoch that has text and no model's words, and that
-   * the owner has not had rewritten yet.
-   */
-  const rewritable = (doc: DebriefDoc, epoch: number): boolean =>
-    doc.mission_epoch === epoch &&
-    (doc.status === "ready" || doc.status === "failed") &&
-    doc.model === null &&
-    !INTERIM_DEBRIEF.has(doc.cause) &&
-    doc.rewrite === undefined;
+  /** What is on record of the match of one epoch: the running one as it is now, or a kept one. */
+  const findMatch = (state: State, epoch: number) =>
+    epoch === state.meta.mission_epoch ? Effect.succeed(matchOf(state)) : repo.findMatch(epoch);
 
-  /** The debrief of this epoch, or until it has one that of the last mission that got one. */
-  const debriefOf = (doc: DebriefDoc | null, epoch: number): Debrief =>
+  /**
+   * Why the owner cannot have a model write this debrief: only once, where no
+   * model's words are, of a match that is over and still on record.
+   */
+  const notRewritable = (
+    { meta }: State,
+    doc: DebriefDoc | null,
+    match: KeptMatch | null,
+  ): string | null => {
+    if (match === null) return "no match of this mission epoch is on record";
+    if (doc === null && match.mission_epoch === meta.mission_epoch) {
+      return "this mission epoch has no debrief yet";
+    }
+    if (doc?.status === "writing") return "the debrief is being written";
+    if (doc !== null && doc.model !== null) return "the debrief was written by a model";
+    if (doc?.mission_epoch === meta.mission_epoch && INTERIM_DEBRIEF.has(doc.cause)) {
+      return "the debrief is interim; ending the mission writes the final one";
+    }
+    if (doc?.rewrite !== undefined) return "the debrief was already rewritten once";
+    return match.source === undefined ? "what a model would write it from was not kept" : null;
+  };
+
+  /** A debrief as the owner reads it. `match`: the match it is of. */
+  const debriefOf = (state: State, doc: DebriefDoc | null, match: KeptMatch | null): Debrief =>
     doc === null
-      ? { status: "unavailable", markdown: null, model: null, written_at_ms: null }
+      ? {
+          status: "unavailable",
+          markdown: null,
+          model: null,
+          written_at_ms: null,
+          ...(notRewritable(state, doc, match) === null ? { rewritable: true } : {}),
+        }
       : {
           status: doc.status,
           // One written before the log left the address out still holds it.
@@ -3769,53 +3845,102 @@ export const makeSessionEngine = Effect.gen(function* () {
           ...(doc.model_error === undefined || doc.status === "writing"
             ? {}
             : { model_error: doc.model_error }),
-          rewritable: rewritable(doc, epoch),
-          ...(doc.mission_epoch === epoch ? {} : { earlier_mission_epoch: doc.mission_epoch }),
+          rewritable: notRewritable(state, doc, match) === null,
+          mission_epoch: doc.mission_epoch,
         };
 
+  /** The debrief of this epoch, or until it has one that of the last mission that got one. */
   const getDebrief = Effect.gen(function* () {
     const state = yield* requireState;
-    return debriefOf(yield* repo.loadDebrief, state.meta.mission_epoch);
+    const epoch = state.meta.mission_epoch;
+    const doc = yield* repo.loadLastDebrief;
+    const of = doc?.mission_epoch ?? epoch;
+    const debrief = debriefOf(state, doc, yield* findMatch(state, of));
+    return of === epoch ? debrief : { ...debrief, earlier_mission_epoch: of };
   });
+
+  const listMatches = ({ before, limit = LIST_PAGE_LIMIT }: MatchPageRequest) =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      const { mission_epoch, map_name, last_tick_at_ms, outcome } = summaryOf(state);
+      const running: ReadonlyArray<Match> =
+        state.meta.mission_ended && (before === undefined || mission_epoch < before)
+          ? [
+              {
+                mission_epoch,
+                map_name,
+                last_tick_at_ms,
+                ...(outcome === undefined ? {} : { outcome }),
+              },
+            ]
+          : [];
+      const kept = yield* repo.listMatches(limit + 1, before);
+      const { rows, last } = pageOf([...running, ...kept], limit);
+      const page: MatchPage = { mission_epoch, matches: rows, next: last?.mission_epoch ?? null };
+      return page;
+    });
+
+  const getMatch = (epoch: number) =>
+    Effect.gen(function* () {
+      const state = yield* requireState;
+      const match = yield* findMatch(state, epoch);
+      if (match === null) {
+        return yield* new MatchNotFound({
+          message: `no match of mission epoch ${epoch} in this session's log`,
+        });
+      }
+      const { mission_epoch, map_name, last_tick_at_ms, outcome, timeline } = match;
+      const detail: MatchDetail = {
+        mission_epoch,
+        map_name,
+        last_tick_at_ms,
+        ...(outcome === undefined ? {} : { outcome }),
+        notes: [...shownNotes(match.notes)].reverse(),
+        ...(timeline === undefined
+          ? {}
+          : { timeline: { facts: shownNotes(timeline.facts), left_out: timeline.left_out } }),
+        debrief: debriefOf(state, yield* repo.loadDebrief(epoch), match),
+      };
+      return detail;
+    });
 
   /**
    * The owner's explicit authorization of one `stavka/heavy` call, outside any
-   * grant and charged to none. The model-less text stays readable while the
-   * model writes, and comes back if the model fails.
+   * grant and charged to none, for the debrief of the match it names. The text
+   * without a model stays readable while the model writes, and comes back if it
+   * fails; a match that had none gets one here.
    */
   const rewriteDebrief = (request: RewriteDebriefRequest) =>
     Effect.gen(function* () {
       const state = yield* requireState;
-      const epoch = state.meta.mission_epoch;
-      if (request.mission_epoch !== epoch) {
+      const { mission_epoch: epoch } = request;
+      const running = state.meta.mission_epoch;
+      if (epoch > running) {
         return yield* new StaleEpoch({
-          message: `the request names mission epoch ${request.mission_epoch}; the session is at ${epoch}`,
+          message: `the request names mission epoch ${epoch}; the session is at ${running}`,
         });
       }
-      const doc = yield* repo.loadDebrief;
-      if (doc === null || !rewritable(doc, epoch)) {
-        const why =
-          doc === null || doc.mission_epoch !== epoch
-            ? "this mission epoch has no debrief yet"
-            : doc.status === "writing"
-              ? "the debrief is being written"
-              : doc.model !== null
-                ? "the debrief was written by a model"
-                : INTERIM_DEBRIEF.has(doc.cause)
-                  ? "the debrief is interim; ending the mission writes the final one"
-                  : "the debrief was already rewritten once";
+      const doc = yield* repo.loadDebrief(epoch);
+      const match = yield* findMatch(state, epoch);
+      const why = notRewritable(state, doc, match);
+      if (why !== null || match?.source === undefined) {
         return yield* new BadRequest({ message: `nothing to rewrite: ${why}` });
       }
+      const onRecord = { ...match, source: match.source };
+      const input = yield* debriefInput(onRecord);
       const job: DebriefJob = {
         generation: forgets,
         epoch,
-        request: debriefRequest(state, yield* debriefInput(state)),
+        request: debriefRequest(state, onRecord, input),
         charge: null,
         rewrite: true,
       };
       const writing: DebriefDoc = {
-        ...doc,
+        ...(doc ?? { mission_epoch: epoch, model: null, written_at_ms: null }),
         status: "writing",
+        // An interim text ends where the game went away; the match may have gone on.
+        markdown:
+          doc === null || INTERIM_DEBRIEF.has(doc.cause) ? ruleDebrief(input) : doc.markdown,
         started_at_ms: state.now,
         request_id: job.request.request_id,
         rewrite: { requested_by: request.requested_by, at_ms: state.now },
@@ -3823,11 +3948,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* repo.saveDebrief(writing);
       note(
         state,
-        `debrief: ${request.requested_by} authorized one stavka/heavy call to rewrite it`,
+        `debrief${epoch === running ? "" : ` of mission epoch ${epoch}`}: ${request.requested_by} authorized one stavka/heavy call to ${doc === null ? "write" : "rewrite"} it`,
       );
       yield* publish(state);
       yield* commit(state);
-      return { debrief: debriefOf(writing, epoch), job };
+      return { debrief: debriefOf(state, writing, match), job };
     });
 
   const endMission = (request: EndMissionRequest) =>
@@ -3933,17 +4058,11 @@ export const makeSessionEngine = Effect.gen(function* () {
         message: "no result came back from inference",
       });
     }
-    const debrief = yield* repo.loadDebrief;
-    if (
-      debrief !== null &&
-      debrief.status === "writing" &&
-      now - debrief.started_at_ms > settings.debriefDeadlineMs + 60_000
-    ) {
+    for (const debrief of yield* repo.listWritingDebriefs) {
+      if (now - debrief.started_at_ms <= settings.debriefDeadlineMs + 60_000) continue;
       yield* repo.saveDebrief({
         ...debrief,
         status: "failed",
-        markdown: debrief.markdown ?? ruleDebrief(yield* debriefInput(state)),
-        model: null,
         written_at_ms: now,
         without_model: "model_failed",
         model_error: "no result came back from inference",
@@ -4079,6 +4198,8 @@ export const makeSessionEngine = Effect.gen(function* () {
     revokeAi: locked(revokeAi),
     setMode: (mode) => locked(setMode(mode)),
     getDebrief: locked(getDebrief),
+    listMatches: (page) => locked(listMatches(page)),
+    getMatch: (epoch) => locked(getMatch(epoch)),
     listDecisions: (page) => locked(listDecisions(page)),
     listCommands: (page) => locked(listCommands(page)),
     getDecision: (decisionId) => locked(getDecision(decisionId)),
