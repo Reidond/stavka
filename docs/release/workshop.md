@@ -162,7 +162,11 @@ under it.
    ```
 
 4. **Workbench > Link**: sign in to the Bohemia Account that owns the Workshop
-   items.
+   items. Where it asks for an email and a password, only the owner types
+   them: click into the field with `act`, then the owner runs
+   `host/bin/game-client type` in his own terminal, once for each field. It
+   shows, stores and logs nothing of what he types. Never record or take a
+   picture while the window shows the email.
 5. **Workbench > Publish Project**. Take the texts from
    [workshop-page.md](workshop-page.md). Version `0.1.0`, visibility **Unlisted**,
    licence as chosen, working directory left at its default.

@@ -5,6 +5,8 @@
   client-hand act STEP...       carry out one list of steps, print what was done
   client-hand check STEP...     only read the steps; no display needed
   client-hand steps             the steps there are
+  client-hand type              type one line of standard input, and say nothing
+                                of what it was: for a person's own password
 
 The devices are the compositor's own virtual keyboard and pointer
 (zwp_virtual_keyboard_v1, zwlr_virtual_pointer_v1), so a key goes the way a
@@ -512,6 +514,14 @@ def serve(path, keymap):
         threading.Thread(target=talk, args=(devices, turn, caller), daemon=True).start()
 
 
+def ask(path, steps):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as hand:
+        hand.connect(path)
+        hand.sendall(json.dumps({"steps": steps}).encode() + b"\n")
+        answer = hand.makefile().readline()
+    return json.loads(answer) if answer else {"ok": False, "error": "no answer; see hand.log"}
+
+
 def main(argv):
     command, args = argv[1] if len(argv) > 1 else "", argv[2:]
     path = os.environ.get("STAVKA_HAND_SOCKET", "/run/stavka-client/hand.sock")
@@ -523,13 +533,13 @@ def main(argv):
         except Refused as error:
             sys.exit(f"client-hand: {error}")
     elif command == "act":
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as hand:
-            hand.connect(path)
-            hand.sendall(json.dumps({"steps": args}).encode() + b"\n")
-            answer = hand.makefile().readline()
-        print(answer.strip() or "client-hand: no answer; see hand.log")
-        if not answer or not json.loads(answer)["ok"]:
+        answer = ask(path, args)
+        print(json.dumps(answer))
+        if not answer["ok"]:
             sys.exit(1)
+    elif command == "type" and not args:
+        if not ask(path, ["text " + sys.stdin.readline().rstrip("\n")])["ok"]:
+            sys.exit("client-hand: not typed; a line is 1 to 200 plain characters")
     elif command == "serve" and len(args) == 1:
         serve(args[0], os.environ.get("STAVKA_KEYMAP", "/usr/local/share/stavka-us.xkb"))
     else:

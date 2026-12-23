@@ -23,6 +23,9 @@
 #   host/bin/game-client act <step>...  keyboard and mouse: a list of steps, each one
 #                                       argument ('move 960 540' 'click'); without a
 #                                       step, the steps there are
+#   host/bin/game-client type           for a person: asks for one line without showing
+#                                       it and types it where the cursor is; it is
+#                                       not stored or logged
 #   host/bin/game-client windows        the windows, and which workspace is shown
 #   host/bin/game-client show <steam|game>  show that workspace
 #   host/bin/game-client capture <start|stop|status|privacy> <stream-id> [args]
@@ -167,6 +170,11 @@ fi"
     if [ -n "$file" ]; then on_host "cat ~/$state/evidence/$(printf '%q' "${path#/evidence/}")" > "$file"; fi
     ;;
   act) if [ "$#" -gt 0 ]; then in_client "client-hand act $(quote "$@")"; else in_client "client-hand steps"; fi ;;
+  type)
+    [ -t 0 ] || { echo "game-client: type is for a person at a terminal" >&2; exit 64; }
+    IFS= read -rs -p "Typed on the display, shown nowhere: " line; echo
+    printf '%s\n' "$line" | on_host "podman exec -i $client client-hand type"
+    ;;
   windows)
     in_client "swaymsg -t get_tree | jq -r '.. | objects | select(.type == \"workspace\" and .name != \"__i3_scratch\") | .name as \$w
       | (.. | objects | select(.pid? and .window_properties?) | \"\(\$w): \(.window_properties.class) \\\"\(.name)\\\" \(.rect.width)x\(.rect.height)\(if .focused then \" focused\" else \"\" end)\")'
@@ -209,6 +217,6 @@ fi"
   logs)
     on_host "podman logs --tail 20 $client; tail -n 40 ~/$state/run/sway.log ~/$state/run/hand.log ~/$state/run/steam.log 2>/dev/null"
     ;;
-  -h|--help|help|'') sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help|'') sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "game-client: unknown command $cmd" >&2; exit 64 ;;
 esac
