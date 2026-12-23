@@ -145,7 +145,7 @@ const cli = stavkaCli();
 export default test<Act, State, { cli: typeof cli }>({
   id: "cli-commands",
   // One step for each pair of commands, then four tries at what must not go through.
-  maxSteps: 23,
+  maxSteps: 24,
   hosts: { cli },
   state: () => ({ groups: [] }),
   choices(w): Choice<Act>[] {
