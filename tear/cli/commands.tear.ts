@@ -84,6 +84,7 @@ const DESTRUCTIVE = [
   "host stop",
   "host restart",
   "host install",
+  "host install-wait",
   "session end",
   "session forget",
   "session revoke",
