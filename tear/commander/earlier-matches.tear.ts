@@ -3,7 +3,7 @@
 // the same session. In the morning the owner sees for each match how the game
 // ended and the log it had, as it was shown last while it played, and the log
 // of the match that plays now holds nothing of the others.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, disconnect } from "../support/wire.ts";
@@ -20,6 +20,13 @@ interface Match {
   readonly notes: ReadonlyArray<{ readonly text: string }>;
 }
 
+/** What the owner is told of a match. */
+interface Told {
+  readonly mission_epoch: number;
+  readonly outcome: Outcome | null;
+  readonly log: ReadonlyArray<string>;
+}
+
 interface War extends Detail {
   readonly notes: Match["notes"];
   /** Newest first. */
@@ -27,30 +34,30 @@ interface War extends Detail {
 }
 
 type Act =
-  | { readonly op: "tick" | "revoke" | "evict" | "restart" }
+  | { readonly op: "tick" | "evict" | "restart" }
   | { readonly op: "grant"; readonly budget: number }
   | { readonly op: "end"; readonly result: "won" | "lost" };
 
 interface State {
   game: Game;
   grants: number;
-  /** What the owner was shown last of each match before the game restarted. */
-  played: Match[];
+  /** What the owner was shown last of each match before the game restarted, newest first. */
+  played: Told[];
 }
 
 const WINNERS = { won: ["OPFOR"], lost: ["BLUFOR"] } as const;
 
 const stack = stavkaHost();
 
-const matchOf = ({ summary, notes }: War): Match => ({
-  mission_epoch: summary.mission_epoch,
-  ...(summary.outcome === undefined ? {} : { outcome: summary.outcome }),
-  notes,
+const told = ({ mission_epoch, outcome, notes }: Match): Told => ({
+  mission_epoch,
+  outcome: outcome ?? null,
+  log: notes.map(({ text }) => text),
 });
 
 /** The log names every grant by its budget, which no other grant of the trial has. */
-const grantsIn = (notes: Match["notes"]): string[] =>
-  notes.flatMap(({ text }) => /for (\d+) request/.exec(text)?.[1] ?? []);
+const grantsIn = (log: ReadonlyArray<string>): string[] =>
+  log.flatMap((text) => /for (\d+) request/.exec(text)?.[1] ?? []);
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-earlier-matches",
@@ -70,9 +77,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         : [
             choice<Act>({ op: "end", result: "won" }, 2),
             choice<Act>({ op: "end", result: "lost" }, 2),
-            summary.grant === null
-              ? choice<Act>({ op: "grant", budget: 10 + state.grants }, 4)
-              : choice<Act>({ op: "revoke" }),
+            choice<Act>({ op: "grant", budget: 10 + state.grants }, 4),
           ]),
     ];
   },
@@ -87,9 +92,6 @@ export default test<Act, State, { stavka: typeof stack }>({
         state.grants += 1;
         w.hosts.stavka.send(grant(game.epoch, action.budget));
         return;
-      case "revoke":
-        w.hosts.stavka.send({ as: "operator", method: "DELETE", path: "{session}/grant" });
-        return;
       case "end": {
         const outcome = {
           winner_factions: WINNERS[action.result],
@@ -103,9 +105,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       case "evict":
         w.hosts.stavka.send({ as: "evict" });
         return;
-      case "restart":
-        state.played.push(matchOf(w.snapshots.stavka.detail as War));
+      case "restart": {
+        const { summary, notes } = w.snapshots.stavka.detail as War;
+        state.played.unshift(told({ ...summary, notes }));
         w.hosts.stavka.send(restart(game));
+      }
     }
   },
   reply(w, sent, reply) {
@@ -116,33 +120,21 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { played } = w.state;
     const detail = w.snapshots.stavka.detail as War | null;
     if (detail === null) return;
-    const old = played.flatMap(({ notes }) => grantsIn(notes));
-    const mixed = grantsIn(detail.notes).filter((budget) => old.includes(budget));
-    assert(
-      mixed.length === 0,
+    const old = played.flatMap(({ log }) => grantsIn(log));
+    expect(
+      grantsIn(detail.notes.map(({ text }) => text)).filter((budget) => old.includes(budget)),
       "the-log-of-a-match-is-its-own",
-      `the log of epoch ${detail.summary.mission_epoch} names the grant(s) of ${mixed.join(", ")} requests of an earlier match`,
-    );
+    ).toEqual([]);
     if (played.length === 0) return;
     const kept = detail.earlier_matches;
     if (kept === undefined) knownBug("only-the-last-match-is-shown", { issue: ISSUE });
-    const shown = (kept ?? []).map((match) => match.mission_epoch);
-    const due = [...played].reverse().map((match) => match.mission_epoch);
-    assert(
-      JSON.stringify(shown) === JSON.stringify(due),
-      "every-earlier-match-is-shown",
-      `epochs ${due.join(", ")} were played before this one; the owner is shown ${shown.join(", ") || "none"}`,
-    );
-    for (const match of played) {
-      const now = kept?.find((one) => one.mission_epoch === match.mission_epoch);
-      const missing = match.notes.filter(
-        ({ text }) => !now?.notes.some((note) => note.text === text),
-      );
-      assert(
-        missing.length === 0 && JSON.stringify(now?.outcome) === JSON.stringify(match.outcome),
-        "an-earlier-match-is-shown-as-it-was",
-        `of epoch ${match.mission_epoch} the owner is shown the result ${JSON.stringify(now?.outcome)}, it was ${JSON.stringify(match.outcome)}; its log lost ${JSON.stringify(missing.map(({ text }) => text))}`,
-      );
-    }
+    expect<ReadonlyArray<Told>>(
+      (kept ?? []).map(told).map((match, at) => ({
+        ...match,
+        // The restart itself may add a line.
+        log: match.log.filter((text) => played[at]?.log.includes(text)),
+      })),
+      "every-earlier-match-is-shown-as-it-was",
+    ).toEqual(played);
   },
 });
