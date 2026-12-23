@@ -807,7 +807,8 @@ change, the task's completion and the victory.
   takes a live task on a control point before any other, then the task with the
   fewest squads, then the nearest. The next squad is recruited for a control
   point first as well. One that has its two squads holds nobody back from other
-  tasks.
+  tasks. A squad on its way to another base turns to a control point that opens
+  meanwhile (a build brings it into reach), but only to one nearer than its base.
 - **Orders only while in control, for live tasks.** Each second it first
   observes members, waypoints, owners and tasks, then, only if in control,
   gives orders.

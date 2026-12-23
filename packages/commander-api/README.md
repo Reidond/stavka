@@ -23,6 +23,9 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
 | `operator` | `setMode`       | `PUT /v1/sessions/:session_id/factions/:faction/mode`     | `ModeRequest`       | `SessionSummary`   |
 | `operator` | `getDebrief`    | `GET /v1/sessions/:session_id/factions/:faction/debrief`  | —                   | `Debrief`          |
 
+The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `endMission` and
+`rewriteDebrief`, each described below.
+
 ## Decisions
 
 - **The game group carries protocol messages unchanged**, as JSON. The app's
