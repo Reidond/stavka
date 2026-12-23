@@ -43,6 +43,8 @@ interface State {
   confirmed: number;
   /** What the open dialog must say, from what the last confirmation found. */
   result: "stopped" | "nothing" | "failed" | "refused" | null;
+  /** The last read of the list may have failed. */
+  missed: boolean;
   /** The page has read the list since a change that it must show. */
   read: boolean;
   /** The owner has pressed a control. */
@@ -54,6 +56,8 @@ const STOP = "Stop all AI";
 const other = (path: string): string => (path === "/" ? "Open war room" : "Sessions");
 /** Above the bar's ten seconds between two reads. */
 const READ_AGAIN_MS = 12_000;
+/** Above the longest pause after reads that failed. */
+const TRIED_AGAIN_MS = 33_000;
 
 const page = ownerTabHost("/", 6);
 
@@ -66,6 +70,7 @@ export default test<Act, State, { page: typeof page }>({
     granted: false,
     confirmed: 0,
     result: null,
+    missed: false,
     read: false,
     pressed: false,
   }),
@@ -127,11 +132,15 @@ export default test<Act, State, { page: typeof page }>({
         return send({ as: "press", name: other((w.snapshots.page as Snap).look.path) });
       case "broken":
         state.broken = action.broken;
+        state.missed ||= action.broken === "list";
         state.read = false;
         return send({ as: "broken", broken: action.broken });
-      case "wait":
+      case "wait": {
+        const ms = state.missed && state.broken !== "list" ? TRIED_AGAIN_MS : READ_AGAIN_MS;
+        state.missed = state.broken === "list";
         state.read = true;
-        return send({ as: "wait", ms: READ_AGAIN_MS });
+        return send({ as: "wait", ms });
+      }
       case "press": {
         state.pressed = true;
         const { dialog } = (w.snapshots.page as Snap).look;
