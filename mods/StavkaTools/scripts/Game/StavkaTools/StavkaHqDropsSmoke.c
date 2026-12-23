@@ -220,11 +220,11 @@ class StavkaHqDropsSmoke
   }
 
   // Dry ground on the way to the first base, and a place ahead of it in plain view
-  // for the enemy squad.
+  // for the enemy squad. Near first: at 60 m neither squad saw the other.
   bool Field()
   {
     array<float> distances = {400, 500, 600, 300};
-    array<float> aheads = {60, 50, 40, 30};
+    array<float> aheads = {40, 30, 50, 60};
     foreach (float metres : distances)
     {
       for (int turn = 0; turn < 8; turn++)
