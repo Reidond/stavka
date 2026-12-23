@@ -981,7 +981,8 @@ document says `"ok": true`.
   the tick id echoed. The first reply it would not accept ends the run.
 - Follows the addon on retries (5xx, 408, 429, a timeout and an empty-body 400
   are retried with the identical body and its 2, 4, 8 … s backoff; any other
-  4xx stops), on the full snapshot interval a reply sets, and on
+  4xx stops, also the 401 or 403 that the addon waits out for 10 minutes on a
+  session it had connected), on the full snapshot interval a reply sets, and on
   `request_full_snapshot`: where the capture holds a delta, it sends a full
   snapshot folded from the bodies so far (`"body": "synthesized_full"`).
 - Always sends the disconnect last, also after a failure or Ctrl-C.
