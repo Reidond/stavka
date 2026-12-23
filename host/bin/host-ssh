@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# host-ssh — the one way from this checkout to the game host.
+#
+# The scripts beside it, `pnpm mod:*` and rsync (`-e host-ssh`) call it in the
+# place of ssh, with ssh's own arguments. For the host `local`
+# (STAVKA_HOST=local: the operator works on the game host itself, which needs
+# no SSH server for that) it runs the command here as sshd would: with bash, in
+# the home directory, the words joined by spaces. Every other host goes to ssh
+# unchanged.
+set -eu
+# The options of ssh(1), to find the host behind them.
+while getopts ':1246ab:c:e:fgi:kl:m:no:p:qstvxAB:CD:E:F:GI:J:KL:MNO:P:Q:R:S:TVw:W:XYy' _; do :; done
+[ "${!OPTIND:-}" = local ] || exec ssh "$@"
+shift "$OPTIND"
+# No command: a request to a shared connection (-O exit), and there is none.
+[ "$#" -gt 0 ] || exit 0
+cd
+exec bash -c "$*"

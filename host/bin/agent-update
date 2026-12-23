@@ -20,7 +20,8 @@
 set -eu
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-host="${STAVKA_HOST:-silverblue}"
+host="${STAVKA_HOST:-silverblue}" # `local`: this machine is the game host
+PATH="$here:$PATH" # host-ssh, for rsync too
 image="localhost/stavka/host-agent"
 context="stavka/build/agent"
 unit="stavka-host-agent.service"
@@ -34,7 +35,7 @@ for arg in "$@"; do
     *) ref="$arg" ;;
   esac
 done
-on_host() { ssh -o BatchMode=yes -o ConnectTimeout=15 "$host" "$@"; }
+on_host() { host-ssh -o BatchMode=yes -o ConnectTimeout=15 "$host" "$@"; }
 # Restart the unit, wait for the agent to answer, and print what it is.
 restart="systemctl --user restart $unit
 for attempt in 1 2 3 4 5 6 7 8 9 10; do

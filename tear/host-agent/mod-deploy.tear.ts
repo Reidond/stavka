@@ -1,30 +1,27 @@
 // Pass 1. `pnpm mod:deploy` up to the install (`host/agent/README.md` "Builds
 // and retention"): a build the agent can list and install is whole, whatever
 // became of the upload, and has its record. The Host page offers every
-// directory of `builds/` for install. `ssh` runs the remote command line here,
-// and `rsync` copies the addon or loses the link after the first file.
+// directory of `builds/` for install. The operator is at a developer machine or
+// on the host itself; `ssh` runs the remote command line here, and `rsync`
+// copies the addon or stops after the first file.
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
-import { type Bench, benchVariables, makeBench, sameTree, SSH } from "./support/scripts.ts";
+import {
+  type Bench,
+  benchVariables,
+  type Desk,
+  makeBench,
+  RSYNC,
+  sameTree,
+  SSH,
+} from "./support/scripts.ts";
 
 const REPOSITORY = fileURLToPath(new URL("../..", import.meta.url));
-
-const RSYNC = `#!/usr/bin/env node
-const { cpSync, mkdirSync } = require("node:fs");
-const [from, to] = process.argv.slice(-2);
-const target = process.env.HOME + "/" + to.slice(to.indexOf(":") + 1);
-if (process.env.TEAR_UPLOAD === "breaks") {
-  mkdirSync(target, { recursive: true });
-  cpSync(from + "addon.gproj", target + "addon.gproj");
-  process.exit(12);
-}
-cpSync(from, target, { recursive: true });
-`;
 
 /** The agent's CLI in its container: every install succeeds. */
 const PODMAN = `#!/usr/bin/env node
@@ -32,7 +29,7 @@ const [, , , command, build] = process.argv.slice(2);
 if (command === "install") console.log(JSON.stringify({ build, status: "connected" }));
 `;
 
-type Act = { readonly op: "deploy"; readonly upload: "arrives" | "breaks" };
+type Act = { readonly op: "deploy"; readonly upload: "arrives" | "breaks"; readonly desk: Desk };
 
 interface Snap {
   /** What the agent can list: every directory of `builds/` that is a build id. */
@@ -49,7 +46,7 @@ const desk = host<Bench, Act, { readonly exit: number | null; readonly status: u
     return new Promise((done, fail) => {
       const child = spawn("node", ["--import", "tsx", "src/cli.ts", "mod-deploy", "--wait", "0"], {
         cwd: join(REPOSITORY, "tools", "tasks"),
-        env: { ...benchVariables(bench), TEAR_UPLOAD: action.upload },
+        env: { ...benchVariables(bench, action.desk), TEAR_UPLOAD: action.upload },
         stdio: ["ignore", "pipe", "ignore"],
       });
       let stdout = "";
@@ -82,8 +79,14 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
   hosts: { desk },
   state: () => ({ arrived: 0 }),
   choices: (): Choice<Act>[] => [
-    choice<Act>({ op: "deploy", upload: "arrives" }),
-    choice<Act>({ op: "deploy", upload: "breaks" }),
+    generated<Act>(
+      "deploy",
+      g.object({
+        op: "deploy" as const,
+        upload: g.element(["arrives", "breaks"] as const),
+        desk: g.element<Desk>(["away", "on-the-host"]),
+      }) as never,
+    ),
   ],
   act(w, action) {
     if (action.upload === "arrives") w.state.arrived += 1;

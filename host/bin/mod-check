@@ -4,13 +4,14 @@
 # The smoke runner is in the development-only addon mods/StavkaTools, synced
 # with it and loaded only by the scenarios that use it (compile, smoke, chain).
 #
-# Runs on a developer machine, drives the game host over SSH and prints exactly
-# one JSON document on stdout. Exit code: 0 passed, 1 failed, 2 blocked,
-# 3 timeout. Needs bash, ssh, rsync and shasum or sha256sum locally; the host
-# needs rootless Podman and the image and game volume from host/bin/host-setup.
+# Runs on a developer machine and drives the game host over SSH, or on the host
+# itself (--host local). Prints exactly one JSON document on stdout. Exit code:
+# 0 passed, 1 failed, 2 blocked, 3 timeout. Needs bash, ssh (not for local),
+# rsync and shasum or sha256sum here; the host needs rootless Podman and the
+# image and game volume from host/bin/host-setup.
 #
 #   host/bin/mod-check [--scenario smoke|compile|chain|seize|combat|capture|stats] [--timeout SECONDS]
-#                      [--host SSH_ALIAS] [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
+#                      [--host SSH_ALIAS|local] [--fail] [--groups N] [--duration SECONDS] [--ai-limit N]
 #
 # `pnpm mod:check` runs this script and, when no --timeout is given, passes the
 # scenario's own limit from the one list of scenarios
@@ -22,7 +23,8 @@ export LC_ALL=C
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-host="${STAVKA_HOST:-silverblue}"
+host="${STAVKA_HOST:-silverblue}" # `local`: this machine is the game host
+PATH="$here:$PATH" # host-ssh, for rsync too
 scenario="smoke"; timeout_s=240; passthrough=()
 slot_wait_s=1800 # how long an offline scenario waits for a test slot (test-slot)
 while [ "$#" -gt 0 ]; do
@@ -32,7 +34,7 @@ while [ "$#" -gt 0 ]; do
     --timeout) timeout_s="$2"; shift 2 ;;
     --groups|--duration|--ai-limit) passthrough+=("$1" "$2"); shift 2 ;;
     --fail) passthrough+=("$1"); shift ;;
-    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "mod-check: unknown argument $1" >&2; exit 64 ;;
   esac
 done
@@ -76,15 +78,15 @@ tools_hash="$(hash_sources StavkaTools)"
 # Tailscale check fails fast as `blocked` instead of hanging.
 control="${TMPDIR:-/tmp}/stavka-mod-check-$$.sock"
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o "ControlPath=$control" -o ControlPersist=30)
-trap 'ssh "${ssh_opts[@]}" -O exit "$host" >/dev/null 2>&1' EXIT
+trap 'host-ssh "${ssh_opts[@]}" -O exit "$host" >/dev/null 2>&1' EXIT
 
 # The sources go to this run's own directory, so another run's sync cannot change
 # them while this one waits, and from there to the host agent's `sources` and
 # `tools`, so the agent's own `check` (CLI or HTTP) runs the trees synced last. A
 # check of the agent may have the old ones mounted: the new ones take their
 # places whole, and the old ones stay for a day under names of their own.
-err="$(ssh "${ssh_opts[@]}" "$host" "mkdir -p ~/stavka/agent ~/stavka/bin ~/stavka/runs/$run_id/addons" 2>&1)" \
-  || blocked host_unreachable "ssh $host: $(printf '%s' "$err" | tail -n 1)"
+err="$(host-ssh "${ssh_opts[@]}" "$host" "mkdir -p ~/stavka/agent ~/stavka/bin ~/stavka/runs/$run_id/addons" 2>&1)" \
+  || blocked host_unreachable "host-ssh $host: $(printf '%s' "$err" | tail -n 1)"
 place="set -e; cd ~/stavka/agent
 cp -a ~/stavka/runs/$run_id/addons/Stavka sources.$run_id
 cp -a ~/stavka/runs/$run_id/addons/StavkaTools tools.$run_id
@@ -94,29 +96,29 @@ cp -a ~/stavka/runs/$run_id/addons/StavkaTools tools.$run_id
     mv -T \$tree.$run_id \$tree
   done ) 9>sources.lock
 find . -maxdepth 1 -type d \( -name 'sources.*' -o -name 'tools.*' \) -cmin +1440 -exec rm -rf {} +"
-err="$(rsync -a -e "ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/runs/$run_id/addons/Stavka/" 2>&1 \
-      && rsync -a -e "ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/StavkaTools/" "$host:stavka/runs/$run_id/addons/StavkaTools/" 2>&1 \
-      && ssh "${ssh_opts[@]}" "$host" "$place" 2>&1 \
-      && rsync -a -e "ssh ${ssh_opts[*]}" "$here/test-slot" "$host:stavka/bin/test-slot" 2>&1 \
-      && rsync -a -e "ssh ${ssh_opts[*]}" "$repo/host/reforger/run-check.sh" "$host:stavka/bin/run-check" 2>&1)" \
+err="$(rsync -a -e "host-ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/runs/$run_id/addons/Stavka/" 2>&1 \
+      && rsync -a -e "host-ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/StavkaTools/" "$host:stavka/runs/$run_id/addons/StavkaTools/" 2>&1 \
+      && host-ssh "${ssh_opts[@]}" "$host" "$place" 2>&1 \
+      && rsync -a -e "host-ssh ${ssh_opts[*]}" "$here/test-slot" "$host:stavka/bin/test-slot" 2>&1 \
+      && rsync -a -e "host-ssh ${ssh_opts[*]}" "$repo/host/reforger/run-check.sh" "$host:stavka/bin/run-check" 2>&1)" \
   || blocked sync_failed "$(printf '%s' "$err" | tail -n 1)"
 sync_ms=$(( $(now_ms) - t0 ))
 
 # The host enforces its own deadline; this outer limit only covers a lost link.
 # What the run waits for arrives on stderr.
 remote="bash ~/stavka/bin/run-check --run-id $run_id --scenario $scenario --timeout $timeout_s --slot-wait $slot_wait_s --sync-ms $sync_ms --expect-hash $source_hash --expect-tools-hash $tools_hash ${passthrough[*]:-}"
-out="$(ssh "${ssh_opts[@]}" -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$host" "timeout -k 10 $(( slot_wait_s + timeout_s + 60 )) $remote")"
+out="$(host-ssh "${ssh_opts[@]}" -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$host" "timeout -k 10 $(( slot_wait_s + timeout_s + 60 )) $remote")"
 code=$?
 if [ -z "$out" ]; then
   # The link may have dropped while the host finished on its own: the host
   # writes the same document to the run directory, so fetch it once.
   sleep 2
-  out="$(ssh "${ssh_opts[@]}" "$host" "cat ~/stavka/runs/$run_id/result.json" 2>/dev/null)"
+  out="$(host-ssh "${ssh_opts[@]}" "$host" "cat ~/stavka/runs/$run_id/result.json" 2>/dev/null)"
 fi
 if [ -z "$out" ]; then
   # Never leave a container behind when the remote side died without reporting.
   # This run's only, by its label: the name can be another caller's run by now.
-  ssh "${ssh_opts[@]}" "$host" "podman ps -aq --filter label=stavka.run=$run_id | xargs -r podman rm -f -t 0" >/dev/null 2>&1
+  host-ssh "${ssh_opts[@]}" "$host" "podman ps -aq --filter label=stavka.run=$run_id | xargs -r podman rm -f -t 0" >/dev/null 2>&1
   blocked remote_failed "run-check produced no result (exit $code)"
 fi
 printf '%s\n' "$out"
