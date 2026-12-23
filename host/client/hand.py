@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env -S uv run --no-project --offline --no-python-downloads python
 """client-hand: the keyboard and mouse of the game client's display.
 
   client-hand serve SOCKET      make the devices and take orders on SOCKET
@@ -128,6 +128,7 @@ def read_step(line):
     """One step as (name, arguments, the least time it takes in ms)."""
     if not isinstance(line, str) or not line.strip():
         raise Refused("a step is a line of text")
+    line = line.lstrip()
     name, *words = line.split()
     n = len(words)
 
@@ -148,7 +149,7 @@ def read_step(line):
         held = ms(words[1]) if n == 2 else PRESS_MS
         return "key", (chord(words[0]), held), held
     if name == "text":
-        text = line.split(None, 1)[1] if n else ""
+        text = line[len(name) + 1 :]  # spaces at either end are part of it
         if not 1 <= len(text) <= 200 or not all(32 <= ord(c) < 127 for c in text):
             raise Refused("text is 1 to 200 plain characters")
         return name, (text,), 40 * len(text)

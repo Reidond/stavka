@@ -208,7 +208,10 @@ fi"
     fi
     on_host "[ -f ~/$src/SHA256SUMS ]" \
       || { echo "game-client: $id has not been stopped; nothing to stage" >&2; exit 70; }
-    rsync -a --chmod=D700,F600 --exclude recorder.pid -e "$ssh_cmd" "$host:$src/" "$dest/"
+    # The videos never change after the stop. The small files beside them do, and
+    # one that was written again within the same second has the same time.
+    rsync -a --chmod=D700,F600 --include 'video.*' --exclude '*' -e "$ssh_cmd" "$host:$src/" "$dest/"
+    rsync -a --ignore-times --chmod=D700,F600 --exclude 'video.*' --exclude recorder.pid -e "$ssh_cmd" "$host:$src/" "$dest/"
     ( cd "$dest" && sha256sum --check --quiet --strict SHA256SUMS ) \
       || { echo "game-client: staged $id in $dest does not match its SHA256SUMS" >&2; exit 70; }
     echo "game-client: staged $id in $dest, checksums match"

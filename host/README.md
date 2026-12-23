@@ -511,7 +511,7 @@ recordings; never committed).
   them, `show steam` and `show game` switch.
 - **Signing in to Steam.** Nobody types a password here. Steam's sign-in window
   shows a QR code for Steam's mobile app: `steam`, then `shot signin
-  /tmp/signin.png`, and give the owner that picture privately; he scans it with
+  /tmp/signin.png`, and give the owner that picture privately. They scan it with
   the app (Steam Guard, "Scan a QR code") within about a minute, before Steam
   replaces the code. Steam keeps its own session in `~/stavka/client/home`, so
   this is needed again only when that session ends. No tool here enters, reads
@@ -589,7 +589,7 @@ recordings; never committed).
   of possibly unauthorized client.`: the client did not come through
   Bohemia's backend, so it has no identity there. On 2026-12-11 the connection
   got as far as the checksum test. In a running match (same day, game
-  1.9.0.42) the identity of zero changed nothing for the player: he had his
+  1.9.0.42) the identity of zero changed nothing for the player: they had their
   Steam name, chose the Soviet Army, joined a playable group, was made its
   leader and deployed.
 - **The GPU.** `--device /dev/dri`, Mesa in the image, nothing on the host.
@@ -626,7 +626,7 @@ devices at a time.
   is a toggle, not a hold. What it offers is decided when it opens: with the
   crosshair on a friendly AI soldier a few metres away its top item is
   **Recruit**, or **Remove from group** for a soldier already recruited;
-  otherwise neither is there. Recruiting needs the player to lead his group.
+  otherwise neither is there. Recruiting needs the player to lead their group.
   While the menu is open the pointer chooses the item, not the view: move it
   onto the item, check the highlight in a screenshot, then click. To close the
   menu without an order, bring the pointer back to the centre and press grave
@@ -709,7 +709,7 @@ of it"), with a real client on the live server. Run on 2026-12-11, game
    until the player lets go". The line names the squad the soldier belongs
    to; both soldiers recruited in the run were the Commander's. While the
    soldier is held, no `[Stavka] Order` line names the squad.
-3. **Dismiss.** Crosshair on him, commanding menu, Remove from group:
+3. **Dismiss.** Crosshair on the soldier, commanding menu, Remove from group:
 
    ```text
    [Stavka] Group g-c<epoch>-<n>: no player has it any more (was player_recruited_member); 1 soldiers rejoined, the Commander controls it again.
@@ -719,7 +719,7 @@ of it"), with a real client on the live server. Run on 2026-12-11, game
    orders it again", and the squad is named in an order of the next batch
    (nine seconds later in the run).
 4. **Recruit, then leave.** Recruit a soldier again and leave from the pause
-   menu while holding him. The server logs `Player disconnected:
+   menu while the soldier is recruited. The server logs `Player disconnected:
    connectionID=0` and, within a fifth of a second, the same "no player has
    it any more" line; the next batch orders the squad again.
 

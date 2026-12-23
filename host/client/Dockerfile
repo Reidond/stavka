@@ -6,6 +6,8 @@
 # it. No game files, no Steam account and no credentials: Steam's own state and
 # library live in ~/stavka/client/home on the host, mounted at /home/player.
 ARG FEDORA=45
+FROM ghcr.io/astral-sh/uv:0.5.11 AS uv
+
 FROM registry.fedoraproject.org/fedora:${FEDORA}
 
 # Steam is in RPM Fusion's nonfree repository; it pulls the 32-bit libraries
@@ -39,10 +41,18 @@ ENV PRESSURE_VESSEL_FILESYSTEMS_RO=/addons
 # tools, its Xwayland for Steam and the game.
 ENV LANG=en_US.UTF-8 \
     HOME=/home/player \
+    UV_CACHE_DIR=/tmp/uv-cache \
     XDG_RUNTIME_DIR=/tmp/xdg-runtime \
     WAYLAND_DISPLAY=wayland-1 \
     SWAYSOCK=/tmp/xdg-runtime/sway.sock \
     DISPLAY=:0
+
+# client-hand runs through uv (AGENTS.md: Python only through uv) with the
+# image's own python3. It has no packages, and nothing is downloaded.
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PYTHON=/usr/bin/python3 \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_OFFLINE=1
 
 COPY sway.conf /etc/stavka/sway.conf
 COPY session.sh /usr/local/bin/client-session
