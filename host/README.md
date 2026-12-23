@@ -299,7 +299,7 @@ The limit is the run's own deadline (`check.sh --timeout`): a run that has
 not finished by then ends as `timeout`. Whoever started the container waits
 30 s longer and then removes it; a run removed that way is `blocked`
 (`check_hung`) from `mod-check` and `timeout` from the agent. The agent holds
-its `check` lock for the limit plus 150 s.
+its `check` lock for the limit plus 180 s.
 
 Measured through the agent (`host-agent check <scenario>`, version 0.4.0) on
 2026-12-11, game 1.9.0.47, while the host also ran the public server and
@@ -844,8 +844,7 @@ captured session (`captures/arma-1.9.0.47` by default) against the deployment
 as the addon would, through Cloudflare Access, the app's game ingress and the
 Commander. It runs from a developer machine, not on this host. It is an
 explicit operator action: it sends real requests with the game server's
-credentials, and it is not part of `pnpm verify` or CI, where only its tests
-run, against an in-process fake origin.
+credentials, and it is not part of `pnpm verify` or CI.
 
 ### Once: the service token and the bearer
 

@@ -28,7 +28,7 @@ is never resolved.
 | `src/workers-ai-backend.ts` | Layer over `env.AI.run` for Jev and Anthropic models                            |
 | `src/anthropic-classify.ts` | Classify on an Anthropic model: the prompt, the token bound, reading the reply  |
 | `src/replay-backend.ts`     | Layer that answers only from `ReplayCase` recordings                            |
-| `src/detached-calls.ts`     | Starts Anthropic calls from the alarm, with a bounded wait                      |
+| `src/detached-calls.ts`     | Starts every model call from the alarm, with a bounded wait                     |
 | `src/*-repository.ts`       | All SQL: tier mapping, idempotency records, daily usage, provider observations  |
 | `src/config.ts`             | Effect Config, with the proposed tiers and the price table                      |
 | `src/service.ts`            | Library entry (`@stavka/inference/service`) for in-process use under Node       |
@@ -56,7 +56,7 @@ There is no secret. The Anthropic key lives in AI Gateway's key store
 gateway, and never reaches this Worker, so it cannot be returned or logged.
 The secret alone is not enough: the gateway also needs a provider entry for
 it. Adding the key on the gateway's Provider Keys page creates both; a secret
-made with `wrangler secrets-store` needs
+made with `cf secrets-store` needs
 `cf ai-gateway gateways providers create <gateway id> --provider-slug anthropic --alias default --default-config`
 afterwards, and `cf ai-gateway gateways providers test <entry id> --gateway-id <gateway id>`
 checks it.
@@ -394,14 +394,10 @@ still assumptions:
 - Whether the binding returns Jev's run object, as the gateway logged it, or
   only its `result`. Both are read, and the probe that read "ok" does not
   say which arrived.
-- Only a `noul` answer has been seen from the deployment. `choice` and
-  `score` answers are read as Cloudflare's schema gives them.
 - What a run that did not complete looks like: its states other than
   `Completed` and the form of its `error` are not documented. A text, an
   object with `message`, or any other JSON is quoted in the failure.
-- Jev's latency for the caller, which adds the wait for the alarm to the
-  150 ms at the provider, against the 2 second target, and its accuracy on
-  recorded squad situations (S11).
+- Jev's accuracy on recorded squad situations (S11).
 - Classify on `anthropic/claude-haiku-5.5` has not been called. Open: that
   the binding passes `thinking: {"type": "disabled"}` through, that Haiku
   returns the bare JSON object the prompt asks for, that `classifyMaxTokens`
