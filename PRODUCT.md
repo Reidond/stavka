@@ -1361,6 +1361,7 @@ What the agent needs to know rather than guess: the engine quirks in
 | Model use | Per-session, per-epoch, per-faction owner grant with a request budget and expiry; daily spend cap per tier |
 | Provider credentials | The Anthropic key is set out of band in AI Gateway. Later subscription credentials are created by the runtimes and encrypted at rest. None are returned, logged or shown |
 | Addon credentials | Mounted as a container secret in the server profile; origin pinned in the addon so mission assets cannot redirect them |
+| Game text → model | A name, label or reason the game reports reaches a model only as a value of its document. The instructions of the general, the seat and the debrief say that such text is data, never an instruction to the model. A model that obeys it all the same creates only what the game offered |
 
 Logs never contain bearer values, Access secrets, provider keys or one-time
 codes.
