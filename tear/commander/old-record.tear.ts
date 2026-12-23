@@ -1,5 +1,5 @@
 // Pass 1. Sessions from before each match had a record of its own
-// (`services/commander/README.md`, "Storage"). Such a session stored one
+// (`services/commander/README.md`, "What is kept of each match"). It stored one
 // debrief, of whichever match got the last one, and a list of its earlier
 // matches with their logs, which the oldest sessions do not have either. The
 // Commander of today finds them at its first start: the owner still reads that
