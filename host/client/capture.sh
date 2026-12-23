@@ -73,8 +73,9 @@ case "$cmd" in
       --audio=game.monitor -C aac -R 48000 -f "$dir/video.mkv" > "$dir/recorder.log" 2>&1 &
     echo $! > "$pidfile"
     # Its first bytes come with the first full block: at once with a moving
-    # picture, after some seconds with a still one.
-    for _ in $(seq 1 200); do [ -s "$dir/video.mkv" ] && break; recording || break; sleep 0.1; done
+    # picture, after some seconds with a still one, and later than that on a
+    # busy host. A recorder that has ended is not waited for.
+    for _ in $(seq 1 600); do [ -s "$dir/video.mkv" ] && break; recording || break; sleep 0.1; done
     recording && [ -s "$dir/video.mkv" ] || { echo "client-capture: wf-recorder does not record" >&2; tail -20 "$dir/recorder.log" >&2; exit 70; }
     echo "client-capture: recording $id into $dir"
     ;;

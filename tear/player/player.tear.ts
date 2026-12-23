@@ -28,6 +28,7 @@ const NONSENSE: ReadonlyArray<Call> = [
   run("turn", "north"),
   run("walk", "100"),
   run("board"),
+  run("watch", "soon"),
 ];
 /** With `--help` a command only says what there is. */
 const HELP: ReadonlyArray<Call> = [

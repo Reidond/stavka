@@ -19,6 +19,11 @@ class StavkaSnapshot
   // mission carries it whole from then on.
   string outcomeJson;
 
+  // What Build made; whoever calls it empties this first. A function that a
+  // script error leaves gives back what it gave last time, here an older tick
+  // or the other side's, so nothing sends what Build returns.
+  string message;
+
   void StavkaSnapshot(StavkaGroups groups) { registry = groups; }
 
   static string Join(array<string> values)
@@ -126,7 +131,10 @@ class StavkaSnapshot
     string hqJson;
     if (registry.hq)
     {
-      hqJson = ",\"hq\":" + registry.hq.ToJson();
+      registry.hq.message = "";
+      registry.hq.ToJson();
+      if (registry.hq.message.IsEmpty()) return "";
+      hqJson = ",\"hq\":" + registry.hq.message;
       registry.hq.endedSent = registry.hq.endedJson.Count();
     }
     string resources = "{\"manpower\":" + config.manpower.ToString() + ",\"vehicle_pool\":0,\"reinforcement_cooldown_seconds\":0,\"max_active_units\":" + registry.SquadCap().ToString() + "}";
@@ -134,13 +142,17 @@ class StavkaSnapshot
       + ",\"full_snapshot_interval\":" + config.fullInterval.ToString() + ",\"sergeant_reports\":[],\"events\":" + Join(registry.events)
       + ",\"command_results\":" + Join(receiptJson);
     if (full)
-      return body + ",\"type\":\"full\",\"snapshot\":{\"mission\":" + MissionJson() + ",\"objectives\":" + Join(objectiveJson)
+    {
+      message = body + ",\"type\":\"full\",\"snapshot\":{\"mission\":" + MissionJson() + ",\"objectives\":" + Join(objectiveJson)
         + ",\"friendly_groups\":" + Join(groupJson) + ",\"known_enemies\":" + Join(contactJson) + ",\"resources\":" + resources + hqJson + "}}";
+      return message;
+    }
     body += ",\"type\":\"delta\",\"since_tick\":" + acknowledgedTick.ToString() + ",\"changes\":{\"mission\":" + MissionJson();
     body += ",\"groups_upserted\":" + Join(groupJson) + ",\"groups_moved\":" + Join(moved) + ",\"groups_destroyed\":" + Join(destroyed);
     body += ",\"objectives_upserted\":" + Join(objectiveJson) + ",\"objectives_removed\":" + Join(removedObjectives);
     body += ",\"known_enemies_upserted\":" + Join(contactJson) + ",\"known_enemies_expired\":" + Join(expiredContacts);
-    return body + ",\"resources\":" + resources + hqJson + "}}";
+    message = body + ",\"resources\":" + resources + hqJson + "}}";
+    return message;
   }
 
   void Acknowledge(int tick)

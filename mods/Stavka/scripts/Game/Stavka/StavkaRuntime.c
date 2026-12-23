@@ -244,7 +244,9 @@ class StavkaRuntime
       else
       {
         pendingPath = "/api/tick";
-        pendingBody = snapshot.Build(tick, forceFull);
+        snapshot.message = "";
+        snapshot.Build(tick, forceFull);
+        pendingBody = snapshot.message;
         if (ended && endTick < 0) endTick = tick;
       }
     }
@@ -255,8 +257,9 @@ class StavkaRuntime
   {
     if (pendingBody.IsEmpty())
     {
-      active = false;
-      Print(Tag() + "Empty protocol envelope; bridge stopped before POST. Tick " + tick.ToString(), LogLevel.ERROR);
+      // A script error cut it off. The next try builds it again.
+      Print(Tag() + "No message to send: " + pendingPath + " tick " + tick.ToString() + " could not be built; the script error is above.", LogLevel.ERROR);
+      Fail(0, true);
       return;
     }
     if (pendingBody.Length() > StavkaWire.MAX_BYTES)
@@ -287,6 +290,17 @@ class StavkaRuntime
         // this tick and its exact pending body; never retry other 400 errors.
         Print("[Stavka] Server received an empty body; retrying retained payload.", LogLevel.WARNING);
         Fail(0);
+        return;
+      }
+      if (pendingPath == "/api/tick" && StavkaWire.Unreadable(status, body))
+      {
+        // A script error can leave an empty text in one tick. The Commander
+        // never saw it, so the next try builds the same tick again.
+        Print(Tag() + "Tick " + tick.ToString() + " was not a valid message and is built again; a script error may be above.", LogLevel.ERROR);
+        pendingBody = "";
+        // The app looks at the keys first, so it accepts them.
+        keysRefused = false;
+        Fail(0, true);
         return;
       }
       Fail(status);
@@ -416,7 +430,9 @@ class StavkaRuntime
     if (pendingPath == "/api/tick" && !grantEnded && hq && hq.yielded && !hq.released && !hq.granted) nextRequest = registry.Now() + Math.Max(config.interval, HQ_GRANT_WAIT_SECONDS);
   }
 
-  void Fail(int status)
+  // `ours`: the addon had no valid message, which the caller has said; the
+  // service is not to blame for it.
+  void Fail(int status, bool ours = false)
   {
     busy = false;
     generation++;
@@ -448,7 +464,7 @@ class StavkaRuntime
       return;
     }
     // Once for an outage, not for every retry.
-    if (failures == 0 && !keys) Print(Tag() + config.Waiting(status), LogLevel.WARNING);
+    if (failures == 0 && !keys && !ours) Print(Tag() + config.Waiting(status), LogLevel.WARNING);
     failures++;
     float delay = Math.Min(60, Math.Pow(2, Math.Min(failures, 6)));
     nextRequest = registry.Now() + delay;
@@ -467,8 +483,10 @@ class StavkaRuntime
     // a silent session and its grant, and answers a tick it already has with
     // the stored reply, so nothing here starts a new epoch or connects again.
     if (hq.yielded) return;
-    Print(Tag() + "HQ: Commander unreachable after " + failures.ToString() + " attempts; the bridge keeps trying.", LogLevel.ERROR);
-    hq.Yield("Commander unreachable");
+    string why = "Commander unreachable";
+    if (ours) why = "no valid tick";
+    Print(Tag() + "HQ: " + why + " after " + failures.ToString() + " attempts; the bridge keeps trying.", LogLevel.ERROR);
+    hq.Yield(why);
   }
 
   // The stock mission's result as the game ended it, for this bridge's side:

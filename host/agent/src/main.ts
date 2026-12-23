@@ -13,6 +13,17 @@ import { HostApiLive } from "./http";
 import { PodmanLive } from "./podman-live";
 import { StoreLive } from "./store";
 
+/**
+ * A connection the agent closes while a caller sends the next request on it
+ * loses that request, and the caller cannot repeat an install or a restart: it
+ * does not know whether the agent got it. So the callers close first. Node
+ * would close after 5 s; `cloudflared` keeps an idle connection for 90 s, and
+ * Cloudflare's own proxies for up to 15 min.
+ */
+const KEEP_IDLE_CONNECTION = Duration.minutes(16);
+const createAgentServer = () =>
+  createServer({ keepAliveTimeout: Duration.toMillis(KEEP_IDLE_CONNECTION) });
+
 class UsageError extends Data.TaggedError("UsageError")<{ readonly message: string }> {}
 
 const HostLayer = HostLive.pipe(
@@ -61,7 +72,9 @@ const serve = Effect.gen(function* () {
   );
   yield* Effect.forkDetach(followBridge);
   const server = HttpRouter.serve(HostApiLive.pipe(Layer.provide(authLayer(bearer)))).pipe(
-    Layer.provide(NodeHttpServer.layer(createServer, { host: settings.host, port: settings.port })),
+    Layer.provide(
+      NodeHttpServer.layer(createAgentServer, { host: settings.host, port: settings.port }),
+    ),
     Layer.provide(HostLayer),
   );
   return yield* Layer.launch(server);

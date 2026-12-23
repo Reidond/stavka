@@ -913,12 +913,15 @@ places. A body over a limit is refused whole (400, or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
-the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
-resent up to three times, and for a 401 or 403 on a session that was connected,
-which is retried in the same way for ten minutes before it stops the bridge
-(a key that is being replaced is refused for a while). Each case is one line in
-the server log (`mods/Stavka/README.md`, "When Stavka does not command"). In a native-seat epoch three failed requests in a
-row lend the seat to the game's AI commander until the Commander answers.
+the operator fixes configuration, with three exceptions. A 400
+`EMPTY_REQUEST_BODY` is resent up to three times. A 401 or 403 on a session that
+was connected is retried in the same way for ten minutes before it stops the
+bridge (a key that is being replaced is refused for a while). A tick the app
+could not read (400 `MALFORMED_BODY` or `INVALID_MESSAGE`) never reached the
+Commander: the addon builds it again under the same tick id, with the same
+back-off. Each case is one line in the server log (`mods/Stavka/README.md`,
+"When Stavka does not command"). In a native-seat epoch three failed requests in
+a row lend the seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
 
@@ -1086,8 +1089,11 @@ faction's players see it in their task list and on the map. While the bridge is
 healthy the game's automatic fill is paused for that faction. Everything the
 direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
-the model's intent in one line under it, and the side's players get a popup when
-Stavka takes, hands over or takes back the seat. The other side is told neither.
+the model's intent in one line under it, and below that, in the addon's own
+words, where its squads and truck are going and what a squad it bought just now cost.
+The side's players get a popup when Stavka takes, hands over or takes back the
+seat, and at a spawn with what the general wants if that is new. The other side
+is told once that Stavka commands its enemy, and never what the general wants.
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.

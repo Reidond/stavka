@@ -171,7 +171,7 @@ export const player = () =>
     async open() {
       const root = mkdtempSync(join(tmpdir(), "tear-player-"));
       mkdirSync(dirname(report(root)), { recursive: true });
-      const world = { commander: { US: 0, USSR: 0 }, tasks: [], squads: [], near: [] };
+      const world = { commander: { US: 0, USSR: 0 }, bases: [], tasks: [], squads: [], near: [] };
       const now = Date.now() / 1000;
       writeFileSync(
         report(root),
