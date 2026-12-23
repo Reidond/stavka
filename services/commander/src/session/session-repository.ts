@@ -1,3 +1,4 @@
+import { EarlierMatch } from "@stavka/commander-api";
 import type { Command, GameEvent, ReceiptStatus, TickResponse } from "@stavka/protocol";
 import { Context, Data, Effect, Layer, Schema } from "effect";
 
@@ -48,6 +49,9 @@ export interface SessionRepositoryShape {
   readonly clearMap: Read<void>;
   readonly loadDebrief: Read<DebriefDoc | null>;
   readonly saveDebrief: (debrief: DebriefDoc) => Read<void>;
+  /** Newest first. */
+  readonly loadEarlierMatches: Read<ReadonlyArray<EarlierMatch>>;
+  readonly saveEarlierMatches: (matches: ReadonlyArray<EarlierMatch>) => Read<void>;
 
   readonly findTickReply: (epoch: number, tickId: number) => Read<StoredTickReply | null>;
   readonly saveTickReply: (
@@ -285,6 +289,7 @@ export const makeSessionRepository = (
     const tactical = document("tactical", Tactical);
     const map = document("map", StoredMap);
     const debrief = document("debrief", DebriefDoc);
+    const earlierMatches = document("earlier_matches", Schema.Array(EarlierMatch));
 
     const decisionOf = (row: SqlRow): DecisionRecord =>
       JSON.parse(text(row, "record")) as DecisionRecord;
@@ -301,6 +306,8 @@ export const makeSessionRepository = (
       clearMap: map.clear,
       loadDebrief: debrief.load,
       saveDebrief: debrief.save,
+      loadEarlierMatches: earlierMatches.load.pipe(Effect.map((matches) => matches ?? [])),
+      saveEarlierMatches: earlierMatches.save,
 
       findTickReply: (epoch, tickId) =>
         run(

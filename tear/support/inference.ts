@@ -48,6 +48,11 @@ interface RequestCall {
   readonly withinMs?: number;
   /** Inference only: the caller drops the request after this long (status 0). */
   readonly giveUpAfterMs?: number;
+  /**
+   * Inference only: the alarm that sends its call comes this much late. The
+   * reply is read when it has come.
+   */
+  readonly lateAlarmMs?: number;
   /** The service restarts once the provider has this request's call, if it makes one. */
   readonly restart?: boolean;
 }
@@ -112,7 +117,7 @@ export interface Snap {
   readonly usage: Readonly<Record<string, UsageDelta>>;
   /** What probes used since then, on any model. */
   readonly probes: Spent;
-  /** Of both, the calls that were open when the service restarted. */
+  /** Of both, the calls whose cost was never learned: a restart or a timeout ended them. */
   readonly lost: Spent;
   /** The mapping as `GET /models/tiers` shows it. */
   readonly tiers: Readonly<Record<Tier, SavedTier | null>>;
@@ -264,7 +269,7 @@ const unfill = (value: unknown, prefix: string): unknown =>
 const request = (trial: Trial, call: { readonly as: "inference" | "operator" } & RequestCall) => {
   const body = fill(call.body, trial.prefix);
   return call.as === "inference"
-    ? trial.stack.inference(call.method, call.path, body, call.giveUpAfterMs)
+    ? trial.stack.inference(call.method, call.path, body, call.giveUpAfterMs, call.lateAlarmMs)
     : trial.stack.operator(call.method, call.path, body);
 };
 
@@ -362,6 +367,7 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   const reply = await asked;
   const elapsed = Date.now() - started;
   const lost = machine === null ? 0 : await machine.stop();
+  if (call.lateAlarmMs !== undefined) await sleep(call.lateAlarmMs - elapsed);
   const seen = await trial.stack.modelCallsWith(marker, before);
   return {
     status: reply.status,

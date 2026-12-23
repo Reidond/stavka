@@ -64,7 +64,7 @@ function TierEditor(props: {
   /** `undefined` while usage has not been read: unknown is not zero. */
   readonly spentToday: Record<Tier, number> | undefined;
   readonly now: number;
-  /** After a save or a probe: both change what the service reports. */
+  /** After a save or a probe, also one that failed: its probes were made and counted. */
   readonly onChanged: () => void;
 }) {
   const [drafts, setDrafts] = useState(() => draftsFrom(props.mapping));
@@ -72,7 +72,7 @@ function TierEditor(props: {
   const [probing, setProbing] = useState<Tier | null>(null);
   const save = useAction(
     (api, payload: TierSettings) => api.models.putTiers({ payload }),
-    props.onChanged,
+    undefined,
     SAVE_TIMEOUT_MS,
   );
   const probe = useAction(
@@ -80,10 +80,7 @@ function TierEditor(props: {
       api.models
         .probe({ payload: { operation: TIER_OPERATION[tier], model: drafts[tier].model.trim() } })
         .pipe(Effect.map((result) => ({ tier, result }))),
-    ({ tier, result }) => {
-      setProbes((current) => ({ ...current, [tier]: result }));
-      props.onChanged();
-    },
+    ({ tier, result }) => setProbes((current) => ({ ...current, [tier]: result })),
     PROBE_TIMEOUT_MS,
   );
   // A saved mapping replaces what was typed, probed and refused here before it.
@@ -98,10 +95,15 @@ function TierEditor(props: {
   const settings = settingsFrom(drafts);
   const edit = (tier: Tier, change: Partial<Draft>) =>
     setDrafts({ ...drafts, [tier]: { ...drafts[tier], ...change } });
+  const runSave = async (payload: TierSettings) => {
+    await save.run(payload);
+    props.onChanged();
+  };
   const runProbe = async (tier: Tier) => {
     setProbing(tier);
     await probe.run(tier);
     setProbing(null);
+    props.onChanged();
   };
 
   return (
@@ -203,7 +205,7 @@ function TierEditor(props: {
           variant="primary"
           disabled={settings === undefined}
           loading={save.pending}
-          onClick={() => (settings === undefined ? undefined : void save.run(settings))}
+          onClick={() => (settings === undefined ? undefined : void runSave(settings))}
         >
           Save mapping
         </Button>

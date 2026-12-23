@@ -400,9 +400,10 @@ within 300 s of the bridge starting (`HQ_GRANT_WINDOW_SECONDS`), the seat is
 lent to the game's AI commander (`StavkaHq.Yield`): its own fill makes the
 tasks and a player may take the role, as in a game without the addon. The
 bridge goes on with one tick every 30 s (`HQ_GRANT_WAIT_SECONDS`), so a grant
-given at any time of the match still takes the seat, within half a minute. Each
-mission needs its own grant, and a world the process loads again is a new
-mission, so this is also what a second match of an evening does.
+given at any time of the match still takes the seat, within half a minute. A
+world the process loads again is a new mission. A second match of an evening
+does the same, unless the first one's grant covers later missions too
+(`PRODUCT.md` section 5.3): then its first reply says `llm`.
 
 **When a grant ends.** A reply after a grant says `rule`: the grant expired, was
 revoked, spent its requests or was switched to rules. The seat is lent in the
@@ -485,6 +486,50 @@ the log:
 [Stavka] HQ: takeover; the USSR map header reads AI (Stavka) at r1.
 [Stavka] HQ: the USSR map header is the game's own again.
 ```
+
+**What the general wants.** Under the commander's name in the same header the
+players of the side read the general's own sentence, such as "Take Laruns, then
+the relay on the hill." It comes with the tick reply
+(`commander_status.intent`, "What the seat wants" in
+`packages/protocol/README.md`) and is there only while Stavka is in control.
+`StavkaWire.IsPlayersLine` lets through one line of plain text, and the widget
+looks up no string table, so nothing in it is read as markup.
+
+The line is no replicated property. The server sends it to each player of the
+side alone (`SCR_CampaignFactionCommanderPlayerComponent.StavkaSendIntent`, an
+owner RPC), looks once a second who is on which side, and takes it back from a
+player who leaves the side. The other side's machines never receive it. The
+server's log and the client's:
+
+```text
+[Stavka] HQ: the players of US read: Take Laruns, then the relay on the hill.
+[Stavka] HQ intent for this player (US): Take Laruns, then the relay on the hill.
+```
+
+**What the players of the side are told.** A player whose side Stavka commands
+sees the game's own popup (`SCR_PopUpNotification`, the one of a new
+objective), for 8 s:
+
+| When                                                  | Popup                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Stavka took the seat, or the player joined after that | **Stavka's AI commands your side** A language model chooses your side's new objectives.                 |
+| The seat is lent to the game's AI, or given back      | **The game's AI commands your side for now** Stavka's AI gives no orders until it is back.              |
+| A player took the role from Stavka                    | **Stavka's AI has handed over command** It gives no orders while a player commands your side.           |
+| Stavka is back                                        | **Stavka's AI commands your side again** A language model chooses your side's new objectives.           |
+
+- A new holder is told of after 30 s in the seat, a player after 5 s. So a lapse
+  of half a minute says nothing.
+- After a notice the next one waits 180 s, and is not shown when the seat is back
+  by then. Only that a player took over does not wait.
+- What passes between the game's AI and a player is left to the game, which has a
+  radio line for it. A side Stavka never commanded is told nothing.
+
+Each client decides this for its own player from the replicated bit and the
+game's commander id (`StavkaHqSeatComponent.TellPlayer`, `StavkaHqSeatNotice`).
+The server sends nothing for it, and the other side's players see nothing. The
+player's own setting "show notifications" turns it off, and an open map covers
+it, as with every popup of the game. The client's log has the line
+`[Stavka] HQ notice to this player (US): …`.
 
 **Start parameters.** These override the profile for one game process, so an
 isolated server can use the operator's profile read-only: `-stavkaHqMode 1`,

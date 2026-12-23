@@ -13,6 +13,7 @@ import {
   MissionOutcome,
   MissionState,
   ObjectiveState,
+  PlayersLine,
   type ReceiptStatus,
   Resources,
 } from "@stavka/protocol";
@@ -242,6 +243,14 @@ export const Meta = Schema.Struct({
    * run of changes that began at `since_ms` (`hqSettledAt`). Optional, as above.
    */
   hq_changing: Schema.optionalKey(Schema.Struct({ since_ms: Nat, last_at_ms: Nat })),
+  /**
+   * The native seat's last applied intent, as its side's players read it, and
+   * the grant it was decided under: another grant does not show it. Optional,
+   * as above.
+   */
+  hq_intent: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ granted_at_ms: Nat, line: PlayersLine })),
+  ),
   /**
    * When the session's last classify round was sent; the next waits
    * `sergeantRoundMs`. Optional, as above.

@@ -21,7 +21,7 @@ import {
   SessionControls,
   TickAge,
 } from "../components/session-controls";
-import { useOverview } from "../components/status-chips";
+import { useHostGlance, useOverview } from "../components/status-chips";
 import { ago, count } from "../format";
 import { serverTone } from "../host-view";
 import { Button } from "../kit/button";
@@ -71,8 +71,12 @@ function Metric(props: {
   );
 }
 
-function OverviewStrip({ overview }: { readonly overview: Overview }) {
-  const { status, bridgeStopped, groups, llm, degraded, sessionsFailed, spend, calls } = overview;
+function OverviewStrip(props: {
+  readonly overview: Overview;
+  readonly host: ReturnType<typeof useHostGlance>;
+}) {
+  const { groups, llm, degraded, sessionsFailed, spend, calls } = props.overview;
+  const { status, bridgeStopped } = props.host;
   const server = status?.reachable ? status.server : undefined;
   const players = server?.player_count;
   return (
@@ -353,6 +357,7 @@ function History(props: {
 
 export function SessionsPage() {
   const overview = useOverview(5000);
+  const host = useHostGlance();
   const { sessions, groups, now, sessionsFailed } = overview;
   const history = [...groups.disconnected, ...groups.ended];
   return (
@@ -364,12 +369,17 @@ export function SessionsPage() {
             {sessions.updatedAt === undefined ? null : (
               <span>Updated {ago(sessions.updatedAt, now)}</span>
             )}
-            <Button onClick={overview.refresh}>
+            <Button
+              onClick={() => {
+                overview.refresh();
+                host.refresh();
+              }}
+            >
               <ArrowClockwiseIcon aria-hidden size={15} /> Refresh
             </Button>
           </div>
         </header>
-        <OverviewStrip overview={overview} />
+        <OverviewStrip overview={overview} host={host} />
         {sessions.error === undefined ? null : (
           <FailureBanner
             title={

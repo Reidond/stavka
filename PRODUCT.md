@@ -300,13 +300,13 @@ used and latency.
   to 5 seconds) is `failed` with its own message and is never sent from the
   request instead.
 - `request_id` is idempotent for 24 hours: a repeat returns the stored result.
-- Each tier carries an owner-set daily spend cap; reaching it returns
-  `limited`. The most that the calls under way can cost counts against the
-  next one, so a day ends above the cap by less than one call. A call that was
-  open when the service restarted counts as that most, because its cost is
-  never learned, and the Models page says so. Probes are counted apart and have
-  a daily cap of their own of $1. A model without a price cannot be saved or
-  probed.
+- Each tier carries an owner-set daily spend cap; reaching it returns `limited`.
+  The most that the calls under way can cost counts against the next one, so a
+  day ends above the cap by less than one call. A call that timed out, or was
+  open when the service restarted, counts as the most it can have cost, because
+  its cost is never learned, and the Models page says so. Probes are counted
+  apart and have a daily cap of their own of $1. A model without a price cannot
+  be saved or probed.
 - There is no automatic fall-through between providers or from a subscription
   to metered billing. The fallback is always the rule commander.
 
@@ -702,6 +702,13 @@ order, still open and failed, so the debrief does not call one the other.
 - The game loads the next mission about a minute after the last one ended. The
   last debrief stays readable and exportable then, marked with its epoch, until
   the next one is written.
+- The session keeps the last 20 matches before the current one: how each ended,
+  as the game reported it, and the session's log it had (at most 50 lines). A
+  start of the game with no tick and no result is not kept, also under a grant:
+  a server that crashes at every start would push the real matches out. The log
+  and the result of the current match hold nothing of them. *Away decision,
+  2026-12-23.* Before it a restart emptied both, so after a night of matches the
+  owner saw the last one only.
 
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
@@ -745,7 +752,7 @@ covering the same endpoints.
 | Page | Shows | Actions |
 |---|---|---|
 | Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend | Open a session |
-| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
+| Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log, and the log and result of its earlier matches; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
@@ -1035,7 +1042,9 @@ which task is made, the addon makes it with the game's own call, and the
 faction's players see it in their task list and on the map. While the bridge is
 healthy the game's automatic fill is paused for that faction. Everything the
 direct path changes is off: no capture rule lifted, no antenna, no patrols
-woken, no abstract reserve. The map's commander header reads "AI (Stavka)".
+woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
+the model's intent in one line under it, and the side's players get a popup when
+Stavka takes, hands over or takes back the seat. The other side is told neither.
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.

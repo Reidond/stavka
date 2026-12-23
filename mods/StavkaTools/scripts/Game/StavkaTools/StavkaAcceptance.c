@@ -42,6 +42,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqSquadsSmoke m_StavkaHqSquadsSmoke;
   protected ref StavkaHqLogisticsSmoke m_StavkaHqLogisticsSmoke;
   protected ref StavkaHqPlayerSmoke m_StavkaHqPlayerSmoke;
+  protected ref StavkaHqNoticeSmoke m_StavkaHqNoticeSmoke;
   protected ref StavkaHqHandbackSmoke m_StavkaHqHandbackSmoke;
   protected ref StavkaHqVisitSmoke m_StavkaHqVisitSmoke;
   protected ref StavkaHqLimitsSmoke m_StavkaHqLimitsSmoke;
@@ -83,6 +84,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqVisit 1`: simulated visits of a player
     // commander who leaves Seize tasks behind (StavkaHqVisitSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqVisitSmoke.Requested()) { m_StavkaHqVisitSmoke = new StavkaHqVisitSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqNotice 1`: what a player is told about who
+    // commands their side (StavkaHqNoticeSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqNoticeSmoke.Requested()) { m_StavkaHqNoticeSmoke = new StavkaHqNoticeSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqLimits 1`: what the seat's squads may take
     // and which bases they hold (StavkaHqLimitsSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqLimitsSmoke.Requested()) { m_StavkaHqLimitsSmoke = new StavkaHqLimitsSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -123,6 +127,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqSquadsSmoke) m_StavkaHqSquadsSmoke.Update(timeSlice);
     if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Update(timeSlice);
     if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Update(timeSlice);
+    if (m_StavkaHqNoticeSmoke) m_StavkaHqNoticeSmoke.Update(timeSlice);
     if (m_StavkaHqHandbackSmoke) m_StavkaHqHandbackSmoke.Update(timeSlice);
     if (m_StavkaHqVisitSmoke) m_StavkaHqVisitSmoke.Update(timeSlice);
     if (m_StavkaHqLimitsSmoke) m_StavkaHqLimitsSmoke.Update(timeSlice);

@@ -10,6 +10,7 @@ import {
   type DecisionEntry,
   type DecisionOrderDetail,
   type DecisionPage,
+  EARLIER_MATCH_LIMIT,
   type EndMissionRequest,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
@@ -21,6 +22,7 @@ import {
   type ReceiptOrder,
   type RewriteDebriefRequest,
   type SessionDetail,
+  type SessionNote,
   type SessionSummary,
   UNMATCHED_RECEIPT_LIMIT,
   type UnmatchedReceipt,
@@ -71,6 +73,7 @@ import { type DigestInput, situationDigest } from "../brain/general-digest";
 import {
   buildHqSituation,
   checkSelection,
+  playersLine,
   selectableOptions,
   hqInstructions,
   HQ_OUTPUT_SCHEMA,
@@ -554,6 +557,18 @@ export const makeSessionEngine = Effect.gen(function* () {
   const nothingToChoose = (meta: Meta, hq: HqState): boolean =>
     selectableOptions(hq).length === 0 && !seatOnTrial(meta);
 
+  /** The seat's intent for its side's players, while the model decides in it. */
+  const toldPlayers = ({ meta, world }: State): { readonly intent?: string } => {
+    const told = meta.hq_intent;
+    return isHq(meta) &&
+      told != null &&
+      told.granted_at_ms === meta.grant?.granted_at_ms &&
+      shownMode(meta) === "llm" &&
+      world.hq?.seat === "vacant"
+      ? { intent: told.line }
+      : {};
+  };
+
   /**
    * The grant still covers a selection already paid for: this epoch's, not
    * expired. A spent budget does not void it: the request that chose it was
@@ -813,6 +828,35 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* background.run(registry.publish(summaryOf(state)));
     });
 
+  /** The session's own log as the owner reads it, newest first. */
+  const shownNotes = (meta: Meta): ReadonlyArray<SessionNote> =>
+    meta.notes
+      .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
+      .reverse();
+
+  /** Keeps the log and the result of the match that is over, apart from the next one's. */
+  const keepMatch = (state: State) =>
+    Effect.gen(function* () {
+      const { mission_epoch, map_name, last_tick_at_ms, outcome } = summaryOf(state);
+      // A game that dies at every start must not push out the matches that were
+      // played. Without a tick no model was asked, whatever the grant.
+      if (last_tick_at_ms === null && outcome === undefined) return;
+      const earlier = yield* repo.loadEarlierMatches;
+      const match = {
+        mission_epoch,
+        map_name,
+        last_tick_at_ms,
+        ...(outcome === undefined ? {} : { outcome }),
+        notes: shownNotes(state.meta),
+      };
+      yield* repo.saveEarlierMatches(
+        [match, ...earlier.filter((one) => one.mission_epoch !== mission_epoch)].slice(
+          0,
+          EARLIER_MATCH_LIMIT,
+        ),
+      );
+    });
+
   /**
    * The grant as the next epoch starts, and what the epoch's first note says of
    * it. One for this mission only ends here. One for later missions goes on
@@ -873,6 +917,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
       }
+      yield* keepMatch(state);
       const { grant, told } = grantOfNextEpoch(state, epoch, seat);
       state.meta = {
         ...state.meta,
@@ -893,6 +938,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_inflight_id: null,
         general_early: null,
         general_seen: null,
+        hq_intent: null,
         general_recalls: 0,
         general_quiet: null,
         general_failures: 0,
@@ -1905,6 +1951,15 @@ export const makeSessionEngine = Effect.gen(function* () {
         }
         state.meta = { ...state.meta, general_seen: job.seen };
         if (orders.some((order) => order.rejection !== null)) recall(state);
+        else {
+          // What the players read. Not of a choice that was not made: the
+          // general is asked again at once, and the last one stands.
+          const line = playersLine(output.intent);
+          state.meta = {
+            ...state.meta,
+            hq_intent: line === null ? null : { granted_at_ms: job.charge, line },
+          };
+        }
         yield* repo.saveDecision({
           ...base,
           status: "applied",
@@ -2997,6 +3052,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const before = state.meta.mode;
       const worldBefore = state.world;
       const wasConnected = isConnected(state.meta, now);
+      const firstTick = state.meta.last_tick_at_ms === null;
       const grantUntold = hqGrantUntold(state.meta);
       let requestFull = false;
       if (body.type === "full") {
@@ -3123,6 +3179,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           decision_pending: state.meta.general_inflight_since_ms !== null,
           active_groups: state.world.groups.length,
           doctrine: state.meta.doctrine,
+          ...toldPlayers(state),
         },
         commands,
       };
@@ -3136,7 +3193,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       const stale =
         state.meta.published_at_ms === null ||
         now - state.meta.published_at_ms >= settings.registryPublishMs;
-      if (stale || !wasConnected || state.meta.mode !== before || endedNow) {
+      // The connect published the epoch without a tick and without groups.
+      if (stale || firstTick || !wasConnected || state.meta.mode !== before || endedNow) {
         yield* publish(state);
       }
       yield* commit(state);
@@ -3420,9 +3478,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_id: receipt.tick_id,
         received_at_ms: receipt.received_at_ms,
       })),
-      notes: state.meta.notes
-        .map((entry) => ({ at_ms: Math.max(0, Math.round(entry.at_ms)), text: entry.text }))
-        .reverse(),
+      notes: shownNotes(state.meta),
+      earlier_matches: yield* repo.loadEarlierMatches,
       ...(isHq(state.meta) && state.world.hq !== undefined ? { hq: state.world.hq } : {}),
     };
     return detail;

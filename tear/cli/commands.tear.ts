@@ -33,6 +33,7 @@ const COMMANDS: Readonly<Record<string, Entry>> = {
   "session commands": { args: [...ONE, "--limit", "5"], endpoint: `GET ${S}/commands` },
   "session unmatched": { args: ONE, endpoint: `GET ${S}` },
   "session log": { args: ONE, endpoint: `GET ${S}` },
+  "session matches": { args: ONE, endpoint: `GET ${S}` },
   "session decision": { args: [...ONE, DECISION], endpoint: `GET ${S}/decisions/${DECISION}` },
   "session debrief": { args: ONE, endpoint: `GET ${S}/debrief` },
   "session export": { args: ONE, endpoint: `GET ${S}/debrief/export` },

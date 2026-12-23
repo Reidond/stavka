@@ -10,7 +10,7 @@
 //   provider quoted, in whatever form it quoted it.
 // - last-answer-kept: the page says when a provider last answered, also after
 //   it refused.
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply, TRIAL } from "../support/inference.ts";
 
@@ -38,7 +38,6 @@ const QUOTED = {
 } as const;
 type Quote = keyof typeof QUOTED;
 const QUOTES = Object.keys(QUOTED) as ReadonlyArray<Quote>;
-const UNNAMED: ReadonlyArray<Quote> = ["in a sentence", "sk with underscores"];
 
 /** The gateway's error; `{key}` in a text is where a provider quotes the credential. */
 const gateway = (code: number, said: string) => (quote: Quote) => ({
@@ -175,19 +174,23 @@ export default test<Act, State, { inference: typeof inference }>({
     const act = w.state.act as Act;
     const reply = raw as Reply;
     const text = JSON.stringify(reply.body);
-    const leaked = [KEY, SECRET].filter((secret) => text.includes(secret));
-    if (act.op === "call" && UNNAMED.includes(act.quote) && leaked.length > 0) {
-      knownBug("no-credential", { issue: "https://github.com/Reidond/stavka/issues/238" });
-    }
-    expect(leaked, "no-credential").toEqual([]);
+    expect(
+      [KEY, SECRET].filter((secret) => text.includes(secret)),
+      "no-credential",
+    ).toEqual([]);
     if (act.op === "call") {
-      const { status, failure } = reply.body as { status: string; failure?: string };
-      if (act.kind === "balance empty" && status === "unauthenticated") {
-        knownBug("outcome-named", { issue: "https://github.com/Reidond/stavka/issues/237" });
-      }
+      const { status, failure, message } = reply.body as {
+        status: string;
+        failure?: string;
+        message?: string;
+      };
       expect([status, failure ?? null], "outcome-named").toEqual(
         ANSWERS[act.kind].named.slice(0, 2),
       );
+      // What the owner has to do is in the gateway's own sentence.
+      if (act.kind === "balance empty") {
+        expect(message?.includes("add money to your gateway"), "outcome-named").toEqual(true);
+      }
       const before = w.state.asked[act.provider]?.answered ?? false;
       w.state.asked[act.provider] = { last: act.kind, answered: before || act.kind === "answers" };
       return;

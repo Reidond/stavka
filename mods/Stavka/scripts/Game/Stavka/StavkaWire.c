@@ -34,6 +34,23 @@ class StavkaWire
     return true;
   }
 
+  // One line for the players' screens, as the protocol's `PlayersLine`: ASCII
+  // letters, digits, spaces and these marks. Nothing in it can be markup, a
+  // format parameter or a string-table key.
+  static const int MAX_PLAYERS_LINE = 160;
+  static const string PLAYERS_LINE_MARKS = ".,;:!?'\"()/+-";
+  static bool IsPlayersLine(string value)
+  {
+    if (!IsText(value, MAX_PLAYERS_LINE)) return false;
+    for (int i = 0; i < value.Length(); i++)
+    {
+      int code = value.ToAscii(i);
+      bool plain = code == 32 || (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+      if (!plain && (code < 0 || code > 126 || !PLAYERS_LINE_MARKS.Contains(value.Get(i)))) return false;
+    }
+    return true;
+  }
+
   // The start of a text that is too long for the wire. Strings are UTF-8 and
   // counted in bytes, so the cut steps back out of a character it would split
   // (its later bytes read -128 to -65), and leaves no space at the end: the
@@ -173,6 +190,13 @@ class StavkaWire
     string doctrine;
     if (!context.ReadValue("connected", connected) || !context.ReadValue("decision_pending", decisionPending)) return null;
     if (!context.ReadValue("active_groups", activeGroups) || activeGroups < 0 || !ReadText(context, "doctrine", doctrine)) return null;
+    // Only for the players' screens: a line that is not one is not shown, and
+    // the reply is good.
+    if (context.DoesKeyExist("intent") && (!context.ReadValue("intent", reply.intent) || !IsPlayersLine(reply.intent)))
+    {
+      reply.intent = "";
+      Print("[Stavka] The Commander's intent is not a plain line of text; the players see none.", LogLevel.WARNING);
+    }
     if (!context.EndObject()) return null;
     int count;
     if (!context.StartArray("commands", count) || count < 0 || count > MAX_COMMANDS) return null;
@@ -216,6 +240,8 @@ class StavkaTickReply
   // never says so refuses the key.
   bool reportEndedTasks;
   string mode;
+  // What the general wants now, for its own side's players, or empty.
+  string intent;
   ref array<ref StavkaCommand> commands = {};
 }
 

@@ -3,14 +3,27 @@
 // the new build, or, when the server crashed on it or its bridge did not
 // connect where the one before was connected, on the build that ran before,
 // after one more restart and never another; an operator who prunes the builds
-// meanwhile changes nothing about that. How a build behaves is the
-// test's: the server does it whenever that build is the one it loads.
-import { assert, choice, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+// meanwhile changes nothing about that, and neither does a server that takes
+// longer to stop than the install waits: the wait is for the new process. How a
+// build behaves is the test's: the server does it whenever that build is the
+// one it loads.
+import {
+  assert,
+  choice,
+  type Choice,
+  expect,
+  g,
+  generated,
+  knownBug,
+  test,
+} from "@anomaly/tear/mbt";
 
 import { BUILDS } from "./support/agent.ts";
 import type { Game } from "./support/fake-podman.ts";
 import { agentHost, type Snap } from "./support/host.ts";
 import { type LifecycleAct, serverCall } from "./support/server.ts";
+
+const ISSUE = "https://github.com/Reidond/stavka/issues/274";
 
 const BAD = [
   "crashes",
@@ -20,6 +33,9 @@ const BAD = [
   "unanswered",
   "refused",
 ] as const satisfies ReadonlyArray<Game>;
+
+/** Those that crash only once they have run for a moment. */
+const LATER: ReadonlyArray<Game> = ["crashes-once", "crashes-then-connects"];
 
 /** Whether a server that loads such a build ends up connected, if it is left alone. */
 const connectsOn = (game: Game | undefined): boolean =>
@@ -33,6 +49,8 @@ interface InstallAct {
   readonly wait: 0 | 1;
   /** When an operator runs `prune-builds` meanwhile, if one does. */
   readonly pruned: "json" | "restart" | null;
+  /** Whether the process that runs before takes its time to stop. */
+  readonly slow: boolean;
 }
 type Act =
   | InstallAct
@@ -73,6 +91,7 @@ export default test<Act, State, { agent: typeof agent }>({
             [2, g.constant<InstallAct["pruned"]>(null)],
             [1, g.element(["json", "restart"] as const)],
           ),
+          slow: g.frequency<boolean>([2, g.constant(false)], [1, g.constant(true)]),
         }) as never,
         6,
       ),
@@ -92,7 +111,7 @@ export default test<Act, State, { agent: typeof agent }>({
       }
       return;
     }
-    const { build, game, pruned } = action;
+    const { build, game, pruned, slow } = action;
     // The process after the crash connects a moment later; only an install that waits sees which.
     const wait = game === "crashes-then-connects" ? 1 : action.wait;
     const snap = w.snapshots.agent;
@@ -104,6 +123,7 @@ export default test<Act, State, { agent: typeof agent }>({
       restarts: restartsOf(snap),
     };
     w.hosts.agent.send({ as: "game", game, build });
+    if (slow && snap.server.state === "running") w.hosts.agent.send({ as: "slow-stop" });
     const body = { build, wait_seconds: wait };
     w.hosts.agent.send(
       pruned === null
@@ -114,7 +134,7 @@ export default test<Act, State, { agent: typeof agent }>({
   check(w) {
     const { last, games } = w.state;
     if (last?.step !== w.step) return;
-    const { build, game, wait } = last.install;
+    const { build, game, wait, pruned, slow } = last.install;
     const snap = w.snapshots.agent;
     const install = snap.install as { status: string; message: string | null };
     const old = last.before.addon_build as Build | null;
@@ -122,6 +142,13 @@ export default test<Act, State, { agent: typeof agent }>({
     const wasConnected = last.before.bridge === "connected";
     const crashes = game.startsWith("crashes");
     const bad = comparable && (crashes || (wasConnected && game !== "connects"));
+    // Podman was a while over the restart, and what the server did after it went unseen.
+    const unseen = bad
+      ? !String(install.message).includes("crashed on it")
+      : connectsOn(game) && install.status === "installed";
+    if (wait > 0 && (slow || pruned === "restart") && LATER.includes(game) && unseen) {
+      knownBug("a-slow-stop-takes-no-wait", { issue: ISSUE });
+    }
     expect(
       {
         status: install.status,

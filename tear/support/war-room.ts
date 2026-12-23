@@ -155,8 +155,13 @@ export class Edge {
   readonly writes: Write[] = [];
   /** Every `/api` request of the tab, oldest first. */
   readonly asked: Asked[] = [];
-  /** When the edge last delivered a session detail to the tab. */
+  /**
+   * By when the tab had the last session detail the edge delivered. A tab that
+   * is busy, as at its start, reads an answer long after it was sent.
+   */
   lastDetailAt: number | null = null;
+  /** The tab has some turns of its own event loop, in which it reads what was delivered. */
+  tabTurns: () => Promise<void> = () => Promise.resolve();
   /** Whether the edge has delivered the signed-in identity to the tab. */
   signedIn = false;
   readonly #held = new Set<Socket>();
@@ -166,6 +171,8 @@ export class Edge {
    * which no page is shown.
    */
   readonly #heldReads = new Map<Socket, number>();
+  /** Reads of the session detail that were passed on and that the tab does not have yet. */
+  #underWay = 0;
   readonly #server: Server;
   readonly #detailPath: string;
 
@@ -186,6 +193,11 @@ export class Edge {
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     return edge;
+  }
+
+  /** Whether a session detail is on its way to the tab, which a cut of the link does not stop. */
+  get underWay(): boolean {
+    return this.#underWay > 0;
   }
 
   async #serve(
@@ -217,30 +229,40 @@ export class Edge {
         request.socket.destroy();
         return;
       }
-      const headers: Record<string, string> = {};
-      const type = request.headers["content-type"];
-      if (typeof type === "string") headers["content-type"] = type;
-      const jwt = await stack.accessJwt("owner");
-      if (jwt !== null) headers["cf-access-jwt-assertion"] = jwt;
-      const upstream = await fetch(`${stack.info.appUrl}${url.pathname}${url.search}`, {
-        method,
-        headers,
-        ...(sent.length > 0 ? { body: new Uint8Array(sent) } : {}),
-      });
-      const bytes = Buffer.from(await upstream.arrayBuffer());
-      if (upstream.status >= 400) asked.refusal = bytes.toString("utf8");
-      const read = method === "GET" && upstream.status === 200;
-      const detail = read && url.pathname === this.#detailPath;
-      const identity = read && url.pathname === IDENTITY_PATH;
-      response.writeHead(upstream.status, {
-        "content-type": upstream.headers.get("content-type") ?? "application/json",
-        "content-length": bytes.length,
-      });
-      response.end(bytes, () => {
-        if (detail) this.lastDetailAt = Date.now();
-        if (identity) this.signedIn = true;
-      });
-      asked.open = false;
+      const detail = method === "GET" && url.pathname === this.#detailPath;
+      if (detail) this.#underWay += 1;
+      try {
+        const headers: Record<string, string> = {};
+        const type = request.headers["content-type"];
+        if (typeof type === "string") headers["content-type"] = type;
+        const jwt = await stack.accessJwt("owner");
+        if (jwt !== null) headers["cf-access-jwt-assertion"] = jwt;
+        const upstream = await fetch(`${stack.info.appUrl}${url.pathname}${url.search}`, {
+          method,
+          headers,
+          ...(sent.length > 0 ? { body: new Uint8Array(sent) } : {}),
+        });
+        const bytes = Buffer.from(await upstream.arrayBuffer());
+        if (upstream.status >= 400) asked.refusal = bytes.toString("utf8");
+        const read = method === "GET" && upstream.status === 200;
+        response.writeHead(upstream.status, {
+          "content-type": upstream.headers.get("content-type") ?? "application/json",
+          "content-length": bytes.length,
+        });
+        const delivered = new Promise<boolean>((done) => {
+          response.once("close", () => done(response.writableFinished));
+          response.end(bytes, () => done(true));
+        });
+        asked.open = false;
+        if (!(await delivered) || !read) return;
+        if (url.pathname === IDENTITY_PATH) this.signedIn = true;
+        if (detail) {
+          await this.tabTurns();
+          this.lastDetailAt = Date.now();
+        }
+      } finally {
+        if (detail) this.#underWay -= 1;
+      }
       return;
     }
     // The client's files; any other path is the single page.
@@ -418,11 +440,15 @@ export interface Trial {
 
 const EPOCH = 1;
 
-/** When a requirement falls due, `null` while it does not apply. */
+/**
+ * When a requirement falls due, `null` while it does not apply. None does while
+ * a read is on its way to the tab: what the tab shows next hangs on that one.
+ */
 const dueTimes = (
   trial: Trial,
   timings: Timings,
 ): { readonly live: number | null; readonly notLive: number | null } => {
+  if (trial.edge.underWay) return { live: null, notLive: null };
   const live =
     trial.steady === null
       ? null
@@ -435,7 +461,8 @@ const dueTimes = (
   return { live, notLive };
 };
 
-const dueNow = (trial: Trial, timings: Timings, now = Date.now()): Due => {
+const dueNow = (trial: Trial, timings: Timings): Due => {
+  const now = Date.now();
   const { live, notLive } = dueTimes(trial, timings);
   return {
     live: live !== null && now >= live,
@@ -525,6 +552,7 @@ export const warRoomHost = (timings: Timings) =>
       if (first.status !== 200) throw new Error(`the first tick answered ${first.status}`);
       const edge = await Edge.open(stack, session);
       const tab = await Tab.open(`${edge.origin}/sessions/${session}/${FACTION}`);
+      edge.tabTurns = () => tab.rest();
       const now = Date.now();
       const trial: Trial = {
         stack,
@@ -561,13 +589,12 @@ export const warRoomHost = (timings: Timings) =>
       return trial.tab.read();
     },
     async observe(trial) {
+      // What was due before the tab is looked at, however long that takes. A tab
+      // that stood still first does what fell due meanwhile, as its owner sees it.
+      const due = dueNow(trial, timings);
+      await trial.tab.rest();
       const shown = await trial.tab.read();
-      return {
-        shown,
-        signedIn: trial.edge.signedIn,
-        serverTick: trial.serverTick,
-        due: dueNow(trial, timings),
-      };
+      return { shown, signedIn: trial.edge.signedIn, serverTick: trial.serverTick, due };
     },
     async close(trial) {
       await trial.tab.close();

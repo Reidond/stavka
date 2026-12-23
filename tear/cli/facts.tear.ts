@@ -43,6 +43,23 @@ const LENT = {
 /** As many commands as a session lists, newest first; the place of the last is told apart from them. */
 const FULL = Array.from({ length: 200 }, (_, at) => ({ command_id: `c3-${240 - at}` }));
 
+/** Two matches played before the one that runs; the game reported no end of the first. */
+const NIGHT = [
+  {
+    mission_epoch: 2,
+    map_name: "Arland",
+    last_tick_at_ms: 1_700_000_000_000,
+    outcome: {
+      winner_factions: ["OPFOR"],
+      end_reason: "SCORE",
+      own_result: "won",
+      reported_at_ms: 1_700_000_000_000,
+    },
+    notes: [{ at_ms: 1_699_999_000_000, text: "granted at ten" }],
+  },
+  { mission_epoch: 1, map_name: "Everon", last_tick_at_ms: null, notes: [] },
+];
+
 const OLDEST = "1700000000000-41";
 const older = (receipts: string | null, rule: string | null) => ({
   decisions: { general: null, rule, sergeant: null },
@@ -61,6 +78,27 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(N, LENT),
     says: ["Degraded: timeout"],
     never: ["since the grant ended", "The rule commander has the session"],
+  },
+  "a seat that ticks": {
+    args: ["session", "show", NATIVE, FACTION],
+    // Read as the answer is sent: a slow machine comes to this case late.
+    get told() {
+      return answer(N, { summary: { last_tick_at_ms: Date.now() } });
+    },
+    says: ["Stavka can create HQ tasks"],
+    never: ["sends no ticks"],
+  },
+  "a seat of a game that went silent": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: answer(N, { summary: { last_tick_at_ms: Date.now() - 30_000 } }),
+    says: ["sends no ticks"],
+    never: ["Stavka can create HQ tasks"],
+  },
+  "an order nobody answered yet": {
+    args: ["session", "decisions", ...ONE],
+    told: answer(S, { decisions: [{ orders: [{ outcome: "queued" }] }] }),
+    says: ["no answer yet"],
+    never: ["queued"],
   },
   "players of a side nobody counts": {
     args: ["session", "show", ...ONE],
@@ -103,6 +141,30 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(`${S}/commands`, { receipts: FULL.slice(-3), next: OLDEST }),
     says: ["c3-41", `--before ${OLDEST}`],
     never: ["Older commands are not listed"],
+  },
+  "the matches before this one": {
+    args: ["session", "matches", ...ONE],
+    told: answer(S, { earlier_matches: NIGHT }),
+    says: [
+      "Epoch 2 · Arland",
+      "Won · winner OPFOR · SCORE",
+      "granted at ten",
+      "Epoch 1",
+      "Not reported",
+    ],
+    never: ["AI granted by"],
+  },
+  "a session with matches before this one": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { earlier_matches: NIGHT }),
+    says: ["Earlier matches: 2", "stavka session matches"],
+    never: [],
+  },
+  "the first match": {
+    args: ["session", "matches", ...ONE],
+    told: [],
+    says: ["No earlier matches"],
+    never: ["AI granted by"],
   },
   "a cut list of the rules": {
     args: ["session", "decisions", ...ONE, "--actor", "rule"],

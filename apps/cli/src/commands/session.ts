@@ -10,6 +10,7 @@ import {
   decisionsCutText,
   decisionsTabLabel,
   earlierEpoch,
+  earlierMatchText,
   endMissionText,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
@@ -29,6 +30,7 @@ import {
   nativeHqOf,
   noAnswerText,
   olderDecisions,
+  orderOutcomeText,
   outcomeText,
   orderText,
   PLAYER_HELD,
@@ -55,6 +57,7 @@ import {
   type LoggedJson,
   type ReceiptEntry,
   type SessionDetail,
+  type SessionNote,
   SessionParams,
   type SessionSummary,
   type UnmatchedReceipt,
@@ -114,10 +117,13 @@ const place = (position: Vector3): string =>
 // --- the war room ------------------------------------------------------------------
 
 /** Who commands, as the strip shows it: by the mode, or on a native-seat session by the seat; nobody once the mission has ended. */
-const controlOf = (detail: SessionDetail): { readonly word: string; readonly text: string } => {
+const controlOf = (
+  detail: SessionDetail,
+  now: number,
+): { readonly word: string; readonly text: string } => {
   const { summary } = detail;
   if (summary.hq_mode !== true) return squadControl(summary);
-  const native = hqControl(detail);
+  const native = hqControl(detail, now);
   return {
     word: native.word,
     text: [
@@ -134,7 +140,7 @@ const controlOf = (detail: SessionDetail): { readonly word: string; readonly tex
 
 const stripText = (detail: SessionDetail, now: number): string => {
   const { summary, mission, resources } = detail;
-  const control = controlOf(detail);
+  const control = controlOf(detail, now);
   const grant = summary.grant;
   return facts([
     ["Control", `${control.word}. ${control.text}`],
@@ -274,6 +280,9 @@ const showText = (detail: SessionDetail): string => {
           ),
     ),
     `Tabs: ${decisionsTabLabel(detail)}, ${commandsTabLabel(detail)}, Log ${detail.notes?.length ?? 0}. Read them with \`stavka session decisions\`, \`commands\`, \`log\` and \`debrief\`.`,
+    detail.earlier_matches === undefined || detail.earlier_matches.length === 0
+      ? null
+      : `Earlier matches: ${detail.earlier_matches.length}. Read them with \`stavka session matches\`.`,
   );
 };
 
@@ -391,7 +400,7 @@ const decisionBlock = (decision: DecisionEntry, epoch: number, withOrders = true
     ...(model === null ? [] : [indent(model)]),
     ...(withOrders ? decision.orders : []).map((order) =>
       indent(
-        `${order.outcome}  ${order.type}${order.group_id === null ? "" : ` ${order.group_id}`}  ${order.intent}${
+        `${orderOutcomeText(order.outcome)}  ${order.type}${order.group_id === null ? "" : ` ${order.group_id}`}  ${order.intent}${
           order.reason === null ? "" : ` (${order.reason})`
         }  [${order.command_id}]`,
         "    ",
@@ -427,7 +436,7 @@ const followDecisions = (
         );
       }
       const { summary } = detail;
-      const control = controlOf(detail);
+      const control = controlOf(detail, Date.now());
       const stands = `${control.word} ${control.text} ${linkText(summary)}`;
       if (stands !== standing) {
         yield* explain(
@@ -732,6 +741,9 @@ export const sessionUnmatched = define({
     }),
 });
 
+const noteLines = (notes: ReadonlyArray<SessionNote>): string =>
+  notes.map((note) => `${dateTime(note.at_ms)}  ${note.text}`).join("\n");
+
 export const sessionLog = define({
   path: ["session", "log"],
   page: "Session",
@@ -744,7 +756,26 @@ export const sessionLog = define({
       yield* emit(detail.notes ?? [], (notes) =>
         notes.length === 0
           ? "Nothing logged yet. Mode changes with their cause, grants and disconnects appear here, newest first."
-          : notes.map((note) => `${dateTime(note.at_ms)}  ${note.text}`).join("\n"),
+          : noteLines(notes),
+      );
+    }),
+});
+
+export const sessionMatches = define({
+  path: ["session", "matches"],
+  page: "Session",
+  control: "the earlier matches under the Log tab",
+  summary: "The matches played before the current one: how each ended, and its notes",
+  config: session,
+  run: (input) =>
+    Effect.gen(function* () {
+      const detail = yield* readDetail(input);
+      yield* emit(detail.earlier_matches ?? [], (matches) =>
+        matches.length === 0
+          ? "No earlier matches. One is kept here when the game starts the next mission epoch, newest first."
+          : blocks(
+              ...matches.map((match) => section(earlierMatchText(match), noteLines(match.notes))),
+            ),
       );
     }),
 });

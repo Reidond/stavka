@@ -8,6 +8,8 @@ export const MAX_RECEIPTS_PER_TICK = 256;
 export const MAX_EVENTS_PER_TICK = 256;
 export const MAX_TEXT_LENGTH = 128;
 export const MAX_COORDINATE = 1_000_000;
+/** The longest line the addon shows to players (`PlayersLine`). */
+export const MAX_PLAYERS_LINE_LENGTH = 160;
 
 /** A new session's `session_id` and `faction`: what a path of the operator API can name. */
 export const MAX_ADDRESS_LENGTH = 100;
@@ -29,6 +31,19 @@ export const Text = Schema.String.check(
   hasNoControlCharacters,
 );
 export type Text = typeof Text.Type;
+
+/**
+ * One line for the players' screens, `StavkaWire.IsPlayersLine`: 1–160
+ * characters out of ASCII letters, digits, spaces and `.,;:!?'"()/+-`. So it
+ * holds nothing the game's text widgets read as markup (`<`, `>`), a format
+ * parameter (`%`) or a string-table key (`#`).
+ */
+export const PlayersLine = Schema.String.check(
+  Schema.isMaxLength(MAX_PLAYERS_LINE_LENGTH),
+  Schema.isTrimmed(),
+  Schema.isPattern(/^[A-Za-z0-9 .,;:!?'"()/+-]+$/),
+);
+export type PlayersLine = typeof PlayersLine.Type;
 
 export const Finite = Schema.Number.check(Schema.isFinite());
 export const NonNegativeFinite = Finite.check(Schema.isGreaterThanOrEqualTo(0));
