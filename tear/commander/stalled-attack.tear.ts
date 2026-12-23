@@ -3,7 +3,9 @@
 // running all that time, it is closed as `attack_stalled`. The base then
 // counts as held by at least as many as attacked, too many for the only squad,
 // until nobody has seen a defender there for ten minutes; then the squad is
-// sent again. The model moves the clock through those minutes.
+// sent again. The model moves the clock through those minutes. Before the
+// stall it stays under a minute a step: a game silent for longer counts as
+// gone, and with its return the five minutes begin again.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -27,7 +29,6 @@ interface State {
   game: Game;
   /** Seconds the clock was moved. */
   clock: number;
-  now: Act;
   /** Orders the game was sent, and accepts with its next report. */
   sent: string[];
   /** The attack is accepted. */
@@ -52,12 +53,11 @@ const isAttack = (row: ReturnType<typeof standing>[number] | undefined): boolean
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-stalled-attack",
-  maxSteps: 8,
+  maxSteps: 12,
   hosts: { stavka: stack },
   state: () => ({
     game: newGame(),
     clock: 0,
-    now: { seconds: 0, squad: "on its way", capture: false },
     sent: [],
     accepted: false,
     since: null,
@@ -69,17 +69,17 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (state.sent.length === 0) return [choice<Act>(idle)];
     // Half of the ten minutes and a little more.
     if (state.stalled !== null) return [choice<Act>({ ...idle, seconds: 310 })];
-    return (state.accepted ? [160, 250] : [0]).flatMap((seconds) => [
-      choice<Act>({ seconds, squad: "there", capture: false }, 6),
+    const seconds = state.accepted ? 55 : 0;
+    return [
+      choice<Act>({ seconds, squad: "there", capture: false }, 12),
       choice<Act>({ seconds, squad: "there", capture: true }),
       choice<Act>({ seconds, squad: "on its way", capture: false }),
-    ]);
+    ];
   },
   act(w, action) {
     const { state } = w;
     if (action.seconds > 0) w.hosts.stavka.send({ as: "clock", seconds: action.seconds });
     state.clock += action.seconds;
-    state.now = action;
     state.accepted ||= state.sent.length > 0;
     if (state.stalled === null) {
       const heldUp = state.accepted && action.squad === "there" && !action.capture;
@@ -89,7 +89,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       }
     }
     const receipts: Receipt[] = state.sent.map((id) => ({ command_id: id, status: "accepted" }));
-    const groups = [{ ...group("g-only"), position: place(action.squad) }];
+    // An idle squad would be given its order again after two minutes.
+    const status = action.squad === "there" ? "engaged" : "moving";
+    const groups = [{ ...group("g-only"), position: place(action.squad), status } as const];
     const says = { groups, resources: { manpower: 0 }, receipts };
     const airport = action.capture ? { capture_progress: 0.4 } : {};
     w.hosts.stavka.send(report(state.game, says, { [AIRPORT.id]: airport }));

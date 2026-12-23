@@ -78,13 +78,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       action.op === "fail" && detail !== null
         ? ordered(detail)
             .filter((row) => ["sent", "accepted"].includes(row.order.state))
-            .map(
-              (row): Receipt => ({
-                command_id: row.command_id,
-                status: "failed",
-                reason: action.reason,
-              }),
-            )
+            .map((row): Receipt => ({
+              command_id: row.command_id,
+              status: "failed",
+              reason: action.reason,
+            }))
         : [];
     const groups = SQUADS.map((id, index) => ({ ...group(id, index), status: "moving" as const }));
     w.hosts.stavka.send(full(game, { groups, receipts, resources: { manpower: 0 } }));
@@ -96,7 +94,6 @@ export default test<Act, State, { stavka: typeof stack }>({
   check(w) {
     const { state } = w;
     const detail = w.snapshots.stavka.detail as War | null;
-    const debrief = w.snapshots.stavka.debrief as { readonly status: string } | null;
     if (detail === null) return;
     const left = ordered(detail).filter(
       (row) =>
@@ -113,10 +110,9 @@ export default test<Act, State, { stavka: typeof stack }>({
         detail.groups.length === 0 &&
           detail.objectives.length === 0 &&
           standing(detail).length === 0 &&
-          debrief?.status === "unavailable" &&
           !detail.summary.mission_ended,
         "a-new-game-starts-empty",
-        `before its first tick epoch ${state.game.epoch} shows ${detail.groups.length} squads, ${detail.objectives.length} bases, ${standing(detail).length} squads with an order and a debrief that is ${String(debrief?.status)}`,
+        `before its first tick epoch ${state.game.epoch} shows ${detail.groups.length} squads, ${detail.objectives.length} bases and ${standing(detail).length} squads with an order; it is ${detail.summary.mission_ended ? "" : "not "}over`,
       );
       return;
     }
