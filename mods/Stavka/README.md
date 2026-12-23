@@ -911,8 +911,9 @@ change, the task's completion and the victory.
   or for 60 s when no other task is open for it.
 - **Standing still.** A squad whose middle gets no further than 10 m in 120 s has
   one new order, after a step aside, and then leaves the task in the same way,
-  so another squad may have it. The time in which it fights does not count: one
-  of it sees an enemy, or is under fire. One that stands still inside the seizing
+  so another squad may have it. The time in which it fights does not count (one
+  of it sees an enemy, or is under fire), nor the time in which the engine has its
+  AI switched off because nobody is near. One that stands still inside the seizing
   area holds there.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same

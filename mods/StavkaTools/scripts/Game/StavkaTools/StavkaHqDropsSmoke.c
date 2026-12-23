@@ -2,7 +2,7 @@
 // it is there (StavkaHqSquads.c), enabled only by the authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about eleven minutes.
+// credentials, model or players; about fourteen minutes.
 //
 // The seat is a real bridge (StavkaRuntime) that declares hq_squads; only its
 // transport is the acceptance fixture. The run makes its Seize tasks with the
@@ -19,6 +19,8 @@
 //   ahead   one soldier stands at the waypoint, the others far behind, and the
 //           GAME completes the waypoint: the squad has arrived, and the others
 //           follow;
+//   off     the engine has the squad's AI switched off, as with nobody near
+//           (SIMULATED: the maximum LOD is set): it keeps the order it has;
 //   pinned  an enemy squad stands between the squad and its base, and it gets no
 //           further (SIMULATED: nobody can be hurt, and both are put back when
 //           they leave their places): it fights, so it keeps its order.
@@ -27,7 +29,7 @@ class StavkaHqDropsSmoke
 {
   static const float SETTLE_SECONDS = 60;
   static const float CONTROL_SECONDS = 20;
-  static const float WALL_SECONDS = 20 * 60;
+  static const float WALL_SECONDS = 22 * 60;
   static const float SQUAD_SECONDS = 90;
   static const float FAR_ENOUGH = 600;
   // Time for the tick that sees a waypoint gone and the one that gives another.
@@ -37,7 +39,7 @@ class StavkaHqDropsSmoke
   static const int SAME_DROPS = 3;
   static const float OTHER_POINT_METRES = 5;
   // It keeps the task while it steps aside, no longer than this.
-  static const float ASIDE_SECONDS = 20;
+  static const float STEP_ASIDE_SECONDS = 20;
   // A squad with nothing else to do has its task again within this.
   static const float BACK_SECONDS = 75;
   static const float BEHIND_METRES = 200;
@@ -46,6 +48,7 @@ class StavkaHqDropsSmoke
   // A squad that stands still has a new order after 120 s and leaves its task
   // after 120 s more.
   static const float PINNED_SECONDS = 270;
+  static const float OFF_SECONDS = 135;
   static const float ENEMY_METRES = 60;
   static const float PLACE_METRES = 6;
 
@@ -60,7 +63,7 @@ class StavkaHqDropsSmoke
   float startedAt = -1;
   float lastStep;
   // settle | control | squad | closer | same | back | other | ahead | follow |
-  // pinned
+  // off | pinned
   string phase = "settle";
   float phaseAt;
   SCR_CampaignMilitaryBaseComponent first;
@@ -74,6 +77,7 @@ class StavkaHqDropsSmoke
   string said;
   // The points the squad was sent to while it stood at one place.
   ref array<vector> points = {};
+  AIWaypoint order;
   // The squad that pins it, where both stand, and how often it was in sight.
   SCR_AIGroup enemy;
   vector place;
@@ -220,6 +224,15 @@ class StavkaHqDropsSmoke
     return StavkaHqSquads.NavPoint(squad.group, asked, "30 60 30", note);
   }
 
+  void SwitchOff(bool off)
+  {
+    int lod = -1;
+    if (off) lod = AIAgent.GetMaxLOD();
+    array<AIAgent> agents = {};
+    squad.group.GetAgents(agents);
+    foreach (AIAgent agent : agents) agent.SetPermanentLOD(lod);
+  }
+
   // A squad of the other side, this far from the squad on its way to the base.
   void Pin()
   {
@@ -288,7 +301,7 @@ class StavkaHqDropsSmoke
   // It has the first task, but its next order not yet.
   bool Aside(float now)
   {
-    return squad.phase == "moving" && squad.taskId == firstTask && droppedAt > 0 && now - droppedAt < ASIDE_SECONDS;
+    return squad.phase == "moving" && squad.taskId == firstTask && droppedAt > 0 && now - droppedAt < STEP_ASIDE_SECONDS;
   }
 
   // The same start for every case and every version.
@@ -429,6 +442,17 @@ class StavkaHqDropsSmoke
       foreach (IEntity member : squad.members) if (StavkaHqSquads.Alive(member) && vector.DistanceXZ(member.GetOrigin(), At(second)) <= StavkaHqSquads.SeizeRadius(second)) there++;
       if (there < squad.alive && waited < FOLLOW_SECONDS) return;
       Check(there >= StavkaHqSquads.SQUAD_SOLDIERS, "ahead: the others follow into the seizing area", there.ToString() + " of " + squad.alive.ToString() + " after " + Math.Round(waited).ToString() + " s;" + Say());
+      Send(firstTask, first, 400, now);
+      order = squad.waypoint;
+      SwitchOff(true);
+      Enter("off", now);
+      return;
+    }
+    if (phase == "off")
+    {
+      if (waited < OFF_SECONDS) return;
+      Check(squad.phase == "moving" && squad.taskId == firstTask && order && squad.waypoint == order, "off: a squad the engine has switched off keeps its order", "after " + Math.Round(waited).ToString() + " s;" + Say());
+      SwitchOff(false);
       Send(firstTask, first, 400, now);
       Pin();
       Enter("pinned", now);
