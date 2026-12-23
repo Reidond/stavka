@@ -41,6 +41,17 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   stopping the bridge is intended and a 5xx is retried with the same body.
 - **A repeated tick is a success**, not an error: the same `tick_id` with the
   same body returns the stored `TickResponse`.
+- **`listSessions` never leaves a playing session out.** It returns every
+  connected session, then the 200 others that changed last, each kind newest
+  first. Connected is what the summary says while the last tick, or without
+  one the connect, is under a minute old. A session publishes its row when
+  something changes and every 10 s while it ticks. A row is dropped 60 days
+  after its last change, and after one day when its session never sent a
+  tick; the registry looks for such rows at most once an hour, before a
+  publish or a list, whichever comes first. That drops the row only: the
+  session keeps what it stored, answers under its own path and is listed
+  again when its game comes back. A session that is not connected can still
+  be past the 200: it is listed again when its game connects.
 - **A grant is one object per session and faction**: `mission_epoch`,
   `request_budget`, `expires_at_ms`, `granted_by`. `PUT` replaces it, `DELETE`
   removes it, and both return the `SessionSummary`. A grant for another epoch

@@ -6,8 +6,18 @@ import { Time } from "../services";
 import { RegistryRepository } from "./registry-repository";
 import type { StorageError } from "./session-repository";
 
-/** How many sessions `listSessions` returns, newest first. */
+/**
+ * `listSessions` returns every connected session, then this many of the
+ * others, each kind newest first: a session that plays is never left out,
+ * however many others there are.
+ */
 export const REGISTRY_LIMIT = 200;
+/** A row is dropped after this long without a change: 60 days. */
+export const REGISTRY_DEAD_MS = 60 * 86_400_000;
+/** The row of a session that never sent a tick has nothing to show: a day. */
+export const REGISTRY_UNUSED_MS = 86_400_000;
+/** How often the old rows are looked for: an hour, and at the object's first call. */
+const PRUNE_EVERY_MS = 3_600_000;
 
 export interface RegistryShape {
   readonly upsert: (summary: SessionSummary) => Effect.Effect<void, StorageError>;
@@ -25,11 +35,25 @@ export const RegistryLive = Layer.effect(
     const repo = yield* RegistryRepository;
     const time = yield* Time;
     const settings = yield* CommanderConfig;
+    let prunedAt: number | null = null;
+    /** Before a publish and before a list, so old rows go whether a game plays or not. */
+    const pruned = (now: number) =>
+      Effect.gen(function* () {
+        if (prunedAt !== null && now - prunedAt < PRUNE_EVERY_MS) return;
+        yield* repo.prune(now - REGISTRY_DEAD_MS, now - REGISTRY_UNUSED_MS);
+        prunedAt = now;
+      });
     return {
-      upsert: (summary) => Effect.flatMap(time.now, (now) => repo.upsert(summary, now)),
+      upsert: (summary) =>
+        Effect.gen(function* () {
+          const now = yield* time.now;
+          yield* pruned(now);
+          yield* repo.upsert(summary, now);
+        }),
       list: Effect.gen(function* () {
         const now = yield* time.now;
-        const entries = yield* repo.list(REGISTRY_LIMIT);
+        yield* pruned(now);
+        const entries = yield* repo.list(REGISTRY_LIMIT, now - settings.connectionTimeoutMs);
         return {
           sessions: entries.map(({ summary, updated_at_ms }) => ({
             ...summary,
