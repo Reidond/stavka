@@ -40,8 +40,10 @@ export type Call =
   | { readonly as: "company" }
   /** All squads of the companies but the first are lost. */
   | { readonly as: "losses" }
-  /** The game answers these commands in one tick: accepted. */
+  /** The game answers these commands in one tick: accepted. With none it only ticks. */
   | { readonly as: "accept"; readonly commands: ReadonlyArray<string> }
+  /** The same for each of these in turn, while the owner looks at another tab. */
+  | { readonly as: "accept-unseen"; readonly ticks: ReadonlyArray<ReadonlyArray<string>> }
   /** The game reports who holds each of the mission's three bases now, in one tick. */
   | { readonly as: "holders"; readonly holders: readonly [Holder, Holder, Holder] }
   /** The page has shown this text. */
@@ -60,7 +62,9 @@ export type Call =
   /** `ms` of the tab's own time pass. */
   | { readonly as: "wait"; readonly ms: number }
   /** The same at once, without a tick of the game meanwhile, and the tab has read the session again. */
-  | { readonly as: "later"; readonly ms: number };
+  | { readonly as: "later"; readonly ms: number }
+  /** The clock of the owner's computer goes forward by this much, and no other; the tab has read the session again. */
+  | { readonly as: "clock"; readonly ms: number };
 
 export interface Snap {
   readonly look: Look;
@@ -93,6 +97,7 @@ export interface Trial {
   readonly speed: number;
   readonly tab: Tab;
   epoch: number;
+  seat: Seat;
   /** The running mission's last tick. */
   tickId: number;
   readonly commands: string[];
@@ -148,6 +153,15 @@ const contact = {
   reported_by: "g-alpha",
 };
 
+/** The game's commander seat, with one task to choose: every tick of a native seat carries it. */
+const HQ = {
+  revision: 0,
+  seat: "vacant",
+  options: [
+    { option_id: "seize:1", kind: "seize", target_id: OBJECTIVES[1].id, label: "Airport Base" },
+  ],
+};
+
 export const startMission = async (
   trial: Pick<Trial, "stack" | "session" | "epoch">,
   seat: Seat,
@@ -164,13 +178,6 @@ export const startMission = async (
     }),
   );
   const full = fullTick({ epoch, tickId: 0, groups: native ? [] : [group("g-alpha")] });
-  const hq = {
-    revision: 0,
-    seat: "vacant",
-    options: [
-      { option_id: "seize:1", kind: "seize", target_id: OBJECTIVES[1].id, label: "Airport Base" },
-    ],
-  };
   await accepted(
     "the first tick",
     stack.game("tick", {
@@ -178,7 +185,7 @@ export const startMission = async (
       session_id: session,
       snapshot: {
         ...full.snapshot,
-        ...(native ? { hq } : { known_enemies: [contact] }),
+        ...(native ? { hq: HQ } : { known_enemies: [contact] }),
       },
     }),
   );
@@ -198,19 +205,22 @@ const tick = async (
   holders: ReadonlyArray<Holder> = [],
 ): Promise<number> => {
   const { epoch, tickId, stack, session } = trial;
+  const delta = deltaTick({
+    epoch,
+    tickId: tickId + 1,
+    sinceTick: tickId,
+    receipts,
+    objectives: OBJECTIVES.slice(0, holders.length).map((objective, at) => ({
+      ...objective,
+      status: holders[at] ?? objective.status,
+    })),
+  });
   const reply = await stack.game("tick", {
-    ...(groups === null
-      ? deltaTick({
-          epoch,
-          tickId: tickId + 1,
-          sinceTick: tickId,
-          receipts,
-          objectives: OBJECTIVES.slice(0, holders.length).map((objective, at) => ({
-            ...objective,
-            status: holders[at] ?? objective.status,
-          })),
-        })
-      : fullTick({ epoch, tickId: tickId + 1, groups, receipts })),
+    ...(groups !== null
+      ? fullTick({ epoch, tickId: tickId + 1, groups, receipts })
+      : trial.seat === "native"
+        ? { ...delta, changes: { ...delta.changes, hq: HQ } }
+        : delta),
     session_id: session,
   });
   const answer = tickReply(reply);
@@ -225,6 +235,9 @@ const tick = async (
   );
   return fresh.length;
 };
+
+const receiptsOf = (commands: ReadonlyArray<string>): ReadonlyArray<Receipt> =>
+  commands.map((command_id) => ({ command_id, status: "accepted" }));
 
 /** As many squads as one tick reply has room for orders. */
 const COMPANY = 64;
@@ -279,6 +292,7 @@ export const ownerTabHost = (
         speed,
         tab,
         epoch: 0,
+        seat: "squads",
         tickId: 0,
         commands: [],
         walked: [],
@@ -294,6 +308,7 @@ export const ownerTabHost = (
       switch (call.as) {
         case "mission":
           await startMission(trial, call.seat);
+          trial.seat = call.seat;
           trial.tickId = 0;
           await until(
             trial,
@@ -356,15 +371,20 @@ export const ownerTabHost = (
           } else if (call.as === "holders") {
             await tick(trial, null, [], call.holders);
           } else {
-            await tick(
-              trial,
-              null,
-              call.commands.map((command_id) => ({ command_id, status: "accepted" })),
-            );
+            await tick(trial, null, receiptsOf(call.commands));
           }
           await until(trial, `tick ${trial.tickId}`, (look) =>
             look.text.includes(`(tick ${trial.tickId})`),
           );
+          return true;
+        case "accept-unseen":
+          await trial.tab.visibility(true);
+          for (const commands of call.ticks) await tick(trial, null, receiptsOf(commands));
+          await trial.tab.visibility(false);
+          await until(trial, `tick ${trial.tickId}`, (look) =>
+            look.text.includes(`(tick ${trial.tickId})`),
+          );
+          await settled(trial);
           return true;
         case "shows":
           await until(trial, `"${call.text}"`, (look) => look.text.includes(call.text));
@@ -412,8 +432,10 @@ export const ownerTabHost = (
         case "wait":
           await sleep(call.ms / trial.speed);
           return true;
-        case "later": {
+        case "later":
+        case "clock": {
           const before = edge.asked.length;
+          if (call.as === "later") edge.aheadMs += call.ms;
           await trial.tab.later(call.ms);
           const deadline = Date.now() + SHOWN_WITHIN_MS;
           while (!edge.asked.slice(before).some((read) => isSession(read.path) && !read.open)) {

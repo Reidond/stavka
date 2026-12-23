@@ -1,3 +1,4 @@
+import { serverNow } from "@stavka/app/view/format";
 import {
   filterSessions,
   noLiveSessions,
@@ -34,7 +35,7 @@ export const sessionsList = define({
       const list = yield* operator.call((api) => api.sessions.list());
       yield* emit({ ...list, sessions: filterSessions(list.sessions, search) }, ({ sessions }) => {
         if (search.trim() !== "" && sessions.length === 0) return noMatchingSessions;
-        const now = Date.now();
+        const now = serverNow();
         const { live, disconnected, ended } = sessionGroups(sessions);
         return blocks(
           live.length === 0
