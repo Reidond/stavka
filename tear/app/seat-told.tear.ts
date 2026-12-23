@@ -12,6 +12,9 @@
 // - a-grant-takes-it: while a running mission's native seat is without a model,
 //   before the first grant and after one was taken back, the page says that a
 //   grant takes the seat.
+// - silent-is-not-in-control: when the game has sent no tick for longer than
+//   the three failed requests after which the addon lends the seat, the page
+//   does not say that Stavka can create tasks.
 // - unknown-is-not-zero: the game reports no count of the other side's
 //   players, and the page does not say there are none.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
@@ -24,24 +27,28 @@ type Act =
   | { readonly op: "grant"; readonly model: "answers" | "refuses" }
   | { readonly op: "press"; readonly name: string }
   /** The owner looks up who plays. */
-  | { readonly op: "players" };
+  | { readonly op: "players" }
+  /** The game sends nothing for a while. */
+  | { readonly op: "silence" };
 
 const page = ownerTabHost("{session}", 3);
 const ENDED = "since the grant ended";
 const OPEN = ["A grant reaches the seat at any time", "A new grant takes it back"];
 const RULES = "The rule commander has the session.";
+const CONTROL = "Stavka can create HQ tasks";
 
 interface State {
   seat: Seat;
   players: boolean;
   granted: boolean;
+  silent: boolean;
 }
 
 export default test<Act, State, { page: typeof page }>({
   id: "app-seat-told",
   maxSteps: 7,
   hosts: { page },
-  state: () => ({ seat: "native", players: false, granted: false }),
+  state: () => ({ seat: "native", players: false, granted: false, silent: false }),
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.page as Snap | undefined;
     if (snap === undefined || snap.epoch === 0) {
@@ -69,6 +76,9 @@ export default test<Act, State, { page: typeof page }>({
         .map((name) => choice<Act>({ op: "press", name })),
       choice<Act>({ op: "start", seat: w.state.seat }),
       choice<Act>({ op: "players" }),
+      ...(snap.summary?.mode === "llm" && !w.state.silent
+        ? [choice<Act>({ op: "silence" }, 3)]
+        : []),
     ];
   },
   act(w, action) {
@@ -76,6 +86,7 @@ export default test<Act, State, { page: typeof page }>({
     w.state.players = action.op === "players";
     if (action.op === "start") {
       w.state.seat = action.seat;
+      w.state.silent = false;
       tab.send({ as: "mission", seat: action.seat });
     } else if (action.op === "grant") {
       w.state.granted = true;
@@ -84,6 +95,9 @@ export default test<Act, State, { page: typeof page }>({
       if (action.model === "refuses") tab.send({ as: "shows", text: "Degraded:" });
     } else if (action.op === "press") {
       tab.send({ as: "press", name: action.name });
+    } else if (action.op === "silence") {
+      w.state.silent = true;
+      tab.send({ as: "later", ms: 20_000 });
     } else {
       tab.send({ as: "shows", text: "Players" });
     }
@@ -109,6 +123,11 @@ export default test<Act, State, { page: typeof page }>({
         `the game has the seat, and the page does not say that a grant takes it: ${text}`,
       );
     }
+    assert(
+      !(w.state.silent && text.includes(CONTROL)),
+      "silent-is-not-in-control",
+      `no tick came for 20 s, and the page says: ${CONTROL}`,
+    );
     assert(
       !(w.state.players && text.includes("friendly, 0 enemy")),
       "unknown-is-not-zero",

@@ -46,14 +46,22 @@ function Chip(props: {
   );
 }
 
-/** Share the three reads between the dashboard and the compact header. */
+/** What the game server does, for the dashboard and the header's chip. */
+export function useHostGlance() {
+  const host = usePolled("bar/host", (api) => api.host.status(), HOST_MS);
+  const status = host.error === undefined ? host.data : undefined;
+  // The server can run for hours after its bridge gave up: no session is live then.
+  const bridgeStopped = status?.reachable === true ? bridgeView(status.server).stopped : null;
+  return { status, bridgeStopped, refresh: host.refresh };
+}
+
+/** Share the sessions and the spend between the dashboard and the header. */
 export function useOverview(interval = SESSIONS_MS) {
   const now = useNow();
   const today = utcDay(now);
   const sessions = usePolled("bar/sessions", (api) => api.sessions.list(), interval, {
     timeoutMs: 8000,
   });
-  const host = usePolled("bar/host", (api) => api.host.status(), HOST_MS);
   const usage = usePolled(
     `bar/usage/${today}`,
     (api) => api.models.usage({ query: { from: today, to: today } }),
@@ -70,9 +78,6 @@ export function useOverview(interval = SESSIONS_MS) {
     sessions.updatedAt === undefined ||
     now - sessions.updatedAt > staleAfterMs(interval);
 
-  const status = host.error === undefined ? host.data : undefined;
-  // The server can run for hours after its bridge gave up: no session is live then.
-  const bridgeStopped = status?.reachable === true ? bridgeView(status.server).stopped : null;
   const rows = usage.error === undefined ? usage.data?.rows : undefined;
   const spend = rows === undefined ? "—" : usd(rows.reduce((sum, row) => sum + row.spend_usd, 0));
   const calls = rows?.reduce((sum, row) => sum + row.calls, 0);
@@ -83,27 +88,53 @@ export function useOverview(interval = SESSIONS_MS) {
     llm,
     degraded,
     sessionsFailed,
-    status,
-    bridgeStopped,
     spend,
     calls,
     refresh: () => {
       sessions.refresh();
-      host.refresh();
       usage.refresh();
     },
   };
 }
 
-/** A failed read shows a dash, never a stale number as if fresh. */
-export function StatusChips() {
+function HostChip() {
+  const { status, bridgeStopped } = useHostGlance();
+  return (
+    <Chip
+      to="/host"
+      label="Host"
+      tone={
+        status === undefined
+          ? "neutral"
+          : status.reachable && bridgeStopped === null
+            ? serverTone[status.server.state]
+            : "red"
+      }
+      frame={
+        status !== undefined && (!status.reachable || bridgeStopped !== null) ? "bad" : "quiet"
+      }
+      title="The game server on the host, as the host agent last reported it"
+    >
+      {status === undefined
+        ? "—"
+        : status.reachable
+          ? `${status.server.state}${bridgeStopped === null ? "" : `, ${bridgeStopped.text}`}`
+          : "unreachable"}
+    </Chip>
+  );
+}
+
+/**
+ * A failed read shows a dash, never a stale number as if fresh. The Host page
+ * reads the server itself and more often: beside it the host's chip could only
+ * be older, so it is left out there and reads anew on the next page.
+ */
+export function StatusChips({ host }: { readonly host: boolean }) {
   const {
     groups: { live },
     llm,
     degraded,
     sessionsFailed,
-    status,
-    bridgeStopped,
     spend,
   } = useOverview();
 
@@ -120,27 +151,7 @@ export function StatusChips() {
           ? "—"
           : `${live.length} live · ${llm} LLM${degraded > 0 ? ` · ${degraded} degraded` : ""}`}
       </Chip>
-      <Chip
-        to="/host"
-        label="Host"
-        tone={
-          status === undefined
-            ? "neutral"
-            : status.reachable && bridgeStopped === null
-              ? serverTone[status.server.state]
-              : "red"
-        }
-        frame={
-          status !== undefined && (!status.reachable || bridgeStopped !== null) ? "bad" : "quiet"
-        }
-        title="The game server on the host, as the host agent last reported it"
-      >
-        {status === undefined
-          ? "—"
-          : status.reachable
-            ? `${status.server.state}${bridgeStopped === null ? "" : `, ${bridgeStopped.text}`}`
-            : "unreachable"}
-      </Chip>
+      {host ? <HostChip /> : null}
       <Chip
         to="/models"
         label="Spend today"
