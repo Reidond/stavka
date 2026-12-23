@@ -53,6 +53,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
+| `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
@@ -270,8 +271,7 @@ native HQ seat" with these arguments:
      tick (recorded as seen, since the fixture keeps only the last 64 ticks; a
      side with no Seize task is unproven, not failed); the spend ledger holds
      every recruitment and its price;
-   - the first recruitment charged the catalog price once, at the HQ, while
-     no barracks was held;
+   - the first recruitment charged the catalog price once, at the HQ;
    - every charge moved the supplies by exactly the price;
    - a player in the commander role (the fake id 4244 used by
      `SetFactionCommander`, so no client is involved) suspends every order
@@ -328,6 +328,23 @@ the game's owner change. It checks that:
   had for, and does not go on holding a base the side lost;
 - squads that die at one task are replaced twice, the other task gets its squads
   too, and after the wait the first gets squads again.
+
+## Where squads are recruited after the first control point
+
+`-stavkaSmoke 1 -stavkaSmokeHqRecruit 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqRecruitSmoke.c` on Conflict HQ Commander, about four minutes, with no
+player. The side gets the control point nearest its HQ by the game's owner
+change, the radios of both are widened to reach each other, and one Seize task is
+made on the base nearest that point. The seat's own code recruits. It checks that:
+
+- the side still recruits at its HQ, with nothing in the control point's store;
+- with supplies there, the next squad is paid and stands up at the control point,
+  which keeps what its players need, and its four soldiers walk to the task;
+- a control point that is short, out of radio contact, or that somebody fights
+  for is left out; a far one pays when the HQ cannot, but no crew for a truck
+  nearer to the HQ;
+- the game's own barracks sells no squad;
+- a refusal for supplies names every base that was asked.
 
 ## Construction after a takeover
 

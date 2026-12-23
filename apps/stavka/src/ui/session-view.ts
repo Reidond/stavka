@@ -184,7 +184,7 @@ export const HQ_CONSTRUCTION_GRANT =
 
 /** What the game's AI squads do on a native seat with squads (`hq_squads`). */
 export const HQ_SQUADS_GRANT =
-  "Stavka recruits AI squads at catalog prices from the base's real supplies: at the HQ only while the faction holds no barracks, then only at barracks it holds. Squads follow Stavka's seize tasks under the game's capture rules; a base marked players only gets no squads and nothing is spent on it. A human commander or an ended grant stops their orders at once; they resume only if the seat returns to the AI under a live grant. Recruited squads remain; nothing is refunded.";
+  "Stavka recruits AI squads at catalog prices from the base's real supplies: at the HQ or a base with a barracks it holds, the nearest to the task that can pay. Squads follow Stavka's seize tasks under the game's capture rules; a base marked players only gets no squads and nothing is spent on it. A human commander or an ended grant stops their orders at once; they resume only if the seat returns to the AI under a live grant. Recruited squads remain; nothing is refunded.";
 
 /**
  * The grant button's label, and the CLI confirmation's: what the grant lets

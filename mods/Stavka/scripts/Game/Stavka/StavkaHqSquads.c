@@ -5,7 +5,7 @@
 // task. Stock Conflict has no AI that works a Seize task (the only task solver
 // in 1.9.0.42 is SCR_ResupplyTaskSolver), so this file is the disclosed
 // adaptation that does: it recruits the faction's own catalog groups at the
-// faction's barracks, charges the catalog price to that base's real supplies,
+// faction's bases, charges the catalog price to that base's real supplies,
 // and walks them to the task's base. Everything after that is the game's: the
 // seizing area, timer, majority and radio rules, the owner change, the task's
 // completion and the victory.
@@ -21,10 +21,9 @@
 //   issues orders from what it saw.
 // - It removes only waypoints it issued itself. A squad a player takes (joins,
 //   controls or recruits from) gets no further order from Stavka.
-// - Recruitment is at a held base with a BARRACKS service. Only while the
-//   faction holds none (a Conflict HQ has none) is a group recruited at the
-//   faction's own HQ, at the same price, from the HQ's supplies. Once it holds
-//   a barracks, a shortfall there never falls back to the HQ.
+// - Recruitment is at the HQ or at a held base with a BARRACKS service, the
+//   nearest to the task that can pay (Source). A barracks that sells the group
+//   itself comes first; no stock one does.
 // - Every price is the faction's GROUP entity catalog value
 //   (SCR_EntityCatalogSpawnerData.GetSupplyCost); the debit is the base's
 //   SCR_ResourceConsumer, once, after the group exists, as the barracks'
@@ -364,7 +363,7 @@ class StavkaHqSquads
     faction = engineFaction;
     lastTick = Now();
     GetGame().GetCallqueue().CallLater(Tick, TICK_SECONDS * 1000, true);
-    Print("[Stavka] HQ squads " + faction + ": on. Seize tasks Stavka made or took over are worked by AI squads recruited at the faction's barracks at catalog prices.", LogLevel.NORMAL);
+    Print("[Stavka] HQ squads " + faction + ": on. Seize tasks Stavka made or took over are worked by AI squads recruited at the faction's bases at catalog prices.", LogLevel.NORMAL);
   }
 
   static float Now()
@@ -1172,13 +1171,17 @@ class StavkaHqSquads
     return Math.Max(keep, Math.Min(keep + BuildNeeds(base, price), base.GetSuppliesMax() - price));
   }
 
-  // Where this faction recruits now, with the stock barracks gates that do
-  // not need a requesting player (SCR_CatalogEntitySpawnerComponent
-  // GetRequestState and PerformSpawn): the entry is in the barracks'
-  // asset list, supplies consumption is on, the base pays the price and keeps
-  // what it must (Keep), and a spawn slot for it is free; the squad appears on
-  // that slot. Only while the faction holds no barracks at all, its own HQ, at
-  // its players' respawn point.
+  // Where this faction recruits now: of the HQ and the held bases with a
+  // barracks, the nearest to `target` that pays the price and keeps what it must
+  // (Keep). A barracks that sells the squad comes first, with the stock gates
+  // that do not need a requesting player (SCR_CatalogEntitySpawnerComponent
+  // GetRequestState and PerformSpawn): the entry is in its asset list, supplies
+  // consumption is on, and a spawn slot is free, where the squad appears. The
+  // stock ones sell none on 1.9.0.42. Everywhere else it is the base's respawn
+  // point, while the game lets the faction's players respawn there
+  // (SCR_CampaignMilitaryBaseComponent.HandleSpawnPointFaction: the base is in
+  // radio contact with the HQ and nobody is capturing it).
+  // `bootstrap` says that it is the HQ.
   SCR_CampaignMilitaryBaseComponent Source(vector target, bool crew, SCR_EntityCatalogEntry entry, int cost, out string reason, out bool bootstrap, out vector at, out bool shortOfSupplies)
   {
     shortOfSupplies = false;
@@ -1190,47 +1193,52 @@ class StavkaHqSquads
     array<SCR_CampaignMilitaryBaseComponent> bases = {};
     campaign.GetBaseManager().GetBases(bases, own);
     SCR_CampaignMilitaryBaseComponent best;
-    SCR_CampaignMilitaryBaseComponent home;
+    SCR_EntitySpawnerSlotComponent bestSlot;
     float bestDistance = float.MAX;
-    bool anyBarracks;
-    string barracksReason = "no held barracks has supplies for the price " + cost.ToString() + " beyond what it keeps";
-    // Every held barracks was refused only for its supplies.
-    bool barracksShort = true;
+    float homeDistance = float.MAX;
+    reason = "no held base can raise a squad for " + cost.ToString() + " supplies";
     foreach (SCR_CampaignMilitaryBaseComponent base : bases)
     {
       if (!base || base.GetFaction() != own) continue;
-      if (base.IsHQ()) home = base;
       SCR_ServicePointComponent barracks = base.GetServiceByType(SCR_EServicePointType.BARRACKS);
-      if (!barracks) continue;
-      anyBarracks = true;
-      if (base.GetSupplies() - Keep(base, crew, cost) < cost) continue;
-      IEntity composition = barracks.GetOwner();
-      if (composition && composition.GetRootParent()) composition = composition.GetRootParent();
-      SCR_CatalogEntitySpawnerComponent spawner = Spawner(composition, entry);
-      if (!spawner) { barracksReason = "no held barracks offers " + entry.GetPrefab(); barracksShort = false; continue; }
-      if (!spawner.IsSuppliesConsumptionEnabled()) { barracksReason = "the barracks at " + BaseLabel(base) + " does not charge supplies"; barracksShort = false; continue; }
-      SCR_EntitySpawnerSlotComponent slot = spawner.GetFreeSlot(spawnerData);
-      if (!slot) { barracksReason = "no free spawn slot at the barracks of " + BaseLabel(base); barracksShort = false; continue; }
+      if (!barracks && !base.IsHQ()) continue;
       float distance = vector.DistanceXZ(base.GetOwner().GetOrigin(), target);
-      if (distance < bestDistance) { bestDistance = distance; best = base; at = slot.GetOwner().GetOrigin(); }
+      if (base.IsHQ()) homeDistance = distance;
+      int kept = Keep(base, crew, cost);
+      if (base.GetSupplies() - kept < cost)
+      {
+        shortOfSupplies = true;
+        reason += "; " + BaseLabel(base) + " has " + Math.Round(base.GetSupplies()).ToString() + " and keeps " + kept.ToString();
+        continue;
+      }
+      SCR_EntitySpawnerSlotComponent slot = null;
+      if (barracks)
+      {
+        IEntity composition = barracks.GetOwner();
+        if (composition && composition.GetRootParent()) composition = composition.GetRootParent();
+        SCR_CatalogEntitySpawnerComponent spawner = Spawner(composition, entry);
+        if (spawner && spawner.IsSuppliesConsumptionEnabled()) slot = spawner.GetFreeSlot(spawnerData);
+      }
+      if (!slot && (!base.GetSpawnPoint() || base.GetSpawnPoint().GetFactionKey() != faction))
+      {
+        reason += "; nobody can respawn at " + BaseLabel(base) + " now";
+        continue;
+      }
+      if (best && ((bestSlot && !slot) || ((bestSlot != null) == (slot != null) && distance >= bestDistance))) continue;
+      best = base;
+      bestSlot = slot;
+      bestDistance = distance;
     }
-    if (best) { bootstrap = false; return best; }
-    if (anyBarracks) { reason = barracksReason; shortOfSupplies = barracksShort; return null; }
-    // No held barracks: the faction's own HQ, at the same price.
-    if (!home) { reason = "the faction holds no barracks and no HQ"; return null; }
-    int kept = Keep(home, crew, cost);
-    if (home.GetSupplies() - kept < cost)
-    {
-      shortOfSupplies = true;
-      reason = "the HQ, with no held barracks, has " + Math.Round(home.GetSupplies()).ToString() + " supplies, below the price " + cost.ToString() + " and the " + kept.ToString() + " it keeps";
-      return null;
-    }
-    SCR_SpawnPoint respawn = home.GetSpawnPoint();
-    if (!respawn) { reason = "the HQ has no respawn point to recruit at"; return null; }
-    bootstrap = true;
+    if (!best) return null;
+    // A crew walks to its truck: no farther than from the HQ, which has the
+    // price again within minutes.
+    if (crew && !bestSlot && bestDistance > homeDistance) { reason += "; " + BaseLabel(best) + " is too far for a crew"; return null; }
+    reason = "";
+    bootstrap = best.IsHQ();
     vector angles;
-    respawn.GetPositionAndRotation(at, angles);
-    return home;
+    if (bestSlot) at = bestSlot.GetOwner().GetOrigin();
+    else best.GetSpawnPoint().GetPositionAndRotation(at, angles);
+    return best;
   }
 
   // A refusal is counted every time and logged when its reason changes. The
@@ -1436,8 +1444,8 @@ class StavkaHqSquads
     paidFor.bootstrap = bootstrap;
     paidFor.forTask = forTask;
     ledger.Insert(paidFor);
-    string where = "the barracks of " + BaseLabel(source);
-    if (bootstrap) where = "its HQ " + BaseLabel(source) + " (the faction holds no base with barracks)";
+    string where = BaseLabel(source);
+    if (bootstrap) where = "its HQ " + where;
     Log("recruited " + squad.id + " (" + entry.GetPrefab() + ") at " + where + " for task " + forTask
       + "; catalog price " + cost.ToString() + ", supplies " + Math.Round(before).ToString() + " -> " + Math.Round(after).ToString() + ".");
     return squad;
