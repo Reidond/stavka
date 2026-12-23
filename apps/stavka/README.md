@@ -39,6 +39,12 @@ which it is, the missions covered so far with the requests of each, and, when th
 the running mission, why. While a grant waits for the next mission an ended session keeps its
 actions, so that the grant can be revoked.
 
+`Forget session` removes a session whose game is not connected: everything the Commander stored of
+it (decisions, commands and receipts, log, debrief, earlier matches, map, grant) and its row in the list. Its dialog
+says so, nothing is exported first and it cannot be undone. While the game is connected the button
+is off and the Commander refuses (`SESSION_CONNECTED`). The game server is not touched: a game that
+connects under the same session id and faction starts a new session.
+
 A write has a time limit like a read (30 s; longer where the server itself may take longer: 130 s
 to start, stop or restart the server, 75 s for a probe and 225 s for a save of the mapping). Past it
 the controls can be used again. A write whose answer was lost, by the limit or by a broken

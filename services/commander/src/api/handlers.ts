@@ -30,6 +30,8 @@ const operatorErrors = only(
   "GRANT_REQUIRED",
 );
 
+const forgetErrors = only("BAD_REQUEST", "SESSION_NOT_FOUND", "SESSION_CONNECTED");
+
 const decisionErrors = only(
   "BAD_REQUEST",
   "SESSION_NOT_FOUND",
@@ -68,6 +70,12 @@ const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =
       }).pipe(Effect.mapError(only())),
     )
     .handle("getSession", ({ params }) => operator(params, { op: "getSession" }))
+    .handle("forgetSession", ({ params }) =>
+      Effect.gen(function* () {
+        const sessions = yield* Sessions;
+        return yield* sessions.forget(params);
+      }).pipe(Effect.mapError(forgetErrors)),
+    )
     .handle("grantAi", ({ params, payload }) => operator(params, { op: "grantAi", body: payload }))
     .handle("revokeAi", ({ params }) => operator(params, { op: "revokeAi" }))
     .handle("setMode", ({ params, payload }) =>

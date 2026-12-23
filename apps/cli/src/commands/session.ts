@@ -12,6 +12,7 @@ import {
   earlierEpoch,
   earlierMatchText,
   endMissionText,
+  forgetDialog,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
   grantAcknowledgesSquads,
@@ -873,6 +874,32 @@ export const sessionExport = define({
         { path: target, bytes: Buffer.byteLength(markdown) },
         (value) => `Wrote the debrief to ${value.path} (${value.bytes} bytes).`,
       );
+    }),
+});
+
+export const sessionForget = define({
+  path: ["session", "forget"],
+  page: "Session",
+  control: "the Forget session button and its dialog",
+  summary: "Remove a session whose game is not connected, with all that is stored of it",
+  details: [
+    "Prints the dialog's text, which says what goes, then asks for confirmation unless --yes.",
+    "Refused with SESSION_CONNECTED while the game is connected. It cannot be undone.",
+  ],
+  config: session,
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const dialog = forgetDialog(input.session, input.faction);
+      yield* confirm({
+        title: dialog.title,
+        description: [dialog.description],
+        action: dialog.action,
+      });
+      const forgotten = yield* operator.call((api) =>
+        api.sessions.forget({ params: paramsOf(input) }),
+      );
+      yield* emit(forgotten, (value) => `Forgot ${value.session_id}, faction ${value.faction}.`);
     }),
 });
 
