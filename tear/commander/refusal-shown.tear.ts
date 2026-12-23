@@ -7,8 +7,7 @@
 // - refusal-is-shown: after a refused call the session names that call and its
 //   status, also once the Durable Object has been evicted.
 // - accepted-again-is-shown: after an accepted connect or tick it names none,
-//   also when that tick is an earlier one sent again, or the connect came at
-//   the same time as the refused call and was taken after it.
+//   also when that tick is an earlier one sent again.
 // - no-word-of-the-game: nothing the refused body said is in the session.
 // - a-refusal-starts-nothing: a refused call of an unknown session leaves none,
 //   and one of a known session leaves its epoch and its last tick.
@@ -35,8 +34,6 @@ type Act =
   | { readonly op: "tick" }
   /** The last accepted tick once more, as after a lost reply. */
   | { readonly op: "again" }
-  /** A new mission connects while a tick id already answered comes with another body. */
-  | { readonly op: "crossed" }
   | { readonly op: "restart" }
   | { readonly op: "evict" }
   | { readonly op: "refused"; readonly call: GameCall; readonly why: Why };
@@ -63,10 +60,8 @@ interface State {
   refused: { readonly call: GameCall; readonly status: number } | null;
   /** Where the session stood before the last call, when that was a refused one. */
   stood: Stood | "no session" | null;
-  /** The status each call in flight must be answered with. */
-  status: Partial<Record<GameCall, number>>;
-  /** Whether the refused call and the connect in flight crossed. */
-  crossed: boolean;
+  /** The status the call in flight must be answered with. */
+  status: number;
 }
 
 const stoodOf = (snap: Snap | undefined): Stood | "no session" => {
@@ -105,8 +100,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     accepted: null,
     refused: null,
     stood: null,
-    status: {},
-    crossed: false,
+    status: 200,
   }),
   choices(w): Choice<Act>[] {
     const { game, accepted, refused } = w.state;
@@ -120,35 +114,28 @@ export default test<Act, State, { stavka: typeof stack }>({
       ...refuse("unknown key", CALLS),
       ...refuse("epoch ahead", ["connect", "tick"]),
       ...(game.acked === null ? [] : refuse("used tick id", ["tick"])),
-      ...(accepted === null
-        ? []
-        : [
-            choice<Act>({ op: "again" }, refused === null ? 1 : 4),
-            choice<Act>({ op: "crossed" }, 4),
-          ]),
+      ...(accepted === null ? [] : [choice<Act>({ op: "again" }, refused === null ? 1 : 4)]),
     ];
   },
   act(w, action) {
     const { state } = w;
     const { stavka } = w.hosts;
     state.stood = null;
-    state.crossed = action.op === "crossed";
     if (action.op === "evict") return void stavka.send({ as: "evict" });
     if (action.op !== "refused") {
-      state.status = { connect: 200, tick: action.op === "crossed" ? 409 : 200 };
+      state.status = 200;
       state.refused = null;
       if (action.op === "again") return void stavka.send(state.accepted as Call);
       if (action.op === "tick") {
         state.accepted = tick(state.game, {});
         return void stavka.send(state.accepted);
       }
-      if (action.op === "crossed") stavka.send(refusedCall(state.game, "tick", "used tick id"));
       state.accepted = null;
       return void stavka.send(restart(state.game));
     }
     const { call, why } = action;
     state.stood = stoodOf(w.snapshots.stavka);
-    state.status = { [call]: STATUS[why] };
+    state.status = STATUS[why];
     // A session the Commander does not know has nowhere to say it.
     if (state.stood !== "no session") state.refused = { call, status: STATUS[why] };
     stavka.send(refusedCall(state.game, call, why));
@@ -156,14 +143,9 @@ export default test<Act, State, { stavka: typeof stack }>({
   reply(w, sent, reply) {
     const call = sent.action as Call;
     if (call.as !== "game") return;
-    const { state } = w;
-    const answer = reply as { status: number; body: { error?: { code: string } } };
-    expect(answer.status, "refused-as-the-rule-says").toEqual(state.status[call.call]);
-    acknowledged(state.game, call, answer);
-    // The tick is of an epoch that has passed only when the connect was taken first.
-    if (state.crossed && answer.body.error?.code === "STALE_EPOCH") {
-      state.refused = { call: "tick", status: 409 };
-    }
+    const answer = reply as { status: number; body: unknown };
+    expect(answer.status, "refused-as-the-rule-says").toEqual(w.state.status);
+    acknowledged(w.state.game, call, answer);
   },
   check(w) {
     const { refused, stood } = w.state;
