@@ -37,6 +37,8 @@ type Act =
 
 const page = ownerTabHost("{session}", 3);
 const ENDED = "since the grant ended";
+/** The notice of a session that waits for its model, when the provider refused the key. */
+const DEGRADED = "The provider rejects the key for the commander tier";
 const OPEN = ["A grant reaches the seat at any time", "A new grant takes it back"];
 const RULES = "The rule commander has the session.";
 const CONTROL = "Stavka can create HQ tasks";
@@ -100,7 +102,7 @@ export default test<Act, State, { page: typeof page }>({
       w.state.granted = true;
       tab.send({ as: "model", refuses: action.model === "refuses" });
       tab.send({ as: "grant" });
-      if (action.model === "refuses") tab.send({ as: "shows", text: "Degraded:" });
+      if (action.model === "refuses") tab.send({ as: "shows", text: DEGRADED });
     } else if (action.op === "press") {
       tab.send({ as: "press", name: action.name });
     } else if (action.op === "silence") {
@@ -117,7 +119,7 @@ export default test<Act, State, { page: typeof page }>({
     const { look, epoch, summary } = w.snapshots.page;
     if (epoch === 0 || look.dialog !== null) return;
     const { text } = look;
-    if (text.includes("Degraded: ")) {
+    if (text.includes(DEGRADED)) {
       const native = w.state.seat === "native";
       assert(native || text.includes(RULES), "rules-play-squads", "the page names nobody");
       const untrue = [ENDED, ...(native ? [RULES] : [])].filter((each) => text.includes(each));

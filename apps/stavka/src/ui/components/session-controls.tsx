@@ -1,5 +1,5 @@
 import type { SessionSummary } from "@stavka/commander-api";
-import { useState } from "react";
+import { type Ref, useImperativeHandle, useState } from "react";
 
 import { ago, clock, dateTime, serverNow } from "../format";
 import { useAction } from "../hooks";
@@ -10,10 +10,12 @@ import { ConfirmAction, Modal } from "../kit/overlay";
 import { RouteLink } from "../router";
 import {
   debriefPlan,
+  disconnectedNotice,
   endMissionText,
   grantAcknowledgesSquads,
   grantActionLabel,
   grantDialog,
+  grantNotice,
   GRANT_REACH,
   type GrantReach,
   grantReachText,
@@ -37,15 +39,31 @@ export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
 }
 
 /**
- * Why the session is degraded or its sergeants are suspended. `compact` is one
- * line per notice for a table cell; otherwise a banner each.
+ * Why no model, or not every model, plays the session: it is degraded or its
+ * sergeants are suspended, each with the control that mends it. `room` is the
+ * war room, which also says that the game server stopped reporting and that
+ * the grant ran out; `onRenew` opens its grant dialog. Elsewhere a notice is
+ * its title and its control: on the Sessions page the alarm line has the
+ * sentence. `compact` is one line per notice for a table cell; otherwise a
+ * banner each.
  */
 export function PauseNotices(props: {
   readonly summary: SessionSummary;
   readonly now: number;
   readonly compact?: boolean;
+  readonly room?: boolean;
+  readonly onRenew?: () => void;
 }) {
-  const notices = pauseNotices(props.summary, props.now);
+  const room =
+    props.room === true
+      ? [disconnectedNotice(props.summary, props.now), grantNotice(props.summary, props.now)]
+      : [];
+  const notices = [
+    ...room.filter((notice) => notice !== null),
+    ...pauseNotices(props.summary, props.now),
+  ];
+  const retryAt = (untilMs: number | null) =>
+    untilMs === null ? "" : ` Retry at ${dateTime(untilMs)}.`;
   if (notices.length === 0) return null;
   if (props.compact === true) {
     return (
@@ -58,7 +76,7 @@ export function PauseNotices(props: {
                 ? "mt-1 block max-w-64 text-xs text-bad"
                 : "mt-1 block max-w-64 text-xs text-warn"
             }
-            title={`${notice.text} Retry at ${dateTime(notice.until_ms)}.`}
+            title={`${notice.text}${retryAt(notice.until_ms)}`}
           >
             {notice.title}
           </span>
@@ -69,18 +87,29 @@ export function PauseNotices(props: {
   return (
     <div className="flex shrink-0 flex-col gap-2">
       {notices.map((notice) => (
-        <Banner
-          key={notice.kind}
-          tone={notice.tone === "error" ? "error" : "warn"}
-          title={notice.title}
-          description={notice.lasting}
-          ticking={`${notice.retry} Retry at ${dateTime(notice.until_ms)}.`}
-          action={
-            <RouteLink to="/models" className="font-medium text-fg underline underline-offset-2">
-              Open Models
-            </RouteLink>
-          }
-        />
+        // The Commander's own word for the cause stays a hover away.
+        <div key={notice.kind} title={notice.reason ?? undefined}>
+          <Banner
+            tone={notice.tone === "error" ? "error" : "warn"}
+            title={notice.title}
+            {...(props.room === true ? { description: notice.lasting } : {})}
+            ticking={props.room === true ? `${notice.retry}${retryAt(notice.until_ms)}` : ""}
+            action={
+              notice.action.opens !== "grant" ? (
+                <RouteLink
+                  to={`/${notice.action.opens}`}
+                  className="font-medium text-fg underline underline-offset-2"
+                >
+                  {notice.action.label}
+                </RouteLink>
+              ) : (
+                <Button size="sm" onClick={() => props.onRenew?.()}>
+                  {notice.action.label}
+                </Button>
+              )
+            }
+          />
+        </div>
       ))}
     </div>
   );
@@ -195,6 +224,8 @@ export function SessionControls(props: {
   readonly summary: SessionSummary;
   readonly now: number;
   readonly onChanged: () => void;
+  /** Receives what opens the grant dialog, for the notice of a grant that ran out. */
+  readonly grantOpener?: Ref<() => void>;
 }) {
   const { summary, onChanged } = props;
   const params = { session_id: summary.session_id, faction: summary.faction };
@@ -243,6 +274,14 @@ export function SessionControls(props: {
     props.now,
   );
   const busy = grant.pending || revoke.pending || setMode.pending;
+  const openGrant = () => {
+    grant.clear();
+    ask();
+    // Later missions are the owner's choice each time, never a remembered one.
+    setReach("this");
+    setOpen(true);
+  };
+  useImperativeHandle(props.grantOpener, () => openGrant);
 
   return (
     <div className="flex flex-col items-end gap-1.5">
@@ -251,13 +290,7 @@ export function SessionControls(props: {
           size="sm"
           variant={summary.grant === null ? "primary" : "default"}
           disabled={busy}
-          onClick={() => {
-            grant.clear();
-            ask();
-            // Later missions are the owner's choice each time, never a remembered one.
-            setReach("this");
-            setOpen(true);
-          }}
+          onClick={openGrant}
         >
           {summary.grant === null ? "Grant AI" : "Renew grant"}
         </Button>
@@ -306,7 +339,8 @@ export function SessionControls(props: {
         )}
       </div>
       {failure === undefined ? null : (
-        <span className="text-xs text-bad" role="alert">
+        // No wider than the buttons, however long the sentence: it wraps under them.
+        <span className="w-0 min-w-full text-right text-xs wrap-anywhere text-bad" role="alert">
           {failure.message} ({failure.code})
         </span>
       )}
