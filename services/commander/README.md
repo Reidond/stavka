@@ -132,7 +132,16 @@ Models read that as a lost fight, so neither document says it:
   place, only when the log settles it: an order the game may have refused can
   have replaced nothing. Sergeants' orders are counted apart, and so are those
   of decisions beyond the number read (`older_order_outcomes`). The native
-  seat's log is as it was.
+  seat's log gives an order's status as stored.
+- Both debriefs, with or without a model, also get a `timeline` of what the game
+  reported (`Tactical.timeline`, `src/brain/timeline.ts`): who held which base at
+  the first report, each base known to change hands or new on the map, squads
+  that joined or are no longer reported with the squads and men then alive, and
+  on the native seat each task's start, every new step and its end with the
+  squads, men, supplies and build last reported. It keeps the newest
+  `TIMELINE_LIMIT` (100) facts and counts the rest. The addon gives no reason for
+  a task's end, so the timeline has none; it says who holds the task's base in
+  that tick, and an earlier holder only as "last known".
 
 ## When the general is called
 

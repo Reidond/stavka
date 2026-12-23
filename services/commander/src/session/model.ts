@@ -127,6 +127,8 @@ export const newGroupMemory = (): GroupMemory => ({
   casualties_at_ms: [],
 });
 
+export const Note = Schema.Struct({ at_ms: Nat, text: Schema.String });
+
 /** Working memory that is not in a snapshot. */
 export const Tactical = Schema.Struct({
   groups: Schema.Record(Schema.String, GroupMemory),
@@ -154,6 +156,26 @@ export const Tactical = Schema.Struct({
    * for the same reason.
    */
   held_up: Schema.optionalKey(Schema.Record(Schema.String, Nat)),
+  /**
+   * What the game reported since the mission began, for the debrief
+   * (`brain/timeline.ts`): the facts, how many older ones were left out, who
+   * held each base when last known, and the native tasks still live. Optional
+   * for the same reason.
+   */
+  timeline: Schema.optionalKey(
+    Schema.Struct({
+      facts: Schema.Array(Note),
+      left_out: Nat,
+      holders: Schema.Record(
+        Schema.String,
+        Schema.Literals(["friendly", "enemy", "neutral", "unknown"]),
+      ),
+      tasks: Schema.Record(
+        Schema.String,
+        Schema.Struct({ since_ms: Nat, most_men: Nat, stages: Schema.Array(Schema.String) }),
+      ),
+    }),
+  ),
 });
 export type Tactical = typeof Tactical.Type;
 
@@ -171,8 +193,6 @@ export const Degraded = Schema.Struct({
   flagged: Schema.Boolean,
 });
 export type Degraded = typeof Degraded.Type;
-
-export const Note = Schema.Struct({ at_ms: Nat, text: Schema.String });
 
 /** The session row: identity, fencing, mode, grant and scheduling. */
 export const Meta = Schema.Struct({

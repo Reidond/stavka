@@ -6,21 +6,24 @@ import { shownTrigger } from "../session/model";
 import { round } from "../session/world";
 import { ATTACK_STALLED, shownStatus } from "./orders";
 import { DESTINATION_NOT_REACHED, ORDER_TIMEOUT } from "./setbacks";
+import { taskText, type Timeline } from "./timeline";
 
 const TASK = `You are writing the after-action debrief of an AI commander for the operator who ran the mission.
-You receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, and how its mode changed.
+You receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, how its mode changed, and in "timeline" what the game reported meanwhile.
 
 Write Markdown with these sections: "What the commander believed", "What it ordered and why", "Where it was wrong", "How the fight turned".
-Be specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {"markdown": "..."}.`;
+Be specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {"markdown": "..."}.
+
+"at_seconds" is the mission's own clock. Use it to say when things happened.
+"timeline" is what the game reported, oldest first; "ours" is the commander's side. It is fact, an intent is not: use it to check what the commander believed and to say when a base changed hands. A base out of radio range can change hands unseen, so the time is when the commander learned of it. "timeline_left_out" counts older entries that are not shown. A log without "timeline" has no record of these things.`;
 
 /** The debrief of a squad session: the task, and how to read its log. */
 export const DEBRIEF_INSTRUCTIONS = `${TASK}
 
 Reading the log:
-- "at_seconds" is the mission's own clock. Use it to say when things happened.
 - An order's "outcome": "completed" was carried out; "replaced" means a newer order took its place ("replaced_by" says whose), which is neither a failure nor a success; "open" means the squad took the order and nothing more was reported before the log ended, so write that it was ordered, never that it was done; "unanswered" never got a reply; "failed" is a real failure, with its "reason".
 - An intent is what the commander wrote at that moment. It shows a belief, not that the belief was true. Call something a belief only when an intent states it; when you infer it from an order, say so.
-- "final_state" is the map at the end; a base with status "unknown" is out of radio range, and nobody can say who holds it. The log has no record of when a base changed hands, of enemy strength or of losses beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.
+- "final_state" is the map at the end; a base with status "unknown" is out of radio range, and nobody can say who holds it. The timeline gives our squads and men at each entry; a squad that is no longer reported was destroyed, sent away or taken by a player, and it does not say which. The log has no record of enemy strength beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.
 - Sergeants' decisions are counts only; which squad and when is not recorded.`;
 
 /**
@@ -28,7 +31,7 @@ Reading the log:
  * game's own result and what a created task does and does not show.
  */
 export const HQ_DEBRIEF_INSTRUCTIONS = `${TASK}
-"game_outcome" is the game's own end result; state it as given. When it is "not reported", say the result is unknown and claim no victory or defeat. On this native commander seat a created task says only that the game made it: never present it as carried out, or a base as taken, unless the final objectives show it. Squad, manpower and resource figures are not part of this log.`;
+"game_outcome" is the game's own end result; state it as given. When it is "not reported", say the result is unknown and claim no victory or defeat. On this native commander seat a created task says only that the game made it: never present it as carried out, or a base as taken, unless the timeline or the final objectives show it. The timeline has each task's start, every new step the addon reported for it ("capturing" only while the game's capture timer ran) and its end, with the squads, men, supplies and build last reported. The game does not say why a task is over: a base that is ours then was taken, and a finished build is a base new on the map; "holder unknown" says neither, whoever held the base last; otherwise say that the reason is not recorded. The enemy, manpower and other squads are not part of this log.`;
 
 export const DEBRIEF_OUTPUT_SCHEMA = {
   type: "object",
@@ -42,6 +45,7 @@ export const DebriefOutput = Schema.Struct({ markdown: Schema.String.check(Schem
 export interface DebriefInput {
   readonly meta: Meta;
   readonly world: World;
+  readonly timeline?: Timeline;
   /** Oldest first. */
   readonly decisions: ReadonlyArray<DecisionRecord>;
   readonly commands: ReadonlyArray<CommandRecord>;
@@ -176,23 +180,32 @@ export const buildDebriefInput = (input: DebriefInput) => {
       ? {
           // The faction's own map: a base out of its radio range reads neutral.
           objectives: objectivesOf(input.world, (objective) => objective.status),
-          native_tasks_live: (input.world.hq?.tasks ?? []).map((task) => task.task_id),
-          // Squad and resource figures are not game state on the native seat.
-          execution: "not reported",
+          native_tasks_live: (input.world.hq?.tasks ?? []).map((task) =>
+            taskText(input.world, task),
+          ),
         }
       : {
           objectives: objectivesOf(input.world, shownStatus),
           groups: input.world.groups.length,
           manpower: input.world.resources?.manpower ?? null,
         },
-    mode_changes: input.meta.notes.map((note) => {
-      const text = withoutAddress(note.text);
-      return hq ? text : { ...clock(note.at_ms), text };
-    }),
+    ...(input.timeline === undefined
+      ? {}
+      : {
+          timeline: input.timeline.facts.map((fact) => ({
+            ...clock(fact.at_ms),
+            text: fact.text,
+          })),
+          ...(input.timeline.left_out === 0 ? {} : { timeline_left_out: input.timeline.left_out }),
+        }),
+    mode_changes: input.meta.notes.map((note) => ({
+      ...clock(note.at_ms),
+      text: withoutAddress(note.text),
+    })),
     decisions: input.decisions
       .filter((decision) => decision.actor !== "sergeant")
       .map((decision) => ({
-        ...(hq ? {} : clock(decision.started_at_ms)),
+        ...clock(decision.started_at_ms),
         actor: decision.actor,
         trigger: shownTrigger(decision.trigger),
         status: decision.status,
@@ -252,6 +265,9 @@ const outcomeLine = (
         outcome.own_result === "won" ? "won" : outcome.own_result === "lost" ? "lost" : "no winner"
       } (winners: ${outcome.winner_factions.length === 0 ? "none" : outcome.winner_factions.join(", ")}; ${outcome.end_reason}).`;
 
+const entryLine = (entry: { readonly at_seconds?: number; readonly text: string }): string =>
+  `- ${entry.at_seconds === undefined ? "" : `${entry.at_seconds} s: `}${entry.text}`;
+
 /**
  * The debrief without a model: the same log laid out as Markdown. Used when no
  * grant authorizes `stavka/heavy`, and kept as the text of a failed debrief.
@@ -271,8 +287,19 @@ export const ruleDebrief = (input: DebriefInput): string => {
     ),
     "groups" in digest.final_state
       ? `- Groups alive: ${digest.final_state.groups}; manpower left: ${digest.final_state.manpower ?? "unknown"}`
-      : `- Native tasks still live: ${digest.final_state.native_tasks_live.length === 0 ? "none" : digest.final_state.native_tasks_live.join(", ")}; execution by squads: not reported`,
+      : `- Native tasks still live: ${digest.final_state.native_tasks_live.length === 0 ? "none" : digest.final_state.native_tasks_live.join("; ")}`,
     "",
+    ...(digest.timeline === undefined
+      ? []
+      : [
+          "## What the game reported",
+          "",
+          ...(digest.timeline_left_out === undefined
+            ? []
+            : [`- ${digest.timeline_left_out} older entries left out`]),
+          ...digest.timeline.map(entryLine),
+          "",
+        ]),
     "## Decisions",
     "",
   ];
@@ -313,11 +340,7 @@ export const ruleDebrief = (input: DebriefInput): string => {
     "",
     "## Mode changes",
     "",
-    ...(digest.mode_changes.length === 0
-      ? ["None."]
-      : digest.mode_changes.map(
-          (change) => `- ${typeof change === "string" ? change : change.text}`,
-        )),
+    ...(digest.mode_changes.length === 0 ? ["None."] : digest.mode_changes.map(entryLine)),
     "",
   );
   return lines.join("\n");
