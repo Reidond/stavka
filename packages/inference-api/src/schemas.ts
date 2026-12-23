@@ -116,7 +116,11 @@ export const LimitedResult = Schema.Struct({
   status: Schema.Literal("limited"),
   request_id: RequestId,
   reason: Schema.Literals(["rate_limit", "usage", "spend_cap"]),
-  /** When the limit resets, if the backend reported it. */
+  /**
+   * When the limit resets, if that is known. A spend cap that is reached resets
+   * at the next UTC midnight; one that only the calls being made now can reach
+   * has no time.
+   */
   reset_at_ms: Schema.NullOr(EpochMs),
   message: Schema.String,
 });
@@ -276,5 +280,18 @@ export const UsageRow = Schema.Struct({
   output_tokens: Natural,
   spend_usd: NonNegative,
 });
-export const UsageReport = Schema.Struct({ rows: Schema.Array(UsageRow) });
+/** What probes used. A probe is of a model and belongs to no tier. */
+export const ProbeUsageRow = Schema.Struct({
+  day: Day,
+  model: ModelId,
+  calls: Natural,
+  input_tokens: Natural,
+  output_tokens: Natural,
+  spend_usd: NonNegative,
+});
+export const UsageReport = Schema.Struct({
+  rows: Schema.Array(UsageRow),
+  /** Absent from a service that does not count probes. */
+  probes: Schema.optionalKey(Schema.Array(ProbeUsageRow)),
+});
 export type UsageReport = typeof UsageReport.Type;

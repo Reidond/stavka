@@ -252,7 +252,7 @@ Internal HTTP over the service binding, defined contract-first in
 | `POST /v1/decide` | Run one structured decision |
 | `POST /v1/probe` | One minimal call to an exact model |
 | `GET` / `PUT /v1/tiers` | Read or replace the tier mapping, with each provider's last observed state |
-| `GET /v1/usage` | Calls, tokens and spend per tier and day |
+| `GET /v1/usage` | Calls, tokens and spend per tier and day, and of probes per day |
 | `GET /v1/revision` | The commit this service was deployed from |
 
 `classify` takes `request_id`, `tier`, `state`, `questions` and `deadline_ms`,
@@ -286,8 +286,10 @@ used and latency.
   request instead.
 - `request_id` is idempotent for 24 hours: a repeat returns the stored result.
 - Each tier carries an owner-set daily spend cap; reaching it returns
-  `limited`. The check is made before a call, so a day can end above the cap
-  by the calls in flight. A model without a price cannot be saved.
+  `limited`. The most that the calls under way can cost counts against the
+  next one, so a day ends above the cap by less than one call. Probes are
+  counted apart and have a daily cap of their own of $1. A model without a
+  price cannot be saved or probed.
 - There is no automatic fall-through between providers or from a subscription
   to metered billing. The fallback is always the rule commander.
 

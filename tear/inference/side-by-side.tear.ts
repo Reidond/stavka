@@ -7,7 +7,7 @@
 // - closed-only-when-reached: a refusal names the next UTC midnight only once
 //   the spend itself has reached the cap. Room that other calls hold comes
 //   back when they end.
-import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -134,11 +134,6 @@ export default test<Act, State, { inference: typeof inference }>({
     const spent = Object.entries(usage)
       .filter(([key]) => key.includes(` ${HEAVY} `))
       .reduce((sum, [, row]) => sum + row.spend_nano_usd, 0);
-    if (spent - limit >= Math.max(1, dearest)) {
-      knownBug("calls-side-by-side-pass-the-cap", {
-        issue: "https://github.com/Reidond/stavka/issues/182",
-      });
-    }
     assert(
       spent - limit < Math.max(1, dearest),
       "cap-holds-side-by-side",

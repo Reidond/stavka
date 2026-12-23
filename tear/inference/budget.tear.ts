@@ -5,12 +5,12 @@
 //
 // - A call is refused with `limited`, `reason: "spend_cap"` once the day's
 //   spend on the tier has reached its cap, and is then not sent; a call made
-//   while the spend is below the cap is not refused for it. (The check is
-//   before the call, so calls in flight together may both pass it.)
+//   while the spend is below the cap is not refused for it, unless the calls
+//   made beside it can reach the cap (`side-by-side.tear.ts`).
 // - Usage counts every call that was sent, with the tokens the provider
 //   reported (kept for an `invalid` answer), spend at the listed price
-//   ($0.042 per million input tokens for `typesafe/jev-1.13.0`). A probe is not
-//   counted, and nothing ever decreases.
+//   ($0.042 per million input tokens for `typesafe/jev-1.13.0`). A probe is
+//   counted in no tier (`probe-spend.tear.ts`), and nothing ever decreases.
 import { assert, type Choice, choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply, type UsageDelta } from "../support/inference.ts";

@@ -102,6 +102,9 @@ export type BackendError =
 export interface ModelBackendShape {
   readonly classify: (call: ClassifyCall) => Effect.Effect<ClassifyOutput, BackendError>;
   readonly decide: (call: DecideCall) => Effect.Effect<DecideOutput, BackendError>;
+  /** The most tokens the call can be charged with, known before it is made. */
+  readonly classifyCeiling: (call: ClassifyCall) => Usage;
+  readonly decideCeiling: (call: DecideCall) => Usage;
 }
 
 export class ModelBackend extends Context.Service<ModelBackend, ModelBackendShape>()(

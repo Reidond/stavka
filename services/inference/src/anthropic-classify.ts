@@ -109,6 +109,9 @@ export const classifyMaxTokens = (questions: Questions): number => {
   return REPLY_OVERHEAD_TOKENS + Math.ceil(JSON.stringify(widest).length / 2);
 };
 
+/** A Messages body, as far as this service reads it back. */
+export type AnthropicBody = Record<string, unknown> & { readonly max_tokens: number };
+
 /**
  * The Anthropic Messages body for one classification: the fixed system
  * prompt, one user message with the state and the questions, no tools.
@@ -119,7 +122,7 @@ export const classifyInputs = (
     readonly structuredOutput: "prompt" | "output_config";
     readonly thinking: "disabled" | "model";
   },
-): Record<string, unknown> => ({
+): AnthropicBody => ({
   max_tokens:
     classifyMaxTokens(request.questions) +
     (options.thinking === "model" ? CLASSIFY_THINKING_ALLOWANCE_TOKENS : 0),
