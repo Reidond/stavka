@@ -263,6 +263,35 @@ class StavkaHqChoicesSmoke
     wanted = executor.ShortOfSquads(StavkaHqSquads.Now());
     Check(wanted && wanted.id == otherId, "with two squads on the control point the next squad is recruited for the other base");
     executor.Stop("the check is over");
+    Check(OnTheWay(point, other, 0.25) == "point", "a squad on its way to another base turns to a control point that is nearer to it", pair);
+    Check(OnTheWay(point, other, 0.75) == "other", "a squad on its way to another base goes on when the control point is farther", pair);
+  }
+
+  // The task of a squad that was on its way to the other base when a control
+  // point opened, after one second of Stavka's orders. It stands on the line
+  // between the two, this part of it from the control point. Its group is empty.
+  string OnTheWay(SCR_CampaignMilitaryBaseComponent point, SCR_CampaignMilitaryBaseComponent other, float part)
+  {
+    vector from = point.GetOwner().GetOrigin();
+    EntitySpawnParams parameters = new EntitySpawnParams();
+    parameters.TransformMode = ETransformMode.WORLD;
+    parameters.Transform[3] = from + (other.GetOwner().GetOrigin() - from) * part;
+    SCR_AIGroup group = SCR_AIGroup.Cast(GetGame().SpawnEntityPrefab(Resource.Load(StavkaHqSquadsSmoke.FOREIGN_GROUP), GetGame().GetWorld(), parameters));
+    if (!group) return "no group";
+    StavkaHqSquads executor = new StavkaHqSquads("FIA");
+    executor.AddTask("other", other);
+    executor.AddTask("point", point);
+    foreach (string taskId, StavkaHqTask task : executor.tasks) task.verdict = "can_capture";
+    Work(executor, "other");
+    StavkaHqSquad squad = executor.squads[0];
+    squad.group = group;
+    squad.target = other;
+    squad.alive = 4;
+    executor.Issue(bridge.hq, StavkaHqSquads.Now());
+    string sent = squad.taskId;
+    executor.Stop("the check is over");
+    SCR_EntityHelper.DeleteEntityAndChildren(group);
+    return sent;
   }
 
   static void Work(StavkaHqSquads executor, string taskId)
