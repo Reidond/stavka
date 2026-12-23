@@ -241,6 +241,8 @@ class StavkaHqBuild
   bool relief;
   int crewsFailed;
   string lastCrew;
+  // The present crew added build value.
+  bool gained;
   // Stavka is through with it: only the game's task is left to cancel (Close).
   bool closing;
   // The seat was not Stavka's while the truck was on its way.
@@ -981,7 +983,7 @@ class StavkaHqConstruction
   // stands; only CREW_LIMIT crews in a row with nothing gained give it up.
   void NextCrew(StavkaHqBuild build, string why)
   {
-    build.crewsFailed++;
+    if (!build.gained) build.crewsFailed++;
     build.lastCrew = build.squadId;
     RemoveOwnWaypoints(build);
     ReturnLease(build);
@@ -989,7 +991,7 @@ class StavkaHqConstruction
     build.contributors = 0;
     if (build.crewsFailed >= CREW_LIMIT) { GiveUp(build, why); return; }
     build.relief = true;
-    Print("[Stavka] build " + faction + ": " + build.taskId + " is without its crew " + build.lastCrew + " (" + why + "; " + build.crewsFailed.ToString() + "/" + CREW_LIMIT.ToString() + " with nothing gained); the paid layout stands and another crew is asked for.", LogLevel.NORMAL);
+    Print("[Stavka] build " + faction + ": " + build.taskId + " is without its crew " + build.lastCrew + " (" + why + "; " + build.crewsFailed.ToString() + "/" + CREW_LIMIT.ToString() + " in a row with nothing gained); the paid layout stands and another crew is asked for.", LogLevel.NORMAL);
   }
 
   // The paid layout is written off: what that loses is said, the site is not
@@ -2082,6 +2084,7 @@ class StavkaHqConstruction
     {
       progressed = true;
       build.crewsFailed = 0;
+      build.gained = true;
     }
     build.lastBuildValue = buildValue;
     if (nearest >= 0 && (build.bestDistance < 0 || nearest <= build.bestDistance - PROGRESS_METRES))
@@ -2767,6 +2770,7 @@ class StavkaHqConstruction
     build.labourTick = -1;
     build.bestDistance = -1;
     build.lastBuildValue = -1;
+    build.gained = false;
     build.lastReturnValue = -1;
     build.reapproaches = 0;
     build.reapproachAt = -1;
