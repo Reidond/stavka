@@ -71,7 +71,13 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   only: a final one may make its one `stavka/heavy` call after the grant's
   expiry) or `model_failed`. `Debrief.rewritable` is true for a final,
   model-less debrief that has not been rewritten. Both keys are optional on
-  the wire.
+  the wire. While the model writes, `markdown` is the text without a model: it
+  is what stays if the model fails.
+- **`getDebrief` answers the last debrief there is.** The game starts the next
+  mission epoch about a minute after a mission ends. Until that epoch has a
+  debrief of its own the last one stays, with `Debrief.earlier_mission_epoch`
+  saying which epoch it is of. It is `unavailable` only in a session that never
+  had one. A debrief of an earlier epoch cannot be rewritten.
 - **`rewriteDebrief` is the owner's one heavy call for such a debrief**:
   `POST …/debrief/rewrite` with the `mission_epoch` (another epoch is a 409
   `STALE_EPOCH`) and `requested_by`, the Access identity the app verified. It

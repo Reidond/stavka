@@ -215,7 +215,7 @@ function Debrief(props: {
     );
   }
   const { status, markdown, model, written_at_ms: writtenAt } = debrief.data;
-  const cause = debriefCauseText(debrief.data.cause);
+  const cause = debriefCauseText(debrief.data);
   // A failed debrief still has text: the decision log, laid out without a model.
   if ((status === "ready" || status === "failed") && markdown !== null) {
     const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export`;

@@ -215,6 +215,12 @@ const DETAIL_RECEIPTS = 200;
  */
 const LOST_CALLS_READ = 10;
 /**
+ * How long the log keeps a decision, a command or an event. A Durable Object
+ * holds 10 GB and refuses every write once it is full; a session that plays day
+ * and night with the general and its sergeants adds about 0.1 GB a day.
+ */
+const LOG_RETENTION_MS = 60 * 24 * 3_600_000;
+/**
  * What the debrief reads of one epoch: five hours of the general or of the
  * rule commander at their 45-second interval, listed in full, and the newest
  * 2000 sergeant entries, which the debrief only counts.
@@ -341,6 +347,8 @@ export const makeSessionEngine = Effect.gen(function* () {
     Semaphore.withPermit(lock)(effect);
 
   let mapCache: MapIndex | null | undefined;
+  /** A round of the sergeants is awaited (`onAlarm`); an eviction ends the wait too. */
+  let sergeantsAsked = false;
   const loadMapIndex = Effect.gen(function* () {
     if (mapCache !== undefined) return mapCache;
     const stored = yield* repo.loadMap;
@@ -723,6 +731,10 @@ export const makeSessionEngine = Effect.gen(function* () {
         `${epochStartNote(epoch)}${hadGrant ? "; the previous grant ended with its epoch" : ""}`,
       );
       yield* repo.pruneTickReplies(epoch, 0);
+      yield* repo.pruneLog(state.now - LOG_RETENTION_MS);
+      // The next mission may be on another map, and the addon may not upload it.
+      yield* repo.clearMap;
+      mapCache = null;
     });
 
   const nextAlarmAt = (state: State, debriefWriting: boolean): number | null => {
@@ -1260,17 +1272,18 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /** Runs at every alarm and tick: a mode is only as good as its preconditions. */
   /**
-   * A session whose budget's last request is still deciding stays in `llm`
-   * until it is answered: the request is paid, and a decision that comes back
-   * to another mode is discarded. A native-seat session also stays while its
-   * selection is not answered yet: the addon releases the seat and refuses
-   * selections on any reply in another mode. Only a spent budget waits; a
-   * revoke or an expiry does not.
+   * A session whose budget's last request is still deciding, the general's or
+   * the sergeants', stays in `llm` until it is answered: the request is paid,
+   * and a decision that comes back to another mode is discarded. A native-seat
+   * session also stays while its selection is not answered yet: the addon
+   * releases the seat and refuses selections on any reply in another mode.
+   * Only a spent budget waits; a revoke or an expiry does not.
    */
   const spentBudgetHolds = (state: State) =>
     Effect.gen(function* () {
       const { meta, now } = state;
       if (meta.mode !== "llm" || !grantCovers(meta, now)) return false;
+      if (sergeantsAsked) return true;
       if (meta.general_inflight_since_ms !== null && meta.general_inflight_id !== null) return true;
       if (!isHq(meta)) return false;
       const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
@@ -2151,7 +2164,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* repo.saveDebrief({
         ...(job.rewrite === true && refusedBeforeProvider(result) ? kept : doc),
         status: "failed",
-        markdown: ruleDebrief(yield* debriefInput(state)),
+        markdown: doc.markdown ?? ruleDebrief(yield* debriefInput(state)),
         model: null,
         written_at_ms: state.now,
         without_model: "model_failed",
@@ -2207,7 +2220,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       const doc: DebriefDoc = {
         mission_epoch: epoch,
         status: "writing",
-        markdown: null,
+        // What stays if the model fails: by then the next mission may have begun.
+        markdown: ruleDebrief(input),
         model: null,
         started_at_ms: state.now,
         written_at_ms: null,
@@ -2219,7 +2233,6 @@ export const makeSessionEngine = Effect.gen(function* () {
         yield* repo.saveDebrief({
           ...doc,
           status: "ready",
-          markdown: ruleDebrief(input),
           written_at_ms: state.now,
           without_model: withoutModel,
         });
@@ -2728,7 +2741,11 @@ export const makeSessionEngine = Effect.gen(function* () {
         last_tick_at_ms: now,
       };
       // Ticks are back after a silence: the general looks at the world anew.
-      if (!wasConnected) recall(state);
+      if (!wasConnected) {
+        recall(state);
+        // Nobody saw what the attacks did meanwhile: their time starts again.
+        state.tactical = { ...state.tactical, held_up: {} };
+      }
 
       yield* applyReceipts(state, body.tick_id, body.command_results);
       let urgent = yield* applyEvents(state, body.events);
@@ -3201,8 +3218,9 @@ export const makeSessionEngine = Effect.gen(function* () {
     !INTERIM_DEBRIEF.has(doc.cause) &&
     doc.rewrite === undefined;
 
+  /** The debrief of this epoch, or until it has one that of the last mission that got one. */
   const debriefOf = (doc: DebriefDoc | null, epoch: number): Debrief =>
-    doc === null || doc.mission_epoch !== epoch
+    doc === null
       ? { status: "unavailable", markdown: null, model: null, written_at_ms: null }
       : {
           status: doc.status,
@@ -3215,6 +3233,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             ? {}
             : { without_model: doc.without_model }),
           rewritable: rewritable(doc, epoch),
+          ...(doc.mission_epoch === epoch ? {} : { earlier_mission_epoch: doc.mission_epoch }),
         };
 
   const getDebrief = Effect.gen(function* () {
@@ -3363,7 +3382,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* repo.saveDebrief({
         ...debrief,
         status: "failed",
-        markdown: ruleDebrief(yield* debriefInput(state)),
+        markdown: debrief.markdown ?? ruleDebrief(yield* debriefInput(state)),
         model: null,
         written_at_ms: now,
         without_model: "model_failed",
@@ -3381,6 +3400,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     const sergeants = yield* startSergeants(state);
     if (changed || state.meta.mode !== before) yield* publish(state);
     yield* commit(state);
+    sergeantsAsked = sergeants !== null;
     return { sergeants, debrief: debriefJob };
   });
 
@@ -3428,8 +3448,14 @@ export const makeSessionEngine = Effect.gen(function* () {
     const sergeants = kept?.sergeants ?? null;
     yield* writeDebrief(kept?.debrief ?? null);
     if (sergeants !== null) {
-      const results = yield* callSergeants(sergeants);
-      yield* locked(finishSergeants(sergeants, results));
+      yield* callSergeants(sergeants).pipe(
+        Effect.flatMap((results) => locked(finishSergeants(sergeants, results))),
+        Effect.ensuring(
+          Effect.sync(() => {
+            sergeantsAsked = false;
+          }),
+        ),
+      );
     }
     const job = yield* locked(generalStep);
     if (job !== null) {

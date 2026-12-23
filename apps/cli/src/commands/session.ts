@@ -624,7 +624,7 @@ const REWRITE_TEXT =
 const debriefText = (debrief: Debrief): string => {
   const { status, markdown } = debrief;
   if ((status === "ready" || status === "failed") && markdown !== null) {
-    const cause = debriefCauseText(debrief.cause);
+    const cause = debriefCauseText(debrief);
     return blocks(
       `${debriefWriterText(debrief)} Written ${dateTime(debrief.written_at_ms)}${cause === null ? "" : `. ${cause}`}`,
       debrief.model === null && debrief.rewritable === true
