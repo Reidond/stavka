@@ -1653,12 +1653,14 @@ leads out, the truck changes places with the first of the other starting
 vehicles from whose place one does. Both must stand empty where the game put
 them, Stavka must be in control of the side, and no player may own one or be
 within 300 m; if that does not hold it is tried again until the first delivery
-takes the truck. The game itself put each of them where nothing stood within 6
-m, so either fits in the other's place. These vehicles come from the
+takes the truck. One that is deleted, destroyed or driven off meanwhile is
+passed over for the next. The game itself put each of them where nothing stood
+within 6 m, so either fits in the other's place. These vehicles come from the
 headquarters (`SpawnStartingVehicles`), not from the map's ambient vehicle
 points, so no spawn point misses the one it made. Logged: `the engineer truck
 at <pos> stood shut in; it changed places with <prefab> at <pos>, from where a
-way leads out`, or once `stands shut in, and so do the vehicles beside it`.
+way leads out`, or once `stands shut in, and no vehicle beside it has a better
+place`.
 
 **A jammed truck.** Elsewhere too a truck can stand nose against something. The
 driver AI backs off a few metres, drives into it again,

@@ -307,8 +307,10 @@ class StavkaHqBerth
   string faction;
   Vehicle truck;
   vector from;
-  // The other starting vehicles, and the one whose place is read (-1: the truck's own).
+  // The other starting vehicles, where the game put them, and the one whose
+  // place is read (-1: the truck's own).
   ref array<Vehicle> others = {};
+  ref array<vector> places = {};
   int next = -1;
   ref StavkaHqSiteWay way;
   bool told;
@@ -710,7 +712,11 @@ class StavkaHqLogistics : StavkaHqTruckSource
           Vehicle vehicle = Vehicle.Cast(entity);
           if (!vehicle) continue;
           if (!berth.truck && BoxFault(vehicle, false) == "") berth.truck = vehicle;
-          else berth.others.Insert(vehicle);
+          else
+          {
+            berth.others.Insert(vehicle);
+            berth.places.Insert(vehicle.GetOrigin());
+          }
         }
         if (!berth.truck) continue;
         berth.from = berth.truck.GetOrigin();
@@ -729,7 +735,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
       berth.done = true;
       return;
     }
-    if (!berth.way.explored)
+    bool gone = berth.next >= 0 && Gone(berth.others[berth.next], berth.places[berth.next]);
+    if (!gone && !berth.way.explored)
     {
       if (!berth.way.Loaded(mesh, StavkaHqSquads.Now())) return;
       GetGame().GetCallqueue().Remove(Explore);
@@ -737,17 +744,17 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     string place = "[Stavka] Logistics: " + berth.faction + ": the engineer truck at " + berth.from.ToString();
-    if (!berth.way.Leads())
+    if (gone || !berth.way.Leads())
     {
       berth.next++;
-      while (berth.next < berth.others.Count() && !berth.others[berth.next]) berth.next++;
+      while (berth.next < berth.others.Count() && Gone(berth.others[berth.next], berth.places[berth.next])) berth.next++;
       if (berth.next < berth.others.Count())
       {
-        berth.Read(berth.others[berth.next].GetOrigin());
+        berth.Read(berth.places[berth.next]);
         return;
       }
       berth.done = true;
-      Print(place + " stands shut in, and so do the vehicles beside it.", LogLevel.WARNING);
+      Print(place + " stands shut in, and no vehicle beside it has a better place.", LogLevel.WARNING);
       return;
     }
     if (berth.next < 0)
@@ -758,8 +765,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (!Allowed(berth.faction)) return;
     Vehicle other = berth.others[berth.next];
     string kept = "";
-    if (!other || Destroyed(other) || vector.DistanceXZ(other.GetOrigin(), berth.way.at) > 1) kept = "the vehicle whose place is better is gone";
-    else if (Manned(berth.truck) || Manned(other)) kept = "somebody is in it or in the vehicle whose place is better";
+    if (Manned(berth.truck) || Manned(other)) kept = "somebody is in it or in the vehicle whose place is better";
     else if (PlayerOwned(berth.truck) || PlayerOwned(other)) kept = "a player has it or the vehicle whose place is better";
     else if (PlayerNear(berth.truck, SEEN_METRES) || PlayerNear(other, SEEN_METRES)) kept = "a player is within " + SEEN_METRES.ToString() + " m";
     // Until a delivery takes the truck it is tried again.
@@ -777,6 +783,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
     PutDown(berth.truck, better);
     PutDown(other, mine);
     Print(place + " stood shut in; it changed places with " + other.GetPrefabData().GetPrefabName() + " at " + berth.way.at.ToString() + ", from where a way leads out.", LogLevel.NORMAL);
+  }
+
+  // For good: deleted, destroyed, or no longer where the game put it.
+  protected static bool Gone(Vehicle vehicle, vector place)
+  {
+    return !vehicle || Destroyed(vehicle) || vector.DistanceXZ(vehicle.GetOrigin(), place) > 1;
   }
 
   protected static void PutDown(Vehicle vehicle, vector at[4])
