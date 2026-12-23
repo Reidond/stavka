@@ -20,6 +20,11 @@ export interface ContainerInfo {
   /** Whether the kernel ended it because its memory ran out; `null` in a list, which does not say. */
   readonly oomKilled: boolean | null;
   readonly startedAtMs: number | null;
+  /**
+   * How often Podman itself has started it again since someone last started or
+   * restarted it, which sets this to 0 (podman 6.2.1); `null` in a list.
+   */
+  readonly restarts: number | null;
   readonly createdAtMs: number | null;
   readonly labels: Readonly<Record<string, string>>;
   /** The command it was created with; `null` in a list, which does not say it in full. */

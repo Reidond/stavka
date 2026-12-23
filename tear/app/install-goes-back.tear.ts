@@ -1,0 +1,88 @@
+// Pass 1. What the owner reads when the host left a new build again for the
+// one before (`PRODUCT.md` section 9.3, "The way back"): the Host page and
+// both `stavka` commands say that the build was not installed, why, and which
+// build the server runs now, and the commands fail. A good build runs first;
+// the tab, the CLI and the API lead through the built app to the built agent.
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
+
+import { BUILDS } from "../host-agent/support/agent.ts";
+import type { Game } from "../host-agent/support/fake-podman.ts";
+import { type Answered, type Call, ownerPages } from "../support/owner-pages.ts";
+
+const GOOD = BUILDS[0];
+/** The newest build: the first one the page offers. */
+const BAD = BUILDS[2];
+const REASONS = {
+  crashes: "The game server crashed on it",
+  unanswered: "Its bridge did not connect",
+  refused: "The bridge stopped after HTTP 401",
+} as const satisfies Partial<Record<Game, string>>;
+
+const cli = (command: string): ReadonlyArray<Call> => [
+  { as: "stavka", args: ["host", command, BAD, "--wait-seconds", "1", "--yes"] },
+];
+const WAYS = {
+  page: [
+    { as: "fill", name: "Wait for the bridge, seconds", nth: 0, value: "1" },
+    { as: "press", name: "Install" },
+    { as: "press", name: "Install and restart" },
+    { as: "install-ends" },
+  ],
+  install: cli("install"),
+  "install-wait": cli("install-wait"),
+} as const satisfies Readonly<Record<string, ReadonlyArray<Call>>>;
+
+interface Act {
+  readonly op: "install";
+  readonly by: keyof typeof WAYS;
+  readonly game: keyof typeof REASONS;
+}
+
+const page = ownerPages({ speed: 3, host: { env: { STAVKA_WAY_BACK_SECONDS: "1" } } });
+
+const told = (text: string, game: Act["game"]): void => {
+  for (const part of [
+    `Build ${BAD} was not installed`,
+    REASONS[game],
+    `The host went back to build ${GOOD}, and its bridge connected`,
+  ]) {
+    assert(text.includes(part), "the-way-back-is-told", `not told "${part}": ${text}`);
+  }
+};
+
+export default test<Act, { last: Act | null }, { page: typeof page }>({
+  id: "app-install-goes-back",
+  maxSteps: 2,
+  hosts: { page },
+  state: () => ({ last: null }),
+  choices: (): Choice<Act>[] =>
+    (Object.keys(WAYS) as ReadonlyArray<Act["by"]>).flatMap((by) =>
+      (Object.keys(REASONS) as ReadonlyArray<Act["game"]>).map((game) =>
+        choice<Act>({ op: "install", by, game }),
+      ),
+    ),
+  act(w, action) {
+    w.state.last = action;
+    const body = { build: GOOD, wait_seconds: 1 };
+    const calls: ReadonlyArray<Call> = [
+      { as: "open", page: "host" },
+      { as: "operator", path: "/host/server/addon", body },
+      { as: "game", game: action.game, build: BAD },
+      ...WAYS[action.by],
+    ];
+    for (const call of calls) w.hosts.page.send(call);
+  },
+  reply(w, sent, raw) {
+    const call = sent.action as Call;
+    if (call.as === "operator") {
+      expect((raw as Answered).status, "a-good-build-is-installed").toEqual(200);
+    }
+    if (call.as !== "stavka" || w.state.last === null) return;
+    const { status, said } = raw as Answered;
+    expect(status, "the-command-fails").toEqual(1);
+    told(said, w.state.last.game);
+  },
+  check(w) {
+    if (w.state.last?.by === "page") told(w.snapshots.page.look.text, w.state.last.game);
+  },
+});

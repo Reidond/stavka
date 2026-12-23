@@ -1116,13 +1116,23 @@ run over SSH during development. Both call the same code.
 | Capability | Notes |
 |---|---|
 | Server status, start, stop, restart | Reports game version, addon build, uptime, player count and bridge state |
-| Install or start an addon build | Copies a build, restarts, waits for the bridge's connected marker |
+| Install or start an addon build | Copies a build, restarts, waits for the bridge's connected marker; goes back once from a build that does not work (below) |
 | List builds | Every build kept on the host |
 | Run a check, list checks, read one | Starts `reforger-test`, returns a run id; the result is fetched by id |
 | Logs | Filtered and bounded; errors only by default |
 | Doctor | Versions, disk, stale containers, held locks |
 
 It drives Podman's API, exposes no shell, and accepts only these operations.
+**The way back.** When a newly installed build crashes the server before its
+bridge connects, or its bridge does not connect although the one before it was
+connected, the agent installs the build that ran before again and says so in the
+install's result, on the Host page and in the CLI. It does this once per
+install: what becomes of the older build is reported and changes nothing more.
+An install that is told not to wait keeps its build. A build that connects and
+fails later is not taken back; that is the operator's decision. An install is
+refused on a server that loads the addon from the Workshop, because that server
+would not run it.
+
 On the host every operation takes under half a second, apart from stop and
 restart (1–7 s), checks and the wait for the bridge. An install that ends
 `connected` is shown on the live server (PR 64).

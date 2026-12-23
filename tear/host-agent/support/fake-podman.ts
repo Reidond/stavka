@@ -30,9 +30,20 @@ export type Outcome = "passed" | "failed" | "blocked" | "timeout" | "no-result" 
  * What the next processes of the game server do: load the addon and connect,
  * load it and get no answer from the Commander, load it and be refused, which
  * stops its bridge for good, run without a word from the addon (it did not
- * load), or crash on the way up.
+ * load), crash on the way up until Podman gives up on it, or crash once a
+ * moment later, whereupon Podman starts it again (`--restart=on-failure`) and
+ * the next process says nothing, or connects; or do the last of these before
+ * Podman has answered the call that started it.
  */
-export type Game = "connects" | "unanswered" | "refused" | "no-addon" | "crashes";
+export type Game =
+  | "connects"
+  | "unanswered"
+  | "refused"
+  | "no-addon"
+  | "crashes"
+  | "crashes-once"
+  | "crashes-then-connects"
+  | "crashes-first";
 
 /**
  * How the game server's unit starts the game: with the addon from the
@@ -85,6 +96,8 @@ export interface Container {
   /** The kernel ended it because its memory ran out. */
   oomKilled?: boolean;
   startedAtMs: number | null;
+  /** How often Podman started it again by itself since someone last did (podman 6.2.1). */
+  restarts?: number;
   readonly createdAtMs: number;
   readonly labels: Readonly<Record<string, string>>;
   readonly create: CreateBody | null;
@@ -167,6 +180,9 @@ const STATISTICS = (players: number): string =>
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+/** How long after its start a server that crashes once does so. */
+const CRASH_AFTER_MS = 300;
+
 /** How long a lifecycle call of the server takes, so that two of them could overlap. */
 const LIFECYCLE_MS = 80;
 
@@ -194,6 +210,11 @@ export class FakePodman {
   readonly #held = new Set<string>();
   #released: Array<() => void> = [];
   game: Game = "connects";
+  /** What the server does on these installed builds, whatever `game` says. */
+  readonly games = new Map<string, Game>();
+  /** The addon build in the directory the server mounts. */
+  installed: () => string | null = () => null;
+  #crash: NodeJS.Timeout | undefined;
 
   constructor(
     socket: string,
@@ -250,6 +271,7 @@ export class FakePodman {
   }
 
   close(): Promise<void> {
+    clearTimeout(this.#crash);
     this.release();
     for (const waiters of this.#waiting.values()) for (const wake of waiters) wake(137);
     this.#waiting.clear();
@@ -441,6 +463,7 @@ export class FakePodman {
    * the time of the exit.
    */
   #endServer(entry: Container, exitCode: number): void {
+    clearTimeout(this.#crash);
     if (entry.state !== "running") return;
     const now = Date.now();
     const connected = entry.log.some(
@@ -458,6 +481,7 @@ export class FakePodman {
   }
 
   #startServer(entry: Container): void {
+    const game = this.games.get(this.installed() ?? "") ?? this.game;
     this.#endServer(entry, 0);
     // The new process starts a moment after the old one ended, in the same second or not.
     const now = Date.now() + 5;
@@ -466,25 +490,39 @@ export class FakePodman {
     entry.exitCode = null;
     entry.oomKilled = false;
     entry.startedAtMs = now;
+    entry.restarts = game === "crashes" ? 5 : game === "crashes-first" ? 1 : 0;
     entry.log.push({
       atMs: now,
       text: `reforger: mission epoch ${this.#epoch} for this game process`,
     });
-    if (this.game === "crashes") {
+    if (game === "crashes") {
       entry.log.push({ atMs: now, text: "ENGINE    (F): Crashed" });
       entry.state = "exited";
       entry.exitCode = 139;
       return;
     }
-    const said = BRIDGE[this.game];
-    if (said !== undefined) {
-      entry.log.push(
-        { atMs: now, text: "SCRIPT       : [Stavka] Authority bridge enabled" },
-        { atMs: now, text: `SCRIPT       : [Stavka] Mission epoch ${this.#epoch}.` },
-        { atMs: now, text: `SCRIPT       : [Stavka] ${said}` },
-      );
+    if (game === "crashes-first") entry.log.push({ atMs: now, text: "ENGINE    (F): Crashed" });
+    if (game === "crashes-once" || game === "crashes-then-connects") {
+      this.#crash = setTimeout(() => {
+        const again = Date.now() + 5;
+        entry.log.push({ atMs: Date.now(), text: "ENGINE    (F): Crashed" });
+        entry.startedAtMs = again;
+        entry.restarts = 1;
+        if (game === "crashes-then-connects") this.#sayBridge(entry, again, "connects");
+      }, CRASH_AFTER_MS);
     }
+    this.#sayBridge(entry, now, game === "crashes-first" ? "connects" : game);
     entry.log.push({ atMs: now, text: STATISTICS(0) });
+  }
+
+  #sayBridge(entry: Container, atMs: number, game: Game): void {
+    const said = BRIDGE[game];
+    if (said === undefined) return;
+    entry.log.push(
+      { atMs, text: "SCRIPT       : [Stavka] Authority bridge enabled" },
+      { atMs, text: `SCRIPT       : [Stavka] Mission epoch ${this.#epoch}.` },
+      { atMs, text: `SCRIPT       : [Stavka] ${said}` },
+    );
   }
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -592,6 +630,7 @@ export class FakePodman {
               ? "0001-01-01T00:00:00Z"
               : new Date(entry.startedAtMs).toISOString(),
         },
+        RestartCount: entry.restarts ?? 0,
         Config: { Labels: entry.labels, Cmd: entry.command ?? entry.create?.command ?? [] },
       });
     }
