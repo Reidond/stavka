@@ -1,10 +1,4 @@
-import {
-  AiGrant,
-  DebriefCause,
-  DebriefWithoutModel,
-  Match,
-  Refusal,
-} from "@stavka/commander-api";
+import { AiGrant, DebriefCause, DebriefWithoutModel, Match, Refusal } from "@stavka/commander-api";
 import {
   type Command,
   CommanderMode,
