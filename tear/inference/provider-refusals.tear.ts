@@ -7,41 +7,70 @@
 //   the provider did: a rejected key, a limit, a refused region or location,
 //   or a failure.
 // - no-credential: no text of a result or of the Models page holds a key the
-//   provider quoted.
+//   provider quoted, in whatever form it quoted it.
 // - last-answer-kept: the page says when a provider last answered, also after
 //   it refused.
-import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
 
-import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
+import { type Call, inferenceHost, type Reply, TRIAL } from "../support/inference.ts";
 
 /** A key in the shape Anthropic gives them; made up. */
 const KEY = "sk-ant-api03-tearTearTearTearTearTear0123456789";
 
-const gateway = (code: number, said: string) => ({
-  json: { errors: [{ code, message: `AiGatewayError: ${code}: ${said}` }] },
+/**
+ * A credential without a shape of its own, and the ways a text can name it.
+ * Each trial has its own: the page still shows what an earlier one left there.
+ */
+const SECRET = `Quoted0${TRIAL}Secret1xyz`;
+const QUOTED = {
+  "x-api-key": `x-api-key: ${KEY}`,
+  bearer: `authorization: Bearer ${KEY}`,
+  parameter: `token=${SECRET}`,
+  field: `{"access_token":"${SECRET}"}`,
+  "escaped field": `{\\"x-api-key\\":\\"${SECRET}\\"}`,
+  "other scheme": `Authorization: Token ${SECRET}`,
+  "service token": `CF-Access-Client-Secret: ${SECRET}`,
+  password: `password=${SECRET}`,
+  "in an address": `https://gateway:${SECRET}@example.test/v1`,
+} as const;
+type Quote = keyof typeof QUOTED;
+const QUOTES = Object.keys(QUOTED) as ReadonlyArray<Quote>;
+
+/** The gateway's error; `{key}` in a text is where a provider quotes the credential. */
+const gateway = (code: number, said: string) => (quote: Quote) => ({
+  json: {
+    errors: [
+      { code, message: `AiGatewayError: ${code}: ${said.replace("{key}", () => QUOTED[quote])}` },
+    ],
+  },
 });
 
 /** How a provider answers, and what the documents call it: `[status, failure, provider line]`. */
 const ANSWERS = {
-  answers: { said: { status: 200, wellFormed: true }, named: ["ok", null, "ok"] },
+  answers: { status: 200, said: () => ({ wellFormed: true as const }), named: ["ok", null, "ok"] },
   "key rejected": {
-    said: { status: 401, ...gateway(2009, `invalid x-api-key: ${KEY}`) },
+    status: 401,
+    said: gateway(2009, "invalid credentials: {key}"),
     named: ["unauthenticated", null, "unauthenticated"],
   },
   "no credits": {
-    said: { status: 402, ...gateway(2021, "Insufficient credits") },
+    status: 402,
+    said: gateway(2021, "Insufficient credits"),
     named: ["limited", null, "limited"],
   },
   "region refused": {
-    said: { status: 451, ...gateway(7003, "The model is not available in your region") },
+    status: 451,
+    said: gateway(7003, "The model is not available in your region"),
     named: ["failed", "region_refused", "region_refused"],
   },
   "location refused": {
-    said: { status: 403, ...gateway(2054, `Forbidden for Bearer ${KEY}`) },
+    status: 403,
+    said: gateway(2054, "Forbidden for {key}"),
     named: ["failed", "location_refused", "region_refused"],
   },
   broken: {
-    said: { status: 500, ...gateway(2001, "The provider failed") },
+    status: 500,
+    said: gateway(2001, "The provider failed on {key}"),
     named: ["failed", null, "failed"],
   },
 } as const;
@@ -50,7 +79,12 @@ const KINDS = Object.keys(ANSWERS) as ReadonlyArray<Kind>;
 
 type Provider = "typesafe" | "anthropic";
 type Act =
-  | { readonly op: "call"; readonly provider: Provider; readonly kind: Kind }
+  | {
+      readonly op: "call";
+      readonly provider: Provider;
+      readonly kind: Kind;
+      readonly quote: Quote;
+    }
   /** The owner opens the Models page. */
   | { readonly op: "look" };
 
@@ -75,6 +109,7 @@ export default test<Act, State, { inference: typeof inference }>({
         op: "call" as const,
         provider: g.element(["typesafe", "anthropic"] as const),
         kind: g.element(KINDS),
+        quote: g.element(QUOTES),
       }) as never,
       2,
     ),
@@ -87,6 +122,7 @@ export default test<Act, State, { inference: typeof inference }>({
       return;
     }
     w.state.sent += 1;
+    const { status, said } = ANSWERS[action.kind];
     const id = `{trial}-refusal-${w.state.sent}`;
     const jev = action.provider === "typesafe";
     w.hosts.inference.send({
@@ -94,7 +130,7 @@ export default test<Act, State, { inference: typeof inference }>({
       method: "POST",
       path: jev ? "/v1/classify" : "/v1/decide",
       marker: id,
-      upstream: [{ contains: id, answer: ANSWERS[action.kind].said }],
+      upstream: [{ contains: id, answer: { status, ...said(action.quote) } }],
       body: jev
         ? {
             request_id: id,
@@ -120,7 +156,16 @@ export default test<Act, State, { inference: typeof inference }>({
   reply(w, _sent, raw) {
     const act = w.state.act as Act;
     const reply = raw as Reply;
-    expect(JSON.stringify(reply.body).includes(KEY), "no-credential").toEqual(false);
+    const text = JSON.stringify(reply.body);
+    if (text.includes(SECRET)) {
+      knownBug("credential-form-not-removed", {
+        issue: "https://github.com/Reidond/stavka/issues/185",
+      });
+    }
+    expect(
+      [KEY, SECRET].filter((secret) => text.includes(secret)),
+      "no-credential",
+    ).toEqual([]);
     if (act.op === "call") {
       const { status, failure } = reply.body as { status: string; failure?: string };
       expect([status, failure ?? null], "outcome-named").toEqual(

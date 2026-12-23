@@ -16,7 +16,8 @@
 //   with one probability per label asked (left out: 0; not asked: dropped),
 //   `score` → the nearest level, its confidence and one probability per
 //   level; numbers clamped to 0..1.
-import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+// - Every response is charged with the tokens it reports, usable or not.
+import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
 
 import { type Call, calledAs, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -43,6 +44,7 @@ type Kind =
   | "not-completed"
   | "refused"
   | "wrong-version"
+  | "misshapen"
   | "garbage";
 
 interface Draw {
@@ -67,6 +69,8 @@ interface State {
   /** The kinds drawn in the current step. */
   step: number;
   kinds: Kind[];
+  /** The input tokens the responses of this trial reported. */
+  tokens: number;
 }
 
 const DRAW = g.object({
@@ -87,6 +91,7 @@ const DRAW = g.object({
     [1, g.constant("not-completed")],
     [1, g.constant("refused")],
     [1, g.constant("wrong-version")],
+    [1, g.constant("misshapen")],
     [1, g.constant("garbage")],
   ),
   wrap: g.element(["bare", "Completed", "completed", "COMPLETED"] as const),
@@ -149,6 +154,8 @@ const upstreamAnswer = (draw: Draw) => {
   if (draw.kind === "wrong-type") {
     answers[first] = first === "clear" ? jevAnswer("threat", draw) : { type: "noul", noul: 0.5 };
   }
+  // An answer type of a later Jev, which this version's schema does not have.
+  if (draw.kind === "misshapen") answers[first] = { type: "box", box: [0, 0, 1, 1] };
   const response = {
     model: draw.kind === "wrong-version" ? "jev-1.14.0" : "jev-1.13.0",
     answers,
@@ -196,6 +203,7 @@ const PROVIDER: Record<Kind, string> = {
   missing: "ok",
   "wrong-type": "ok",
   "unknown-label": "ok",
+  misshapen: "ok",
   garbage: "ok",
   "not-completed": "failed",
   refused: "region_refused",
@@ -209,11 +217,16 @@ const STATUS: Record<Kind, string> = {
   missing: "invalid",
   "wrong-type": "invalid",
   "unknown-label": "invalid",
+  misshapen: "invalid",
   garbage: "invalid",
   "not-completed": "failed",
   refused: "failed",
   "wrong-version": "failed",
 };
+
+/** The kinds that are a response of Jev's, with its `usage`. */
+const reportsUsage = (kind: Kind): boolean =>
+  kind !== "refused" && kind !== "not-completed" && kind !== "garbage";
 
 const inference = inferenceHost();
 
@@ -223,7 +236,7 @@ export default test<Act, State, { inference: typeof inference }>({
   // Several sergeants classify at once.
   concurrency: 2,
   hosts: { inference },
-  state: () => ({ sent: 0, draws: {}, step: -1, kinds: [] }),
+  state: () => ({ sent: 0, draws: {}, step: -1, kinds: [], tokens: 0 }),
   choices(): Choice<Act>[] {
     return [generated("classify", DRAW)];
   },
@@ -272,6 +285,7 @@ export default test<Act, State, { inference: typeof inference }>({
       usage?: unknown;
       model?: string;
     };
+    if (reportsUsage(draw.kind)) w.state.tokens += draw.tokens;
     expect(body.status, "jev-status").toEqual(STATUS[draw.kind]);
     if (draw.kind === "refused") {
       expect(body.failure, "jev-region-refused").toEqual("region_refused");
@@ -288,6 +302,18 @@ export default test<Act, State, { inference: typeof inference }>({
     }
   },
   check(w) {
+    const charged = Object.entries(w.snapshots.inference.usage)
+      .filter(([key]) => key.includes(" stavka/sergeant "))
+      .reduce((sum, [, row]) => sum + row.input_tokens, 0);
+    const uncharged = Object.values(w.state.draws).some(
+      ({ kind }) => kind === "wrong-version" || kind === "misshapen",
+    );
+    if (uncharged && charged < w.state.tokens) {
+      knownBug("unusable-jev-response-is-free", {
+        issue: "https://github.com/Reidond/stavka/issues/184",
+      });
+    }
+    expect(charged, "jev-tokens-charged").toEqual(w.state.tokens);
     // Calls in one step finish in any order; a call alone says what is shown.
     const [kind, ...others] = w.state.step === w.step ? w.state.kinds : [];
     if (kind === undefined || others.length > 0) return;
