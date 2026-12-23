@@ -283,6 +283,13 @@ const entryLine = (entry: { readonly at_seconds?: number; readonly text: string 
   `- ${entry.at_seconds === undefined ? "" : `${entry.at_seconds} s: `}${entry.text}`;
 
 /**
+ * The most characters of a log laid out as text. A match of many hours with a
+ * hundred squads has more; SQLite refuses a row above 2 MB, and a character
+ * can take three bytes.
+ */
+const TEXT_LIMIT = 400_000;
+
+/**
  * The debrief without a model: the same log laid out as Markdown. Used when no
  * grant authorizes `stavka/heavy`, and kept as the text of a failed debrief.
  */
@@ -357,5 +364,8 @@ export const ruleDebrief = (input: DebriefInput): string => {
     ...(digest.mode_changes.length === 0 ? ["None."] : digest.mode_changes.map(entryLine)),
     "",
   );
-  return lines.join("\n");
+  const text = lines.join("\n");
+  return text.length <= TEXT_LIMIT
+    ? text
+    : `${text.slice(0, TEXT_LIMIT)}\n\n(The text is cut here: ${text.length - TEXT_LIMIT} more characters. The decisions and commands of this match are in the session's log.)\n`;
 };

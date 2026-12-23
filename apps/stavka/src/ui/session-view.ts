@@ -1066,16 +1066,17 @@ export const timelineGapText = ({ timeline }: Pick<MatchDetail, "timeline">): st
         ? null
         : `${timeline.left_out} older ${timeline.left_out === 1 ? "entry is" : "entries are"} left out.`;
 
-/** A match without a debrief: every match gets one once it is over. */
-export const NO_DEBRIEF_OF_MATCH =
-  "None: the match is still being played, or it was over before the Commander kept a debrief for each match.";
+/** Of a match without a debrief: why, and whether the model can still write one. */
+export const noDebriefText = ({ rewritable }: Pick<Debrief, "rewritable">): string =>
+  rewritable === true
+    ? "No debrief: the game never ended this match, and it went away without an AI grant or a decision. The model can write one from the log."
+    : "No debrief: the match is still being played, or what one is written from was not kept.";
 
 const DEBRIEF_CAUSES = {
   mission_ended: "Written when the game reported the end of the mission.",
   operator: "Written when the owner ended the mission.",
   disconnected: "Interim: written when the server disconnected without ending the mission.",
   timed_out: "Interim: written when ticks stopped arriving.",
-  next_mission: "Laid out when the next mission began: nothing had ended this one.",
 } as const;
 
 /**
@@ -1155,7 +1156,7 @@ export const debriefWriterText = (
   }
 };
 
-/** What the owner authorizes by having the model rewrite a debrief. */
+/** What the owner authorizes by having the model write or rewrite a debrief. */
 export const REWRITE_TEXT =
   "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
 

@@ -32,6 +32,9 @@
 //                       many milliseconds.
 //   Eviction            On request every Durable Object stops as it is and
 //                       starts again from its storage with the next request.
+//   Older storage       On request a session's storage is put back into the form
+//                       an older Commander left it in: tables it did not have
+//                       go, and the documents it kept in their place are put in.
 //   Assets              The built UI (`pnpm build`), served as the app's
 //                       `assets` block says, when it has been built.
 //   Storage             In memory, where the system has a file system for that
@@ -41,10 +44,11 @@
 // Protocol with the parent: one JSON line on stdout once everything listens,
 // then the process runs until its stdin closes.
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import miniflarePackage from "miniflare";
@@ -347,10 +351,21 @@ const control = createServer((request, response) => {
     });
   }
   if (url.pathname === "/__control/evict" && request.method === "POST") {
-    return void miniflare
-      .unsafeGetDirectURL("evict")
-      .then((url) => fetch(url))
-      .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
+    return void evict()
+      .then((ok) => json(response, ok ? 200 : 500, { ok }))
+      .catch((cause) => json(response, 500, { error: String(cause) }));
+  }
+  // What a session stored under an older Commander: documents in place of tables.
+  if (url.pathname === "/__control/older-storage" && request.method === "POST") {
+    return void readBody(request)
+      .then(async (text) => {
+        const { session, documents, without } = JSON.parse(text);
+        await evict();
+        const found = editSession(session, documents, without);
+        // One that an alarm started meanwhile read the storage before the edit.
+        await evict();
+        json(response, found ? 200 : 404, { ok: found });
+      })
       .catch((cause) => json(response, 500, { error: String(cause) }));
   }
   // One run of the app's schedule, as the platform starts it.
@@ -460,6 +475,28 @@ process.stdout.write(
     privateJwk,
   })}\n`,
 );
+
+/** Every Durable Object stops as it is; false when workerd would not. */
+const evict = async () => (await fetch(await miniflare.unsafeGetDirectURL("evict"))).ok;
+
+/** Drops the tables `without` of the session's storage and puts in the documents; false when it has none. */
+const editSession = (session, documents, without) => {
+  for (const file of globSync(join(storage, "**/*-CommanderSession/*.sqlite"))) {
+    const database = new DatabaseSync(file, { timeout: 2000 });
+    try {
+      if (!database.prepare("SELECT 1 FROM sqlite_master WHERE name = 'documents'").get()) continue;
+      const meta = database.prepare("SELECT body FROM documents WHERE name = 'meta'").get();
+      if (meta === undefined || JSON.parse(meta.body).session_id !== session) continue;
+      for (const table of without) database.exec(`DROP TABLE IF EXISTS ${table}`);
+      const put = database.prepare("INSERT OR REPLACE INTO documents (name, body) VALUES (?, ?)");
+      for (const [name, body] of Object.entries(documents)) put.run(name, JSON.stringify(body));
+      return true;
+    } finally {
+      database.close();
+    }
+  }
+  return false;
+};
 
 const stop = async () => {
   control.close();

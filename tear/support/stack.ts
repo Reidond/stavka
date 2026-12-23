@@ -422,6 +422,23 @@ export class Stack {
     if (!response.ok) throw new Error(`the eviction failed: ${await response.text()}`);
   }
 
+  /**
+   * Every Durable Object is evicted, and this session starts again from what an
+   * older Commander stored: without the tables it did not have, and with the
+   * documents it kept instead.
+   */
+  async olderStorage(
+    session: string,
+    documents: Readonly<Record<string, unknown>>,
+    without: ReadonlyArray<string>,
+  ): Promise<void> {
+    const response = await fetch(`${this.info.controlUrl}/__control/older-storage`, {
+      method: "POST",
+      body: JSON.stringify({ session, documents, without }),
+    });
+    if (!response.ok) throw new Error(`the storage was not put back: ${await response.text()}`);
+  }
+
   /** The app's schedule comes round once: how the platform counts the run, `ok` or `exception`. */
   async scheduledRun(): Promise<string> {
     const response = await fetch(`${this.info.controlUrl}/__control/schedule`, { method: "POST" });

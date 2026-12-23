@@ -526,15 +526,12 @@ export type SessionDetail = typeof SessionDetail.Type;
  * `timed_out`: a granted session that had made decisions went away without
  * saying the mission was over; that debrief is interim, and a later
  * `mission_ended` or `operator` end of the same epoch writes the final one.
- * `next_mission`: the game started the next mission and nothing had ended this
- * one; no model was asked.
  */
 export const DebriefCause = Schema.Literals([
   "mission_ended",
   "operator",
   "disconnected",
   "timed_out",
-  "next_mission",
 ]);
 export type DebriefCause = typeof DebriefCause.Type;
 
@@ -559,13 +556,17 @@ export const Debrief = Schema.Struct({
   markdown: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Text),
   written_at_ms: Schema.NullOr(EpochMs),
-  /** Absent while `unavailable` and from a Commander that predates the key. */
+  /**
+   * Absent while `unavailable`, from a Commander that predates the key, and for
+   * a match without a debrief that the owner had one written for afterwards.
+   */
   cause: Schema.optionalKey(DebriefCause),
   /** Why the text was written from the decision log without a model, when one could have been asked. */
   without_model: Schema.optionalKey(DebriefWithoutModel),
   /**
-   * True when `rewriteDebrief` would be accepted: a model-less debrief not yet
-   * rewritten, of a match that is over.
+   * True when `rewriteDebrief` would be accepted: the match is over, no model
+   * wrote its debrief and the owner has not asked for it yet. Also true of a
+   * match that is `unavailable`, which nothing ended before the next one began.
    */
   rewritable: Schema.optionalKey(Schema.Boolean),
   /** The mission epoch the debrief is of, as `rewriteDebrief` takes it. Absent while `unavailable`. */

@@ -305,7 +305,7 @@ const LOST_CALLS_READ = 10;
 const LOG_RETENTION_MS = 60 * 24 * 3_600_000;
 /**
  * A match is kept as long as its log, and no more than this many are: sixteen
- * a day of that time. One takes some 60 KB with its debrief, and never more
+ * a day of that time. One takes 10 to 50 KB with its debrief, and never more
  * than the 2 MB SQLite allows a row.
  */
 const MATCHES_KEPT = 1000;
@@ -903,39 +903,21 @@ export const makeSessionEngine = Effect.gen(function* () {
     };
   };
 
-  /**
-   * Keeps the match that is over apart from the next one's, with a debrief: one
-   * that nothing had written is laid out from the log here, and one written
-   * without a model when the game only went away is laid out again, to the
-   * match's end. No model is asked; the owner may still authorize one
-   * (`rewriteDebrief`).
-   */
+  /** Keeps the match that is over apart from the next one's, beside the debrief it has, if any. */
   const keepMatch = (state: State, unanswered: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       const match = matchOf(state, unanswered);
       const { mission_epoch, last_tick_at_ms, outcome } = match;
-      const debrief = yield* repo.loadDebrief(mission_epoch);
       // A game that dies at every start must not push out the matches that were
       // played. Without a tick no model was asked, whatever the grant.
-      if (last_tick_at_ms === null && outcome === undefined && debrief === null) return;
-      yield* repo.keepMatch(match, last_tick_at_ms ?? state.now);
-      if (debrief !== null && (debrief.model !== null || !INTERIM_DEBRIEF.has(debrief.cause))) {
+      if (
+        last_tick_at_ms === null &&
+        outcome === undefined &&
+        (yield* repo.loadDebrief(mission_epoch)) === null
+      ) {
         return;
       }
-      const markdown = ruleDebrief(yield* debriefInput(match));
-      yield* repo.saveDebrief(
-        debrief?.status === "writing"
-          ? { ...debrief, markdown }
-          : {
-              mission_epoch,
-              status: "ready",
-              markdown,
-              model: null,
-              started_at_ms: state.now,
-              written_at_ms: state.now,
-              cause: "next_mission",
-            },
-      );
+      yield* repo.keepMatch(match, last_tick_at_ms ?? state.now);
     });
 
   /**
@@ -2618,8 +2600,9 @@ export const makeSessionEngine = Effect.gen(function* () {
    * One debrief per epoch. `mission_ended` and `operator` always write it. A
    * session that only went away (`disconnected`, `timed_out`) gets one if it
    * was granted AI in this epoch and logged a decision, never otherwise; that
-   * one is interim, and a later real end of the same epoch replaces it. A match
-   * the next one begins without any gets its text then (`keepMatch`).
+   * one is interim, and a later real end of the same epoch replaces it. Of a
+   * match that is over without any the owner can still have one written
+   * (`rewriteDebrief`).
    */
   const startDebrief = (state: State, cause: DebriefCause) =>
     Effect.gen(function* () {
@@ -3782,32 +3765,36 @@ export const makeSessionEngine = Effect.gen(function* () {
     epoch === state.meta.mission_epoch ? Effect.succeed(matchOf(state)) : repo.findMatch(epoch);
 
   /**
-   * Why the owner cannot have a model write this debrief: only a text without a
-   * model's words, once, of a match that is over and still on record.
+   * Why the owner cannot have a model write this debrief: only once, where no
+   * model's words are, of a match that is over and still on record.
    */
   const notRewritable = (
     { meta }: State,
     doc: DebriefDoc | null,
     match: KeptMatch | null,
-  ): string | null =>
-    doc === null
-      ? "this mission epoch has no debrief yet"
-      : doc.status === "writing"
-        ? "the debrief is being written"
-        : doc.model !== null
-          ? "the debrief was written by a model"
-          : doc.mission_epoch === meta.mission_epoch && INTERIM_DEBRIEF.has(doc.cause)
-            ? "the debrief is interim; ending the mission writes the final one"
-            : doc.rewrite !== undefined
-              ? "the debrief was already rewritten once"
-              : match?.source === undefined
-                ? "what a model would write it from was not kept"
-                : null;
+  ): string | null => {
+    if (doc === null && (match === null || match.mission_epoch === meta.mission_epoch)) {
+      return "this mission epoch has no debrief yet";
+    }
+    if (doc?.status === "writing") return "the debrief is being written";
+    if (doc !== null && doc.model !== null) return "the debrief was written by a model";
+    if (doc?.mission_epoch === meta.mission_epoch && INTERIM_DEBRIEF.has(doc.cause)) {
+      return "the debrief is interim; ending the mission writes the final one";
+    }
+    if (doc?.rewrite !== undefined) return "the debrief was already rewritten once";
+    return match?.source === undefined ? "what a model would write it from was not kept" : null;
+  };
 
   /** A debrief as the owner reads it. `match`: the match it is of. */
   const debriefOf = (state: State, doc: DebriefDoc | null, match: KeptMatch | null): Debrief =>
     doc === null
-      ? { status: "unavailable", markdown: null, model: null, written_at_ms: null }
+      ? {
+          status: "unavailable",
+          markdown: null,
+          model: null,
+          written_at_ms: null,
+          ...(notRewritable(state, doc, match) === null ? { rewritable: true } : {}),
+        }
       : {
           status: doc.status,
           // One written before the log left the address out still holds it.
@@ -3895,20 +3882,24 @@ export const makeSessionEngine = Effect.gen(function* () {
       const doc = yield* repo.loadDebrief(epoch);
       const match = yield* findMatch(state, epoch);
       const why = notRewritable(state, doc, match);
-      if (why !== null || doc === null || match?.source === undefined) {
+      if (why !== null || match?.source === undefined) {
         return yield* new BadRequest({ message: `nothing to rewrite: ${why}` });
       }
       const onRecord = { ...match, source: match.source };
+      const input = yield* debriefInput(onRecord);
       const job: DebriefJob = {
         generation: forgets,
         epoch,
-        request: debriefRequest(state, onRecord, yield* debriefInput(onRecord)),
+        request: debriefRequest(state, onRecord, input),
         charge: null,
         rewrite: true,
       };
       const writing: DebriefDoc = {
-        ...doc,
+        ...(doc ?? { mission_epoch: epoch, model: null, written_at_ms: null }),
         status: "writing",
+        // An interim text ends where the game went away; the match may have gone on.
+        markdown:
+          doc === null || INTERIM_DEBRIEF.has(doc.cause) ? ruleDebrief(input) : doc.markdown,
         started_at_ms: state.now,
         request_id: job.request.request_id,
         rewrite: { requested_by: request.requested_by, at_ms: state.now },
@@ -3916,7 +3907,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* repo.saveDebrief(writing);
       note(
         state,
-        `debrief${epoch === running ? "" : ` of mission epoch ${epoch}`}: ${request.requested_by} authorized one stavka/heavy call to rewrite it`,
+        `debrief${epoch === running ? "" : ` of mission epoch ${epoch}`}: ${request.requested_by} authorized one stavka/heavy call to ${doc === null ? "write" : "rewrite"} it`,
       );
       yield* publish(state);
       yield* commit(state);

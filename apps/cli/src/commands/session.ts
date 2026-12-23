@@ -30,7 +30,7 @@ import {
   modeWord,
   nativeHqOf,
   noAnswerText,
-  NO_DEBRIEF_OF_MATCH,
+  noDebriefText,
   olderDecisions,
   orderOutcomeText,
   outcomeText,
@@ -821,18 +821,23 @@ const debriefEmpty: Record<Debrief["status"], readonly [string, string]> = {
   ready: ["No debrief text", "The debrief is marked ready but has no text."],
 };
 
-/** `opened`: it is shown with the match it is of. */
-const debriefText = (debrief: Debrief, opened = false): string => {
-  const { status, markdown } = debrief;
+/** `match`: the mission epoch of the match it is shown with. */
+const debriefText = (debrief: Debrief, match?: number): string => {
+  const { status, markdown, mission_epoch: epoch = match } = debrief;
+  const rewrite = (word: "write" | "rewrite"): string | null =>
+    debrief.model === null && debrief.rewritable === true
+      ? `The model can ${word} it once: \`stavka session rewrite${epoch === undefined ? "" : ` --epoch ${epoch}`}\`. ${REWRITE_TEXT}`
+      : null;
   if ((status === "ready" || status === "failed") && markdown !== null) {
-    const cause = debriefCauseText(debrief, opened);
+    const cause = debriefCauseText(debrief, match !== undefined);
     return blocks(
       `${debriefWriterText(debrief)} Written ${dateTime(debrief.written_at_ms)}${cause === null ? "" : `. ${cause}`}`,
-      debrief.model === null && debrief.rewritable === true
-        ? `The model can rewrite it once: \`stavka session rewrite${debrief.mission_epoch === undefined ? "" : ` --epoch ${debrief.mission_epoch}`}\`. ${REWRITE_TEXT}`
-        : null,
+      rewrite("rewrite"),
       markdown,
     );
+  }
+  if (status === "unavailable" && match !== undefined) {
+    return blocks(noDebriefText(debrief), rewrite("write"));
   }
   const [title, text] = debriefEmpty[status];
   return `${title}. ${text}`;
@@ -857,12 +862,7 @@ export const sessionDebrief = define({
 const matchDetailText = (match: MatchDetail): string =>
   blocks(
     matchText(match),
-    section(
-      "Debrief",
-      match.debrief.status === "unavailable"
-        ? NO_DEBRIEF_OF_MATCH
-        : debriefText(match.debrief, true),
-    ),
+    section("Debrief", debriefText(match.debrief, match.mission_epoch)),
     section(
       "What the game reported",
       [timelineGapText(match), noteLines(match.timeline?.facts ?? [])]
@@ -983,7 +983,8 @@ export const sessionRewrite = define({
   path: ["session", "rewrite"],
   page: "Session",
   control: "the Rewrite the debrief with the model button of the Debrief tab and of a match",
-  summary: "Have the model (stavka/heavy) rewrite a debrief that was written without one",
+  summary:
+    "Have the model (stavka/heavy) write the debrief of a match that has none, or rewrite one written without a model",
   details: [
     REWRITE_TEXT,
     "Asks for confirmation unless --yes: it authorizes a model call outside any grant.",

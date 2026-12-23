@@ -60,7 +60,7 @@ import {
   modeWord,
   HQ_EXECUTION_NOT_REPORTED,
   nativeHqOf,
-  NO_DEBRIEF_OF_MATCH,
+  noDebriefText,
   olderDecisions,
   orderOutcomeText,
   playerHeldCount,
@@ -367,12 +367,13 @@ function DebriefBar(props: {
   readonly sessionId: string;
   readonly faction: string;
   readonly debrief: DebriefRead;
-  /** It is shown with the match it is of. */
-  readonly opened?: boolean;
+  /** The mission epoch of the match it is shown with; absent on the Debrief tab. */
+  readonly match?: number;
   readonly onRewritten: () => void;
 }) {
   const { debrief } = props;
-  const { mission_epoch: epoch, model } = debrief;
+  const { mission_epoch: epoch = props.match, model } = debrief;
+  const none = debrief.status === "unavailable";
   // The owner's own authorization of one stavka/heavy call, outside any grant.
   const rewrite = useAction(
     (api, mission_epoch: number) =>
@@ -382,17 +383,22 @@ function DebriefBar(props: {
       }),
     props.onRewritten,
   );
-  const cause = debriefCauseText(debrief, props.opened);
+  const cause = debriefCauseText(debrief, props.match !== undefined);
   const rewritable = epoch !== undefined && model === null && debrief.rewritable === true;
   const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export${epoch === undefined ? "" : `?mission_epoch=${epoch}`}`;
   return (
     <>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-2 text-xs text-fg-muted">
         <span>
-          {debriefWriterText(debrief)} Written {dateTime(debrief.written_at_ms)}
+          {none
+            ? noDebriefText(debrief)
+            : `${debriefWriterText(debrief)} Written ${dateTime(debrief.written_at_ms)}`}
           {cause === null ? "" : `. ${cause}`}
           {rewritable ? (
-            <span className="mt-1 block">The model can rewrite it. {REWRITE_TEXT}</span>
+            <span className="mt-1 block">
+              {none ? "" : "The model can rewrite it. "}
+              {REWRITE_TEXT}
+            </span>
           ) : null}
         </span>
         <span className="flex shrink-0 items-center gap-2">
@@ -403,7 +409,7 @@ function DebriefBar(props: {
               disabled={rewrite.pending}
               onClick={() => void rewrite.run(epoch)}
             >
-              Rewrite the debrief with the model
+              {none ? "Write" : "Rewrite"} the debrief with the model
             </Button>
           ) : null}
           {debrief.status === "ready" ? (
@@ -415,7 +421,10 @@ function DebriefBar(props: {
       </div>
       {rewrite.error === undefined ? null : (
         <div className="shrink-0 px-3 pt-2">
-          <FailureBanner title="The debrief was not rewritten" error={rewrite.error} />
+          <FailureBanner
+            title={`The debrief was not ${none ? "written" : "rewritten"}`}
+            error={rewrite.error}
+          />
         </div>
       )}
     </>
@@ -577,23 +586,17 @@ function MatchView(props: {
       ) : (
         <div className="relative min-h-0 flex-1 overflow-auto overscroll-contain">
           <section aria-label="Debrief">
-            {data.debrief.status === "unavailable" || data.debrief.markdown === null ? (
-              <p className="m-0 border-b border-line px-3 py-2 text-sm text-fg-muted">
-                Debrief: {NO_DEBRIEF_OF_MATCH}
-              </p>
-            ) : (
-              <>
-                <DebriefBar
-                  sessionId={props.sessionId}
-                  faction={props.faction}
-                  debrief={data.debrief}
-                  opened
-                  onRewritten={match.refresh}
-                />
-                <div className="border-b border-line p-3">
-                  <Markdown text={data.debrief.markdown} />
-                </div>
-              </>
+            <DebriefBar
+              sessionId={props.sessionId}
+              faction={props.faction}
+              debrief={data.debrief}
+              match={data.mission_epoch}
+              onRewritten={match.refresh}
+            />
+            {data.debrief.markdown === null ? null : (
+              <div className="border-b border-line p-3">
+                <Markdown text={data.debrief.markdown} />
+              </div>
             )}
           </section>
           <section aria-label="What the game reported">

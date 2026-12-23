@@ -77,7 +77,7 @@ While the commander runs, the server sends this to the author's service, hosted 
 - the shape of the terrain.
 The service passes a summary to AI providers to get decisions. Today these are Anthropic, which keeps requests for 30 days, and TypeSafe.
 The addon does not send names, Steam or platform IDs, IP addresses, chat or voice.
-Decisions, orders and events older than 60 days are deleted when a new match starts. Other match records have no automatic deletion yet.
+Decisions, orders, events, match results and debriefs older than 60 days are deleted when a new match starts.
 Like every Arma Reforger server, this one also writes a log with player names and IDs. Only the operator can read it, on the server or through a private web page. Bohemia Interactive and BattlEye handle your data under their own policies.
 
 REPORT A PROBLEM
@@ -134,5 +134,5 @@ Replace these parts:
 - The server log on the Host page: `host/agent/src/log-lines.ts` filters lines by
   level and text. It does not remove names.
 - Deletion: `services/commander/src/session/session-repository.ts` deletes old tick
-  replies and unmatched receipts and, when a mission starts, decisions, commands and
-  events older than 60 days (`pruneLog`).
+  replies and unmatched receipts and, when a mission starts, decisions, commands,
+  events and matches older than 60 days (`pruneLog`).
