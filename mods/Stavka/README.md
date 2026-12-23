@@ -178,7 +178,7 @@ logs the engine's reason, kept by a `modded class SCR_AIGroupUtilityComponent`
 in `StavkaSeizing.c` (`OnMoveFailed`):
 
 ```text
-[Stavka] Order c1796934341-201: waypoint dropped 630 m from its destination, 13 s after the order, move error STUCK; given again once.
+[Stavka] Order c1796934341-201: waypoint dropped 630 m from its destination, the squad at 1201,3340, 13 s after the order, move error STUCK; given again once.
 ```
 
 A second drop fails the order with `destination_not_reached`. Far is more
@@ -270,28 +270,23 @@ points or with the ones asked for.
 ## A player takes a squad
 
 `PRODUCT.md` section 8: a player joining a group revokes Commander control of
-it. `StavkaGroups.PlayerHold` asks the engine three things on every refresh,
+it. `StavkaGroups.PlayerHold` asks the engine two things on every refresh,
 for every squad:
 
 | Reason | The engine's terms |
 |---|---|
 | `player_in_group` | `SCR_AIGroup.GetPlayerCount(true) > 0`: a player is in the group, or in its master or slave group (`SCR_AIGroup.AddPlayer`) |
 | `player_controls_member` | `PlayerManager.GetPlayerIdFromControlledEntity` names a player for one of its characters: the Game Master's take control (`SCR_PossessingManagerComponent`) |
-| `player_recruited_member` | one of its soldiers is alive and in a group whose master holds players. A Commander squad is not playable (`Group_USSR_RifleSquad.et`), so a client cannot join it from the group menu; what a Conflict player can do is recruit its soldiers one by one with the commanding menu (`SCR_RecruitAIGroupCommand`, then `SCR_PlayerControllerGroupComponent.AddAIToSlaveGroup`), which moves each into the slave group of the player's own group |
 
-The addon keeps every character a squad has had (`StavkaManagedGroup.members`)
-so a recruited soldier is still known as the squad's. While a player holds a
-squad (`StavkaGroups.Take`):
+While a player holds a squad (`StavkaGroups.Take`):
 
 - its order fails with `control_lost`, its waypoint is removed, and the event
   `group_control_lost` is sent;
 - every order to it, a despawn included, fails with `group_not_controllable`;
-- it stays in the registry, with its position and the number of its soldiers
-  alive wherever the player took them. A recruited soldier is not a casualty.
+- it stays in the registry, with its position and its strength.
 
-When no test holds any more (`StavkaGroups.GiveBack`), soldiers a player let
-go, who have no group or sit in a slave group nobody leads, are put back with
-`SCR_AIGroup.AddAgent`, and the squad takes orders again with none pending.
+When neither holds any more (`StavkaGroups.GiveBack`), the squad takes orders
+again with none pending.
 
 On the wire the squad says `"controllable":false` and the return is the event
 `group_control_returned`, but only to a Commander that asked with
@@ -301,8 +296,34 @@ leaves the snapshot while held (`groups_destroyed`) and comes back when
 returned, with no new key and no new event type.
 
 ```text
-[Stavka] Group g-c1796990111-331: a player has it (player_recruited_member); its order is cancelled and it takes none until the player lets go.
-[Stavka] Group g-c1796990111-331: no player has it any more (was player_recruited_member); 1 soldiers rejoined, the Commander controls it again.
+[Stavka] Group g-c1796990111-331: a player has it (player_in_group); its order is cancelled and it takes none until the player lets go.
+[Stavka] Group g-c1796990111-331: no player has it any more (was player_in_group); 0 soldiers rejoined, the Commander controls it again.
+```
+
+### A player recruits a soldier of a squad
+
+A Commander squad is not playable (`Group_USSR_RifleSquad.et`), so a client
+cannot join it from the group menu. What a Conflict player can do is recruit
+its soldiers one by one with the commanding menu (`SCR_RecruitAIGroupCommand`,
+then `SCR_PlayerControllerGroupComponent.AddAIToSlaveGroup`), which moves each
+into the slave group of the player's own group.
+
+The addon keeps every character a squad has had (`StavkaManagedGroup.members`),
+so a recruited soldier is still known as the squad's (`StavkaGroups.Recruits`):
+
+- the squad stays `controllable` and keeps its order, its waypoint and its slot
+  with the others; its strength falls by one, with no `casualty` event;
+- once no player leads the soldier, who then has no group or sits in a slave
+  group nobody leads, a soldier still alive goes back with
+  `SCR_AIGroup.AddAgent` and is counted again;
+- when the last soldier is recruited the engine deletes the empty group. The
+  squad then ends with `control_lost` for its order and the event
+  `group_control_lost`, not `group_destroyed`. Its soldiers have no squad to go
+  back to.
+
+```text
+[Stavka] Group g-c1796990111-331: a player recruited 1 of its soldiers; 5 stay in the squad and keep its order.
+[Stavka] Group g-c1796990111-331: a player let 1 of its soldiers go; they rejoined, 6 in the squad.
 ```
 
 The setup, packaging, configuration and acceptance guide was removed in the

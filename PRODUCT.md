@@ -967,15 +967,22 @@ owner, 2026-12-22: the published addon holds only the product.*
   can never be despawned. A squad of the commander's own is not despawned while a
   living player is within 300 m of one of its soldiers: `cannot_despawn_now`.
 - **A player joining a group revokes Commander control of it**, for as long as
-  the player has it: a player is in the group or its master or slave group,
-  controls one of its characters, or recruited one of its soldiers. The addon
+  the player has it: a player is in the group or its master or slave group, or
+  controls one of its characters. The addon
   fails the squad's order with `control_lost`, removes its waypoint, refuses
   every order to it with `group_not_controllable`, sends `group_control_lost`,
   and reports it `controllable: false`. The Commander stops ordering it, notes it
   and calls the general, whose situation marks the squad `player_controlled`.
-  When the player lets go, recruited soldiers still alive go back to the squad,
-  the addon sends `group_control_returned`, and the squad is ordered as any
-  other.
+  When the player lets go, the addon sends `group_control_returned`, and the
+  squad is ordered as any other.
+- **A player who recruits a soldier of a squad gets that soldier only.** The
+  others keep the squad's order and the squad stays the Commander's, as with the
+  AI squads of the headquarters rule. The recruited soldier no longer counts in
+  the squad's strength and is no casualty. When the player lets the soldier go,
+  or leaves, a soldier still alive goes back to the squad. A squad whose every
+  soldier is recruited is gone for the Commander: its order fails with
+  `control_lost`, and it is not reported destroyed. Before 2026-12-23 one
+  recruited soldier froze the other five and kept the squad's slot.
 - **Where a squad appears.** A new squad, and the waypoint of every order, is
   put on the nearest open ground to the point asked for, at most 40 m from it,
   by the engine's own search. A base's origin is inside its command post, and a

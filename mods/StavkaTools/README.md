@@ -226,6 +226,13 @@ dismiss commands end in (`AddAgentFromControlledEntity` with
 real client's group menu and commanding menu, and the Game Master's take
 control. It also asserts that a group of another faction is not controllable.
 
+For recruitment it asserts that the squad keeps its order and waypoint without
+the recruited soldier, that the soldier goes back when dismissed and when the
+player leaves, that a player who joins the group still takes the squad, and
+that a squad whose every soldier is recruited ends as `control_lost`, not as
+destroyed. On the addon before 2026-12-23 these fail: one recruited soldier
+took the whole squad.
+
 ## The native HQ seat
 
 It needs no network, no credentials and no player:

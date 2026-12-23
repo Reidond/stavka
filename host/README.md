@@ -851,7 +851,9 @@ step, memory, and support for any other game.
 
 What `PRODUCT.md` asks ("a player joining a group revokes Commander control
 of it"), with a real client on the live server. Run on 2026-12-11, game
-1.9.0.42; both cycles matched the war room's notes to the second.
+1.9.0.42; both cycles matched the war room's notes to the second. Since
+2026-12-23 a recruited soldier no longer takes the squad; steps 2 to 4 say what
+the addon logs now, and were not repeated with a real client since.
 
 1. `host/bin/game-client start`, `steam`, `play`. On the deployment screen
    choose the Soviet Army (the Commander's side), open its group
@@ -863,29 +865,23 @@ of it"), with a real client on the live server. Run on 2026-12-11, game
    says "AI <name> joined the group", and the server:
 
    ```text
-   [Stavka] Receipt c<epoch>-<n>: failed (control_lost).
-   [Stavka] Group g-c<epoch>-<n>: a player has it (player_recruited_member); its order is cancelled and it takes none until the player lets go.
+   [Stavka] Group g-c<epoch>-<n>: a player recruited 1 of its soldiers; 5 stay in the squad and keep its order.
    ```
 
-   The war room notes "<group>: a player took the squad; no orders to it
-   until the player lets go". The line names the squad the soldier belongs
-   to; both soldiers recruited in the run were the Commander's. While the
-   soldier is held, no `[Stavka] Order` line names the squad.
+   The line names the squad the soldier belongs to; both soldiers recruited in
+   the run were the Commander's. The war room shows the squad with one soldier
+   fewer, and the squad is ordered as before.
 3. **Dismiss.** Crosshair on the soldier, commanding menu, Remove from group:
 
    ```text
-   [Stavka] Group g-c<epoch>-<n>: no player has it any more (was player_recruited_member); 1 soldiers rejoined, the Commander controls it again.
+   [Stavka] Group g-c<epoch>-<n>: a player let 1 of its soldiers go; they rejoined, 6 in the squad.
    ```
-
-   The war room notes "<group>: the player let the squad go; the Commander
-   orders it again", and the squad is named in an order of the next batch
-   (nine seconds later in the run).
 4. **Recruit, then leave.** Recruit a soldier again and leave from the pause
    menu while the soldier is recruited. The server logs `Player disconnected:
-   connectionID=0` and, within a fifth of a second, the same "no player has
-   it any more" line; the next batch orders the squad again.
+   connectionID=0` and, within a fifth of a second, the same "they rejoined"
+   line.
 
-Two of the addon's three reasons are not reachable this way:
+The addon's two reasons to hold a squad are not reachable this way:
 
 - `player_controls_member` is the Game Master's take control. The client has
   no Game Master rights on the server: the Game Master key (Y) answers "No
