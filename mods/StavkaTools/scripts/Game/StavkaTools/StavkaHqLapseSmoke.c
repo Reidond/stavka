@@ -62,6 +62,7 @@ class StavkaHqLapseSmoke
   float heldSince;
   int orders;
   bool quiet;
+  bool ordered;
   AIWaypoint foreign;
   // The squad that stands still, its task and its waypoint then.
   StavkaHqSquad standing;
@@ -348,17 +349,19 @@ class StavkaHqLapseSmoke
     }
     if (phase == "taken")
     {
-      if (hq.seat != "player" && !foreign)
+      if (hq.seat != "player" && !ordered)
       {
         if (waited > CONTROL_SECONDS) { Check(false, "the game says a player holds the role"); Finish("not taken"); }
         return;
       }
-      if (!foreign)
+      if (!ordered)
       {
+        ordered = true;
         orders = executor.orders;
         quiet = true;
         Quiet();
-        foreign = StavkaHqSquadsSmoke.ForeignWaypoint(marching.group, home.GetOwner().GetOrigin());
+        // Too far to be done before the role is given back.
+        foreign = StavkaHqSquadsSmoke.ForeignWaypoint(marching.group, post.GetOwner().GetOrigin());
         post.SetFaction(before);
         phaseAt = now;
         return;
@@ -375,7 +378,7 @@ class StavkaHqLapseSmoke
       Check(!(garrison.phase == "holding" && garrison.target == post) && !garrison.taskId.IsEmpty(), "taken: a squad does not go back to a base its side lost meanwhile, it takes a task", Say(garrison));
       array<AIWaypoint> theirs = {};
       marching.group.GetWaypoints(theirs);
-      Check(marching.phase == "outside" && theirs.Count() == 1 && theirs[0] == foreign && !marching.waypoint, "taken: a squad the player ordered meanwhile stays the player's", Say(marching));
+      Check(foreign && marching.phase == "outside" && theirs.Count() == 1 && theirs[0] == foreign && !marching.waypoint, "taken: a squad the player ordered meanwhile stays the player's", Say(marching));
       standing = garrison;
       if (standing.phase != "moving") { Unproven("still: a squad that stands still gets one new order", "no squad on its way;" + Squads()); Finish("complete"); return; }
       standingTask = standing.taskId;
