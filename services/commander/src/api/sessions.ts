@@ -143,7 +143,7 @@ export const runCall = (
       case "disconnect":
         return engine.disconnect(call.body);
       case "undecoded":
-        return engine.undecoded(call.body.call);
+        return engine.undecoded(call.body);
       case "getSession":
         return engine.getSession;
       case "grantAi":

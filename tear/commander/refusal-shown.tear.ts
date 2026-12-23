@@ -6,8 +6,9 @@
 // - refused-as-the-rule-says: each of these calls is refused, by the app or by
 //   the Commander, with the status the addon goes by.
 // - refusal-is-shown: after a refused call the session names that call, its
-//   status and whether the app could not read it, also once the Durable Object has been evicted. A call of an earlier
-//   epoch changes nothing while the running one is connected.
+//   status and whether the app could not read it, also once the Durable Object
+//   has been evicted. A call of an earlier epoch, or of none that can be read,
+//   changes nothing while the running one is connected.
 // - accepted-again-is-shown: after an accepted connect or tick it names none,
 //   also when that tick is an earlier one sent again.
 // - no-word-of-the-game: nothing the refused body said is in the session.
@@ -25,6 +26,9 @@ const CALLS: ReadonlyArray<GameCall> = ["connect", "tick", "disconnect"];
 type Why =
   /** A key the protocol does not have: the app refuses it. */
   | "unknown key"
+  /** The same from an earlier epoch, or with an epoch that is none. */
+  | "unknown key, old epoch"
+  | "unknown key, no epoch"
   /** An epoch below the session's. */
   | "old epoch"
   /** An epoch more than a day ahead of the clock. */
@@ -46,10 +50,17 @@ type Act =
 const WORD = "word-of-the-game";
 const STATUS: Readonly<Record<Why, number>> = {
   "unknown key": 400,
+  "unknown key, old epoch": 400,
+  "unknown key, no epoch": 400,
   "old epoch": 409,
   "epoch ahead": 400,
   "used tick id": 409,
 };
+
+/** The app cannot read the call, so the Commander never has it. */
+const unread = (why: Why): boolean => why.startsWith("unknown key");
+/** Nothing says that the call is of the epoch that runs. */
+const astray = (why: Why): boolean => why.endsWith("old epoch") || why.endsWith("no epoch");
 
 interface Stood {
   readonly epoch: number;
@@ -92,12 +103,20 @@ const refusedCall = (game: Game, call: GameCall, why: Why): Call => {
   const body =
     why === "used tick id"
       ? bodyOf(call, game.epoch, game.acked ?? 0)
-      : why === "old epoch"
+      : why === "old epoch" || why === "unknown key, old epoch"
         ? bodyOf(call, game.epoch - 1, game.next)
         : why === "epoch ahead"
           ? bodyOf(call, 2_147_483_647, game.next)
-          : { ...bodyOf(call, game.epoch, game.next), [WORD]: WORD };
-  return { as: "game", call, body };
+          : bodyOf(call, game.epoch, game.next);
+  return {
+    as: "game",
+    call,
+    body: {
+      ...body,
+      ...(unread(why) ? { [WORD]: WORD } : {}),
+      ...(why === "unknown key, no epoch" ? { mission_epoch: WORD } : {}),
+    },
+  };
 };
 
 const stack = stavkaHost();
@@ -122,6 +141,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     return [
       choice<Act>({ op: "restart" }, known ? 1 : 8),
       ...(known ? refuse("old epoch", CALLS) : []),
+      ...(known ? refuse("unknown key, old epoch", CALLS) : []),
+      ...(known ? refuse("unknown key, no epoch", ["tick"]) : []),
       ...(connected ? [choice<Act>({ op: "tick" }, 4), choice<Act>({ op: "leave" }, 2)] : []),
       ...(refused === null ? [] : [choice<Act>({ op: "evict" })]),
       ...refuse("unknown key", CALLS),
@@ -157,9 +178,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.stood = stoodOf(w.snapshots.stavka);
     state.status = STATUS[why];
     // A session the Commander does not know has nowhere to say it.
-    const straggler = why === "old epoch" && connectedIn(w.snapshots.stavka);
+    const straggler = astray(why) && connectedIn(w.snapshots.stavka);
     if (state.stood !== "no session" && !straggler)
-      state.refused = { call, status: STATUS[why], undecoded: why === "unknown key" };
+      state.refused = { call, status: STATUS[why], undecoded: unread(why) };
     stavka.send(refusedCall(state.game, call, why));
   },
   reply(w, sent, reply) {

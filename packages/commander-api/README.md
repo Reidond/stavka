@@ -48,14 +48,14 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   and logs the status only, so the session keeps the last one: which call, the
   status, the Commander's own message and when. The refused call changes
   nothing else. A message the app cannot decode never reaches the Commander:
-  the app sends its session, faction and call, and nothing more of it, as
-  `undecoded`, and the refusal says so. On such a tick the addon does not stop:
-  it builds the tick again. A body that names no session, one over the size
+  the app sends its session, faction, epoch and call, and nothing more of it,
+  as `undecoded`, and the refusal says so. On such a tick the addon does not
+  stop: it builds the tick again. A body that names no session, one over the size
   limit and one without the right credentials are kept nowhere, and neither is
   a refusal of a session the Commander does not have, nor one of an earlier
-  epoch while the running one is connected: that is a straggler, and the game
-  that plays is fine. The key goes with the next connect or tick that is
-  accepted.
+  epoch, or of none that can be read, while the running one is connected: that
+  is a straggler, and the game that plays is fine. The key goes with the next
+  connect or tick that is accepted.
 - **A repeated tick is a success**, not an error: the same `tick_id` with the
   same body returns the stored `TickResponse`.
 - **`listSessions` never leaves a playing session out.** It returns every

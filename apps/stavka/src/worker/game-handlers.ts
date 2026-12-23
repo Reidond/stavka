@@ -9,6 +9,7 @@ import {
   encodeConnectResponse,
   encodeGameReply,
   encodeTickResponse,
+  Envelope,
   type GameBodyError,
   MAX_BODY_BYTES,
 } from "@stavka/protocol";
@@ -162,8 +163,14 @@ const reply = (body: string) =>
     headers: { "cache-control": "no-store" },
   });
 
+/** Whose call a body was that does not decode: its epoch too, when that can be read. */
 const NamedSession = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Struct(SessionParams)),
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.Struct({ ...SessionParams, mission_epoch: Envelope.mission_epoch }),
+      Schema.Struct(SessionParams),
+    ]),
+  ),
 );
 
 /**

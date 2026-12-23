@@ -167,7 +167,12 @@ export const Refusal = Schema.Struct({
 export type Refusal = typeof Refusal.Type;
 
 /** A call that names a session but is not a message of protocol v1: the app could not decode it. */
-export const UndecodedCall = Schema.Struct({ ...SessionParams, call: GameCall });
+export const UndecodedCall = Schema.Struct({
+  ...SessionParams,
+  /** Absent when the body has none that can be read. */
+  mission_epoch: Schema.optionalKey(Natural),
+  call: GameCall,
+});
 export type UndecodedCall = typeof UndecodedCall.Type;
 
 export const SessionSummary = Schema.Struct({

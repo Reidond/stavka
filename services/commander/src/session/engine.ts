@@ -29,6 +29,7 @@ import {
   type SessionDetail,
   type SessionNote,
   type SessionSummary,
+  type UndecodedCall,
   UNMATCHED_RECEIPT_LIMIT,
   type UnmatchedReceipt,
 } from "@stavka/commander-api";
@@ -202,7 +203,7 @@ export interface SessionEngineShape {
   readonly tick: (body: TickRequest) => Effect.Effect<TickResponse, EngineError>;
   readonly disconnect: (body: DisconnectRequest) => Effect.Effect<Acknowledgement, EngineError>;
   /** The app refused this call of the game: it is not a message of protocol v1. */
-  readonly undecoded: (call: GameCall) => Effect.Effect<Acknowledgement, EngineError>;
+  readonly undecoded: (call: UndecodedCall) => Effect.Effect<Acknowledgement, EngineError>;
   readonly getSession: Effect.Effect<SessionDetail, EngineError>;
   readonly grantAi: (request: GrantRequest) => Effect.Effect<SessionSummary, EngineError>;
   readonly revokeAi: Effect.Effect<SessionSummary, EngineError>;
@@ -912,7 +913,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       return yield* startDebrief(state, "mission_ended");
     });
 
-  /** Sent by `locked`, once the operation is stored. */
+  /** Sent by `stored`, once the operation is. */
   const publish = (state: State) =>
     Effect.sync(() => {
       state.meta = { ...state.meta, published_at_ms: state.now };
@@ -3543,13 +3544,14 @@ export const makeSessionEngine = Effect.gen(function* () {
       return { ack: ACK, job };
     });
 
-  /** `earlier`: the call is of an epoch that has passed. */
-  const keepRefusal = (refusal: Omit<Refusal, "refused_at_ms">, earlier = false) =>
+  /** `epoch` is that of the refused call; `null` when it had none that could be read. */
+  const keepRefusal = (refusal: Omit<Refusal, "refused_at_ms">, epoch: number | null) =>
     Effect.gen(function* () {
       const state = yield* load;
       if (state === null) return;
-      // A straggler: the game that plays now was not refused.
-      if (earlier && isConnected(state.meta, state.now)) return;
+      // Nothing says that it was the game that plays now: a straggler, as far as is known.
+      const straggler = epoch === null || epoch < state.meta.mission_epoch;
+      if (straggler && isConnected(state.meta, state.now)) return;
       state.meta = { ...state.meta, refusal: { ...refusal, refused_at_ms: state.now } };
       yield* publish(state);
       yield* commit(state);
@@ -3557,13 +3559,13 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * One call of the game. The addon stops its bridge for good on a refusal from
-   * here, so the owner has to learn of it: it is kept after the refused
-   * operation, which changes nothing itself, and in the same turn of the lock,
-   * so that a call accepted later is not shown as refused.
+   * here, so the owner has to learn of it: it is kept in a transaction of its
+   * own, since the refused operation leaves nothing behind, and in the same turn
+   * of the lock, so that a call accepted later is not shown as refused.
    */
-  const game = <A>(call: GameCall, operation: Effect.Effect<A, EngineError>) =>
-    locked(
-      operation.pipe(
+  const game = <A>(call: GameCall, epoch: number, operation: Effect.Effect<A, EngineError>) =>
+    Semaphore.withPermit(lock)(
+      stored(operation).pipe(
         Effect.tapError((error) => {
           const status =
             error._tag === "BadRequest"
@@ -3574,9 +3576,8 @@ export const makeSessionEngine = Effect.gen(function* () {
           return status === null
             ? Effect.void
             : quiet(
-                keepRefusal(
-                  { call, status, undecoded: false, message: error.message },
-                  error._tag === "StaleEpoch",
+                stored(
+                  keepRefusal({ call, status, undecoded: false, message: error.message }, epoch),
                 ),
               );
         }),
@@ -4317,23 +4318,26 @@ export const makeSessionEngine = Effect.gen(function* () {
   yield* quiet(locked(closeLostCalls));
 
   const shape: SessionEngineShape = {
-    connect: (body) => game("connect", connect(body)),
-    map: (body) => game("map", map(body)),
+    connect: (body) => game("connect", body.mission_epoch, connect(body)),
+    map: (body) => game("map", body.mission_epoch, map(body)),
     tick: (body) =>
       Effect.gen(function* () {
-        const { reply, job } = yield* game("tick", tick(body));
+        const { reply, job } = yield* game("tick", body.mission_epoch, tick(body));
         yield* writeDebrief(job);
         return reply;
       }),
     disconnect: (body) =>
       Effect.gen(function* () {
-        const { ack, job } = yield* game("disconnect", disconnect(body));
+        const { ack, job } = yield* game("disconnect", body.mission_epoch, disconnect(body));
         yield* writeDebrief(job);
         return ack;
       }),
-    undecoded: (call) =>
+    undecoded: ({ call, mission_epoch }) =>
       locked(
-        keepRefusal({ call, status: 400, undecoded: true, message: undecodedMessage(call) }),
+        keepRefusal(
+          { call, status: 400, undecoded: true, message: undecodedMessage(call) },
+          mission_epoch ?? null,
+        ),
       ).pipe(Effect.as(ACK)),
     getSession: locked(getSession),
     grantAi: (request) => locked(grantAi(request)),
