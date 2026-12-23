@@ -163,5 +163,6 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   all" on the other endpoints; doctor reports that as a finding. While the
   server runs there is one for its bridge (agent 0.6.0): `bridge`, or
   `bridge-US` and `bridge-USSR` with both HQ seats on, a warning when that one
-  stopped or the log does not tell.
+  stopped or the log does not tell. The `server` finding is a warning while
+  the status calls the server `failed`, and `ok` for one that runs or was stopped.
 - **Times are epoch milliseconds** in fields ending `_at_ms`, as elsewhere.
