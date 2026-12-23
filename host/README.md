@@ -790,6 +790,8 @@ Between `up` and `down` single commands do the same by hand: `pnpm player help`
 lists them. A round of play is `know` (what the server says about you and what
 is near), `see` (a picture, its path printed), then a skill (`walk X Z`,
 `recruit`, `commander take`) or `act STEP...` for anything there is no skill for.
+`watch SECONDS`, beside other commands, prints a line for each thing that changes
+in the match: a task, a squad's work and strength, who holds a base, who commands.
 
 - **Only its own server.** `up` starts `host/bin/player-server` in a test slot
   ("Test slots", above): this checkout's addons on Everon, the scripted

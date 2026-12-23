@@ -494,10 +494,16 @@ export const TIERS = {
 const start = async (
   commanderVars: Readonly<Record<string, string>>,
   clock: Clock | null,
+  inferenceVars: Readonly<Record<string, string>>,
 ): Promise<Stack> => {
   const child = spawn("node", [fileURLToPath(new URL("./stack-process.mjs", import.meta.url))], {
     stdio: ["pipe", "pipe", "inherit"],
-    env: { ...process.env, ...clock?.env, COMMANDER_VARS: JSON.stringify(commanderVars) },
+    env: {
+      ...process.env,
+      ...clock?.env,
+      COMMANDER_VARS: JSON.stringify(commanderVars),
+      INFERENCE_VARS: JSON.stringify(inferenceVars),
+    },
   });
   const lines = createInterface({ input: child.stdout });
   const first = await new Promise<string>((done, fail) => {
@@ -533,16 +539,18 @@ const stacks = new Map<string, Promise<Stack>>();
  * The deployment for this test process, started on first use. `commanderVars`
  * are the Commander's documented tuning variables; tests set its intervals to
  * a fraction of a second so that a trial does not wait 45 s for a decision.
- * `moves`: its time can be moved forward (`Stack.clock`).
+ * `moves`: its time can be moved forward (`Stack.clock`). `inferenceVars`
+ * are the inference service's documented variables.
  */
 export const stavka = (
   commanderVars: Readonly<Record<string, string>> = {},
   moves = false,
+  inferenceVars: Readonly<Record<string, string>> = {},
 ): Promise<Stack> => {
-  const key = JSON.stringify([commanderVars, moves]);
+  const key = JSON.stringify([commanderVars, moves, inferenceVars]);
   let stack = stacks.get(key);
   if (stack === undefined) {
-    stack = start(commanderVars, moves ? movableClock() : null);
+    stack = start(commanderVars, moves ? movableClock() : null, inferenceVars);
     stacks.set(key, stack);
   }
   return stack;

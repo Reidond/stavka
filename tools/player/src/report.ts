@@ -52,6 +52,8 @@ export const World = Schema.Struct({
   t: Schema.Number,
   utc: Schema.Number,
   commander: Schema.Record(Schema.String, Schema.NullOr(Schema.Number)),
+  /** Every base a side holds. */
+  bases: Schema.Array(Schema.Struct({ name: Schema.String, faction: Schema.String, at: Place })),
   tasks: Schema.Array(
     Schema.Struct({
       id: Schema.String,

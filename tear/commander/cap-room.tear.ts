@@ -7,6 +7,9 @@
 // - only-a-reached-cap-stops-a-general: the refused one is not given up for
 //   minutes, as it is when the cap itself is reached.
 // - asked-again: its next look, within a minute, is a call.
+//
+// A call that nobody answers for a minute is charged at the most it can cost,
+// and that alone can reach the cap. Then neither holds any more.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -19,9 +22,7 @@ const SIDES = ["BLUFOR", "OPFOR"] as const;
 type Side = (typeof SIDES)[number];
 
 type Act =
-  /** The owner reads what the generals' tier has spent. */
-  | { readonly op: "usage" }
-  /** And leaves it less than two calls side by side can cost. */
+  /** The owner leaves the generals' tier less than two calls side by side can cost. */
   | { readonly op: "cap" }
   | { readonly op: "tick" | "grant"; readonly side: Side }
   /** Time passes, and both sides report again. */
@@ -29,8 +30,8 @@ type Act =
   | { readonly op: "answer"; readonly call: string };
 
 interface State {
-  spent: number | null;
-  capped: boolean;
+  /** The tier's cap, once the owner has set it. */
+  capUsd: number | null;
   games: Record<Side, Game>;
   /** The newest call of each side that was refused before this step's time passed. */
   refused: Partial<Record<Side, number>>;
@@ -41,7 +42,7 @@ const ROOM_USD = 0.1;
 /** Past the general's interval of 45 s, and less than the minute after which a game counts as gone. */
 const STEP_SECONDS = 50;
 
-const stack = stavkaHost({}, SIDES, true);
+const stack = stavkaHost({}, SIDES, true, false, true);
 
 /** The general's last decision of a side: its number, and whether it failed. */
 const lastOf = (detail: unknown): { readonly number: number; readonly failed: boolean } | null => {
@@ -57,15 +58,13 @@ export default test<Act, State, { stavka: typeof stack }>({
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
-    spent: null,
-    capped: false,
+    capUsd: null,
     games: { BLUFOR: newGame(), OPFOR: newGame() },
     refused: {},
   }),
   choices(w): Choice<Act>[] {
-    const { spent, capped, games } = w.state;
-    if (spent === null) return [choice<Act>({ op: "usage" })];
-    if (!capped) return [choice<Act>({ op: "cap" })];
+    const { capUsd, games } = w.state;
+    if (capUsd === null) return [choice<Act>({ op: "cap" })];
     const silent = SIDES.find((side) => games[side].acked === null);
     if (silent !== undefined) return [choice<Act>({ op: "tick", side: silent })];
     return [
@@ -83,16 +82,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.services["llm"]?.reply(action.call, decision([]));
       return;
     }
-    if (action.op === "usage") {
-      w.hosts.stavka.send({ as: "operator", method: "GET", path: "/models/usage" });
-      return;
-    }
     if (action.op === "cap") {
-      state.capped = true;
-      const general = {
-        ...TIERS["stavka/commander"],
-        daily_spend_cap_usd: (state.spent ?? 0) + ROOM_USD,
-      };
+      state.capUsd = w.snapshots.stavka.spentUsd + ROOM_USD;
+      const general = { ...TIERS["stavka/commander"], daily_spend_cap_usd: state.capUsd };
       w.hosts.stavka.send({
         as: "operator",
         method: "PUT",
@@ -125,16 +117,12 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { status, body } = reply as { status: number; body: unknown };
     if (call.as !== "game" && call.as !== "operator") return;
     assert(status === 200, "accepted", `answered ${status}: ${JSON.stringify(body)}`);
-    if (call.as === "operator" && call.path === "/models/usage") {
-      const { rows } = body as { rows: ReadonlyArray<{ tier: string; spend_usd: number }> };
-      state.spent = rows
-        .filter((row) => row.tier === "stavka/commander")
-        .reduce((sum, row) => sum + row.spend_usd, 0);
-    }
     const side = call.faction as Side | undefined;
     if (side !== undefined) acknowledged(state.games[side], call, { status, body });
   },
   check(w) {
+    const { capUsd } = w.state;
+    if (capUsd !== null && w.snapshots.stavka.spentUsd >= capUsd) return;
     for (const side of SIDES) {
       const detail = w.snapshots.stavka.sides[side]?.detail as Detail | null | undefined;
       assert(

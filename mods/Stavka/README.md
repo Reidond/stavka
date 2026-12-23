@@ -584,28 +584,46 @@ server's log and the client's:
 [Stavka] HQ intent for this player (US): Take Laruns, then the relay on the hill.
 ```
 
-**What the players of the side are told.** A player whose side Stavka commands
+**What the players are told.** A player whose side Stavka commands, or fights,
 sees the game's own popup (`SCR_PopUpNotification`, the one of a new
 objective), for 8 s:
 
 | When                                                  | Popup                                                                                                   |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Stavka took the seat, or the player joined after that | **Stavka's AI commands your side** A language model chooses your side's new objectives.                 |
+| Stavka took the seat, or the player joined after that | **Stavka's AI commands your side** The general's sentence, or "Its plan is on the map, under the commander's name." |
+| The player spawns, and the general wants something new | **The AI commander's plan** The general's sentence.                                                      |
 | The seat is lent to the game's AI, or given back      | **The game's AI commands your side for now** Stavka's AI gives no orders until it is back.              |
-| A player took the role from Stavka                    | **Stavka's AI has handed over command** It gives no orders while a player commands your side.           |
-| Stavka is back                                        | **Stavka's AI commands your side again** A language model chooses your side's new objectives.           |
+| A player took the role from Stavka                    | **Stavka's AI has handed over command** It returns if the commander steps down or is relieved by vote (player list). |
+| Stavka is back                                        | **Stavka's AI commands your side again** The general's sentence, as above.                              |
+| Stavka commands the enemy; once in a match            | **Stavka's AI commands the enemy side**                                                                 |
 
 - A new holder is told of after 30 s in the seat, a player after 5 s. So a lapse
   of half a minute says nothing.
 - After a notice the next one waits 180 s, and is not shown when the seat is back
   by then. Only that a player took over does not wait.
+- At a spawn the sentence comes only when none of these came in the last 180 s,
+  and only if the player has not read it in a popup yet.
 - What passes between the game's AI and a player is left to the game, which has a
-  radio line for it. A side Stavka never commanded is told nothing.
+  radio line for it.
+- The vote is the game's own: "Start vote to relieve Commander" in the player
+  list. When it passes, the game gives the seat to its AI, and Stavka takes it
+  back as after a commander who stepped down.
+- Of the enemy a player learns only that. What its general wants is not on their
+  machine.
 
-Each client decides this for its own player from the replicated bit and the
-game's commander id (`StavkaTellPlayer`, `StavkaHqSeatNotice`). The server sends nothing for it, and the other side's players see nothing. The
-player's own setting "show notifications" turns it off, and an open map covers
-it, as with every popup of the game. The client's log has the line
+**How many.** In an hour in which nobody touches the commander's role a player
+reads one popup, or two on a server where Stavka commands both sides, and at
+most one at each of their own spawns. A seat that changes hands brings more, but
+never more than three in an hour that the player's own spawn did not bring; a
+fourth waits, and is dropped when it is no longer true.
+
+Each client decides this for its own player from the replicated bit, the game's
+commander id and the general's line it has (`StavkaTellPlayer`,
+`StavkaHqSeatNotice`). The server sends nothing for it. The
+player's own setting "show notifications" turns it off. It waits its turn behind
+the game's own popups, so at a spawn it comes some seconds after the name of the
+base. Over an open map it is drawn too, but pale and hard to read there; the
+same sentence is then in the header. The client's log has the line
 `[Stavka] HQ notice to this player (US): …`.
 
 **Start parameters.** These override the profile for one game process, so an
@@ -965,11 +983,24 @@ change, the task's completion and the victory.
   run Stavka ends it with the game's own `Fail()`, as construction does for a
   crew. It does so for the squads it orders, not for one on lease, under a
   player or an outside order, or while Stavka is not in control.
-- **Dropped waypoints.** A waypoint the engine drops (the `EMoveError` is
-  logged) is given again once from the base's own position. After a second
-  drop the squad leaves that task for 300 s. A squad that stands still on its
-  way, its middle no further than 10 m in 120 s, is treated the same, so another
-  squad may have the task. One that stands still inside the seizing area holds there.
+- **Arrived.** The game completes a move waypoint when any one member is
+  there. The squad has then arrived, also when the others are far behind: it
+  gets its Defend waypoint, and they follow.
+- **Dropped waypoints.** A waypoint the engine drops with nobody in the seizing
+  area (the `EMoveError` is logged) is given again, up to three times: to the
+  base's own position, to the side of the area the squad comes from, and to the
+  side next to it. Before that the squad steps aside, because its leader may
+  stand against a tree, where the same order fails again (#333): it is sent 20 m
+  back and to one side, the next time to the other, until its leader is 10 m
+  away, at most 15 s. A squad that got more than 10 m closer to the base since
+  has its three tries again. After the last one it leaves that task for 300 s,
+  or for 60 s when no other task is open for it.
+- **Standing still.** A squad whose middle gets no further than 10 m in 120 s has
+  one new order, after a step aside, and then leaves the task in the same way,
+  so another squad may have it. The time in which it fights does not count (one
+  of it sees an enemy, or is under fire), nor the time in which the engine has its
+  AI switched off because nobody is near. One that stands still inside the seizing
+  area holds there.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same
     tick.
