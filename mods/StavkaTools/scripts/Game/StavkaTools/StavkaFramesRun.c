@@ -96,8 +96,8 @@ class StavkaFramesRun
       StavkaFixtureTransport wire = new StavkaFixtureTransport();
       wire.mode = "llm";
       wire.reportEndedTasks = true;
-      wire.tickMs = USUAL_TICK_MS;
-      if (storm) wire.tickMs = USUAL_TICK_MS / STORM;
+      wire.tickRateHint = USUAL_TICK_MS;
+      if (storm) wire.tickRateHint = USUAL_TICK_MS / STORM;
       StavkaRuntime runtime = StavkaHqSquadsSmoke.Bridge(shared.Side(engine), wire);
       if (!runtime) { Print("[Frames] no bridge for " + engine + ".", LogLevel.ERROR); continue; }
       bridges.Set(engine, runtime);
