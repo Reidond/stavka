@@ -308,11 +308,14 @@ starts no machine when it is under 40; only the operator may decide otherwise,
 with `--spend-last-starts`. When Boat has no machine for the moment, it tries
 again each minute, five times in all.
 
+A run of hours (`mods/StavkaTools/README.md`, "A long evening") goes on when the
+connection to the machine breaks, and the script finds it again.
+
 What keeps it apart from everything else:
 
 - The container has no network, and the machine reaches nothing but Boat. The
-  script refuses a `stavka.json` with credentials, and the machine is made
-  without the account's stored secrets.
+  script refuses a `stavka.json` with any other credential than the word
+  `placeholder`, and the machine is made without the account's stored secrets.
 - The machine is deleted at the end, also after a signal. If the script itself is
   killed, Boat erases the machine within 20 minutes of the run's limit, and one
   that `--keep` left an hour after it.
