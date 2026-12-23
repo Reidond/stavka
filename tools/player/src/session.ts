@@ -39,8 +39,8 @@ const gameClient = (session: Session, ...args: ReadonlyArray<string>) =>
     STAVKA_CLIENT_SERVER: serverContainer(session.run),
     STAVKA_CLIENT_ADDONS: `stavka/test/${session.run}/addons`,
     STAVKA_CLIENT_ADDON_IDS: ADDONS,
-    // Half an hour is some 5 GB with this, and the game's text stays sharp.
-    CAPTURE_QP: process.env.CAPTURE_QP ?? "30",
+    // Half an hour on foot is some 3 GB with this, and the map's small text can be read; at 37 no more.
+    CAPTURE_QP: process.env.CAPTURE_QP ?? "34",
   });
 
 const running = (container: string) =>
