@@ -272,6 +272,7 @@ class StavkaSmoke
     Check(!StavkaWire.IsEmptyBodyRejection("{\"error\":{\"code\":\"INVALID_REQUEST\"}}"), "never retry semantic rejection");
     Check(!StavkaWire.IsEmptyBodyRejection("EMPTY_REQUEST_BODY"), "never infer retry from unstructured text");
     StavkaRuntime retryRuntime = new StavkaRuntime();
+    retryRuntime.config = config;
     retryRuntime.registry = registry;
     retryRuntime.active = true;
     retryRuntime.pendingBody = "retained-payload";
