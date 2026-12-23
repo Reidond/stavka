@@ -980,6 +980,18 @@ change, the task's completion and the victory.
   (32 soldiers, eight squads). The engine gives its lowest tier, ambient
   patrols, half of the limit, so two seats leave that half alone. A build's crew
   is not held back by this.
+- **Awake far from the players.** As soon as one player is on the server, the
+  engine switches off every soldier more than about 1 km from all players (the
+  maximum AI LOD): no walking, no shooting. Such a soldier does not count in a
+  base's seizing area, and the game deletes them when a side captures that base
+  (`SCR_SeizingComponent.IsDisabledAI`). So each second Stavka pins the soldiers
+  of every squad the seat has to LOD 0 (`StavkaHqSquads.StayAwake`,
+  `AIAgent.SetPermanentLOD`), as it does for direct squads: while they walk,
+  hold, wait or are on lease, and also while the seat is lent. A soldier who
+  leaves the squad gets the old value back within a second. So do a squad a
+  player has, and all squads when a player takes the seat or Stavka stops. A
+  delivery's own switch ("Logistics" below) is another one: neither undoes the
+  other.
 - **Barracks gates.** At a barracks it applies every gate of the stock
   barracks request (`SCR_CatalogEntitySpawnerComponent.GetRequestState` and
   `PerformSpawn`) that does not need a requesting player:
@@ -1777,7 +1789,9 @@ member's distance to it.
 The leased members are kept out of the engine's maximum AI LOD while
 logistics holds them (`AIAgent.PreventMaxLOD`, as `SCR_ResupplyTaskSolver`
 does), and each is allowed again once when the delivery stops, the lease ends
-or goes back.
+or goes back. The seat keeps its squads awake all the time by a switch of its
+own ("AI squads for the HQ seat", "Awake far from the players"), so a crew is
+awake in every stage, also before it boards and while it builds.
 
 Every 30 s while logistics holds the lease it prints one capacity line:
 

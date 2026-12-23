@@ -435,6 +435,7 @@ class StavkaHqLapseSmoke
       if (!Check(!inside && standing.phase == "moving" && standing.taskId == standingTask, "leave: the squad leaves the base for its task", "after " + Math.Round(waited).ToString() + " s;" + Say(standing))) { Finish("not on its way"); return; }
       standingOrder = standing.waypoint;
       standingAt = executor.Position(standing);
+      executor.StavkaMaySleep(true);
       Freeze(standing, true);
       Print("[StavkaHqLapseSmoke] SIMULATED: the soldiers of " + standing.id + " stand still.", LogLevel.NORMAL);
       moved = false;
@@ -470,6 +471,7 @@ class StavkaHqLapseSmoke
     if (waited < GIVEN_UP_SECONDS) return;
     Check(standing.taskId != standingTask, "still: after that it leaves the task, so another squad may have it", stood);
     Freeze(standing, false);
+    executor.StavkaMaySleep(false);
     Finish("complete");
   }
 
@@ -488,5 +490,24 @@ class StavkaHqLapseSmoke
       file.Close();
     }
     Print("[StavkaHqLapseSmoke] DONE " + status + " (" + why + ")", LogLevel.NORMAL);
+  }
+}
+
+// The seat's own switch (StayAwake) would have the soldiers who stand still awake
+// again within a second.
+modded class StavkaHqSquads
+{
+  bool m_bStavkaMaySleep;
+
+  override void StayAwake(bool ours)
+  {
+    super.StayAwake(ours && !m_bStavkaMaySleep);
+  }
+
+  // Lets go of every squad at once, so call it before the AI is switched off.
+  void StavkaMaySleep(bool may)
+  {
+    m_bStavkaMaySleep = may;
+    StayAwake(true);
   }
 }
