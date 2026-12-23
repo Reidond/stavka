@@ -117,7 +117,7 @@ import {
 } from "../brain/timeline";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
-import { Alarm, Background, RegistrySink, Time } from "../services";
+import { Alarm, Background, RegistrySink, Time, Transaction } from "../services";
 import { epochAhead, unaddressable } from "./guard";
 import {
   type Assignment,
@@ -465,14 +465,42 @@ export const makeSessionEngine = Effect.gen(function* () {
   const alarm = yield* Alarm;
   const background = yield* Background;
   const registry = yield* RegistrySink;
+  const transaction = yield* Transaction;
   const settings = yield* CommanderConfig;
   const lock = yield* Semaphore.make(1);
 
-  /** State changes are serialized; model calls happen outside the lock. */
-  const locked = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-    Semaphore.withPermit(lock)(effect);
-
   let mapCache: MapIndex | null | undefined;
+  /** The summary the operation that holds the lock wants in the registry. */
+  let toPublish: SessionSummary | null = null;
+
+  /**
+   * One storage transaction, for the holder of the lock: an operation that
+   * fails leaves storage, the alarm and what is held in memory of them as they
+   * were. Nothing leaves the object from inside one: model calls happen outside
+   * the lock, and the registry hears of an operation only once it is stored.
+   */
+  const stored = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Effect.suspend(() => {
+      toPublish = null;
+      return transaction.run(effect);
+    }).pipe(
+      Effect.onError(() =>
+        Effect.andThen(
+          repo.reread,
+          Effect.sync(() => {
+            mapCache = undefined;
+          }),
+        ),
+      ),
+      Effect.tap(() =>
+        toPublish === null ? Effect.void : background.run(registry.publish(toPublish)),
+      ),
+    );
+
+  /** State changes are serialized, and each is one transaction. */
+  const locked = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Semaphore.withPermit(lock)(stored(effect));
+
   /**
    * How many times this object forgot its session. A model call is awaited in
    * memory, so its answer finds the count it was made under changed: it is not
@@ -884,10 +912,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       return yield* startDebrief(state, "mission_ended");
     });
 
+  /** Sent by `locked`, once the operation is stored. */
   const publish = (state: State) =>
-    Effect.gen(function* () {
+    Effect.sync(() => {
       state.meta = { ...state.meta, published_at_ms: state.now };
-      yield* background.run(registry.publish(summaryOf(state)));
+      toPublish = summaryOf(state);
     });
 
   /** Lines of a log in the contract's terms. */
@@ -1136,8 +1165,16 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* repo.saveMeta(state.meta);
     });
 
+  /**
+   * What is remembered of a squad, if anything. Its id is the game's text and
+   * may be a name every object has (`constructor`, `toString`): only a row
+   * the session put there counts.
+   */
+  const knownGroup = (state: State, groupId: string): GroupMemory | undefined =>
+    Object.hasOwn(state.tactical.groups, groupId) ? state.tactical.groups[groupId] : undefined;
+
   const memoryOf = (state: State, groupId: string): GroupMemory =>
-    state.tactical.groups[groupId] ?? newGroupMemory();
+    knownGroup(state, groupId) ?? newGroupMemory();
 
   const remember = (state: State, groupId: string, patch: Partial<GroupMemory>): void => {
     state.tactical = {
@@ -1157,7 +1194,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     Effect.gen(function* () {
       const groups: Record<string, GroupMemory> = {};
       for (const group of state.world.groups) {
-        const known = state.tactical.groups[group.id];
+        const known = knownGroup(state, group.id);
         const stood = stoodAt(known?.stood, group.position, state.now);
         if (known !== undefined) {
           groups[group.id] = { ...known, stood };
@@ -2781,7 +2818,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           });
           // Only a group the snapshot already shows has a memory row to mark;
           // one that appears later is recognised by `reconcileGroups`.
-          if (groupId !== null && state.tactical.groups[groupId] !== undefined) {
+          if (groupId !== null && knownGroup(state, groupId) !== undefined) {
             remember(state, groupId, { spawned: true });
           }
           continue;
@@ -2795,7 +2832,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           state.tactical = { ...state.tactical, retired_at_ms: state.now };
         }
         if (receipt.status === "accepted" || command.group_id === null) continue;
-        const memory = state.tactical.groups[command.group_id];
+        const memory = knownGroup(state, command.group_id);
         if (memory === undefined) continue;
         // Whether the order got there, whichever order of the group it was:
         // the rules keep the group away from an objective it cannot reach.
@@ -2853,7 +2890,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       for (const event of events) {
         const fresh = yield* repo.recordEvent(state.meta.mission_epoch, event, state.now);
         if (!fresh) continue;
-        const known = state.tactical.groups[event.group_id] !== undefined;
+        const known = knownGroup(state, event.group_id) !== undefined;
         switch (event.type) {
           case "group_control_lost":
             if (known) remember(state, event.group_id, { uncontrollable: true });
@@ -2933,8 +2970,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
         recall(state);
-        const memory =
-          command.group_id === null ? undefined : state.tactical.groups[command.group_id];
+        const memory = command.group_id === null ? undefined : knownGroup(state, command.group_id);
         if (
           command.group_id !== null &&
           memory?.assignment != null &&
@@ -3041,7 +3077,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             });
             recall(state);
             const memory =
-              command.group_id === null ? undefined : state.tactical.groups[command.group_id];
+              command.group_id === null ? undefined : knownGroup(state, command.group_id);
             if (command.group_id !== null && memory?.assignment != null) {
               remember(state, command.group_id, {
                 assignment: { ...memory.assignment, active: false },
@@ -4278,7 +4314,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       general_inflight_id: null,
     });
   });
-  yield* quiet(closeLostCalls);
+  yield* quiet(locked(closeLostCalls));
 
   const shape: SessionEngineShape = {
     connect: (body) => game("connect", connect(body)),

@@ -26,6 +26,18 @@ export class Background extends Context.Service<
 
 export const BackgroundInline = Layer.succeed(Background, { run: (work) => work });
 
+/**
+ * One storage transaction around `work`: what it wrote, and the alarm it set,
+ * are kept only if it succeeds. Its result and its failure are `work`'s own.
+ * Live, it is the Durable Object's; in tests and replay nothing is undone.
+ */
+export class Transaction extends Context.Service<
+  Transaction,
+  { readonly run: <A, E>(work: Effect.Effect<A, E>) => Effect.Effect<A, E> }
+>()("@stavka/commander/Transaction") {}
+
+export const TransactionNone = Layer.succeed(Transaction, { run: (work) => work });
+
 /** Where a session publishes its summary so `listSessions` can find it. */
 export class RegistrySink extends Context.Service<
   RegistrySink,
