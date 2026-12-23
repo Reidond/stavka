@@ -1252,16 +1252,19 @@ Everything comes from the game:
   changes hands or vanishes, and ends when 30 s pass with nothing loaded. Its
   receipt logs the truck's box and the base's supplies before and after; a
   truck that gained anything without a readable, positive loss of its base,
-  or half a unit or more beyond that loss, marks the match invalid (so a box
+  or half a unit or more beyond that loss, is an unexplained refill (so a box
   499 -> 500 with the base 1 -> 1 is invalid, 300 -> 800 against 1000 -> 500
-  is ok), refuses every later delivery
-  (`no_supplies`, checked again right before a truck or squad is taken) and is
-  never counted as delivered. Only a positive truck gain needs a payer: a base
+  is ok). It ends that one delivery (`no_supplies`) and marks the match as no
+  evidence in the log (`RUN INVALID FOR VICTORY PROOF`); the next delivery is
+  offered as ever, for both sides. Only a positive truck gain needs a payer: a base
   that rose during the load with no truck gain is no refill. The game credits
-  an HQ a regular supply package on its own schedule, capped to its free
+  an HQ a regular supply package on its own schedule, every five minutes in
+  the runs (200 to 250 supplies), capped to its free
   storage (`SCR_CampaignMilitaryBaseComponent.AddRegularSupplyPackage`), even
-  with base regeneration off; such a package landing in the base during a
-  load lowers its measured loss and can only make the check stricter. Between
+  with base regeneration off. Such a package landing in the base during a
+  load hides that much of its loss, so the check allows for its size, and the
+  log says so: `the game's regular supplies, up to <n>, reached <base> during
+  the load`. Between
   two receipts it is a possible explanation of an HQ that rose (seen in two
   offline runs: 700 to 1000 at a 1000-storage MOB), not an observed deposit; the smoke logs
   every HQ supply change with the game's income figures to tell.
@@ -1270,7 +1273,8 @@ Everything comes from the game:
   (`SCR_ResupplyTaskSolver`): `E_AIWaypoint_GetInSelected`, then
   `E_AIWaypoint_Move` at a road point from
   `RoadNetworkManager.GetReachableWaypointInRoad` when that still ends within
-  reach. It aims 20 m from the HQ point on its own side, since the truck would
+  reach. It aims 20 m from the HQ point on its own side (or for the nearest
+  place to that which it can get to, below), since the truck would
   obstruct the HQ; standing still between 12 and 30 m from the point, with all
   of this file's waypoints removed, the truck and its crew are offered to
   construction; the offer needs unbroken samples, with the squad driver and
@@ -1313,6 +1317,15 @@ the lab runs). It costs one frame of about 40 ms per site, one site a second.
 The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
 road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
 parking cells on the vehicle navmesh join a road ...`.
+
+The same reading says where on the ring the truck may park. The spot 20 m from
+the point on the truck's own side can lie on a ledge although the rest of the
+ring joins a road: every drive to one such site ended `UNREACHABLE`, at the
+foot of the ledge or hundreds of metres before it. The truck then makes for
+the nearest place that joins a road, 16 to 24 m from the point, to within 4 m
+as with a second parking approach, and the log
+says so: `no way for the truck to <spot>, 20 m from the HQ point on its own
+side; it parks at <place>`.
 
 When the game still reports `UNREACHABLE` for the current drive order (matched
 as a `STUCK` is, below), the delivery ends at that second: `unreachable` on

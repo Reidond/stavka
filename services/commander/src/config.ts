@@ -118,7 +118,7 @@ export class CommanderConfig extends Context.Service<CommanderConfig, CommanderS
 ) {}
 
 const seconds = (name: string, fallbackMs: number, floorSeconds = 0.1) =>
-  Config.number(name).pipe(
+  Config.Number(name).pipe(
     Config.withDefault(fallbackMs / 1000),
     Config.map((value) => Math.max(floorSeconds, value) * 1000),
   );
@@ -132,10 +132,10 @@ const settings = Config.all({
   ruleIntervalMs: seconds("RULE_INTERVAL_SECONDS", defaultSettings.ruleIntervalMs),
   sergeantHeartbeatMs: seconds("SERGEANT_HEARTBEAT_SECONDS", defaultSettings.sergeantHeartbeatMs),
   sergeantRoundMs: seconds("SERGEANT_ROUND_SECONDS", defaultSettings.sergeantRoundMs, 0),
-  sergeantConfidence: Config.number("SERGEANT_CONFIDENCE").pipe(
+  sergeantConfidence: Config.Number("SERGEANT_CONFIDENCE").pipe(
     Config.withDefault(defaultSettings.sergeantConfidence),
   ),
-  triageThreshold: Config.number("TRIAGE_THRESHOLD").pipe(
+  triageThreshold: Config.Number("TRIAGE_THRESHOLD").pipe(
     Config.withDefault(defaultSettings.triageThreshold),
   ),
 });

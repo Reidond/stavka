@@ -89,18 +89,18 @@ export const MODEL_PRICES: Readonly<Record<string, Price>> = {
 };
 
 const config = Config.all({
-  gatewayId: Config.nonEmptyString("AI_GATEWAY_ID").pipe(Config.withDefault("default")),
-  anthropicKeyInGateway: Config.boolean("ANTHROPIC_KEY_IN_GATEWAY").pipe(Config.withDefault(false)),
-  structuredOutput: Config.literals(
+  gatewayId: Config.NonEmptyString("AI_GATEWAY_ID").pipe(Config.withDefault("default")),
+  anthropicKeyInGateway: Config.Boolean("ANTHROPIC_KEY_IN_GATEWAY").pipe(Config.withDefault(false)),
+  structuredOutput: Config.Literals(
     ["prompt", "output_config"],
     "ANTHROPIC_STRUCTURED_OUTPUT",
   ).pipe(Config.withDefault("prompt")),
-  decideMaxOutputTokens: Config.int("DECIDE_MAX_OUTPUT_TOKENS").pipe(Config.withDefault(8192)),
-  decideEffort: Config.literals(EFFORTS, "DECIDE_EFFORT").pipe(Config.withDefault("medium")),
-  classifyThinking: Config.literals(["disabled", "model"], "CLASSIFY_THINKING").pipe(
+  decideMaxOutputTokens: Config.Int("DECIDE_MAX_OUTPUT_TOKENS").pipe(Config.withDefault(8192)),
+  decideEffort: Config.Literals(EFFORTS, "DECIDE_EFFORT").pipe(Config.withDefault("medium")),
+  classifyThinking: Config.Literals(["disabled", "model"], "CLASSIFY_THINKING").pipe(
     Config.withDefault("disabled"),
   ),
-  idempotencyRetentionHours: Config.int("IDEMPOTENCY_RETENTION_HOURS").pipe(Config.withDefault(24)),
+  idempotencyRetentionHours: Config.Int("IDEMPOTENCY_RETENTION_HOURS").pipe(Config.withDefault(24)),
   proposedTiers: Config.schema(Schema.fromJsonString(TierSettings), "PROPOSED_TIERS").pipe(
     Config.withDefault(PROPOSED_TIERS),
   ),
