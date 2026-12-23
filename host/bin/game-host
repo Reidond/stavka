@@ -6,11 +6,8 @@
 # game host when the host agent's unit is installed for this user. A new host
 # has no agent yet, so there STAVKA_HOST=local says it.
 set -eu
-case "${1:-}" in
-  '') ;;
-  -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;;
-  *) echo "game-host: unknown argument $1" >&2; exit 64 ;;
-esac
+for arg in "$@"; do case "$arg" in -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;; esac; done
+[ "$#" -eq 0 ] || { echo "game-host: unknown argument $1" >&2; exit 64; }
 if [ -n "${STAVKA_HOST:-}" ]; then
   printf '%s\n' "$STAVKA_HOST"
 elif [ -f "$HOME/.config/containers/systemd/stavka-host-agent.container" ]; then

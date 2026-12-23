@@ -26,11 +26,12 @@ context="stavka/build/agent"
 unit="stavka-host-agent.service"
 container="stavka-host-agent"
 mode=update; ref=HEAD
+# First, so that a wrong argument before it does not hide the help.
+for arg in "$@"; do case "$arg" in -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;; esac; done
 for arg in "$@"; do
   case "$arg" in
     --rollback) mode=rollback ;;
     --build-only) mode=build ;;
-    -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;;
     -*) echo "agent-update: unknown argument $arg" >&2; exit 64 ;;
     *) ref="$arg" ;;
   esac

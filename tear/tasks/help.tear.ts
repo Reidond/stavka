@@ -22,7 +22,7 @@ const TASKS: Readonly<Record<string, Command>> = {
     options: ["--wait", "--label"],
     live: true,
     // The flag in the place of a label: `--label --help` is no label.
-    before: ["--wait 5", "--label", "-- --wait 5"],
+    before: ["--wait 5", "--label", "-- --wait 5", "--wrong"],
   },
   "pnpm session:replay": {
     options: [
@@ -43,16 +43,22 @@ const TASKS: Readonly<Record<string, Command>> = {
   "pnpm verify": { options: [] },
   "pnpm test:tear": { options: [] },
   "pnpm lint:tailwind": { options: [] },
-  "pnpm eval": { options: ["--replay", "--fixtures"], before: ["--replay"] },
+  "pnpm eval": { options: ["--replay", "--fixtures"], before: ["--replay", "--wrong"] },
 };
 
 const SCRIPTS: Readonly<Record<string, Command>> = {
-  "host/bin/agent-update": { options: [], before: ["--build-only", "--rollback", "HEAD"] },
-  "host/bin/host-setup": { options: [], before: ["--install-game", "--server"] },
-  "host/bin/mod-check": { options: ["--addon"], before: ["--scenario compile"] },
-  "host/bin/boat-arena": { options: ["--limit"], before: ["--keep", "--prepare"] },
-  "host/bin/game-client": { options: [], before: ["start", "stop", "restart", "build", "logs"] },
-  "host/bin/game-host": { options: [] },
+  "host/bin/agent-update": {
+    options: [],
+    before: ["--build-only", "--rollback", "HEAD", "--wrong"],
+  },
+  "host/bin/host-setup": { options: [], before: ["--install-game", "--server", "--wrong"] },
+  "host/bin/mod-check": { options: ["--addon"], before: ["--scenario compile", "--wrong"] },
+  "host/bin/boat-arena": { options: ["--limit"], before: ["--keep", "--prepare", "--wrong"] },
+  "host/bin/game-client": {
+    options: [],
+    before: ["start", "stop", "restart", "build", "logs", "--wrong"],
+  },
+  "host/bin/game-host": { options: [], before: ["--wrong"] },
   "host/bin/player-server": { options: [], before: [] },
   "host/bin/test-slot": { options: ["--wait"], before: ["--wait 5", "--wait"] },
   "host/bin/host-ssh": { options: [], before: [] },
