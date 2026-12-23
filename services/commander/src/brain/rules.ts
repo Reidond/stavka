@@ -210,10 +210,10 @@ const soldiers = (groups: ReadonlyArray<GroupState>): number =>
  * counts as one it could not get to (`stuckSetbacks`), and with nowhere else to
  * go it goes on as it is. Three things take a group off a kept order: a
  * garrison larger than the doctrine's share gives its newest defenders back
- * to the attack, a held objective that is threatened with nobody on it and
- * nobody free calls the nearest attacker home, and an assault that is lost,
- * or a squad too weak for it, withdraws. None repeats an order or trades two
- * groups' places.
+ * to the attack, but never one too weak for it, a held objective that is
+ * threatened with nobody on it and nobody free calls the nearest attacker
+ * home, and an assault that is lost, or a squad too weak for it, withdraws.
+ * None repeats an order or trades two groups' places.
  */
 export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const { world, nowMs } = input;
@@ -315,10 +315,12 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
 
   // 0. A garrison above the doctrine's share gives its newest defenders back,
   //    as long as there is something they can attack and their post is quiet.
+  //    A weak squad cannot attack: it stays, and a sound one goes instead.
   if (targets.length > 0) {
     const spare = sorted(
       keptDefenders().filter(
         (group) =>
+          !isWeak(group) &&
           !threatenedIds.has(kept.get(group.id)?.objective_id ?? "") &&
           targets.some((target) => reachable(group, target)),
       ),
@@ -525,9 +527,21 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
         dangers.length === 0
           ? 0
           : Math.min(...dangers.map((danger) => distance(danger, objective.position)));
+      // A squad that stands there and could get to no target says that the next
+      // one would not get out either (issue 73).
+      const shut = (objective: ObjectiveState): boolean =>
+        targets.length > 0 &&
+        controllable.some(
+          (group) =>
+            distance(group.position, objective.position) <= SPAWN_CLEAR_METERS &&
+            !targets.some((target) => reachable(group, target)),
+        );
       const base = sorted(
         held.filter((objective) => !enemyWithin(objective.position)),
-        (left, right) => safety(right) - safety(left) || byId(left, right),
+        (left, right) =>
+          Number(shut(left)) - Number(shut(right)) ||
+          safety(right) - safety(left) ||
+          byId(left, right),
       )[0];
       // A squad that is still forming, wherever it is, or stands there idle is
       // the reinforcement: it gets its order first. One the rules have nothing

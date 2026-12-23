@@ -1,3 +1,25 @@
+/** Less is the time an answer is under way, and the whole seconds of its `Date`. */
+const CLOCK_ERROR_MS = 2_000;
+
+/** How far the deployment's clock is ahead of this computer's. */
+let ahead = 0;
+
+/** Every answer of the deployment says when it was sent, in its `Date` header. */
+export const heardAt = (date: string | undefined): void => {
+  const heard = Date.parse(date ?? "") - Date.now();
+  if (Math.abs(heard - ahead) > CLOCK_ERROR_MS) ahead = heard;
+};
+
+/** What the deployment's clock said at a time of this computer's. */
+export const serverTime = (own: number | undefined): number | undefined =>
+  own === undefined ? undefined : own + ahead;
+
+/**
+ * The time by the deployment's clock, which wrote every time it is compared
+ * with: this computer's own may be minutes off.
+ */
+export const serverNow = (): number => Date.now() + ahead;
+
 /** "4 s", "3 min", "2 h", "5 d": the age of something, compactly. */
 export const duration = (milliseconds: number): string => {
   const seconds = Math.max(0, Math.round(milliseconds / 1000));
@@ -49,9 +71,9 @@ export const span = (seconds: number): string => {
   return `${whole} s`;
 };
 
-/** "512 B", "1.4 GB": a size in binary units. */
+/** "512 B", "1.4 GiB": a size in binary units. */
 export const bytes = (value: number): string => {
-  const units = ["B", "KB", "MB", "GB", "TB"];
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   let scaled = Math.max(0, value);
   let unit = 0;
   while (scaled >= 1024 && unit < units.length - 1) {

@@ -1,7 +1,8 @@
 // Pass 1. An order and its receipts (`PRODUCT.md` sections 5.2 and 5.3): "A
 // command stays pending until the addon reports a terminal receipt", the
 // first terminal receipt is the order's end, with its reason, and an order
-// "sent without a receipt is resent" while its squad is still there. The
+// "sent without a receipt is resent" while its squad is still there; one the
+// Commander closes, because its squad is gone, is not shown as answered. The
 // Commander waits 15 s (`commandResendMs`) for a receipt; the model moves the
 // clock past them.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
@@ -116,14 +117,30 @@ export default test<Act, State, { stavka: typeof stack }>({
     for (const one of w.state.sent) {
       const { id } = one;
       const said = w.state.said[id];
-      if (said === undefined || closed(w.state, one)) continue;
       const row = ordered(detail).find((one) => one.command_id === id);
+      if (closed(w.state, one)) {
+        assert(
+          said !== undefined || (row?.order.state === "expired" && row.order.answer === null),
+          "an-order-nobody-answered-is-shown-so",
+          `the squad of ${id} is gone and the game never answered it; the war room shows ${JSON.stringify(row?.order ?? null)}`,
+        );
+        continue;
+      }
+      if (said === undefined) continue;
       assert(
         row?.status === said.status &&
           row.order.state === said.status &&
           (row.reason ?? undefined) === said.reason,
         "the-first-end-of-an-order-stands",
         `${id} shows ${String(row?.status)}, ${String(row?.order.state)} (${String(row?.reason)}); the game said ${said.status} (${String(said.reason)})`,
+      );
+      const decided = detail.decisions
+        .flatMap((entry) => entry.orders)
+        .find((order) => order.command_id === id);
+      assert(
+        decided?.outcome === said.status && (decided.reason ?? undefined) === said.reason,
+        "a-decision-says-what-became-of-its-orders",
+        `the decision that gave ${id} shows it as ${String(decided?.outcome)} (${String(decided?.reason)}); the game said ${said.status} (${String(said.reason)})`,
       );
     }
   },

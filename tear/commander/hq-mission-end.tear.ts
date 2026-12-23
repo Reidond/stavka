@@ -3,7 +3,8 @@
 // ended the mission, or the game said so on disconnect, nothing more is
 // decided in its epoch. No tick reply may still say `llm` (the addon keeps the
 // commander seat for Stavka while it does) or carry a selection, and the
-// owner's view says `rule`, also after a later grant or mode request.
+// owner's view says `rule`, also after a later grant; a request for `llm` is
+// refused.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -135,7 +136,11 @@ export default test<Act, State, { stavka: typeof stack }>({
         assert(got.status === 200, "end-accepted", `the owner's end was answered ${got.status}`);
         if (state.granted) state.endedGranted = true;
       } else {
-        // A switch to llm needs a grant (409); on an ended seat it may be refused (400).
+        // A switch to llm needs a grant (409).
+        released(
+          !state.endedGranted || got.status === 400,
+          `llm mode after the end was answered ${got.status}`,
+        );
         assert(
           got.status === 200 || errorCode(got) !== null,
           "mode-answered",

@@ -61,8 +61,13 @@ export default test<Act, Record<string, never>, { page: typeof page }>({
   },
   act(w, action) {
     const { page: tab } = w.hosts;
-    if (action.op === "start") tab.send({ as: "mission", seat: action.seat });
-    else tab.send({ as: "holders", holders: action.holders });
+    if (action.op === "start") {
+      tab.send({ as: "mission", seat: action.seat });
+      // The page shows a mission from its connect on; the objectives come with the first tick.
+      tab.send({ as: "shows", text: "(tick 0)" });
+    } else {
+      tab.send({ as: "holders", holders: action.holders });
+    }
   },
   check(w) {
     const { look, epoch, objectives } = w.snapshots.page;

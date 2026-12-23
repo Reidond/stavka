@@ -178,7 +178,7 @@ logs the engine's reason, kept by a `modded class SCR_AIGroupUtilityComponent`
 in `StavkaSeizing.c` (`OnMoveFailed`):
 
 ```text
-[Stavka] Order c1796934341-201: waypoint dropped 630 m from its destination, 13 s after the order, move error STUCK; given again once.
+[Stavka] Order c1796934341-201: waypoint dropped 630 m from its destination, the squad at 1201,3340, 13 s after the order, move error STUCK; given again once.
 ```
 
 A second drop fails the order with `destination_not_reached`. Far is more
@@ -277,28 +277,23 @@ points or with the ones asked for.
 ## A player takes a squad
 
 `PRODUCT.md` section 8: a player joining a group revokes Commander control of
-it. `StavkaGroups.PlayerHold` asks the engine three things on every refresh,
+it. `StavkaGroups.PlayerHold` asks the engine two things on every refresh,
 for every squad:
 
 | Reason | The engine's terms |
 |---|---|
 | `player_in_group` | `SCR_AIGroup.GetPlayerCount(true) > 0`: a player is in the group, or in its master or slave group (`SCR_AIGroup.AddPlayer`) |
 | `player_controls_member` | `PlayerManager.GetPlayerIdFromControlledEntity` names a player for one of its characters: the Game Master's take control (`SCR_PossessingManagerComponent`) |
-| `player_recruited_member` | one of its soldiers is alive and in a group whose master holds players. A Commander squad is not playable (`Group_USSR_RifleSquad.et`), so a client cannot join it from the group menu; what a Conflict player can do is recruit its soldiers one by one with the commanding menu (`SCR_RecruitAIGroupCommand`, then `SCR_PlayerControllerGroupComponent.AddAIToSlaveGroup`), which moves each into the slave group of the player's own group |
 
-The addon keeps every character a squad has had (`StavkaManagedGroup.members`)
-so a recruited soldier is still known as the squad's. While a player holds a
-squad (`StavkaGroups.Take`):
+While a player holds a squad (`StavkaGroups.Take`):
 
 - its order fails with `control_lost`, its waypoint is removed, and the event
   `group_control_lost` is sent;
 - every order to it, a despawn included, fails with `group_not_controllable`;
-- it stays in the registry, with its position and the number of its soldiers
-  alive wherever the player took them. A recruited soldier is not a casualty.
+- it stays in the registry, with its position and its strength.
 
-When no test holds any more (`StavkaGroups.GiveBack`), soldiers a player let
-go, who have no group or sit in a slave group nobody leads, are put back with
-`SCR_AIGroup.AddAgent`, and the squad takes orders again with none pending.
+When neither holds any more (`StavkaGroups.GiveBack`), the squad takes orders
+again with none pending.
 
 On the wire the squad says `"controllable":false` and the return is the event
 `group_control_returned`, but only to a Commander that asked with
@@ -308,8 +303,34 @@ leaves the snapshot while held (`groups_destroyed`) and comes back when
 returned, with no new key and no new event type.
 
 ```text
-[Stavka] Group g-c1796990111-331: a player has it (player_recruited_member); its order is cancelled and it takes none until the player lets go.
-[Stavka] Group g-c1796990111-331: no player has it any more (was player_recruited_member); 1 soldiers rejoined, the Commander controls it again.
+[Stavka] Group g-c1796990111-331: a player has it (player_in_group); its order is cancelled and it takes none until the player lets go.
+[Stavka] Group g-c1796990111-331: no player has it any more (was player_in_group); 0 soldiers rejoined, the Commander controls it again.
+```
+
+### A player recruits a soldier of a squad
+
+A Commander squad is not playable (`Group_USSR_RifleSquad.et`), so a client
+cannot join it from the group menu. What a Conflict player can do is recruit
+its soldiers one by one with the commanding menu (`SCR_RecruitAIGroupCommand`,
+then `SCR_PlayerControllerGroupComponent.AddAIToSlaveGroup`), which moves each
+into the slave group of the player's own group.
+
+The addon keeps every character a squad has had (`StavkaManagedGroup.members`),
+so a recruited soldier is still known as the squad's (`StavkaGroups.Recruits`):
+
+- the squad stays `controllable` and keeps its order, its waypoint and its slot
+  with the others; its strength falls by one, with no `casualty` event;
+- once no player leads the soldier, who then has no group or sits in a slave
+  group nobody leads, a soldier still alive goes back with
+  `SCR_AIGroup.AddAgent` and is counted again;
+- when the last soldier is recruited the engine deletes the empty group. The
+  squad then ends with `control_lost` for its order and the event
+  `group_control_lost`, not `group_destroyed`. Its soldiers have no squad to go
+  back to.
+
+```text
+[Stavka] Group g-c1796990111-331: a player recruited 1 of its soldiers; 5 stay in the squad and keep its order.
+[Stavka] Group g-c1796990111-331: a player let 1 of its soldiers go; they rejoined, 6 in the squad.
 ```
 
 The setup, packaging, configuration and acceptance guide was removed in the
@@ -614,6 +635,41 @@ only. In dual mode every bridge line of the log names its seat:
 `[Stavka] US: Commander connected.` `-stavkaEngineFaction` and
 `-stavkaFaction` do not apply.
 
+**One side for the players.** `"player_faction": "US"` (or `"USSR"`) in the
+profile, with HQ mode, lets players join that side only; the other is Stavka's
+(`StavkaPlayers.c`). Off without the key: nothing of it runs. It needs
+`hq_mode`, and with one seat (`engine_faction`) it must name the other side; with
+`hq_dual` either will do, and Stavka also commands the players' own side while no
+player holds its commander role. Any other value refuses the profile and the log
+names the key. There is no start parameter for it.
+
+- **How.** One frame after the match starts, the addon sets the game's own player
+  limit of every other playable faction, FIA and the renegades too, to 0
+  (`SCR_Faction.SetPlayerLimit`). The server then refuses each request to join
+  one (`SCR_PlayerFactionAffiliationComponent.CanRequestFaction_S`), and the deploy
+  screen does not offer it (`SCR_FactionRequestUIComponent`). The log says
+  `[Stavka] Players: they may join US only (player_faction); USSR is Stavka's, and FIA, USSR, RNGD are closed to players.`
+- **Not `SetIsPlayable`.** In Conflict that call does nothing: its faction manager
+  sets `m_bCanChangeFactionsPlayable 0`. Where it works, a side that is not
+  playable takes no base, gets no task and cannot win. The limit leaves
+  `IsPlayable` alone on the server, so the closed side recruits, takes bases,
+  builds and wins as before. In a scenario whose manager does allow the change
+  the key does nothing, and the log says so.
+- **Every match.** At the end of a match the sides open; the next one, also in the
+  same process, closes them again. Nobody is moved: a player who is already on a
+  closed side stays there.
+- **When the bridge stops for good** (section "When Stavka does not command") the
+  sides open again: `[Stavka] Players: they may join FIA, USSR, RNGD again (bridge stopped).`
+  A player who joined while they were closed may see them only after
+  reconnecting. While the seat is only lent (no grant, no answer) they stay
+  closed, and the players' enemy is then the game's own AI commander, which has
+  no squads.
+- **A Game Master** can still put a player on a closed side by giving them one of
+  its characters. The server browser shows nothing of it.
+- **What it is not good for.** "Too easy" is what players say of matches against
+  AI, and Stavka has not been shown to be a match for a team: `PRODUCT.md`
+  section 8, "Players on one side".
+
 **Squad execution.** `"hq_squads": true` or `-stavkaHqSquads 1`, with HQ
 mode, adds `"hq_squads":true` to each bridge's connect, so the Commander shows
 it before a grant. An older Commander refuses the key with a 400, which stops
@@ -798,9 +854,20 @@ change, the task's completion and the victory.
   fails, nothing is spawned or charged.
 - **Where it recruits.** A Conflict HQ has no barracks, and no barracks of
   Everon's control points sells a squad (1.9.0.42). So a squad is recruited at
-  the players' respawn point (`SCR_SpawnPoint`) of the HQ or of a held base with
-  a barracks, at the same price, from that base's supplies. Of those that can
-  pay and keep what stays for the players, it is the one nearest to the task.
+  the HQ or at a held base with a barracks, at the same price, from that base's
+  supplies. Of those that can pay and keep what stays for the players, it is the
+  one nearest to the task. It stands up beside the base's respawn point
+  (`SCR_SpawnPoint`), on open ground 30 to 60 m from it, or up to 130 m where
+  there is no room, on the side toward the task if it can
+  (`StavkaHqSquads.Aside`). The game spawns a base's players at any of the
+  places in it that carry `SCR_SpawnPositionComponent`; the squad is at least
+  25 m from each, so that nobody spawns among its soldiers. The game's search for
+  open ground (`SCR_WorldTools.FindEmptyTerrainPosition`) refuses the open sea,
+  but takes the waterline and a steep slope. Such a place is passed over for the
+  next side, as is one off the soldiers' navmesh (`StavkaHqSquads.CanLeave`).
+  The game stands the soldiers up in a wedge, the last 8.5 m behind the first, so
+  a place where one of them would stand against something comes last too
+  (`RoomForAll`): that soldier could start on top of it and never get down.
   - Only where the game lets the faction's players respawn now: a base in radio
     contact with the HQ that nobody is capturing.
   - A barracks that does sell the squad, for example another addon's, comes
@@ -895,13 +962,24 @@ change, the task's completion and the victory.
   player or an outside order, or while Stavka is not in control.
 - **Dropped waypoints.** A waypoint the engine drops (the `EMoveError` is
   logged) is given again once from the base's own position. After a second
-  drop the squad leaves that task for 300 s.
+  drop the squad leaves that task for 300 s. A squad that stands still on its
+  way, its middle no further than 10 m in 120 s, is treated the same, so another
+  squad may have the task. One that stands still inside the seizing area holds there.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same
     tick.
   - A revoke or release stops the executor.
   - In both cases the squads stay in the world as ordinary AI of their
     faction, and nothing is refunded.
+  - **The last order.** When a player takes the role, the grant ends or the
+    seat has been lent for 300 s, a squad that sits in a vehicle, such as the
+    crew of the engineer truck, is told once to get out: the side may have no
+    other truck that can place an HQ. Nothing follows that order. A squad a
+    player has or ordered does not get it, nor one in a vehicle a player is in.
+  - **When Stavka has the seat again,** a squad that held a base holds it again
+    if it is still its side's, and one on its way goes on if its task still
+    lives. The others wait for a task. A squad a player ordered meanwhile stays
+    the player's.
   - A squad a player joins or controls a soldier of gets no order from Stavka
     while that lasts.
   - **Outside orders.** A squad that is not leased and whose group holds a
@@ -1034,21 +1112,39 @@ player-only in the game (the building editor and a client user action); this
 file is the disclosed adaptation, and the only one:
 
 1. **Options.** For each control point the faction neither holds nor reaches,
-   a point toward it from a base its radio reaches both ways, at
-   `min(range, 1000) - 100` m, turned up to 45 degrees until the game's own
-   rules accept it (`SCR_FactionCommanderEstablishBaseMenuHandlerHelper
-   .CanEstablishBase`: 420 m from Source bases, 450 m from others; dry land,
-   not steep). A point that placement would refuse as obstructed (the same
+   a point toward it from a base its radio reaches. First choice: a point
+   990 m from the control point, where the new base's own radio (1000 m)
+   reaches it, on the line or up to 45 degrees off it. That one build opens the
+   control point, and the option's label says `; brings it into radio reach`.
+   It says so of any site within 993 m: the game's base stands up to 7 m from
+   the HQ point.
+   Where the game allows none of those: a step of
+   `min(range, 1000) - 100` m, on the line or turned up to 45 degrees. A point
+   counts when the game's own rules accept it
+   (`SCR_FactionCommanderEstablishBaseMenuHandlerHelper.CanEstablishBase`:
+   420 m from Source bases, 450 m from others; dry land, not steep) and a
+   commander could order it from the map ("How far out" below). A point that placement would refuse as obstructed (the same
    trace, step 3) is not offered, nor one within 200 m of a point the game
    found no way to for the truck, nor one the truck source says no truck can
    get to (`StavkaHqTruckSource.Way`, "Logistics" below); a site still being
-   judged is listed once it is, and one with no road near only when no other
-   site is left. At most 4, at least 450 m apart. An option id names one
+   judged is listed once it is. Where a point has no road near, the next one is
+   tried, and it is offered only when no other site is left. At most 4, at least 450 m apart. An option id names one
    position, label and target for the whole match. Options are listed only
    while no Stavka Establish task lives, outside a back-off, and while the
    truck source says a stock starter engineer truck and a worker can serve it.
-2. **Task.** A select makes the game's Establish task exactly as the commander
-   menu does (`EstablishBaseTaskEntity.et`, executor ownership, group
+   Once a player of the side has deployed, none is listed in the first five
+   minutes of the match (`StavkaHqConstruction.LeftToPlayers`): that truck is
+   the side's only one, and a crew would drive it off before a player can get to
+   it. At a start with no base in reach it is two minutes: only a new base gets
+   that side further. These minutes are the match's own clock, which the game
+   stops while nobody is on the server: a match that ran without players has them
+   when the first one comes, and only once. It does not hold while nobody has deployed, nor after the
+   side's last player left. Meanwhile the seat goes on with its Seize tasks, the sites are
+   judged, and the HQ keeps the price of the build's crew
+   (`StavkaHqSquads.BuildNeeds`), so the build can start when the time is up.
+2. **Task.** A select makes the game's Establish task, at the point a commander
+   would order it, exactly as the commander menu does
+   (`EstablishBaseTaskEntity.et`, executor ownership, group
    visibility, the AI commander's group) and reads it back. The truck source
    is asked to deliver on the next tick, after the bridge has recorded the
    task.
@@ -1057,7 +1153,7 @@ file is the disclosed adaptation, and the only one:
    provider, 35 m) and its leased squad, and hands both over
    (`OfferTruck`, then `StavkaHqSquads.Transfer`). Placement repeats the
    building editor's server side: `IgnoreSpawning`, `SpawnAsOffline`, the
-   provider as temporary provider, the faction's HQ composition at the task's
+   provider as temporary provider, the faction's HQ composition at the HQ
    point and the provider set on it. No editor ran, so the editor's
    `GetOnEntitySpawnedByProvider` is not broadcast: only this build's own
    Establish task is told, through the game's own handler with no player id
@@ -1197,6 +1293,24 @@ file is the disclosed adaptation, and the only one:
    deletes the task) is recorded read-only: only an observed `COMPLETED`
    proves completion, `FAILED` or `CANCELLED` disprove it, and none observed
    leaves completion unproven whatever the base shows.
+
+**How far out.** The limits are the game's for a player commander
+(`SCR_EstablishBaseMapCommandCursor.CanExecuteCommand`): the task lies within
+the radio range of an own base its headquarters' radio reaches, less the 100 m
+in which the HQ may stand and the truck's 35 m, and the faction may build one
+more base (`CanFactionBuildNewBase`). The HQ may then stand up to 100 m from
+the task. So the task is ordered at the HQ point when that is near enough, else
+up to 100 m short of it, and the HQ is built up to 965 m from a base with 1000 m
+of range, up to 1965 m from one with 2000 m, as most control points have.
+
+A new base has 1000 m of range. One built farther than that from the base it
+hangs on hears the network and is not heard by it: the game reads that as
+one-way radio. It counts in full for what Stavka needs: bases in its range can
+be seized, control points there count for the win, and the next base can be
+ordered from it. What needs both ways does not work there or behind it until a
+nearer base closes the gap: players cannot respawn, no regular supplies arrive
+and no AI squad is recruited. Among sites equally near to their control point
+the one nearest to an own base is listed.
 
 **Stops.** A player in the commander role, or the seat released, stops
 construction at once: its own waypoints go, the lease is returned once, and

@@ -12,6 +12,7 @@ import { type Detail, group, OBJECTIVES, type Vector3 } from "../support/wire.ts
 import { contact, full, ordered, type Row } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
+import { end } from "./mission.ts";
 import { askedOf, decision, grant, isGrantCall, type Standing, tierOf } from "./provider.ts";
 import { LATE_MS, sergeants } from "./scripted.ts";
 
@@ -85,7 +86,7 @@ const permits = (orders: Orders | null): ReadonlyArray<Label> => {
 type Tier =
   /** At once, and sure of every label but `unsure`, which comes first. */
   | { readonly answers: "at once"; readonly unsure: Label }
-  /** So late that the owner can revoke the grant while the call is open. */
+  /** So late that the owner can revoke the grant or end the mission while the call is open. */
   | { readonly answers: "late"; readonly unsure: null }
   /** It refuses the key. */
   | { readonly answers: "refusal"; readonly unsure: null };
@@ -110,13 +111,15 @@ type Act =
   /** The first action of every trial. */
   | { readonly op: "script"; readonly tier: Tier }
   | { readonly op: "tick"; readonly enemy: "near" | "far" | "none" }
-  | { readonly op: "owner"; readonly does: "grant" | "revoke" }
+  | { readonly op: "owner"; readonly does: "grant" | "revoke" | "end" }
   | { readonly op: "general"; readonly call: string; readonly orders: Orders };
 
 interface State {
   game: Game;
   tier: Tier | null;
   live: boolean;
+  /** The owner ended the mission. */
+  over: boolean;
   near: boolean;
   /** The standing order given; `null` before the general's first answer. */
   orders: Orders | null;
@@ -149,6 +152,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     game: newGame(),
     tier: null,
     live: false,
+    over: false,
     near: false,
     orders: null,
     before: { live: false, near: false, orders: null },
@@ -168,6 +172,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
     const near = choice<Act>({ op: "tick", enemy: "near" }, state.near ? 2 : 12);
     if (state.game.acked === null) return [near, choice<Act>({ op: "tick", enemy: "none" })];
+    if (state.over) return [near];
     const late = state.tier.answers === "late";
     if (!state.live) {
       // A late answer comes after the revoke, not after the next grant.
@@ -179,7 +184,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       near,
       choice<Act>({ op: "tick", enemy: "far" }),
       choice<Act>({ op: "tick", enemy: "none" }),
-      choice<Act>({ op: "owner", does: "revoke" }, late ? 12 : 1),
+      choice<Act>({ op: "owner", does: "revoke" }, late ? 6 : 1),
+      ...(late ? [choice<Act>({ op: "owner", does: "end" }, 6)] : []),
       ...general.flatMap(({ id: call }) =>
         (Object.keys(STANDING) as Orders[]).map((orders) =>
           choice<Act>({ op: "general", call, orders }, orders === "free" ? 13 : 4),
@@ -213,6 +219,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       }
       case "owner":
         state.live = action.does === "grant";
+        if (action.does === "end") {
+          state.over = true;
+          w.hosts.stavka.send(end(state.game.epoch));
+          return;
+        }
         w.hosts.stavka.send(
           state.live
             ? grant(state.game.epoch, 1000, 60_000)
