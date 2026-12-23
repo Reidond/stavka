@@ -120,11 +120,12 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
 - **`Debrief.without_model` says why no model wrote it**: `no_grant` (none for
   the epoch, or revoked), `budget_spent`, `grant_expired` (interim debriefs
   only: a final one may make its one `stavka/heavy` call after the grant's
-  expiry) or `model_failed`. `Debrief.rewritable` is true for a match that is
-  over when no model wrote its debrief and the owner has not asked for it yet,
-  also for an earlier match that is `unavailable`. Both keys are optional on
-  the wire. While the model writes, `markdown` is the text without a model: it
-  is what stays if the model fails.
+  expiry) or `model_failed`, with what inference answered in
+  `Debrief.model_error`. `Debrief.rewritable` is true for a match that is over
+  when no model wrote its debrief and the owner has not asked for it yet, also
+  for an earlier match that is `unavailable`. All three keys are optional on the
+  wire. While the model writes, `markdown` is the text without a model: it is
+  what stays if the model fails.
 - **`getDebrief` answers the last debrief there is.** The game starts the next
   mission epoch about a minute after a mission ends. Until that epoch has a
   debrief of its own the last one stays, with `Debrief.earlier_mission_epoch`

@@ -27,7 +27,7 @@ import {
 import { ForgetSession } from "../components/session-forget";
 import { coordinates, type MapSelection, TacticalMap } from "../components/tactical-map";
 import { ago, clock, count, dateTime, latency, span } from "../format";
-import { useAction, useLatest, useNow, usePolled } from "../hooks";
+import { useAction, useCaughtUp, useLatest, useNow, usePolled } from "../hooks";
 import { Button } from "../kit/button";
 import { cn, label, type Tone } from "../kit/cn";
 import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
@@ -265,6 +265,8 @@ function DecisionList(props: {
           }),
   );
   const paged = useLatest(page.data?.decisions, detail.decisions, (entry) => entry.id);
+  // What became of a decision's orders is in the receipts.
+  useCaughtUp(detail.receipts, page.refresh);
   if (detail.decisions.length === 0) {
     return (
       <Empty
