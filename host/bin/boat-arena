@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# boat-arena — run one offline game test on a Boat machine instead of here.
+#
+#   boat-arena [--limit SECONDS] [--world RESOURCE] [--mods DIR] [--config FILE]
+#              [--until REGEX] [--out DIR] [--keep | --on MACHINE] -- PARAMETER...
+#   boat-arena --prepare
+#
+# More than one run: --keep on the first, --on MACHINE on every other. The
+# account may start a limited number of machines in 24 hours, for all projects.
+#
+# Without --on it takes a new Default machine (4 vCPU, 8 GB) from the saved
+# snapshot that holds the pinned game server. It copies mods/Stavka and
+# mods/StavkaTools of this checkout to the machine, starts one server without
+# any network with the PARAMETERs (mods/StavkaTools/README.md) and waits for its
+# result file. Then it brings the profile with the logs back and, without --keep
+# or --on, deletes the machine, also when it is interrupted. host/README.md,
+# "Test runs on Boat", has the rules.
+#
+#   --limit   seconds the game may take from its start (default 900)
+#   --world   default {9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent
+#   --mods    directory with Stavka and StavkaTools (default: this checkout's)
+#   --config  a placeholder stavka.json for the profile, without credentials
+#   --until   end at a console.log line that matches, not at the result file
+#   --out     a new directory for the evidence (default out/arena/<run>)
+#   --keep    leave the machine for more runs, an hour past this run's limit
+#   --on      run on a machine that --keep left; it stays for another hour
+#   --prepare build the snapshot for the build in host/reforger/game.lock
+#   --spend-last-starts  the operator's own decision, never an agent's: start a
+#             machine though fewer than 40 starts are left today
+#
+# Exit code: 0 passed, 1 failed or did not compile, 2 no run, 3 limit reached,
+# 4 inconclusive or a result without a verdict (always so with --until).
+set -u
+export LC_ALL=C
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+lock() { sed -n "s/^$1=//p" "$repo/host/reforger/game.lock" | head -n 1; }
+build="$(lock BUILD_ID)"
+snapshot="stavka-arena-$build"
+image=localhost/stavka/reforger-server:latest
+
+limit=900; world='{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent'
+mods="$repo/mods"; config=""; until=""; out=""; prepare=0; keep=0; on=""; box=""; reserve=40
+die() { echo "boat-arena: $*" >&2; exit 2; }
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --prepare) prepare=1; shift ;;
+    --spend-last-starts) reserve=1; shift ;;
+    --keep) keep=1; shift ;;
+    --on) on="${2:-}"; keep=1; [ -n "$on" ] || die "--on takes a machine"; shift 2 ;;
+    --limit) limit="${2:-}"; shift 2 ;;
+    --world) world="${2:-}"; shift 2 ;;
+    --mods) mods="${2:-}"; shift 2 ;;
+    --config) config="${2:-}"; shift 2 ;;
+    --until) until="${2:-}"; shift 2 ;;
+    --out) out="${2:-}"; shift 2 ;;
+    --) shift; break ;;
+    *) die "unknown argument $1 (the game's parameters come after --)" ;;
+  esac
+done
+case "$limit" in ''|*[!0-9]*) die "--limit takes whole seconds" ;; esac
+command -v boat >/dev/null || die "the boat command is not installed"
+
+run="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+# In the background, so that a signal ends the wait and the cleanup runs.
+on_machine() {
+  boat exec "$box" --timeout 0 --json -- bash -c "$@" > >(jq --unbuffered -rj '.data // empty' >&2) & wait "$!"
+}
+# shellcheck disable=SC2329
+clean() {
+  [ -n "$box" ] || return 0
+  if [ "$keep" = 1 ]; then
+    boat exec "$box" --json -- docker rm -f "arena-$run" >/dev/null 2>&1
+    echo "boat-arena: $box stays for more runs (--on $box); delete it after the last: boat delete $box --yes" >&2
+  else
+    boat delete "$box" --yes --json >/dev/null 2>&1 \
+      || echo "boat-arena: could not delete $box; run: boat delete $box --yes" >&2
+  fi
+}
+trap clean EXIT
+trap 'exit 130' INT TERM HUP
+field() { boat info "$box" --json | jq -r ".sandbox.$1"; }
+
+# Past the day's limit a start costs money, and other projects need some.
+starts() {
+  local left
+  left="$(boat limits --json 2>/dev/null | jq -r '.starts | if .unlimited then 1000000 else .day.remaining end')"
+  case "$left" in ''|*[!0-9]*) die "could not read how many machine starts are left today (boat limits); no machine started" ;; esac
+  [ "$left" -ge "$reserve" ] || die "only $left machine starts are left for the account today, and this needs $reserve; no machine started. Run on a machine you kept (--on MACHINE), or wait"
+}
+
+machine() { # seconds, arguments of boat new...
+  local ttl="$1" ready size try; shift
+  for try in 1 2 3 4 5; do
+    starts
+    ready="$(boat new --type default --no-env --ttl "$ttl" --label stavka=arena --name "stavka-arena-$run" --json "$@" 2>&1)"
+    box="$(printf '%s\n' "$ready" | jq -rR 'fromjson? | select(.event? == "created") | .id' | head -n 1)"
+    [ -z "$box" ] || break
+    # Boat has no machine for the moment. Any other refusal is final.
+    [[ "$ready" == *service_unavailable* && "$try" != 5 ]] || die "no machine: $(printf '%s' "$ready" | tail -n 1)"
+    echo "boat-arena: Boat could not start a machine; try $((try + 1)) of 5 in a minute" >&2
+    sleep 60 & wait "$!"
+  done
+  size="$(field type)"
+  if [ "$size" != default ]; then keep=0; die "machine $box has the size '$size', not default"; fi
+}
+
+if [ "$prepare" = 1 ]; then
+  machine 5400
+  echo "boat-arena: installing build $build on $box" >&2
+  sources="$(mktemp)"
+  tar -C "$repo/host/reforger" -czf "$sources" .
+  said="$(boat files put "$box" "$sources" /home/user/arena/image.tgz --json 2>&1)" || die "could not copy the image sources: $said"
+  rm -f "$sources"
+  # The game is in a directory, not in the image: only the anonymous install
+  # of the public build is here, and the snapshot stays private.
+  on_machine "set -e; cd /home/user/arena; mkdir -p image game
+    tar -xzf image.tgz -C image
+    docker build -q --build-arg GAME_VERSION=$(lock GAME_VERSION) -t $image image
+    docker run --rm -v \$PWD/game:/reforger $image install | tail -n 3
+    docker run --rm --network none -v \$PWD/game:/reforger:ro $image version | grep -Fx buildid=$build" \
+    || die "the install failed, or Steam's public branch no longer serves build $build"
+  boat snapshot "$box" "$snapshot" --json >&2 || die "could not save the snapshot"
+  until boat snapshots --json | jq -e --arg name "$snapshot" '.named[] | select(.name == $name and .status == "ready")' >/dev/null; do
+    sleep 5
+  done
+  exit 0
+fi
+
+[ "$#" -gt 0 ] || die "no game parameters; see mods/StavkaTools/README.md"
+for addon in Stavka StavkaTools; do
+  [ -f "$mods/$addon/addon.gproj" ] || die "no $addon/addon.gproj in $mods"
+done
+[ -z "$config" ] || ! grep -Eq '"(api_key|access_client_id|access_client_secret)"[[:space:]]*:[[:space:]]*"[^"]' "$config" \
+  || die "$config holds credentials; they never go to a Boat machine"
+out="${out:-$repo/out/arena/$run}"
+[ ! -e "$out" ] || die "$out exists"
+[ -n "$on" ] || starts
+mkdir -p "$out/send/profile/profile" || die "cannot create $out"
+cp -R "$mods/Stavka" "$mods/StavkaTools" "$out/send/" || die "cannot copy the addons"
+[ -z "$config" ] || cp "$config" "$out/send/profile/profile/stavka.json" || die "cannot read $config"
+(cd "$out/send" && find Stavka StavkaTools -type f | sort | xargs -d '\n' sha256sum) >"$out/sources.sha256"
+
+cat >"$out/send/run.sh" <<'REMOTE'
+#!/usr/bin/env bash
+# run.sh NAME LIMIT UNTIL IMAGE SERVER_ARGUMENT...: the machine's side of boat-arena.
+cd "$(dirname "$0")" || exit 2
+name="$1"; limit="$2"; until="$3"; image="$4"; shift 4
+for _ in $(seq 60); do docker image inspect "$image" >/dev/null 2>&1 && break; sleep 1; done
+[ -z "$(docker ps -q --filter name=arena-)" ] || { echo "another run is on this machine" >&2; exit 2; }
+docker run -d --name "$name" --network none -v /home/user/arena/game:/reforger:ro -v "$PWD:/addons:ro" \
+  -v "$PWD/profile:/profile" --entrypoint /bin/sh "$image" \
+  -c 'cd /reforger && exec ./ArmaReforgerServer "$@"' arena "$@" >/dev/null || exit 2
+: >machine.log
+start=$SECONDS; end=limit; tick=0
+logs() { grep -qsE -- "$1" profile/logs/*/console.log; }
+while [ $((SECONDS - start)) -lt "$limit" ]; do
+  sleep 1; tick=$((tick + 1))
+  if [ -n "$until" ]; then logs "$until" && { end=until; break; }
+  elif [ -n "$(find profile/profile -name '*result.json' -size +0 2>/dev/null)" ]; then end=result; break; fi
+  logs 'SCRIPT +\(E\): @"|Can.t compile "' && { end=compile_error; break; }
+  [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || { end=server_exited; break; }
+  # seconds, MiB of the server, MiB available, load
+  [ $((tick % 5)) != 0 ] || echo "$((SECONDS - start)) $(ps -C enfMain -o rss= | awk '{ s += $1 } END { print int(s / 1024) }')" \
+    "$(awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo) $(cut -d' ' -f1 /proc/loadavg)" >>machine.log
+done
+sleep 1 # the last lines of the log
+echo "$end $((SECONDS - start))" >end
+docker logs "$name" >container.log 2>&1
+docker rm -f "$name" >/dev/null 2>&1
+sudo tar -czf back.tgz end machine.log container.log profile
+REMOTE
+tar -C "$out/send" -czf "$out/send.tgz" . && rm -rf "$out/send"
+
+if [ -n "$on" ]; then
+  [ "$(boat info "$on" --json | jq -r '"\(.sandbox.labels.stavka) \(.sandbox.type)"')" = "arena default" ] \
+    || die "$on is not a machine that --keep left"
+  box="$on"
+  boat extend "$box" --ttl $((limit + 3600)) --json >/dev/null || die "could not extend $box"
+else
+  # The machine reaches nothing but Boat itself, so neither the deployment nor
+  # Bohemia; the container has no network at all. Without snapshots of its own
+  # it is erased when its time ends, should this script not live to delete it.
+  machine $((limit + (keep ? 3600 : 1200))) --from "$snapshot" --no-snapshots --network deny
+  # Boat fetches the 12 GB in the background. A server started before that
+  # waits for whole files, and its frames with it.
+  echo "boat-arena: $box waits for the game's files, about 2 minutes" >&2
+  until [ "$(field hydrated)" = true ]; do
+    [ "$SECONDS" -lt 900 ] || die "$box had not all files after $SECONDS s"
+    sleep 3
+  done
+fi
+echo "boat-arena: run $run starts on $box after $SECONDS s" >&2
+said="$(boat files put "$box" "$out/send.tgz" "/home/user/$run/send.tgz" --json 2>&1)" || die "could not copy the addons to $box: $said"
+rm -f "$out/send.tgz"
+on_machine 'cd "/home/user/$0" && tar -xzf send.tgz && exec bash run.sh "arena-$0" "$@"' "$run" \
+  "$limit" "$until" "$image" -server "$world" -profile /profile -addonsDir /addons \
+  -addons 6A4B4D6187F605E0,FC679038AE413B23 -maxFPS 60 -noBackend -logStats 5000 "$@"
+[ "$?" != 2 ] || die "the run did not start on $box"
+said="$(boat files get "$box" "/home/user/$run/back.tgz" "$out/back.tgz" --json 2>&1)" && tar -xzf "$out/back.tgz" -C "$out" \
+  || die "no evidence came back from $box: $said"
+rm -f "$out/back.tgz"
+
+read -r end took <"$out/end"
+result="$(find "$out/profile/profile" -name '*result.json' | head -n 1)"
+# Most runs write a `status`; the base smoke and the trials a boolean `passed`.
+status="$([ -z "$result" ] || jq -r '.status // (if .passed == true then "passed" elif .passed == false then "failed" else "none" end)' "$result" 2>/dev/null)"
+# The server's own statistics, every 5 s, without the first, which has the start
+# of the world in it: a machine too slow for the run shows here.
+fps="$(sed -n 's/.* FPS: \([0-9.]*\),.*/\1/p' "$out"/profile/logs/*/console.log | sed 1d | sort -n \
+  | awk '{ v[NR] = $1 } END { if (NR) print "lowest " v[1] ", median " v[int((NR + 1) / 2)] }')"
+echo "run=$run end=$end game_s=$took total_s=$SECONDS status=${status:-none}"
+echo "fps=${fps:-none} memory_mib=$(sort -nk2 "$out/machine.log" 2>/dev/null | awk 'END { print $2 }')"
+echo "result=${result:-none}"
+echo "out=$out"
+case "$end:$status" in
+  result:passed) exit 0 ;;
+  result:failed|compile_error:*|server_exited:*) exit 1 ;;
+  limit:*) exit 3 ;;
+  *) exit 4 ;;
+esac
