@@ -85,24 +85,25 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({ game: { ...newGame(), epoch: 0 }, granted: false, matches: [] }),
   choices(w): Choice<Act>[] {
     const { game, granted, matches } = w.state;
+    // Seldom enough that a match ends while the debrief of the one before is being written.
     const writing = callsOf("heavy", w.calls).flatMap((call) => [
       choice<Act>({ op: "write", call: call.id, well: true }, 2),
       choice<Act>({ op: "write", call: call.id, well: false }),
     ]);
     const match = matches.at(-1);
     if (match?.epoch !== game.epoch) {
-      return [...writing, choice<Act>(game.epoch === 0 ? { op: "load" } : { op: "tick" }, 3)];
+      return [...writing, choice<Act>(game.epoch === 0 ? { op: "load" } : { op: "tick" }, 9)];
     }
-    if (match.result !== null || match.left) return [...writing, choice<Act>({ op: "load" }, 4)];
+    if (match.result !== null || match.left) return [...writing, choice<Act>({ op: "load" }, 9)];
     return [
       ...writing,
-      ...callsOf("general", w.calls).map((call) => choice<Act>({ op: "decide", call: call.id }, 3)),
-      choice<Act>({ op: "load" }),
+      ...callsOf("general", w.calls).map((call) => choice<Act>({ op: "decide", call: call.id }, 4)),
+      choice<Act>({ op: "load" }, 2),
       ...(match.joined ? [] : [choice<Act>({ op: "join" }, 2)]),
-      ...(granted ? [] : [choice<Act>({ op: "grant" }, 3)]),
-      choice<Act>({ op: "end", result: "won" }, 2),
-      choice<Act>({ op: "end", result: "lost" }, 2),
-      choice<Act>({ op: "leave" }, 2),
+      ...(granted ? [] : [choice<Act>({ op: "grant" }, 8)]),
+      choice<Act>({ op: "end", result: "won" }, 4),
+      choice<Act>({ op: "end", result: "lost" }, 4),
+      choice<Act>({ op: "leave" }, 3),
     ];
   },
   act(w, action) {
