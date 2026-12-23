@@ -1720,6 +1720,16 @@ alone (`no_truck`: no Establish is offered) until it stands
 more than 20 m from there. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
+**A closed gate.** Where a gate closes the road, the game itself stops the
+truck, sends one soldier out to open it, waits until he sits again, and drives
+on (`HandleFailedNavlinkDoor.bt`). That takes longer than the 8 s above, and a
+new order in the middle of it leaves the soldier behind, so the truck counts as
+neither jammed nor stalled in that time, for at most 120 s a gate: the game
+prefers a soldier on foot, who may come from 400 m away. If he dies, the game
+sends another. If the 120 s run out, the rule for a jammed truck applies again,
+up to its end `stuck`. Logged: `the truck waits at <pos> for a soldier to open a
+gate, <n> m from the goal`.
+
 A parked truck needs about 10 s to start: the driver plans its way, releases
 the handbrake and starts the engine first. So after every drive order, the ones
 of a back-off too, standing still is no jam until the truck has moved 1 m or

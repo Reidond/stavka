@@ -200,6 +200,11 @@ class StavkaHqDelivery
   int unreachableOrder = -1;
   // Is the crewed truck getting anywhere at all on its way.
   ref StavkaHqTruckJam jam = new StavkaHqTruckJam();
+  // The truck waits for a soldier at a gate; where, and the seconds it has
+  // waited at that place.
+  bool atGate;
+  vector gatePlace;
+  int gateWaited;
   // Game time the current drive order was issued (-1: none).
   float issuedAt = -1;
   // Where the truck stood then; whether it has moved since; and whether the
@@ -362,6 +367,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // driver's path, the handbrake and the engine come first).
   static const float START_METRES = 1;
   static const float START_SECONDS = 20;
+  // The most a truck waits at one gate, over all tries. The game prefers a
+  // soldier on foot to one in the truck, from up to about 400 m away.
+  static const int GATE_SECONDS = 120;
   static const float STOPPED_SPEED = 0.5;
   static const float STOPPED_SECONDS = 3;
   // Standstill samples further apart than this are a missing sample.
@@ -2552,6 +2560,26 @@ class StavkaHqLogistics : StavkaHqTruckSource
       delivery.driveLogAt = now;
       if (distance < delivery.driveLogBest) delivery.driveLogBest = distance;
     }
+    // Standing at a gate is no jam, no stall and no crew that left.
+    bool waited = delivery.atGate;
+    delivery.atGate = AtGate(delivery);
+    if (delivery.atGate)
+    {
+      if (vector.DistanceXZ(delivery.truck.GetOrigin(), delivery.gatePlace) > StavkaHqTruckJam.FREE_METRES)
+      {
+        delivery.gatePlace = delivery.truck.GetOrigin();
+        delivery.gateWaited = 0;
+      }
+      if (!waited) Print(string.Format("[Stavka] Logistics: %1 task %2: the truck waits at %3 for a soldier to open a gate, %4 m from the goal.", delivery.faction, delivery.taskId, delivery.truck.GetOrigin(), Math.Round(distance)), LogLevel.NORMAL);
+      if (delivery.gateWaited < GATE_SECONDS)
+      {
+        delivery.gateWaited += TICK_SECONDS;
+        delivery.jam.Restart();
+        delivery.noDriver = 0;
+        if (delivery.windowAt >= 0) delivery.windowAt += TICK_SECONDS;
+        return;
+      }
+    }
     // No squad member at the wheel: not a navigation problem. One new
     // boarding after NO_DRIVER_SECONDS, then stuck.
     if (!driver)
@@ -2677,6 +2705,27 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     Print(string.Format("[Stavka] Logistics: %1 task %2: no progress at %3 m with a squad driver at the wheel; one new move.", delivery.faction, delivery.taskId, Math.Round(distance)), LogLevel.WARNING);
     DriveTo(delivery, delivery.stage, delivery.target, delivery.targetRadius);
+  }
+
+  // The game stops a truck at a closed gate on its way, sends a soldier to open
+  // it, waits until he is back in his seat and drives on
+  // (HandleFailedNavlinkDoor.bt). A new order in that time calls it all off and
+  // leaves him behind.
+  protected static bool AtGate(StavkaHqDelivery delivery)
+  {
+    if (!delivery.group) return false;
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent) continue;
+      SCR_AIUtilityComponent member = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      if (!member) continue;
+      if (member.HasActionOfType(SCR_AIPerformActionBehavior)) return true;
+      // The gate is open and he gets in again.
+      if (delivery.atGate && member.HasActionOfType(SCR_AIGetInVehicle)) return true;
+    }
+    return false;
   }
 
   // A jammed truck backs off: a Move to a point close behind it, which the
