@@ -43,6 +43,8 @@ image=localhost/stavka/reforger-server:latest
 limit=900; world='{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent'
 mods="$repo/mods"; config=""; until=""; out=""; prepare=0; keep=0; on=""; box=""; reserve=40
 die() { echo "boat-arena: $*" >&2; exit 2; }
+# First, so that it is never the value of an option: `--world --help` starts no machine.
+for word in "$@"; do case "$word" in --) break ;; -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;; esac; done
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --prepare) prepare=1; shift ;;
@@ -55,7 +57,6 @@ while [ "$#" -gt 0 ]; do
     --config) config="${2:-}"; shift 2 ;;
     --until) until="${2:-}"; shift 2 ;;
     --out) out="${2:-}"; shift 2 ;;
-    -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;;
     --) shift; break ;;
     *) die "unknown argument $1 (the game's parameters come after --)" ;;
   esac

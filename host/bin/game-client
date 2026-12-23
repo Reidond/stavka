@@ -47,9 +47,9 @@
 set -eu
 # Before anything else, also behind a command: `stop --help` must stop nothing.
 # After its first word `exec` has a command line that is not this script's.
-case "${1:-help}:${2:-}" in help:*|-h:*|--help:*|*:-h|*:--help)
-  sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;;
-esac
+help() { sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0; }
+case "${1:-help}" in help) help ;; exec) own=("${@:1:2}") ;; *) own=("$@") ;; esac
+for word in "${own[@]}"; do case "$word" in -h|--help) help ;; esac; done
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 PATH="$here:$PATH" # game-host, and host-ssh for rsync too

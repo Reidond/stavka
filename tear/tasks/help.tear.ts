@@ -58,12 +58,20 @@ const SCRIPTS: Readonly<Record<string, Command>> = {
   "host/bin/host-ssh": { options: [], before: [] },
 };
 
-/** Where the words after the first are another program's: only their `--help` is this script's. */
-const PASSED_ON: ReadonlyArray<readonly [string, string]> = [
+/**
+ * Where the next word may be anything, an option's value or another program's
+ * word: only `--help` is this script's then.
+ */
+const ANY_WORD: ReadonlyArray<readonly [string, string]> = [
   ["host/bin/game-client", "steam"],
   ["host/bin/game-client", "play"],
   ["host/bin/game-client", "exec"],
   ["host/bin/game-client", "act"],
+  ["host/bin/game-client", "act click"],
+  ["host/bin/game-client", "shot name"],
+  ["host/bin/boat-arena", "--world"],
+  ["host/bin/mod-check", "--groups"],
+  ["host/bin/player-server", "a-run"],
   ["host/bin/host-ssh", ""],
 ];
 
@@ -85,7 +93,7 @@ const CALLS: ReadonlyArray<Call> = [
         last: ["--help", "-h", "--bogus"],
       })),
     ),
-  ...PASSED_ON.map(([command, first]) => ({
+  ...ANY_WORD.map(([command, first]) => ({
     command,
     before: words(first),
     last: ["--help", "-h"],

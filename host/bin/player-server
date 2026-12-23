@@ -18,7 +18,7 @@
 # A `-stavkaSmokeHq...` parameter runs that acceptance run in place of the
 # commander handoff, for a run that a player has to watch.
 set -eu
-case "${1:-}" in -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;; esac
+for word in "$@"; do case "$word" in -h|--help) sed '1d;/^[^#]/,$d;s/^# \{0,1\}//' "$0"; exit 0 ;; esac; done
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 run="${1:-}"
 [[ "$run" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || { echo "player-server: a run is lower-case letters, digits and dashes" >&2; exit 64; }
