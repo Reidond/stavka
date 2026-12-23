@@ -1532,7 +1532,7 @@ Everything comes from the game:
   headquarters at match start (`SCR_CampaignMilitaryBaseComponent`
   `SpawnStartingVehicles`; `Ural4320_engineer_filled.et` or
   `M923A1_engineer_MERDC_filled.et`, 800 supplies in its box). It is used only
-  while it is intact, nobody is in it, no living player stands within 15 m of
+  while it is intact, nobody alive is in it, no living player stands within 15 m of
   it when it is chosen, it stands within 150 m of its headquarters or within
   50 m of where Stavka last stopped it, or where a squad that had not got out
   yet then took it (anywhere else somebody drove it, perhaps with a load of
@@ -1542,6 +1542,16 @@ Everything comes from the game:
   (`SCR_CatalogEntitySpawnerComponent.GetRequestState`) refuses a requester that
   is not a player, so an AI commander has no request to make. Losing the truck
   ends Establish for the match.
+- The game deletes a vehicle some time after its crew got out
+  (`SCR_GarbageSystem`: 40 minutes with supplies in it, 20 almost empty; only a
+  crew or a player within 35 m stops that). A truck the side may still use is
+  held back from it (`Keep`), as the game does for its own transport groups. The
+  game has it back once it is destroyed, a player owns it or drove it off, or it
+  is given up as stuck (below).
+- The dead stay in their seats for ten minutes and more. They do not make a truck
+  taken, and are put out at the door before the new crew comes (`PutOutDead`, as
+  the game's own action for a soldier does it). Logged:
+  `<n> dead soldier(s) put out of the truck at <pos> for its new crew`.
 - Supplies are what the truck's box holds: the resource container of the
   building provider construction places from (`SERVICE_HQ` trait), read the
   same way construction reads it, with the pool the game's budget charges
@@ -1650,9 +1660,27 @@ as a `STUCK` is, below), the delivery ends at that second: `unreachable` on
 the way to the site, `stuck` on the way to a load. The game orders the crew out
 as it reports it, so another try from there would cost a whole boarding first.
 
-**A jammed truck.** The game spawns every starting vehicle facing north,
-wherever its place is, so at some headquarters the truck starts nose against a
-house or a wall. The driver AI backs off a few metres, drives into it again,
+**The way out.** The game spawns every starting vehicle facing north, wherever
+its place is, and a truck that delivered stands as it parked. Turning round
+there takes the driver AI most of a minute, and at some headquarters, nose
+against a house or a wall, it never got away. So once per delivery, before the
+crew walks to the truck or boards, an empty truck that faces more than about 45
+degrees away from its way is turned on the spot (`Face`). The way is the
+cheapest one over the same grid, read around the truck, towards the site or the
+load base (not one the truck already stands in), with open ground three times
+as dear as road, as the driver AI goes; the truck faces the farthest point of
+it within 24 m in a clear line. The grid is read 2 ms a frame like a site's,
+once the crew is there to go (12 to 112 ms in all, within about a second); the
+crew waits a second for it. The truck is not turned while anybody is in it,
+when it lies on its side, while a player within 300 m could see it, or when it
+would not stand clear of everything by half a metre. Where players live at the
+main base, the turn will seldom happen: then the truck starts as it stands, as
+it did before. Each delivery logs one of `the empty truck at <pos> is turned
+from <n> to <m> degrees, its way out` and `the truck at <pos> starts as it
+stands: <why>`.
+
+**A jammed truck.** Elsewhere too a truck can stand nose against something. The
+driver AI backs off a few metres, drives into it again,
 and soon the stock `STUCK` orders the crew out. A crewed truck on its way, more
 than 60 m from its goal, that stands still for 8 s or stays within 8 m of one
 place for 45 s therefore gets a Move to a point 15 m behind it (11 m, or up to
@@ -1660,9 +1688,13 @@ place for 45 s therefore gets a Move to a point 15 m behind it (11 m, or up to
 to, and then the same drive order again. From the second try on it drives to a
 road in between (the nearest road point at least 20 m off, 40 and 60 m on
 later tries), since its own way to the goal may lead back into the same place.
-These are the game's Move waypoints; nothing else moves the truck. Six tries,
-12 s apart at least, counted afresh once it is 60 m clear; then the delivery
-ends `stuck`. Each is logged: `the truck is jammed at <pos>, ...; backing off
+These are the game's Move waypoints; but for the turn above nothing else moves
+the truck. Six tries, 12 s apart at least, counted afresh once it is 60 m clear;
+then the delivery ends `stuck`. For the game a truck that stands in water or has
+no working gearbox is not a destroyed one, and would be sent again and again. So
+one that ended `stuck` twice within 20 m of one place, for any reason, is left
+alone (`no_truck`: no Establish is offered) until it stands
+more than 20 m from there. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
 A parked truck needs about 10 s to start: the driver plans its way, releases
