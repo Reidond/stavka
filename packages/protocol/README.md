@@ -137,8 +137,11 @@ decisions of the same epoch with the game's answers. With each option it is
 shown what the same tick's `objectives` say of the place, which is what the
 faction's own map shows: `target_status`, the status of the base to seize, and
 `distance_meters`, the straight line from the nearest base the map shows as the
-faction's to that base or, for an `establish` option, to its site. No enemy
-positions or counts.
+faction's to that base or, for an `establish` option, to its site. From the
+same tick it is also shown `bases_under_threat`, the bases the faction holds
+that read `contested` or whose `capture_progress` is below 1, and
+`players_online`, the `friendly` count of the mission's `player_count`; without
+a mission the key is left out, never sent as 0. No enemy positions or counts.
 
 The label of a `seize` option says `Seize control point <name>` when the base
 is one of the control points that win the game, as the faction's map marks

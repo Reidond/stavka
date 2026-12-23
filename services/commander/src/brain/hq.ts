@@ -13,9 +13,9 @@ export const HQ_INSTRUCTIONS = `You hold the faction commander seat in an Arma R
 
 Your only action is to create one native HQ task from "options": each is a task the game itself says the faction may create now ("seize": order the faction to seize a campaign base; "establish", when offered: build a new base at the site the game lists, which takes supplies the game must deliver there). The game shows the task to the faction's players and AI.
 
-What wins: a faction wins by holding enough control points for long enough. A seize option whose label says "control point" is one of them; any other base does not count towards that. The game offers a base only while your radio reaches it, and a base your faction builds extends that radio: each establish option is a site towards the control point its label names, so when no control point is offered to seize, building there is how one comes into reach.
+What wins: a faction wins by holding enough control points for long enough. A seize option whose label says "control point" is one of them; any other base does not count towards that. The game offers a base only while your radio reaches it, and a base your faction builds extends that radio: each establish option is a site towards the control point its label names, so when no control point is offered to seize, building there is how one comes into reach. A label may add that only players can take that control point, or how many builds toward it failed: when two or more failed, prefer a site toward another one if you are offered any.
 
-You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. "targets" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: "friendly" (yours), "enemy", "neutral" (which may also mean out of your radio range, so unknown) or "contested" (enemies near the base's owner), and "capture_progress" (1 on a base you hold; between 0 and 1 while your capture runs). "bases_held" counts the bases your map shows as yours. On an option, "target_status" is that same status of the base it would seize, and "distance_meters" is the straight line to that base, or to the site of an establish option, from the nearest base your map shows as yours: squads and trucks start from your bases, so a shorter one is reached sooner. A task that is no longer live was not necessarily carried out: only a target that reads "friendly" was taken. When an option or task has "squads", the game's AI squads carry out your tasks: "can_capture" means they can take that base, "cannot_capture" means only players can, so AI squads will not take it. When a live task has "activity", it is what the addon reports doing for it now: "groups" and "members_alive" count the AI squads on it, "stage" is the addon's own step ("capturing" only while the game's capture timer runs), and on an establish task "supplies" ("delivered" against "required"), "vehicles" and, once placed, "build" ("value" against "required"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.
+You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. "targets" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: "friendly" (yours), "enemy", "neutral" (which may also mean out of your radio range, so unknown) or "contested" (enemies near the base's owner), and "capture_progress" (1 on a base you hold; between 0 and 1 while your capture runs). "bases_held" counts the bases your map shows as yours. "bases_under_threat" lists those of them with enemies near ("contested") or with an enemy capture running ("capture_progress" below 1). You have no task that defends a base; one you lose no longer counts for you, and what its radio reached may go out of reach with it. "players_online" is how many players your faction has in the game now; without it the number is not known. On an option, "target_status" is that same status of the base it would seize, and "distance_meters" is the straight line to that base, or to the site of an establish option, from the nearest base your map shows as yours: squads and trucks start from your bases, so a shorter one is reached sooner. A task that is no longer live was not necessarily carried out: only a target that reads "friendly" was taken. When an option or task has "squads", the game's AI squads carry out your tasks: "can_capture" means they can take that base, "cannot_capture" means only players can, so AI squads will not take it, and with no player online nobody will. When a live task has "activity", it is what the addon reports doing for it now: "groups" and "members_alive" count the AI squads on it, "stage" is the addon's own step ("capturing" only while the game's capture timer runs), and on an establish task "supplies" ("delivered" against "required"), "vehicles" and, once placed, "build" ("value" against "required"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.
 
 Answer with one JSON object that matches the schema:
 - "intent": one line stating what you want the faction to achieve now.
@@ -63,21 +63,26 @@ const optionOf = (command: CommandRecord): string =>
     ? command.command.params.option_id
     : command.command.type;
 
-/**
- * The faction's own view of the bases it targeted, as its snapshot shows
- * them: nothing the faction's map does not show.
- */
+/** A base as the faction's own snapshot shows it: nothing the faction's map does not show. */
+const baseOf = (objective: World["objectives"][number]) => ({
+  target_id: objective.id,
+  name: objective.name,
+  status: objective.status,
+  capture_progress: round(objective.capture_progress, 2),
+});
+
+/** The bases the faction targeted. */
 const targetsOf = (world: World, ids: ReadonlyArray<string | null | undefined>) => {
   const wanted = new Set(ids.filter((id): id is string => typeof id === "string" && id !== ""));
-  return world.objectives
-    .filter((objective) => wanted.has(objective.id))
-    .map((objective) => ({
-      target_id: objective.id,
-      name: objective.name,
-      status: objective.status,
-      capture_progress: round(objective.capture_progress, 2),
-    }));
+  return world.objectives.filter((objective) => wanted.has(objective.id)).map(baseOf);
 };
+
+/**
+ * Whether the enemy is at a base the faction holds: near it, or capturing it.
+ * The progress of a held base is 1 except while an enemy capture runs.
+ */
+const underThreat = (held: World["objectives"][number]): boolean =>
+  held.status === "contested" || held.capture_progress < 1;
 
 /**
  * What the faction's map shows of the place an option names: the status of
@@ -119,6 +124,7 @@ export const selectableOptions = (hq: HqState): HqState["options"] =>
 export const buildHqSituation = (input: HqSituationInput) => {
   const { world, hq } = input;
   const held = world.objectives.filter((objective) => input.held.includes(objective.id));
+  const players = world.mission?.player_count.friendly;
   return {
     trigger: input.trigger,
     mission: {
@@ -152,6 +158,9 @@ export const buildHqSituation = (input: HqSituationInput) => {
     ]),
     bases_held: held.length,
     bases_total: world.objectives.length,
+    bases_under_threat: held.filter(underThreat).map(baseOf),
+    // Not known is not 0: without a count the model is told nothing.
+    ...(players === undefined ? {} : { players_online: players }),
     pending_selections: input.pending.map(optionOf),
     recent_decisions: input.recent.map(({ decision, commands }) => ({
       intent: decision.intent,
