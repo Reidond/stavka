@@ -5,7 +5,7 @@
 // key is rejected the replies say `degraded` until the general has answered
 // again. It is tried again after 120 s, then after twice as long, although a
 // game that has lent the seat lists no option. The model moves the clock.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import type { Detail } from "../support/wire.ts";
@@ -13,8 +13,6 @@ import { acknowledged, type Game, newGame } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
 import { debrief, grant, refusal, seatDecision } from "./provider.ts";
 import { type Seat, seatCalls, seatConnect, seatTick, SEIZE_AIRPORT } from "./seat.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/256";
 
 type Act =
   | { readonly op: "connect" | "grant" | "tick" }
@@ -106,9 +104,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const heard = acknowledged(state.game, sent.action as Call, answer);
     if (heard === null) return;
     const { mode } = heard.commander_status;
-    if (state.refused !== null && mode === "llm") {
-      knownBug("the-seat-is-taken-back-for-a-try", { issue: ISSUE });
-    }
     const granted = (w.snapshots.stavka.detail as Detail | null)?.summary.grant != null;
     const due = !granted ? "rule" : state.refused === null ? "llm" : "degraded";
     assert(
