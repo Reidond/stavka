@@ -42,7 +42,9 @@ export class CommanderRegistry extends DurableObject<Env> {
         const work: Effect.Effect<unknown, { readonly operation: string }> =
           request.op === "upsert"
             ? Effect.as(registry.upsert(request.summary), null)
-            : registry.list;
+            : request.op === "remove"
+              ? registry.remove(request)
+              : registry.list;
         const result: CallResult<unknown> = yield* work.pipe(
           Effect.map((value): CallResult<unknown> => ({ ok: true, value })),
           Effect.catch((error) =>

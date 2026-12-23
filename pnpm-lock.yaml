@@ -251,6 +251,15 @@ importers:
         specifier: 5.20261217.1
         version: 5.20261217.1(@types/node@24.3.0)
 
+  tools/player:
+    dependencies:
+      '@effect/platform-node':
+        specifier: 4.0.0-beta.107
+        version: 4.0.0-beta.107(effect@4.0.0-beta.107)(ioredis@5.11.1(supports-color@10.2.2))
+      effect:
+        specifier: 4.0.0-beta.107
+        version: 4.0.0-beta.107
+
   tools/tasks:
     dependencies:
       '@effect/platform-node':

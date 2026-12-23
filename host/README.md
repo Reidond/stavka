@@ -25,6 +25,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/test-slot` | Runs one offline game test in one of the host's test slots (below) |
 | `client/` | The `game-client` image: Steam for Linux, a headless display on the GPU and the tools to drive and record it. No game files, no account. For tests that need a player ("The game client", below) |
 | `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
+| `bin/player-server` | The throwaway server `pnpm player` plays on, run through `test-slot` ("Playing it", below) |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
 | `captures/arma-<version>-seize/` | The `seize` scenario: two squads attack an enemy base and it becomes `friendly`, with the capture progress in between |
@@ -683,6 +684,72 @@ host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
 - **Privacy.** The game's menus show the Steam account name at the top right.
   Record every span where it, or anything else of the account, is on screen
   with `capture privacy`.
+
+### Playing it
+
+`pnpm player` plays the real game on a throwaway server of its own and records
+it. It is for an agent, or a person at a terminal: every command looks, does
+one thing, checks the result against the test server and says what it saw. It
+calls no model. It is an explicit operator action on the game host, outside CI
+and `pnpm verify`.
+
+```bash
+pnpm player up                      # server, game, recording; about two minutes
+pnpm player scenario arrive role    # play scenarios through, pass or fail
+pnpm player scenario arrive role escort recruit
+pnpm player down                    # stop all of it, write the timeline and stills
+```
+
+Between `up` and `down` single commands do the same by hand: `pnpm player help`
+lists them. A round of play is `know` (what the server says about you and what
+is near), `see` (a picture, its path printed), then a skill (`walk X Z`,
+`recruit`, `commander take`) or `act STEP...` for anything there is no skill for.
+
+- **Only its own server.** `up` starts `host/bin/player-server` in a test slot
+  ("Test slots", above): this checkout's addons on Everon, the scripted
+  commander of `mods/StavkaTools`, a network of its own, no published port. The
+  client joins that network and nothing else, there is no command that names a
+  server, and nothing is pressed or clicked while no player is on that server,
+  because the game shows its main menu then. `up` refuses while a client runs
+  that it did not start: Steam knows one account, and it may be somebody's.
+  `down` also ends an `up` that still waits for its slot.
+- **What it knows** beside the picture is the report the test server writes
+  (`StavkaReporter.c`, `mods/StavkaTools/README.md`): place, view, side, group,
+  vehicle, the tasks, Stavka's squads, who has the commander role. It is used to
+  check and to steer. Everything the player does goes through the keyboard and
+  the mouse.
+- **Closed loops.** `turn`, `aim`, `walk` and `follow` read the report
+  about eight times a second and correct with the mouse, so the caller names a
+  place and not a movement. `walk` climbs over or goes around what is in the
+  way, but knows no map: from inside a tent it may take a minute.
+- **Driving** is not a skill. `board` and `alight` get in and out; with `act` one
+  can drive, but both tries at a closed loop for it killed the player (a jeep
+  turned over at 55 km/h, another drove into a tent).
+- **Small questions about the picture** are functions with a closed set of
+  answers in `tools/player/src/glance.ts` (whom does the map name as commander,
+  which tab of the task list is open, how many tasks does it show), answered
+  from the colours of a known part of the display.
+- **A session leaves**, in `~/stavka/client/evidence/play/RUN/`: `log.jsonl`
+  (each step with its time, each look, each check), `timeline.txt` (the same at
+  the times of the video), `sheet.jpg` (up to 25 stills with their times), the
+  stills and one `result-SCENARIO.json` each; the video is in
+  `evidence/capture/RUN/`. Steam's account name is in some of the pictures.
+- **The scenarios** are in `tools/player/src/scenarios.ts`. `arrive` comes
+  first, once a session, and `role` before `escort`: it needs the sign at the
+  main base. A check that fails for a filed reason is printed as a
+  known failure and does not fail its scenario.
+- **Another acceptance run** of `mods/StavkaTools` instead of the scripted
+  commander handoff: name its parameters after the run's name. `up popups
+  -stavkaSmokeHqNotice 1 -stavkaSmokeHqNoticeSpeed 1` and `scenario notices`
+  show the popups about who commands the side.
+
+What was taken from other tools that let a model use a screen: from browser-use,
+the loop of inspect, act, verify, and a list of steps in one call; from the
+computer-use tools of Anthropic and OpenAI, pictures of a fixed small size with
+coordinates of one fixed display, and few plain actions; from Cradle, skills
+that are code with a check at their end, so that a look is needed for a
+decision and not for every movement. Not taken: a model inside the loop, memory,
+and support for any other game.
 
 ### The player-takeover test
 
