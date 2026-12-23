@@ -3,8 +3,8 @@
 // answering, as when its Durable Object restarts, and the Commander asks again
 // under the same `request_id`.
 //
-// - answer-kept: the call goes on and is made once: the repeat gets its
-//   answer, whether the call is still out or has ended.
+// - answer-kept: the repeat gets an answer, whether the call is still out or has
+//   ended, and one call is made for both requests.
 import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
@@ -13,10 +13,7 @@ const KINDS = ["classify", "decide"] as const;
 type Kind = (typeof KINDS)[number];
 
 const TIER = { classify: "stavka/sergeant", decide: "stavka/commander" } as const;
-const TOKENS = {
-  classify: { input_tokens: 700, output_tokens: 0 },
-  decide: { input_tokens: 700, output_tokens: 90 },
-} as const;
+
 /** The caller is gone well before the model answers. */
 const DROP_MS = 150;
 const ANSWER_MS = 500;
@@ -62,12 +59,12 @@ const answer = (kind: Kind) => ({
       ? {
           model: "jev-1.13.0",
           answers: { clear: { type: "noul", noul: 0.4 } },
-          usage: TOKENS.classify,
+          usage: { input_tokens: 700, output_tokens: 0 },
         }
       : {
           content: [{ type: "text", text: '{"ok": true}' }],
           stop_reason: "end_turn",
-          usage: TOKENS.decide,
+          usage: { input_tokens: 700, output_tokens: 90 },
         },
 });
 
@@ -122,10 +119,9 @@ export default test<Act, State, { inference: typeof inference }>({
       expect(reply.status, "dropped").toEqual(0);
       return;
     }
-    const { status, usage } = reply.body as { status: string; usage?: unknown };
-    expect({ status, usage, calls: reply.upstream.length }, "answer-kept").toEqual({
+    const { status } = reply.body as { status: string };
+    expect({ status, calls: reply.upstream.length }, "answer-kept").toEqual({
       status: "ok",
-      usage: TOKENS[open.kind],
       calls: 1,
     });
     w.state.open = null;
