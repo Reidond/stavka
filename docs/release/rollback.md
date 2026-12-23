@@ -29,12 +29,13 @@ so.
 - **Update the host agent before the game server restarts on a new addon.** The
   alarm reads the bridges from the agent, and an agent older than 0.6.0 reports
   none for a server with both HQ seats on.
-- **A Commander whose rules retire worn squads while players are in the game:
-  deploy it and the addon together, or the addon first.** It relies on the
-  addon's answer `cannot_despawn_now` (#332). An addon from before #332 removes
-  the squad beside a player. Up to #378 the rules retire a squad only while no
-  player of the faction is in the game, so this holds from the first Commander
-  that does otherwise (read, not run).
+- **A Commander from #378 on: deploy the addon first, or both while nobody
+  plays.** Its rules retire a worn squad when the game reports no living player
+  of the faction. They rely on the addon to refuse beside a player
+  (`cannot_despawn_now`, #332). An addon from before #332 removes the squad at
+  once, and it counts neither players of the other side nor those who are dead
+  or on the deploy screen. So a squad can vanish in front of a player (read, not
+  run). For the same reason do not roll such an addon back alone.
 
 ## Before you roll back
 
