@@ -7,13 +7,16 @@
 // showed, and the last plan when it is another. A match the model decided
 // nothing in has none. The second line never says less than the map showed:
 // the most bases of any tick since the first plan, also of one between two
-// decisions, and the bases of the tick that ended the game.
+// decisions, and the bases of the tick that ended the game. When the game
+// starts the next match (the next mission epoch), nothing of the one before is
+// told in it: not its plans, also not from an answer that comes late, and not
+// its ground.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { FACTION } from "../support/stack.ts";
 import { OBJECTIVES } from "../support/wire.ts";
-import { acknowledged, type Game, newGame } from "./game.ts";
+import { acknowledged, type Game, newGame, restart } from "./game.ts";
 import { answered, documentOf, GENERAL_ALWAYS_CALLS, type OpenCall } from "./llm.ts";
 import { end } from "./mission.ts";
 import { seatConnect, seatTick, SEIZE_FARM } from "./seat.ts";
@@ -26,6 +29,7 @@ type Act =
   | { readonly op: "tick"; readonly bases: Bases }
   | { readonly op: "end"; readonly result: Result; readonly bases: Bases }
   | { readonly op: "owner-end" }
+  | { readonly op: "restart" }
   | { readonly op: "answer"; readonly call: string; readonly says: number };
 
 interface Shown {
@@ -42,8 +46,8 @@ interface State {
   result: Result | null;
   /** The owner ended the mission; the game goes on. */
   ownerEnded: boolean;
-  /** What the model answered, as the players may read it. */
-  said: string[];
+  /** What the model answered, as the players may read it, and in which match it was asked. */
+  said: { readonly epoch: number; readonly read: string }[];
   /** Of each tick with the result: the plans that were surely applied by then, oldest first. */
   known: Record<number, ReadonlyArray<string> | null>;
   /** Of each tick sent: the bases its map showed as the faction's. */
@@ -62,8 +66,18 @@ const INTENTS = [
   { written: "Hold on ".repeat(30).trim(), read: "Hold on ".repeat(30).trim() },
 ] as const;
 
-const readOf = (written: string): string | null =>
-  INTENTS.find((intent) => intent.written === written)?.read ?? null;
+/** Every answer names the match its question was asked in, so that one of another match shows. */
+const MATCH = /^Match (\d+): /;
+const inMatch = (epoch: number, text: string): string => `Match ${epoch}: ${text}`;
+
+/** What the players read of a written intent, and the match it names. */
+const readOf = (written: string): { readonly epoch: number; readonly read: string } | null => {
+  const epoch = MATCH.exec(written)?.[1];
+  const intent = INTENTS.find((one) => inMatch(Number(epoch), one.written) === written);
+  return epoch === undefined || intent === undefined
+    ? null
+    : { epoch: Number(epoch), read: inMatch(Number(epoch), intent.read) };
+};
 
 /** A line of at most 160 characters: a longer one is cut at a word, with `...`. */
 const line = (text: string): string => {
@@ -129,11 +143,14 @@ const shownIn = (call: OpenCall, nonce: string): Shown | null => {
   return shown?.options?.some((option) => option.label.includes(nonce)) === true ? shown : null;
 };
 
+/** The option's label in one match of a trial: it tells which match a question was asked in. */
+const labelOf = (nonce: string, epoch: number): string => `Farm ${nonce}-${epoch}.`;
+
 const stack = stavkaHost(GENERAL_ALWAYS_CALLS);
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-hq-players-debrief",
-  maxSteps: 12,
+  maxSteps: 14,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
@@ -149,7 +166,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     round: { step: -1, op: "tick" },
   }),
   choices(w): Choice<Act>[] {
-    const { step, result, nonce, ownerEnded } = w.state;
+    const { step, result, nonce, ownerEnded, game } = w.state;
     if (step !== "play") return [choice<Act>({ op: "tick", bases: 1 })];
     const answers = w.calls
       .filter((call) => shownIn(call, nonce) !== null)
@@ -157,11 +174,19 @@ export default test<Act, State, { stavka: typeof stack }>({
         INTENTS.map((_, says) => choice<Act>({ op: "answer", call: call.id, says }, 6)),
       );
     const levels: ReadonlyArray<Bases> = [1, 2, 3];
+    // The game starts the next match, once in a trial: at any time, mostly after an end.
+    const again = (weight: number) =>
+      game.epoch === 1 ? [choice<Act>({ op: "restart" }, weight)] : [];
     // The game is over: the addon sends the result until a tick is answered.
     if (result !== null) {
-      return [...levels.map((bases) => choice<Act>({ op: "end", result, bases })), ...answers];
+      return [
+        ...levels.map((bases) => choice<Act>({ op: "end", result, bases })),
+        ...again(9),
+        ...answers,
+      ];
     }
     return [
+      ...again(3),
       ...levels.map((bases) => choice<Act>({ op: "tick", bases }, 4)),
       // The tick that ends the game shows its own map: often the base that decided it.
       ...levels.flatMap((bases) => [
@@ -191,10 +216,27 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (state.round.step === w.step && state.round.op !== action.op) return;
     state.round = { step: w.step, op: action.op };
     if (action.op === "answer") {
+      // Also a question of the match before, answered late.
+      const call = w.calls.find((one) => one.id === action.call);
+      const epoch = [1, 2].find(
+        (one) => call !== undefined && shownIn(call, labelOf(state.nonce, one)) !== null,
+      );
+      if (epoch === undefined) return;
       const { written, read } = INTENTS[action.says]!;
-      state.said.push(read);
-      w.services["llm"]?.reply(action.call, answered({ intent: written }));
+      state.said.push({ epoch, read: inMatch(epoch, read) });
+      w.services["llm"]?.reply(action.call, answered({ intent: inMatch(epoch, written) }));
       return;
+    }
+    if (action.op === "restart") {
+      if (state.game.epoch !== 1) return;
+      restart(state.game);
+      state.step = "first-tick";
+      state.result = null;
+      state.ownerEnded = false;
+      state.known = {};
+      state.sent = {};
+      state.applied = {};
+      return void send(seatConnect(state.game.epoch));
     }
     if (action.op === "owner-end") {
       state.ownerEnded = true;
@@ -203,21 +245,23 @@ export default test<Act, State, { stavka: typeof stack }>({
     const built = seatTick(state.game, {
       revision: 1,
       seat: "vacant",
-      options: [{ ...SEIZE_FARM, label: `Farm ${state.nonce}` }],
+      options: [{ ...SEIZE_FARM, label: labelOf(state.nonce, state.game.epoch) }],
     }) as Extract<Call, { as: "game" }>;
     const tickId = built.body["tick_id"] as number;
     state.sent[tickId] = action.bases;
     if (action.op === "end") {
       state.result = action.result;
       // An open question shows every answer that was applied before it was asked.
-      const open = w.calls.flatMap((call) => shownIn(call, state.nonce) ?? []).at(-1);
+      const { epoch } = state.game;
+      const open = w.calls
+        .flatMap((call) => shownIn(call, labelOf(state.nonce, epoch)) ?? [])
+        .at(-1);
       const applied = open?.recent_decisions
         .filter((decision) => decision.status === "applied")
         .map((decision) => readOf(decision.intent));
+      const own = (applied ?? []).flatMap((one) => (one?.epoch === epoch ? [one.read] : []));
       state.known[tickId] =
-        applied === undefined || applied.length === 0 || applied.length >= 6
-          ? null
-          : (applied.filter((read) => read !== null) as string[]).reverse();
+        applied === undefined || own.length === 0 || applied.length >= 6 ? null : own.reverse();
     }
     // Every tick says where the two bases stand and what the game's clock shows.
     const key = "snapshot" in built.body ? "snapshot" : "changes";
@@ -264,10 +308,18 @@ export default test<Act, State, { stavka: typeof stack }>({
       return;
     }
     const result = state.result!;
-    const plans = state.said.flatMap((read) => [
-      line(`Opening plan: ${read}`),
-      line(`Last plan: ${read}`),
-    ]);
+    const { epoch } = state.game;
+    const plansOf = (match: (asked: number) => boolean) =>
+      state.said
+        .filter((one) => match(one.epoch))
+        .flatMap(({ read }) => [line(`Opening plan: ${read}`), line(`Last plan: ${read}`)]);
+    const other = plansOf((asked) => asked !== epoch);
+    assert(
+      !(lines ?? []).some((one) => other.includes(one)),
+      "another-match-is-not-told",
+      `in match ${epoch} the model said ${JSON.stringify(state.said)}; tick ${tickId} was answered with ${JSON.stringify(lines)}`,
+    );
+    const plans = plansOf((asked) => asked === epoch);
     const [opening, second, last, ...more] = lines ?? [];
     assert(
       lines === undefined ||
