@@ -33,6 +33,8 @@ export function ForgetSession(props: { readonly summary: SessionSummary }) {
         size="sm"
         variant="danger"
         disabled={summary.connected || forget.pending}
+        // The keyboard reaches it all the same: its title says why it is off.
+        focusableWhenDisabled={summary.connected}
         title={summary.connected ? FORGET_CONNECTED : undefined}
         onClick={() => {
           forget.clear();

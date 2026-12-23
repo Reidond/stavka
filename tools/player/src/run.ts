@@ -1,5 +1,5 @@
 import { Effect, Stream } from "effect";
-import { ChildProcess } from "effect/unstable/process";
+import { ChildProcess } from "effect/process";
 
 import { NotReady } from "./failure";
 
@@ -22,6 +22,9 @@ export const captureOutput = (
     if (code !== 0) {
       return yield* new NotReady({ message: `${command} ${args[0] ?? ""} ended with ${code}` });
     }
+    // What the command left running is meant to stay, as the server `up` starts:
+    // the scope would end its process group, also after a command that ended well.
+    yield* handle.unref;
     return output.trim();
   }).pipe(
     Effect.scoped,

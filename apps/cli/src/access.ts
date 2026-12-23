@@ -1,5 +1,5 @@
 import { Effect, Redacted, Stream } from "effect";
-import { ChildProcess } from "effect/unstable/process";
+import { ChildProcess } from "effect/process";
 
 import { failure, loginHint, NETWORK_HINT } from "./failure";
 import type { CliSettings } from "./settings";

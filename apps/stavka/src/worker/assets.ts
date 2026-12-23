@@ -1,6 +1,6 @@
 import { errorBody } from "@stavka/operator-api";
 import { Effect } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { Bindings, type FetchBinding } from "./upstream";
 
