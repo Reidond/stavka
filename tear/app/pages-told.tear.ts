@@ -229,6 +229,17 @@ const CASES: Readonly<Record<string, Case>> = {
     press: ["Generalapplied"],
     says: ["no answer yet"],
   },
+  "an order the planner rejected": {
+    path: WAR_ROOM,
+    told: [
+      but(`${S}/decisions/${DECISION}`, {
+        orders: [{ verdict: "rejected", verdict_reason: "group_busy", command: null }],
+      }),
+    ],
+    press: ["Generalapplied"],
+    says: ["The planner rejected it, so no command was queued: group_busy."],
+    never: ["queued a command"],
+  },
   "a decision that failed": room(
     { decisions: [{ status: "failed", intent: "", inference_status: "timeout", orders: [] }] },
     [],

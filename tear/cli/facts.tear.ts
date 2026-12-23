@@ -216,6 +216,14 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["4.2 s"],
     never: [],
   },
+  "an order the planner rejected": {
+    args: ["session", "decision", ...ONE, DECISION],
+    told: answer(`${S}/decisions/${DECISION}`, {
+      orders: [{ verdict: "rejected", verdict_reason: "group_busy", command: null }],
+    }),
+    says: ["The planner rejected it, so no command was queued: group_busy."],
+    never: ["queued a command"],
+  },
   "a decision whose facts are cut": {
     args: ["session", "decision", ...ONE, DECISION],
     told: answer(`${S}/decisions/${DECISION}`, { input: { truncated: true } }),
