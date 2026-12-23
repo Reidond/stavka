@@ -32,6 +32,8 @@ export type Call =
   | { readonly as: "mission"; readonly seat: Seat }
   /** The owner grants AI for the running mission, or the later ones too, from elsewhere. */
   | { readonly as: "grant"; readonly later?: true; readonly lastsMs?: number }
+  /** The owner takes the grant back, from elsewhere. */
+  | { readonly as: "revoke" }
   /** The Commander's object for the session, or for the list of sessions, fails every call from now on; `null`: none. */
   | { readonly as: "broken"; readonly broken: "session" | "list" | null }
   /** The provider refuses the general's calls from now on, or answers them again. */
@@ -329,6 +331,12 @@ export const ownerTabHost = (
             }),
           );
           await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
+          return true;
+        case "revoke":
+          await accepted(
+            "the revoke",
+            stack.operator("DELETE", `/sessions/${session}/factions/${FACTION}/grant`),
+          );
           return true;
         case "broken":
           await stack.broken(

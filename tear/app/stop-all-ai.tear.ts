@@ -11,11 +11,12 @@
 // - says-what-goes-on: the dialog says that the game goes on, and what is still paid for.
 // - told-what-stopped: after a stop the dialog names the session with the
 //   requests its grant had used, and the session has no grant and is in `rule`.
+//   When no grant was live it says that no AI was running.
 // - told-what-did-not: a session that failed is named apart, with `Try again`,
 //   and nothing says that AI stopped. When the whole stop failed, the dialog
 //   says so and what helps without the Commander.
-// - the-keyboard-keeps-a-place: a dialog that closes leaves the focus somewhere,
-//   also when the button that opened it has gone.
+// - the-keyboard-keeps-a-place: from the first control the owner pressed on, the
+//   focus is on something, also when the button that had it has gone.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, ownerTabHost, type Seat, type Snap } from "../support/owner-tab.ts";
@@ -23,6 +24,8 @@ import { type Call, ownerTabHost, type Seat, type Snap } from "../support/owner-
 type Act =
   | { readonly op: "start"; readonly seat: Seat }
   | { readonly op: "grant" }
+  /** From another tab or a terminal. */
+  | { readonly op: "revoke" }
   /** To the other of the two pages. */
   | { readonly op: "go" }
   | { readonly op: "broken"; readonly broken: Broken }
@@ -39,11 +42,11 @@ interface State {
   /** Confirmations the dialog took. */
   confirmed: number;
   /** What the open dialog must say, from what the last confirmation found. */
-  result: "stopped" | "failed" | "refused" | null;
-  /** The page has read the list since anything changed. */
+  result: "stopped" | "nothing" | "failed" | "refused" | null;
+  /** The page has read the list since a change that it must show. */
   read: boolean;
-  /** The dialog was closed in the last step. */
-  closed: boolean;
+  /** The owner has pressed a control. */
+  pressed: boolean;
 }
 
 const STOP = "Stop all AI";
@@ -64,7 +67,7 @@ export default test<Act, State, { page: typeof page }>({
     confirmed: 0,
     result: null,
     read: false,
-    closed: false,
+    pressed: false,
   }),
   choices(w): Choice<Act>[] {
     const { state } = w;
@@ -84,15 +87,19 @@ export default test<Act, State, { page: typeof page }>({
         ...breaks,
         ...[STOP, "Try again", "Cancel", "Close"]
           .filter((name) => controls.includes(name))
-          .map((name) => choice<Act>({ op: "press", name }, name === "Cancel" ? 1 : 4)),
+          .map((name) => choice<Act>({ op: "press", name }, name === "Cancel" ? 2 : 4)),
       ];
     }
     if (!state.read) return [choice<Act>({ op: "wait" })];
     return [
       ...(state.broken !== null || state.granted ? [] : [choice<Act>({ op: "grant" }, 6)]),
+      // Above all while the button has the focus, after "Cancel": it goes with the grant.
+      ...(state.broken === null && state.granted
+        ? [choice<Act>({ op: "revoke" }, snap.look.focus === STOP ? 6 : 1)]
+        : []),
       ...(controls.includes(STOP) ? [choice<Act>({ op: "press", name: STOP }, 6)] : []),
       ...(state.broken !== "session" && controls.includes(other(snap.look.path))
-        ? [choice<Act>({ op: "go" }, 3)]
+        ? [choice<Act>({ op: "go" }, snap.look.path === "/" ? 5 : 1)]
         : []),
       ...breaks,
     ];
@@ -102,30 +109,42 @@ export default test<Act, State, { page: typeof page }>({
     const send = (call: Call): void => {
       w.hosts.page.send(call);
     };
-    state.closed = false;
-    state.read = action.op === "wait";
     switch (action.op) {
       case "start":
+        // Without a grant there is nothing yet that a read would bring.
+        state.read = true;
         return send({ as: "mission", seat: action.seat });
       case "grant":
         state.granted = true;
+        state.read = false;
         return send({ as: "grant" });
+      case "revoke":
+        state.granted = false;
+        state.read = false;
+        return send({ as: "revoke" });
       case "go":
+        state.read = !state.granted;
         return send({ as: "press", name: other((w.snapshots.page as Snap).look.path) });
       case "broken":
         state.broken = action.broken;
+        state.read = false;
         return send({ as: "broken", broken: action.broken });
       case "wait":
+        state.read = true;
         return send({ as: "wait", ms: READ_AGAIN_MS });
       case "press": {
+        state.pressed = true;
         const { dialog } = (w.snapshots.page as Snap).look;
         if (dialog !== null && [STOP, "Try again"].includes(action.name)) {
           state.confirmed += 1;
-          state.result =
-            state.broken === "session" ? "failed" : state.broken === "list" ? "refused" : "stopped";
-          if (state.result === "stopped") state.granted = false;
+          state.read = false;
+          if (state.broken === "session") state.result = "failed";
+          else if (state.broken === "list") state.result = "refused";
+          else {
+            state.result = state.granted ? "stopped" : "nothing";
+            state.granted = false;
+          }
         } else {
-          state.closed = dialog !== null;
           state.result = null;
         }
         return send({ as: "press", name: action.name });
@@ -149,9 +168,11 @@ export default test<Act, State, { page: typeof page }>({
         `on ${look.path} a grant ${state.granted ? "is" : "is not"} live, and the page offers ${controls.join(", ")}`,
       );
     }
-    if (state.closed) {
-      assert(look.focus !== null, "the-keyboard-keeps-a-place", "the focus is nowhere");
-    }
+    assert(
+      !state.pressed || look.focus !== null,
+      "the-keyboard-keeps-a-place",
+      `nothing has the focus; the page has ${controls.join(", ")}`,
+    );
     if (dialog === null || !dialog.text.includes(STOP)) return;
     if (state.result === null) {
       for (const said of ["The game goes on", "server keeps running", "still paid for"]) {
@@ -163,6 +184,14 @@ export default test<Act, State, { page: typeof page }>({
       for (const said of ["AI was not stopped", "spend caps to 0"]) {
         assert(dialog.text.includes(said), "told-what-did-not", `the dialog says: ${dialog.text}`);
       }
+      return;
+    }
+    if (state.result === "nothing") {
+      assert(
+        dialog.text.includes("No AI was running") && !dialog.text.includes("AI stopped"),
+        "told-what-stopped",
+        `no grant was live, and the dialog says: ${dialog.text}`,
+      );
       return;
     }
     const names = / · OPFOR: \d+ of 100 requests used/.test(dialog.text);
