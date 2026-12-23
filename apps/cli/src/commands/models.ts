@@ -25,7 +25,7 @@ import {
   type UsageReport,
 } from "@stavka/inference-api";
 import { Effect, Option } from "effect";
-import { Argument, Flag } from "effect/unstable/cli";
+import { Argument, Flag } from "effect/cli";
 
 import { Operator } from "../client";
 import { define } from "../command";
@@ -146,7 +146,7 @@ export const modelsProviders = define({
     }),
 });
 
-const tierArgument = Argument.choice("tier", SHORTS).pipe(
+const tierArgument = Argument.Literals("tier", SHORTS).pipe(
   Argument.withDescription("sergeant, commander or heavy: the tier stavka/<name>"),
 );
 
@@ -161,7 +161,7 @@ export const modelsProbe = define({
   ],
   config: {
     tier: tierArgument,
-    model: Flag.string("model").pipe(
+    model: Flag.String("model").pipe(
       Flag.withSchema(ModelId),
       Flag.withDescription("The exact model id to probe, e.g. the one you are about to save"),
       Flag.optional,
@@ -200,12 +200,12 @@ export const modelsProbe = define({
 });
 
 const tierFlags = (short: Short) => ({
-  model: Flag.string(`${short}-model`).pipe(
+  model: Flag.String(`${short}-model`).pipe(
     Flag.withSchema(ModelId),
     Flag.withDescription(`Exact model for stavka/${short}`),
     Flag.optional,
   ),
-  cap: Flag.float(`${short}-cap`).pipe(
+  cap: Flag.Finite(`${short}-cap`).pipe(
     Flag.withDescription(`Daily cap in USD for stavka/${short}: a number, 0 or more`),
     Flag.filter(
       (value) => Number.isFinite(value) && value >= 0,
@@ -213,7 +213,7 @@ const tierFlags = (short: Short) => ({
     ),
     Flag.optional,
   ),
-  unmap: Flag.boolean(`unmap-${short}`).pipe(
+  unmap: Flag.Boolean(`unmap-${short}`).pipe(
     Flag.withDescription(`Leave stavka/${short} unmapped (the field left empty)`),
   ),
 });
@@ -232,7 +232,7 @@ export const modelsSave = define({
     sergeant: tierFlags("sergeant"),
     commander: tierFlags("commander"),
     heavy: tierFlags("heavy"),
-    dryRun: Flag.boolean("dry-run").pipe(
+    dryRun: Flag.Boolean("dry-run").pipe(
       Flag.withDescription("Print what the save would do and send nothing"),
     ),
   },
@@ -298,7 +298,7 @@ export const modelsSave = define({
 });
 
 const dayFlag = (name: string, description: string) =>
-  Flag.string(name).pipe(Flag.withSchema(Day), Flag.withDescription(description), Flag.optional);
+  Flag.String(name).pipe(Flag.withSchema(Day), Flag.withDescription(description), Flag.optional);
 
 export const modelsUsage = define({
   path: ["models", "usage"],

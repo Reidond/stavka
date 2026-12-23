@@ -65,7 +65,7 @@ import {
 } from "@stavka/commander-api";
 import type { Vector3 } from "@stavka/protocol";
 import { Duration, Effect, FileSystem, Option, Path, type Schema } from "effect";
-import { Argument, Flag } from "effect/unstable/cli";
+import { Argument, Flag } from "effect/cli";
 
 import { Operator } from "../client";
 import { define } from "../command";
@@ -83,11 +83,11 @@ import {
 } from "./session-text";
 
 const session = {
-  session: Argument.string("session").pipe(
+  session: Argument.String("session").pipe(
     Argument.withSchema(SessionParams.session_id),
     Argument.withDescription("The session id, as `stavka sessions list` prints it"),
   ),
-  faction: Argument.string("faction").pipe(
+  faction: Argument.String("faction").pipe(
     Argument.withSchema(SessionParams.faction),
     Argument.withDescription("The faction the Commander plays in that session"),
   ),
@@ -98,7 +98,7 @@ const paramsOf = (input: { readonly session: string; readonly faction: string })
   faction: input.faction,
 });
 
-const epochFlag = Flag.integer("epoch").pipe(
+const epochFlag = Flag.Int("epoch").pipe(
   Flag.withDescription(
     "The mission epoch to act on. Default: the session's current epoch, read first, as the page sends the one it shows",
   ),
@@ -309,7 +309,7 @@ export const sessionShow = define({
 // --- the two lists that go on: decisions and commands ----------------------------------
 
 const limitFlag = (rows: string) =>
-  Flag.integer("limit").pipe(
+  Flag.Int("limit").pipe(
     Flag.withDescription(`At most this many ${rows}, the newest`),
     Flag.filter(
       (value) => value > 0,
@@ -319,7 +319,7 @@ const limitFlag = (rows: string) =>
   );
 
 const beforeFlag = <A extends string>(rows: string, cursor: Schema.Codec<A, string>) =>
-  Flag.string("before").pipe(
+  Flag.String("before").pipe(
     Flag.withSchema(cursor),
     Flag.withDescription(
       `Only ${rows} older than this place, as the end of a list prints it; ${LIST_PAGE_LIMIT} without --limit`,
@@ -471,13 +471,13 @@ export const sessionDecisions = define({
   ],
   config: {
     ...session,
-    actor: Flag.choice("actor", ["general", "sergeant", "rule"]).pipe(
+    actor: Flag.Literals("actor", ["general", "sergeant", "rule"]).pipe(
       Flag.withDescription("Only decisions of this decider"),
       Flag.optional,
     ),
     limit: limitFlag("decisions"),
     before: beforeFlag("decisions", DecisionCursor),
-    follow: Flag.boolean("follow").pipe(
+    follow: Flag.Boolean("follow").pipe(
       Flag.withDescription("Keep reading and print decisions as they are made and as they change"),
     ),
   },
@@ -602,7 +602,7 @@ export const sessionDecision = define({
   summary: "One decision end to end: facts given, raw answer, orders, verdicts, receipts",
   config: {
     ...session,
-    decision: Argument.string("decision").pipe(
+    decision: Argument.String("decision").pipe(
       Argument.withSchema(DecisionParams.decision_id),
       Argument.withDescription("The decision id, as `stavka session decisions` prints it"),
     ),
@@ -844,7 +844,7 @@ export const sessionExport = define({
   ],
   config: {
     ...session,
-    out: Flag.string("out").pipe(
+    out: Flag.String("out").pipe(
       Flag.withDescription("Write the Markdown to this file instead of stdout"),
       Flag.optional,
     ),
@@ -940,7 +940,7 @@ export const sessionRewrite = define({
 // --- control -------------------------------------------------------------------------
 
 const positive = (name: string, description: string, fallback: number) =>
-  Flag.integer(name).pipe(
+  Flag.Int(name).pipe(
     Flag.withDescription(description),
     Flag.filter(
       (value) => value > 0,
@@ -953,7 +953,7 @@ const grantConfig = {
   ...session,
   budget: positive("budget", "Request budget: how many model requests the grant covers", 500),
   minutes: positive("minutes", "Expires after this many minutes", 120),
-  laterMissions: Flag.boolean("later-missions").pipe(
+  laterMissions: Flag.Boolean("later-missions").pipe(
     Flag.withDescription(
       "Cover the missions that start later too, on the same budget and until the same expiry; without it, this mission only",
     ),
@@ -1087,7 +1087,7 @@ export const sessionMode = define({
   ],
   config: {
     ...session,
-    mode: Argument.choice("mode", ["rule", "llm"]).pipe(
+    mode: Argument.Literals("mode", ["rule", "llm"]).pipe(
       Argument.withDescription("rule: the rule commander. llm: the model general"),
     ),
   },

@@ -360,10 +360,10 @@ export const stampProblems = (found: {
 
 const settings = Config.all({
   // Redacted: the value is only ever tested for presence here.
-  token: Config.option(Config.redacted("CLOUDFLARE_API_TOKEN")),
-  account: Config.option(Config.string("CLOUDFLARE_ACCOUNT_ID")),
-  allowDirty: Config.boolean("DEPLOY_ALLOW_DIRTY").pipe(Config.withDefault(false)),
-  allowUnmerged: Config.boolean("DEPLOY_ALLOW_UNMERGED").pipe(Config.withDefault(false)),
+  token: Config.option(Config.Redacted("CLOUDFLARE_API_TOKEN")),
+  account: Config.option(Config.String("CLOUDFLARE_ACCOUNT_ID")),
+  allowDirty: Config.Boolean("DEPLOY_ALLOW_DIRTY").pipe(Config.withDefault(false)),
+  allowUnmerged: Config.Boolean("DEPLOY_ALLOW_UNMERGED").pipe(Config.withDefault(false)),
 });
 
 const git = (repositoryRoot: string, label: string, ...args: ReadonlyArray<string>) =>

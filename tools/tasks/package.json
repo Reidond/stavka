@@ -19,12 +19,12 @@
     "verify": "node --import tsx src/cli.ts verify"
   },
   "dependencies": {
-    "@effect/platform-node": "4.0.0-beta.107",
+    "@effect/platform-node": "4.2.2",
     "@stavka/cli": "workspace:*",
     "@stavka/inference-api": "workspace:*",
     "@stavka/operator-api": "workspace:*",
     "cf": "1.2.0",
-    "effect": "4.0.0-beta.107",
+    "effect": "4.2.2",
     "esbuild": "0.28.2"
   }
 }

@@ -48,25 +48,25 @@ export class AgentConfig extends Context.Service<AgentConfig, AgentSettings>()(
 ) {}
 
 const settings = Config.all({
-  podmanSocket: Config.string("STAVKA_PODMAN_SOCKET").pipe(
+  podmanSocket: Config.String("STAVKA_PODMAN_SOCKET").pipe(
     Config.withDefault("/run/podman/podman.sock"),
   ),
-  serverContainer: Config.string("STAVKA_SERVER_CONTAINER").pipe(
+  serverContainer: Config.String("STAVKA_SERVER_CONTAINER").pipe(
     Config.withDefault("reforger-server"),
   ),
-  agentContainer: Config.string("STAVKA_AGENT_CONTAINER").pipe(
+  agentContainer: Config.String("STAVKA_AGENT_CONTAINER").pipe(
     Config.withDefault("stavka-host-agent"),
   ),
-  reforgerImage: Config.string("STAVKA_REFORGER_IMAGE").pipe(
+  reforgerImage: Config.String("STAVKA_REFORGER_IMAGE").pipe(
     Config.withDefault("localhost/stavka/reforger-server:latest"),
   ),
-  gameVolume: Config.string("STAVKA_GAME_VOLUME").pipe(Config.withDefault("reforger-game")),
-  dataDir: Config.string("STAVKA_AGENT_DATA").pipe(Config.withDefault("/data")),
-  hostDataDir: Config.option(Config.string("STAVKA_HOST_DATA_DIR")),
-  checkTimeoutSeconds: Config.option(Config.int("STAVKA_CHECK_TIMEOUT_SECONDS")),
-  stopTimeoutSeconds: Config.int("STAVKA_STOP_TIMEOUT_SECONDS").pipe(Config.withDefault(30)),
-  keepBuilds: Config.int("STAVKA_KEEP_BUILDS").pipe(Config.withDefault(DEFAULT_KEEP_BUILDS)),
-  wayBackSeconds: Config.int("STAVKA_WAY_BACK_SECONDS").pipe(
+  gameVolume: Config.String("STAVKA_GAME_VOLUME").pipe(Config.withDefault("reforger-game")),
+  dataDir: Config.String("STAVKA_AGENT_DATA").pipe(Config.withDefault("/data")),
+  hostDataDir: Config.option(Config.String("STAVKA_HOST_DATA_DIR")),
+  checkTimeoutSeconds: Config.option(Config.Int("STAVKA_CHECK_TIMEOUT_SECONDS")),
+  stopTimeoutSeconds: Config.Int("STAVKA_STOP_TIMEOUT_SECONDS").pipe(Config.withDefault(30)),
+  keepBuilds: Config.Int("STAVKA_KEEP_BUILDS").pipe(Config.withDefault(DEFAULT_KEEP_BUILDS)),
+  wayBackSeconds: Config.Int("STAVKA_WAY_BACK_SECONDS").pipe(
     Config.withDefault(DEFAULT_WAY_BACK_SECONDS),
   ),
 });
@@ -91,12 +91,12 @@ export const AgentConfigLive = Layer.effect(
  * environment; the variable is for development.
  */
 export const serverSettings = Config.all({
-  bearer: Config.option(Config.redacted("STAVKA_HOST_AGENT_BEARER")),
-  bearerFile: Config.string("STAVKA_HOST_AGENT_BEARER_FILE").pipe(
+  bearer: Config.option(Config.Redacted("STAVKA_HOST_AGENT_BEARER")),
+  bearerFile: Config.String("STAVKA_HOST_AGENT_BEARER_FILE").pipe(
     Config.withDefault("/run/secrets/stavka-host-agent-bearer"),
   ),
-  host: Config.string("STAVKA_HOST_AGENT_HOST").pipe(Config.withDefault("0.0.0.0")),
-  port: Config.port("STAVKA_HOST_AGENT_PORT").pipe(Config.withDefault(8787)),
+  host: Config.String("STAVKA_HOST_AGENT_HOST").pipe(Config.withDefault("0.0.0.0")),
+  port: Config.Port("STAVKA_HOST_AGENT_PORT").pipe(Config.withDefault(8787)),
 });
 
 /** The shortest bearer `serve` accepts. `openssl rand -hex 32` gives 64. */
