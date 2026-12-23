@@ -44,6 +44,7 @@ const LENT = {
 const REFUSAL = {
   call: "tick",
   status: 409,
+  undecoded: false,
   message: "tick 7 was already answered",
   refused_at_ms: 1_700_000_000_000,
 };
@@ -135,6 +136,12 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(S, { summary: { refusal: REFUSAL } }),
     says: ["REFUSED", "HTTP 409: tick 7 was already answered", "Restart the game server"],
     never: ["Connected", "commander commands"],
+  },
+  "a tick the app could not read": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { refusal: { ...REFUSAL, status: 400, undecoded: true } } }),
+    says: ["TICK REFUSED", "builds the tick again by itself", "look at the server's log first"],
+    never: ["Connected", "commander commands", "has stopped", "does not connect again"],
   },
   "a refused game in the list": {
     args: ["sessions", "list"],

@@ -151,13 +151,16 @@ export const GameCall = Schema.Literals(["connect", "map", "tick", "disconnect"]
 export type GameCall = typeof GameCall.Type;
 
 /**
- * A game call that was refused. The addon stops its bridge on it for good.
- * `message` is the Commander's own; nothing of the refused body is in it but
- * the numbers the Commander compared.
+ * A game call that was refused. The addon stops its bridge on it for good, but
+ * for a tick that is `undecoded`: that one it builds again. `message` is the
+ * Commander's own; nothing of the refused body is in it but the numbers the
+ * Commander compared.
  */
 export const Refusal = Schema.Struct({
   call: GameCall,
   status: Schema.Literals([400, 409]),
+  /** The app could not decode it, so the Commander never had it (`UndecodedCall`). */
+  undecoded: Schema.Boolean,
   message: Schema.String,
   refused_at_ms: EpochMs,
 });

@@ -167,10 +167,10 @@ const NamedSession = Schema.decodeUnknownEffect(
 );
 
 /**
- * The addon stops for good on a message that does not decode. When the body
- * still names a session, the Commander is told, so that the owner sees it
- * there; nothing else of the body goes on. The game's answer is the same
- * whether or not that worked.
+ * The addon stops for good on a message that does not decode, or builds it
+ * again when it is a tick. When the body still names a session, the Commander
+ * is told, so that the owner sees it there; nothing else of the body goes on.
+ * The game's answer is the same whether or not that worked.
  */
 const tellSession = (commander: CommanderClient, call: GameCall, bytes: Uint8Array) =>
   NamedSession(new TextDecoder().decode(bytes)).pipe(

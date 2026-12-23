@@ -1,11 +1,12 @@
-// Pass 1. The addon stops its bridge for good on a refused game call and logs
-// the HTTP status only, so the owner's session says why
+// Pass 1. The addon stops its bridge for good on a refused game call, but for a
+// tick the app could not read, and logs the HTTP status only, so the owner's
+// session says why
 // (`packages/commander-api/README.md`, "`refusal`").
 //
 // - refused-as-the-rule-says: each of these calls is refused, by the app or by
-//   the Commander, with the status the addon stops on.
-// - refusal-is-shown: after a refused call the session names that call and its
-//   status, also once the Durable Object has been evicted. A call of an earlier
+//   the Commander, with the status the addon goes by.
+// - refusal-is-shown: after a refused call the session names that call, its
+//   status and whether the app could not read it, also once the Durable Object has been evicted. A call of an earlier
 //   epoch changes nothing while the running one is connected.
 // - accepted-again-is-shown: after an accepted connect or tick it names none,
 //   also when that tick is an earlier one sent again.
@@ -60,7 +61,11 @@ interface State {
   /** The last tick of this mission, once it was accepted. */
   accepted: Call | null;
   /** The refusal the session must show; `null` for none. */
-  refused: { readonly call: GameCall; readonly status: number } | null;
+  refused: {
+    readonly call: GameCall;
+    readonly status: number;
+    readonly undecoded: boolean;
+  } | null;
   /** Where the session stood before the last call, when that was a refused one. */
   stood: Stood | "no session" | null;
   /** The status the call in flight must be answered with. */
@@ -153,7 +158,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.status = STATUS[why];
     // A session the Commander does not know has nowhere to say it.
     const straggler = why === "old epoch" && connectedIn(w.snapshots.stavka);
-    if (state.stood !== "no session" && !straggler) state.refused = { call, status: STATUS[why] };
+    if (state.stood !== "no session" && !straggler)
+      state.refused = { call, status: STATUS[why], undecoded: why === "unknown key" };
     stavka.send(refusedCall(state.game, call, why));
   },
   reply(w, sent, reply) {
@@ -175,7 +181,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       return;
     }
     expect(
-      shown === undefined ? null : { call: shown.call, status: shown.status },
+      shown === undefined
+        ? null
+        : { call: shown.call, status: shown.status, undecoded: shown.undecoded },
       "refusal-is-shown",
     ).toEqual(refused);
     assert(

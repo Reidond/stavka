@@ -42,8 +42,15 @@ export type Call =
   | { readonly as: "losses" }
   /** The game answers these commands in one tick: accepted. With none it only ticks. */
   | { readonly as: "accept"; readonly commands: ReadonlyArray<string> }
-  /** The game sends a tick with a key the protocol does not have, is refused, and the tab has read on. */
-  | { readonly as: "refused" }
+  /**
+   * The game is refused with a 400, and the tab has read on: by the app, for a key the protocol does
+   * not have, or by the Commander, for an epoch more than a day ahead of the clock.
+   */
+  | {
+      readonly as: "refused";
+      readonly call: "connect" | "tick";
+      readonly by: "app" | "commander";
+    }
   /** The same for each of these in turn, while the owner looks at another tab. */
   | { readonly as: "accept-unseen"; readonly ticks: ReadonlyArray<ReadonlyArray<string>> }
   /** The game reports who holds each of the mission's three bases now, in one tick. */
@@ -394,13 +401,16 @@ export const ownerTabHost = (
           );
           return true;
         case "refused": {
-          const { epoch, tickId } = trial;
-          const { status } = await stack.game("tick", {
-            ...deltaTick({ epoch, tickId: tickId + 1, sinceTick: tickId }),
+          const { tickId } = trial;
+          const epoch = call.by === "app" ? trial.epoch : 2_147_483_647;
+          const { status } = await stack.game(call.call, {
+            ...(call.call === "connect"
+              ? connect(epoch)
+              : deltaTick({ epoch, tickId: tickId + 1, sinceTick: tickId })),
             session_id: session,
-            unknown_key: 1,
+            ...(call.by === "app" ? { unknown_key: 1 } : {}),
           });
-          if (status !== 400) throw new Error(`the tick answered ${status}, not a refusal`);
+          if (status !== 400) throw new Error(`the ${call.call} answered ${status}, not 400`);
           await readOn(trial, edge.asked.length);
           return true;
         }

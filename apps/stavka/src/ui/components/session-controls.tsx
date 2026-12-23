@@ -88,7 +88,7 @@ export function PauseNotices(props: {
   );
 }
 
-/** Why the addon has stopped, and what to do, while the last call of the game was refused. */
+/** Why the last call of the game was refused, and what to do, until the game is accepted again. */
 export function RefusalNotice(props: { readonly summary: SessionSummary }) {
   const notice = refusalNotice(props.summary);
   return notice === null ? null : (

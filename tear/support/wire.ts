@@ -208,6 +208,7 @@ export interface Detail {
     readonly refusal?: {
       readonly call: string;
       readonly status: number;
+      readonly undecoded: boolean;
       readonly message: string;
     };
     /** How the game ended the epoch, as it first reported it. */

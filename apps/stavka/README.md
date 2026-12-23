@@ -253,7 +253,9 @@ when the next try is; `Reconnect now` reads at once. An ended session reads `FIN
 
 A game whose last call was refused reads `REFUSED` in the strip and `Refused` in the list of
 sessions, and a banner on both says when, the Commander's message and what to do (`refusalNotice` in
-`src/ui/session-view.ts`, also in the CLI): the addon stops on a refusal and does not try again.
+`src/ui/session-view.ts`, also in the CLI): the addon stops on a refusal and does not try again. The
+one exception is a tick the app could not read (`refusal.undecoded`): the addon builds it again, so
+the strip reads `TICK REFUSED` and the banner says to look at the server's log before a restart.
 
 Ages, the time a grant has left and a seat that reads `SILENT` go by the deployment's clock, which its
 answers carry (`serverNow` in `src/ui/format.ts`), on the page and in the CLI: the owner's own clock

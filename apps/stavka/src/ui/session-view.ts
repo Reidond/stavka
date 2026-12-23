@@ -10,6 +10,7 @@ import {
   type MatchDetail,
   type ModelPause,
   type ReceiptEntry,
+  type Refusal,
   type SessionDetail,
   type SessionSummary,
   type UnmatchedReceipt,
@@ -44,6 +45,10 @@ const HQ_GRANT_WINDOW =
 /** While no model answers, the bridge lends the seat and keeps asking (the same section of `mods/Stavka/README.md`). */
 const HQ_LENT =
   "The seat is lent to the game's AI commander: Stavka takes it back under the same grant once a model answers.";
+
+/** What the addon does with a native seat when the Commander gives it nothing usable (the same section). */
+const HQ_LENT_BY_ADDON =
+  "The addon lends the seat to the game's AI commander after three failed requests, and takes it back under the same grant once the Commander answers it again.";
 
 /**
  * A game that ticks every second or two and has been silent for this long has
@@ -466,7 +471,10 @@ export const hqControl = (
       detail: null,
       tone: "muted",
     };
-  if (summary.refusal !== undefined) return REFUSED_CONTROL;
+  if (summary.refusal !== undefined)
+    return isBuiltAgain(summary.refusal)
+      ? { ...TICK_REFUSED_CONTROL, detail: HQ_LENT_BY_ADDON }
+      : REFUSED_CONTROL;
   if (!summary.connected)
     return {
       word: "LAST KNOWN",
@@ -487,8 +495,7 @@ export const hqControl = (
     return {
       word: "SILENT",
       text: "The game sends no ticks: its own AI commander may have the seat.",
-      detail:
-        "The addon lends the seat to the game's AI commander after three failed requests, and takes it back under the same grant once the Commander answers it again.",
+      detail: HQ_LENT_BY_ADDON,
       tone: "warn",
     };
   if (summary.mode === "llm")
@@ -537,10 +544,21 @@ export const hqControl = (
   };
 };
 
+/** A tick the app could not read is the one refusal the addon does not stop on: it builds the tick again. */
+const isBuiltAgain = (refusal: Refusal): boolean => refusal.undecoded && refusal.call === "tick";
+
 /** Who commands a game that was refused: nobody, its addon has stopped. */
 const REFUSED_CONTROL = {
   word: "REFUSED",
   text: "The game was refused and its addon has stopped.",
+  detail: null,
+  tone: "warn",
+} as const;
+
+/** The same while the addon still tries: nobody until a tick is accepted. */
+const TICK_REFUSED_CONTROL = {
+  word: "TICK REFUSED",
+  text: "The game's last tick was refused; it gets no new orders until one is accepted.",
   detail: null,
   tone: "warn",
 } as const;
@@ -559,7 +577,8 @@ export const squadControl = (
 } => {
   if (summary.mission_ended)
     return { word: "ENDED", text: "Mission ended.", detail: null, tone: "muted" };
-  if (summary.refusal !== undefined) return REFUSED_CONTROL;
+  if (summary.refusal !== undefined)
+    return isBuiltAgain(summary.refusal) ? TICK_REFUSED_CONTROL : REFUSED_CONTROL;
   if (!summary.connected)
     return { word: "LAST KNOWN", text: "Disconnected; not live.", detail: null, tone: "muted" };
   switch (summary.mode) {
@@ -1098,16 +1117,20 @@ export const modeIsNow = (
   summary: Pick<SessionSummary, "mission_ended" | "connected" | "refusal">,
 ): boolean => summary.connected && !summary.mission_ended && summary.refusal === undefined;
 
-/** What the owner does once the addon has stopped on a refusal; `null` while the game is accepted. */
+/** What the owner does about a refusal, by whether the addon has stopped on it; `null` while the game is accepted. */
 export const refusalNotice = (summary: Pick<SessionSummary, "refusal">) => {
   const { refusal } = summary;
   if (refusal === undefined) return null;
   return {
     title: `The game was refused at ${dateTime(refusal.refused_at_ms)}`,
-    text: `The Commander answered its ${refusal.call} with HTTP ${refusal.status}: ${refusal.message}. The addon stops on that and does not connect again by itself. Restart the game server; that ends the running match. ${
-      refusal.status === 409
-        ? "If it is refused again, another server plays under this session id, or the clock of the host went back."
-        : "If it is refused again, install the build of the addon that fits this deployment."
+    text: `The Commander answered its ${refusal.call} with HTTP ${refusal.status}: ${refusal.message}. ${
+      isBuiltAgain(refusal)
+        ? "The addon builds the tick again by itself, at least once a minute. A refusal that stays means a script error on the game server, or a build of the addon that does not fit this deployment: look at the server's log first. If nothing changes within a few minutes, restart the game server; that ends the running match."
+        : `The addon stops on that and does not connect again by itself. Restart the game server; that ends the running match. ${
+            refusal.status === 409
+              ? "If it is refused again, another server plays under this session id, or the clock of the host went back."
+              : "If it is refused again, install the build of the addon that fits this deployment."
+          }`
     }`,
   };
 };

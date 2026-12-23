@@ -3483,10 +3483,10 @@ export const makeSessionEngine = Effect.gen(function* () {
     });
 
   /**
-   * One call of the game. The addon stops its bridge for good on a refusal, so
-   * the owner has to learn of it: it is kept after the refused operation, which
-   * changes nothing itself, and in the same turn of the lock, so that a call
-   * accepted later is not shown as refused.
+   * One call of the game. The addon stops its bridge for good on a refusal from
+   * here, so the owner has to learn of it: it is kept after the refused
+   * operation, which changes nothing itself, and in the same turn of the lock,
+   * so that a call accepted later is not shown as refused.
    */
   const game = <A>(call: GameCall, operation: Effect.Effect<A, EngineError>) =>
     locked(
@@ -3501,7 +3501,10 @@ export const makeSessionEngine = Effect.gen(function* () {
           return status === null
             ? Effect.void
             : quiet(
-                keepRefusal({ call, status, message: error.message }, error._tag === "StaleEpoch"),
+                keepRefusal(
+                  { call, status, undecoded: false, message: error.message },
+                  error._tag === "StaleEpoch",
+                ),
               );
         }),
       ),
@@ -4256,9 +4259,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         return ack;
       }),
     undecoded: (call) =>
-      locked(keepRefusal({ call, status: 400, message: undecodedMessage(call) })).pipe(
-        Effect.as(ACK),
-      ),
+      locked(
+        keepRefusal({ call, status: 400, undecoded: true, message: undecodedMessage(call) }),
+      ).pipe(Effect.as(ACK)),
     getSession: locked(getSession),
     grantAi: (request) => locked(grantAi(request)),
     revokeAi: locked(revokeAi),
