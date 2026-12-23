@@ -124,12 +124,19 @@ type Outcome<A> =
       readonly sent?: false;
     };
 
+const NOTHING: Usage = { input_tokens: 0, output_tokens: 0 };
+
 interface Meter {
   input_tokens: number;
   output_tokens: number;
+  /**
+   * The most the attempt that was sent can be charged with. It stays when the
+   * call ends before the attempt does: the provider may still charge for it.
+   */
+  open: Usage;
 }
 
-const meter = (): Meter => ({ input_tokens: 0, output_tokens: 0 });
+const meter = (): Meter => ({ ...NOTHING, open: NOTHING });
 const charge = (target: Meter, usage: Usage): void => {
   target.input_tokens += usage.input_tokens;
   target.output_tokens += usage.output_tokens;
@@ -199,6 +206,26 @@ const observationOf = (
   }
 };
 
+/**
+ * Makes one attempt, which is open from when it is sent, and not while it waits
+ * for that, until the provider or the gateway has answered it.
+ */
+const attempted = <A>(
+  usage: Meter,
+  ceiling: Usage,
+  attempt: (started: () => void) => Effect.Effect<A, BackendError>,
+): Effect.Effect<A, BackendError> => {
+  const answered = Effect.sync(() => {
+    usage.open = NOTHING;
+  });
+  return attempt(() => {
+    usage.open = ceiling;
+  }).pipe(
+    Effect.tap(() => answered),
+    Effect.tapError((error) => (error._tag === "BackendTimeout" ? Effect.void : answered)),
+  );
+};
+
 const settle = <A>(
   effect: Effect.Effect<Outcome<A>, BackendError>,
   usage: Meter,
@@ -207,7 +234,7 @@ const settle = <A>(
     Effect.catch((error) => {
       if (error._tag === "ReplayMiss") return Effect.fail(error);
       if (error._tag === "BackendInvalid" || error._tag === "BackendFailed") {
-        charge(usage, error.usage ?? meter());
+        charge(usage, error.usage ?? NOTHING);
       }
       return Effect.succeed<Outcome<A>>(outcomeOfError(error));
     }),
@@ -296,10 +323,10 @@ export const InferenceServiceLive = Layer.effect(
       run: (usage: Meter) => Effect.Effect<Outcome<A>, ReplayMiss>,
     ) =>
       Effect.gen(function* () {
-        const usage = meter();
+        const measured = meter();
         const started = yield* Clock.currentTimeMillis;
         const outcome = yield* Effect.raceFirst(
-          run(usage),
+          run(measured),
           passed(deadline).pipe(
             Effect.map((ms): Outcome<A> => ({
               status: "timeout",
@@ -308,12 +335,15 @@ export const InferenceServiceLive = Layer.effect(
           ),
         );
         const finished = yield* Clock.currentTimeMillis;
-        return { outcome, usage, latency_ms: Math.max(0, finished - started) };
+        const { open, ...usage } = measured;
+        return { outcome, usage, open, latency_ms: Math.max(0, finished - started) };
       });
 
     const classifyWith = (model: string, request: ClassifyRequest) => (usage: Meter) =>
       settle(
-        backend.classify({ model, request }).pipe(
+        attempted(usage, backend.classifyCeiling({ model, request }), (started) =>
+          backend.classify({ model, request }, started),
+        ).pipe(
           Effect.map((output): Outcome<Readonly<Record<string, Answer>>> => {
             charge(usage, output.usage);
             const problem = answersProblem(request.questions, output.answers);
@@ -339,8 +369,11 @@ export const InferenceServiceLive = Layer.effect(
         repairs: 0 | 1,
       ) =>
       (usage: Meter) => {
-        const attempt = (repair: { previous: string; problems: ReadonlyArray<string> } | null) =>
-          backend.decide(repair === null ? { model, request } : { model, request, repair }).pipe(
+        const attempt = (repair: { previous: string; problems: ReadonlyArray<string> } | null) => {
+          const asked = repair === null ? { model, request } : { model, request, repair };
+          return attempted(usage, backend.decideCeiling(asked), (started) =>
+            backend.decide(asked, started),
+          ).pipe(
             Effect.map((output) => {
               charge(usage, output.usage);
               return { text: output.text, checked: check(output.text) };
@@ -356,6 +389,7 @@ export const InferenceServiceLive = Layer.effect(
               return Effect.succeed({ text: "", checked });
             }),
           );
+        };
         const outcomeOf = (last: {
           readonly checked: ReturnType<typeof check>;
         }): Outcome<unknown> =>
@@ -407,7 +441,7 @@ export const InferenceServiceLive = Layer.effect(
         });
       });
 
-    const spendOf = (model: string, usage: Meter): number | undefined => {
+    const spendOf = (model: string, usage: Usage): number | undefined => {
       const price = config.prices[model];
       if (price === undefined) return undefined;
       // USD per million tokens is 1000 nano-dollars per token.
@@ -415,6 +449,19 @@ export const InferenceServiceLive = Layer.effect(
         (usage.input_tokens * price.input + usage.output_tokens * price.output) * 1000,
       );
     };
+
+    /**
+     * What a call that has ended counts for: what it was charged with, and for
+     * an attempt that was not answered (`open`) the most that can cost. A call
+     * with such an attempt is recorded as `lost`.
+     */
+    const counted = (held: number, model: string, usage: Usage, open: Usage) =>
+      Effect.gen(function* () {
+        const unknown = spendOf(model, open) ?? 0;
+        const spend_nano_usd = (spendOf(model, usage) ?? 0) + unknown;
+        if (unknown > 0) yield* usageRepository.lose(held, spend_nano_usd);
+        return { ...usage, calls: 1, spend_nano_usd };
+      });
 
     /**
      * Makes a call under its daily cap, or refuses it. What a call cost is
@@ -427,7 +474,7 @@ export const InferenceServiceLive = Layer.effect(
     const underCap = <A, E>(
       open: OpenCall,
       capUsd: number,
-      call: Effect.Effect<A, E>,
+      call: (held: number) => Effect.Effect<A, E>,
       refused: (outcome: Outcome<never>) => A,
     ): Effect.Effect<A, E | RepositoryError> => {
       const name = open.capped === "probes" ? "probes" : `tier ${open.capped}`;
@@ -436,7 +483,7 @@ export const InferenceServiceLive = Layer.effect(
         usageRepository.hold(open, capUsd * NANO_USD),
         ({ held, spent_nano_usd }) =>
           held !== null
-            ? call
+            ? call(held)
             : Effect.succeed(
                 refused({
                   status: "limited",
@@ -495,7 +542,7 @@ export const InferenceServiceLive = Layer.effect(
           const now = yield* Clock.currentTimeMillis;
           const day = dayOf(now);
           const refused = (outcome: Outcome<Value>) =>
-            options.shape(outcome, { model: "", latency_ms: 0, usage: meter() });
+            options.shape(outcome, { model: "", latency_ms: 0, usage: NOTHING });
 
           const mapping = yield* tiersRepository.read;
           const saved: SavedTier | null = Option.match(mapping, {
@@ -508,14 +555,14 @@ export const InferenceServiceLive = Layer.effect(
               message: `tier ${request.tier} has no saved model; save a probed mapping with PUT /v1/tiers`,
             });
           }
-          if (spendOf(saved.model, meter()) === undefined) {
+          if (spendOf(saved.model, NOTHING) === undefined) {
             return refused({
               status: "failed",
               message: `no price is configured for ${saved.model}, so its spend cap cannot be enforced`,
             });
           }
-          const call = Effect.gen(function* () {
-            const { outcome, usage, latency_ms } = yield* timed(
+          const call = Effect.fnUntraced(function* (held: number) {
+            const { outcome, usage, open, latency_ms } = yield* timed(
               deadline,
               options.call(saved.model),
             );
@@ -523,10 +570,7 @@ export const InferenceServiceLive = Layer.effect(
               day,
               tier: request.tier,
               model: saved.model,
-              calls: 1,
-              input_tokens: usage.input_tokens,
-              output_tokens: usage.output_tokens,
-              spend_nano_usd: spendOf(saved.model, usage) ?? 0,
+              ...(yield* counted(held, saved.model, usage, open)),
             });
             yield* observe("call", saved.model, outcome, now + latency_ms);
             // Metadata only: never the state, the input or the model's output.
@@ -596,7 +640,7 @@ export const InferenceServiceLive = Layer.effect(
           status: "timeout",
           message: `no answer within ${request.deadline_ms} ms; the call goes on for another request with this request_id and a later deadline; repeat it to read the result once it is stored`,
         },
-        { model: "", latency_ms: request.deadline_ms, usage: meter() },
+        { model: "", latency_ms: request.deadline_ms, usage: NOTHING },
       );
 
       const key = `${operation}:${request.request_id}`;
@@ -772,15 +816,12 @@ export const InferenceServiceLive = Layer.effect(
       const day = dayOf(now);
       const ms = PROBE_DEADLINE_MS[operation];
       const deadline: Deadline = { at: now + ms, ms };
-      const call = Effect.gen(function* () {
-        const { outcome, usage, latency_ms } = yield* timed(() => deadline, run);
+      const call = Effect.fnUntraced(function* (held: number) {
+        const { outcome, usage, open, latency_ms } = yield* timed(() => deadline, run);
         yield* usageRepository.addProbe({
           day,
           model,
-          calls: 1,
-          input_tokens: usage.input_tokens,
-          output_tokens: usage.output_tokens,
-          spend_nano_usd: spendOf(model, usage) ?? 0,
+          ...(yield* counted(held, model, usage, open)),
         });
         return { outcome, latency_ms };
       });

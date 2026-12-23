@@ -31,6 +31,8 @@ export type AiRun = (
     readonly signal: AbortSignal;
     /** How long the call may wait to be started. */
     readonly startWithinMs?: number;
+    /** Called when it is started. */
+    readonly started?: () => void;
   },
 ) => Promise<unknown>;
 
@@ -74,7 +76,7 @@ const LOCATION_REFUSED_CODE = "2054";
 const UNAUTHENTICATED_CODES = new Set([
   "2009", // provider rejected the stored key
   "2044", // provider credentials required and none stored
-  "2049", // Unified Billing not available (gateway authentication off)
+  "2049", // Unified Billing not available and no provider key; for an empty balance see below
 ]);
 // A provider that does not serve the region answers HTTP 451. Through the
 // gateway that arrived as the generic code 7003 with the provider's sentence
@@ -89,7 +91,9 @@ const REGION_REFUSED =
 // not its status, and no gateway code is documented for it, so it is
 // recognised by that type, also behind a generic code. The same goes for the
 // provider's own rate limit (HTTP 429) and its refusal of the key (HTTP 401).
-const PROVIDER_BALANCE_EMPTY = /\bbilling_error\b/;
+// The gateway says that its own balance is empty under 2049 as well, whose
+// other causes are about the key, so that is recognised by its text too.
+const BALANCE_EMPTY = /\bbilling_error\b|\binsufficient balance\b/i;
 const PROVIDER_RATE_LIMIT = /\brate_limit_error\b/;
 const PROVIDER_KEY_REJECTED = /\bauthentication_error\b/;
 
@@ -127,7 +131,7 @@ export const backendErrorFromThrown = (thrown: unknown): BackendError => {
       message: explained(REGION_REFUSED_ADVICE, raw),
     });
   }
-  if (PROVIDER_BALANCE_EMPTY.test(raw)) {
+  if (BALANCE_EMPTY.test(raw)) {
     return new BackendLimited({ reason: "usage", reset_at_ms: null, message });
   }
   if (PROVIDER_RATE_LIMIT.test(raw)) {
@@ -452,13 +456,19 @@ export const WorkersAiBackendLive = Layer.effect(
     // started from such a request. So every call, Jev or Anthropic, classify,
     // decide or probe, is started detached, and waits for that start for a
     // bounded part of its deadline. Nothing here can call from the request.
-    const runDetached = (id: string, inputs: Record<string, unknown>, deadlineMs: number) =>
+    const runDetached = (
+      id: string,
+      inputs: Record<string, unknown>,
+      deadlineMs: number,
+      started: () => void,
+    ) =>
       Effect.tryPromise({
         try: (signal) =>
           ai.runDetached(id, inputs, {
             gateway: { id: config.gatewayId },
             signal,
             startWithinMs: startWithinMs(deadlineMs),
+            started,
           }),
         catch: backendErrorFromThrown,
       });
@@ -468,8 +478,9 @@ export const WorkersAiBackendLive = Layer.effect(
       model: string,
       inputs: Record<string, unknown>,
       deadlineMs: number,
+      started: () => void,
     ) {
-      const raw = yield* runDetached(model, inputs, deadlineMs);
+      const raw = yield* runDetached(model, inputs, deadlineMs, started);
       const usage = usageOf(raw);
       const decoded = Schema.decodeUnknownOption(AnthropicResponse)(raw);
       if (decoded._tag === "None") {
@@ -511,11 +522,15 @@ export const WorkersAiBackendLive = Layer.effect(
         structuredOutput: config.structuredOutput,
       });
 
-    const classifyAnthropic = Effect.fnUntraced(function* (call: ClassifyCall) {
+    const classifyAnthropic = Effect.fnUntraced(function* (
+      call: ClassifyCall,
+      started: () => void,
+    ) {
       const { text, usage } = yield* anthropicTurn(
         call.model,
         classifyBody(call),
         call.request.deadline_ms,
+        started,
       );
       const reply = classifyAnswers(text, call.request.questions);
       if (!reply.valid) {
@@ -524,10 +539,13 @@ export const WorkersAiBackendLive = Layer.effect(
       return { answers: reply.answers, usage };
     });
 
-    const classify = Effect.fn("WorkersAi.classify")(function* (call: ClassifyCall) {
+    const classify = Effect.fn("WorkersAi.classify")(function* (
+      call: ClassifyCall,
+      started: () => void,
+    ) {
       const target = jevTarget(call.model);
       if (target === undefined) {
-        if (ANTHROPIC_ID.test(call.model)) return yield* classifyAnthropic(call);
+        if (ANTHROPIC_ID.test(call.model)) return yield* classifyAnthropic(call, started);
         return yield* new BackendFailed({
           sent: false,
           message:
@@ -535,7 +553,7 @@ export const WorkersAiBackendLive = Layer.effect(
             "(expected typesafe/jev-<version> or anthropic/claude-<model>)",
         });
       }
-      const raw = yield* runDetached(target.id, jevBody(call), call.request.deadline_ms);
+      const raw = yield* runDetached(target.id, jevBody(call), call.request.deadline_ms, started);
       const unwrapped = jevResponseBody(raw, target.id);
       if ("failure" in unwrapped) return yield* unwrapped.failure;
       const usage = usageOf(unwrapped.body);
@@ -568,14 +586,14 @@ export const WorkersAiBackendLive = Layer.effect(
       return { answers, usage };
     });
 
-    const decide = Effect.fn("WorkersAi.decide")(function* (call: DecideCall) {
+    const decide = Effect.fn("WorkersAi.decide")(function* (call: DecideCall, started: () => void) {
       if (!ANTHROPIC_ID.test(call.model)) {
         return yield* new BackendFailed({
           sent: false,
           message: `${call.model} is not a decide model (expected anthropic/claude-<model>)`,
         });
       }
-      return yield* anthropicTurn(call.model, decideBody(call), call.request.deadline_ms);
+      return yield* anthropicTurn(call.model, decideBody(call), call.request.deadline_ms, started);
     });
 
     return {

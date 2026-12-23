@@ -26,6 +26,10 @@
 //                       agent, or a tunnel in front of one) and fails it like
 //                       a tunnel that is down while none is set.
 //                       `HOST_AGENT_BEARER` is a test value made at boot.
+//   Alarm               An alarm can be late, as Cloudflare documents of its own: a
+//                       request to the inference Worker with the header
+//                       `tear-late-alarm` holds that Worker's alarms back for so
+//                       many milliseconds.
 //   Eviction            On request every Durable Object stops as it is and
 //                       starts again from its storage with the next request.
 //   Assets              The built UI (`pnpm build`), served as the app's
@@ -133,6 +137,35 @@ const appAssets = (() => {
 })();
 const commander = service("services/commander", "dist/index.js");
 const inference = service("services/inference", "dist/index.js");
+
+/** The inference bundle as it is, behind the platform's alarm that a request can hold back. */
+const inferenceWorker = (() => {
+  const { scriptPath, ...worker } = inference.worker;
+  const store = inference.config.durable_objects.bindings[0].class_name;
+  const contents = `
+    import worker, { ${store} as Store } from "./index.js";
+    export default worker;
+    export class ${store} extends Store {
+      #heldUntil = 0;
+      fetch(request) {
+        const late = Number(request.headers.get("tear-late-alarm"));
+        if (late > 0) this.#heldUntil = Date.now() + late;
+        return super.fetch(request);
+      }
+      async alarm() {
+        const left = this.#heldUntil - Date.now();
+        if (left > 0) await new Promise((done) => setTimeout(done, left));
+        return super.alarm();
+      }
+    }`;
+  return {
+    ...worker,
+    modules: [
+      { type: "ESModule", path: join(worker.modulesRoot, "late-alarm.mjs"), contents },
+      { type: "ESModule", path: scriptPath },
+    ],
+  };
+})();
 
 // --- stand-ins ---------------------------------------------------------------
 
@@ -370,7 +403,7 @@ const options = {
       bindings: { ...commander.vars, ...JSON.parse(process.env.COMMANDER_VARS ?? "{}") },
     },
     {
-      ...inference.worker,
+      ...inferenceWorker,
       bindings: inference.vars,
       // What a service binding reaches, on a socket of its own for the tests.
       unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],

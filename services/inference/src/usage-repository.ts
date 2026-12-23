@@ -45,8 +45,14 @@ export interface UsageRepositoryShape {
     { readonly held: number | null; readonly spent_nano_usd: number },
     RepositoryError
   >;
+  /**
+   * The call ended and what it cost was not learned: it was added to the usage
+   * at this much, and `lost` counts it.
+   */
+  readonly lose: (held: number, spend_nano_usd: number) => Effect.Effect<void, RepositoryError>;
+  /** The call ended; one that was lost stays recorded as such. */
   readonly release: (held: number) => Effect.Effect<void, RepositoryError>;
-  /** Of the usage, the calls that were open when the object stopped. */
+  /** Of the usage, the calls whose cost was not learned. */
   readonly lost: (range: {
     readonly from: string | undefined;
     readonly to: string | undefined;
@@ -226,9 +232,17 @@ export const UsageRepositoryLive = Layer.effect(
           )[0];
           return { held: row?.id ?? null, spent_nano_usd };
         }),
+      lose: (held, spend_nano_usd) =>
+        repositoryEffect("usage.lose", () => {
+          sql.exec(
+            `UPDATE open_call SET lost = 1, ceiling_nano_usd = ? WHERE id = ?`,
+            spend_nano_usd,
+            held,
+          );
+        }),
       release: (held) =>
         repositoryEffect("usage.release", () => {
-          sql.exec(`DELETE FROM open_call WHERE id = ?`, held);
+          sql.exec(`DELETE FROM open_call WHERE id = ? AND lost = 0`, held);
         }),
       lost: ({ from, to }) =>
         repositoryEffect("usage.lost", () => {

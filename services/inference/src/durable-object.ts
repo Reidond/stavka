@@ -52,9 +52,16 @@ export class InferenceStore {
     const backend = WorkersAiBackendLive.pipe(
       Layer.provide(
         Layer.succeed(AiBinding, {
-          // The binding gets its own options only: the wait bound is ours.
-          runDetached: (model, inputs, { gateway, signal, startWithinMs }) =>
-            detached.run(() => run(model, inputs, { gateway, signal }), signal, startWithinMs),
+          // The binding gets its own options only: the others are ours.
+          runDetached: (model, inputs, { gateway, signal, startWithinMs, started }) =>
+            detached.run(
+              () => {
+                started?.();
+                return run(model, inputs, { gateway, signal });
+              },
+              signal,
+              startWithinMs,
+            ),
         }),
       ),
       Layer.provide(InferenceConfigLive),
