@@ -49,6 +49,33 @@ export const runCommand = (cwd: string) => (command: ProcessCommand) =>
 export const runSequentially = (cwd: string, commands: ReadonlyArray<ProcessCommand>) =>
   Effect.forEach(commands, runCommand(cwd), { discard: true });
 
+/** How a command ended and what it printed, for one whose failure is an answer too. */
+export interface Answer {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Run one command and return how it ended. It asks nothing and prints nothing itself. */
+export const captureAnswer = (cwd: string, command: ProcessCommand) =>
+  Effect.gen(function* () {
+    const handle = yield* ChildProcess.make(command.executable, command.arguments, {
+      cwd,
+      detached: false,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr] = yield* Effect.all(
+      [
+        Stream.mkString(Stream.decodeText(handle.stdout)),
+        Stream.mkString(Stream.decodeText(handle.stderr)),
+      ],
+      { concurrency: 2 },
+    );
+    return { exitCode: Number(yield* handle.exitCode), stdout, stderr } satisfies Answer;
+  }).pipe(Effect.scoped, Effect.catchTag("PlatformError", notRun(command.label)));
+
 /** Run one command and return what it printed, trimmed. Its stderr is inherited. */
 export const captureOutput = (cwd: string, command: ProcessCommand) =>
   Effect.gen(function* () {
