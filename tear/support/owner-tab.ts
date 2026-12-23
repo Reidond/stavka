@@ -47,7 +47,9 @@ export type Call =
   | { readonly as: "press"; readonly name: string }
   | { readonly as: "fault"; readonly requests: Requests; readonly link: Link }
   /** `ms` of the tab's own time pass. */
-  | { readonly as: "wait"; readonly ms: number };
+  | { readonly as: "wait"; readonly ms: number }
+  /** The same at once, without a tick of the game meanwhile, and the tab has read the session again. */
+  | { readonly as: "later"; readonly ms: number };
 
 export interface Snap {
   readonly look: Look;
@@ -204,6 +206,8 @@ const summaryOf = async (trial: Trial): Promise<Detail["summary"] | null> => {
   return reply.status === 200 ? (reply.body as Detail).summary : null;
 };
 
+const isSession = (path: string): boolean => path.endsWith(`/factions/${FACTION}`);
+
 const inWarRoom = (look: Look): boolean => look.path.startsWith("/sessions/");
 
 /**
@@ -341,6 +345,17 @@ export const ownerTabHost = (
         case "wait":
           await sleep(call.ms / trial.speed);
           return true;
+        case "later": {
+          const before = edge.asked.length;
+          await trial.tab.later(call.ms);
+          const deadline = Date.now() + SHOWN_WITHIN_MS;
+          while (!edge.asked.slice(before).some((read) => isSession(read.path) && !read.open)) {
+            if (Date.now() > deadline) throw new Error("the tab never read the session again");
+            await sleep(50);
+          }
+          await trial.tab.rest();
+          return true;
+        }
       }
     },
     async observe(trial) {

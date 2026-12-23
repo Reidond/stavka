@@ -96,7 +96,7 @@ export default test<Act, State, { page: typeof page }>({
           ? "This mission is not covered: the grant expired before it began."
           : grant.later_missions === true
             ? (grant.missions?.length ?? 0) > 1
-              ? "Covered: from "
+              ? /Covered: (\d+ before, \d+ requests; )?from /
               : /Later missions (too|are not covered any more)/
             : "This mission only.";
     assert(

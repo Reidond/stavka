@@ -197,6 +197,21 @@ export const SessionSummary = Schema.Struct({
 });
 export type SessionSummary = typeof SessionSummary.Type;
 
+/** How many earlier matches a session keeps. */
+export const EARLIER_MATCH_LIMIT = 20;
+
+/** What is kept of a match, one mission epoch, after the game has started the next one. */
+export const EarlierMatch = Schema.Struct({
+  mission_epoch: Natural,
+  map_name: Text,
+  last_tick_at_ms: Schema.NullOr(EpochMs),
+  /** As in `SessionSummary`: absent when the game reported no end. */
+  outcome: SessionSummary.fields.outcome,
+  /** The log it had, newest first. */
+  notes: Schema.Array(SessionNote).check(Schema.isMaxLength(SESSION_NOTE_LIMIT)),
+});
+export type EarlierMatch = typeof EarlierMatch.Type;
+
 export const SessionList = Schema.Struct({ sessions: Schema.Array(SessionSummary) });
 export type SessionList = typeof SessionList.Type;
 
@@ -492,6 +507,14 @@ export const SessionDetail = Schema.Struct({
    */
   notes: Schema.optionalKey(
     Schema.Array(SessionNote).check(Schema.isMaxLength(SESSION_NOTE_LIMIT)),
+  ),
+  /**
+   * The matches played before the current mission epoch, newest first, at most
+   * `EARLIER_MATCH_LIMIT`. `notes` above are of the current epoch only.
+   * Optional as above.
+   */
+  earlier_matches: Schema.optionalKey(
+    Schema.Array(EarlierMatch).check(Schema.isMaxLength(EARLIER_MATCH_LIMIT)),
   ),
   /**
    * The native commander seat as the game last reported it: who holds it, the

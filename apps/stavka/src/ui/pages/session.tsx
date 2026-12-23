@@ -1,4 +1,9 @@
-import type { DecisionEntry, ReceiptEntry, SessionDetail } from "@stavka/commander-api";
+import type {
+  DecisionEntry,
+  ReceiptEntry,
+  SessionDetail,
+  SessionNote,
+} from "@stavka/commander-api";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Effect } from "effect";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
@@ -25,7 +30,7 @@ import { Button } from "../kit/button";
 import { cn, label, type Tone } from "../kit/cn";
 import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { segment, Segmented } from "../kit/form";
-import { PageHeader, Pane, Panel, Table } from "../kit/layout";
+import { PageHeader, Pane, Panel, SectionLabel, Table } from "../kit/layout";
 import { Markdown } from "../kit/markdown";
 import { finalView, type LiveView, liveView } from "../live-view";
 import { RouteLink } from "../router";
@@ -39,6 +44,7 @@ import {
   decisionsCutText,
   decisionsTabLabel,
   earlierEpoch,
+  earlierMatchText,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
   hqOptionRows,
@@ -52,6 +58,7 @@ import {
   HQ_EXECUTION_NOT_REPORTED,
   nativeHqOf,
   olderDecisions,
+  orderOutcomeText,
   playerHeldCount,
   playerHold,
   playersText,
@@ -183,7 +190,7 @@ function Decision(props: {
                           {order.group_id === null ? null : (
                             <span className="font-mono text-fg-muted">{order.group_id}</span>
                           )}
-                          <Badge tone={outcomeTone[outcome]}>{outcome}</Badge>
+                          <Badge tone={outcomeTone[outcome]}>{orderOutcomeText(outcome)}</Badge>
                           {reason === null ? null : <span className="text-fg-muted">{reason}</span>}
                         </div>
                         <p className="mx-0 mt-1 mb-0 text-sm">
@@ -438,20 +445,10 @@ function Debrief(props: {
   );
 }
 
-/** The session's own notes: mode changes with their cause, grants, disconnects. */
-function SessionLog(props: { readonly notes: SessionDetail["notes"] }) {
-  const notes = props.notes;
-  if (notes === undefined || notes.length === 0) {
-    return (
-      <Empty
-        title="Nothing logged yet"
-        description="Mode changes with their cause, grants and disconnects appear here, newest first."
-      />
-    );
-  }
+function Notes(props: { readonly notes: ReadonlyArray<SessionNote> }) {
   return (
-    <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0">
-      {notes.map((note, index) => (
+    <ol className="m-0 list-none p-0">
+      {props.notes.map((note, index) => (
         <li
           key={`${note.at_ms}-${index}`}
           className="flex gap-3 border-b border-line px-3 py-1.5 text-sm last:border-b-0"
@@ -463,6 +460,35 @@ function SessionLog(props: { readonly notes: SessionDetail["notes"] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/**
+ * The session's own notes: mode changes with their cause, grants, disconnects.
+ * Below this match's, each earlier match with its result and its notes.
+ */
+function SessionLog(props: { readonly detail: Pick<SessionDetail, "notes" | "earlier_matches"> }) {
+  const { notes = [], earlier_matches: earlier = [] } = props.detail;
+  if (notes.length === 0 && earlier.length === 0) {
+    return (
+      <Empty
+        title="Nothing logged yet"
+        description="Mode changes with their cause, grants and disconnects appear here, newest first."
+      />
+    );
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+      <Notes notes={notes} />
+      {earlier.map((match) => (
+        <section key={match.mission_epoch}>
+          <div className="border-y border-line px-3 py-2">
+            <SectionLabel>{earlierMatchText(match)}</SectionLabel>
+          </div>
+          <Notes notes={match.notes} />
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -525,12 +551,14 @@ function LiveCell(props: { readonly view: LiveView; readonly onReconnect: () => 
  */
 function ControlStrip(props: {
   readonly detail: SessionDetail;
+  readonly readAt: number;
   readonly live: LiveView;
   readonly now: number;
   readonly onChanged: () => void;
 }) {
   const { summary, mission, resources } = props.detail;
-  const holder = summary.hq_mode === true ? hqControl(props.detail) : squadControl(summary);
+  const holder =
+    summary.hq_mode === true ? hqControl(props.detail, props.readAt) : squadControl(summary);
   const mode = modeWord[summary.mode];
   return (
     <section
@@ -686,10 +714,10 @@ function Roster(props: {
 }
 
 /** The game's own commander seat on a native-seat session: who holds it, what it allows, what Stavka made. */
-function HqSeat(props: { readonly detail: SessionDetail }) {
+function HqSeat(props: { readonly detail: SessionDetail; readonly readAt: number }) {
   const hq = props.detail.hq;
   const tasks = hq === undefined ? [] : hqTaskRows(hq, props.detail.objectives);
-  const control = hqControl(props.detail);
+  const control = hqControl(props.detail, props.readAt);
   return (
     <Panel
       title="Native commander seat"
@@ -766,6 +794,7 @@ const Workspace = memo(function Workspace(props: {
   readonly sessionId: string;
   readonly faction: string;
   readonly detail: SessionDetail;
+  readonly readAt: number;
 }) {
   const { detail } = props;
   const { summary } = detail;
@@ -797,7 +826,7 @@ const Workspace = memo(function Workspace(props: {
           className="h-96 lg:h-auto lg:flex-3"
         />
         {summary.hq_mode === true ? (
-          <HqSeat detail={detail} />
+          <HqSeat detail={detail} readAt={props.readAt} />
         ) : (
           <Panel
             title="Groups"
@@ -872,7 +901,7 @@ const Workspace = memo(function Workspace(props: {
           />
         </TabsPanel>
         <TabsPanel value="log" className={panel}>
-          <SessionLog notes={detail.notes} />
+          <SessionLog detail={detail} />
         </TabsPanel>
       </Tabs>
     </div>
@@ -934,6 +963,7 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
     );
   }
   const data = detail.data;
+  const readAt = detail.updatedAt ?? now;
   const { summary } = data;
   const read = liveView(
     {
@@ -967,9 +997,20 @@ export function SessionPage(props: { readonly sessionId: string; readonly factio
             error={detail.error}
           />
         )}
-        <ControlStrip detail={data} live={live} now={now} onChanged={detail.refresh} />
+        <ControlStrip
+          detail={data}
+          readAt={readAt}
+          live={live}
+          now={now}
+          onChanged={detail.refresh}
+        />
         <PauseNotices summary={summary} now={now} />
-        <Workspace sessionId={props.sessionId} faction={props.faction} detail={data} />
+        <Workspace
+          sessionId={props.sessionId}
+          faction={props.faction}
+          detail={data}
+          readAt={readAt}
+        />
       </div>
     </>
   );
