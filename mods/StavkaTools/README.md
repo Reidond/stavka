@@ -458,7 +458,10 @@ simulated (`SetFactionCommander` with an id no player has), offline:
 `-stavkaSmokeHqHandbackCase drive` takes the role only while the truck is on
 its way, `layout` only with a paid layout partly built; without it both run in
 one match. `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
-fixture answers `degraded`, then `llm` again. `-stavkaSmokeHqFaction US|USSR`
+fixture answers `degraded`, then `llm` again, after 25 s or
+`-stavkaSmokeHqHandbackLent N`. For less than 300 s the same squad must go on
+with the same task. With `visit` a player also takes the role and leaves it
+while the seat is lent, and the squad's lease must end at once. `-stavkaSmokeHqFaction US|USSR`
 (default US) and `-stavkaSmokeMinutes N` (default 40) are as in the other runs.
 The result is `<profile>/profile/stavka-hq-handback-smoke-result.json`.
 

@@ -198,6 +198,9 @@ class StavkaHqSquads
   // An idle squad in a vehicle is told to get out this often, this many times.
   static const float GET_OUT_SECONDS = 30;
   static const int GET_OUT_TRIES = 3;
+  // A leased squad and its truck wait this long for a seat that is only lent.
+  // A Commander without a model is back after two minutes or more.
+  static const float LENT_SECONDS = 300;
   static const float SPAWN_SEARCH = 40;
   static const float SPAWN_CLEAR = 4;
   // The approach is a plain move into the seizing area; the squad then
@@ -218,6 +221,7 @@ class StavkaHqSquads
   ref array<ref StavkaHqSquad> squads = {};
   ref map<string, ref StavkaHqTask> tasks = new map<string, ref StavkaHqTask>();
   bool suspended;
+  float suspendedAt;
   bool stopped;
   int sequence;
   float nextRecruit;
@@ -433,6 +437,16 @@ class StavkaHqSquads
     else Log("task " + taskId + " on " + BaseLabel(base) + " (" + task.verdict + "): the game requires a player in this base's area to seize it; AI squads alone will not take it, so no squad is sent and nothing is spent.");
   }
 
+  // The seat is only lent (StavkaHq.Lent), for less than LENT_SECONDS: leases
+  // go on, and whoever holds one gives no order until the seat is back.
+  static bool Lent(string engineFaction)
+  {
+    StavkaHq hq = StavkaHq.ForFaction(engineFaction);
+    StavkaHqSquads executor = Running(engineFaction);
+    if (!hq || !executor || !hq.Lent()) return false;
+    return !executor.suspended || Now() - executor.suspendedAt < LENT_SECONDS;
+  }
+
   // Control is the seat's: held, granted, not released, no player commander.
   bool InControl(StavkaHq hq)
   {
@@ -454,7 +468,7 @@ class StavkaHqSquads
     {
       string why = "Stavka is not in control of the seat";
       if (hq.seat == "player") why = "a player holds the " + faction + " commander role";
-      Suspend(why);
+      Suspend(why, Lent(faction));
     }
     else
     {
@@ -1725,16 +1739,29 @@ class StavkaHqSquads
 
   // ---------------------------------------------------------------- control
 
-  void Suspend(string why)
+  // `lent`: leased squads stay with their lessee. The leases end when a player
+  // takes the role or the grant ends meanwhile, or after LENT_SECONDS.
+  void Suspend(string why, bool lent = false)
   {
-    if (suspended || stopped) return;
+    if (stopped) return;
+    if (!lent)
+    {
+      foreach (StavkaHqSquad leased : squads)
+      {
+        if (leased.phase != "leased") continue;
+        EndLease(leased, "suspended");
+        leased.phase = "suspended";
+      }
+    }
+    if (suspended) return;
     suspended = true;
+    suspendedAt = Now();
     int cleared;
     foreach (StavkaHqSquad squad : squads)
     {
+      if (squad.phase == "leased") continue;
       if (squad.waypoint) cleared++;
       ClearOwn(squad);
-      if (squad.phase == "leased") EndLease(squad, "suspended");
       if (squad.phase != "player" && squad.phase != "lost" && squad.phase != "outside") squad.phase = "suspended";
     }
     Log("suspended (" + why + "); " + cleared.ToString() + " Stavka waypoints removed, " + squads.Count().ToString() + " squads stay in the world.");

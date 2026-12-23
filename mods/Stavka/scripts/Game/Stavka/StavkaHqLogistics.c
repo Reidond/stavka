@@ -996,7 +996,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   }
 
   // Control lapsed (seat poll pending, capability withdrawn): this file's
-  // waypoints come off at once; after PAUSE_SECONDS the lease goes back too.
+  // waypoints come off at once; after PAUSE_SECONDS the lease goes back too,
+  // but not while the seat is only lent (StavkaHqSquads.Lent).
   protected void Pause(StavkaHqDelivery delivery)
   {
     if (delivery.stage != "paused")
@@ -1020,7 +1021,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     delivery.idle += TICK_SECONDS;
-    if (delivery.idle >= PAUSE_SECONDS) ReturnLease(delivery);
+    if (delivery.idle >= PAUSE_SECONDS && !StavkaHqSquads.Lent(delivery.faction)) ReturnLease(delivery);
     Capacity(delivery);
   }
 
@@ -1031,6 +1032,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   protected void Resume(StavkaHqDelivery delivery)
   {
     string stage = delivery.resume;
+    StavkaHqConstruction.DeliveryGoesOn(delivery.faction, delivery.taskId);
     Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + " resumes at " + stage + ".", LogLevel.NORMAL);
     if (stage == "crew" || stage == "walk")
     {
