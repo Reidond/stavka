@@ -76,6 +76,7 @@ import {
   ATTACK_STALLED,
   currentOrders,
   isHeldUp,
+  positionOf,
   STALL_RADIUS_METERS,
 } from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
@@ -96,6 +97,7 @@ import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
 import {
+  type Assignment,
   type CommandBody,
   type CommandRecord,
   type DebriefDoc,
@@ -943,9 +945,22 @@ export const makeSessionEngine = Effect.gen(function* () {
       pendingSpawns: spawns,
       reserveManpower: settings.reserveManpower,
       current: currentOrders(open),
+      running: currentOrders(open.filter((command) => command.status !== "queued")),
       nowMs: state.now,
       ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
     }));
+
+  const assignmentOf = (
+    body: CommandBody,
+    objectiveId: string | null,
+    atMs: number,
+  ): Assignment => ({
+    command_type: body.type,
+    objective_id: objectiveId,
+    position: positionOf(body) ?? [0, 0, 0],
+    at_ms: atMs,
+    active: true,
+  });
 
   /**
    * Plans drafts and queues the ones the planner accepts. Returns the log lines
@@ -959,6 +974,29 @@ export const makeSessionEngine = Effect.gen(function* () {
       for (const planned of planOrders(context, drafts)) {
         const { draft } = planned;
         const groupId = groupIdOf(draft.body);
+        if (planned.keeps !== undefined && groupId !== null) {
+          // The group goes on with an order it was sent: one that still waits
+          // to leave would take it off again.
+          const waiting = open.filter(
+            (older) =>
+              older.status === "queued" &&
+              older.group_id === groupId &&
+              older.command_id !== planned.keeps,
+          );
+          const kept = open.find((command) => command.command_id === planned.keeps);
+          if (waiting.length > 0 && kept !== undefined) {
+            for (const older of waiting) {
+              yield* repo.updateCommand(older.command_id, {
+                status: "rejected",
+                reason: "superseded",
+                updated_at_ms: state.now,
+              });
+            }
+            remember(state, groupId, {
+              assignment: assignmentOf(kept.command, kept.objective_id, kept.created_at_ms),
+            });
+          }
+        }
         if (planned.rejection !== null) {
           logged.push({
             command_id: null,
@@ -985,18 +1023,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             }
           }
           remember(state, groupId, {
-            assignment: {
-              command_type: draft.body.type,
-              objective_id: draft.objective_id,
-              position:
-                "destination" in draft.body.params
-                  ? draft.body.params.destination
-                  : "position" in draft.body.params && draft.body.params.position !== undefined
-                    ? draft.body.params.position
-                    : [0, 0, 0],
-              at_ms: state.now,
-              active: true,
-            },
+            assignment: assignmentOf(draft.body, draft.objective_id, state.now),
           });
         }
         yield* repo.insertCommand({

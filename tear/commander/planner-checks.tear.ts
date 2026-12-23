@@ -3,7 +3,7 @@
 // leaves. Every decision of this general holds one sound order and one of
 // each kind the game could not carry out; the game's supplies, its map and
 // who has which squad change between ticks.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, OBJECTIVES, sequence, type Vector3 } from "../support/wire.ts";
@@ -232,21 +232,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       const last = state.running[squad];
       state.running[squad] = command;
       if (last === undefined || whatItSays(last) !== whatItSays(command)) continue;
-      const changedItsMind = (w.snapshots.stavka.detail as Detail).decisions
-        .flatMap((entry) => entry.orders)
-        .some(
-          (order) =>
-            order.group_id === squad &&
-            order.outcome === "rejected" &&
-            order.command_id?.startsWith("c") === true &&
-            sequence(order.command_id) > sequence(last.command_id) &&
-            sequence(order.command_id) < sequence(command.command_id),
-        );
-      // Another order was queued in between and replaced before it left.
-      if (changedItsMind)
-        knownBug("running-order-sent-again", {
-          issue: "https://github.com/Reidond/stavka/issues/137",
-        });
       // "A new order makes the addon fail the group's running one" (section 5.3).
       assert(
         false,
@@ -300,14 +285,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       const newest = open
         .filter((row) => row.order.group_id === "g-twice")
         .sort((left, right) => sequence(right.command_id) - sequence(left.command_id))[0];
-      const counts = newest?.order.command.type === state.twice || !lastDecisionStands(detail);
-      // The first order was dropped as a repeat, or another still waits to leave after it.
-      if (!counts)
-        knownBug("another-order-than-the-last-decision", {
-          issue: "https://github.com/Reidond/stavka/issues/137",
-        });
       assert(
-        counts,
+        newest?.order.command.type === state.twice || !lastDecisionStands(detail),
         "the-last-decision-counts",
         `the last decision gives g-twice ${state.twice} first, and its newest open order is ${String(newest?.order.command.type)}`,
       );

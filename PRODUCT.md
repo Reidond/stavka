@@ -472,7 +472,9 @@ All model calls run off the tick path.
 - a squad at or below half strength is not sent against an objective with known
   defenders (`group_too_weak`);
 - the order does not repeat the one its group is carrying out (same kind, same
-  place within 25 m);
+  place within 25 m). When another order for that group still waits to leave,
+  the waiting one is dropped and the group goes on as it is;
+- a decision gives a group one order, the first that passes;
 - no reply carries more than 64 commands.
 
 Rejected orders are logged with a reason and never sent. The general's
