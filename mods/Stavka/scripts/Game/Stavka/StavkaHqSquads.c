@@ -1242,9 +1242,9 @@ class StavkaHqSquads
     return true;
   }
 
-  // The free squad a build that may come next would take, the one nearest to the
-  // truck (Lease), or null. While a build is open there is no next one, and a
-  // truck nearer to the front needs nobody to stay behind.
+  // The squad that stays for the build that may come next: of those not sent to
+  // the front, the one nearest to the truck, or null. While a build is open there
+  // is no next one, and a truck nearer to the front needs nobody to stay behind.
   StavkaHqSquad NextCrew()
   {
     StavkaHq hq = StavkaHq.ForFaction(faction);
@@ -1257,9 +1257,15 @@ class StavkaHqSquads
     foreach (IEntity vehicle : vehicles)
     {
       if (StavkaHqConstruction.Supplies(vehicle) < 0) continue;
-      StavkaHqSquad crew = IdleNear(vehicle.GetOrigin());
-      if (crew && vector.DistanceXZ(Middle(crew), vehicle.GetOrigin()) < vector.DistanceXZ(front.GetOwner().GetOrigin(), vehicle.GetOrigin())) return crew;
-      return null;
+      StavkaHqSquad crew;
+      float nearest = vector.DistanceXZ(front.GetOwner().GetOrigin(), vehicle.GetOrigin());
+      foreach (StavkaHqSquad squad : squads)
+      {
+        if (squad.phase != "idle" || squad.alive == 0 || squad.sentTo == front || squad.recruitedAway > 0) continue;
+        float distance = vector.DistanceXZ(Middle(squad), vehicle.GetOrigin());
+        if (distance < nearest) { nearest = distance; crew = squad; }
+      }
+      return crew;
     }
     return null;
   }
