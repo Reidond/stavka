@@ -66,6 +66,9 @@ const mission = (epoch: number, tickId: number) => ({
   player_count: { friendly: 0, enemy: 0 },
 });
 
+/** Who holds an objective, as the game reports it of the side the session plays. */
+export type Holder = "friendly" | "enemy" | "neutral" | "contested";
+
 /** Three Arland bases as the engine reports them: a headquarters held, two to take. */
 export const OBJECTIVES = [
   {
@@ -145,6 +148,8 @@ export const deltaTick = (tick: {
   readonly sinceTick: number;
   readonly upserted?: ReadonlyArray<Group>;
   readonly destroyed?: ReadonlyArray<string>;
+  /** Objectives as they are now, whole. */
+  readonly objectives?: ReadonlyArray<{ readonly id: string; readonly status: Holder }>;
   readonly manpower?: number | undefined;
   readonly receipts?: ReadonlyArray<Receipt>;
 }) => ({
@@ -156,7 +161,7 @@ export const deltaTick = (tick: {
     groups_upserted: tick.upserted ?? [],
     groups_moved: [],
     groups_destroyed: tick.destroyed ?? [],
-    objectives_upserted: [],
+    objectives_upserted: tick.objectives ?? [],
     objectives_removed: [],
     known_enemies_upserted: [],
     known_enemies_expired: [],
