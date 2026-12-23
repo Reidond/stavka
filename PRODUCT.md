@@ -408,8 +408,8 @@ last applied decision was given, and makes no model call while they are equal.
 
 - In the digest: each objective's status, whether it can be taken now and
   whether a capture is running; each group's order state, whether it can be
-  ordered, whether it is at or below half strength and whether a known enemy is
-  within 300 m; whether an objective not held has known defenders; how many
+  ordered, whether it is at or below half strength, whether it stands still and
+  whether a known enemy is within 300 m; whether an objective not held has known defenders; how many
   enemies are known, in bands of none, 1 to 4, 5 to 11 and 12 or more; whether
   manpower is at the reserve and whether a squad can be spawned; the doctrine.
 - Not in it: positions, the clock, capture progress and contact ages.
@@ -470,7 +470,8 @@ All model calls run off the tick path.
 - an attack, or a sweep into a base's capture area, does not aim at an objective
   that says it cannot be taken now (`objective_not_capturable`);
 - a squad at or below half strength is not sent against an objective with known
-  defenders (`group_too_weak`);
+  defenders, nor by its sergeant at an enemy within 300 m of one
+  (`group_too_weak`);
 - the order does not repeat the one its group is carrying out (same kind, same
   place within 25 m). When another order for that group still waits to leave,
   the waiting one is dropped and the group goes on as it is;
@@ -536,13 +537,25 @@ running with nothing to act on.
 **A squad that cannot get there goes elsewhere.** When the addon ends a squad's
 order `destination_not_reached`, or ends two of its orders to the same objective
 in a row `order_timeout`, the rule commander does not send that squad to that
-objective for fifteen minutes. The squad attacks the next-best objective, or
+objective for fifteen minutes, or until the squad is 200 m from where it failed. The squad
+attacks the next-best objective, or
 holds the nearest held one it can get to, or stays where it is with no order. An
 order to that objective that completes forgets the wait. The wait binds only the
 rule commander (issues 71 and 73). The general is told which objectives a squad
-could not reach in that time and is asked to send it elsewhere. Before it was
+could not reach in that time and is asked to send it elsewhere. *Away decision, 2026-12-23:* the 200 m. In
+the live match a squad that failed before it had left its start came within
+160 m of that base later, still marked as unable to reach it. Before it was
 told, in the live match of 2026-12-15, it sent the same squads to one
 unreachable base again and again (section 11, M2).
+
+**The general is told when a squad stands still.** A squad whose order sends it
+somewhere else and that has stayed within 50 m of one place for two minutes is
+shown with `standing_still_s`, and that alone makes the general's next look a
+call. It is asked to give the squad a different order: pinned with an enemy near,
+stuck with none. In the live match of 2026-12-15 squads stood 300 to 430 m short
+of their target for two to twelve minutes, and the general saw only a running
+order and a distance. The rule commander does not use it. *Away decision,
+2026-12-23.* To undo it, raise `STANDSTILL_MS` in `brain/standstill.ts`.
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
@@ -617,7 +630,7 @@ order, still open and failed, so the debrief does not call one the other.
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
 fails without calling a provider. That is what `pnpm eval -- --replay` runs.
-Built differently from the plan: the seven session cases in
+Built differently from the plan: the nine session cases in
 `services/commander/eval/fixtures/replay` are scripted, with answers written by
 hand. The engine side is real: five captured game sessions are replayed in
 `rule` mode. No case holds a real model's recorded answers yet.
@@ -628,7 +641,9 @@ The Commander knows only what its own groups perceive. Contacts carry a
 reporter, a last-seen position, an age and a confidence, and they expire.
 Ground-truth enemy positions never leave the addon. On the HQ seat a base
 outside the faction's radio range reads as neutral, as the faction's own map
-draws it.
+draws it. In a squad session the general, the sergeants and the debrief are told
+`unknown` for such a base, and `neutral` only for one that nobody holds. The
+general is given the number of players on its own side only.
 
 ## 6. Stavka app
 

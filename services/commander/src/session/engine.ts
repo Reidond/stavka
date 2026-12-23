@@ -92,6 +92,7 @@ import {
   TRIAGE_QUESTION,
   triageFacts,
 } from "../brain/sergeant";
+import { stoodAt } from "../brain/standstill";
 import { raiseDefenders, rememberDefenders } from "../brain/strength";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
@@ -840,22 +841,25 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * Memory follows the snapshot: new groups get a row, vanished groups lose
-   * theirs. A new group named after one of this epoch's spawn commands
-   * (`g-<command id>`, `StavkaGroups.Spawn`) is the Commander's own, whether
-   * or not the spawn's receipt has arrived yet.
+   * theirs, and each keeps the place it has stayed at (`stoodAt`). A new
+   * group named after one of this epoch's spawn commands (`g-<command id>`,
+   * `StavkaGroups.Spawn`) is the Commander's own, whether or not the spawn's
+   * receipt has arrived yet.
    */
   const reconcileGroups = (state: State) =>
     Effect.gen(function* () {
       const groups: Record<string, GroupMemory> = {};
       for (const group of state.world.groups) {
         const known = state.tactical.groups[group.id];
+        const stood = stoodAt(known?.stood, group.position, state.now);
         if (known !== undefined) {
-          groups[group.id] = known;
+          groups[group.id] = { ...known, stood };
           continue;
         }
         const spawn = group.id.startsWith("g-") ? yield* repo.findCommand(group.id.slice(2)) : null;
         groups[group.id] = {
           ...newGroupMemory(),
+          stood,
           spawned:
             spawn !== null &&
             spawn.mission_epoch === state.meta.mission_epoch &&
@@ -1390,6 +1394,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           doctrine: meta.doctrine,
           current: currentOrders(open),
           reserveManpower: settings.reserveManpower,
+          nowMs: now,
           recalls: meta.general_recalls ?? 0,
         }),
       );
@@ -2338,6 +2343,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         if (memory === undefined) continue;
         // Whether the order got there, whichever order of the group it was:
         // the rules keep the group away from an objective it cannot reach.
+        const position = state.world.groups.find((row) => row.id === command.group_id)?.position;
         const setbacks = setbacksAfter(
           memory.setbacks,
           {
@@ -2347,6 +2353,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             reason: receipt.reason ?? null,
           },
           state.now,
+          position,
         );
         const reached = setbacks === undefined ? {} : { setbacks };
         if (receipt.status !== "failed") {
@@ -2371,7 +2378,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         if (
           setbacks !== undefined &&
           objectiveId !== null &&
-          !coolingDown(memory, objectiveId, state.now) &&
+          !coolingDown(memory, objectiveId, state.now, position) &&
           coolingDown({ setbacks }, objectiveId, state.now)
         ) {
           note(

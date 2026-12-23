@@ -4,6 +4,7 @@ import type { GameEvent, GroupState, Vector3 } from "@stavka/protocol";
 import type { CommanderSettings } from "../config";
 import type { GroupMemory, OrderDraft, SergeantAction, World } from "../session/model";
 import { distance, nearest, round, wirePosition } from "../session/world";
+import { shownStatus } from "./orders";
 
 /** Casualties older than this no longer count as recent. */
 export const CASUALTY_WINDOW_MS = 120_000;
@@ -91,7 +92,7 @@ export const sergeantCase = (
         memory.assignment === null || !memory.assignment.active
           ? "none"
           : memory.assignment.command_type,
-      objective_status: objective?.status ?? null,
+      objective_status: objective === undefined ? null : shownStatus(objective),
       distance_to_objective_m: anchor === null ? null : round(distance(group.position, anchor)),
       contacts_in_range: contacts.length,
       strength_ratio: round(group.strength.current / enemies, 2),

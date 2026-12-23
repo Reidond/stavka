@@ -798,6 +798,105 @@ const underFire: Scenario = {
   steps: underFireSteps(),
 };
 
+/**
+ * What the general of the live match of 2026-12-15 was not told: a squad on
+ * the march that stops 400 m short of its base, with no enemy anywhere, and
+ * whose order the game goes on reporting as running.
+ */
+const STUCK: Vector3 = [1120, 20, 620];
+const stuckTick = (tickId: number, position: Vector3): ReadonlyArray<Step> => [
+  { do: "advance", ms: 15_000 },
+  {
+    do: "tick",
+    body: deltaTick({
+      tickId,
+      sinceTick: tickId - 1,
+      objectives: objectives(),
+      moved: [{ id: "g-b", position }],
+    }),
+  },
+  { do: "alarm" },
+];
+
+const squadStandsStill: Scenario = {
+  name: "squad-stands-still",
+  description:
+    "A squad sent to take the farm stops 400 m short of it, with no enemy known and its order still running. The looks in between ask no model; once it has not moved for two minutes the general is called, is told for how long it has stood there, and sends it round by another way.",
+  startMs: START,
+  script: sequence({
+    general: [
+      decided({
+        intent: "Take the farm; keep the HQ garrisoned.",
+        orders: [
+          {
+            action: "attack",
+            group_id: "g-b",
+            objective_id: "obj-farm",
+            intent: "Take the farm.",
+          },
+          { action: "defend", group_id: "g-a", objective_id: "obj-hq", intent: "Garrison the HQ." },
+        ],
+        standing_orders: [],
+      }),
+      quiet,
+      decided({
+        intent: "g-b is stuck on its way to the farm: send it round by the south.",
+        orders: [{ action: "move", group_id: "g-b", position: [1300, 300], intent: "Go round." }],
+        standing_orders: [],
+      }),
+    ],
+  }),
+  steps: [
+    { do: "connect", body: connectBody() },
+    { do: "map", body: mapBody() },
+    {
+      do: "tick",
+      body: fullTick({
+        tickId: 1,
+        groups: [group("g-a", [520, 20, 520]), group("g-b", [700, 20, 400])],
+        objectives: objectives(),
+      }),
+    },
+    { do: "grant", request: grantRequest(START) },
+    { do: "alarm" },
+    { do: "advance", ms: 2_000 },
+    { do: "tick", body: deltaTick({ tickId: 2, sinceTick: 1, objectives: objectives() }) },
+    { do: "advance", ms: 2_000 },
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 3,
+        sinceTick: 2,
+        objectives: objectives(),
+        receipts: accepted("c7-1", "c7-2"),
+        groups: [group("g-b", [710, 20, 405], { status: "engaged" })],
+      }),
+    },
+    ...stuckTick(4, [840, 20, 470]),
+    ...stuckTick(5, [980, 20, 540]),
+    // It shifts about a little, as a squad that has stopped does.
+    ...[6, 7, 8, 9, 10, 11, 12, 13, 14, 15].flatMap((tickId) =>
+      stuckTick(tickId, near(STUCK, (tickId % 3) * 8, (tickId % 2) * 10)),
+    ),
+    ...stuckTick(16, STUCK),
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 17,
+        sinceTick: 16,
+        objectives: objectives(),
+        receipts: [
+          { command_id: "c7-1", status: "failed", reason: "superseded" },
+          ...accepted("c7-3"),
+        ],
+        groups: [group("g-b", near(STUCK, 60, -40), { status: "moving" })],
+      }),
+    },
+    ...stuckTick(18, near(STUCK, 120, -160)),
+    ...stuckTick(19, near(STUCK, 170, -280)),
+  ],
+};
+
 /** A tick of a native-seat epoch: the `hq` the game lists, and its end once it reports one. */
 const hqTick = <T extends FullTickRequest | DeltaTickRequest>(
   tick: T,
@@ -1078,6 +1177,7 @@ export const scenarios: ReadonlyArray<Scenario> = [
   degradedAndBack,
   playerTakesASquad,
   underFire,
+  squadStandsStill,
   hqSeatToVictory,
   hqRefusedThenOther,
   ruleGathers,

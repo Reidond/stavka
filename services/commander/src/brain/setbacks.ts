@@ -1,6 +1,7 @@
-import type { CommandType } from "@stavka/protocol";
+import type { CommandType, Vector3 } from "@stavka/protocol";
 
 import type { GroupMemory, Setback } from "../session/model";
+import { distance } from "../session/world";
 
 /**
  * How long the rule commander keeps a group away from an objective its order
@@ -22,6 +23,15 @@ import type { GroupMemory, Setback } from "../session/model";
  *   may reach from its next position for most of a session.
  */
 export const UNREACHABLE_COOLDOWN_MS = 900_000;
+/**
+ * The wait ends early once the group is this far from where it stood when its
+ * order there failed: the verdict was about the way from that place. In the
+ * live match of 2026-12-15 a squad failed to reach Moss Hill 66 s into the
+ * match, before it had left its start, was 200 m away from there two minutes
+ * later and came within 160 m of the base; for the rest of the fifteen minutes
+ * it still counted as unable to get there.
+ */
+export const UNREACHABLE_FROM_METERS = 200;
 
 /**
  * The `order_timeout`s in a row, on orders of one group to one objective, that
@@ -77,8 +87,14 @@ export const setbacksAfter = (
     readonly reason: string | null;
   },
   nowMs: number,
+  /** Where the group stands now, if the snapshot has it. */
+  position?: Vector3,
 ): ReadonlyArray<Setback> | undefined => {
   const objectiveId = order.objective_id;
+  const wait = {
+    until_ms: nowMs + UNREACHABLE_COOLDOWN_MS,
+    ...(position === undefined ? {} : { from: position }),
+  };
   if (objectiveId === null || !REACHING.has(order.type)) return undefined;
   const known = setbacks ?? [];
   const entry = known.find((setback) => setback.objective_id === objectiveId);
@@ -87,17 +103,13 @@ export const setbacksAfter = (
     if (entry === undefined) return undefined;
     next = null;
   } else if (order.reason === DESTINATION_NOT_REACHED) {
-    next = {
-      objective_id: objectiveId,
-      timeouts: 0,
-      until_ms: nowMs + UNREACHABLE_COOLDOWN_MS,
-    };
+    next = { objective_id: objectiveId, timeouts: 0, ...wait };
   } else if (order.reason === ORDER_TIMEOUT) {
     const timeouts = (entry?.timeouts ?? 0) + 1;
     next =
       timeouts >= TIMEOUTS_BEFORE_COOLDOWN
-        ? { objective_id: objectiveId, timeouts: 0, until_ms: nowMs + UNREACHABLE_COOLDOWN_MS }
-        : { objective_id: objectiveId, timeouts, until_ms: entry?.until_ms ?? null };
+        ? { objective_id: objectiveId, timeouts: 0, ...wait }
+        : { ...entry, objective_id: objectiveId, timeouts, until_ms: entry?.until_ms ?? null };
   } else {
     return undefined;
   }
@@ -111,14 +123,21 @@ export const setbacksAfter = (
  * Whether the rule commander keeps the group away from the objective now: an
  * order of its to there ended `destination_not_reached`, or
  * `TIMEOUTS_BEFORE_COOLDOWN` in a row ended `order_timeout`, less than
- * `UNREACHABLE_COOLDOWN_MS` ago.
+ * `UNREACHABLE_COOLDOWN_MS` ago and less than `UNREACHABLE_FROM_METERS` from
+ * where it is now (`position`).
  */
 export const coolingDown = (
   memory: Pick<GroupMemory, "setbacks"> | undefined,
   objectiveId: string,
   nowMs: number,
+  position?: Vector3,
 ): boolean =>
   memory?.setbacks?.some(
     (setback) =>
-      setback.objective_id === objectiveId && setback.until_ms !== null && nowMs < setback.until_ms,
+      setback.objective_id === objectiveId &&
+      setback.until_ms !== null &&
+      nowMs < setback.until_ms &&
+      (position === undefined ||
+        setback.from === undefined ||
+        distance(position, setback.from) < UNREACHABLE_FROM_METERS),
   ) === true;

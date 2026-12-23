@@ -121,7 +121,9 @@ Models read that as a lost fight, so neither document says it:
   replaced order in `recent_decisions`, which are this mission's only, reads
   `replaced by a newer order`.
   `could_not_reach` lists the objectives in the group's cooldown
-  (`src/brain/setbacks.ts`), and `reinforcements_left` is what the planner
+  (`src/brain/setbacks.ts`), `standing_still_s` says for how long a group has
+  not moved although its order sends it elsewhere (`src/brain/standstill.ts`,
+  `GroupMemory.stood`), and `reinforcements_left` is what the planner
   would accept now, spawns on the way counted.
 - A squad session's debrief (`buildDebriefInput` in `src/brain/debrief.ts`)
   gives an order's outcome as `completed`, `replaced`, `open` (accepted, and
@@ -204,7 +206,9 @@ is remembered in the group's memory, `GroupMemory.setbacks`
   to that objective for `UNREACHABLE_COOLDOWN_MS` (15 min), to attack it or to
   hold it; so do `TIMEOUTS_BEFORE_COOLDOWN` (2) `order_timeout`s in a row on
   its orders there (the addon times out only a move, attack or sweep). The
-  notes say when the wait begins. A completed order there forgets it.
+  notes say when the wait begins. A completed order there forgets it, and it
+  no longer counts once the group is `UNREACHABLE_FROM_METERS` (200 m) from
+  where it stood when the wait began (`Setback.from`).
 - During the wait the rules give the group the next-best target, or with none
   the nearest held objective it can reach, and the intent says
   `<group> could not get to <objective> lately.` A squad gathering for an

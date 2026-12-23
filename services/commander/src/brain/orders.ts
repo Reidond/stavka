@@ -72,6 +72,18 @@ const radiusOf = (body: CommandBody): number | null =>
     ? (body.params.radius ?? null)
     : null;
 
+/**
+ * What the general, a sergeant and the debrief are told of who holds an
+ * objective. The game reads `neutral` for a base out of the faction's radio
+ * range, whoever holds it, and says with it that the base cannot be taken now
+ * (`mods/Stavka/README.md`): its holder is not known. A `neutral` base that can
+ * be taken has none.
+ */
+export const shownStatus = (
+  objective: Pick<ObjectiveState, "status" | "capturable">,
+): ObjectiveState["status"] | "unknown" =>
+  objective.status === "neutral" && !canBeTaken(objective) ? "unknown" : objective.status;
+
 /** Every group's current order, from the session's open commands. */
 export const currentOrders = (
   open: ReadonlyArray<CommandRecord>,

@@ -164,6 +164,10 @@ export const checkOrder = (
  * A sweep into a capture area is an attack here: the addon ends both the same
  * way, when the base is held. A sweep anywhere else (a sergeant's flank) is
  * not, whatever objective its group is working on.
+ *
+ * A weak squad may not go among a base's known defenders either: they are
+ * counted as far as `DEFENDED_RADIUS_METERS` from it, and a sergeant's press
+ * or flank goes for one of them, not for the base.
  */
 export const checkAttack = (
   context: PlannerContext,
@@ -177,17 +181,19 @@ export const checkAttack = (
       ? distance(candidate.position, destination) <= CAPTURE_RADIUS_METERS
       : candidate.id === objectiveId,
   );
-  if (objective === undefined || objective.status === "friendly") return null;
-  if (!canBeTaken(objective)) return "objective_not_capturable";
+  const attacked = objective?.status === "friendly" ? undefined : objective;
+  if (attacked !== undefined && !canBeTaken(attacked)) return "objective_not_capturable";
   const group = context.world.groups.find((candidate) => candidate.id === body.params.group_id);
-  if (
-    group !== undefined &&
-    isWeak(group) &&
-    defendersOf(objective, context.world, context.defended) > 0
-  ) {
-    return "group_too_weak";
-  }
-  return null;
+  if (group === undefined || !isWeak(group)) return null;
+  const held = heldObjectives(context.world.objectives);
+  const amongDefenders = context.world.objectives.some(
+    (candidate) =>
+      (candidate === attacked ||
+        (!held.includes(candidate) &&
+          distance(candidate.position, destination) <= DEFENDED_RADIUS_METERS)) &&
+      defendersOf(candidate, context.world, context.defended) > 0,
+  );
+  return amongDefenders ? "group_too_weak" : null;
 };
 
 export interface PlannedOrder {

@@ -13,6 +13,7 @@ import { type Call, stavkaHost } from "../support/host.ts";
 import { FACTION } from "../support/stack.ts";
 import { fullTick, type Group, OBJECTIVES, type Receipt } from "../support/wire.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
+import { script } from "./scripted.ts";
 
 type Label = "hold" | "fall_back";
 
@@ -59,59 +60,18 @@ const ENEMIES = [0, 1, 2].map((index) => ({
   age_seconds: 2,
 }));
 
-const claude = (decision: unknown) => ({
-  status: 200,
-  json: {
-    content: [{ type: "text", text: JSON.stringify(decision) }],
-    stop_reason: "end_turn",
-    usage: { input_tokens: 10, output_tokens: 10 },
-  },
-});
-
-/** The general orders the attack once and then changes nothing; every sergeant answers `label`. */
-const script = (label: Label) => {
-  const answers: Record<string, unknown> = { "triage.early": { type: "noul", noul: 0.1 } };
-  for (let index = 0; index < 6; index += 1) {
-    answers[`g${index}.action`] = {
-      type: "choice",
-      choice: label,
-      confidence: 0.9,
-      probabilities: {},
-    };
-    answers[`g${index}.threat`] = { type: "noul", noul: 0.2 };
-    answers[`g${index}.urgency`] = { type: "score", score: 0, confidence: 0.9, probabilities: {} };
-  }
-  return [
+/** The general orders the attack once and then changes nothing. */
+const ATTACK = {
+  intent: "Take the airport.",
+  orders: [
     {
-      model: "anthropic/claude-sonnet-5.5",
-      times: 1,
-      answer: claude({
-        intent: "Take the airport.",
-        orders: [
-          {
-            action: "attack",
-            group_id: SQUAD.id,
-            objective_id: "base-AirportNorth",
-            intent: "Take the airport.",
-          },
-        ],
-        standing_orders: [],
-      }),
+      action: "attack",
+      group_id: SQUAD.id,
+      objective_id: "base-AirportNorth",
+      intent: "Take the airport.",
     },
-    {
-      model: "anthropic/claude-sonnet-5.5",
-      times: 0,
-      answer: claude({ intent: "Carry on.", orders: [], standing_orders: [] }),
-    },
-    {
-      model: "typesafe/jev",
-      times: 0,
-      answer: {
-        status: 200,
-        json: { model: "jev-1.13.0", answers, usage: { input_tokens: 1, output_tokens: 0 } },
-      },
-    },
-  ];
+  ],
+  standing_orders: [],
 };
 
 // A sergeant round with every tick; the other intervals are the defaults.
@@ -146,7 +106,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     switch (action.op) {
       case "script":
         state.scripted = true;
-        return send({ as: "wait", ms: 0, provider: script(action.label) });
+        return send({ as: "wait", ms: 0, provider: script(ATTACK, action.label) });
       case "wait":
         return send({ as: "wait", ms: 400 });
       case "grant":

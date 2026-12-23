@@ -69,6 +69,8 @@ export const Setback = Schema.Struct({
   timeouts: Nat,
   /** The rule commander sends the group there again from this time on; `null`: it may now. */
   until_ms: NullableNumber,
+  /** Where the group stood when the wait began. Optional: one stored before the key existed has none. */
+  from: Schema.optionalKey(Schema.Tuple([Schema.Number, Schema.Number, Schema.Number])),
 });
 export type Setback = typeof Setback.Type;
 
@@ -100,6 +102,16 @@ export const GroupMemory = Schema.Struct({
   sergeant_last_action_at_ms: NullableNumber,
   /** Times of recent casualties, newest last, at most 16. */
   casualties_at_ms: Schema.Array(Nat),
+  /**
+   * The place the group has stayed at, and since when (`brain/standstill.ts`).
+   * Optional: a session stored before the key existed has none.
+   */
+  stood: Schema.optionalKey(
+    Schema.Struct({
+      position: Schema.Tuple([Schema.Number, Schema.Number, Schema.Number]),
+      since_ms: Nat,
+    }),
+  ),
 });
 export type GroupMemory = typeof GroupMemory.Type;
 

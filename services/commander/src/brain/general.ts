@@ -14,48 +14,59 @@ import {
   type World,
 } from "../session/model";
 import { distance, nearest, round, wirePosition } from "../session/world";
-import { CAPTURE_RADIUS_METERS, heldObjectives, positionOf } from "./orders";
+import {
+  CAPTURE_RADIUS_METERS,
+  currentOrders,
+  heldObjectives,
+  positionOf,
+  shownStatus,
+} from "./orders";
 import { SPAWN_COST, SPAWN_TEMPLATES } from "./planner";
 import { DEFEND_RADIUS_METERS } from "./rules";
+import { CASUALTY_WINDOW_MS } from "./sergeant";
 import { coolingDown } from "./setbacks";
+import { standsStillMs } from "./standstill";
 import { DEFENDED_RADIUS_METERS, defendersOf, enemiesNear } from "./strength";
 
 export const GENERAL_INSTRUCTIONS = `You are the commanding general of one faction in an Arma Reforger Conflict mission.
 You command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.
 
-You receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.
+You receive a situation document: why you are called now ("trigger"), the mission, resources, objectives, your groups with the order each is carrying out, known contacts, your recent decisions with what became of their orders, and your own "notes".
 
 Decide what the faction does next and answer with one JSON object that matches the schema.
 - "intent": one line stating what you are trying to achieve now.
 - "orders": only the orders that change something. A group with a working order needs no new one, and the same order again is rejected ("already_ordered"). Each order has its own one-line "intent".
   - "attack", "move", "sweep", "defend", "patrol" need "group_id" and a target: an "objective_id" from the document or a "position" [x, z] in metres.
   - "reinforce" spawns one squad for 6 manpower at an objective you hold ("objective_id"), or at a "position" within 300 m of one; it needs no "group_id". You hold a "friendly" objective, and a "contested" one that has no "can_take_now": your own base with an enemy near it.
-- "standing_orders": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional "anchor_objective_id" and a "leash_m" in metres. A sergeant never acts outside it: the leash bounds how far from the anchor a press or a flank may take the group; a fall back, when you allow it, goes to the nearest objective you hold, however far.
+- "standing_orders": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional "anchor_objective_id" and a "leash_m" in metres. It stands until you give the group another ("sergeant_may", "sergeant_anchor" and "sergeant_leash_m" show it). A sergeant never acts outside it: the leash bounds how far from the anchor, or without one from the target of its order, a press or a flank may take the group; a fall back, when you allow it, goes to the nearest objective you hold, however far. When you pull a squad back, leave press and flank out: its sergeant may turn it round again otherwise.
 - "memory_note": optional, one or two sentences you want to read again at your next decision.
 
 Reading an objective:
+- "status": "unknown" means the base is out of radio range with no squad of yours there: nobody can tell you who holds it, and it may be one you took earlier. "neutral" is a base nobody holds.
 - "contested": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it "contested" long before they can take it. It is not a capture.
 - A capture is running only while "capture_progress" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.
 - "can_take_now": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack or sweep on it is rejected and no order will flip it. Attack only bases with "can_take_now": true; when none is, hold what you have.
-- "known_defenders": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack or sweep it ("group_too_weak"). When a squad falls to half strength while it attacks such a base, order it back to a base you hold: it is lost there otherwise.
+- "known_defenders": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack or sweep it ("group_too_weak"). When a squad within 300 m of such a base falls to half strength, order it back to a base you hold, also when its sergeant gave it the order it has: it is lost there otherwise.
   A base with none known needs one or two squads: send the others to another base you can take.
 - "enemies_within_300m": enemy soldiers known now near a base you hold; each contact is one soldier. When it is above 0 and no squad of yours guards that base, send the nearest squad that is not fighting.
 
 Reading your squads:
-- "order" is what the squad is carrying out now, with the intent it was given in "order_why", its age, and how far the squad still is from its target. "Sergeant of ..." is the squad's own reaction to contact, which replaced your order: leave it alone while it runs, and order the squad again once its "order" is null. A squad with "order": null has nothing to do; "last_order" is what it did before.
+- "order" is what the squad is carrying out now, with the intent it was given in "order_why", its age, and how far the squad still is from its target. "Sergeant of ..." is the squad's own reaction to contact, which replaced your order: leave it alone while it runs, unless the squad is at or below half strength near a defended base or stands still, and order the squad again once its "order" is null. A squad with "order": null has nothing to do; "last_order" is what it did before.
 - "status" follows from the order, not from the fight: "engaged" is any squad with an attack or sweep order, also one far from the enemy.
-- "could_not_reach": bases this squad failed to walk to in the last 15 minutes. Do not send it there again: give it another base, or a post it can reach.
+- "standing_still_s": for this long the squad has not moved, although it is not where its order sends it, so the order is not being carried out. With no enemy near ("nearest_contact_m") it is stuck: give it a different order, such as another base, a position to go round by, or a base you hold; the same one is rejected. With an enemy near it is pinned: unless a capture is running there, bring other squads in, send it round, or pull it back.
+- "could_not_reach": bases this squad failed to walk to from about where it stands, in the last 15 minutes. Do not send it there again from here: give it another base, or a post it can reach.
 
 Reading the rest:
 - "reinforcements_left" is how many "reinforce" orders are accepted now, with the squads already on the way counted; any more are rejected ("manpower_reserve"). At 0 do not order one; manpower returns over time with each base you hold.
 - A new squad appears at once where you raise it. Do not raise one where an enemy is known within 300 m: raise it at the nearest quiet base you hold and send it.
+- "friendly_players" counts the players on your side. How many play for the enemy is never known.
 - A group with "player_controlled": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.
 - An order "replaced by a newer order" did not fail: you or the squad's sergeant gave the squad another one.
 - An order that failed with "destination_not_reached": the squad could not walk there.
 - An attack that failed with "attack_stalled": the squad fought near the base for five minutes and no capture ran. Gather more squads, pick another base, or pull it back.
 - While a squad of yours is in contact you are called at most every 90 s, sooner only when a squad is destroyed or a base lost. Give orders that hold that long.
 
-Use only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.`;
+Use only group and objective ids that appear in the document. The counts and distances in it are computed for you; for a distance it does not give, compare positions ([x, z] in metres). Orders that name unknown groups or leave the map are rejected and logged.`;
 
 const actions = ["attack", "move", "sweep", "defend", "patrol", "reinforce"] as const;
 const sergeantActions = ["press", "hold", "fall_back", "flank", "call_support"] as const;
@@ -232,6 +243,7 @@ export const buildSituation = (input: SituationInput) => {
   for (const command of input.pending) {
     if (command.group_id !== null) pendingByGroup.set(command.group_id, command);
   }
+  const current = currentOrders(input.pending);
   // Reinforcements ordered whose squad the game has not reported yet: the
   // planner counts each against the reserve and the cap (`checkOrder`).
   const reinforcements = input.pending.filter(
@@ -252,7 +264,8 @@ export const buildSituation = (input: SituationInput) => {
       map: world.mission?.map ?? null,
       elapsed_seconds: round(elapsed),
       doctrine: input.doctrine,
-      players: world.mission?.player_count ?? null,
+      // The addon sends 0 for the enemy's players without counting them.
+      friendly_players: world.mission?.player_count.friendly ?? null,
     },
     resources:
       world.resources === null
@@ -270,14 +283,14 @@ export const buildSituation = (input: SituationInput) => {
     objectives: world.objectives.map((objective) => ({
       id: objective.id,
       name: objective.name,
-      status: objective.status,
+      status: shownStatus(objective),
       capture_progress: round(objective.capture_progress, 2),
       ...(objective.capturable === undefined ? {} : { can_take_now: objective.capturable }),
       position: flat(objective.position),
       own_groups_within_300m: world.groups.filter(
         (group) => distance(group.position, objective.position) <= 300,
       ).length,
-      contacts_within_range: world.contacts.filter(
+      [`contacts_within_${input.contactRangeMeters}m`]: world.contacts.filter(
         (contact) =>
           distance(contact.last_known_position, objective.position) <= input.contactRangeMeters,
       ).length,
@@ -300,8 +313,11 @@ export const buildSituation = (input: SituationInput) => {
       const pending = pendingByGroup.get(group.id);
       const target = pending === undefined ? null : positionOf(pending.command);
       const unreachable = world.objectives
-        .filter((objective) => coolingDown(memory, objective.id, input.nowMs))
+        .filter((objective) => coolingDown(memory, objective.id, input.nowMs, group.position))
         .map((objective) => objective.id);
+      const still = standsStillMs(group, memory?.stood, current[group.id], input.nowMs);
+      const standing = memory?.standing;
+      const advances = standing?.allowed.some((action) => action === "press" || action === "flank");
       return {
         id: group.id,
         position: flat(group.position),
@@ -329,12 +345,23 @@ export const buildSituation = (input: SituationInput) => {
               ...(target === null
                 ? {}
                 : { order_target_m: round(distance(group.position, target)) }),
+              ...(still === null ? {} : { standing_still_s: round(still / 1000) }),
             }),
         ...(unreachable.length === 0 ? {} : { could_not_reach: unreachable }),
-        sergeant_may: memory?.standing.allowed ?? [],
+        sergeant_may: standing?.allowed ?? [],
+        ...(standing === undefined || advances !== true
+          ? {}
+          : {
+              ...(standing.anchor_objective_id === null
+                ? {}
+                : { sergeant_anchor: standing.anchor_objective_id }),
+              sergeant_leash_m: standing.leash_m,
+            }),
         nearest_contact_m:
           closest === undefined ? null : round(distance(group.position, closest.position)),
-        casualties_recent: memory?.casualties_at_ms.length ?? 0,
+        casualties_last_2_min: (memory?.casualties_at_ms ?? []).filter(
+          (at) => input.nowMs - at <= CASUALTY_WINDOW_MS,
+        ).length,
       };
     }),
     contacts: world.contacts.map((contact) => ({
