@@ -284,6 +284,8 @@ class StavkaHqDelivery
   bool leaderGate;
   // Seconds a try that ended on the leader has waited for the driver.
   int climbing;
+  // Seconds of this try with some of the squad in the cab and nobody at the wheel.
+  int wheelEmpty;
   // The receipt of the offer: the truck and its box, read right before
   // OfferTruck (before construction places anything).
   IEntity offeredTruck;
@@ -390,6 +392,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // A try that completes on the leader ends as he sits down, often while the
   // driver is still on his way in; a new order would call the driver back.
   static const int CLIMB_SECONDS = 30;
+  // Some of the squad have sat in the cab beside the empty wheel for this long:
+  // the soldier told to drive does not get in. The whole boarding, walk
+  // included, took 12 to 62 s in 150 of 153.
+  static const int WHEEL_SECONDS = 30;
   // The game's get-in command's completion radius (Commands.conf).
   static const float BOARD_RADIUS = 20;
   // How long a failed boarding try waits for a member's stock unsafe-area
@@ -1551,6 +1557,35 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return false;
   }
 
+  // The same door, but it is the driver who stands outside: two of the squad
+  // sit in the cab beside the empty wheel, and every try gives the wheel to the
+  // one who cannot get in. So one of them moves over, by the call with which the
+  // game's own AI changes seats (SCR_AIChangeCompartment), and the get-in order
+  // completes on the leader, as above.
+  protected static void TakeWheel(StavkaHqDelivery delivery)
+  {
+    BaseCompartmentSlot wheel = delivery.truck.GetPilotCompartmentSlot();
+    if (!wheel || wheel.GetOccupant() || !delivery.boardWaypoint) return;
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent) continue;
+      ChimeraCharacter soldier = ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!soldier || CompartmentAccessComponent.GetVehicleIn(soldier) != delivery.truck) continue;
+      if (soldier.GetCharacterController().GetLifeState() != ECharacterLifeState.ALIVE) continue;
+      delivery.wheelEmpty += TICK_SECONDS;
+      if (delivery.wheelEmpty < WHEEL_SECONDS) return;
+      delivery.wheelEmpty = 0;
+      wheel.SetReserved(soldier);
+      bool moves = soldier.GetCompartmentAccessComponent().GetInVehicle(delivery.truck, wheel, false, -1, ECloseDoorAfterActions.INVALID, false);
+      Print(string.Format("[Stavka] Logistics: %1 task %2: adaptation: nobody took the wheel for %3 s beside a manned cab; %4 moves over to it from his seat (%5).", delivery.faction, delivery.taskId, WHEEL_SECONDS, MemberId(delivery.group, soldier), moves), LogLevel.WARNING);
+      delivery.boardWaypoint.SetCompletionType(EAIWaypointCompletionType.Leader);
+      delivery.leaderGate = true;
+      return;
+    }
+  }
+
   protected static bool SquadDriver(StavkaHqDelivery delivery)
   {
     if (!delivery.truck) return false;
@@ -1768,6 +1803,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     // leader in this truck.
     delivery.leaderGate = false;
     delivery.climbing = 0;
+    delivery.wheelEmpty = 0;
     string apart = Stragglers(delivery);
     if ((delivery.retries > 0 || delivery.walked) && apart != "" && LeaderNear(delivery))
     {
@@ -2103,6 +2139,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       // end is recorded on that tick.
       if (delivery.waited < BOARD_SECONDS)
       {
+        TakeWheel(delivery);
         bool idle = false;
         if (delivery.recovery) idle = BoardIdle(delivery);
         if (!idle) return false;
