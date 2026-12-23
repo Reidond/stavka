@@ -1,16 +1,23 @@
 // Pass 1. A tick is answered with its own id, and a repeated tick gets the
-// same reply (`PRODUCT.md` section 5.2, "Idempotent by `tick_id`").
+// same reply (`PRODUCT.md` section 5.2, "Idempotent by `tick_id`"). A tick the
+// Commander refuses changes nothing: the epoch that is running keeps its
+// orders and its replies.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { tickReply } from "../support/wire.ts";
+import { type Detail, errorCode, fullTick, tickReply } from "../support/wire.ts";
 import { type Game, newGame, SQUADS, tick } from "./game.ts";
 
 type Act =
   | { readonly op: "full" }
   | { readonly op: "delta" }
   /** The last tick again, byte for byte, as the addon retries one. */
-  | { readonly op: "repeat" };
+  | { readonly op: "repeat" }
+  /**
+   * A tick of the next mission epoch that reports the native HQ seat. Only a
+   * connect turns that path on, so the tick is refused, and it starts no epoch.
+   */
+  | { readonly op: "ahead" };
 
 interface State {
   game: Game;
@@ -31,6 +38,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "delta" }, 3),
       choice<Act>({ op: "full" }),
       choice<Act>({ op: "repeat" }, 2),
+      choice<Act>({ op: "ahead" }, 2),
     ];
   },
   act(w, action) {
@@ -39,11 +47,27 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.hosts.stavka.send(state.last.call);
       return;
     }
+    if (action.op === "ahead") {
+      const full = fullTick({ epoch: state.game.epoch + 1, tickId: 0, groups: SQUADS });
+      const hq = { revision: 1, seat: "vacant", options: [] };
+      const body = { ...full, snapshot: { ...full.snapshot, hq } };
+      w.hosts.stavka.send({ as: "game", call: "tick", body });
+      return;
+    }
     w.hosts.stavka.send(tick(state.game, action.op === "full" ? { groups: SQUADS } : {}));
   },
   reply(w, sent, reply) {
     const call = sent.action as Extract<Call, { as: "game" }>;
     const answer = reply as { status: number; body: unknown };
+    const { last, game } = w.state;
+    if (call.body["mission_epoch"] !== game.epoch) {
+      assert(
+        answer.status === 400 && errorCode(answer) === "BAD_REQUEST",
+        "hq-tick-ahead-refused",
+        `an hq tick of an epoch no connect started was answered ${answer.status}`,
+      );
+      return;
+    }
     const tickId = call.body["tick_id"] as number;
     const answered = tickReply(answer);
     assert(
@@ -51,12 +75,21 @@ export default test<Act, State, { stavka: typeof stack }>({
       "tick-echo",
       `tick ${tickId} was answered ${answer.status} with tick ${String(answered?.tick_id)}`,
     );
-    const { last, game } = w.state;
     if (last !== null && last.tickId === tickId) {
       expect(answer.body, "repeat-same-reply").toEqual(last.reply);
       return;
     }
     game.acked = tickId;
     w.state.last = { tickId, call, reply: answer.body };
+  },
+  check(w) {
+    // The game never leaves its first epoch here, so no order of it may end with the epoch.
+    const detail = w.snapshots.stavka.detail as Detail | null;
+    const ended = (detail?.receipts ?? []).filter((receipt) => receipt.reason === "epoch_ended");
+    assert(
+      ended.length === 0,
+      "refused-tick-ends-no-order",
+      `${ended.map((receipt) => receipt.command_id).join(", ")} ended with an epoch the game is still in`,
+    );
   },
 });

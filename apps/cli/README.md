@@ -11,6 +11,7 @@ pnpm stavka session grant --help        # one command: its page and control, its
 pnpm stavka sessions list
 pnpm stavka sessions list --search arland --json
 pnpm stavka session show <session> <faction>
+pnpm stavka session decisions <session> <faction> --limit 5 --follow
 pnpm stavka host logs --level all --contains Stavka --json
 ```
 
@@ -47,8 +48,17 @@ working directory, terminal and exit code.
 - Text on stdout by default. `--json` prints the operator API's answer instead, as one JSON document.
 - What a dialog or hint of the web UI would say (what a grant authorizes, whether a debrief will use
   a model, how many players a restart drops) goes to stderr, so stdout stays the answer.
-- A failure is printed on stderr with its code, as text or with `--json` as
-  `{ "error": { "code", "message", "kind" } }`.
+- The text says of a state what the war room and the Models page say, from the same functions: a grant
+  is `spent`, `expired` or `about to end` (10 minutes or a tenth of its budget left), a tier at its cap
+  refuses calls, a decision without an intent is `Deciding…` or says why there is none, a decision or
+  command of an earlier mission names its `epoch`, and a list of decisions that is full says so.
+- A failure is printed on stderr with its code and, when the CLI knows it, the command to run next.
+  That includes a command line it does not understand: stdout stays empty and the message names the
+  `--help` to read.
+- With `--json` stderr is JSON too, one document per line: `{ "note" }` for a hint, and for a failure
+  a last line `{ "error": { "code", "message", "kind", "hint"?, "detail"? } }`. `detail` holds the
+  probes of a rejected save.
+- A reader that stops early (`stavka … | head -1`) is not an error: the command ends as it would have.
 
 | Exit | Kind           | When                                                                                                                                                               |
 | ---- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -62,12 +72,30 @@ working directory, terminal and exit code.
 The kind of a declared error follows the HTTP status the contract gives it (401 and 403, 404, 400
 and 409, anything else), read from the contract itself.
 
+## Following
+
+- `session decisions --follow` prints the listed decisions oldest first, then each new decision and
+  each one that changed, until the mission ends. With `--json` it prints one decision per line, and a
+  decision that changed is printed again whole: the last line with an `id` is how it stands. Who
+  commands and whether the game is connected is said on stderr when it changes, in the words of the
+  war room: `LLM`, `RULES` or `DEGRADED`, and on a native commander seat `PLAYER` while a human holds
+  it, else `LLM`, `GAME AI` or `WAITING`; `LAST KNOWN` while the game is gone and `ENDED` once the
+  mission is over. When nobody reads its stdout any more it ends at the next decision it would print.
+- `host check` and `host install` read the host until the check or the install has ended.
+
+All three wait out a network that is gone for less than two minutes and say so on stderr. After that
+they exit 1 with the code of the last failed read, never with that of the check or the install.
+Stopping one of them (Ctrl-C, exit 130) stops only the reading; a check or an install goes on, and the
+command names the one that reads it later.
+
 ## Confirmation
 
-Stop, restart, install, end mission, revoke and rewrite ask for confirmation. Without a terminal
-and without `--yes`, the CLI refuses the action. The web UI and CLI share the confirmation for
-revoking AI. The CLI also asks before rewriting a debrief because that authorizes a model call
-outside any grant.
+Stop, restart, install, end mission, revoke and rewrite ask for confirmation, and so does a switch to
+rules on a native seat, which gives the seat back to the game for the rest of the mission. Without
+`--yes`, the CLI refuses the action unless stdin and stdout are both a terminal: it asks on stdout,
+and a question must not end up in a file. The web UI and the CLI share the dialogs of a grant, a
+revoke and a switch to rules. The CLI also asks before rewriting a debrief because that authorizes a
+model call outside any grant.
 
 ## Authentication
 
@@ -83,7 +111,9 @@ service token does not authorize an operator route.
 The CLI holds the token in memory for the run, as a redacted value. It does not print, log or store
 it, and it does not relay anything `cloudflared` prints. When there is no token, or Access does not
 accept it (expired), the CLI says to run the login command again and exits 3. A redirect to the
-Access login page is reported, never followed.
+Access login page is reported, never followed. `cloudflared` asks the origin about its Access
+application before it looks for the token; when that fails the CLI reports the network
+(`REQUEST_FAILED`, exit 1), because signing in again would not help.
 
 | Variable             | Default                    | Meaning                                                  |
 | -------------------- | -------------------------- | -------------------------------------------------------- |
@@ -110,7 +140,10 @@ never part of `pnpm verify` or CI.
 - The Tear model `tear/cli/commands.tear.ts` runs `pnpm stavka` as a process against a stand-in
   origin and a stand-in `cloudflared`: every command the help lists reaches its endpoint with the
   token and exits 0, the token is never printed, an unconfirmed destructive command changes
-  nothing, and without a login nothing is sent. A new command needs an entry in its table.
+  nothing, and without a login nothing is sent. A new command needs an entry in its table. Beside
+  it, `output.tear.ts` holds what a failed command prints, `states.tear.ts` what the text says of a
+  grant, a cap, a decision and an earlier mission, and `follow-decisions.tear.ts` and
+  `follow-check.tear.ts` run the commands that follow against the built stack.
 
 To add an operator feature: add the endpoint to `@stavka/operator-api`, implement it in the Worker,
 add the control to the web UI and the command to `src/table.ts`, in one change.
@@ -122,5 +155,6 @@ add the control to the web UI and the command to `src/table.ts`, in one change.
 - `src/table.ts`: endpoint to commands. `src/root.ts`: the command tree and the help built from it.
 - `src/commands`: one file per page.
 - `src/client.ts`, `src/access.ts`, `src/settings.ts`: the client, the Access token, the settings.
-- `src/output.ts`, `src/text.ts`, `src/failure.ts`: `--json`, `--yes`, confirmation, text layout,
-  failures and their exit codes.
+- `src/output.ts`, `src/text.ts`, `src/failure.ts`, `src/usage.ts`: `--json`, `--yes`, confirmation,
+  text layout, failures and their exit codes, a command line that is wrong.
+- `src/follow.ts`: a read that waits out a network that is gone for a while.

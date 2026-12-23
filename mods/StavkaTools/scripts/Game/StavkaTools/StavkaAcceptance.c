@@ -1,0 +1,112 @@
+// How the acceptance runs attach to the playable addon: `modded` classes on
+// top of its own, so the playable addon knows nothing of them. Loaded without
+// `-stavkaSmoke 1` this file changes nothing: the bridge starts as it does
+// without this addon.
+
+modded class StavkaRuntime
+{
+  // Smoke mode replaces the bridge for the whole process: the runtime is never
+  // created, so a check cannot issue a request to the backend.
+  override static void StartAll(notnull array<ref StavkaRuntime> runtimes)
+  {
+    if (SCR_BaseGameMode.StavkaSmokeRequested()) return;
+    super.StartAll(runtimes);
+  }
+
+  // An acceptance run may give a runtime a stand-in for the game's REST client
+  // (StavkaFixtureTransport) before Start; any other process refuses one.
+  // Everything above the transport, connect, tick, receipts and stop, is the
+  // same either way.
+  override bool Start(notnull StavkaConfig loaded)
+  {
+    if (!transport || (StavkaFixtureTransport.Cast(transport) && !SCR_BaseGameMode.StavkaSmokeRequested()))
+    {
+      Print("[Stavka] A bridge outside an acceptance run talks only to the Commander; bridge disabled.", LogLevel.ERROR);
+      return false;
+    }
+    return super.Start(loaded);
+  }
+}
+
+modded class SCR_BaseGameMode
+{
+  protected ref StavkaSmoke m_StavkaSmoke;
+  protected ref StavkaTrials m_StavkaTrials;
+  protected ref StavkaCoreSmoke m_StavkaCoreSmoke;
+  protected ref StavkaHqSmoke m_StavkaHqSmoke;
+  protected ref StavkaHqDualSmoke m_StavkaHqDualSmoke;
+  protected ref StavkaHqProviderSmoke m_StavkaHqProviderSmoke;
+  protected ref StavkaHqSquadsSmoke m_StavkaHqSquadsSmoke;
+  protected ref StavkaHqLogisticsSmoke m_StavkaHqLogisticsSmoke;
+  protected ref StavkaHqPlayerSmoke m_StavkaHqPlayerSmoke;
+  protected ref StavkaHqHandbackSmoke m_StavkaHqHandbackSmoke;
+  protected bool m_StavkaSmokeChecked;
+
+  static bool StavkaSmokeRequested()
+  {
+    string mode;
+    return System.GetCLIParam("stavkaSmoke", mode) && mode == "1";
+  }
+
+  // The playable addon's own OnGameModeStart runs first: it resets the seats,
+  // holds and providers of the world and subscribes the squads, then finds no
+  // bridge to start (StavkaRuntime.StartAll above). A run that needs the seat
+  // takes it here, in the same call, before the game's first seize-task fill.
+  override protected void OnGameModeStart()
+  {
+    super.OnGameModeStart();
+    if (!Replication.IsServer()) return;
+    // `-stavkaSmoke 1 -stavkaSmokeHqSquads 1`: the squad execution run owns
+    // the process (StavkaHqSquadsSmoke.c). It starts here, after the reset,
+    // so its seats do not depend on the order of modded game modes.
+    // `-stavkaSmoke 1 -stavkaSmokeHqLogistics 1`: the integrated construction
+    // and logistics run (StavkaHqLogisticsSmoke.c) owns the process.
+    if (StavkaSmokeRequested() && StavkaHqLogisticsSmoke.Requested()) { m_StavkaHqLogisticsSmoke = new StavkaHqLogisticsSmoke(); m_StavkaSmokeChecked = true; return; }
+    if (StavkaSmokeRequested() && StavkaHqSquadsSmoke.Requested()) { m_StavkaHqSquadsSmoke = new StavkaHqSquadsSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqPlayer 1`: the commander handoff with a
+    // real player (StavkaHqPlayerSmoke.c) owns the process.
+    if (StavkaSmokeRequested() && StavkaHqPlayerSmoke.Requested()) { m_StavkaHqPlayerSmoke = new StavkaHqPlayerSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqHandback 1`: a simulated takeover with an
+    // Establish task open (StavkaHqHandbackSmoke.c) owns the process.
+    if (StavkaSmokeRequested() && StavkaHqHandbackSmoke.Requested()) { m_StavkaHqHandbackSmoke = new StavkaHqHandbackSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
+    // the seat here, before the game's first seize-task fill.
+    if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
+    if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqDualSmoke.Requested()) { m_StavkaHqDualSmoke = new StavkaHqDualSmoke(); m_StavkaSmokeChecked = true; return; }
+    if (StavkaSmokeRequested() && StavkaHqSmoke.Requested()) { m_StavkaHqSmoke = new StavkaHqSmoke(); m_StavkaSmokeChecked = true; return; }
+  }
+
+  override protected void EOnFrame(IEntity owner, float timeSlice)
+  {
+    super.EOnFrame(owner, timeSlice);
+    if (!m_StavkaSmokeChecked && Replication.IsServer())
+    {
+      m_StavkaSmokeChecked = true;
+      // `-stavkaSmokeFirstOrder <trials>` runs the first-order trials in
+      // place of the smoke's assertions.
+      if (StavkaSmokeRequested() && StavkaTrials.Requested() > 0) m_StavkaTrials = new StavkaTrials();
+      // `-stavkaSmokeCore 1`: the bridge's own rules (StavkaCoreSmoke.c).
+      else if (StavkaSmokeRequested() && StavkaCoreSmoke.Requested()) m_StavkaCoreSmoke = new StavkaCoreSmoke();
+      else if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
+    }
+    if (m_StavkaSmoke) m_StavkaSmoke.Update(timeSlice);
+    if (m_StavkaHqSmoke) m_StavkaHqSmoke.Update(timeSlice);
+    if (m_StavkaHqDualSmoke) m_StavkaHqDualSmoke.Update(timeSlice);
+    if (m_StavkaHqProviderSmoke) m_StavkaHqProviderSmoke.Update(timeSlice);
+    if (m_StavkaHqSquadsSmoke) m_StavkaHqSquadsSmoke.Update(timeSlice);
+    if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Update(timeSlice);
+    if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Update(timeSlice);
+    if (m_StavkaHqHandbackSmoke) m_StavkaHqHandbackSmoke.Update(timeSlice);
+    if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
+    if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
+  }
+
+  override protected void OnGameModeEnd(SCR_GameModeEndData endData)
+  {
+    if (m_StavkaHqLogisticsSmoke) m_StavkaHqLogisticsSmoke.Finish("the game ended the match");
+    if (m_StavkaHqPlayerSmoke) m_StavkaHqPlayerSmoke.Finish("the game ended the match");
+    if (m_StavkaHqHandbackSmoke) m_StavkaHqHandbackSmoke.Finish("the game ended the match");
+    if (m_StavkaHqSquadsSmoke) { m_StavkaHqSquadsSmoke.OnGameEnd(endData); m_StavkaHqSquadsSmoke.Finish("the game ended the match"); }
+    super.OnGameModeEnd(endData);
+  }
+}

@@ -26,7 +26,10 @@ type Act =
       /** What the provider answers: a usable response, one missing an answer, or a refusal. */
       readonly answer: "ok" | "missing" | "refused";
     }
-  /** The cap becomes today's spend plus this many dollars; a negative one sets the cap to 0. */
+  /**
+   * The cap becomes today's spend plus this many dollars, so 0 is a cap the
+   * spend has just reached; a negative one sets the cap to 0.
+   */
   | { readonly op: "cap"; readonly above: number }
   | { readonly op: "probe" };
 
@@ -109,7 +112,7 @@ export default test<Act, State, { inference: typeof inference }>({
       ),
       generated(
         "cap",
-        g.object({ op: "cap" as const, above: g.element([-1, 0.0001, 0.003, 1]) }),
+        g.object({ op: "cap" as const, above: g.element([-1, 0, 0.0001, 0.003, 1]) }),
         2,
       ),
       choice<Act>({ op: "probe" }),
@@ -179,6 +182,7 @@ export default test<Act, State, { inference: typeof inference }>({
     const refused = body.status === "limited" && body.reason === "spend_cap";
     if (refused) {
       expect(reply.upstream.length, "refused-without-call").toEqual(0);
+      expect(reply.opens, "refused-until-midnight").toEqual("next midnight");
     } else {
       w.state.calls += reply.upstream.length;
       if (body.status === "ok" || body.status === "invalid") {

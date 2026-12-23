@@ -84,6 +84,11 @@ const UNAUTHENTICATED_CODES = new Set([
 // missing key, an exhausted balance (2021, 2052) or a timeout.
 const REGION_REFUSED =
   /(?:HTTP|status)[^0-9]{0,12}451\b|(?:un|not )available in (?:your|this) (?:region|country)/i;
+// The provider's own balance is empty: Anthropic answers HTTP 402 with the
+// error type `billing_error`. The thrown text carries the provider's body and
+// not its status, and no gateway code is documented for it, so it is
+// recognised by that type, also behind a generic code.
+const PROVIDER_BALANCE_EMPTY = /\bbilling_error\b/;
 
 /** What the owner can do, then what the provider said, within the result's limit. */
 const explained = (advice: string, raw: string): string =>
@@ -118,6 +123,9 @@ export const backendErrorFromThrown = (thrown: unknown): BackendError => {
       failure: "region_refused",
       message: explained(REGION_REFUSED_ADVICE, raw),
     });
+  }
+  if (PROVIDER_BALANCE_EMPTY.test(raw)) {
+    return new BackendLimited({ reason: "usage", reset_at_ms: null, message });
   }
   if (code !== undefined) {
     const reason = LIMITED_CODES[code];
@@ -310,6 +318,11 @@ const THINKING_CAN_BE_OFF = /^anthropic\/claude-haiku-/;
  * is not the answer, even when it happens to parse.
  */
 const COMPLETE_STOPS = new Set(["end_turn", "stop_sequence"]);
+/**
+ * The model, or Anthropic's classifier before it, declined the request. The
+ * same request to the same model is declined again, and billed again.
+ */
+const REFUSAL = "refusal";
 
 const AnthropicResponse = Schema.Struct({
   content: Schema.Array(
@@ -439,6 +452,7 @@ export const WorkersAiBackendLive = Layer.effect(
         return yield* new BackendInvalid({
           message: `${model} stopped with ${stop.slice(0, 40)}`,
           usage,
+          ...(stop === REFUSAL ? { final: true as const } : {}),
         });
       }
       return { text, usage };

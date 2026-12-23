@@ -4,13 +4,22 @@
 // operator API from the origin it is given, like a browser, and reads the
 // control strip the way a person does: by the labels of its cells.
 //
-//   node war-room-page.mjs <page URL> <index.html>
+//   node war-room-page.mjs <page URL> <index.html> [speed] [ahead]
+//
+// With a `speed` above 1 the page's clock and timers run that many times
+// faster than the wall, so that its own time limits come within a test.
+// `ahead`: the milliseconds the page's clock starts ahead of the wall.
 //
 // It prints `{"ready":true}` once the page is loading, then answers each JSON
 // line on stdin with one JSON line on stdout:
 //
 //   {"op":"read"}                      -> {"view":"LIVE","text":"…","tick":3,"held":["g-bravo"]}
 //   {"op":"visibility","hidden":true}  -> {} (the tab goes to the background)
+//   {"op":"look"}                      -> what `Look` of `war-room.ts` says
+//   {"op":"press","name":"End mission"} -> {"pressed":true}
+//   {"op":"fill","name":"Request budget","nth":0,"value":"5"} -> {"filled":true}
+//   {"op":"rest"}                      -> {} once the page had some turns of its own
+//   {"op":"later","ms":86400000}       -> {} (the page's clock goes on by that much)
 //   {"op":"close"}                     -> {} and the process ends
 import { readFileSync } from "node:fs";
 import { Console } from "node:console";
@@ -18,7 +27,9 @@ import { createInterface } from "node:readline";
 
 import { Window } from "happy-dom";
 
-const [url, indexHtml] = process.argv.slice(2);
+const [url, indexHtml, speedText, aheadText] = process.argv.slice(2);
+const speed = Number(speedText ?? "1");
+let ahead = Number(aheadText ?? "0");
 if (url === undefined || indexHtml === undefined) {
   process.stderr.write("usage: war-room-page.mjs <page URL> <index.html>\n");
   process.exit(2);
@@ -40,6 +51,16 @@ const window = new Window({
 // checks a body against its own `ArrayBuffer`: one realm for both, as in a
 // browser.
 window.ArrayBuffer = ArrayBuffer;
+
+const started = Date.now();
+const wall = Date.now.bind(Date);
+window.Date.now = () => started + (wall() - started) * speed + ahead;
+if (speed !== 1) {
+  for (const timer of ["setTimeout", "setInterval"]) {
+    const real = window[timer].bind(window);
+    window[timer] = (run, ms = 0, ...rest) => real(run, ms / speed, ...rest);
+  }
+}
 
 let hidden = false;
 Object.defineProperty(window.document, "visibilityState", {
@@ -81,6 +102,118 @@ const read = () => {
   };
 };
 
+const visibleText = (element) => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
+
+/** An element's accessible name, by the parts of the computation the page uses. */
+const nameOf = (element) => {
+  const by = element.getAttribute("aria-labelledby");
+  if (by !== null) {
+    const named = by.split(/\s+/).map((id) => visibleText(window.document.getElementById(id)));
+    if (named.join("") !== "") return named.join(" ");
+  }
+  const label = element.getAttribute("aria-label");
+  if (label !== null && label.trim() !== "") return label.trim();
+  const id = element.getAttribute("id");
+  const labels = id === null ? null : window.document.querySelector(`label[for="${id}"]`);
+  if (labels !== null) return visibleText(labels);
+  return visibleText(element) || (element.getAttribute("title") ?? "").trim();
+};
+
+const CONTROLS =
+  'button, a[href], input:not([type="hidden"]):not([aria-hidden="true"]), select, textarea, [role="button"], [role="tab"], [role="combobox"]';
+
+const usable = (element) =>
+  !element.hasAttribute("disabled") && element.getAttribute("aria-disabled") !== "true";
+
+/** The dialog that is open; one that is closing is over for the person using it. */
+const openDialog = () =>
+  [...window.document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find(
+    (element) =>
+      element.querySelector("h1, h2, h3") !== null &&
+      !element.hasAttribute("hidden") &&
+      !element.hasAttribute("data-closed") &&
+      !element.hasAttribute("data-ending-style"),
+  ) ?? null;
+
+/** The controls of the open dialog, or of the page. */
+const controls = () => [...(openDialog() ?? window.document).querySelectorAll(CONTROLS)];
+
+/** What each alert has said, as a screen reader reads it out: again at every change. */
+const said = [];
+const listen = () => {
+  for (const alert of window.document.querySelectorAll('[role="alert"]')) {
+    const text = visibleText(alert);
+    if (text !== "" && !said.includes(text)) said.push(text);
+  }
+};
+new window.MutationObserver(listen).observe(window.document, {
+  subtree: true,
+  childList: true,
+  characterData: true,
+});
+
+const look = () => {
+  const dialog = openDialog();
+  const active = window.document.activeElement;
+  return {
+    title: window.document.title,
+    path: window.location.pathname,
+    text: visibleText(window.document.body),
+    control: cell("In control"),
+    view: cell("View"),
+    dialog:
+      dialog === null
+        ? null
+        : { title: visibleText(dialog.querySelector("h1, h2, h3")), text: visibleText(dialog) },
+    controls: controls().filter(usable).map(nameOf),
+    nameless: [...window.document.querySelectorAll(CONTROLS)]
+      .filter((element) => nameOf(element) === "" || element.closest('[role="img"]') !== null)
+      .map((element) => element.outerHTML.slice(0, 200)),
+    focus:
+      active === null || active === window.document.body
+        ? null
+        : active.tagName === "MAIN"
+          ? "main"
+          : nameOf(active),
+    alerts: said.splice(0),
+  };
+};
+
+const press = (name) => {
+  const control = controls().find((element) => usable(element) && nameOf(element) === name);
+  if (control === undefined) return false;
+  control.focus();
+  control.click();
+  return true;
+};
+
+/**
+ * Types over the `nth` field of this name, as React hears it: through the
+ * input's own setter. A browser sets `window.event` meanwhile, which happy-dom
+ * does not: React reads it to show the outcome before the next event.
+ */
+const fill = ({ name, nth, value }) => {
+  const field = controls().filter((element) => usable(element) && nameOf(element) === name)[nth];
+  if (field === undefined) return false;
+  const event = new window.Event("input", { bubbles: true });
+  Object.defineProperty(window, "event", { configurable: true, value: event });
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(
+    field,
+    value,
+  );
+  field.dispatchEvent(event);
+  delete window.event;
+  return true;
+};
+
+/**
+ * Turns of this process's own event loop, which is the page's: a machine that
+ * stands still holds them up as it does the page, so they are no wall clock.
+ */
+const rest = async () => {
+  for (let turn = 0; turn < 20; turn += 1) await new Promise((done) => setTimeout(done, 2));
+};
+
 const answer = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
 answer({ ready: true });
@@ -90,6 +223,18 @@ for await (const line of createInterface({ input: process.stdin })) {
   const command = JSON.parse(line);
   if (command.op === "read") {
     answer(read());
+  } else if (command.op === "look") {
+    answer(look());
+  } else if (command.op === "press") {
+    answer({ pressed: press(command.name) });
+  } else if (command.op === "fill") {
+    answer({ filled: fill(command) });
+  } else if (command.op === "rest") {
+    await rest();
+    answer({});
+  } else if (command.op === "later") {
+    ahead += command.ms;
+    answer({});
   } else if (command.op === "visibility") {
     hidden = command.hidden === true;
     window.document.dispatchEvent(new window.Event("visibilitychange"));

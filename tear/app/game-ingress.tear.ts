@@ -10,15 +10,17 @@ import { appHost, type Call, callOf, ROUTES } from "./support/app.ts";
 import { type Answer, errorCode, REFUSED } from "./support/gate.ts";
 
 const app = appHost();
+/** Every route the game calls: each one has the gate of its own. */
+const INGRESS = ["connect", "map", "tick", "disconnect"] as const;
 
 export default test<Call, undefined, { app: typeof app }>({
   id: "app-game-ingress",
   maxSteps: 10,
   hosts: { app },
   choices: (): Choice<Call>[] => [
-    callOf("ingress", ["tick", "connect"]),
+    callOf("ingress", INGRESS),
     // The game server's own token, with any bearer.
-    callOf("as-game", ["tick", "connect"], ["service"]),
+    callOf("as-game", INGRESS, ["service"]),
   ],
   act(w, call) {
     w.hosts.app.send(call);

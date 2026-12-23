@@ -300,7 +300,7 @@ const contacts = () => [
 const sergeantsReact: Scenario = {
   name: "sergeants-react",
   description:
-    "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general, which under fire is called 90 s after its last call; on the heartbeat a fall back is stopped by the leash.",
+    "Contacts and casualties reach the sergeants in one batched classify call: one presses, one is held back by its standing order, one answer is below the confidence threshold; a critical answer wakes the general, which under fire is called 90 s after its last call; on the heartbeat a fall back is carried out, to a headquarters farther from the anchor than the leash.",
   startMs: START,
   script: sequence({
     general: [
@@ -1008,6 +1008,70 @@ const hqRefusedThenOther: Scenario = {
   ],
 };
 
+const townOnly = () => [
+  objective("obj-hq", "HQ", HQ, "friendly"),
+  objective("obj-town", "Town", TOWN, "enemy"),
+];
+/** Sixteen defenders seen in the town: two squads of eight are too few to go in. */
+const garrisonOfTown = () => [
+  contact("e-1", "g-a", near(TOWN, 20, 0), { estimated_count: 8 }),
+  contact("e-2", "g-a", near(TOWN, -20, 10), { estimated_count: 8 }),
+];
+const posted = () => [
+  group("g-a", near(HQ, 10, 0), { status: "defending" }),
+  group("g-b", near(HQ, -10, 0), { status: "defending" }),
+];
+const waiting = (tickId: number): ReadonlyArray<Step> => [
+  { do: "advance", ms: 45_000 },
+  { do: "alarm" },
+  {
+    do: "tick",
+    body: deltaTick({
+      tickId,
+      sinceTick: tickId - 1,
+      objectives: townOnly(),
+      contacts: garrisonOfTown(),
+      manpower: 12,
+    }),
+  },
+];
+
+const ruleGathers: Scenario = {
+  name: "rule-gathers",
+  description:
+    "Rule mode, two squads and one target with more known defenders than they may attack: one squad holds the headquarters, the other gathers there, and for the six minutes that follow the rule commander gives neither the order it already has. The log holds the one decision that posted them.",
+  startMs: START,
+  script: sequence({ general: [] }),
+  steps: [
+    { do: "connect", body: connectBody() },
+    {
+      do: "tick",
+      body: fullTick({
+        tickId: 1,
+        groups: [group("g-a", near(HQ, 10, 0)), group("g-b", near(HQ, -10, 0))],
+        objectives: townOnly(),
+        contacts: garrisonOfTown(),
+        manpower: 12,
+      }),
+    },
+    // The first rule cycle posts both squads; the game accepts.
+    ...waiting(2),
+    {
+      do: "tick",
+      body: deltaTick({
+        tickId: 3,
+        sinceTick: 2,
+        groups: posted(),
+        objectives: townOnly(),
+        contacts: garrisonOfTown(),
+        receipts: accepted("c7-1", "c7-2"),
+        manpower: 12,
+      }),
+    },
+    ...[4, 5, 6, 7, 8, 9, 10, 11].flatMap(waiting),
+  ],
+};
+
 export const scenarios: ReadonlyArray<Scenario> = [
   generalTakesOver,
   sergeantsReact,
@@ -1016,4 +1080,5 @@ export const scenarios: ReadonlyArray<Scenario> = [
   underFire,
   hqSeatToVictory,
   hqRefusedThenOther,
+  ruleGathers,
 ];

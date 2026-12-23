@@ -186,6 +186,7 @@ const GROUP_GONE = "group_gone";
 const GROUP_LOST = "group_lost";
 const COMMANDER_CLOSED: ReadonlySet<string> = new Set([
   RECEIPT_TIMEOUT,
+  HQ_GRANT_ENDED,
   EPOCH_ENDED,
   GROUP_GONE,
   GROUP_LOST,
@@ -206,6 +207,12 @@ const ACTORS: ReadonlyArray<Actor> = ["general", "rule", "sergeant"];
  */
 const DETAIL_DECISIONS: Readonly<Record<Actor, number>> = DECISION_LIST_LIMITS;
 const DETAIL_RECEIPTS = 200;
+/**
+ * How many of the general's newest decisions an object that starts looks
+ * through for calls it lost: one is in flight at a time, and an earlier one
+ * can still be open after a new epoch or a new grant.
+ */
+const LOST_CALLS_READ = 10;
 /**
  * What the debrief reads of one epoch: five hours of the general or of the
  * rule commander at their 45-second interval, listed in full, and the newest
@@ -1252,16 +1259,19 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /** Runs at every alarm and tick: a mode is only as good as its preconditions. */
   /**
-   * A native-seat session whose budget's last request is still deciding, or
-   * whose selection is not answered yet, stays in `llm` until it is: the addon
-   * releases the seat and refuses selections on any reply in another mode.
-   * Only a spent budget waits; a revoke or an expiry does not.
+   * A session whose budget's last request is still deciding stays in `llm`
+   * until it is answered: the request is paid, and a decision that comes back
+   * to another mode is discarded. A native-seat session also stays while its
+   * selection is not answered yet: the addon releases the seat and refuses
+   * selections on any reply in another mode. Only a spent budget waits; a
+   * revoke or an expiry does not.
    */
-  const hqHolds = (state: State) =>
+  const spentBudgetHolds = (state: State) =>
     Effect.gen(function* () {
       const { meta, now } = state;
-      if (!isHq(meta) || meta.mode !== "llm" || !grantCovers(meta, now)) return false;
+      if (meta.mode !== "llm" || !grantCovers(meta, now)) return false;
       if (meta.general_inflight_since_ms !== null && meta.general_inflight_id !== null) return true;
+      if (!isHq(meta)) return false;
       const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
       return open.some((command) => command.command.type === "select_hq_task");
     });
@@ -1382,6 +1392,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         })),
         contactRangeMeters: settings.contactRangeMeters,
         reserveManpower: settings.reserveManpower,
+        nowMs: now,
       });
       const decision = nextDecision(state);
       const request: DecideRequest = {
@@ -2593,10 +2604,17 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: `tick is from mission epoch ${body.mission_epoch}; the session is at ${state.meta.mission_epoch}`,
         });
       }
+      const hq = body.type === "full" ? body.snapshot.hq : body.changes.hq;
       if (body.mission_epoch > state.meta.mission_epoch) {
-        yield* startEpoch(state, body.mission_epoch);
         // Only a connect turns the native HQ path on: an epoch a tick starts
-        // is a squad epoch, and an `hq` tick in it is refused.
+        // is a squad epoch, and an `hq` tick is refused before it starts one,
+        // so the refusal leaves the epoch that is running as it was.
+        if (hq !== undefined) {
+          return yield* new BadRequest({
+            message: "hq is sent only in an epoch whose connect set hq_mode",
+          });
+        }
+        yield* startEpoch(state, body.mission_epoch);
         state.meta = { ...state.meta, hq_mode: false, hq_squads: false, hq_construction: false };
       }
       const epoch = state.meta.mission_epoch;
@@ -2613,7 +2631,6 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
       }
 
-      const hq = body.type === "full" ? body.snapshot.hq : body.changes.hq;
       if (isHq(state.meta) !== (hq !== undefined)) {
         return yield* new BadRequest({
           message: isHq(state.meta)
@@ -2750,7 +2767,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (ended !== undefined && !requestFull && state.meta.mode === "llm") {
         wakeGeneral(state, `hq:task_ended:${ended.task_id}`, false);
       }
-      reviewMode(state, yield* hqHolds(state));
+      reviewMode(state, yield* spentBudgetHolds(state));
       // After the game's own end nothing more goes to the game.
       const commands =
         requestFull || state.meta.outcome != null ? [] : yield* dispatch(state, body.tick_id);
@@ -3307,7 +3324,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       changed = true;
       if (!state.meta.mission_ended) debriefJob = yield* startDebrief(state, "timed_out");
     }
-    reviewMode(state, yield* hqHolds(state));
+    reviewMode(state, yield* spentBudgetHolds(state));
     const inflight = state.meta.general_inflight_since_ms;
     if (inflight !== null && now - inflight > settings.generalDeadlineMs + 30_000) {
       // The object was evicted or the call never came back.
@@ -3424,6 +3441,34 @@ export const makeSessionEngine = Effect.gen(function* () {
       );
     }
   });
+
+  /**
+   * A call to the general is awaited in memory, so one that was open when the
+   * object was evicted (a deployment, a move to another machine) answers
+   * nobody. The object that starts next closes its decision. `housekeeping`
+   * closes only the call in flight, and only while the mission goes on: one of
+   * a mission that ended or restarted would stay pending for good.
+   */
+  const closeLostCalls = Effect.gen(function* () {
+    const meta = yield* repo.loadMeta;
+    if (meta === null) return;
+    for (const decision of yield* repo.listDecisions(LOST_CALLS_READ, "general")) {
+      if (decision.status !== "pending") continue;
+      yield* repo.saveDecision({
+        ...decision,
+        status: "failed",
+        inference_status: "timeout",
+        note: "no result came back from inference: the Commander was restarted meanwhile",
+      });
+    }
+    if (meta.general_inflight_since_ms === null) return;
+    yield* repo.saveMeta({
+      ...meta,
+      general_inflight_since_ms: null,
+      general_inflight_id: null,
+    });
+  });
+  yield* quiet(closeLostCalls);
 
   const shape: SessionEngineShape = {
     connect: (body) => locked(connect(body)),

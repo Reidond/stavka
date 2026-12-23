@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
-import { CliError, Command } from "effect/unstable/cli";
+import { type CliError, Command } from "effect/unstable/cli";
 import { FetchHttpClient } from "effect/unstable/http";
 
 import { type Operator, OperatorLive } from "./client";
-import { type CliFailure, failure } from "./failure";
+import type { CliFailure } from "./failure";
+import { allowClosedOutput } from "./output";
 import { buildRoot } from "./root";
+import { reportUsage } from "./usage";
 
 const VERSION = "0.1.0";
 
@@ -25,15 +27,9 @@ const run = Command.run(buildRoot(), { version: VERSION }) as Effect.Effect<
   Operator | Command.Environment
 >;
 
-const program = run.pipe(
-  // The parser has already printed the help and what was wrong with the line.
-  Effect.catchIf(CliError.isCliError, (error) =>
-    error._tag === "ShowHelp" && error.errors.length === 0
-      ? Effect.void
-      : Effect.fail(failure("usage", "USAGE", "The command line was not understood.")),
-  ),
-  Effect.provide(services),
-);
+// A line the parser refuses has no parsed `--json`: the word itself says how to print that.
+const program = reportUsage(run, process.argv.includes("--json")).pipe(Effect.provide(services));
 
-// A `CliFailure` was printed by its command and carries its exit code.
+allowClosedOutput();
+// Every `CliFailure` has been printed by now and carries its exit code.
 NodeRuntime.runMain(program, { disableErrorReporting: true });

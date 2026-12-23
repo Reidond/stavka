@@ -7,7 +7,8 @@
 //
 //   Cloudflare Access   The app verifies a JWT against the JWKS of
 //                       `ACCESS_TEAM_DOMAIN`. That variable points at this
-//                       process, which serves a JWKS for a key made at boot.
+//                       process, which serves a JWKS for a key made at boot and
+//                       any a test has Access publish beside it.
 //   Workers AI          `env.AI` of the inference Worker is workerd's own AI
 //                       binding. Its requests to Cloudflare (`POST /run`, the
 //                       model in `cf-consn-model-id`, `{ inputs, options }` as
@@ -25,6 +26,8 @@
 //                       agent, or a tunnel in front of one) and fails it like
 //                       a tunnel that is down while none is set.
 //                       `HOST_AGENT_BEARER` is a test value made at boot.
+//   Eviction            On request every Durable Object stops as it is and
+//                       starts again from its storage with the next request.
 //   Assets              The built UI (`pnpm build`), served as the app's
 //                       `assets` block says, when it has been built.
 //
@@ -139,6 +142,9 @@ const audience = `tear-aud-${randomBytes(8).toString("hex")}`;
 const gameBearer = `tear-bearer-${randomBytes(16).toString("hex")}`;
 const ownerEmail = "owner@tear.test";
 const hostBearer = `tear-host-${randomBytes(16).toString("hex")}`;
+
+/** The public keys Access publishes beside the one made at boot, as after a rotation. */
+let rotatedKeys = [];
 
 /** Where model calls go. `null`: answered here, for the probes of a tier save. */
 let aiTarget = null;
@@ -280,7 +286,7 @@ const runModel = async (request, response) => {
 const control = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://stack");
   if (url.pathname === "/cdn-cgi/access/certs") {
-    return json(response, 200, { keys: [publicJwk] });
+    return json(response, 200, { keys: [publicJwk, ...rotatedKeys] });
   }
   if (url.pathname === "/workers-ai" && request.method === "POST") {
     return void runModel(request, response);
@@ -291,11 +297,24 @@ const control = createServer((request, response) => {
       json(response, 200, { ok: true });
     });
   }
+  if (url.pathname === "/__control/access-keys" && request.method === "POST") {
+    return void readBody(request).then((text) => {
+      rotatedKeys = JSON.parse(text).keys;
+      json(response, 200, { ok: true });
+    });
+  }
   if (url.pathname === "/__control/host-target" && request.method === "POST") {
     return void readBody(request).then((text) => {
       hostTarget = JSON.parse(text).url ?? null;
       json(response, 200, { ok: true });
     });
+  }
+  if (url.pathname === "/__control/evict" && request.method === "POST") {
+    return void miniflare
+      .unsafeGetDirectURL("evict")
+      .then((url) => fetch(url))
+      .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
+      .catch((cause) => json(response, 500, { error: String(cause) }));
   }
   if (url.pathname === "/__control/stats") return json(response, 200, { ai, hostAgent });
   if (scriptControl(url, request, response, readBody, json)) return;
@@ -323,8 +342,9 @@ const options = {
         ACCESS_TEAM_DOMAIN: controlUrl,
         ACCESS_AUD: audience,
         OWNER_EMAILS: ownerEmail,
-        GAME_BEARER: gameBearer,
-        HOST_AGENT_BEARER: hostBearer,
+        // With the newline a secret piped from a file ends in.
+        GAME_BEARER: `${gameBearer}\n`,
+        HOST_AGENT_BEARER: `${hostBearer}\n`,
       },
       serviceBindings: { ...app.worker.serviceBindings, HOST_AGENT: forwardToHost },
       ...appAssets,
@@ -345,6 +365,20 @@ const options = {
         binding: inference.config.ai.binding,
         remoteProxyConnectionString: new URL(`${controlUrl}/workers-ai`),
       },
+    },
+    // workerd's own switch for an eviction that does not wait for open calls.
+    {
+      name: "evict",
+      modules: true,
+      compatibilityFlags: ["unsafe_module"],
+      script: `import unsafe from "workerd:unsafe";
+        export default {
+          async fetch() {
+            await unsafe.abortAllDurableObjects();
+            return new Response(null, { status: 204 });
+          },
+        };`,
+      unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
     },
   ],
 };

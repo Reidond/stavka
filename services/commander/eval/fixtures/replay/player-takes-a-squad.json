@@ -1726,7 +1726,7 @@
         "request": {
           "request_id": "60eabe85074d22c1:7:g1",
           "tier": "stavka/commander",
-          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it \"contested\" long before they can take it. It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n- \"known_defenders\": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack it (\"group_too_weak\").\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- A group with \"player_controlled\": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n- An attack that failed with \"attack_stalled\": the squad fought near the base for five minutes and no capture ran. Gather more squads, pick another base, or pull it back.\n- While a squad of yours is in contact you are called at most every 90 s, sooner only when a squad is destroyed or a base lost. Give orders that hold that long.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one, and the same order again is rejected (\"already_ordered\"). Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at an objective you hold (\"objective_id\"), or at a \"position\" within 300 m of one; it needs no \"group_id\". You hold a \"friendly\" objective, and a \"contested\" one that has no \"can_take_now\": your own base with an enemy near it.\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it: the leash bounds how far from the anchor a press or a flank may take the group; a fall back, when you allow it, goes to the nearest objective you hold, however far.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it \"contested\" long before they can take it. It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack or sweep on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n- \"known_defenders\": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack or sweep it (\"group_too_weak\"). When a squad falls to half strength while it attacks such a base, order it back to a base you hold: it is lost there otherwise.\n  A base with none known needs one or two squads: send the others to another base you can take.\n- \"enemies_within_300m\": enemy soldiers known now near a base you hold; each contact is one soldier. When it is above 0 and no squad of yours guards that base, send the nearest squad that is not fighting.\n\nReading your squads:\n- \"order\" is what the squad is carrying out now, with the intent it was given in \"order_why\", its age, and how far the squad still is from its target. \"Sergeant of ...\" is the squad's own reaction to contact, which replaced your order: leave it alone while it runs, and order the squad again once its \"order\" is null. A squad with \"order\": null has nothing to do; \"last_order\" is what it did before.\n- \"status\" follows from the order, not from the fight: \"engaged\" is any squad with an attack or sweep order, also one far from the enemy.\n- \"could_not_reach\": bases this squad failed to walk to in the last 15 minutes. Do not send it there again: give it another base, or a post it can reach.\n\nReading the rest:\n- \"reinforcements_left\" is how many \"reinforce\" orders are accepted now, with the squads already on the way counted; any more are rejected (\"manpower_reserve\"). At 0 do not order one; manpower returns over time with each base you hold.\n- A new squad appears at once where you raise it. Do not raise one where an enemy is known within 300 m: raise it at the nearest quiet base you hold and send it.\n- A group with \"player_controlled\": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.\n- An order \"replaced by a newer order\" did not fail: you or the squad's sergeant gave the squad another one.\n- An order that failed with \"destination_not_reached\": the squad could not walk there.\n- An attack that failed with \"attack_stalled\": the squad fought near the base for five minutes and no capture ran. Gather more squads, pick another base, or pull it back.\n- While a squad of yours is in contact you are called at most every 90 s, sooner only when a squad is destroyed or a base lost. Give orders that hold that long.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
           "input": {
             "trigger": "scheduled",
             "mission": {
@@ -1742,7 +1742,8 @@
               "manpower": 48,
               "spawn_cost": 6,
               "reserve": 12,
-              "can_reinforce": true,
+              "reinforcements_left": 6,
+              "squads_on_the_way": 0,
               "groups": 3,
               "group_cap": 12,
               "reinforcement_cooldown_seconds": 0
@@ -1758,7 +1759,8 @@
                   500
                 ],
                 "own_groups_within_300m": 3,
-                "contacts_within_range": 0
+                "contacts_within_range": 0,
+                "enemies_within_300m": 0
               },
               {
                 "id": "obj-farm",
@@ -1798,7 +1800,9 @@
                 "status": "idle",
                 "controllable": true,
                 "order": "defend_group obj-hq",
-                "pending_order": "defend_group obj-hq",
+                "order_why": "Hold HQ with g-a.",
+                "order_seconds_ago": 98,
+                "order_target_m": 170,
                 "sergeant_may": [
                   "press",
                   "hold",
@@ -1818,8 +1822,8 @@
                 "status": "idle",
                 "controllable": false,
                 "player_controlled": true,
-                "order": "attack_group obj-farm (ended)",
-                "pending_order": null,
+                "order": null,
+                "last_order": "attack_group obj-farm (failed)",
                 "sergeant_may": [
                   "press",
                   "hold",
@@ -1839,7 +1843,9 @@
                 "status": "idle",
                 "controllable": true,
                 "order": "attack_group obj-farm",
-                "pending_order": "attack_group obj-farm",
+                "order_why": "Take Farm with g-c.",
+                "order_seconds_ago": 98,
+                "order_target_m": 1110,
                 "sergeant_may": [
                   "press",
                   "hold",
@@ -1967,7 +1973,7 @@
         "request": {
           "request_id": "60eabe85074d22c1:7:g2",
           "tier": "stavka/commander",
-          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one. Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at a held objective (\"objective_id\") or a \"position\"; it needs no \"group_id\".\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it \"contested\" long before they can take it. It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n- \"known_defenders\": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack it (\"group_too_weak\").\n\nReading the rest:\n- \"reinforce\" is rejected (\"manpower_reserve\") when it would leave manpower below \"reserve\". While \"can_reinforce\" is false do not order it; manpower returns over time with each base you hold.\n- A group with \"player_controlled\": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.\n- An order that failed with \"destination_not_reached\": the squad could not walk there. Send it again or pick another target.\n- An attack that failed with \"attack_stalled\": the squad fought near the base for five minutes and no capture ran. Gather more squads, pick another base, or pull it back.\n- While a squad of yours is in contact you are called at most every 90 s, sooner only when a squad is destroyed or a base lost. Give orders that hold that long.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
+          "instructions": "You are the commanding general of one faction in an Arma Reforger Conflict mission.\nYou command native AI infantry squads. You see only what your own squads perceive: contacts are reports with an age, not ground truth.\n\nYou receive a situation document: mission, resources, objectives, your groups, known contacts, orders still pending, recent events, and your own recent decisions with their outcomes.\n\nDecide what the faction does next and answer with one JSON object that matches the schema.\n- \"intent\": one line stating what you are trying to achieve now.\n- \"orders\": only the orders that change something. A group with a working order needs no new one, and the same order again is rejected (\"already_ordered\"). Each order has its own one-line \"intent\".\n  - \"attack\", \"move\", \"sweep\", \"defend\", \"patrol\" need \"group_id\" and a target: an \"objective_id\" from the document or a \"position\" [x, z] in metres.\n  - \"reinforce\" spawns one squad for 6 manpower at an objective you hold (\"objective_id\"), or at a \"position\" within 300 m of one; it needs no \"group_id\". You hold a \"friendly\" objective, and a \"contested\" one that has no \"can_take_now\": your own base with an enemy near it.\n- \"standing_orders\": for each group you want to bound, what its sergeant may do on its own between your decisions: any of press, hold, fall_back, flank, call_support, an optional \"anchor_objective_id\" and a \"leash_m\" in metres. A sergeant never acts outside it: the leash bounds how far from the anchor a press or a flank may take the group; a fall back, when you allow it, goes to the nearest objective you hold, however far.\n- \"memory_note\": optional, one or two sentences you want to read again at your next decision.\n\nReading an objective:\n- \"contested\": an enemy of the base's owner is within the base's area, wider than its 50 m capture area; your squads approaching make it \"contested\" long before they can take it. It is not a capture.\n- A capture is running only while \"capture_progress\" is above 0: while your soldiers in the 50 m capture area outnumber its defenders there, roughly 30 to 100 s in all. When they do not, it reads 0 and later resumes where it stopped. On a base you hold, progress below 1 means an enemy is taking it.\n- \"can_take_now\": false means the base cannot be taken yet, whoever stands in it (it is out of radio range of your network, or a headquarters). An attack or sweep on it is rejected and no order will flip it. Attack only bases with \"can_take_now\": true; when none is, hold what you have.\n- \"known_defenders\": the most enemy soldiers seen at once within 300 m of a base, remembered 10 minutes; unseen ones are not counted. Attack it only with squads ordered in together, at least twice that many soldiers. A squad at or below half strength may not attack or sweep it (\"group_too_weak\"). When a squad falls to half strength while it attacks such a base, order it back to a base you hold: it is lost there otherwise.\n  A base with none known needs one or two squads: send the others to another base you can take.\n- \"enemies_within_300m\": enemy soldiers known now near a base you hold; each contact is one soldier. When it is above 0 and no squad of yours guards that base, send the nearest squad that is not fighting.\n\nReading your squads:\n- \"order\" is what the squad is carrying out now, with the intent it was given in \"order_why\", its age, and how far the squad still is from its target. \"Sergeant of ...\" is the squad's own reaction to contact, which replaced your order: leave it alone while it runs, and order the squad again once its \"order\" is null. A squad with \"order\": null has nothing to do; \"last_order\" is what it did before.\n- \"status\" follows from the order, not from the fight: \"engaged\" is any squad with an attack or sweep order, also one far from the enemy.\n- \"could_not_reach\": bases this squad failed to walk to in the last 15 minutes. Do not send it there again: give it another base, or a post it can reach.\n\nReading the rest:\n- \"reinforcements_left\" is how many \"reinforce\" orders are accepted now, with the squads already on the way counted; any more are rejected (\"manpower_reserve\"). At 0 do not order one; manpower returns over time with each base you hold.\n- A new squad appears at once where you raise it. Do not raise one where an enemy is known within 300 m: raise it at the nearest quiet base you hold and send it.\n- A group with \"player_controlled\": true is led by a player now. Never order it and do not count on it; it is yours again when that key is gone.\n- An order \"replaced by a newer order\" did not fail: you or the squad's sergeant gave the squad another one.\n- An order that failed with \"destination_not_reached\": the squad could not walk there.\n- An attack that failed with \"attack_stalled\": the squad fought near the base for five minutes and no capture ran. Gather more squads, pick another base, or pull it back.\n- While a squad of yours is in contact you are called at most every 90 s, sooner only when a squad is destroyed or a base lost. Give orders that hold that long.\n\nUse only group and objective ids that appear in the document. Every number you need is already computed; do not estimate distances or counts yourself. Orders that name unknown groups or leave the map are rejected and logged.",
           "input": {
             "trigger": "scheduled",
             "mission": {
@@ -1983,7 +1989,8 @@
               "manpower": 48,
               "spawn_cost": 6,
               "reserve": 12,
-              "can_reinforce": true,
+              "reinforcements_left": 6,
+              "squads_on_the_way": 0,
               "groups": 3,
               "group_cap": 12,
               "reinforcement_cooldown_seconds": 0
@@ -1999,7 +2006,8 @@
                   500
                 ],
                 "own_groups_within_300m": 3,
-                "contacts_within_range": 0
+                "contacts_within_range": 0,
+                "enemies_within_300m": 0
               },
               {
                 "id": "obj-farm",
@@ -2039,7 +2047,9 @@
                 "status": "idle",
                 "controllable": true,
                 "order": "sweep_group",
-                "pending_order": "sweep_group",
+                "order_why": "Clear the south approach to the farm.",
+                "order_seconds_ago": 48,
+                "order_target_m": 829,
                 "sergeant_may": [
                   "press",
                   "hold",
@@ -2059,7 +2069,6 @@
                 "status": "idle",
                 "controllable": true,
                 "order": null,
-                "pending_order": null,
                 "sergeant_may": [
                   "press",
                   "hold",
@@ -2079,7 +2088,9 @@
                 "status": "idle",
                 "controllable": true,
                 "order": "attack_group obj-farm",
-                "pending_order": "attack_group obj-farm",
+                "order_why": "Take Farm with g-c.",
+                "order_seconds_ago": 146,
+                "order_target_m": 1110,
                 "sergeant_may": [
                   "press",
                   "hold",
@@ -2093,13 +2104,14 @@
             "contacts": [],
             "recent_decisions": [
               {
+                "seconds_ago": 48,
                 "intent": "Keep the farm attack going and clear its approach.",
                 "status": "applied",
                 "orders": [
                   "sweep_group by g-a: sent"
                 ],
                 "rejected": [
-                  "attack_group: group_not_controllable"
+                  "attack_group obj-farm by g-b: group_not_controllable"
                 ]
               }
             ],
@@ -2218,7 +2230,7 @@
         "request": {
           "request_id": "60eabe85074d22c1:7:h3",
           "tier": "stavka/heavy",
-          "instructions": "You are writing the after-action debrief of an AI commander for the operator who ran the mission.\nYou receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, and how its mode changed.\n\nWrite Markdown with these sections: \"What the commander believed\", \"What it ordered and why\", \"Where it was wrong\", \"How the fight turned\".\nBe specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {\"markdown\": \"...\"}.",
+          "instructions": "You are writing the after-action debrief of an AI commander for the operator who ran the mission.\nYou receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, and how its mode changed.\n\nWrite Markdown with these sections: \"What the commander believed\", \"What it ordered and why\", \"Where it was wrong\", \"How the fight turned\".\nBe specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {\"markdown\": \"...\"}.\n\nReading the log:\n- \"at_seconds\" is the mission's own clock. Use it to say when things happened.\n- An order's \"outcome\": \"completed\" was carried out; \"replaced\" means a newer order took its place (\"replaced_by\" says whose), which is neither a failure nor a success; \"open\" means the squad took the order and nothing more was reported before the log ended, so write that it was ordered, never that it was done; \"unanswered\" never got a reply; \"failed\" is a real failure, with its \"reason\".\n- An intent is what the commander wrote at that moment. It shows a belief, not that the belief was true. Call something a belief only when an intent states it; when you infer it from an order, say so.\n- \"final_state\" is the map at the end. The log has no record of when a base changed hands, of enemy strength or of losses beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.\n- Sergeants' decisions are counts only; which squad and when is not recorded.",
           "input": {
             "mission": {
               "id": "conflict-arland",
@@ -2249,13 +2261,26 @@
               "manpower": 48
             },
             "mode_changes": [
-              "g-b: a player took the squad; no orders to it until the player lets go",
-              "llm mode: granted by owner@example.com for 100 request(s)",
-              "g-b: the player let the squad go; the Commander orders it again",
-              "disconnected: server_shutdown"
+              {
+                "at_seconds": 0,
+                "text": "g-b: a player took the squad; no orders to it until the player lets go"
+              },
+              {
+                "at_seconds": 0,
+                "text": "llm mode: granted by owner@example.com for 100 request(s)"
+              },
+              {
+                "at_seconds": 18,
+                "text": "g-b: the player let the squad go; the Commander orders it again"
+              },
+              {
+                "at_seconds": 20,
+                "text": "disconnected: server_shutdown"
+              }
             ],
             "decisions": [
               {
+                "at_seconds": 0,
                 "actor": "rule",
                 "trigger": "scheduled",
                 "status": "applied",
@@ -2267,7 +2292,7 @@
                     "group_id": "g-a",
                     "objective_id": "obj-hq",
                     "intent": "Hold HQ with g-a.",
-                    "outcome": "accepted",
+                    "outcome": "open",
                     "reason": null
                   },
                   {
@@ -2283,7 +2308,7 @@
                     "group_id": "g-c",
                     "objective_id": "obj-farm",
                     "intent": "Take Farm with g-c.",
-                    "outcome": "accepted",
+                    "outcome": "open",
                     "reason": null
                   },
                   {
@@ -2298,6 +2323,7 @@
                 "rejected": []
               },
               {
+                "at_seconds": 0,
                 "actor": "rule",
                 "trigger": "scheduled",
                 "status": "applied",
@@ -2316,6 +2342,7 @@
                 "rejected": []
               },
               {
+                "at_seconds": 0,
                 "actor": "general",
                 "trigger": "scheduled",
                 "status": "applied",
@@ -2327,7 +2354,7 @@
                     "group_id": "g-a",
                     "objective_id": null,
                     "intent": "Clear the south approach to the farm.",
-                    "outcome": "sent",
+                    "outcome": "unanswered",
                     "reason": null
                   }
                 ],
@@ -2340,6 +2367,7 @@
                 ]
               },
               {
+                "at_seconds": 18,
                 "actor": "general",
                 "trigger": "scheduled",
                 "status": "applied",
@@ -2351,7 +2379,7 @@
                     "group_id": "g-b",
                     "objective_id": "obj-town",
                     "intent": "Probe the town.",
-                    "outcome": "sent",
+                    "outcome": "unanswered",
                     "reason": null
                   }
                 ],
@@ -2363,10 +2391,11 @@
               "actions": {}
             },
             "order_outcomes": {
-              "accepted": 2,
+              "open": 2,
               "failed": 3,
-              "sent": 2
-            }
+              "unanswered": 2
+            },
+            "sergeant_order_outcomes": {}
           },
           "output_schema": {
             "type": "object",
@@ -2386,7 +2415,7 @@
       }
     ],
     "recordings": {
-      "f28ebbe696dd28bf146b67d0253c854077ff98117449f43f60221f326c421e8d": {
+      "96162c8f81c300240608b1038ccacd7c89b54f566d7802924658df2d22b6bd2e": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -2420,7 +2449,7 @@
           "request_id": "60eabe85074d22c1:7:g1"
         }
       },
-      "6311a3852185e8cfcb254440d53f491fab71750144b73a0f203a1539ca42d4ed": {
+      "c7c44ea3f75c63441e736481931f2a8f359618cc430846ef66df189863c41767": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -2445,7 +2474,7 @@
           "request_id": "60eabe85074d22c1:7:g2"
         }
       },
-      "97586108fe9b6393d7b1ef264d7c944ae617f1cb65d5fc4355605f800c6e3054": {
+      "b0ac01fe3b62594596ea19fadf42072c18592eb719b8b38f423e949318bbc990": {
         "operation": "decide",
         "result": {
           "status": "failed",
@@ -2458,7 +2487,7 @@
   "expect": {
     "debrief": {
       "cause": "disconnected",
-      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 20 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): neutral\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## Decisions\n\n- **rule** (scheduled, applied): Rule commander (balanced): 4 order(s).\n  - defend_group g-a — Hold HQ with g-a. → accepted\n  - attack_group g-b — Take Farm with g-b. → failed (control_lost)\n  - attack_group g-c — Take Farm with g-c. → accepted\n  - spawn_group — Reinforce at HQ. → failed (reinforcement_limit)\n- **rule** (scheduled, applied): Rule commander (balanced): 1 order(s).\n  - spawn_group — Reinforce at HQ. → failed (reinforcement_limit)\n- **general** (scheduled, applied): Keep the farm attack going and clear its approach.\n  - sweep_group g-a — Clear the south approach to the farm. → sent\n  - rejected attack_group: group_not_controllable\n- **general** (scheduled, applied): g-b is back under command: send it to the town.\n  - attack_group g-b — Probe the town. → sent\n\n## Sergeants\n\n0 sergeant decisions.\n\n## Order outcomes\n\n- accepted: 2\n- failed: 3\n- sent: 2\n\n## Mode changes\n\n- g-b: a player took the squad; no orders to it until the player lets go\n- llm mode: granted by owner@example.com for 100 request(s)\n- g-b: the player let the squad go; the Commander orders it again\n- disconnected: server_shutdown\n",
+      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 20 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): neutral\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## Decisions\n\n- **rule** (scheduled, applied): Rule commander (balanced): 4 order(s).\n  - defend_group g-a — Hold HQ with g-a. → open\n  - attack_group g-b — Take Farm with g-b. → failed (control_lost)\n  - attack_group g-c — Take Farm with g-c. → open\n  - spawn_group — Reinforce at HQ. → failed (reinforcement_limit)\n- **rule** (scheduled, applied): Rule commander (balanced): 1 order(s).\n  - spawn_group — Reinforce at HQ. → failed (reinforcement_limit)\n- **general** (scheduled, applied): Keep the farm attack going and clear its approach.\n  - sweep_group g-a — Clear the south approach to the farm. → unanswered\n  - rejected attack_group: group_not_controllable\n- **general** (scheduled, applied): g-b is back under command: send it to the town.\n  - attack_group g-b — Probe the town. → unanswered\n\n## Sergeants\n\n0 sergeant decisions.\n\n## Order outcomes\n\n- open: 2\n- failed: 3\n- unanswered: 2\n\n## Mode changes\n\n- g-b: a player took the squad; no orders to it until the player lets go\n- llm mode: granted by owner@example.com for 100 request(s)\n- g-b: the player let the squad go; the Commander orders it again\n- disconnected: server_shutdown\n",
       "model": null,
       "rewritable": false,
       "status": "failed",

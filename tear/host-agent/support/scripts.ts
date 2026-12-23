@@ -1,0 +1,216 @@
+// The operator's host scripts (`host/bin`, `host/reforger/run-check.sh`) as a
+// Tear host: each action runs one as a process, with a `PATH` whose `ssh` runs
+// the remote command line here, in a home directory of the trial's own, and
+// whose `podman` is a stand-in that keeps its containers in a file. The link
+// `ssh` stands for can drop. Nothing is imported from the repository.
+import { spawn } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { host } from "@anomaly/tear/mbt";
+
+const HOST = fileURLToPath(new URL("../../../host", import.meta.url));
+
+/**
+ * The link while `mod-check` runs its check: it holds; it drops, so the check
+ * finishes on the host with nobody to print to; or it is gone before the check
+ * starts.
+ */
+export type Link = "holds" | "drops" | "is-gone";
+
+/** A container of somebody else that is running when the script starts. */
+export type Other = "none" | "server" | "agent-check" | "mod-check";
+
+export type Script =
+  | {
+      readonly script: "mod-check";
+      readonly link: Link;
+      readonly verdict: "passed" | "failed";
+      readonly other: Other;
+    }
+  | { readonly script: "install-game"; readonly other: Other };
+
+export interface Ran {
+  readonly exit: number | null;
+  /** The JSON document on standard output; `null` when there is not exactly one. */
+  readonly document: { readonly status?: unknown; readonly reason?: unknown } | null;
+  /** The containers there were before the script and are not there after it. */
+  readonly removed: ReadonlyArray<string>;
+  /** The containers that used the game volume while the game was installed; `null` when it was not. */
+  readonly installedUnder: ReadonlyArray<string> | null;
+  /** The run directories on the host after the script. */
+  readonly runs: ReadonlyArray<string>;
+}
+
+/** The runs on the host before the first script: this many finished ones, newer than two others. */
+const FINISHED = 21;
+/** A run of another caller that has no result yet: it waits for its turn. */
+export const WAITING = "waiting";
+/** A run that ended two days ago without a result. */
+export const ABANDONED = "abandoned";
+
+/** Runs the remote command line, or loses the link to it (`TEAR_LINK`). */
+const SSH = `#!/usr/bin/env node
+const { spawn } = require("node:child_process");
+const args = process.argv.slice(2);
+while (args[0]?.startsWith("-")) args.splice(0, args[0] === "-o" || args[0] === "-O" ? 2 : 1);
+const command = args.slice(1).join(" ");
+const link = command.includes("bin/run-check --run-id") ? process.env.TEAR_LINK : "holds";
+if (link === "is-gone") process.exit(255);
+const child = spawn("bash", ["-c", command], {
+  cwd: process.env.HOME, stdio: ["inherit", link === "drops" ? "pipe" : "inherit", "inherit"],
+});
+child.stdout?.destroy();
+child.on("close", (code) => process.exit(link === "drops" ? 255 : (code ?? 1)));
+`;
+
+/** Copies a directory or a file to the path after \`host:\` in the home directory. */
+const RSYNC = `#!/usr/bin/env node
+const { cpSync } = require("node:fs");
+const [from, to] = process.argv.slice(-2);
+cpSync(from, process.env.HOME + "/" + to.slice(to.indexOf(":") + 1), { recursive: true });
+`;
+
+/** The commands of Podman the scripts use, over the containers in \`TEAR_PODMAN\`. */
+const PODMAN = `#!/usr/bin/env node
+const { readFileSync, writeFileSync } = require("node:fs");
+const file = process.env.TEAR_PODMAN;
+const state = JSON.parse(readFileSync(file, "utf8"));
+const save = () => writeFileSync(file, JSON.stringify(state));
+const args = process.argv.slice(2);
+const after = (flag) => args.flatMap((word, index) => (word === flag ? [args[index + 1]] : []));
+const [first, second] = args;
+if (first === "container" && second === "exists") {
+  process.exit(state.containers.some((entry) => entry.name === args[2]) ? 0 : 1);
+}
+if (first === "rm") {
+  const gone = args.slice(1).filter((word, index, all) => !word.startsWith("-") && all[index - 1] !== "-t");
+  state.containers = state.containers.filter((entry) => !gone.includes(entry.name));
+  save();
+}
+if (first === "ps") {
+  const filters = after("--filter").map((filter) => filter.split(/=(.*)/s));
+  for (const entry of state.containers) {
+    const shown = filters.every(([key, value]) =>
+      key === "label" ? "stavka.run=" + entry.run === value : entry.volume === value);
+    if (shown) console.log(entry.name);
+  }
+}
+if (first === "run" && args.includes("-d")) {
+  const mount = after("-v").find((volume) => volume.includes(":/run/stavka"));
+  const run = after("--label").find((label) => label.startsWith("stavka.run=")).slice("stavka.run=".length);
+  state.containers.push({ name: after("--name")[0], run, volume: "stavka-reforger-server" });
+  save();
+  writeFileSync(mount.split(":")[0] + "/out/report.json", JSON.stringify({
+    run_id: run, status: process.env.TEAR_VERDICT, timings_ms: { total: "__TOTAL_MS__" },
+  }, null, 2));
+}
+if (first === "run" && args.at(-1) === "install") {
+  state.installedUnder = state.containers.map((entry) => entry.name);
+  save();
+}
+`;
+
+const OTHERS: Record<Exclude<Other, "none">, { name: string; run: string }> = {
+  server: { name: "reforger-server", run: "" },
+  "agent-check": { name: "reforger-test-r-1796000000-0000aa", run: "r-1796000000-0000aa" },
+  "mod-check": { name: "reforger-test", run: "20261201T100000Z-1" },
+};
+
+export interface Bench {
+  readonly dir: string;
+}
+
+const RUNS = join("home", "stavka", "runs");
+
+const seedRun = (dir: string, name: string, hoursOld: number, finished: boolean): void => {
+  const path = join(dir, RUNS, name);
+  mkdirSync(path, { recursive: true });
+  if (finished) writeFileSync(join(path, "result.json"), "{}");
+  const at = Date.now() / 1000 - hoursOld * 3600;
+  utimesSync(path, at, at);
+};
+
+const run = (bench: Bench, script: Script): Promise<Ran> => {
+  const state = join(bench.dir, "podman.json");
+  const others =
+    script.other === "none" ? [] : [{ ...OTHERS[script.other], volume: "stavka-reforger-server" }];
+  writeFileSync(state, JSON.stringify({ containers: others, installedUnder: null }));
+  const [program, args] =
+    script.script === "mod-check"
+      ? ["mod-check", ["--scenario", "compile"]]
+      : ["host-setup", ["--install-game"]];
+  return new Promise((done, fail) => {
+    const child = spawn(join(HOST, "bin", program), args, {
+      env: {
+        PATH: `${join(bench.dir, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
+        HOME: join(bench.dir, "home"),
+        TMPDIR: bench.dir,
+        STAVKA_HOST: "host",
+        // A test slot is given out on a quiet host only, which this one need not be.
+        STAVKA_SLOT_QUIET: "0 100000 101",
+        TEAR_PODMAN: state,
+        TEAR_LINK: script.script === "mod-check" ? script.link : "holds",
+        TEAR_VERDICT: script.script === "mod-check" ? script.verdict : "",
+      },
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+    child.once("error", fail);
+    child.once("close", (exit) => {
+      let document: Ran["document"] = null;
+      try {
+        document = JSON.parse(stdout) as Ran["document"];
+      } catch {
+        // Not one JSON document.
+      }
+      const left = JSON.parse(readFileSync(state, "utf8")) as {
+        containers: ReadonlyArray<{ name: string }>;
+        installedUnder: ReadonlyArray<string> | null;
+      };
+      done({
+        exit,
+        document:
+          document === null ? null : { status: document.status, reason: document.reason ?? null },
+        removed: others
+          .map((entry) => entry.name)
+          .filter((name) => !left.containers.some((entry) => entry.name === name)),
+        installedUnder: left.installedUnder,
+        runs: readdirSync(join(bench.dir, RUNS)),
+      });
+    });
+  });
+};
+
+export const hostScripts = () =>
+  host<Bench, Script, Ran, null>({
+    async open() {
+      const dir = mkdtempSync(join(tmpdir(), "tear-scripts-"));
+      mkdirSync(join(dir, "bin"));
+      mkdirSync(join(dir, "home"));
+      for (const [name, text] of Object.entries({ ssh: SSH, rsync: RSYNC, podman: PODMAN })) {
+        writeFileSync(join(dir, "bin", name), text);
+        chmodSync(join(dir, "bin", name), 0o755);
+      }
+      for (let run = 0; run < FINISHED; run++) seedRun(dir, `finished-${run}`, 1, true);
+      seedRun(dir, WAITING, 2, false);
+      seedRun(dir, ABANDONED, 48, false);
+      return { dir };
+    },
+    act: run,
+    settle: async () => {},
+    observe: async () => null,
+    close: async (bench) => rmSync(bench.dir, { recursive: true, force: true }),
+  });

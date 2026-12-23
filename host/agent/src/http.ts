@@ -1,6 +1,6 @@
-import { HostApi } from "@stavka/host-api";
+import { HostAgentRefusedRequest, HostApi } from "@stavka/host-api";
 import { Effect, Layer } from "effect";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpApiBuilder, HttpApiMiddleware } from "effect/unstable/httpapi";
 
 import {
   type BadInput,
@@ -94,7 +94,37 @@ const ObserveHandlers = HttpApiBuilder.group(HostApi, "observe", (handlers) =>
     ),
 );
 
+const REFUSED_PART = {
+  Params: "path",
+  Query: "query",
+  Headers: "headers",
+  Payload: "body",
+} as const;
+
+const RefusedRequestLive = HttpApiMiddleware.layerSchemaErrorTransform(
+  HostAgentRefusedRequest,
+  (error) =>
+    error.kind === "Body"
+      ? Effect.logError(`an answer does not match the contract: ${error.cause.message}`).pipe(
+          Effect.andThen(
+            Effect.fail({
+              code: "INTERNAL" as const,
+              message: "the agent's answer does not match the contract",
+            }),
+          ),
+        )
+      : Effect.fail({
+          code: "BAD_REQUEST" as const,
+          message:
+            `the request's ${REFUSED_PART[error.kind]} does not match the contract: ${error.cause.message}`.slice(
+              0,
+              2000,
+            ),
+        }),
+);
+
 /** The contract, implemented. Needs `Host` and the `HostAgentAuth` layer. */
 export const HostApiLive = HttpApiBuilder.layer(HostApi).pipe(
   Layer.provide([ServerHandlers, BuildsHandlers, ChecksHandlers, ObserveHandlers]),
+  Layer.provide(RefusedRequestLive),
 );

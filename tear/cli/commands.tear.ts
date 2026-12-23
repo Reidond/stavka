@@ -5,7 +5,7 @@
 // confirmed changes nothing; and without a `cloudflared` login nothing is sent.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
-import { BUILD, DECISION, FACTION, RUN, SESSION } from "../support/operator-origin.ts";
+import { BUILD, DECISION, FACTION, NATIVE, RUN, SESSION } from "../support/operator-origin.ts";
 import { type Batch, type Outcome, stavkaCli } from "../support/stavka-cli.ts";
 
 const ONE = [SESSION, FACTION];
@@ -75,7 +75,7 @@ const NAMES = Object.keys(COMMANDS);
 const TOGETHER = 2;
 const GROUPS = Array.from({ length: Math.ceil(NAMES.length / TOGETHER) }, (_, index) => index);
 
-/** The commands the README says ask before they act. */
+/** The commands the README says ask before they act; `session mode` only on a native seat, to rules. */
 const DESTRUCTIVE = [
   "host stop",
   "host restart",
@@ -83,6 +83,7 @@ const DESTRUCTIVE = [
   "session end",
   "session revoke",
   "session rewrite",
+  "session mode",
 ];
 
 type Act =
@@ -104,7 +105,18 @@ const words = (command: string): ReadonlyArray<string> => [
 ];
 
 const batchOf = (action: Act): Batch => {
-  if (action.op === "unconfirmed") return [{ args: words(action.command), signedIn: true }];
+  if (action.op === "unconfirmed") {
+    const args = words(action.command);
+    return [
+      {
+        args:
+          action.command === "session mode"
+            ? args.map((word) => (word === SESSION ? NATIVE : word))
+            : args,
+        signedIn: true,
+      },
+    ];
+  }
   if (action.op === "signed-out") {
     return [{ args: [...words(action.command), "--yes"], signedIn: false }];
   }

@@ -11,17 +11,29 @@
 // The commander's squads are AI, so on the authority that runs the bridge the
 // player requirement is lifted, and nothing else: radius, timer, radio
 // coverage, the contest rule and the ownership change are the engine's own.
-// The switch is off unless the bridge (or its smoke runner) turns it on in
-// this game process, so a server that only has the addon loaded keeps vanilla
-// Conflict.
+// The switch is off unless the bridge turns it on in this game process, so a
+// server that only has the addon loaded keeps vanilla Conflict. When the bridge
+// stops the switch goes off, and each base asks for a player again at its next
+// evaluation, 1 to 3.6 s later.
 modded class SCR_CampaignSeizingComponent
 {
   static bool s_bStavkaAISeizing;
+  // This base's requirement was lifted here, and is the world's to have back.
+  protected bool m_bStavkaLifted;
 
   //------------------------------------------------------------------------------------------------
   override protected void EvaluatePrevailingFaction()
   {
-    if (s_bStavkaAISeizing && m_bCapturingRequiresPlayer) m_bCapturingRequiresPlayer = false;
+    if (s_bStavkaAISeizing && m_bCapturingRequiresPlayer)
+    {
+      m_bCapturingRequiresPlayer = false;
+      m_bStavkaLifted = true;
+    }
+    else if (!s_bStavkaAISeizing && m_bStavkaLifted)
+    {
+      m_bCapturingRequiresPlayer = true;
+      m_bStavkaLifted = false;
+    }
     super.EvaluatePrevailingFaction();
   }
 
@@ -44,22 +56,6 @@ modded class SCR_CampaignSeizingComponent
     ChimeraWorld world = GetOwner().GetWorld();
     factionKey = m_PrevailingFaction.GetFactionKey();
     return Math.Clamp(world.GetServerTimestamp().DiffMilliseconds(m_fSeizingStartTimestamp) / total, 0, 0.99);
-  }
-
-  //------------------------------------------------------------------------------------------------
-  // What the engine holds for this base, for the server log. No player data.
-  string StavkaDescribe()
-  {
-    string prevailing = "none";
-    if (m_PrevailingFaction) prevailing = m_PrevailingFaction.GetFactionKey();
-    string text = "radius=" + m_iRadius.ToString() + " requires_player=" + m_bCapturingRequiresPlayer.ToString();
-    text += " ignore_non_playable_attackers=" + m_bIgnoreNonPlayableAttackers.ToString();
-    text += " seizing_time=" + m_fMinimumSeizingTime.ToString() + ".." + m_fMaximumSeizingTime.ToString();
-    text += " max_characters=" + m_iMaximumSeizingCharacters.ToString();
-    text += " capture_state=" + m_eCaptureState.ToString() + " prevailing=" + prevailing;
-    text += " seizing_characters=" + m_iSeizingCharacters.ToString() + " factions_present=" + m_iContestingFactionsCount.ToString();
-    text += " registered=" + (m_Base != null).ToString();
-    return text;
   }
 }
 

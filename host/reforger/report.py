@@ -163,10 +163,12 @@ def main(run_dir):
         if key not in seen:
             seen.add(key)
             diagnostics.append(record)
-    # Mark the addon's own files: an error there usually cascades into base files.
+    # Mark the addons' own files: an error there usually cascades into base files.
     addon_dir = meta.get("addon_dir") or os.path.join(run_dir, "addons", "Stavka")
+    tools_dir = meta.get("tools_dir")
+    own_dirs = [d for d in (addon_dir, tools_dir) if d]
     for record in diagnostics:
-        record["addon"] = os.path.isfile(os.path.join(addon_dir, record["file"]))
+        record["addon"] = any(os.path.isfile(os.path.join(d, record["file"])) for d in own_dirs)
     own = [d for d in diagnostics if d["addon"]]
     errors = sorted((d for d in diagnostics if d["severity"] == "error"), key=lambda d: not d["addon"])
 
@@ -310,6 +312,11 @@ def main(run_dir):
             "guid": "6A4B4D6187F605E0",
             "loaded_from": "packed" if os.path.isfile(os.path.join(addon_dir, "data.pak")) else "loose_files",
         },
+        # The development-only addon with the smoke runner; null when the
+        # playable addon ran alone, as it ships.
+        "acceptance_addon": {"guid": "FC679038AE413B23", "source_hash": meta.get("tools_hash") or None}
+        if tools_dir
+        else None,
         "timings_ms": timings_ms,
         # The same facts in the shape the host agent's contract carries.
         "timings": [{"step": step, "ms": ms} for step, ms in timings_ms.items() if ms is not None],

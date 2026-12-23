@@ -6,7 +6,7 @@
 import { host } from "@anomaly/tear/mbt";
 
 import { Agent, type AgentOptions, type BearerKind, type Reply } from "./agent.ts";
-import { CHECK_PREFIX, type Outcome, type PodmanView } from "./fake-podman.ts";
+import { CHECK_PREFIX, type Game, type Outcome, type PodmanView, SERVER } from "./fake-podman.ts";
 
 export type Call =
   | {
@@ -19,8 +19,21 @@ export type Call =
   | { readonly as: "cli"; readonly args: ReadonlyArray<string> }
   /** The running check container with this alias ends as `outcome` says. */
   | { readonly as: "exit"; readonly run: string; readonly outcome: Outcome }
-  /** Podman starts or stops refusing to create check containers. */
-  | { readonly as: "fault"; readonly failCreate: boolean }
+  /** Podman starts or stops refusing to create, or to remove, check containers. */
+  | { readonly as: "fault"; readonly failCreate?: boolean; readonly failRemove?: boolean }
+  /** What the game server's next processes do. */
+  | { readonly as: "game"; readonly game: Game }
+  /**
+   * The agent's container is killed and started again. `install`: while an
+   * install it was asked for waits for Podman's restart of the server.
+   * `outage`: Podman answers only once the agent is up again.
+   */
+  | { readonly as: "agent-restart"; readonly install?: string; readonly outage?: boolean }
+  /**
+   * A caller gives up on a request that Podman is still busy with, as the
+   * app does after its timeout, and asks for a restart of the server at once.
+   */
+  | { readonly as: "give-up"; readonly path: string; readonly body?: unknown }
   /** Lets wall-clock time pass: nothing is sent. */
   | { readonly as: "wait"; readonly ms: number };
 
@@ -46,6 +59,8 @@ export interface Snap {
   readonly install: unknown;
   readonly server: { readonly state: unknown; readonly addon_build: unknown };
   readonly builds: ReadonlyArray<string>;
+  /** Check runs in the data directory, those the API does not list included. */
+  readonly kept: ReturnType<Agent["kept"]>;
   readonly podman: PodmanView;
 }
 
@@ -100,8 +115,44 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
     return { status: 0, body: null };
   }
   if (call.as === "fault") {
-    agent.podman.failCreate = call.failCreate;
+    agent.podman.failCreate = call.failCreate ?? agent.podman.failCreate;
+    agent.podman.failRemove = call.failRemove ?? agent.podman.failRemove;
     return { status: 0, body: null };
+  }
+  if (call.as === "game") {
+    agent.podman.game = call.game;
+    return { status: 0, body: null };
+  }
+  if (call.as === "agent-restart") {
+    if (call.install !== undefined) {
+      agent.podman.hold("restart");
+      const body = { build: call.install, wait_seconds: 0 };
+      const reply = await agent.request("POST", "/v1/server/addon/start", { body });
+      if (reply.status === 202) await until(() => agent.podman.waitingHeld > 0);
+    }
+    agent.podman.down = call.outage ?? false;
+    await agent.kill();
+    agent.podman.release();
+    await agent.restart();
+    agent.podman.down = false;
+    return { status: 0, body: null };
+  }
+  if (call.as === "give-up") {
+    const caller = new AbortController();
+    // An install is given up while the agent looks at the server, a lifecycle
+    // operation while Podman carries it out.
+    const looks = call.path === "/v1/server/addon/start";
+    if (looks) agent.podman.hold("json");
+    const asked = agent
+      .request("POST", call.path, { body: call.body ?? {}, signal: caller.signal })
+      .catch(() => null);
+    await until(() => (looks ? agent.podman.waitingHeld > 0 : agent.podman.working(SERVER)));
+    caller.abort();
+    await asked;
+    await sleep(20);
+    agent.podman.release();
+    const next = await agent.request("POST", "/v1/server/restart");
+    return { status: next.status, body: stable(trial, next.body) };
   }
   if (call.as === "cli") {
     const result = await agent.cli(call.args);
@@ -127,12 +178,20 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+const until = async (condition: () => boolean): Promise<void> => {
+  const deadline = Date.now() + 5000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error("the agent did not get to Podman within 5 s");
+    await sleep(2);
+  }
+};
+
 const LIVE = new Set(["queued", "running"]);
 
 /**
  * Quiet: no request of the agent to Podman is open except a `wait` on a check
- * container that runs until the test ends it, nothing moved for a while, and
- * every queued or running check has its container running.
+ * container that runs until the test ends it, nothing moved for a while, every
+ * queued or running check has its container running, and no install is under way.
  */
 export const settle = async (trial: Trial): Promise<void> => {
   const { agent } = trial;
@@ -152,7 +211,9 @@ export const settle = async (trial: Trial): Promise<void> => {
       "running";
     if (
       !installing &&
-      runs.every((run) => !LIVE.has(run.status) || running.has(`${CHECK_PREFIX}${run.run_id}`))
+      runs.every((run) => !LIVE.has(run.status) || running.has(`${CHECK_PREFIX}${run.run_id}`)) &&
+      // An install's record ends before it has removed old builds and let the server go.
+      !(await agent.serverHeld())
     ) {
       return;
     }
@@ -198,6 +259,7 @@ export const observe = async (trial: Trial): Promise<Snap> => {
         build: string;
       }>
     ).map((entry) => entry.build),
+    kept: agent.kept(),
     podman: stable(trial, {
       ...view,
       // The agent's own reads (info, list, ping, inspect, logs, image) are not actions.

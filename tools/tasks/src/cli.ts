@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Data, Effect, Schema } from "effect";
+import { Config, Console, Data, Effect, FileSystem, Option, Schema } from "effect";
 
 import { bundleWorkers, deployProduction } from "./deploy";
 import { modCheck, modDeploy, modDoctor, modLogs } from "./mod";
@@ -15,6 +15,7 @@ import {
   parseEvalArguments,
   tailwindLintTask,
   type TaskCommand,
+  tearPart,
   tearTask,
   verificationTask,
   workspaceReplayTask,
@@ -45,6 +46,28 @@ const defaultFixtures = resolve(packageRoot, "fixtures/replay");
 
 const runAll = (commands: ReadonlyArray<TaskCommand>) => runSequentially(repositoryRoot, commands);
 
+/**
+ * `TEAR_PART=<index>/<total>`, set by CI: the model files this runner takes.
+ * Without it there is no list and Tear finds every model itself.
+ */
+const modelFiles = Effect.gen(function* () {
+  const part = yield* Config.option(Config.string("TEAR_PART"));
+  if (Option.isNone(part)) return [];
+  const [index = NaN, total = NaN] = part.value.split("/").map(Number);
+  const files = (yield* (yield* FileSystem.FileSystem).readDirectory(
+    resolve(repositoryRoot, "tear"),
+    { recursive: true },
+  ))
+    .filter((file) => !file.startsWith("node_modules") && /\.(tear|system)\.tsx?$/.test(file))
+    .sort();
+  const own = tearPart(files, index, total);
+  if (own.length === 0) {
+    return yield* new TaskUsageError({ message: `TEAR_PART=${part.value} names no model file` });
+  }
+  yield* Console.error(`TEAR_PART=${part.value}: ${own.length} of ${files.length} model files`);
+  return own;
+});
+
 const evaluate = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const options = parseEvalArguments(args);
@@ -55,9 +78,14 @@ const evaluate = (args: ReadonlyArray<string>) =>
           "only `pnpm eval -- --replay` exists. Live and record modes call providers and are explicit operator actions that are not built yet.",
       });
     }
+    // pnpm runs this in the package's directory and keeps the caller's in INIT_CWD.
+    const caller = yield* Config.string("INIT_CWD").pipe(Config.withDefault(process.cwd()));
     const directory =
-      options.fixtures === undefined ? defaultFixtures : resolve(process.cwd(), options.fixtures);
+      options.fixtures === undefined ? defaultFixtures : resolve(caller, options.fixtures);
     const report = yield* runReplay(directory);
+    if (options.fixtures !== undefined && report.cases === 0) {
+      return yield* new TaskUsageError({ message: `no replay case under ${directory}` });
+    }
     yield* Console.log(
       `replay: ${report.cases} case(s), ${report.requests} request(s), 0 misses, 0 provider calls (${directory})`,
     );
@@ -73,7 +101,7 @@ const program = Effect.gen(function* () {
   const args = process.argv.slice(3);
   switch (task) {
     case "verify":
-      return yield* runAll(verificationTask);
+      return yield* runAll(verificationTask(yield* modelFiles));
     case "eval":
       return yield* evaluate(args);
     case "lint-tailwind":
@@ -102,6 +130,10 @@ const program = Effect.gen(function* () {
   }
 }).pipe(
   Effect.tapError((error) => Console.error(`\n${error._tag}: ${JSON.stringify(error)}`)),
+  // A fault in a task itself: the runtime's own report is off, so nothing else would name it.
+  Effect.tapDefect((defect) =>
+    Console.error("\nunexpected fault:", defect instanceof Error ? defect.stack : defect),
+  ),
   Effect.provide(NodeServices.layer),
 );
 

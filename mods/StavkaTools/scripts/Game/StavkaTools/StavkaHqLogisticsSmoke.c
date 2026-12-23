@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -73,6 +73,14 @@
 //            and read only, the truck has the same box, no spend, load or
 //            placement followed, and the squad has no lessee with at most
 //            one lease-ended event (Return/EndLease lines: from the log).
+//   killed   FORCED: on a live, paid, partly built layout the smoke kills the
+//            crew. Another squad must finish the same layout with its one
+//            charge, and the game make its base.
+//   tools    FORCED: from the charge on, the smoke takes the entrenching tool
+//            off every soldier construction leases for the layout, so no crew
+//            can build it. The task must end through the game's CANCELLED with
+//            the layout left standing and one charge, and then another
+//            Establish be offered, selected and driven to.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -198,6 +206,15 @@ class StavkaHqLogisticsSmoke
   string ackState = "";
   int earlyKept = -1;
   int earlyOnGroup = -1;
+  // killed and tools: every squad construction leased for the layout, the
+  // tools taken, when the task ended, and the next one.
+  ref array<string> caseCrews = {};
+  int caseTools;
+  string caseSite;
+  float caseEndedAt = -1;
+  string caseNext;
+  vector caseNextFrom;
+  bool caseNextSeen;
 
   static bool Requested()
   {
@@ -213,7 +230,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools")) caseName = named;
     // Observers only: the game's own events, read for the case's evidence.
     StavkaHqSquads.GetOnLeaseEnded().Insert(OnLeaseEnded);
     StavkaHq.GetOnReleased().Insert(OnReleased);
@@ -315,6 +332,8 @@ class StavkaHqLogisticsSmoke
     if (caseTriggered)
     {
       if (caseName == "cancel") CancelStep(now);
+      else if (caseName == "killed") KilledStep(now);
+      else if (caseName == "tools") ToolsStep(now);
       else ReleaseStep(now);
       return;
     }
@@ -501,6 +520,8 @@ class StavkaHqLogisticsSmoke
       if (valueSeen >= 0 && value > valueSeen) grew = true;
       if (value >= 0) valueSeen = value;
       if (caseName == "cancel" && CancelTrigger(build, value, now)) return;
+      if (caseName == "killed" && KilledTrigger(build, value, now)) return;
+      if (caseName == "tools" && ToolsTrigger(build, now)) return;
       if (!buildingChecked && build.crew)
       {
         int working = AliveIn(build.crew);
@@ -749,6 +770,164 @@ class StavkaHqLogisticsSmoke
     CaseCheck(executor && lessee.IsEmpty() && leaseEnds == 0, "the lease of " + squadId + " came back by one Return, no EndLease", "lessee '" + lessee + "', " + leaseEnds.ToString() + " lease ends " + leaseEndWhy);
     Holds(StavkaHqConstructionChecks.RunValid(), "case cancel: no build marked the run invalid");
     Finish("case cancel");
+  }
+
+  // How long a build may stand done with its task still live before the case
+  // calls it blocked: past the back-off and the time an option takes.
+  static const float BLOCKED_SECONDS = 7 * 60;
+
+  void CaseBuild(StavkaHqBuild build, float now)
+  {
+    caseTriggered = true;
+    caseAt = now;
+    CaseSnapshot(build);
+    caseLayout = build.composition;
+    caseSite = build.siteId;
+    caseTruck = build.truck;
+    if (!caseTruck) return;
+    caseTruckId = Replication.FindId(caseTruck);
+    caseTruckPos = caseTruck.GetOrigin();
+    caseBox = StavkaHqConstruction.Supplies(caseTruck);
+  }
+
+  void CaseCrews(StavkaHqBuild build)
+  {
+    if (!build.leaseHeld || caseCrews.Contains(build.squadId)) return;
+    caseCrews.Insert(build.squadId);
+    Print("[StavkaHqLogisticsSmoke] case " + caseName + ": crew " + caseCrews.Count().ToString() + " for " + taskId + " is " + build.squadId + " at " + Math.Round(Now()).ToString() + " s.", LogLevel.NORMAL);
+  }
+
+  bool KilledTrigger(StavkaHqBuild build, float value, float now)
+  {
+    if (caseTriggered || build.done || build.payment != "paid" || build.actions < 1 || !build.crew) return false;
+    SCR_CampaignBuildingLayoutComponent layout = StavkaHqConstruction.Layout(build.composition);
+    if (!layout || value <= 0 || value >= layout.GetToBuildValue()) return false;
+    CaseBuild(build, now);
+    caseValue = value;
+    caseCrews.Insert(build.squadId);
+    int killed;
+    array<AIAgent> agents = {};
+    build.crew.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      SCR_ChimeraCharacter soldier = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!StavkaHqConstruction.Alive(soldier)) continue;
+      SCR_DamageManagerComponent damage = SCR_DamageManagerComponent.Cast(soldier.FindComponent(SCR_DamageManagerComponent));
+      if (!damage) continue;
+      damage.Kill(Instigator.CreateInstigator(null));
+      killed++;
+    }
+    Print("[StavkaHqLogisticsSmoke] case killed: FORCED: " + killed.ToString() + " soldiers of " + build.squadId + " killed with " + taskId + " at build value " + value.ToString() + " of " + layout.GetToBuildValue().ToString() + ".", LogLevel.NORMAL);
+    return true;
+  }
+
+  void KilledStep(float now)
+  {
+    StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+    if (!build) { CaseCheck(false, "construction keeps the build " + taskId); caseClosed = true; Finish("case killed: build gone"); return; }
+    CaseCrews(build);
+    if (!build.done && now - caseAt <= BUILT_SECONDS) return;
+    caseClosed = true;
+    CaseCheck(build.doneWhy == "placed_built", "another squad finishes the paid layout and the game makes its base", build.doneWhy + " (" + build.doneDetail + ") after " + Math.Round(now - caseAt).ToString() + " s, crews " + caseCrews.Count().ToString() + ", build value " + StavkaHqConstructionChecks.BuildValue(engine, taskId).ToString());
+    CaseCheck(caseCrews.Count() > 1 && build.actions > caseActions, "the work after it is another squad's", caseActions.ToString() + " -> " + build.actions.ToString() + " actions");
+    CaseCharge(build);
+    CaseTruck("the truck and its box are unchanged");
+    Holds(StavkaHqConstructionChecks.RunValid(), "case killed: no build marked the run invalid");
+    Finish("case killed");
+  }
+
+  // One charge of the catalog price, the one it had when the case began.
+  void CaseCharge(StavkaHqBuild build)
+  {
+    CaseCheck(build.payment == "paid" && build.charges == caseCharges && Math.AbsFloat(build.charged - CATALOG) < 0.5, "the layout was paid once", build.charges.ToString() + " charge(s), " + build.charged.ToString());
+  }
+
+  bool ToolsTrigger(StavkaHqBuild build, float now)
+  {
+    if (caseTriggered || build.done || build.payment != "paid" || !build.crew) return false;
+    CaseBuild(build, now);
+    Print("[StavkaHqLogisticsSmoke] case tools: FORCED: from now on no crew of " + taskId + " keeps an entrenching tool.", LogLevel.NORMAL);
+    ToolsTake(build);
+    return true;
+  }
+
+  void ToolsTake(StavkaHqBuild build)
+  {
+    if (build.done || !build.leaseHeld || !build.crew) return;
+    CaseCrews(build);
+    array<AIAgent> agents = {};
+    build.crew.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      string where;
+      SCR_CampaignBuildingGadgetToolComponent tool = StavkaHqConstruction.Tool(SCR_ChimeraCharacter.Cast(agent.GetControlledEntity()), where);
+      if (!tool) continue;
+      SCR_EntityHelper.DeleteEntityAndChildren(tool.GetOwner());
+      caseTools++;
+    }
+  }
+
+  void ToolsStep(float now)
+  {
+    StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+    if (!build || !bridge || !bridge.hq) { CaseCheck(false, "construction keeps the build " + taskId); caseClosed = true; Finish("case tools: build gone"); return; }
+    ToolsTake(build);
+    string label = "a paid layout no crew can build stops blocking: another Establish is offered";
+    if (!build.done) return;
+    if (caseEndedAt < 0)
+    {
+      caseEndedAt = now;
+      Print("[StavkaHqLogisticsSmoke] case tools: " + taskId + " ended " + build.doneWhy + " (" + build.doneDetail + ") after " + caseCrews.Count().ToString() + " crews and " + caseTools.ToString() + " tools; the game's task is " + TaskState(taskId) + ".", LogLevel.NORMAL);
+    }
+    if (caseNext.IsEmpty())
+    {
+      StavkaHqOption option = Establish(bridge.hq);
+      if (!option)
+      {
+        if (now - caseEndedAt <= BLOCKED_SECONDS) return;
+        caseClosed = true;
+        CaseCheck(false, label, "none within " + BLOCKED_SECONDS.ToString() + " s; the game's task " + taskId + " is " + TaskState(taskId));
+        Finish("case tools");
+        return;
+      }
+      CaseCheck(option.id != caseSite, label, option.id + " after " + Math.Round(now - caseEndedAt).ToString() + " s, not " + caseSite);
+      CaseCheck(build.endState == SCR_ETaskState.CANCELLED, "the game's CANCELLED was observed for " + taskId, TaskState(taskId));
+      CaseCheck(StavkaHqConstruction.Layout(build.composition) != null && StavkaHqConstructionChecks.BuildValue(engine, taskId) == 0, "the paid layout stands as it was left", StavkaHqConstructionChecks.BuildValue(engine, taskId).ToString());
+      CaseCheck(build.actions == 0 && !build.leaseHeld && build.waypoints.IsEmpty(), "no action was credited, and the last lease and waypoints are gone", build.actions.ToString() + " actions, " + caseCrews.Count().ToString() + " crews");
+      CaseCharge(build);
+      CaseTruck("the truck and its box are unchanged");
+      wire.Queue("hq-logistics-smoke-" + engine + "-next", option.id, bridge.hq.revision);
+      caseNext = "queued";
+      caseAt = now;
+      return;
+    }
+    string next = "the next Establish task is made and a crewed truck is on its way to it";
+    StavkaHqBuild open = Open();
+    if (open)
+    {
+      caseNext = open.taskId;
+      string stage;
+      IEntity vehicle;
+      SCR_AIGroup group;
+      AIWaypoint current;
+      bool crewed, offered;
+      array<AIWaypoint> held = {};
+      StavkaHqLogistics.Drive(engine, caseNext, stage, vehicle, group, current, crewed, offered, held);
+      if (vehicle && !caseNextSeen) { caseNextSeen = true; caseNextFrom = vehicle.GetOrigin(); }
+      if (vehicle && crewed && vector.DistanceXZ(caseNextFrom, vehicle.GetOrigin()) >= 20)
+      {
+        caseClosed = true;
+        CaseCheck(true, next, caseNext + ", " + stage);
+        Holds(StavkaHqConstructionChecks.NoSecondEstablish(engine), "case tools: never two live Establish tasks");
+        Holds(StavkaHqConstructionChecks.RunValid(), "case tools: no build marked the run invalid");
+        Finish("case tools");
+        return;
+      }
+    }
+    if (now - caseAt <= PAID_SECONDS) return;
+    caseClosed = true;
+    CaseCheck(false, next, "not within " + PAID_SECONDS.ToString() + " s");
+    Finish("case tools");
   }
 
   // Logistics' waypoints from the trigger still on the case's group; the

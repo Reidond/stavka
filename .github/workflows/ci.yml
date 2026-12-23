@@ -9,14 +9,24 @@ on:
 permissions:
   contents: read
 
+# A new push replaces the run of its pull request. Every commit of main, which
+# is what production is deployed from, keeps its own run.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
-    concurrency:
-      group: ci-${{ github.ref }}
-      cancel-in-progress: true
+    timeout-minutes: 30
+    # The Tear models are nearly all of the time. Each runner takes its part of
+    # them; the parts follow from the length of this list.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Provision pnpm
@@ -24,7 +34,7 @@ jobs:
         with:
           version: 11.18.0
           run_install: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -36,5 +46,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Verify source, build, and Tear models
         run: pnpm verify
+        env:
+          TEAR_PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
       - name: Replay evaluation (no provider calls)
         run: pnpm eval -- --replay

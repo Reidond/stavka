@@ -463,8 +463,12 @@ All model calls run off the tick path.
   everything the snapshots have reported, and not west or south of the world
   origin;
 - the manpower reserve (12) and the group cap allow a spawn, whoever asks;
-- an attack does not aim at an objective that says it cannot be taken now
-  (`objective_not_capturable`);
+- a spawn lies within 300 m of an objective the faction holds
+  (`spawn_not_at_held_objective`): the addon puts a squad wherever it is asked
+  to. A base of its own with an enemy near reads `contested` and is still
+  held: it is the contested base that does not say `capturable`;
+- an attack, or a sweep into a base's capture area, does not aim at an objective
+  that says it cannot be taken now (`objective_not_capturable`);
 - a squad at or below half strength is not sent against an objective with known
   defenders (`group_too_weak`);
 - the order does not repeat the one its group is carrying out (same kind, same
@@ -472,8 +476,8 @@ All model calls run off the tick path.
 - no reply carries more than 64 commands.
 
 Rejected orders are logged with a reason and never sent. The general's
-situation states the reserve and whether a reinforcement would be accepted now,
-so it does not keep ordering one that is refused.
+situation states the reserve and how many reinforcements would be accepted now,
+those on the way counted, so it does not keep ordering one that is refused.
 
 **Objectives that can be taken now.** The Commander asks the addon for
 `capturable` on every reply (section 7). The rule commander attacks only
@@ -532,10 +536,11 @@ order `destination_not_reached`, or ends two of its orders to the same objective
 in a row `order_timeout`, the rule commander does not send that squad to that
 objective for fifteen minutes. The squad attacks the next-best objective, or
 holds the nearest held one it can get to, or stays where it is with no order. An
-order to that objective that completes forgets the wait. This is a rule of the
-rule commander only (issues 71 and 73). The general has no such memory: in the
-live match of 2026-12-15 it sent the same squads to one unreachable base again
-and again (section 11, M2).
+order to that objective that completes forgets the wait. The wait binds only the
+rule commander (issues 71 and 73). The general is told which objectives a squad
+could not reach in that time and is asked to send it elsewhere. Before it was
+told, in the live match of 2026-12-15, it sent the same squads to one
+unreachable base again and again (section 11, M2).
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
@@ -591,6 +596,8 @@ general is the only decider. No rules, no sergeants and no squad orders run.
 **The debrief** is written at mission end by `stavka/heavy` from the log: what
 the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
+A squad session's log keeps apart orders carried out, replaced by a newer
+order, still open and failed, so the debrief does not call one the other.
 
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
@@ -660,37 +667,74 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
 
 | Call | Request adds | Response |
 |---|---|---|
-| `connect` | `mission_id`, `map_name`, `doctrine` | `accepted`, `request_full_snapshot`, `tick_rate_hint` (ms) |
+| `connect` | `mission_id`, `map_name`, `doctrine`; optional `hq_mode`, `hq_squads`, `hq_construction`, each sent only as `true` | `accepted`, `request_full_snapshot`, `tick_rate_hint` (ms) |
 | `map` | `mission_id`, `briefing` (grid cells with type, cover, elevation, slope, traversable; content hash) | Acknowledgement |
 | `tick` | `tick_id`, `timestamp`, `full_snapshot_interval`, `events`, `command_results`, `sergeant_reports`, and either `type: "full"` + `snapshot` or `type: "delta"` + `since_tick` + `changes` | `tick_id`, `tick_rate_hint`, `request_full_snapshot`, `config_updates`, `commander_status`, `commands` |
-| `disconnect` | `reason` | Acknowledgement; best effort from the addon |
+| `disconnect` | `reason`; optional `outcome`, only with `reason: "mission_ended"` | Acknowledgement; best effort from the addon |
 
 - A full `snapshot` holds `mission`, `objectives`, `friendly_groups`,
-  `known_enemies` and `resources`.
+  `known_enemies` and `resources`, and `hq` in a native-seat epoch.
 - An objective holds `id`, `name`, `position`, `status`, `capture_progress`
   and, from an addon that was asked for it, `capturable` on a base the faction
   does not hold: whether the faction can take it now
   (`packages/protocol/README.md`).
 - Delta `changes` holds `mission`, `groups_upserted`, `groups_moved`,
   `groups_destroyed`, `objectives_upserted`, `objectives_removed`,
-  `known_enemies_upserted`, `known_enemies_expired` and `resources`.
+  `known_enemies_upserted`, `known_enemies_expired` and `resources`, and `hq`
+  in a native-seat epoch.
 - `commander_status` holds `mode` (`rule`, `llm` or `degraded`), `connected`,
   `decision_pending`, `active_groups` and `doctrine`.
 - `config_updates` may set `full_snapshot_interval`,
   `delta_movement_threshold_meters`, `contact_expiry_seconds` and
   `detection_range_meters`, and may ask for `capturable` with
   `report_capturable: true` and for `controllable` with
-  `report_player_control: true`. Bodies are decoded closed, so the addon sends
-  a key added after release only to a Commander that asked for it.
+  `report_player_control: true`, and for how the game ended with
+  `report_outcome: true`: `mission.outcome` on every tick after the end and
+  `outcome` on the `mission_ended` disconnect (`packages/protocol/README.md`,
+  "How the game ended"). Bodies are decoded closed, so the addon sends a key
+  added after release only to a Commander that asked for it.
 - A group row carries `controllable: false` while a player has the squad
   (section 8); the key is absent otherwise.
-- A `connect` with `hq_mode: true` makes its epoch a native-seat epoch (first
-  step of spike S9): every tick carries `hq` (the commander seat, the native
-  HQ tasks the game lists as legal, Stavka's live tasks), the only command is
-  `select_hq_task`, and rules, sergeants and squad orders do not run. The
-  general picks at most one listed option per decision under a live grant,
-  only while the seat is the AI's; everything else fails closed
-  (`packages/protocol/README.md`, "The native commander seat").
+
+**The native seat.** A `connect` with `hq_mode: true` makes its epoch a
+native-seat epoch (section 8). The flags are set by the epoch's first connect
+and fixed for it. `packages/protocol/README.md` has the full contract.
+
+- Every tick carries `hq`, and a tick of any other epoch must not: `revision`,
+  `seat` (`vacant` while the game's AI commander slot has it, `player` while a
+  person does), `options` (the native tasks the game lists as legal now) and,
+  optionally, `tasks` (the tasks Stavka made that are still live). `revision`
+  covers the seat and the options and only goes forward within an epoch.
+- An option holds `option_id`, `kind`, `label` and optionally `target_id`,
+  `position` and `squads`. A task holds `task_id`, `kind`, `state` (`created`
+  or `assigned`) and optionally `target_id`, `squads` and `activity`.
+- The only command is `select_hq_task`, and rules, sergeants and squad orders
+  do not run. The general picks at most one listed option per decision, at the
+  revision it was shown, under a live grant, only while the seat is `vacant`;
+  everything else fails closed.
+- `hq_squads: true` (only with `hq_mode`): the game's AI squads carry out the
+  tasks. Options and tasks may then carry `squads` (`can_capture` or
+  `cannot_capture`), and tasks `activity`: `groups`, `members_alive`, `stage`
+  and, on an Establish task, `supplies`, `vehicles` and `build`. `activity`
+  is never success; only the objectives say a base was taken or built.
+- `hq_construction: true` (only with both): a second `kind`, `establish`,
+  besides `seize`. Its option carries the site as `position` and the base it
+  faces as `target_id`. One Establish task is live per side at a time.
+- A grant on an `hq_squads` epoch must acknowledge the squads
+  (`hq_squads: true` in the grant request), and on an `hq_construction` epoch
+  the construction too (`hq_construction: true`). A grant that acknowledges
+  what the epoch does not run is refused.
+- `hq_dual` is the addon's setting, not a key on the wire: one game process
+  plays both seats. It connects twice with the same `session_id`,
+  `mission_epoch` and `mission_id`, once per `faction` (`BLUFOR`, `OPFOR`),
+  and sends each side's own ticks and disconnect. The Commander keeps the
+  sides apart by `session_id` and `faction`; command ids repeat across sides.
+- The Commander asks such an epoch for `report_outcome`. The first `outcome`
+  (`winner_factions`, `end_reason`, `own_result` of `won`, `lost` or `none`)
+  ends the side's mission.
+- A reply whose mode is `degraded` reaches such a game too. After a grant its
+  addon takes any mode but `llm` as the end of the grant and gives the seat
+  back for the rest of the game process (`mods/Stavka/README.md`).
 
 **Commands.** Each has a unique `command_id`, a `type` and `params`.
 
@@ -702,32 +746,49 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
 | `defend_group` | `group_id`, `position`; optional `radius` (default 30 m) |
 | `patrol_group` | `group_id`, `position`, `radius` |
 | `set_objective` | `objective_id`, `action` (`create`, `update`, `remove`, `assign`), then `position`, `status` or `assignee_group_id` as the action requires |
+| `select_hq_task` | `option_id`, `revision`; native-seat epochs only |
 
 **Receipts.** `command_results` entries carry `command_id`, a `status` of
 `accepted`, `completed` or `failed`, and a `reason` on failure such as
 `invalid_position`, `reinforcement_limit`, `group_not_controllable`,
-`destination_not_reached` or `native_capture_is_engine_owned`.
+`destination_not_reached`, `native_capture_is_engine_owned` or `control_lost`
+(a player took the squad). A `select_hq_task` fails with `hq_revision_stale`,
+`hq_option_unavailable`, `hq_seat_held_by_player`, `hq_native_refused` or
+`hq_construction_disabled`, and any squad command in a native-seat epoch with
+`hq_mode_legacy_disabled`. `KNOWN_FAILURE_REASONS` in
+`packages/protocol/src/commands.ts` lists every reason the addon writes; a
+reason outside the list is accepted and shown as written. `attack_stalled` is
+the Commander's own: it closes an attack or sweep held within 300 m of its
+objective for five minutes with no capture running (section 5). On success the
+`reason` is absent or names what the command made: the group of a
+`spawn_group`, the native task of a `select_hq_task`. It is never empty.
 
 **Events.** `group_spawned`, `group_despawned`, `group_destroyed`,
 `group_control_lost`, `group_control_returned` (only to a Commander that asked
-for `controllable`), `casualty` and `enemy_detected`, each with a group, a
+for `controllable`), `casualty` and `enemy_detected`, each with an `id` of
+1–160 characters that is unique within the tick, a `timestamp`, a group, a
 position and a significance of `notable` or `urgent`. Events and receipts are
 resent until the tick that carried them is acknowledged.
 
-**Limits.** 900,000 bytes per body; 64 commands per reply; 256 receipts per
-tick; text fields 1–128 characters with no control characters; coordinates
-finite, within ±1,000,000, three decimal places.
+**Limits.** 900,000 bytes per body; 64 commands per reply; 256 receipts and
+256 events per tick; 32 options and 32 tasks in `hq`; text fields 1–128
+characters (UTF-16 code units) with no control characters, escaped ones
+included, and no leading or trailing whitespace; coordinates finite, within
+±1,000,000, three decimal places. A body over a limit is refused whole (400,
+or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
-the operator fixes configuration.
+the operator fixes configuration, but for a 400 `EMPTY_REQUEST_BODY`, which is
+resent up to three times. In a native-seat epoch three failed requests in a
+row stop the bridge.
 
 ## 8. Addon
 
 | Addon | Role |
 |---|---|
 | `mods/Stavka` | The playable bridge, project id `6A4B4D6187F605E0`, depends only on the base game |
-| `mods/StavkaTools` | Workbench-only plugins for smoke runs and resource lookup; never packaged |
+| `mods/StavkaTools` | Development only, project id `FC679038AE413B23`, depends on `mods/Stavka`: the acceptance runs with their scripted transport, and Workbench plugins; never packaged or deployed |
 | `mods/StavkaTest` | The historical research harness behind `ENGINE_RESEARCH.md` |
 
 The bridge runs on the server authority only and stays disabled until
@@ -752,9 +813,9 @@ The addon has two paths, and only one runs at a time.
 model in the place of the faction's commander, and have it work only with what
 the game exposes, adding a missing piece only where one is needed.*
 
-The addon still carries its own acceptance runs and scripted transports.
-*Decision of the owner, 2026-12-22: they move to a separate test addon, so the
-published one holds only the product.* Not done yet.
+The acceptance runs and their scripted transport are in `mods/StavkaTools`, and
+the playable addon reads none of their start parameters. *Decision of the
+owner, 2026-12-22: the published addon holds only the product.*
 
 ### Direct squads: what the backend can rely on
 
@@ -854,9 +915,9 @@ Known gaps, in the order they hurt:
 
 ### The native HQ seat
 
-Turned on with the profile's `hq_mode` or `-stavkaHqMode 1`. The full contract,
-the game facts behind it and the acceptance runs are in
-`mods/Stavka/README.md`, from "The native HQ seat" on.
+Turned on with the profile's `hq_mode` or `-stavkaHqMode 1`. The full contract
+and the game facts behind it are in `mods/Stavka/README.md`, from "The native HQ
+seat" on; the acceptance runs are in `mods/StavkaTools/README.md`.
 
 **The seat.** While no player holds a faction's commander role, stock Conflict
 runs an AI commander in it, whose one action is a Seize task on every enemy
@@ -897,10 +958,11 @@ task is cancelled. At mission end the addon reports the game's own result.
 - Saules needs a player to capture it; its option says `cannot_capture`.
 - Losing the starter truck ends Establish for that side: the game sells a truck
   only to a player.
-- A build that fails after its layout was placed, with no player takeover,
-  leaves its task live, and that blocks the side's next Establish. Trucks can
-  still get stuck on the way: 14 of 15 deliveries succeeded on the branch of PR
-  105 and 4 of 4 on its final version.
+- A paid layout is given up after three crews in a row add no build value. The
+  500 supplies and what was built are lost, and that site is not offered
+  again; another one can be chosen five minutes later.
+- Trucks can still get stuck on the way: 14 of 15 deliveries succeeded on the
+  branch of PR 105 and 4 of 4 on its final version.
 - A player's own groups are not ordered, and there are no vehicles besides the
   truck.
 
@@ -1024,7 +1086,7 @@ minutes.
 
 | Command | Does | Status |
 |---|---|---|
-| `pnpm mod:check` | Sync sources, compile, run a scenario on a throwaway server, print one JSON result | Built |
+| `pnpm mod:check` | Sync the sources of both addons, compile, run a scenario on a throwaway server, print one JSON result | Built |
 | `pnpm mod:deploy` | Install the current build on `reforger-server` and wait until the bridge connects | Built |
 | `pnpm mod:logs` | Bounded, filtered server log | Built |
 | `pnpm mod:doctor` | Check the host is ready | Built |
@@ -1036,7 +1098,7 @@ The scenarios of `mod:check`, from a laptop on game 1.9.0.42:
 | Scenario | Shows | Time |
 |---|---|---|
 | `compile` | The scripts compile; an error comes back with file, line and message | 4 s |
-| `smoke` (default) | The addon's own assertions on the Conflict world, 134 of them at `f2c24c0` | 95 s |
+| `smoke` (default) | The assertions of `mods/StavkaTools` on the Conflict world, 134 of them at `f2c24c0` | 95 s |
 | `capture` | The unmodified bridge against a scripted commander on loopback | 75 s |
 | `seize` | Two squads take the nearest base | 81 s |
 | `stats` | The server's own load figures for N squads | 106 s |
@@ -1045,7 +1107,7 @@ The scenarios of `mod:check`, from a laptop on game 1.9.0.42:
 
 The default run stays inside the two minutes. The acceptance runs of the HQ
 seat are **not** scenarios of `mod:check`: they are started by hand with Podman,
-as `mods/Stavka/README.md` describes.
+as `mods/StavkaTools/README.md` describes.
 
 What makes it fast: the server's own startup compiles the scripts, so Workbench
 is needed only for packing; the server loads the addon from loose files; the
@@ -1054,10 +1116,11 @@ run.
 
 What makes it reliable: one result document per run with `passed`, `failed`,
 `blocked` or `timeout`; a fresh profile and container per run; a hard timeout;
-one lock per host; and no route to the real backend. In the scenarios that use
-the bridge, `stavka.sands.red` resolves to loopback inside the container and a
-throwaway certificate is trusted, so the addon's origin pin stays intact. The
-captured request bodies are kept in `host/captures/`.
+one lock per host, which a few slots for offline runs share; and no route to
+the real backend. In the scenarios that use the bridge, `stavka.sands.red`
+resolves to loopback inside the container and a throwaway certificate is
+trusted, so the addon's origin pin stays intact. The captured request bodies
+are kept in `host/captures/`.
 
 What the agent needs to know rather than guess: the engine quirks in
 `ENGINE_RESEARCH.md` and `host/README.md`, and the Arma skills in
@@ -1150,9 +1213,9 @@ did not repeat it. For US it made two choices 13.2 s apart and ending the
 mission gave the seat back in about 0.8 s. Nobody accepted a task and no base
 changed hands.
 
-**Next, in this order:** split the acceptance runs into their own addon, fix the
-known building failures, pack and deploy the current addon, try the handoff
-between player and Commander live, then play a full battle.
+**Next, in this order:** fix the known building failures, pack and deploy the
+current addon, try the handoff between player and Commander live, then play a
+full battle.
 
 **After release**, roughly in this order: published comparison sessions; scale
 by simulating far groups as data; subscription runtimes (section 4.7); vehicles

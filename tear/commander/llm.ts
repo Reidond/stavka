@@ -29,11 +29,24 @@ export const GENERAL_ALWAYS_CALLS = {
   GENERAL_MAX_SILENCE_SECONDS: "0.1",
 } as const;
 
-const anthropic = (text: string) => ({
+/** A provider's 200 for a Claude model that answered `text`. */
+export const anthropic = (text: string) => ({
   content: [{ type: "text", text }],
   stop_reason: "end_turn",
   usage: { input_tokens: 10, output_tokens: 10 },
 });
+
+/** The provider's answer whose text is `value` as JSON. */
+export const answered = (value: unknown) => reply.json(200, anthropic(JSON.stringify(value)));
+
+/** The document a model call was given: the one user message of its first attempt. */
+export const documentOf = (call: OpenCall): unknown => {
+  const messages =
+    (call.body as { inputs?: { messages?: { content?: unknown }[] } } | null)?.inputs?.messages ??
+    [];
+  const content = messages[0]?.content;
+  return typeof content === "string" ? JSON.parse(content) : null;
+};
 
 /** A decision that orders one squad the game reported and one it never did. */
 const DECISION = JSON.stringify({
@@ -58,7 +71,7 @@ const DEBRIEF = JSON.stringify({ markdown: "# Debrief\n\nThe airport was attacke
 
 const modelOf = (call: OpenCall): string => String(call.headers["cf-consn-model-id"] ?? "");
 
-const kindOf = (call: OpenCall): Kind => {
+export const kindOf = (call: OpenCall): Kind => {
   const messages =
     (call.body as { inputs?: { messages?: { role?: string }[] } } | null)?.inputs?.messages ?? [];
   // A repair replays the rejected answer as an assistant message.

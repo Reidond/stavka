@@ -1,0 +1,86 @@
+// Pass 1. The scripts an operator runs against the host (`host/README.md`
+// "mod-check", "Setup"): `mod-check` prints the result of a check that
+// finished on the host, also when the link dropped before it was printed;
+// it removes no container of anybody else; it keeps the newest 20 runs and any
+// that has no result yet; and `host-setup --install-game` never changes the game
+// volume while a container uses it.
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+
+import {
+  ABANDONED,
+  hostScripts,
+  type Link,
+  type Other,
+  type Ran,
+  type Script,
+  WAITING,
+} from "./support/scripts.ts";
+
+const scripts = hostScripts();
+
+export default test<Script, undefined, { scripts: typeof scripts }>({
+  id: "host-scripts",
+  maxSteps: 2,
+  hosts: { scripts },
+  choices: (): Choice<Script>[] => [
+    generated<Script>(
+      "mod-check",
+      g.object({
+        script: "mod-check" as const,
+        link: g.element<Link>(["holds", "drops"]),
+        verdict: g.element(["passed", "failed"] as const),
+        other: g.element<Other>(["none", "server", "agent-check"]),
+      }) as never,
+      2,
+    ),
+    // Another caller's check holds the host while this one's link is gone.
+    generated<Script>(
+      "mod-check-unheard",
+      g.object({
+        script: "mod-check" as const,
+        link: "is-gone" as const,
+        verdict: "passed" as const,
+        other: g.element<Other>(["none", "mod-check"]),
+      }) as never,
+    ),
+    generated<Script>(
+      "install-game",
+      g.object({
+        script: "install-game" as const,
+        other: g.element<Other>(["none", "server", "agent-check"]),
+      }) as never,
+    ),
+  ],
+  act(w, action) {
+    w.hosts.scripts.send(action);
+  },
+  reply(_w, sent, raw) {
+    const script = sent.action as Script;
+    const ran = raw as Ran;
+    assert(
+      ran.removed.length === 0,
+      "others-containers-stay",
+      `${script.script} removed ${ran.removed.join(", ")}`,
+    );
+    assert(ran.runs.includes(WAITING), "a-waiting-run-stays", ran.runs.join(", "));
+    if (script.script === "install-game") {
+      expect(ran.installedUnder, "game-volume-is-free").toEqual(
+        script.other === "none" ? [] : null,
+      );
+      return;
+    }
+    expect(
+      { status: ran.document?.status, exit: ran.exit },
+      "a-finished-check-is-reported",
+    ).toEqual(
+      script.link === "is-gone"
+        ? { status: "blocked", exit: 2 }
+        : { status: script.verdict, exit: script.verdict === "passed" ? 0 : 1 },
+    );
+    // Over a dropped link the result is there before the host has cleaned up.
+    if (script.link === "holds") {
+      const kept = ran.runs.filter((run) => run !== WAITING);
+      assert(kept.length <= 20 && !kept.includes(ABANDONED), "old-runs-go", kept.join(", "));
+    }
+  },
+});

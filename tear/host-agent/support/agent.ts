@@ -7,13 +7,13 @@
 // is mounted. Nothing is imported from the repository.
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FakePodman } from "./fake-podman.ts";
+import { CHECK_PREFIX, FakePodman, GAME_VERSION } from "./fake-podman.ts";
 
 export const PROGRAM = fileURLToPath(
   new URL("../../../host/agent/dist/host-agent.mjs", import.meta.url),
@@ -63,9 +63,21 @@ export interface AgentOptions {
   readonly env?: Readonly<Record<string, string>>;
   /** Whether the game server container exists (the host unit defined it). */
   readonly server?: boolean;
+  /** Whether `pnpm mod:check` has synced the development-only addon to `tools/` (the README's table). */
+  readonly tools?: boolean;
   /** The bearer the agent expects, when a caller such as the app already has one. */
   readonly bearer?: string;
+  /** Check runs that ended before the trial, with their result directories. */
+  readonly oldRuns?: number;
+  /** The container of the oldest of them is still there, and Podman refuses to remove it. */
+  readonly leftover?: boolean;
 }
+
+/** A run from before the trial, the oldest first. */
+const oldRun = (index: number) => {
+  const second = 1_796_000_000 + index;
+  return { id: `r-${second}-0000aa`, second };
+};
 
 export class Agent {
   readonly dir: string;
@@ -74,6 +86,8 @@ export class Agent {
   readonly podman: FakePodman;
   readonly #env: Readonly<Record<string, string>>;
   #child: ChildProcess | null = null;
+  /** CLI commands still running: they live in the agent's container and die with it. */
+  readonly #commands = new Set<ChildProcess>();
   #url = "";
   /** Everything the agent wrote on stdout and stderr, API and CLI alike. */
   output = "";
@@ -98,14 +112,22 @@ export class Agent {
     const bearer =
       options.bearer ?? createHash("sha256").update(`tear-agent-${seed}`).digest("hex");
     const agent = new Agent(dir, bearer, options.env ?? {}, options.server ?? true);
-    agent.#layout();
+    agent.#layout(options.oldRuns ?? 0);
+    if (options.leftover === true) {
+      agent.podman.leave(`${CHECK_PREFIX}${oldRun(0).id}`);
+      agent.podman.failRemove = true;
+    }
+    if (options.tools === true) {
+      mkdirSync(join(agent.data, "tools"), { recursive: true });
+      writeFileSync(join(agent.data, "tools", "addon.gproj"), "tools\n");
+    }
     await agent.podman.listen();
     await agent.#serve();
     return agent;
   }
 
   /** The data directory as `pnpm mod:deploy` leaves it: three uploaded builds and synced sources. */
-  #layout(): void {
+  #layout(oldRuns: number): void {
     mkdirSync(join(this.data, "sources", "scripts"), { recursive: true });
     writeFileSync(join(this.data, "sources", "addon.gproj"), "sources\n");
     mkdirSync(join(this.data, "builds", ".meta"), { recursive: true });
@@ -122,6 +144,32 @@ export class Agent {
         }),
       );
     });
+    for (let index = 0; index < oldRuns; index++) {
+      const { id: runId, second } = oldRun(index);
+      mkdirSync(join(this.data, "agent", "runs"), { recursive: true });
+      mkdirSync(join(this.data, "agent", "results", runId), { recursive: true });
+      writeFileSync(join(this.data, "agent", "results", runId, "log.json"), "[]");
+      writeFileSync(
+        join(this.data, "agent", "runs", `${runId}.json`),
+        JSON.stringify({
+          run_id: runId,
+          kind: "compile",
+          scenario: "compile",
+          timeout_seconds: SCENARIOS.compile.limit,
+          status: "passed",
+          build: null,
+          created_at_ms: second * 1000,
+          started_at_ms: second * 1000,
+          finished_at_ms: second * 1000 + 3000,
+          message: null,
+          source_hash: null,
+          game_version: GAME_VERSION,
+          diagnostics: [],
+          assertions: [],
+          timings: [],
+        }),
+      );
+    }
     // The mounted secret file, with the newline a piped secret usually ends in.
     writeFileSync(join(this.dir, "bearer"), `${this.bearer}\n`, { mode: 0o600 });
   }
@@ -140,8 +188,15 @@ export class Agent {
     };
   }
 
+  /** Starts the serving process, on another port when somebody took the free one before it did. */
   async #serve(): Promise<void> {
-    const port = await freePort();
+    for (let left = 3; !(await this.#serveOn(await freePort())); left -= 1) {
+      if (left === 0) throw new Error(`the host agent got no port: ${this.output.slice(-2000)}`);
+    }
+  }
+
+  /** Whether the agent serves on `port`; `false` when it could not listen there. */
+  async #serveOn(port: number): Promise<boolean> {
     this.#url = `http://127.0.0.1:${port}`;
     const child = spawn("node", [PROGRAM, "serve"], {
       env: {
@@ -152,18 +207,21 @@ export class Agent {
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.#child = child;
+    const before = this.output.length;
     child.stdout?.on("data", (chunk: Buffer) => (this.output += chunk.toString("utf8")));
     child.stderr?.on("data", (chunk: Buffer) => (this.output += chunk.toString("utf8")));
     const deadline = Date.now() + 15_000;
     while (Date.now() < deadline) {
       if (child.exitCode !== null) {
+        if (this.output.slice(before).includes('"ServeError"')) return false;
         throw new Error(
           `the host agent exited with ${child.exitCode}: ${this.output.slice(-2000)}`,
         );
       }
       try {
         const reply = await this.request("GET", "/v1/server");
-        if (reply.status === 200) return;
+        // With Podman away the agent is up when it says so.
+        if (reply.status === 200 || (this.podman.down && reply.status === 503)) return true;
       } catch {
         // Not listening yet.
       }
@@ -181,7 +239,11 @@ export class Agent {
   async request(
     method: string,
     path: string,
-    options: { readonly bearer?: BearerKind; readonly body?: unknown } = {},
+    options: {
+      readonly bearer?: BearerKind;
+      readonly body?: unknown;
+      readonly signal?: AbortSignal;
+    } = {},
   ): Promise<Reply> {
     const headers: Record<string, string> = {};
     const bearer = options.bearer ?? "agent";
@@ -192,6 +254,7 @@ export class Agent {
       method,
       headers,
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     const text = await response.text();
     let body: unknown = text;
@@ -203,6 +266,25 @@ export class Agent {
     return { status: response.status, body };
   }
 
+  /**
+   * How many check runs the data directory holds: their records, and their
+   * result directories; and how many check containers have no record there.
+   */
+  kept(): { readonly runs: number; readonly results: number; readonly strays: number } {
+    const count = (name: string): number => {
+      const directory = join(this.data, "agent", name);
+      return existsSync(directory) ? readdirSync(directory).length : 0;
+    };
+    const strays = this.podman
+      .view()
+      .containers.filter(
+        ({ name }) =>
+          name.startsWith(CHECK_PREFIX) &&
+          !existsSync(join(this.data, "agent", "runs", `${name.slice(CHECK_PREFIX.length)}.json`)),
+      );
+    return { runs: count("runs"), results: count("results"), strays: strays.length };
+  }
+
   /** One CLI command, run beside the API as `podman exec stavka-host-agent host-agent …` does. */
   cli(args: ReadonlyArray<string>): Promise<{ code: number; stdout: string; stderr: string }> {
     return new Promise((done, fail) => {
@@ -210,26 +292,46 @@ export class Agent {
         env: this.#variables(),
         stdio: ["ignore", "pipe", "pipe"],
       });
+      this.#commands.add(child);
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
       child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
       child.once("error", fail);
       child.once("close", (code) => {
+        this.#commands.delete(child);
         this.output += stdout + stderr;
         done({ code: code ?? -1, stdout, stderr });
       });
     });
   }
 
-  async close(): Promise<void> {
-    const child = this.#child;
-    if (child !== null && child.exitCode === null) {
-      // The trial is over and its directory goes next: nothing waits for a graceful stop.
+  /** Whether an install, a restart or a start holds the server (`GET /v1/doctor`, `locks`). */
+  async serverHeld(): Promise<boolean> {
+    const doctor = await this.request("GET", "/v1/doctor");
+    const { locks } = doctor.body as { locks?: ReadonlyArray<{ name: string }> };
+    return locks?.some((lock) => lock.name === "server") ?? false;
+  }
+
+  /** The agent's container is gone at once, with every command in it: a power loss, or an update. */
+  async kill(): Promise<void> {
+    for (const child of [this.#child, ...this.#commands]) {
+      if (child === null || child.exitCode !== null || child.signalCode !== null) continue;
       const exited = new Promise<void>((done) => child.once("exit", () => done()));
       child.kill("SIGKILL");
       await Promise.race([exited, sleep(2000)]);
     }
+  }
+
+  /** The container is killed and started again on the same data directory. */
+  async restart(): Promise<void> {
+    await this.kill();
+    await this.#serve();
+  }
+
+  async close(): Promise<void> {
+    // The trial is over and its directory goes next: nothing waits for a graceful stop.
+    await this.kill();
     await this.podman.close();
     rmSync(this.dir, { recursive: true, force: true });
   }

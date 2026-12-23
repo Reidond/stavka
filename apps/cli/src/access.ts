@@ -1,7 +1,7 @@
 import { Effect, Redacted, Stream } from "effect";
 import { ChildProcess } from "effect/unstable/process";
 
-import { failure, loginHint } from "./failure";
+import { failure, loginHint, NETWORK_HINT } from "./failure";
 import type { CliSettings } from "./settings";
 
 /** The header Cloudflare Access reads an application token from. */
@@ -9,6 +9,13 @@ export const ACCESS_TOKEN_HEADER = "cf-access-token";
 
 /** Three base64url parts: what `cloudflared access token` prints and nothing else. */
 const JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+/**
+ * What `cloudflared` says when its first request to the origin fails. It asks
+ * the origin for its Access application before it looks for a token, so this
+ * says nothing about the login.
+ */
+const ORIGIN_UNREACHABLE = "failed to get app info";
 
 /**
  * The owner's Access token for the origin, from `cloudflared access token
@@ -24,11 +31,22 @@ export const accessToken = (settings: CliSettings) =>
       ["access", "token", `-app=${settings.origin}`],
       { detached: false, stdin: "ignore", stdout: "pipe", stderr: "pipe" },
     );
-    const [printed] = yield* Effect.all(
-      [Stream.mkString(Stream.decodeText(handle.stdout)), Stream.runDrain(handle.stderr)],
+    const [printed, said] = yield* Effect.all(
+      [
+        Stream.mkString(Stream.decodeText(handle.stdout)),
+        Stream.mkString(Stream.decodeText(handle.stderr)),
+      ],
       { concurrency: 2 },
     );
     const exitCode = Number(yield* handle.exitCode);
+    if (exitCode !== 0 && said.includes(ORIGIN_UNREACHABLE)) {
+      return yield* failure(
+        "failure",
+        "REQUEST_FAILED",
+        `cloudflared could not reach ${settings.origin}, so there is no Access token to send.`,
+        NETWORK_HINT,
+      );
+    }
     const token = printed.trim();
     if (exitCode !== 0 || !JWT.test(token)) {
       return yield* failure(

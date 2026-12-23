@@ -8,6 +8,7 @@ import {
   FACTION,
   type HttpReply,
   type Identity,
+  type ScriptEntry,
   type Stack,
   stavka,
   withoutClock,
@@ -38,8 +39,19 @@ export type Call =
       readonly identity?: Identity;
       readonly bearer?: Bearer;
     }
-  /** Lets wall-clock time pass (a grant's expiry) and the Commander's alarms run: nothing is sent. */
-  | { readonly as: "wait"; readonly ms: number };
+  /** The Durable Objects of every side stop and start again from their storage (`Stack.evict`). */
+  | { readonly as: "evict"; readonly faction?: never }
+  /**
+   * Lets wall-clock time pass (a grant's expiry) and the Commander's alarms run: nothing is sent.
+   * `provider` first scripts what the provider answers the trial's next model calls
+   * (`ai-script.mjs`), for a tier whose deadline is shorter than a step: a sergeant's call is
+   * cancelled after 2 s.
+   */
+  | {
+      readonly as: "wait";
+      readonly ms: number;
+      readonly provider?: ReadonlyArray<ScriptEntry>;
+    };
 
 export interface Trial {
   readonly stack: Stack;
@@ -49,6 +61,8 @@ export interface Trial {
   /** What the last settle ended on; `null` once something was sent since. */
   settled: string | null;
   readonly openedAt: number;
+  /** The scripted provider answers of the trial, dropped when it closes. */
+  readonly scripted: number[];
 }
 
 /** What the owner's war room shows of the trial's session, without wall-clock values. */
@@ -79,7 +93,16 @@ const send = (trial: Trial, call: Call): Promise<HttpReply> =>
 
 const request = (trial: Trial, call: Call): Promise<HttpReply> => {
   trial.settled = null;
-  if (call.as === "wait") return sleep(call.ms).then(() => ({ status: 0, body: null }));
+  if (call.as === "evict") return trial.stack.evict().then(() => ({ status: 0, body: null }));
+  if (call.as === "wait") {
+    const scripted =
+      call.provider === undefined
+        ? Promise.resolve()
+        : trial.stack.scriptModelCalls(call.provider).then((ids) => {
+            trial.scripted.push(...ids);
+          });
+    return scripted.then(() => sleep(call.ms)).then(() => ({ status: 0, body: null }));
+  }
   const auth = {
     ...(call.identity === undefined ? {} : { identity: call.identity }),
     ...(call.bearer === undefined ? {} : { bearer: call.bearer }),
@@ -165,6 +188,7 @@ export const stavkaHost = (
         factions,
         settled: null,
         openedAt: Date.now(),
+        scripted: [],
       };
     },
     act: (trial, call) => send(trial, call),
@@ -176,6 +200,7 @@ export const stavkaHost = (
     observe,
     async close(trial) {
       await trial.stack.modelCallsTo(null);
+      if (trial.scripted.length > 0) await trial.stack.clearScript(trial.scripted);
       // A disconnect stops the session's alarms; the next trial has its own session.
       for (const faction of trial.factions) {
         const detail = await trial.stack.operator("GET", sessionPath(trial, faction));

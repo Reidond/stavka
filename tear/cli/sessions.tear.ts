@@ -1,6 +1,7 @@
 // Pass 1. An ended mission can still have a connection. A disconnected mission
 // can resume. The CLI must keep both out of the live group, even after a search,
-// and shows how the game itself ended a mission that reported it.
+// calls their mode the last one, and shows how the game itself ended a mission
+// that reported it.
 import { assert, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { SESSION } from "../support/operator-origin.ts";
@@ -51,6 +52,12 @@ export default test<Query, undefined, { cli: typeof cli }>({
       text.stdout.includes("Won · winner BLUFOR · FACTION_VICTORY_SCORE"),
       "game-result-shown",
     ).toEqual(results[query].includes("finished"));
+    // Nobody commands a session that is not live: its mode is the last one it had.
+    const lines = text.stdout.split("\n");
+    for (const id of results[query]) {
+      const row = lines.find((line) => line.includes(`  ${id}  `)) ?? "";
+      expect(row.includes("last mode LLM"), "last-mode-when-not-live").toEqual(id !== SESSION);
+    }
     const groups = text.stdout.trim().split("\n\n");
     const ids = [SESSION, "offline", "finished"];
     const headings = ["Live sessions", "Disconnected", "Mission ended"];

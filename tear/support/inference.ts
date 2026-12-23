@@ -20,7 +20,6 @@ import {
   type ScriptEntry,
   type Stack,
   stavka,
-  TIERS,
   withoutClock,
 } from "./stack.ts";
 
@@ -42,7 +41,10 @@ interface RequestCall {
   readonly upstream?: ReadonlyArray<ScriptEntry>;
   /** A text only this request's model calls contain; the reply lists those calls. */
   readonly marker?: string;
-  /** The reply is `late` when it arrives after this many milliseconds. */
+  /**
+   * The reply is `late` when it arrives after this many milliseconds, and the
+   * time the machine kept the Worker from running (`Stack.lostTime`).
+   */
   readonly withinMs?: number;
   /** Inference only: the caller drops the request after this long (status 0). */
   readonly giveUpAfterMs?: number;
@@ -59,6 +61,19 @@ export type Call =
    * save without a probe.
    */
   | { readonly as: "cap"; readonly tier: Tier; readonly aboveUsd: number }
+  /**
+   * The owner saves the mapping `first` and, `gapMs` later, `second`, as from a
+   * second tab or the CLI while the first save may still be probing. The
+   * reply's status is the second save's; its body is both, `[first, second]`.
+   */
+  | {
+      readonly as: "saves";
+      readonly first: unknown;
+      readonly second: unknown;
+      readonly gapMs: number;
+      /** Scripted before the first save is sent: the answers to its probes. */
+      readonly upstream?: ReadonlyArray<ScriptEntry>;
+    }
   | { readonly as: "wait"; readonly ms: number };
 
 export interface Reply {
@@ -69,6 +84,8 @@ export interface Reply {
   /** The model calls the stand-in received for this request's marker, or while it ran. */
   readonly upstream: ReadonlyArray<Pick<ModelCall, "model" | "closed">>;
   readonly late: boolean;
+  /** What a `reset_at_ms` in the body names; `null` when there is none. */
+  readonly opens: "next midnight" | "another time" | null;
 }
 
 export interface UsageDelta {
@@ -104,6 +121,8 @@ export interface Snap {
    * run saw.
    */
   readonly providers: Readonly<Record<string, string>>;
+  /** The same providers for which the page has a time they last answered (`last_ok_at_ms`). */
+  readonly answered: ReadonlyArray<string>;
 }
 
 /** Headroom is reported up to one dime, so a cap far above the spend reads the same in every trial. */
@@ -119,7 +138,16 @@ export interface Trial {
 
 const NANO = 1_000_000_000;
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
-const today = (): string => new Date().toISOString().slice(0, 10);
+const DAY_MS = 86_400_000;
+const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const today = (): string => utcDay(Date.now());
+
+const opensAt = (body: unknown): Reply["opens"] => {
+  const at = (body as { reset_at_ms?: number | null } | null)?.reset_at_ms ?? null;
+  if (at === null) return null;
+  const left = at - Date.now();
+  return at % DAY_MS === 0 && left > 0 && left <= DAY_MS ? "next midnight" : "another time";
+};
 
 interface UsageRow extends UsageDelta {
   readonly day: string;
@@ -127,9 +155,13 @@ interface UsageRow extends UsageDelta {
   readonly model: string;
 }
 
-/** Usage rows as the Models page reads them, spend in whole nano-dollars. */
+/**
+ * Usage rows as the Models page reads them, by a range of days that ends today
+ * (from yesterday, for a trial that runs over midnight); spend in whole nano-dollars.
+ */
 const readUsage = async (stack: Stack): Promise<ReadonlyArray<UsageRow>> => {
-  const reply = await stack.operator("GET", "/models/usage");
+  const range = `from=${utcDay(Date.now() - DAY_MS)}&to=${today()}`;
+  const reply = await stack.operator("GET", `/models/usage?${range}`);
   if (reply.status !== 200) throw new Error(`usage answered ${reply.status}`);
   const rows = (reply.body as { rows: ReadonlyArray<Record<string, unknown>> }).rows;
   return rows.map((row) => ({
@@ -161,21 +193,30 @@ const readTiers = async (
 ): Promise<{
   tiers: SavedMapping;
   providers: Record<string, string>;
+  answered: ReadonlyArray<string>;
   observations: ReadonlyMap<string, string>;
 }> => {
   const reply = await stack.operator("GET", "/models/tiers");
   if (reply.status !== 200) throw new Error(`tiers answered ${reply.status}`);
   const body = reply.body as {
     tiers: SavedMapping;
-    credentials?: { providers?: ReadonlyArray<{ provider: string; outcome: string }> };
+    credentials?: {
+      providers?: ReadonlyArray<{
+        provider: string;
+        outcome: string;
+        last_ok_at_ms: number | null;
+      }>;
+    };
   };
   const providers: Record<string, string> = {};
+  const answered: string[] = [];
   const observations = new Map<string, string>();
   for (const seen of body.credentials?.providers ?? []) {
     providers[seen.provider] = seen.outcome;
+    if (seen.last_ok_at_ms !== null) answered.push(seen.provider);
     observations.set(seen.provider, JSON.stringify(seen));
   }
-  return { tiers: body.tiers, providers, observations };
+  return { tiers: body.tiers, providers, answered, observations };
 };
 
 const readMapping = async (stack: Stack): Promise<SavedMapping> => (await readTiers(stack)).tiers;
@@ -227,7 +268,10 @@ const setCap = async (trial: Trial, tier: Tier, aboveUsd: number): Promise<HttpR
  * action's. Returns the entries, to drop the ones the request did not use.
  */
 const prepare = async (trial: Trial, call: Call): Promise<ReadonlyArray<number>> => {
-  if ((call.as === "inference" || call.as === "operator") && call.upstream !== undefined) {
+  if (
+    (call.as === "inference" || call.as === "operator" || call.as === "saves") &&
+    call.upstream !== undefined
+  ) {
     return trial.stack.scriptModelCalls(fill(call.upstream, trial.prefix));
   }
   return [];
@@ -243,28 +287,43 @@ const run = async (trial: Trial, call: Call, entries: ReadonlyArray<number>): Pr
 const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   if (call.as === "wait") {
     await sleep(call.ms);
-    return { status: 0, body: null, upstream: [], late: false };
+    return { status: 0, body: null, upstream: [], late: false, opens: null };
   }
   if (call.as === "cap") {
     const reply = await setCap(trial, call.tier, call.aboveUsd);
-    return { status: reply.status, body: reply.body, upstream: [], late: false };
+    return { status: reply.status, body: reply.body, upstream: [], late: false, opens: null };
+  }
+  if (call.as === "saves") {
+    const first = trial.stack.operator("PUT", "/models/tiers", call.first);
+    await sleep(call.gapMs);
+    const second = await trial.stack.operator("PUT", "/models/tiers", call.second);
+    return {
+      status: second.status,
+      body: [(await first).status, second.status],
+      upstream: [],
+      late: false,
+      opens: null,
+    };
   }
   const marker = call.marker === undefined ? null : fill(call.marker, trial.prefix);
   const before = marker === null ? (await trial.stack.modelCallsWith(null, 0)).received : 0;
+  const machine = call.withinMs === undefined ? null : trial.stack.lostTime();
   const started = Date.now();
   const reply = await request(trial, call);
   const elapsed = Date.now() - started;
+  const lost = machine === null ? 0 : await machine.stop();
   const seen = await trial.stack.modelCallsWith(marker, before);
   return {
     status: reply.status,
     body: withoutClock(unfill(reply.body, trial.prefix)),
     upstream: seen.calls.map(({ model, closed }) => ({ model, closed })),
-    late: call.withinMs !== undefined && elapsed > call.withinMs,
+    late: call.withinMs !== undefined && elapsed > call.withinMs + lost,
+    opens: opensAt(reply.body),
   };
 };
 
 const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
-  const [usage, { tiers: mapping, providers: last, observations }] = await Promise.all([
+  const [usage, { tiers: mapping, providers: last, answered, observations }] = await Promise.all([
     readUsage(trial.stack),
     readTiers(trial.stack),
   ]);
@@ -309,7 +368,13 @@ const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {
   for (const [provider, outcome] of Object.entries(last)) {
     if (observations.get(provider) !== trial.observed.get(provider)) providers[provider] = outcome;
   }
-  return { usage: deltas, tiers, headroom, providers };
+  return {
+    usage: deltas,
+    tiers,
+    headroom,
+    providers,
+    answered: answered.filter((provider) => provider in providers),
+  };
 };
 
 /**
@@ -324,12 +389,7 @@ export const inferenceHost = (options: { readonly caps?: boolean } = {}) =>
       await Promise.all([stack.clearScript(), stack.modelCallsTo(null)]);
       // The mapping the stack booted with; models a trial changed are probed
       // again here, answered by the stand-in's default.
-      const reset = await stack.operator("PUT", "/models/tiers", TIERS);
-      if (reset.status !== 200) {
-        throw new Error(
-          `resetting the mapping answered ${reset.status}: ${JSON.stringify(reset.body)}`,
-        );
-      }
+      await stack.saveTiers();
       const baseline = new Map((await readUsage(stack)).map((row) => [usageKey(row), row]));
       const { observations: observed } = await readTiers(stack);
       return { stack, prefix: stack.nextSession(), baseline, observed };

@@ -74,6 +74,17 @@ export class HostAgentAuth extends HttpApiMiddleware.Service<HostAgentAuth>()(
   { error: Unauthorized, security: { bearer: HttpApiSecurity.bearer } },
 ) {}
 
+/**
+ * A request whose path, query or body the contract refuses is answered 400
+ * `BAD_REQUEST`, and an answer of the agent's own that the contract refuses 500
+ * `INTERNAL`; `HttpApi` alone answers both with an empty 400. The schemas are
+ * applied inside `HostAgentAuth`, so a caller without the bearer still gets 401.
+ */
+export class HostAgentRefusedRequest extends HttpApiMiddleware.Service<HostAgentRefusedRequest>()(
+  "@stavka/host-api/HostAgentRefusedRequest",
+  { error: [BadRequest, InternalError] },
+) {}
+
 const errors = [BadRequest, Unavailable, InternalError] as const;
 const lifecycleErrors = [...errors, Conflict] as const;
 
@@ -150,4 +161,5 @@ export const HostApi = HttpApi.make("stavka-host")
   .add(BuildsGroup)
   .add(ChecksGroup)
   .add(ObserveGroup)
+  .middleware(HostAgentRefusedRequest)
   .middleware(HostAgentAuth);

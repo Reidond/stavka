@@ -93,6 +93,12 @@ export interface HostShape {
   readonly getCheck: (runId: string) => Effect.Effect<CheckRun, Infra | RunNotFound>;
   readonly logs: (request: LogRequest) => Effect.Effect<LogPage, Infra | RunNotFound | BadInput>;
   readonly doctor: Effect.Effect<DoctorReport>;
+  /**
+   * End what an earlier agent process left behind. The commands run in the
+   * container of `serve` and die with it, so whatever is recorded as going on
+   * from before `serve` started has nobody left to finish it. Never fails.
+   */
+  readonly recover: (startedAtMs: number) => Effect.Effect<void>;
   /** The list of check scenarios with the limits this agent applies to each. */
   readonly scenarios: ReadonlyArray<
     CheckScenarioSpec & { readonly limits: ReturnType<typeof checkLimits> }
@@ -104,8 +110,10 @@ export class Host extends Context.Service<Host, HostShape>()("@stavka/host-agent
 const SERVER_LOCK = "server";
 const CHECK_LOCK = "check";
 const SERVER_LOCK_TTL_MS = 10 * 60 * 1000;
+/** How long a check may spend, before its own work, on what earlier ones left behind. */
+const CLEANUP_SECONDS = 30;
 /** How long past a check's wait its lock lasts, for the agent's own steps around the container. */
-const CHECK_LOCK_MARGIN_SECONDS = 120;
+const CHECK_LOCK_MARGIN_SECONDS = 120 + CLEANUP_SECONDS;
 /** How many of the newest log lines are searched for a filter or a marker. */
 const LOG_SCAN_LINES = 5000;
 /**
@@ -115,6 +123,8 @@ const LOG_SCAN_LINES = 5000;
  */
 const FIRST_SCAN_LINES = 40_000;
 const RECENT_RUNS = 20;
+/** How many check runs are kept on disk; older ones go when a new one starts. */
+const KEEP_RUNS = 100;
 const LOW_DISK_BYTES = 10 * 1024 ** 3;
 
 /** Exit codes of a container that was stopped rather than one that crashed. */
@@ -140,6 +150,8 @@ export const serverState = (info: ContainerInfo): ServerState => {
       return "failed";
   }
 };
+
+const isLive = (run: CheckRun): boolean => run.status === "queued" || run.status === "running";
 
 const cut = (text: string, length: number): string => text.slice(0, length);
 
@@ -235,9 +247,15 @@ export const HostLive = Layer.effect(
       const state = serverState(info);
       const running = state === "running";
       const read = (tail: number) =>
-        podman
-          .logs(server, { sinceMs: info.startedAtMs ?? undefined, tail })
-          .pipe(Effect.map((lines) => ({ lines, tail })));
+        podman.logs(server, { sinceMs: info.startedAtMs ?? undefined, tail }).pipe(
+          Effect.map((lines) => ({
+            // The game writes its log in blocks, the last one as it exits, and
+            // Podman's `since` counts whole seconds: after a restart the answer
+            // can begin with the last words of the process before this one.
+            lines: lines.filter((line) => (line.atMs ?? Infinity) >= (info.startedAtMs ?? 0)),
+            tail,
+          })),
+        );
       let lines: ReadonlyArray<RawLogLine> = [];
       let bridge: BridgeStatus | null = null;
       if (running) {
@@ -289,7 +307,8 @@ export const HostLive = Layer.effect(
 
     const lifecycle = (holder: string, act: (info: ContainerInfo) => Effect.Effect<void, Infra>) =>
       Effect.gen(function* () {
-        yield* act(yield* requireServer);
+        // Podman goes on when the caller gives up, so the lock is held until it is done.
+        yield* Effect.uninterruptible(act(yield* requireServer));
         return yield* status;
       }).pipe(locked(SERVER_LOCK, holder, SERVER_LOCK_TTL_MS));
 
@@ -300,9 +319,7 @@ export const HostLive = Layer.effect(
         const kept = new Set<string>(protect);
         if (installed !== null) kept.add(installed);
         for (const run of runs) {
-          if ((run.status === "queued" || run.status === "running") && run.build !== null) {
-            kept.add(run.build);
-          }
+          if (isLive(run) && run.build !== null) kept.add(run.build);
         }
         const all = yield* store.builds;
         const removed: Array<string> = [];
@@ -350,10 +367,13 @@ export const HostLive = Layer.effect(
     /** Copy, restart and wait, recording how it ended. The caller holds the server lock. */
     const performInstall = (running: InstallState) =>
       Effect.gen(function* () {
-        yield* store.installBuild(running.build);
-        yield* store.setAddonBuild(running.build);
-        const began = yield* Clock.currentTimeMillis;
-        yield* podman.restart(server, settings.stopTimeoutSeconds);
+        // A caller that gives up ends the wait for the bridge, not the install.
+        const began = yield* Effect.uninterruptible(
+          store.installBuild(running.build).pipe(
+            Effect.andThen(Clock.currentTimeMillis),
+            Effect.tap(() => podman.restart(server, settings.stopTimeoutSeconds)),
+          ),
+        );
         const deadline = began + running.wait_seconds * 1000;
         let current = yield* status;
         // A server that is no longer up cannot connect: one that refuses to
@@ -377,7 +397,9 @@ export const HostLive = Layer.effect(
           message:
             current.bridge?.state === "stopped"
               ? cut(bridgeStopMessage(current.bridge), 2000)
-              : null,
+              : up(current.state)
+                ? null
+                : `The game server did not stay up after the restart: it is ${current.state}. Read the server log.`,
         };
         return result;
       }).pipe(
@@ -431,7 +453,8 @@ export const HostLive = Layer.effect(
           ),
         );
         return running;
-      });
+        // A caller that gives up here would leave the lock with nobody to release it.
+      }).pipe(Effect.uninterruptible);
 
     const installState: HostShape["installState"] = Effect.gen(function* () {
       const recorded = yield* store.install;
@@ -570,6 +593,12 @@ export const HostLive = Layer.effect(
                 destination: "/addons/Stavka",
                 readOnly: true,
               },
+              // The smoke runner's own addon, which no build carries. The
+              // image loads it for the scenarios that use it, and says so
+              // when it is missing.
+              ...((yield* store.toolsExist)
+                ? [{ source: host.tools, destination: "/addons/StavkaTools", readOnly: true }]
+                : []),
             ],
             volumes: [{ name: settings.gameVolume, destination: "/reforger", readOnly: true }],
           });
@@ -653,9 +682,49 @@ export const HostLive = Layer.effect(
         yield* store.saveRun(run).pipe(Effect.tapError(() => store.releaseLock(CHECK_LOCK)));
         return run;
       });
+    /** Check containers whose run is over: Podman did not answer when they were to go. */
+    const removeLeftovers = Effect.gen(function* () {
+      for (const { name } of yield* podman.list) {
+        if (!name.startsWith(TEST_CONTAINER_PREFIX)) continue;
+        const run = yield* store.getRun(name.slice(TEST_CONTAINER_PREFIX.length));
+        if (Option.isSome(run) && !isLive(run.value)) yield* podman.remove(name);
+      }
+    });
     const finishCheck = (run: CheckRun) =>
-      // The run releases the slot itself; this covers one that was cut short.
-      executeCheck(run).pipe(Effect.onError(() => store.releaseLock(CHECK_LOCK)));
+      removeLeftovers.pipe(
+        // Only then: a leftover is known by its run, so its record must not go first.
+        Effect.andThen(store.pruneRuns(KEEP_RUNS)),
+        // The lock covers this much and no more; what is left goes at the next check.
+        Effect.timeout(Duration.seconds(CLEANUP_SECONDS)),
+        Effect.ignore,
+        Effect.andThen(executeCheck(run)),
+        // The run releases the slot itself; this covers one that was cut short.
+        Effect.onError(() => store.releaseLock(CHECK_LOCK)),
+      );
+
+    const recover: HostShape["recover"] = (startedAtMs) =>
+      Effect.gen(function* () {
+        const install = yield* store.install;
+        if (install?.status === "running" && install.started_at_ms < startedAtMs) {
+          yield* store.settleInstall(install.build);
+        }
+        for (const run of yield* store.listRuns(Infinity)) {
+          if (!isLive(run) || run.created_at_ms >= startedAtMs) continue;
+          yield* store.saveRun({
+            ...run,
+            status: "blocked",
+            finished_at_ms: yield* Clock.currentTimeMillis,
+            message: "the agent stopped before this check finished; run it again",
+          });
+        }
+        yield* removeLeftovers.pipe(Effect.ignore);
+        // Last, so that nothing new starts before the old is out of the way.
+        yield* store.dropLocks(startedAtMs);
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(`what the last agent left could not be ended: ${describe(error)}`),
+        ),
+      );
 
     const logs: HostShape["logs"] = (request) =>
       Effect.gen(function* () {
@@ -700,9 +769,7 @@ export const HostLive = Layer.effect(
       const listed = yield* podman.list.pipe(Effect.orElseSucceed(() => []));
       const runs = yield* store.listRuns(RECENT_RUNS).pipe(Effect.orElseSucceed(() => []));
       const active = new Set(
-        runs
-          .filter((run) => run.status === "queued" || run.status === "running")
-          .map((run) => `${TEST_CONTAINER_PREFIX}${run.run_id}`),
+        runs.filter(isLive).map((run) => `${TEST_CONTAINER_PREFIX}${run.run_id}`),
       );
       const managed = listed.filter(
         (container) =>
@@ -789,7 +856,8 @@ export const HostLive = Layer.effect(
           const run = yield* admitCheck(request);
           yield* Effect.forkDetach(finishCheck(run));
           return { run_id: run.run_id };
-        }),
+          // As for an install: the slot is taken, so the run must begin.
+        }).pipe(Effect.uninterruptible),
       runCheck: (request) => Effect.flatMap(admitCheck(request), finishCheck),
       listChecks: store.listRuns(RECENT_RUNS),
       getCheck: (runId) =>
@@ -804,6 +872,7 @@ export const HostLive = Layer.effect(
           ),
       logs,
       doctor,
+      recover,
       scenarios: CHECK_SCENARIOS.map((scenario) => ({
         ...scenario,
         limits: checkLimits(scenario, settings.checkTimeoutSeconds),

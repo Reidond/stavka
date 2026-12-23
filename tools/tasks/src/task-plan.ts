@@ -1,7 +1,10 @@
+import { availableParallelism, totalmem } from "node:os";
+
 export interface TaskCommand {
   readonly label: string;
   readonly executable: "pnpm";
   readonly arguments: ReadonlyArray<string>;
+  readonly environment?: Readonly<Record<string, string>>;
 }
 
 const pnpm = (label: string, ...args: ReadonlyArray<string>): TaskCommand => ({
@@ -36,48 +39,84 @@ export const operatorParityTask: ReadonlyArray<TaskCommand> = [
 export const TEAR_SEED = "20261211";
 export const TEAR_RUNS = "10";
 
+const GIB = 1024 ** 3;
+
+/**
+ * How many models run at once. A model mostly waits for its Workers to go
+ * quiet, so two per CPU still leave it time, against Tear's own default of one.
+ * Each keeps a stack of Workers of about 0.8 GB in memory; 2 GB stay free. The
+ * limit of 16 is for a large workstation, which does other work as well.
+ */
+const tearJobs = (cpus: number, memory: number): string =>
+  String(Math.max(1, Math.min(16, 2 * cpus, Math.floor((memory / GIB - 2) / 0.8))));
+
+/**
+ * How long Tear lets one step take before it calls the host hung. Its default
+ * of 10 s is close for the CLI's models, whose steps start two processes: on a
+ * busy machine a sound step takes longer.
+ */
+const TEAR_STEP_LIMIT_MS = "30000";
+
 /**
  * The Tear models in `tear/`, against the Workers as they are built: the three
  * Workers are bundled with esbuild exactly as the production task bundles them
  * (no Cloudflare tool runs), the host agent the way its image bundles it, then
- * every `*.tear.ts` runs. The app's client assets come from `build`.
+ * every `*.tear.ts` runs, or only `files` when it names some. The app's client
+ * assets come from `build`.
  */
-const tearModels: ReadonlyArray<TaskCommand> = [
+const tearModels = (files: ReadonlyArray<string>): ReadonlyArray<TaskCommand> => [
   pnpm("Worker bundles", "--filter", "@stavka/tasks", "run", "bundle-workers"),
   pnpm("Host agent bundle", "--filter", "@stavka/host-agent", "run", "bundle"),
-  pnpm(
-    "Tear models",
-    "--filter",
-    "@stavka/tear",
-    "exec",
-    "tear",
-    "test",
-    "--seed",
-    TEAR_SEED,
-    "--runs",
-    TEAR_RUNS,
-  ),
+  {
+    ...pnpm(
+      "Tear models",
+      "--filter",
+      "@stavka/tear",
+      "exec",
+      "tear",
+      "test",
+      ...files,
+      "--seed",
+      TEAR_SEED,
+      "--runs",
+      TEAR_RUNS,
+      "--jobs",
+      tearJobs(availableParallelism(), totalmem()),
+    ),
+    environment: { TEAR_CALL_TIMEOUT_MS: TEAR_STEP_LIMIT_MS },
+  },
 ];
 
 /** `pnpm test:tear`: builds what the models run against, then runs them. */
 export const tearTask: ReadonlyArray<TaskCommand> = [
   pnpm("build", "--recursive", "--if-present", "run", "build"),
-  ...tearModels,
+  ...tearModels([]),
 ];
+
+/**
+ * The model files of one part of `total`, counted from 0: every `total`-th
+ * one, so the parts together are all files whatever is added.
+ */
+export const tearPart = (
+  files: ReadonlyArray<string>,
+  index: number,
+  total: number,
+): ReadonlyArray<string> => files.filter((_file, position) => position % total === index);
 
 /**
  * `pnpm verify`: lint, format check, Tailwind diagnostics, typecheck, operator
  * parity, build and the Tear models, in that order, stopping at the
- * first failure. It is what CI runs. Never deploys and never calls a provider.
+ * first failure. It is what CI runs, with a part of the model files on each
+ * runner. Never deploys and never calls a provider.
  */
-export const verificationTask: ReadonlyArray<TaskCommand> = [
+export const verificationTask = (files: ReadonlyArray<string>): ReadonlyArray<TaskCommand> => [
   pnpm("lint", "exec", "vp", "lint", "--deny-warnings"),
   pnpm("format check", "exec", "vp", "fmt", "--check"),
   ...tailwindLintTask,
   pnpm("typecheck", "--recursive", "--if-present", "run", "typecheck"),
   ...operatorParityTask,
   pnpm("build", "--recursive", "--if-present", "run", "build"),
-  ...tearModels,
+  ...tearModels(files),
 ];
 
 /**

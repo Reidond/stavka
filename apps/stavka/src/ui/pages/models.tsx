@@ -8,7 +8,7 @@ import {
 import { Effect } from "effect";
 import { useState } from "react";
 
-import { ago, count, duration, usd, utcDay } from "../format";
+import { ago, count, latency, usd, utcDay } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
 import { Button } from "../kit/button";
 import { label } from "../kit/cn";
@@ -16,6 +16,7 @@ import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { TextField } from "../kit/form";
 import { PageHeader, Panel, Table } from "../kit/layout";
 import {
+  capText,
   type Draft,
   draftsFrom,
   notStartedText,
@@ -30,6 +31,10 @@ import {
   TIERS,
 } from "../models-view";
 
+/** Above the service's own limit for one probe (60 s); a save probes up to three tiers. */
+const PROBE_TIMEOUT_MS = 75_000;
+const SAVE_TIMEOUT_MS = 3 * PROBE_TIMEOUT_MS;
+
 const about: Record<Tier, string> = {
   "stavka/sergeant": "Classifies each group's situation every few seconds.",
   "stavka/commander": "The general: writes the faction's orders.",
@@ -43,7 +48,7 @@ function Probe(props: { readonly probe: ProbeResult | null; readonly now: number
     <span className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
       <Badge tone={probeTone[probe.status]}>{probeLabel(probe)}</Badge>
       <span>
-        <span className="font-mono">{probe.model}</span>, {duration(probe.latency_ms)},{" "}
+        <span className="font-mono">{probe.model}</span>, {latency(probe.latency_ms)},{" "}
         {ago(probe.probed_at_ms, props.now)}
       </span>
       {probe.status === "ok" || probe.message === "" ? null : <span>{probe.message}</span>}
@@ -53,7 +58,8 @@ function Probe(props: { readonly probe: ProbeResult | null; readonly now: number
 
 function TierEditor(props: {
   readonly mapping: TierMapping;
-  readonly spentToday: Record<Tier, number>;
+  /** `undefined` while usage has not been read: unknown is not zero. */
+  readonly spentToday: Record<Tier, number> | undefined;
   readonly now: number;
   /** After a save or a probe: both change what the service reports. */
   readonly onChanged: () => void;
@@ -64,6 +70,7 @@ function TierEditor(props: {
   const save = useAction(
     (api, payload: TierSettings) => api.models.putTiers({ payload }),
     props.onChanged,
+    SAVE_TIMEOUT_MS,
   );
   const probe = useAction(
     (api, tier: Tier) =>
@@ -74,7 +81,17 @@ function TierEditor(props: {
       setProbes((current) => ({ ...current, [tier]: result }));
       props.onChanged();
     },
+    PROBE_TIMEOUT_MS,
   );
+  // A saved mapping replaces what was typed, probed and refused here before it.
+  const [saved, setSaved] = useState(props.mapping.updated_at_ms);
+  if (saved !== props.mapping.updated_at_ms) {
+    setSaved(props.mapping.updated_at_ms);
+    setDrafts(draftsFrom(props.mapping));
+    setProbes({});
+    save.clear();
+    probe.clear();
+  }
   const settings = settingsFrom(drafts);
   const edit = (tier: Tier, change: Partial<Draft>) =>
     setDrafts({ ...drafts, [tier]: { ...drafts[tier], ...change } });
@@ -107,8 +124,10 @@ function TierEditor(props: {
         {TIERS.map((tier) => {
           const state = props.mapping.tiers[tier];
           const cap = state?.daily_spend_cap_usd ?? 0;
-          const spent = props.spentToday[tier];
-          const share = cap > 0 ? Math.min(1, spent / cap) : 0;
+          const spent = props.spentToday?.[tier];
+          const refused = state === null || spent === undefined ? null : capText(cap, spent);
+          const share =
+            refused !== null ? 1 : cap > 0 && spent !== undefined ? Math.min(1, spent / cap) : 0;
           const step = saveStepText[saveStep(props.mapping, tier, drafts[tier])];
           return (
             <li key={tier} className="flex flex-col gap-2.5 border-b border-line p-3">
@@ -148,22 +167,29 @@ function TierEditor(props: {
               </div>
               <Probe probe={probes[tier] ?? state?.last_probe ?? null} now={props.now} />
               {step === null ? null : <span className="text-xs text-fg-muted">{step}</span>}
-              <div
-                className="flex items-center gap-3 text-xs text-fg-muted"
-                role="meter"
-                aria-label={`${tier} spend today`}
-                aria-valuemin={0}
-                aria-valuemax={cap}
-                aria-valuenow={spent}
-                aria-valuetext={`${usd(spent)} of ${usd(cap)}`}
-              >
-                <span className="w-48">
-                  <Bar share={share} tone={share >= 1 ? "red" : "accent"} />
+              {spent === undefined ? (
+                <span className="text-xs text-fg-muted">
+                  Cap {usd(cap)} a day; what was spent today is not known.
                 </span>
-                <span className={share >= 1 ? "text-bad" : undefined}>
-                  {usd(spent)} of {usd(cap)} today (UTC)
-                </span>
-              </div>
+              ) : (
+                <div
+                  className="flex items-center gap-3 text-xs text-fg-muted"
+                  role="meter"
+                  aria-label={`${tier} spend today`}
+                  aria-valuemin={0}
+                  aria-valuemax={cap}
+                  aria-valuenow={spent}
+                  aria-valuetext={`${usd(spent)} of ${usd(cap)}`}
+                >
+                  <span className="w-48">
+                    <Bar share={share} tone={refused === null ? "accent" : "red"} />
+                  </span>
+                  <span className={refused === null ? undefined : "text-bad"}>
+                    {usd(spent)} of {usd(cap)} today (UTC)
+                  </span>
+                </div>
+              )}
+              {refused === null ? null : <span className="text-xs text-bad">{refused}</span>}
             </li>
           );
         })}
@@ -261,6 +287,7 @@ export function ModelsPage() {
       </>
     );
   }
+  const unread = usage.data === undefined;
   const rows = usage.data?.rows ?? [];
   const spentToday: Record<Tier, number> = {
     "stavka/sergeant": 0,
@@ -294,8 +321,8 @@ export function ModelsPage() {
           )
         }
       />
-      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-2.5 overflow-auto overscroll-contain p-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(0,40rem)] xl:overflow-hidden">
-        <div className="flex min-h-0 min-w-0 flex-col gap-2.5 xl:overflow-auto xl:overscroll-contain">
+      <div className="relative grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-2.5 overflow-auto overscroll-contain p-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(0,40rem)] xl:overflow-hidden">
+        <div className="relative flex min-w-0 flex-col gap-2.5 xl:min-h-0 xl:overflow-auto xl:overscroll-contain">
           {tiers.error === undefined ? null : (
             <FailureBanner title="The tier mapping could not be read" error={tiers.error} />
           )}
@@ -303,25 +330,30 @@ export function ModelsPage() {
             <Panel title="Tiers" className="shrink-0">
               <Providers mapping={tiers.data} now={now} />
               <TierEditor
-                key={String(tiers.data.updated_at_ms)}
                 mapping={tiers.data}
-                spentToday={spentToday}
+                spentToday={unread ? undefined : spentToday}
                 now={now}
                 onChanged={refresh}
               />
             </Panel>
           )}
         </div>
-        <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
+        <div className="flex min-w-0 flex-col gap-2.5 xl:min-h-0">
           {usage.error === undefined ? null : (
             <FailureBanner title="Usage could not be read" error={usage.error} />
           )}
           <Panel
             title="Usage, last 7 days (UTC)"
             className="shrink-0 xl:shrink"
-            aside={<span>Total {usd(total)}</span>}
+            aside={<span>Total {unread ? "—" : usd(total)}</span>}
           >
-            {sorted.length === 0 ? (
+            {unread ? (
+              <p className="m-0 p-3 text-sm text-fg-muted">
+                {usage.error === undefined
+                  ? "Reading the usage…"
+                  : "Not known: usage was not read."}
+              </p>
+            ) : sorted.length === 0 ? (
               <Empty
                 title="No usage"
                 description="Model calls appear here by day, tier and model."

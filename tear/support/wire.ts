@@ -120,7 +120,7 @@ export const fullTick = (tick: {
   readonly epoch: number;
   readonly tickId: number;
   readonly groups: ReadonlyArray<Group>;
-  readonly manpower?: number;
+  readonly manpower?: number | undefined;
   readonly receipts?: ReadonlyArray<Receipt>;
 }) => ({
   ...tickBase(tick.epoch, tick.tickId, tick.receipts ?? []),
@@ -140,7 +140,7 @@ export const deltaTick = (tick: {
   readonly sinceTick: number;
   readonly upserted?: ReadonlyArray<Group>;
   readonly destroyed?: ReadonlyArray<string>;
-  readonly manpower?: number;
+  readonly manpower?: number | undefined;
   readonly receipts?: ReadonlyArray<Receipt>;
 }) => ({
   ...tickBase(tick.epoch, tick.tickId, tick.receipts ?? []),
@@ -200,6 +200,8 @@ export interface Detail {
       readonly command_id: string | null;
       readonly group_id: string | null;
       readonly outcome: string;
+      /** Why the planner refused it, or the reason of the game's receipt. */
+      readonly reason: string | null;
     }>;
   }>;
   /** One row per command of the current epoch, with the latest receipt's status. */
@@ -207,6 +209,11 @@ export interface Detail {
     readonly command_id: string;
     readonly status: string;
     readonly reason: string | null;
+    readonly order: {
+      readonly state: string;
+      /** What the addon said of the command; `null` when it never answered. */
+      readonly answer: { readonly status: string; readonly reason: string | null } | null;
+    };
   }>;
   readonly unmatched_receipts: ReadonlyArray<{
     readonly command_id: string;

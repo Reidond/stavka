@@ -3,19 +3,27 @@
 // stand-in `cloudflared`, and reports what the process printed, how it exited
 // and which requests reached the origin.
 import { spawn } from "node:child_process";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { host } from "@anomaly/tear/mbt";
 
-import { type OperatorOrigin, operatorOrigin, type Seen } from "./operator-origin.ts";
+import { type OperatorOrigin, operatorOrigin, type Seen, type Told } from "./operator-origin.ts";
 
-const REPOSITORY = fileURLToPath(new URL("../..", import.meta.url));
+export const REPOSITORY = fileURLToPath(new URL("../..", import.meta.url));
 
-/** What `cloudflared access token` does: print the token, or fail when nobody signed in. */
+/**
+ * What `cloudflared access token` does: print the token, or fail when nobody
+ * signed in, or when it cannot reach the origin, which it asks for its Access
+ * application first (the words of cloudflared 2026.12.2).
+ */
 const CLOUDFLARED = `#!/usr/bin/env node
+if (process.env.TEAR_OFFLINE === "1") {
+  console.error('failed to get app info: Head "https://stand-in": dial tcp 192.0.2.1:443: connect: connection refused');
+  process.exit(1);
+}
 const token = process.env.TEAR_ACCESS_TOKEN ?? "";
 if (token === "") {
   console.error("Unable to find token for provided application. Please run login command to generate token.");
@@ -30,7 +38,28 @@ export interface Invocation {
   readonly args: ReadonlyArray<string>;
   /** `false`: `cloudflared` has no token, as before `cloudflared access login`. */
   readonly signedIn: boolean;
+  /** `cloudflared` cannot reach the origin. */
+  readonly offline?: true;
+  /**
+   * What stdout is, when not a pipe that is read to its end. `closed`: a pipe
+   * whose reader is gone before the first byte (`| head -1`, at its worst).
+   * `redirected`: a file, with stdin and stderr on a terminal where somebody
+   * types `n` five seconds after the first words appear.
+   */
+  readonly stdout?: "closed" | "redirected";
+  /** What the origin answers this run instead of its fixed answers. */
+  readonly told?: ReadonlyArray<Told>;
+  /** Adds `--out` with a file of this run's own; the outcome has what was written. */
+  readonly out?: true;
 }
+
+/** The stand-in `cloudflared`, as an executable file; it prints `TEAR_ACCESS_TOKEN`. */
+export const fakeCloudflared = (): string => {
+  const path = join(mkdtempSync(join(tmpdir(), "tear-cli-")), "cloudflared");
+  writeFileSync(path, CLOUDFLARED);
+  chmodSync(path, 0o755);
+  return path;
+};
 
 export interface Outcome {
   readonly args: ReadonlyArray<string>;
@@ -41,6 +70,8 @@ export interface Outcome {
   readonly printedToken: boolean;
   /** The requests of this run, in order. */
   readonly requests: ReadonlyArray<Seen>;
+  /** The file of `--out`; `null` when there is none. */
+  readonly written: string | null;
 }
 
 /** One trial's action: some runs, started together. */
@@ -57,52 +88,116 @@ export interface Bench {
 let bench: Promise<Bench> | undefined;
 
 const start = async (): Promise<Bench> => {
-  const cloudflared = join(mkdtempSync(join(tmpdir(), "tear-cli-")), "cloudflared");
-  writeFileSync(cloudflared, CLOUDFLARED);
-  chmodSync(cloudflared, 0o755);
-  return { origin: await operatorOrigin(), cloudflared, runs: 0, done: new Map() };
+  return {
+    origin: await operatorOrigin(),
+    cloudflared: fakeCloudflared(),
+    runs: 0,
+    done: new Map(),
+  };
 };
 
-const execute = (current: Bench, invocation: Invocation): Promise<Outcome> => {
-  current.runs += 1;
-  // A token per run tells the runs of one batch apart at the origin.
-  const token = `tear.token.run${current.runs}`;
-  const before = current.origin.seen.length;
-  return new Promise((done, failed) => {
-    const child = spawn("pnpm", ["--silent", "stavka", ...invocation.args], {
+interface Printed {
+  readonly exit: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+const COMMAND = ["pnpm", "--silent", "stavka"] as const;
+
+/** The command with no terminal: stdin is empty, so nothing it asks can be answered. */
+const piped = (invocation: Invocation, env: NodeJS.ProcessEnv): Promise<Printed> =>
+  new Promise((done, failed) => {
+    const [program, ...words] = COMMAND;
+    const child = spawn(program, [...words, ...invocation.args], {
       cwd: REPOSITORY,
-      // No terminal on stdin: a command that asks for confirmation cannot be answered.
       stdio: ["ignore", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        STAVKA_ORIGIN: current.origin.url,
-        STAVKA_CLOUDFLARED: current.cloudflared,
-        TEAR_ACCESS_TOKEN: invocation.signedIn ? token : "",
-      },
+      env,
     });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+    if (invocation.stdout === "closed") child.stdout.destroy();
+    else child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
     child.once("error", failed);
-    child.once("close", (exit) => {
-      const requests = invocation.signedIn
-        ? current.origin.seen.filter((request) => request.token === token)
-        : current.origin.seen.slice(before).filter((request) => request.token === null);
-      done({
-        args: invocation.args,
-        exit,
-        stdout,
-        stderr,
-        printedToken: stdout.includes(token) || stderr.includes(token),
-        requests,
-      });
-    });
+    child.once("close", (exit) => done({ exit, stdout, stderr }));
   });
+
+/** What this file uses of `Bun.spawn`, which can give a process a terminal; `node:child_process` cannot. */
+interface BunRuntime {
+  spawn(
+    command: ReadonlyArray<string>,
+    options: {
+      readonly cwd: string;
+      readonly env: NodeJS.ProcessEnv;
+      readonly terminal: { data(terminal: unknown, chunk: Uint8Array): void };
+    },
+  ): {
+    readonly exited: Promise<number>;
+    readonly terminal: { write(text: string): void; close(): void };
+  };
+}
+
+const redirected = async (invocation: Invocation, env: NodeJS.ProcessEnv): Promise<Printed> => {
+  const { Bun } = globalThis as unknown as { readonly Bun: BunRuntime };
+  const file = join(mkdtempSync(join(tmpdir(), "tear-cli-")), "stdout");
+  let shown = "";
+  // Typed only once the command has said something: the terminal echoes what is typed before it runs.
+  let typing: ReturnType<typeof setTimeout> | undefined;
+  const child = Bun.spawn(
+    ["sh", "-c", 'out=$1; shift; exec "$@" > "$out"', "sh", file, ...COMMAND, ...invocation.args],
+    {
+      cwd: REPOSITORY,
+      env,
+      terminal: {
+        data: (_, chunk) => {
+          shown += Buffer.from(chunk).toString("utf8");
+          typing ??= setTimeout(() => child.terminal.write("n"), 5000);
+        },
+      },
+    },
+  );
+  const exit = await child.exited;
+  clearTimeout(typing);
+  child.terminal.close();
+  return { exit, stdout: readFileSync(file, "utf8"), stderr: shown };
+};
+
+const execute = async (current: Bench, invocation: Invocation): Promise<Outcome> => {
+  current.runs += 1;
+  // A token per run tells the runs of one batch apart at the origin.
+  const token = `tear.token.run${current.runs}`;
+  current.origin.tell(token, invocation.told ?? []);
+  const before = current.origin.seen.length;
+  const env = {
+    ...process.env,
+    STAVKA_ORIGIN: current.origin.url,
+    STAVKA_CLOUDFLARED: current.cloudflared,
+    TEAR_ACCESS_TOKEN: invocation.signedIn ? token : "",
+    TEAR_OFFLINE: invocation.offline === true ? "1" : "",
+  };
+  const file = join(dirname(current.cloudflared), `out-${current.runs}.md`);
+  const run =
+    invocation.out === true
+      ? { ...invocation, args: [...invocation.args, "--out", file] }
+      : invocation;
+  const { exit, stdout, stderr } = await (run.stdout === "redirected"
+    ? redirected(run, env)
+    : piped(run, env));
+  return {
+    args: invocation.args,
+    exit,
+    stdout,
+    stderr,
+    printedToken: stdout.includes(token) || stderr.includes(token),
+    requests: invocation.signedIn
+      ? current.origin.seen.filter((request) => request.token === token)
+      : current.origin.seen.slice(before).filter((request) => request.token === null),
+    written: existsSync(file) ? readFileSync(file, "utf8") : null,
+  };
 };
 
 const once = (current: Bench, invocation: Invocation): Promise<Outcome> => {
-  const key = JSON.stringify([invocation.signedIn, invocation.args]);
+  const key = JSON.stringify(invocation);
   const known = current.done.get(key);
   if (known !== undefined) return known;
   const outcome = execute(current, invocation);

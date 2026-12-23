@@ -91,12 +91,18 @@ game itself lists as legal, and nothing else.
 - `seat`: `vacant` while the game's AI commander slot holds the seat
   (`SCR_Faction.GetCommanderId()` is 0), `player` while a human does. Nothing is
   selected for a `player` seat.
-- `options` (at most 32): `{ option_id, kind, target_id?, label }`. `kind` is
-  only `seize` today, `option_id` is `seize:<callsign>`, `target_id` the base's
-  objective id. An option passes every check the game makes before its own AI
-  commander creates a seize task, and its base has no seize task yet.
-- `tasks` (optional, at most 32): `{ task_id, kind, target_id?, state }` of
-  the tasks Stavka created that are still live.
+- `options` (at most 32):
+  `{ option_id, kind, target_id?, label, position?, squads? }`. `kind` is
+  `seize` or, only in an `hq_construction` epoch, `establish` ("Establish and
+  logistics"). A `seize` option's `option_id` is `seize:<callsign>` and its
+  `target_id` the base's objective id: it passes every check the game makes
+  before its own AI commander creates a seize task, and its base has no seize
+  task yet. `squads` comes only in an `hq_squads` epoch ("Squads on the seat's
+  tasks").
+- `tasks` (optional, at most 32):
+  `{ task_id, kind, target_id?, state, squads?, activity? }` of the tasks
+  Stavka created that are still live. `state` is `created` or `assigned`;
+  `squads` and `activity` come only in an `hq_squads` epoch.
 - `revision` grows whenever the seat or the options change.
 
 Fail closed, both ways:

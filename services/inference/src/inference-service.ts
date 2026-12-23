@@ -331,7 +331,8 @@ export const InferenceServiceLive = Layer.effect(
     /**
      * One attempt, then at most `repairs` more with the rejected reply and the
      * validation problems. A reply the backend could not read counts as a
-     * failed attempt, not as a separate path.
+     * failed attempt, not as a separate path, unless asking again cannot
+     * change it (a refusal): that one ends the decision.
      */
     const decideWith =
       (
@@ -348,6 +349,8 @@ export const InferenceServiceLive = Layer.effect(
               return { text: output.text, checked: check(output.text) };
             }),
             Effect.catchTag("BackendInvalid", (error) => {
+              // `settle` charges it and makes it the outcome.
+              if (error.final === true) return Effect.fail(error);
               charge(usage, error.usage);
               const checked: ReturnType<typeof check> = {
                 valid: false,
@@ -816,6 +819,16 @@ export const InferenceServiceLive = Layer.effect(
       const rejected = probes.filter((entry) => entry.result.status !== "ok");
       if (rejected.length > 0) {
         return yield* new ProbeRejectedError({ probes: rejected.map((entry) => entry.result) });
+      }
+      // The probes took time. A save that finished meanwhile stays: this one
+      // was built from the mapping before it and would undo it, caps included.
+      const latest = Option.getOrNull(yield* tiersRepository.read);
+      if ((latest?.updated_at_ms ?? null) !== (current?.updated_at_ms ?? null)) {
+        return yield* new BadRequestError({
+          message:
+            "the mapping was saved by another request while this one was probing its models; " +
+            "nothing of this one was saved. Read the mapping and save again",
+        });
       }
       for (const { tier, setting, result } of probes) {
         tiers[tier] = { ...setting, last_probe: result };

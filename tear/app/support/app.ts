@@ -44,6 +44,8 @@ export const ROUTES = {
   end: { method: "POST", path: `${SESSION}/end`, body: "{}" },
   tick: { method: "POST", path: "/api/tick", body: "{}", contentType: FORM },
   connect: { method: "POST", path: "/api/connect", body: "{}", contentType: FORM },
+  map: { method: "POST", path: "/api/map", body: "{}", contentType: FORM },
+  disconnect: { method: "POST", path: "/api/disconnect", body: "{}", contentType: FORM },
   page: { method: "GET", path: "/" },
   "deep-page": { method: "GET", path: "/models" },
   "unknown-api": { method: "GET", path: "/api/operator/no-such-route" },

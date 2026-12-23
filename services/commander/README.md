@@ -110,6 +110,28 @@ the general's situation and the debrief's digest and fallback text say
 `scheduled` (`shownTrigger` in `src/session/model.ts`). Stored rows are
 unchanged.
 
+## What the general and the debrief are told about an order
+
+The addon ends an order that a newer one replaces as `failed`, `superseded`.
+Models read that as a lost fight, so neither document says it:
+
+- The general's situation (`buildSituation` in `src/brain/general.ts`) gives a
+  group's `order` only while it is under way, with its intent, its age and the
+  distance left; afterwards `order` is `null` and `last_order` names it. A
+  replaced order in `recent_decisions`, which are this mission's only, reads
+  `replaced by a newer order`.
+  `could_not_reach` lists the objectives in the group's cooldown
+  (`src/brain/setbacks.ts`), and `reinforcements_left` is what the planner
+  would accept now, spawns on the way counted.
+- A squad session's debrief (`buildDebriefInput` in `src/brain/debrief.ts`)
+  gives an order's outcome as `completed`, `replaced`, `open` (accepted, and
+  nothing more reported), `unanswered` or `failed`, and puts decisions and mode
+  changes on the mission's clock. `replaced_by` says whose order took its
+  place, only when the log settles it: an order the game may have refused can
+  have replaced nothing. Sergeants' orders are counted apart, and so are those
+  of decisions beyond the number read (`older_order_outcomes`). The native
+  seat's log is as it was.
+
 ## When the general is called
 
 Every `GENERAL_INTERVAL_SECONDS` (45) the general looks; it is called only if
@@ -124,7 +146,8 @@ the look finds something new (`PRODUCT.md` section 5.3).
   dropped at dispatch, and a general's decision with a rejected order. A new
   mission epoch clears the stored digest.
 - A decision that failed, was discarded or never came back leaves no digest:
-  the next look is a call.
+  the next look is a call. A call the object was awaiting when it was evicted
+  never comes back: the object that starts next closes its decision as failed.
 - An early trigger (`event:…`, `sergeant:…`) is never compared.
 - In a native-seat epoch (`hq_mode`) nothing else acts for the faction, so
   whatever adds to `general_recalls` also asks for an early look (`hq:look`),

@@ -27,9 +27,23 @@ class StavkaWire
     if (value.IsEmpty() || value.Length() > maxLength || value != value.Trim()) return false;
     for (int i = 0; i < value.Length(); i++)
     {
-      if (value.ToAscii(i) < 32) return false;
+      // A byte of a character outside ASCII reads below zero.
+      int code = value.ToAscii(i);
+      if (code >= 0 && code < 32) return false;
     }
     return true;
+  }
+
+  // The start of a text that is too long for the wire. Strings are UTF-8 and
+  // counted in bytes, so the cut steps back out of a character it would split
+  // (its later bytes read -128 to -65), and leaves no space at the end: the
+  // Commander refuses either with a 400, which stops the bridge.
+  static string Cut(string value, int maxLength = 128)
+  {
+    if (value.Length() <= maxLength) return value;
+    int end = maxLength;
+    while (end > 0 && value.ToAscii(end) < -64) end--;
+    return value.Substring(0, end).Trim();
   }
 
   static bool IsFinite(float value)

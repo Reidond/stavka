@@ -1,15 +1,16 @@
 // The Commander's side of the wire for acceptance runs (`-stavkaSmoke 1`):
-// a StavkaTransport that answers a real StavkaRuntime's requests in place of
-// the network, so the bridge's own connect, tick, receipt, grant, handback,
+// a StavkaRestTransport that answers a real StavkaRuntime's requests in place
+// of the network, so the bridge's own connect, tick, receipt, grant, handback,
 // outcome and disconnect code runs unchanged. StavkaRuntime.Start refuses it
-// in any other process. It answers at once, keeps every connect, map and
+// in any other process (StavkaAcceptance.c). It answers at once, keeps every connect, map and
 // disconnect (a few per bridge), the last HISTORY ticks and a count per path,
 // so a long run does not grow.
-class StavkaFixtureTransport : StavkaTransport
+class StavkaFixtureTransport : StavkaRestTransport
 {
   // The answer to /api/connect: a status and a body.
   int connectStatus = 200;
-  string connectBody = "{\"protocol_version\":1,\"accepted\":true,\"request_full_snapshot\":true,\"tick_rate_hint\":250}";
+  static const string VALID_CONNECT = "{\"protocol_version\":1,\"accepted\":true,\"request_full_snapshot\":true,\"tick_rate_hint\":250}";
+  string connectBody = VALID_CONNECT;
   static const int HISTORY = 64;
   int tickStatus = 200;
   // What tick replies say: commander_status.mode ("rule" or "llm", a grant),
@@ -60,8 +61,8 @@ class StavkaFixtureTransport : StavkaTransport
     if (path == "/api/tick")
     {
       int tickId = -1;
-      JsonLoadContext context = new JsonLoadContext();
-      if (context.LoadFromString(body)) context.ReadValue("tick_id", tickId);
+      JsonLoadContext request = new JsonLoadContext();
+      if (request.LoadFromString(body)) request.ReadValue("tick_id", tickId);
       string updates = "{}";
       if (reportOutcome) updates = "{\"report_outcome\":true}";
       string reply = "{\"protocol_version\":1,\"tick_id\":" + tickId.ToString() + ",\"tick_rate_hint\":250,\"request_full_snapshot\":" + requestFull.ToString()
@@ -121,6 +122,22 @@ class StavkaFixtureTransport : StavkaTransport
       if (other == path && otherBodies[j].Contains(text)) return otherBodies[j];
     }
     return "";
+  }
+
+  // The most times in a row one tick body was sent, byte for byte.
+  int SentAgain()
+  {
+    int most;
+    int run;
+    string last;
+    foreach (string body : bodies)
+    {
+      if (body == last) run++;
+      else run = 1;
+      last = body;
+      most = Math.Max(most, run);
+    }
+    return most;
   }
 
   int Count(string path)
