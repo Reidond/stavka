@@ -53,6 +53,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
+| `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
@@ -328,6 +329,24 @@ the game's owner change. It checks that:
   had for, and does not go on holding a base the side lost;
 - squads that die at one task are replaced twice, the other task gets its squads
   too, and after the wait the first gets squads again.
+
+## Offers and the order of tasks
+
+`-stavkaSmoke 1 -stavkaSmokeHqChoices 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqChoicesSmoke.c` on Conflict HQ Commander, about two minutes, with no
+player. The seat is a real bridge with `hq_squads` and `hq_construction` on. The
+run gives a squads' executor of its own, for a faction with no seat, two live
+tasks, a near base and a control point far away, and asks which one the next
+recruit and an idle squad take. It reads the seat's options as the next tick
+would carry them. It checks that:
+
+- the control point comes first until it has its two squads, then the other base;
+- a base only players can take is not offered while no player is in the game,
+  and is offered as `cannot_capture` while one is (a stand-in number, since the
+  server has no client);
+- the label of a site that leads to such a base says so, and after one and two
+  failed builds the labels of the sites toward that base say how many failed,
+  and no others do.
 
 ## Construction after a takeover
 

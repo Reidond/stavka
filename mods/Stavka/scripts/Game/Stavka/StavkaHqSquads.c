@@ -40,6 +40,8 @@
 //   finds no squad anywhere else.
 // - A base AI alone cannot seize (its seizing component requires a player)
 //   gets no squad and no spending: only players can take it.
+// - A control point comes before any other base, for an idle squad and for the
+//   next recruitment: only control points win the match.
 // - Other addon code may lease a squad as a worker for a live Establish task
 //   Stavka selected (Lease): idle first, recruited through the same gates and
 //   price otherwise. A lease ends by the lessee's Return, once, or by the
@@ -804,11 +806,13 @@ class StavkaHqSquads
     return count;
   }
 
-  // The live task AI can take with the fewest squads, nearest first among
-  // equals, never one this squad gave up on lately.
+  // The live task AI can take, a control point before any other base (only
+  // control points win the match), then the one with the fewest squads, then
+  // the nearest; never one this squad gave up on lately.
   string NeediestTask(StavkaHqSquad squad, float now)
   {
     string best;
+    bool bestPoint;
     int bestCount = SQUADS_PER_TASK;
     float bestDistance = float.MAX;
     vector from = Position(squad);
@@ -819,12 +823,14 @@ class StavkaHqSquads
       int count = SquadsOn(taskId);
       if (count >= SQUADS_PER_TASK) continue;
       float distance = vector.DistanceXZ(from, task.base.GetOwner().GetOrigin());
-      if (count < bestCount || (count == bestCount && distance < bestDistance))
-      {
-        best = taskId;
-        bestCount = count;
-        bestDistance = distance;
-      }
+      bool point = task.base.IsControlPoint();
+      bool better = count < bestCount || (count == bestCount && distance < bestDistance);
+      if (point != bestPoint) better = point;
+      if (!better) continue;
+      best = taskId;
+      bestPoint = point;
+      bestCount = count;
+      bestDistance = distance;
     }
     return best;
   }
@@ -865,17 +871,22 @@ class StavkaHqSquads
         Idle(squad, BaseLabel(squad.target) + " is not " + faction + "'s any more");
     }
     int waiting = Waiting();
+    StavkaHqTask unmanned;
+    StavkaHqSquad spare;
     foreach (string taskId, StavkaHqTask task : tasks)
     {
       if (!task.live || task.verdict != "can_capture" || SquadsOn(taskId) > 0) { task.unmannedSince = -1; continue; }
       if (task.unmannedSince < 0) task.unmannedSince = now;
       if (waiting > 0 || now - task.unmannedSince < UNMANNED_SECONDS) continue;
-      StavkaHqSquad spare = Spare(task, now);
-      if (!spare) continue;
-      Log(spare.id + " leaves " + BaseLabel(spare.target) + ": no squad was found for task " + taskId + " in " + UNMANNED_SECONDS.ToString() + " s.");
-      Seize(spare, taskId, now, false);
-      return;
+      if (unmanned && (unmanned.base.IsControlPoint() || !task.base.IsControlPoint())) continue;
+      StavkaHqSquad found = Spare(task, now);
+      if (!found) continue;
+      unmanned = task;
+      spare = found;
     }
+    if (!spare) return;
+    Log(spare.id + " leaves " + BaseLabel(spare.target) + ": no squad was found for task " + unmanned.id + " in " + UNMANNED_SECONDS.ToString() + " s.");
+    Seize(spare, unmanned.id, now, false);
   }
 
   // Orders, from what was observed, only in control and only for a task that
@@ -1267,18 +1278,26 @@ class StavkaHqSquads
     return count;
   }
 
-  void Recruit(StavkaHq hq, float now)
+  // The live task the next squad is recruited for: a control point short of
+  // squads if there is one, else any other base short of them.
+  StavkaHqTask ShortOfSquads(float now)
   {
-    if (recruitHalted || now < nextRecruit || now < nextSeize) return;
     StavkaHqTask wanted;
     int waiting = Waiting();
     foreach (string id, StavkaHqTask task : tasks)
     {
       if (!task.live || task.verdict != "can_capture") continue;
       if (now < task.restUntil || SquadsOn(id) + waiting >= SQUADS_PER_TASK) continue;
-      wanted = task;
-      break;
+      if (task.base.IsControlPoint()) return task;
+      if (!wanted) wanted = task;
     }
+    return wanted;
+  }
+
+  void Recruit(StavkaHq hq, float now)
+  {
+    if (recruitHalted || now < nextRecruit || now < nextSeize) return;
+    StavkaHqTask wanted = ShortOfSquads(now);
     if (!wanted) return;
     nextSeize = now + RECRUIT_SECONDS;
     // The flag, the seat and the task, again, at the moment of recruitment.
@@ -1508,11 +1527,6 @@ class StavkaHqSquads
     return true;
   }
 
-  bool Leasable(vector near, out string why, out SCR_CampaignMilitaryBaseComponent payer, out int price)
-  {
-    return WorkerAvailable(near, why, payer, price);
-  }
-
   // Lease a squad to `lessee` as a worker for a live Establish task Stavka
   // selected: the idle squad nearest `near`, or one recruited for it through
   // the same gates and price. One per Establish task. The squad id, or "" and
@@ -1616,19 +1630,6 @@ class StavkaHqSquads
     if (squad.phase == "leased") squad.phase = "idle";
     Log(squad.id + "'s lease to " + lessee + " ended (" + why + ").");
     if (s_OnLeaseEnded) s_OnLeaseEnded.Invoke(faction, squad.id, lessee, why);
-  }
-
-  // Live soldiers of the squad's group within `radius` of `point`.
-  int MembersNear(string squadId, vector point, float radius)
-  {
-    StavkaHqSquad squad = Find(squadId);
-    if (!squad) return 0;
-    int count;
-    foreach (IEntity member : squad.members)
-    {
-      if (Alive(member) && vector.Distance(member.GetOrigin(), point) <= radius) count++;
-    }
-    return count;
   }
 
   // ---------------------------------------------------------------- activity

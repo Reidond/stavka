@@ -204,7 +204,6 @@ class StavkaHq
 
   // Which seat and which bridge: the engine faction, the session and epoch.
   string GetFaction() { return config.engineFaction; }
-  string GetSessionId() { return config.sessionId; }
   int GetEpoch() { return config.epoch; }
   // The Commander answered 200 to a connect that declared `hq_squads`. Set
   // only by StavkaRuntime.Response, from the connect answer. An older Commander refuses the key with a 400, so this
@@ -431,6 +430,16 @@ class StavkaHq
     return "";
   }
 
+  // Only players can take this base and none of the faction's is in the game:
+  // a Seize task there would wait for nobody. Asked only where AI squads work
+  // the tasks; without them every task is for players and the game's own AI.
+  bool NobodyCanTake(SCR_CampaignMilitaryBaseComponent base)
+  {
+    if (!SquadsAccepted()) return false;
+    SCR_CampaignSeizingComponent seizing = StavkaGroups.Seizing(base);
+    return seizing && seizing.StavkaRequiresPlayer() && StavkaSnapshot.PlayersOf(config.engineFaction) == 0;
+  }
+
   // A Seize option's label. A control point says so, as the faction's map
   // marks it: only control points count towards the win. The mark leads, so
   // the length limit never cuts it.
@@ -483,7 +492,7 @@ class StavkaHq
     {
       foreach (string id, SCR_CampaignMilitaryBaseComponent base : registry.bases)
       {
-        if (!base || !Refusal(base, faction).IsEmpty()) continue;
+        if (!base || !Refusal(base, faction).IsEmpty() || NobodyCanTake(base)) continue;
         if (uses.Get(base.GetCallsign()) != 1)
         {
           if (!ambiguous.Contains(id)) Print("[Stavka] HQ " + config.engineFaction + ": " + id + " shares callsign " + base.GetCallsign().ToString() + " with another base; not offered.", LogLevel.WARNING);

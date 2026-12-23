@@ -112,7 +112,6 @@ class StavkaHqSite
   string targetId;
   string targetName;
   float targetDistance;
-  int fromCallsign;
 }
 
 class StavkaHqBuild
@@ -137,7 +136,6 @@ class StavkaHqBuild
   // The payment, measured on the provider's own resource consumer (the pool
   // the game's budget hook charges): "", "pending", "paid" or "unpaid".
   string payment;
-  float poolBefore = -1;
   float paid;
   // What the game's budget hook took for this composition, seen inside the
   // hook itself (modded SCR_CampaignBuildingManagerComponent below).
@@ -184,7 +182,6 @@ class StavkaHqBuild
   // Select returned, so the bridge has recorded the task (its
   // GetOnProvidedTaskMade fires only after Select) before any Lease.
   bool wantStarted;
-  float wantedAt;
   bool moved;
   // Seconds of build action each present soldier has done towards their next
   // completed action.
@@ -373,12 +370,15 @@ class StavkaHqConstruction
   ref map<string, bool> barred = new map<string, bool>();
   // Sites a crew or a truck once failed to get to: barred the second time.
   ref map<string, bool> faulted = new map<string, bool>();
+  // Builds that failed, by the base they were to reach. The Commander reads
+  // the count in the labels and chooses.
+  ref map<string, int> failedBuilds = new map<string, int>();
   // Points the game found no way to for a truck of ours.
   ref array<vector> noWay = {};
   // The sites last offered (evidence for the smoke).
   ref array<ref StavkaHqSite> listed = {};
-  // Every site ever computed this match, by id: ids, positions and labels
-  // never change once offered.
+  // Every site ever computed this match, by id: ids, positions and targets
+  // never change once offered. A label may gain a note (OptionJson).
   ref map<string, ref StavkaHqSite> known = new map<string, ref StavkaHqSite>();
   float backoffUntil;
   string lastReady;
@@ -641,7 +641,7 @@ class StavkaHqConstruction
         {
           string id = "establish:" + from.GetCallsign().ToString() + "-" + target.GetCallsign().ToString() + "-" + index.ToString();
           if (barred.Contains(id)) continue;
-          // An id names one position, label and target for the whole match:
+          // An id names one position and target for the whole match:
           // the first one computed. Later it is only listed again if the
           // game still accepts that same point.
           StavkaHqSite site = known.Get(id);
@@ -660,7 +660,6 @@ class StavkaHqConstruction
           site = new StavkaHqSite();
           site.id = id;
           site.position = position;
-          site.fromCallsign = from.GetCallsign();
           site.targetName = StavkaGroups.BaseName(target, "base " + target.GetCallsign().ToString());
           site.targetDistance = vector.DistanceXZ(position, b);
           if (registry)
@@ -773,7 +772,15 @@ class StavkaHqConstruction
   string OptionJson(StavkaHqSite site)
   {
     string label = "Establish base at grid " + SCR_MapEntity.GetGridLabel(site.position) + " toward " + site.targetName + " (" + Math.Round(site.targetDistance).ToString() + " m)";
-    string json = "{\"option_id\":" + StavkaWire.Quote(site.id) + ",\"kind\":\"establish\",\"label\":" + StavkaWire.Quote(StavkaWire.Cut(label))
+    string notes;
+    StavkaGroups registry = Registry(faction);
+    if (registry && StavkaHqSquads.CaptureVerdict(registry.bases.Get(site.targetId)) == "cannot_capture") notes = "; only players can take it";
+    int failures = failedBuilds.Get(site.targetId);
+    if (failures == 1) notes += "; 1 build toward it failed";
+    else if (failures > 1) notes += "; " + failures.ToString() + " builds toward it failed";
+    // The notes are never cut: a long base name is.
+    label = StavkaWire.Cut(label, 128 - notes.Length()) + notes;
+    string json = "{\"option_id\":" + StavkaWire.Quote(site.id) + ",\"kind\":\"establish\",\"label\":" + StavkaWire.Quote(label)
       + ",\"position\":[" + Math.Round(site.position[0]).ToString() + "," + Math.Round(site.position[1]).ToString() + "," + Math.Round(site.position[2]).ToString() + "]";
     if (!site.targetId.IsEmpty()) json += ",\"target_id\":" + StavkaWire.Quote(site.targetId);
     return json + "}";
@@ -826,7 +833,6 @@ class StavkaHqConstruction
     build.sitePos = made.GetOrigin();
     build.placePos = site.position;
     build.suppliesRequired = Cost(HqPrefab(), EEditableEntityBudget.CAMPAIGN);
-    build.wantedAt = Now();
     builds.Insert(build);
     // No option is on offer while this task lives: the list is empty from now,
     // not from the bridge's next Options call.
@@ -979,6 +985,7 @@ class StavkaHqConstruction
     // is nobody's failure: the task goes and the Commander chooses anew.
     if (build.lapsed && why == "no_squad") { Cancel(build, "the delivery ended while the commander seat was not Stavka's"); return; }
     Print("[Stavka] build " + faction + ": task " + build.taskId + " unserviceable (" + why + ").", LogLevel.NORMAL);
+    failedBuilds.Set(build.targetId, failedBuilds.Get(build.targetId) + 1);
     // What stopped it at the site bars that site at once; a crew or a truck
     // that failed on the way says nothing about it the first time.
     bool ofSite = build.payment == "paid" || why == "unreachable" || why.StartsWith("stalled_") || why.StartsWith("no_progress_");
@@ -1052,6 +1059,7 @@ class StavkaHqConstruction
     string value = "0/0";
     if (layout) value = Math.Round(layout.GetCurrentBuildValue()).ToString() + "/" + layout.GetToBuildValue().ToString();
     Print("[Stavka] build " + faction + ": " + build.taskId + " given up after " + build.crewsFailed.ToString() + " crews in a row gained nothing (last: " + why + "). Lost: " + Math.Round(build.paid).ToString() + " supplies and build value " + value + " in the HQ layout at grid " + SCR_MapEntity.GetGridLabel(build.placePos) + ", which stays for a player to finish.", LogLevel.WARNING);
+    failedBuilds.Set(build.targetId, failedBuilds.Get(build.targetId) + 1);
     barred.Set(build.siteId, true);
     backoffUntil = Now() + BACKOFF_SECONDS;
     Close(build, "unserviceable", why);
@@ -1467,8 +1475,6 @@ class StavkaHqConstruction
     // Someone else's placement is between its provider and its spawn: never
     // overwrite it.
     if (manager.GetTemporaryProvider()) { Block(build, "temporary_provider_busy"); return false; }
-    SCR_ResourceConsumer pool = Pool(provider);
-    build.poolBefore = pool.GetAggregatedResourceValue();
     Bases(build.basesBefore);
     EntitySpawnParams parameters = new EntitySpawnParams();
     parameters.TransformMode = ETransformMode.WORLD;
