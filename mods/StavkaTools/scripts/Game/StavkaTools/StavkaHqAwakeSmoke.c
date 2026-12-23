@@ -358,17 +358,27 @@ class StavkaHqAwakeSmoke
     return true;
   }
 
-  // An open place on the squad's way, with room for an enemy in sight.
+  // An open place on the squad's way or beside it, with room for an enemy in sight.
   bool Meet(float now)
   {
     vector goal = squad.target.GetOwner().GetOrigin();
     vector start = home.GetOwner().GetOrigin();
-    for (float part = 0.4; part < 0.85; part += 0.02)
+    vector way = goal - start;
+    way[1] = 0;
+    vector side = Vector(way[2], 0, -way[0]);
+    side.Normalize();
+    for (int turn = 0; turn < 5; turn++)
     {
-      vector at = Ground(start + (goal - start) * part);
-      vector clear;
-      if (at[1] < 3 || !SCR_WorldTools.FindEmptyTerrainPosition(clear, at, 20, 3, 2)) continue;
-      if (Call("marches", Ground(clear), goal, now)) return true;
+      // 0, 60, -60, 120 and -120 m to the side.
+      float metres = (turn + 1) / 2 * 60;
+      if (turn % 2 == 0) metres = -metres;
+      for (float part = 0.4; part < 0.85; part += 0.02)
+      {
+        vector at = Ground(start + way * part + side * metres);
+        vector clear;
+        if (at[1] < 3 || !SCR_WorldTools.FindEmptyTerrainPosition(clear, at, 20, 3, 2)) continue;
+        if (Call("marches", Ground(clear), goal, now)) return true;
+      }
     }
     return false;
   }
