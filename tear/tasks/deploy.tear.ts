@@ -3,7 +3,8 @@
 // to the checkout: only a clean commit of `main` is uploaded, to the three
 // services in order, and only with credentials of the Cloudflare account that
 // serves production, wherever `cf` takes them from; a Build Output `cf` refuses stops the run before any
-// upload; and a run that stops part way says what each service runs then.
+// upload; and a run that stops part way says what each service runs then, and how to go back, last
+// service first (`deploy-settings.tear.ts` has what is uploaded).
 import { assert, choice, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import {
@@ -43,10 +44,12 @@ export default test<Call, State, { task: typeof task }>({
   maxSteps: 3,
   hosts: { task },
   state: () => ({ merged: true, clean: true }),
-  choices: (): Choice<Call>[] => [
-    choice<Call>({ as: "commit" }),
-    choice<Call>({ as: "merge" }),
-    choice<Call>({ as: "edit" }),
+  choices: ({ state }): Choice<Call>[] => [
+    // Often a checkout that may not be deployed, and then a deployment of it.
+    ...(state.merged
+      ? [choice<Call>({ as: "commit" }, 8)]
+      : [choice<Call>({ as: "commit" }), choice<Call>({ as: "merge" })]),
+    choice<Call>({ as: "edit" }, state.clean ? 3 : 1),
     choice<Call>({ as: "deploy", dryRun: true, fault: null, elsewhere: null }),
     choice<Call>({ as: "deploy", dryRun: false, fault: null, elsewhere: null }, 2),
     ...FAULTS.map((fault) => choice<Call>({ as: "deploy", dryRun: false, fault, elsewhere: null })),
@@ -90,7 +93,10 @@ export default test<Call, State, { task: typeof task }>({
     const ready = committed && right;
     const failsAt = call.fault === null ? WORKERS.length : WORKERS.indexOf(call.fault.worker);
     const reached = !ready || call.dryRun || call.fault?.at === "output" ? 0 : failsAt;
-    expect(uploads, "uploads-in-order-up-to-the-failure").toEqual(
+    expect(
+      uploads.map(({ worker, commit, dirty }) => ({ worker, commit, dirty })),
+      "uploads-in-order-up-to-the-failure",
+    ).toEqual(
       WORKERS.slice(0, reached).map((worker) => ({ worker, commit: head, dirty: "false" })),
     );
     assert(
@@ -115,5 +121,10 @@ export default test<Call, State, { task: typeof task }>({
             : "the version from before";
       assert(printed.includes(`${worker}: ${runs}`), "says-what-production-runs", said);
     });
+    // The other way round than the uploads: nothing may bind to what is not there any more.
+    expect(
+      [...printed.matchAll(/deployments create --worker (\S+)/g)].map(([, worker]) => worker),
+      "the-way-back-is-in-reverse",
+    ).toEqual(WORKERS.slice(0, failsAt + 1).reverse());
   },
 });
