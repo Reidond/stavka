@@ -8,6 +8,8 @@
 //   the session and the host themselves show at the same moment, and nothing
 //   else: the tunnel, the server, a stopped bridge, a game that went away, a
 //   model that does not answer, a budget that is used up.
+// - a-refused-game-is-called-so: of a session that is not connected it says that
+//   the game was refused when the session says so, and else that it stopped sending.
 // - silent-without-a-grant: before a grant, after a revoke and with the rules
 //   chosen it watches nothing, names nothing and does not ask the host for its
 //   doctor's report.
@@ -21,7 +23,7 @@ import { accepted, startMission } from "../support/owner-tab.ts";
 import { FACTION, stavka, type Stack, TIERS } from "../support/stack.ts";
 import { Tunnel } from "../support/tunnel.ts";
 import { Edge, settled, Tab } from "../support/war-room.ts";
-import { type Detail, disconnect } from "../support/wire.ts";
+import { connect, type Detail, disconnect } from "../support/wire.ts";
 
 type Act =
   /**
@@ -39,6 +41,8 @@ type Act =
   /** The game leaves, or its next mission starts. */
   | { readonly op: "leave" }
   | { readonly op: "mission" }
+  /** The game sends a connect the app cannot read. */
+  | { readonly op: "refused" }
   /** The server is stopped, or started on an addon whose bridge connects or is refused. */
   | { readonly op: "server"; readonly to: "stopped" | "connects" | "refused" }
   | { readonly op: "tunnel"; readonly mode: "up" | "down" };
@@ -64,6 +68,8 @@ interface Snap {
   readonly granted: boolean;
   /** What the alarm named, and what the session and the host showed. */
   readonly named: ReadonlyArray<string>;
+  /** What it says of the session's game. */
+  readonly ofGame: string | null;
   readonly shown: ReadonlyArray<string>;
   readonly watched: number;
   /** How often the alarm and the schedule had the host's doctor report. */
@@ -173,6 +179,15 @@ const evening = host<Trial, Act, boolean, Snap>({
       case "mission":
         await startMission(trial, "squads");
         break;
+      case "refused": {
+        const { status } = await stack.game("connect", {
+          ...connect(trial.epoch),
+          session_id: session,
+          unknown_key: 1,
+        });
+        if (status !== 400) throw new Error(`the connect answered ${status}, not 400`);
+        break;
+      }
       case "server":
         if (action.to !== "stopped") agent.podman.game = action.to;
         await accepted(
@@ -213,6 +228,7 @@ const evening = host<Trial, Act, boolean, Snap>({
       summary,
       granted: grantedNow(summary),
       named: alarm.troubles.map((trouble) => trouble.name),
+      ofGame: alarm.troubles.find((trouble) => trouble.name === "session")?.message ?? null,
       shown,
       watched: alarm.watched.length,
       asked: asked.length,
@@ -239,6 +255,7 @@ export default test<Act, { down: boolean }, { evening: typeof evening }>({
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.evening as Snap | undefined;
     const granted = snap?.granted === true;
+    const refused = snap?.summary.refusal !== undefined;
     return [
       choice<Act>({ op: "grant", model: "answers", budget: 100, later: true }, granted ? 1 : 6),
       choice<Act>({ op: "grant", model: "answers", budget: 100, later: false }),
@@ -246,8 +263,9 @@ export default test<Act, { down: boolean }, { evening: typeof evening }>({
       choice<Act>({ op: "grant", model: "answers", budget: 1, later: false }),
       choice<Act>({ op: "grant", model: "refuses", budget: 100, later: true }, 2),
       ...(granted ? [choice<Act>({ op: "revoke" }), choice<Act>({ op: "rules" })] : []),
-      choice<Act>({ op: "leave" }),
+      choice<Act>({ op: "leave" }, refused && snap?.summary.connected === true ? 4 : 1),
       choice<Act>({ op: "mission" }),
+      ...(granted && !refused ? [choice<Act>({ op: "refused" }, 2)] : []),
       // The owner's own commands need the tunnel too.
       ...(w.state.down ? [] : (["stopped", "connects", "refused"] as const)).map((to) =>
         choice<Act>({ op: "server", to }),
@@ -260,7 +278,8 @@ export default test<Act, { down: boolean }, { evening: typeof evening }>({
     w.hosts.evening.send(action);
   },
   check(w) {
-    const { granted, named, shown, watched, asked, outcome, missing } = w.snapshots.evening;
+    const { granted, named, shown, watched, asked, outcome, missing, ofGame, summary } =
+      w.snapshots.evening;
     if (granted) {
       expect({ watched, named }, "tells-what-is-wrong").toEqual({ watched: 1, named: shown });
     } else {
@@ -269,6 +288,12 @@ export default test<Act, { down: boolean }, { evening: typeof evening }>({
         named: [],
         asked: 0,
       });
+    }
+    if (ofGame !== null) {
+      expect(
+        ["was refused", "stopped sending"].filter((each) => ofGame.includes(each)),
+        "a-refused-game-is-called-so",
+      ).toEqual([summary.refusal === undefined ? "stopped sending" : "was refused"]);
     }
     expect(missing, "the-page-says-it").toEqual([]);
     expect(outcome, "the-run-fails-with-it").toEqual(named.length > 0 ? "exception" : "ok");

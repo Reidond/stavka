@@ -67,7 +67,10 @@ const GameLive = HttpApiBuilder.group(CommanderApi, "game", (handlers) =>
     .handle("connect", ({ payload }) => game({ op: "connect", body: payload }))
     .handle("map", ({ payload }) => game({ op: "map", body: payload }))
     .handle("tick", ({ payload }) => game({ op: "tick", body: payload }))
-    .handle("disconnect", ({ payload }) => game({ op: "disconnect", body: payload })),
+    .handle("disconnect", ({ payload }) => game({ op: "disconnect", body: payload }))
+    .handle("undecoded", ({ payload }) =>
+      game({ op: "undecoded", body: payload }).pipe(Effect.mapError(only())),
+    ),
 );
 
 const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =>

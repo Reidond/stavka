@@ -1,7 +1,7 @@
 import type { SessionSummary, StoppedAi } from "@stavka/commander-api";
 
 import { clock, count } from "./format";
-import { grantGoesOn, grantStanding } from "./session-view";
+import { grantGoesOn, grantStanding, squadControl } from "./session-view";
 
 /**
  * The dialog of "Stop all AI", on the page and in `stavka sessions stop-ai`:
@@ -45,11 +45,13 @@ const spent = (grant: NonNullable<SessionSummary["grant"]>): string =>
 const goesOn = (summary: SessionSummary): string =>
   summary.mission_ended
     ? "Its mission had ended."
-    : !summary.connected
-      ? "Its game is not connected."
-      : summary.hq_mode === true
-        ? "The game's own AI commander takes the seat."
-        : "The rule commander goes on.";
+    : summary.refusal !== undefined
+      ? squadControl(summary).text
+      : !summary.connected
+        ? "Its game is not connected."
+        : summary.hq_mode === true
+          ? "The game's own AI commander takes the seat."
+          : "The rule commander goes on.";
 
 const sessions = (many: number): string => `${count(many)} ${many === 1 ? "session" : "sessions"}`;
 

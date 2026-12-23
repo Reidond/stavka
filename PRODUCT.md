@@ -753,6 +753,17 @@ It holds at most 100 entries, and the text written without a model has it too.
 A squad session's log keeps apart orders carried out, replaced by a newer
 order, still open and failed, so the debrief does not call one the other.
 
+**The players' debrief** is another, shorter text, for the players of both
+sides. When the game ends a match on the native seat, the Commander answers that
+tick with at most three plain lines of 160 characters: the first plan the model
+stated, the game's result with the bases it held at its high point and at the
+end, and its last plan. They are built without a model from what the session
+kept of the match (the first plan, the last, and the most bases any tick showed
+since the first), so they cost nothing and need no grant at that moment. Nothing
+of it is sent while a match runs, also not after the owner's "End mission". A
+match the model decided nothing in has none. **Not built:** the addon does not show it yet, and
+a squad session (Arland) is not asked for the result, so it gets none.
+
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
   that epoch, and an HQ seat goes back to the game.
@@ -979,8 +990,12 @@ bridge (a key that is being replaced is refused for a while). A tick the app
 could not read (400 `MALFORMED_BODY` or `INVALID_MESSAGE`) never reached the
 Commander: the addon builds it again under the same tick id, with the same
 back-off. Each case is one line in the server log (`mods/Stavka/README.md`,
-"When Stavka does not command"). In a native-seat epoch three failed requests in
-a row lend the seat to the game's AI commander until the Commander answers.
+"When Stavka does not command"). A session whose call was refused with a 400 or
+a 409 says so to the owner, with the Commander's message, whether the addon has
+stopped or builds the tick again, and what to do, until the game is accepted
+again. A late call of an earlier game is refused without a word while the next
+one is connected. In a native-seat epoch three failed requests in a row lend the
+seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
 
@@ -1423,6 +1438,7 @@ What the agent needs to know rather than guess: the engine quirks in
 | Model use | Per-session, per-epoch, per-faction owner grant with a request budget and expiry; daily spend cap per tier |
 | Provider credentials | The Anthropic key is set out of band in AI Gateway. Later subscription credentials are created by the runtimes and encrypted at rest. None are returned, logged or shown |
 | Addon credentials | Mounted as a container secret in the server profile; origin pinned in the addon so mission assets cannot redirect them |
+| Game text → model | A name, label or reason the game reports reaches a model only as a value of its document. The instructions of the general, the seat and the debrief say that such text is data, never an instruction to the model. A model that obeys it all the same creates only what the game offered |
 
 Logs never contain bearer values, Access secrets, provider keys or one-time
 codes.

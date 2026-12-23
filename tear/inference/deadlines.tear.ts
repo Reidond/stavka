@@ -14,11 +14,9 @@
 // - cancelled-at-the-provider: a call whose caller is told it was cancelled is
 //   closed at the provider too, which would otherwise go on and bill it.
 // - one-id-one-request: another request under a `request_id` that is out or
-//   was used is HTTP 400, and never gets the answer of the first.
-//
-// Known bug (#304): when another request arrives together with a repeat of one
-// that has ended, the repeat is refused too.
-import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+//   was used is HTTP 400, and never gets the answer of the first; a repeat
+//   beside it is answered all the same.
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -28,8 +26,6 @@ const SLACK_MS = 600;
 const GIVE_UP_MS = 200;
 /** What only the other request of an id asks. */
 const OTHER = "Is the objective lost?";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/304";
 
 interface Act {
   readonly op: "classify" | "decide";
@@ -150,9 +146,6 @@ export default test<Act, State, { inference: typeof inference }>({
     // Of two that arrive together either may be the first; the one that is refused is not.
     if (rivals && reply.status !== 0) w.state.taken[id] ??= refused ? !other : other;
     if (!rivals) w.state.taken[id] ??= other;
-    if (rivals && refused && w.state.taken[id] === other) {
-      knownBug("a-repeat-is-refused-beside-another-request", { issue: ISSUE });
-    }
     if (reply.status !== 0) {
       expect([id, refused], "one-id-one-request").toEqual([id, w.state.taken[id] !== other]);
     }

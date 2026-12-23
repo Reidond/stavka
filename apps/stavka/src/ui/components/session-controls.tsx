@@ -27,6 +27,8 @@ import {
   nativeHqOf,
   outcomeText,
   pauseNotices,
+  refusalNotice,
+  REFUSED,
   revokeDialog,
   rulesDialog,
   timeLeft,
@@ -39,12 +41,13 @@ export function ModeBadge(props: { readonly mode: SessionSummary["mode"] }) {
 }
 
 /**
- * Why no model, or not every model, plays the session: it is degraded or its
- * sergeants are suspended, each with the control that mends it. `room` is the
- * war room, which also says that the game server stopped reporting and that
- * the grant ran out; `onRenew` opens its grant dialog. Elsewhere a notice is
- * its title and its control: on the Sessions page the alarm line has the
- * sentence. `compact` is one line per notice for a table cell; otherwise a
+ * Why no model, or not every model, plays the session: its game was refused, it
+ * is degraded or its sergeants are suspended, each with the control that mends
+ * it. `room` is the war room, which also says that the game server stopped
+ * reporting and that the grant ran out; `onRenew` opens its grant dialog.
+ * Elsewhere a notice is its title and its control: on the Sessions page the
+ * alarm line has the sentence. No alarm tells of a refusal, so that one is
+ * whole everywhere. `compact` is one line per notice for a table cell; otherwise a
  * banner each.
  */
 export function PauseNotices(props: {
@@ -54,14 +57,13 @@ export function PauseNotices(props: {
   readonly room?: boolean;
   readonly onRenew?: () => void;
 }) {
-  const room =
-    props.room === true
-      ? [disconnectedNotice(props.summary, props.now), grantNotice(props.summary, props.now)]
-      : [];
   const notices = [
-    ...room.filter((notice) => notice !== null),
+    refusalNotice(props.summary),
+    ...(props.room === true
+      ? [disconnectedNotice(props.summary, props.now), grantNotice(props.summary, props.now)]
+      : []),
     ...pauseNotices(props.summary, props.now),
-  ];
+  ].filter((notice) => notice !== null);
   const retryAt = (untilMs: number | null) =>
     untilMs === null ? "" : ` Retry at ${dateTime(untilMs)}.`;
   if (notices.length === 0) return null;
@@ -92,7 +94,9 @@ export function PauseNotices(props: {
           <Banner
             tone={notice.tone === "error" ? "error" : "warn"}
             title={notice.title}
-            {...(props.room === true ? { description: notice.lasting } : {})}
+            {...(props.room === true || notice.kind === "refused"
+              ? { description: notice.lasting }
+              : {})}
             ticking={props.room === true ? `${notice.retry}${retryAt(notice.until_ms)}` : ""}
             action={
               notice.action.opens !== "grant" ? (
@@ -140,6 +144,13 @@ export function OutcomeBadge(props: {
 }
 
 export function ConnectionBadge(props: { readonly summary: SessionSummary }) {
+  if (props.summary.refusal !== undefined) {
+    return (
+      <Badge tone="red" dot>
+        {REFUSED}
+      </Badge>
+    );
+  }
   if (props.summary.mission_ended) return <Badge tone="neutral">Mission ended</Badge>;
   return props.summary.connected ? (
     <Badge tone="green" dot>
