@@ -39,6 +39,7 @@ import {
   playerHold,
   playersText,
   revokeDialog,
+  REWRITE_TEXT,
   rulesDialog,
   squadControl,
   triggerText,
@@ -799,9 +800,6 @@ const debriefEmpty: Record<Debrief["status"], readonly [string, string]> = {
   ],
   ready: ["No debrief text", "The debrief is marked ready but has no text."],
 };
-
-const REWRITE_TEXT =
-  "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
 
 const debriefText = (debrief: Debrief): string => {
   const { status, markdown } = debrief;

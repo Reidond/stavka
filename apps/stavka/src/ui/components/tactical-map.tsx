@@ -1,5 +1,6 @@
 import type { SessionDetail } from "@stavka/commander-api";
-import { type KeyboardEvent, type ReactNode, useMemo } from "react";
+import { createListboxController, Listbox, ListboxItem } from "@ui-sdk/react/listbox";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { cn, label } from "../kit/cn";
 import { Panel } from "../kit/layout";
@@ -14,6 +15,8 @@ export type MapSelection =
   | { readonly kind: "group"; readonly id: string }
   | { readonly kind: "objective"; readonly id: string }
   | { readonly kind: "contact"; readonly id: string };
+
+const markerKey = (marker: MapSelection): string => `${marker.kind}/${marker.id}`;
 
 export const coordinates = (position: WorldPosition): string =>
   `${position[0].toFixed(0)} E, ${position[2].toFixed(0)} N`;
@@ -47,6 +50,35 @@ function Inspector(props: {
   );
 }
 
+/** A squad, an objective or a contact on the map: an option of its list, drawn in the map's SVG. */
+function Marker(props: {
+  readonly of: MapSelection;
+  readonly at: { readonly x: number; readonly y: number };
+  /** What a screen reader calls it. */
+  readonly name: string;
+  /** What typing finds it by. */
+  readonly find: string;
+  readonly faded?: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <ListboxItem
+      value={props.of}
+      label={props.find}
+      aria-label={props.name}
+      className="cursor-pointer"
+      render={
+        <g
+          transform={`translate(${props.at.x} ${props.at.y})`}
+          opacity={props.faded === true ? 0.45 : 1}
+        />
+      }
+    >
+      {props.children}
+    </ListboxItem>
+  );
+}
+
 /**
  * The battlefield as this faction knows it: its own groups, the objectives,
  * and the contacts its groups perceive. Nothing here is ground truth about
@@ -61,6 +93,10 @@ function Inspector(props: {
  * its accessible name and its tooltip. A native task's target is ringed. The
  * key to the shapes, with their counts, is in the panel's header, where it
  * covers no marker.
+ *
+ * The markers are one list and one stop for Tab: the arrow keys, Home, End and
+ * typing a name go through them, and Enter chooses one. What it is stands in
+ * the corner; clearing that gives the keyboard back to the marker.
  */
 export function TacticalMap(props: {
   readonly detail: SessionDetail;
@@ -83,18 +119,7 @@ export function TacticalMap(props: {
       ),
     [groups, objectives, contacts],
   );
-  const select = (next: MapSelection, chosen: boolean) => ({
-    tabIndex: 0,
-    role: "button" as const,
-    "aria-pressed": chosen,
-    onClick: () => onSelect(next),
-    onKeyDown: (event: KeyboardEvent) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      // Space would scroll the page as well.
-      event.preventDefault();
-      onSelect(next);
-    },
-  });
+  const [markers] = useState(() => createListboxController<MapSelection>());
   const chosenGroup =
     selection?.kind === "group" ? groups.find((g) => g.id === selection.id) : undefined;
   const chosenHold = chosenGroup === undefined ? null : playerHold(chosenGroup);
@@ -103,7 +128,10 @@ export function TacticalMap(props: {
     selection?.kind === "objective" ? objectives.find((o) => o.id === selection.id) : undefined;
   const chosenContact =
     selection?.kind === "contact" ? contacts.find((c) => c.id === selection.id) : undefined;
-  const clear = () => onSelect(null);
+  const clear = () => {
+    markers.focus();
+    onSelect(null);
+  };
   const hqMode = props.detail.summary.hq_mode === true;
   const targets = hqTargetIds(props.detail.hq);
   const labels = placeLabels(
@@ -187,14 +215,18 @@ export function TacticalMap(props: {
   return (
     <Panel title="Map" className={props.className} aside={legend}>
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-sunken">
-        <svg
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          preserveAspectRatio="xMidYMid meet"
+        <Listbox<MapSelection>
+          value={selection}
+          onValueChange={onSelect}
+          itemToValue={markerKey}
+          activation="manual"
+          loop={false}
+          controller={markers}
+          render={<svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="xMidYMid meet" />}
           className="block size-full"
-          role="group"
           aria-label={`Map with ${hqMode && groups.length === 0 ? "" : `${groups.length} groups, `}${objectives.length} objectives and ${contacts.length} contacts`}
         >
-          <g className="stroke-line" strokeWidth={1}>
+          <g aria-hidden className="stroke-line" strokeWidth={1}>
             {view.gridX.map((line) => (
               <line key={`x${line.label}`} x1={line.at} y1={0} x2={line.at} y2={HEIGHT} />
             ))}
@@ -202,7 +234,7 @@ export function TacticalMap(props: {
               <line key={`y${line.label}`} x1={0} y1={line.at} x2={WIDTH} y2={line.at} />
             ))}
           </g>
-          <g className="fill-fg-subtle font-mono" fontSize={10}>
+          <g aria-hidden className="fill-fg-subtle font-mono" fontSize={10}>
             {view.gridX.map((line) => (
               <text key={`lx${line.label}`} x={line.at + 3} y={HEIGHT - 4}>
                 {line.label}
@@ -221,12 +253,12 @@ export function TacticalMap(props: {
             const spot = labels.get(objective.id) ?? null;
             const name = target ? `${objective.name}, native task target` : objective.name;
             return (
-              <g
+              <Marker
                 key={objective.id}
-                transform={`translate(${at.x} ${at.y})`}
-                className="cursor-pointer"
-                aria-label={name}
-                {...select({ kind: "objective", id: objective.id }, active)}
+                of={{ kind: "objective", id: objective.id }}
+                at={at}
+                name={`Objective ${name}`}
+                find={objective.name}
               >
                 <title>{name}</title>
                 {target ? (
@@ -253,27 +285,27 @@ export function TacticalMap(props: {
                     {objective.name}
                   </text>
                 )}
-              </g>
+              </Marker>
             );
           })}
           {contacts.map((contact) => {
             const at = view.project(contact.last_known_position);
             const active = chosenContact?.id === contact.id;
             return (
-              <g
+              <Marker
                 key={contact.id}
-                transform={`translate(${at.x} ${at.y})`}
-                opacity={contact.confidence === "stale" ? 0.45 : 1}
-                className="cursor-pointer"
-                aria-label={`Contact ${contact.id}, ${contact.type} × ${contact.estimated_count}, ${contact.confidence}`}
-                {...select({ kind: "contact", id: contact.id }, active)}
+                of={{ kind: "contact", id: contact.id }}
+                at={at}
+                name={`Contact ${contact.id}, ${contact.type} × ${contact.estimated_count}, ${contact.confidence}`}
+                find={contact.id}
+                faded={contact.confidence === "stale"}
               >
                 <path
                   d="M0 -10 L9 7 L-9 7 Z"
                   className={active ? "fill-contact stroke-fg" : "fill-contact stroke-sunken"}
                   strokeWidth={2}
                 />
-              </g>
+              </Marker>
             );
           })}
           {groups.map((group) => {
@@ -281,11 +313,12 @@ export function TacticalMap(props: {
             const active = chosenGroup?.id === group.id;
             const held = playerHold(group);
             return (
-              <g
+              <Marker
                 key={group.id}
-                transform={`translate(${at.x} ${at.y})`}
-                className="cursor-pointer"
-                {...select({ kind: "group", id: group.id }, active)}
+                of={{ kind: "group", id: group.id }}
+                at={at}
+                name={`Group ${group.id}${held === null ? "" : `, ${held.word}`}`}
+                find={group.id}
               >
                 {held === null ? (
                   <rect
@@ -330,10 +363,10 @@ export function TacticalMap(props: {
                 >
                   {held === null ? group.id : `${group.id} · ${held.word}`}
                 </text>
-              </g>
+              </Marker>
             );
           })}
-        </svg>
+        </Listbox>
         {groups.length + objectives.length + contacts.length === 0 ? (
           <p className="absolute inset-x-0 top-1/2 m-0 text-center text-sm text-fg-muted">
             No positions yet. The map fills in with the first full snapshot.
