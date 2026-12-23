@@ -4,6 +4,8 @@ const REDACTED = "[redacted]";
 const IS = String.raw`(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?`;
 /** A value, up to the next space, quote or separator. */
 const VALUE = String.raw`[^\s"'\\,;&]{8,}`;
+/** Before a value: it has a digit in it. */
+const DIGIT = String.raw`(?=[^\s"'\\,;&]*\d)`;
 
 const CREDENTIALS: ReadonlyArray<readonly [RegExp, string]> = [
   // `Authorization: Bearer <token>`, `cf-aig-authorization: Bearer <token>`.
@@ -12,12 +14,20 @@ const CREDENTIALS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bsk-[A-Za-z0-9_-]{8,}/g, REDACTED],
   // A JSON Web Token, whoever issued it.
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, REDACTED],
-  // The header with any other scheme, or none: `Authorization: Token <token>`.
-  [new RegExp(String.raw`(authorization${IS}(?:[\w-]+\s+)?)${VALUE}`, "gi"), `$1${REDACTED}`],
+  // The header with any other scheme, or none: `Authorization: Token <token>`,
+  // `Authorization: <token> was refused`. A longer first word may be either, so
+  // it goes, and so does the next one if it has a digit in it.
+  [
+    new RegExp(
+      String.raw`(authorization${IS})(?:([\w-]{1,7}\s+)${VALUE}|${VALUE}(?:\s+${DIGIT}${VALUE})?)`,
+      "gi",
+    ),
+    `$1$2${REDACTED}`,
+  ],
   // A header, field, variable or parameter that names a credential: `x-api-key: …`,
   // `"access_token":"…"`, `CF-Access-Client-Secret: …`, `?key=…`. Other things are
   // called key and token too, so the value of those must have a digit in it.
-  [new RegExp(String.raw`((?:key|token)${IS})(?=[^\s"'\\,;&]*\d)${VALUE}`, "gi"), `$1${REDACTED}`],
+  [new RegExp(String.raw`((?:key|token)${IS})${DIGIT}${VALUE}`, "gi"), `$1${REDACTED}`],
   [
     new RegExp(String.raw`((?:api[-_ ]?key|secret|password|passwd)${IS})${VALUE}`, "gi"),
     `$1${REDACTED}`,

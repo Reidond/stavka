@@ -29,6 +29,7 @@ const QUOTED = {
   field: `{"access_token":"${SECRET}"}`,
   "escaped field": `{\\"x-api-key\\":\\"${SECRET}\\"}`,
   "other scheme": `Authorization: Token ${SECRET}`,
+  "no scheme": `Authorization: ${SECRET} rejected by upstream`,
   "service token": `CF-Access-Client-Secret: ${SECRET}`,
   password: `password=${SECRET}`,
   "in an address": `https://gateway:${SECRET}@example.test/v1`,
