@@ -526,7 +526,11 @@ nobody free calls the nearest attacker home, and an assault that is lost or a
 squad too weak for it withdraws. The rules reinforce one squad at a time: none
 while another is still forming, wherever it is, and none while a squad stands
 idle within 150 m of where the new one would appear. A squad the rules have
-nothing for, because it could get nowhere, does not count.
+nothing for, because it could get nowhere, does not count. The new one appears
+at the held objective farthest from any enemy or objective not held; one where a
+squad stands that could get to no target comes last. *Away decision,
+2026-12-23.* Before it, a base with no way out was given one squad after another,
+and none of them ever fought.
 
 **The rules fight by strength.** The only measure of the enemy is the contacts:
 one per enemy soldier a squad has seen (section 8). An objective's known

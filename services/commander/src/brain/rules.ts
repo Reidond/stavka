@@ -525,9 +525,21 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
         dangers.length === 0
           ? 0
           : Math.min(...dangers.map((danger) => distance(danger, objective.position)));
+      // A squad that stands there and could get to no target says that the next
+      // one would not get out either (issue 73).
+      const shut = (objective: ObjectiveState): boolean =>
+        targets.length > 0 &&
+        controllable.some(
+          (group) =>
+            distance(group.position, objective.position) <= SPAWN_CLEAR_METERS &&
+            !targets.some((target) => reachable(group, target)),
+        );
       const base = sorted(
         held.filter((objective) => !enemyWithin(objective.position)),
-        (left, right) => safety(right) - safety(left) || byId(left, right),
+        (left, right) =>
+          Number(shut(left)) - Number(shut(right)) ||
+          safety(right) - safety(left) ||
+          byId(left, right),
       )[0];
       // A squad that is still forming, wherever it is, or stands there idle is
       // the reinforcement: it gets its order first. One the rules have nothing
