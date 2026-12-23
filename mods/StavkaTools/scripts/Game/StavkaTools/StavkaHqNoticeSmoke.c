@@ -1,5 +1,5 @@
-// What a player is told about who commands their side (StavkaHqSeatNotice,
-// StavkaHqSeat.c) and what that general wants (`commander_status.intent`), enabled only by the authority's start parameters
+// What a player is told about who commands their side and the enemy's, and at a
+// spawn (StavkaHqSeatNotice, StavkaHqSeat.c), and what that general wants (`commander_status.intent`), enabled only by the authority's start parameters
 // `-stavkaSmoke 1 -stavkaSmokeHqNotice 1` on a Conflict world with the
 // commander role. No network, credentials, model or players.
 //
@@ -14,7 +14,7 @@
 // clock is the real one. The Commander says what it wants in every reply from
 // the grant on, also while the seat is not Stavka's: the line the server would
 // send to each side's players is read then too. The USSR seat is the game's own
-// all along. The result is
+// all along, and its players hear once that Stavka commands the enemy. The result is
 // $profile:stavka-hq-notice-smoke-result.json.
 class StavkaHqNoticeSmoke
 {
@@ -24,6 +24,9 @@ class StavkaHqNoticeSmoke
   static const string BACK = "Stavka's AI commands your side again";
   static const string GAME_AI = "The game's AI commands your side for now";
   static const string HANDED = "Stavka's AI has handed over command";
+  static const string PLAN = "The AI commander's plan";
+  static const string ENEMY = "Stavka's AI commands the enemy side";
+  static const string ON_THE_MAP = "Its plan is on the map, under the commander's name.";
   static const string WANTS = "Take Laruns, then the relay on the hill.";
   static const string WANTS_NEXT = "Hold what we have; build a base toward Levie (north).";
 
@@ -37,6 +40,8 @@ class StavkaHqNoticeSmoke
   // What was said in the step at hand, with the rule's seconds since it began.
   ref array<string> said = {};
   string otherSaid;
+  // A spawn of the pretended player, seen by the rule once.
+  bool spawns;
   // The line each side's players may read now, and whether the USSR's had any.
   string wants;
   string otherWants;
@@ -144,7 +149,59 @@ class StavkaHqNoticeSmoke
     }
     array<string> notices = {};
     Play(holders, seconds).Split(";", notices, true);
-    Check(notices.Count() > 1 && notices.Count() <= 20, "a seat that changes hands every 40 s for an hour: at most one notice in 180 s", notices.Count().ToString() + " notices");
+    Check(notices.Count() == StavkaHqSeatNotice.PER_HOUR, "a seat that changes hands every 40 s for an hour: three notices", notices.Count().ToString() + " notices");
+    string first = "30 " + TAKEN;
+    array<int> never = {};
+    Told("no plan yet: where it will be", s, 900, {0, 400}, never, -1, first + " (" + ON_THE_MAP + ")");
+    Told("the first notice says the plan there is", s, 900, {0}, {0}, -1, first + " (plan 1)");
+    Told("a spawn with a new plan: the plan", s, 900, {0, 600}, {0, 500}, -1, first + " (plan 1); 600 " + PLAN + " (plan 2)");
+    Told("a spawn with the plan the player has read: nothing", s, 900, {0, 400, 700}, {0}, -1, first + " (plan 1)");
+    Told("a spawn within 180 s of the last notice: nothing, then or later", s, 900, {0, 150}, {0, 100}, -1, first + " (plan 1)");
+    Told("a new plan without a spawn: nothing", s, 3000, {0}, {0, 500, 1000, 1500}, -1, first + " (plan 1)");
+    Told("a spawn under the game's AI: nothing", g, 900, {0, 400}, {0}, -1, "");
+    Told("Stavka commands the enemy: told once, with nothing else", g, 9000, {0, 400}, {0}, 100, "130 " + ENEMY + " ()");
+    Told("Stavka commands both sides: one after the other", s, 9000, {0}, {0}, 0, first + " (plan 1); 210 " + ENEMY + " ()");
+    // A death every four minutes, a new plan every five, both sides Stavka's.
+    array<int> spawnsAt = {};
+    array<int> plansAt = {};
+    for (int m = 0; m < 60; m++)
+    {
+      if (m % 4 == 0) spawnsAt.Insert(m * 60);
+      if (m % 5 == 0) plansAt.Insert(m * 60);
+    }
+    array<string> hour = {};
+    Hear(s, 3600, spawnsAt, plansAt, 0).Split(";", hour, true);
+    int unasked;
+    foreach (string one : hour) if (!one.Contains(PLAN)) unasked++;
+    Check(unasked == 2 && hour.Count() - unasked <= 14, "an hour of a match with 14 deaths and a new plan every five minutes: two notices of their own", unasked.ToString() + ", and " + (hour.Count() - unasked).ToString() + " at a spawn");
+  }
+
+  // One holder for `length` seconds, a spawn at each of `spawnsAt`, a new plan
+  // at each of `plansAt`, and Stavka in the enemy's seat from `enemyFrom` (-1:
+  // never). What is said, as "<second> <title> (<second line>)".
+  static string Hear(StavkaHqHolder who, int length, array<int> spawnsAt, array<int> plansAt, int enemyFrom)
+  {
+    StavkaHqSeatNotice notice = new StavkaHqSeatNotice();
+    string heard;
+    for (int now = 0; now < length; now++)
+    {
+      int plans;
+      foreach (int from : plansAt) if (now >= from) plans++;
+      string plan;
+      if (plans > 0) plan = "plan " + plans.ToString();
+      string detail;
+      string title = notice.Next(who, now, detail, plan, spawnsAt.Contains(now), enemyFrom >= 0 && now >= enemyFrom);
+      if (title.IsEmpty()) continue;
+      if (!heard.IsEmpty()) heard += "; ";
+      heard += now.ToString() + " " + title + " (" + detail + ")";
+    }
+    return heard;
+  }
+
+  void Told(string label, StavkaHqHolder who, int length, array<int> spawnsAt, array<int> plansAt, int enemyFrom, string expected)
+  {
+    string got = Hear(who, length, spawnsAt, plansAt, enemyFrom);
+    Check(got == expected, label, got);
   }
 
   // What a tick reply that carries this after `"intent":` leaves for the
@@ -205,16 +262,18 @@ class StavkaHqNoticeSmoke
     StavkaHqHolder seen = StavkaHqSeatView.Holder(own);
     if (seen != holder) changes++;
     holder = seen;
+    wants = StavkaHqSeatView.IntentFor(own);
+    otherWants += StavkaHqSeatView.IntentFor(other);
+    bool spawned = spawns && seen == StavkaHqHolder.STAVKA && wants == WANTS_NEXT;
+    if (spawned) spawns = false;
     string detail;
-    string title = ownNotice.Next(seen, now * speed, detail);
+    string title = ownNotice.Next(seen, now * speed, detail, wants, spawned, StavkaHq.Handler().StavkaControlsEnemyOf(own));
     if (!title.IsEmpty())
     {
       said.Insert(title);
       Print("[StavkaHqNoticeSmoke] step " + step.ToString() + ", " + Math.Round((now - stepAt) * speed).ToString() + " s of the rule's clock: " + title + ". " + detail, LogLevel.NORMAL);
     }
-    wants = StavkaHqSeatView.IntentFor(own);
-    otherWants += StavkaHqSeatView.IntentFor(other);
-    otherSaid += otherNotice.Next(StavkaHqSeatView.Holder(other), now * speed, detail);
+    otherSaid += otherNotice.Next(StavkaHqSeatView.Holder(other), now * speed, detail, StavkaHqSeatView.IntentFor(other), false, StavkaHq.Handler().StavkaControlsEnemyOf(other)) + detail;
   }
 
   // Long enough for the 180 s after a notice, or a lapse too short to be told.
@@ -236,6 +295,7 @@ class StavkaHqNoticeSmoke
     {
       wire.mode = "llm";
       wire.intentJson = StavkaWire.Quote(WANTS_NEXT);
+      spawns = true;
     }
     else if (step == 4) StavkaHq.Handler().SetFactionCommander(own, FAKE_PLAYER_ID);
     else if (step == 5) StavkaHq.Handler().SetFactionCommander(own, SCR_Faction.AI_COMMANDER_ID);
@@ -248,13 +308,13 @@ class StavkaHqNoticeSmoke
     if (step == 0) Expect("before a grant: nothing", StavkaHqHolder.GAME, "", "");
     else if (step == 1) Expect("a grant: Stavka commands", StavkaHqHolder.STAVKA, TAKEN, WANTS);
     else if (step == 2) Expect("the model is away: the seat is the game's AI's, nothing is said yet", StavkaHqHolder.GAME, "", "");
-    else if (step == 3) Expect("and back at once: nothing, and the general wants something else", StavkaHqHolder.STAVKA, "", WANTS_NEXT);
+    else if (step == 3) Expect("and back at once: nothing of that; at a spawn what the general wants now", StavkaHqHolder.STAVKA, PLAN, WANTS_NEXT);
     else if (step == 4) Expect("a player takes the role: Stavka has handed over", StavkaHqHolder.PLAYER, HANDED, "");
     else if (step == 5) Expect("the player gives it back: Stavka again", StavkaHqHolder.STAVKA, BACK, WANTS_NEXT);
     else if (step == 6)
     {
-      Expect("the model stays away: the game's AI commands", StavkaHqHolder.GAME, GAME_AI, "");
-      Check(otherSaid.IsEmpty(), "the USSR side, which Stavka never commanded, heard nothing", otherSaid);
+      Expect("the model stays away: the game's AI commands, and three notices were enough for this hour", StavkaHqHolder.GAME, "", "");
+      Check(otherSaid == ENEMY, "the USSR side, which Stavka never commanded, heard once that it commands the enemy, and no more", otherSaid);
       Check(otherWants.IsEmpty() && StavkaHqSeatView.IntentFor(null).IsEmpty(), "and had nothing to read of what the US general wants, nor had a player of no side", otherWants);
     }
   }

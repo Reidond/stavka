@@ -6,16 +6,14 @@
 // after the next match had begun. A match the game never ended has a debrief
 // only when the game left it with a permission and a decision; any other has
 // none, and still its result and what the game reported.
-import { assert, choice, type Choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
-import { type Call, type Snap, stavkaHost } from "../support/host.ts";
+import { type Call, stavkaHost } from "../support/host.ts";
 import { connect, type Detail, disconnect, group } from "../support/wire.ts";
 import { acknowledged, type Game, newGame, SQUADS, tick } from "./game.ts";
 import { documentOf, type OpenCall } from "./llm.ts";
 import { lastDecision } from "./mission.ts";
 import { debrief, decision, refusal, type Tier, tierOf } from "./provider.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/328";
 
 type Act =
   /** The world loads: `connect` with the next epoch, whether the match before was ended or not. */
@@ -55,7 +53,6 @@ interface Debrief {
   readonly status: "unavailable" | "writing" | "ready" | "failed";
   readonly markdown: string | null;
   readonly model: string | null;
-  readonly earlier_mission_epoch?: number;
 }
 
 /** A match as the owner opens it. */
@@ -78,19 +75,6 @@ const askedAbout = (call: OpenCall): string =>
 const callsOf = (tier: Tier, calls: ReadonlyArray<OpenCall>): OpenCall[] =>
   calls.filter((call) => tierOf(call) === tier);
 
-/**
- * What the owner can read of the match of `epoch`: the match itself, or the
- * session's one debrief while that is this match's.
- */
-const openedOf = (snap: Snap, epoch: number, current: number): Opened | null => {
-  const answer = snap.matches[epoch];
-  if (answer?.status === 200) return answer.body as Opened;
-  const last = snap.debrief as Debrief | null;
-  return last !== null && (last.earlier_mission_epoch ?? current) === epoch
-    ? { mission_epoch: epoch, debrief: last }
-    : null;
-};
-
 const stack = stavkaHost({}, undefined, false, true);
 
 export default test<Act, State, { stavka: typeof stack }>({
@@ -101,24 +85,25 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({ game: { ...newGame(), epoch: 0 }, granted: false, matches: [] }),
   choices(w): Choice<Act>[] {
     const { game, granted, matches } = w.state;
+    // Seldom enough that a match ends while the debrief of the one before is being written.
     const writing = callsOf("heavy", w.calls).flatMap((call) => [
       choice<Act>({ op: "write", call: call.id, well: true }, 2),
       choice<Act>({ op: "write", call: call.id, well: false }),
     ]);
     const match = matches.at(-1);
     if (match?.epoch !== game.epoch) {
-      return [...writing, choice<Act>(game.epoch === 0 ? { op: "load" } : { op: "tick" }, 3)];
+      return [...writing, choice<Act>(game.epoch === 0 ? { op: "load" } : { op: "tick" }, 9)];
     }
-    if (match.result !== null || match.left) return [...writing, choice<Act>({ op: "load" }, 4)];
+    if (match.result !== null || match.left) return [...writing, choice<Act>({ op: "load" }, 9)];
     return [
       ...writing,
-      ...callsOf("general", w.calls).map((call) => choice<Act>({ op: "decide", call: call.id }, 3)),
-      choice<Act>({ op: "load" }),
+      ...callsOf("general", w.calls).map((call) => choice<Act>({ op: "decide", call: call.id }, 4)),
+      choice<Act>({ op: "load" }, 2),
       ...(match.joined ? [] : [choice<Act>({ op: "join" }, 2)]),
-      ...(granted ? [] : [choice<Act>({ op: "grant" }, 3)]),
-      choice<Act>({ op: "end", result: "won" }, 2),
-      choice<Act>({ op: "end", result: "lost" }, 2),
-      choice<Act>({ op: "leave" }, 2),
+      ...(granted ? [] : [choice<Act>({ op: "grant" }, 8)]),
+      choice<Act>({ op: "end", result: "won" }, 4),
+      choice<Act>({ op: "end", result: "lost" }, 4),
+      choice<Act>({ op: "leave" }, 3),
     ];
   },
   act(w, action) {
@@ -208,13 +193,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { game, matches } = w.state;
     const snap = w.snapshots.stavka;
     const asked = callsOf("heavy", w.calls).map(askedAbout);
-    for (const match of matches.filter((one) => one.epoch !== game.epoch)) {
-      const { epoch, joined, result, debrief: has, written } = match;
-      const opened = openedOf(snap, epoch, game.epoch);
-      if (opened === null && has) knownBug("the-next-debrief-takes-its-place", { issue: ISSUE });
-      if (opened?.timeline === undefined) {
-        knownBug("the-next-match-empties-the-timeline", { issue: ISSUE });
-      }
+    const over = matches.filter((one) => one.epoch !== game.epoch || one.result !== null);
+    expect(snap.listed, "every-match-is-listed").toEqual(over.map(({ epoch }) => epoch).reverse());
+    for (const { epoch, joined, result, debrief: has, written } of over) {
+      const answer = snap.matches[epoch];
+      const opened = answer?.status === 200 ? (answer.body as Opened) : null;
       const mission = missionOf(epoch);
       const { status, markdown = null, model } = opened?.debrief ?? {};
       expect(

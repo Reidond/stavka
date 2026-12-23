@@ -61,6 +61,11 @@ That is on the host itself; from a developer machine, through `ssh`.
 - A caller that gives up (the app does after its timeout) does not cut an
   operation short: the lock is held until Podman is done with the server, and
   an install or a check that was admitted runs.
+- The API keeps an idle connection open for 16 minutes, longer than
+  `cloudflared` (90 s) and Cloudflare's proxies (15 min) do, and announces it
+  (`Keep-Alive: timeout=960`). Closed by the agent first, a connection could
+  take the caller's next request with it, and an install or a restart cannot
+  be repeated blindly.
 - Podman gets 20 s to answer a request, plus the stop timeout for a stop or a
   restart. After that the operation fails with `PODMAN_UNAVAILABLE`. Only the
   wait for a check container has the check's own limit instead.

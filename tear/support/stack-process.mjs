@@ -430,7 +430,9 @@ const options = {
     },
     {
       ...inferenceWorker,
-      bindings: inference.vars,
+      // INFERENCE_VARS: the inference service's documented variables
+      // (services/inference/README.md, "Configuration"), chosen by the test.
+      bindings: { ...inference.vars, ...JSON.parse(process.env.INFERENCE_VARS ?? "{}") },
       // What a service binding reaches, on a socket of its own for the tests.
       unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
       // The real binding, with this process where Cloudflare would be.

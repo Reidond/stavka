@@ -250,6 +250,9 @@ that is over, for the players of every side, on the game's own end screen.
   grew to the end, or held the same number at its first decision and at the
   end. Bases held before the model's first decision are not counted.
 - An epoch in which no decision of the model was applied has no key.
+- The lines are of one mission epoch. The next one begins with nothing of the
+  one before: not its plans, also not from an answer of the model that comes
+  after the restart, and not its bases.
 - The same tick sent again is answered with the same lines. A later tick with
   the outcome is answered from the same plans and the map that tick shows.
 - An older addon ignores the key; an older Commander never sends it. The app's
