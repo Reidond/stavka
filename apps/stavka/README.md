@@ -39,6 +39,16 @@ which it is, the missions covered so far with the requests of each, and, when th
 the running mission, why. While a grant waits for the next mission an ended session keeps its
 actions, so that the grant can be revoked.
 
+`Stop all AI` ends the grants of every session at once. It is a component of its own
+(`src/ui/components/stop-all-ai.tsx`) in two places: the head of the Sessions page, and the top bar of
+every other page, so also above the war room. It is there while the list of sessions shows a live
+grant, which the bar reads every ten seconds, and while the last read of that list failed: a grant may
+have been given since the one before. A disconnected session whose row could not be written when it was
+granted shows no grant there, and so may bring no button; `pnpm stavka sessions stop-ai` stops it. Its
+dialog says what goes on (the game) and what is still paid for. It stays open with the result: each
+session that stopped and what its grant had used, and apart from those each session that did not, with
+`Try again`.
+
 `Forget session` removes a session whose game is not connected: everything the Commander stored of
 it (decisions, commands and receipts, log, debrief, earlier matches, map, grant) and its row in the list. Its dialog
 says so, nothing is exported first and it cannot be undone. While the game is connected the button
@@ -78,7 +88,7 @@ and for a match that has none.
 Everything the operator UI shows and does is also a command of the `stavka` CLI (`apps/cli`), over
 the same operator API: `pnpm stavka --help` lists the commands by page. `pnpm verify` fails when
 the contract, the UI and the CLI stop covering the same endpoints (`tools/tasks/src/parity.ts`).
-The view modules `src/ui/{format,host-view,models-view,revision-view,session-view}.ts` are exported
+The view modules `src/ui/{format,host-view,models-view,revision-view,session-view,stop-view}.ts` are exported
 as `@stavka/app/view/*` so the CLI prints the texts the pages and dialogs show.
 
 The CLI signs in as the owner through Cloudflare Access, never with the game's service token. Once
@@ -190,7 +200,7 @@ rules: the Commander records that switch only for a grant that covers later miss
 | `server`    | The game server is not running.                                               |
 | `bridge`    | A bridge of the server has stopped, which only a restart of the server mends. |
 | `disk`      | `doctor` warns about the host's disk (less than 10 GiB free).                 |
-| `session`   | The game has stopped sending, in a mission that has not ended.                |
+| `session`   | The game stopped sending or was refused, in a mission that has not ended.     |
 | `grant`     | The grant's requests are used up, or it does not cover the running mission.   |
 | `model`     | No model answers, a reached spend cap included: rules or the game command.    |
 | `sergeants` | The squads' fast model is off for the same reasons.                           |
@@ -250,6 +260,12 @@ failed, `DISCONNECTED` after two failed reads in a row, each with the time of th
 when the next try is; `Reconnect now` reads at once. An ended session reads `FINAL` instead of
 `LIVE`, and the strip says `ENDED`, not who had control; a session whose server is gone says
 `LAST KNOWN`.
+
+A game whose last call was refused reads `REFUSED` in the strip and `Refused` in the list of
+sessions, and a banner on both says when, the Commander's message and what to do (`refusalNotice` in
+`src/ui/session-view.ts`, also in the CLI): the addon stops on a refusal and does not try again. The
+one exception is a tick the app could not read (`refusal.undecoded`): the addon builds it again, so
+the strip reads `TICK REFUSED` and the banner says to look at the server's log before a restart.
 
 Ages, the time a grant has left and a seat that reads `SILENT` go by the deployment's clock, which its
 answers carry (`serverNow` in `src/ui/format.ts`), on the page and in the CLI: the owner's own clock

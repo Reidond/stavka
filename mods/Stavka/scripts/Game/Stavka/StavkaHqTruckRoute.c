@@ -42,27 +42,38 @@ class StavkaHqSiteWay
   static const float PASS_TREE = 2.8;
   // A cell with a vehicle or a tree in it.
   static const int SHUT = -1;
+  // Reading the grid takes 12 to 112 ms: this much of it in one frame.
+  static const int FRAME_MS = 2;
 
   vector at;
   // 1: a way in; 2: no road near enough to tell; 0: not judged yet; -1: none.
   int state;
+  // World time from which the verdict is told (StavkaHqLogistics.Way).
+  float tellAt;
   float askedAt = -1;
   string evidence;
   // The places on the ring that join a road.
   ref array<vector> parks = {};
-  // The cheapest ways from here to every cell, read bit by bit (Explore).
+  // The cheapest way from here to every cell is known (Explore).
   bool explored;
   // What stands around counts as well as the navmesh (Leads).
   bool standing;
   protected ref array<IEntity> m_Vehicles = {};
   protected ref array<vector> m_Trees = {};
+  // The grid so far, read for Judge or for Explore, never for both: every
+  // cell's place, its mark (0: off the mesh, 1: on it, 2: on it and a road's, or
+  // for Judge joined to one; or SHUT), and the cells to go on from.
   protected ref array<vector> m_Spots = {};
   protected ref array<int> m_Marks = {};
+  protected ref array<int> m_Open;
+  protected int m_iNext;
+  // Judge: the road cells it began with.
+  protected int m_iStarts;
+  // Explore: each cell's cost from here, the one before it, whether it is
+  // queued, and the cell the truck stands in.
   protected ref array<float> m_Costs = {};
   protected ref array<int> m_Back = {};
   protected ref array<bool> m_Queued = {};
-  protected ref array<int> m_Open = {};
-  protected int m_iNext;
   protected int m_iStart = -1;
 
   static NavmeshWorldComponent Mesh()
@@ -93,68 +104,79 @@ class StavkaHqSiteWay
     return all;
   }
 
-  // The grid's next cell and its mark, 0: off the mesh, 1: on it, 2: a road's.
-  protected void ReadCell(notnull AIPathfindingComponent paths, notnull array<vector> spots, notnull array<int> marks)
+  // The grid's cells, until that tick count. True once all are read.
+  protected bool Read(notnull AIPathfindingComponent paths, int until)
   {
+    BaseWorld world = GetGame().GetWorld();
     int side = HALF * 2 + 1;
-    int cell = spots.Count();
-    int a = cell / side - HALF;
-    int b = cell % side - HALF;
-    vector spot = at + Vector(a * CELL, 0, b * CELL);
-    spot[1] = GetGame().GetWorld().GetSurfaceY(spot[0], spot[2]);
-    vector snapped = spot;
-    int mark = 0;
-    if (paths.GetClosestPositionOnNavmesh(spot, "1 4 1", snapped)) mark = 1;
-    marks.Insert(mark);
-    spots.Insert(snapped);
+    for (int cell = m_Spots.Count(); cell < side * side; cell++)
+    {
+      if (System.GetTickCount() >= until) return false;
+      int a = cell / side;
+      int b = cell % side;
+      vector spot = at + Vector((a - HALF) * CELL, 0, (b - HALF) * CELL);
+      spot[1] = world.GetSurfaceY(spot[0], spot[2]);
+      vector snapped = spot;
+      int mark = 0;
+      if (paths.GetClosestPositionOnNavmesh(spot, "1 4 1", snapped)) mark = 1;
+      m_Marks.Insert(mark);
+      m_Spots.Insert(snapped);
+    }
+    return true;
   }
 
+  // One frame's share of the survey; `state` tells when it is done.
   void Judge(notnull AIPathfindingComponent paths)
   {
+    int until = System.GetTickCount() + FRAME_MS;
+    if (!Read(paths, until)) return;
     int side = HALF * 2 + 1;
-    array<vector> spots = {};
-    // From here on 2 is: joined to a road.
-    array<int> marks = {};
-    array<int> open = {};
-    while (spots.Count() < side * side) ReadCell(paths, spots, marks);
-    RoadCells(side, marks, open);
-    int starts = open.Count();
+    if (!m_Open)
+    {
+      m_Open = {};
+      RoadCells(side, m_Marks, m_Open);
+      m_iStarts = m_Open.Count();
+    }
     array<int> stepA = {1, -1, 0, 0, 1, 1, -1, -1};
     array<int> stepB = {0, 0, 1, -1, 1, -1, 1, -1};
-    for (int next = 0; next < open.Count(); next++)
+    for (; m_iNext < m_Open.Count(); m_iNext++)
     {
-      int cell = open[next];
-      int cellA = cell / side;
-      int cellB = cell % side;
+      if (System.GetTickCount() >= until) return;
+      int from = m_Open[m_iNext];
+      int fromA = from / side;
+      int fromB = from % side;
       for (int m = 0; m < 8; m++)
       {
-        int besideA = cellA + stepA[m];
-        int besideB = cellB + stepB[m];
+        int besideA = fromA + stepA[m];
+        int besideB = fromB + stepB[m];
         if (besideA < 0 || besideB < 0 || besideA >= side || besideB >= side) continue;
         int beside = besideA * side + besideB;
-        if (marks[beside] != 1) continue;
+        if (m_Marks[beside] != 1) continue;
         vector hit;
-        if (!paths.RayTrace(spots[cell], spots[beside], hit)) continue;
-        marks[beside] = 2;
-        open.Insert(beside);
+        if (!paths.RayTrace(m_Spots[from], m_Spots[beside], hit)) continue;
+        m_Marks[beside] = 2;
+        m_Open.Insert(beside);
       }
     }
     int ring;
     int joined;
-    foreach (int index, vector ground : spots)
+    foreach (int index, vector ground : m_Spots)
     {
       float away = vector.DistanceXZ(ground, at);
-      if (marks[index] == 0 || away < RING_MIN || away > RING_MAX) continue;
+      if (m_Marks[index] == 0 || away < RING_MIN || away > RING_MAX) continue;
       ring++;
-      if (marks[index] != 2) continue;
+      if (m_Marks[index] != 2) continue;
       joined++;
       parks.Insert(ground);
     }
     state = 1;
-    if (starts == 0) state = 2;
+    if (m_iStarts == 0) state = 2;
     else if (joined < ring * RING_SHARE) state = -1;
     if (ring == 0) state = -1;
-    evidence = string.Format("%1 of %2 parking cells on the vehicle navmesh join a road (%3 road cells within %4 m)", joined, ring, starts, CELL * HALF);
+    evidence = string.Format("%1 of %2 parking cells on the vehicle navmesh join a road (%3 road cells within %4 m)", joined, ring, m_iStarts, CELL * HALF);
+    m_Spots = null;
+    m_Marks = null;
+    m_Open = null;
   }
 
   // The point itself when the ring joins a road there (or nothing is known),
@@ -175,20 +197,16 @@ class StavkaHqSiteWay
     return best;
   }
 
-  // Reads the grid and the cheapest way from here to each of its cells, for
-  // about `budget` ms: all of it at once would hold the server up for 12 to 112.
-  // The next call goes on; `explored` once it is done.
-  void Explore(notnull AIPathfindingComponent paths, int budget)
+  // One frame's share of the grid and of the cheapest way from here to each of
+  // its cells; `explored` tells when it is done.
+  void Explore(notnull AIPathfindingComponent paths)
   {
-    int began = System.GetTickCount();
+    int until = System.GetTickCount() + FRAME_MS;
+    if (!Read(paths, until)) return;
     int side = HALF * 2 + 1;
-    while (m_Spots.Count() < side * side)
+    if (!m_Open)
     {
-      ReadCell(paths, m_Spots, m_Marks);
-      if (System.GetTickCount() - began >= budget) return;
-    }
-    if (m_Costs.IsEmpty())
-    {
+      m_Open = {};
       array<int> roads = {};
       RoadCells(side, m_Marks, roads);
       if (standing) GetGame().GetWorld().QueryEntitiesBySphere(at, STANDS_METRES, AddStanding);
@@ -216,6 +234,7 @@ class StavkaHqSiteWay
     vector hit;
     while (m_iNext < m_Open.Count())
     {
+      if (System.GetTickCount() >= until) return;
       int cell = m_Open[m_iNext++];
       m_Queued[cell] = false;
       for (int m = 0; m < 8; m++)
@@ -237,7 +256,6 @@ class StavkaHqSiteWay
         m_Queued[beside] = true;
         m_Open.Insert(beside);
       }
-      if (System.GetTickCount() - began >= budget) return;
     }
     explored = true;
   }

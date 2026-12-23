@@ -202,6 +202,7 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
     const failed = fromCommander;
     return handlers
       .handle("list", () => commander.operator.listSessions().pipe(Effect.catch(failed)))
+      .handle("stopAll", () => commander.operator.stopAllAi().pipe(Effect.catch(failed)))
       .handle("get", ({ params }) =>
         commander.operator.getSession({ params }).pipe(Effect.catch(failed)),
       )

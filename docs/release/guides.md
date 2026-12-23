@@ -20,8 +20,8 @@ play against it, or on its side.
   are there.
 - On its side you can recruit its soldiers. The rest of that squad keeps its
   orders, and a soldier you let go returns to it.
-- Sometimes a simpler, rule-based commander plays. That is normal. The game does not
-  say which one it is.
+- Sometimes a simpler, rule-based commander plays. That is normal. A message on your
+  screen says which one commands your side.
 - When a match ends, the server restarts and you are dropped. Rejoin after a
   few minutes.
 
@@ -71,8 +71,10 @@ owner", step 8). Without it, on the game host,
 3. After the end, read or export the debrief. The Matches tab has that of every match of the evening.
 
 **Stop the model at once:** **Revoke AI** on the session page. The rule commander
-takes over, or on Everon the game's own AI. To stop everything, use **Stop** on the
-Host page.
+takes over, or on Everon the game's own AI. For both sides and every session at once:
+**Stop all AI** on the Sessions page, in the top bar of the other pages, or
+`pnpm stavka sessions stop-ai`. It names a session that did not stop. The match goes
+on in both cases. To stop the game too, use **Stop** on the Host page.
 
 **Publish and install a new version**
 

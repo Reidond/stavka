@@ -9,6 +9,7 @@ import {
   Envelope,
   MAX_COMMANDS_PER_REPLY,
   MAX_EVENTS_PER_TICK,
+  MAX_PLAYERS_DEBRIEF_LINES,
   MAX_RECEIPTS_PER_TICK,
   Natural,
   NonNegativeFinite,
@@ -204,6 +205,19 @@ export const CommanderStatus = Schema.Struct({
    * `vacant`. An addon that does not know the key ignores it.
    */
   intent: Schema.optionalKey(PlayersLine),
+  /**
+   * What the model in the faction's native seat wanted in the match that is
+   * over, for the players of every side (`packages/protocol/README.md`, "What
+   * the players read after the match"). Only in an `hq_mode` epoch, in the
+   * answer to a tick that carries the game's own `mission.outcome`. An addon
+   * that does not know the key ignores it.
+   */
+  players_debrief: Schema.optionalKey(
+    Schema.Array(PlayersLine).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MAX_PLAYERS_DEBRIEF_LINES),
+    ),
+  ),
 });
 export type CommanderStatus = typeof CommanderStatus.Type;
 

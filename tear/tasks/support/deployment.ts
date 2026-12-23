@@ -26,8 +26,9 @@ export const DIRECTORIES: Readonly<Record<Worker, string>> = {
 
 /** The one public origin of production (`AGENTS.md`); a Cloudflare account that serves it is the right one. */
 export const DOMAIN = "stavka.sands.red";
-/** Names what must never be printed: an account's id. */
+/** Names what must never be printed: an account's id, and an API token (made up). */
 export const ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
+export const API_TOKEN = "tear-token-0123456789-abcdefghijklmnop";
 /** The `cf` login profile that is active where the credentials are another account's. */
 export const OTHER_PROFILE = "another-login";
 
@@ -80,10 +81,15 @@ if (faults.includes(process.env.CF_FAILS)) {
 if (!dry) {
   const file = process.env.CF_UPLOADS;
   const uploads = JSON.parse(readFileSync(file, "utf8"));
+  const code = readFileSync(".cloudflare/output/v1/workers/default/bundle/index.js", "utf8");
   uploads.push({
     worker: config.name,
     commit: config.env.STAVKA_COMMIT.value,
     dirty: config.env.STAVKA_COMMIT_DIRTY.value,
+    // Cloudflare gives a Worker both addresses unless its configuration says no.
+    addresses: ["workersDev", "previewUrls"].filter((key) => config[key] !== false),
+    objects: Object.keys(config.exports ?? {}),
+    code: code.match(/(service|package)-edit-\\d+/g) ?? [],
   });
   writeFileSync(file, JSON.stringify(uploads));
 }
@@ -106,6 +112,22 @@ export interface Elsewhere {
   readonly is: "without-it" | "namesake" | "refused" | "signed-out";
 }
 
+/** How a checkout or its environment differs from a clean commit of `main` and the `cf` login, for one run. */
+export type Odd =
+  /** The commit gives a service an address of Cloudflare's, by a setting or by leaving it out. */
+  | {
+      readonly is: "address";
+      readonly worker: Worker;
+      readonly key: "workers_dev" | "preview_urls";
+      readonly value: true | null;
+    }
+  /** The commit names a service after another one. */
+  | { readonly is: "name"; readonly worker: Worker; readonly name: Worker }
+  /** The environment holds an API token, an account id, or both. */
+  | { readonly is: "credentials"; readonly has: "token" | "account" | "both" }
+  /** A source the Commander is built from changed without a commit; `DEPLOY_ALLOW_DIRTY` or not. */
+  | { readonly is: "dirty"; readonly in: "service" | "package"; readonly allowed: boolean };
+
 export type Call =
   /** A commit that changes a deployed source; it is not on `origin/main` yet. */
   | { readonly as: "commit" }
@@ -118,6 +140,7 @@ export type Call =
       readonly dryRun: boolean;
       readonly fault: Fault | null;
       readonly elsewhere: Elsewhere | null;
+      readonly odd?: Odd;
     };
 
 /** One Worker that `cf` made live, with the revision its Build Output carried. */
@@ -125,6 +148,12 @@ export interface Upload {
   readonly worker: string;
   readonly commit: string;
   readonly dirty: string;
+  /** The addresses of Cloudflare's it has beside its own domain. */
+  readonly addresses: ReadonlyArray<string>;
+  /** The Durable Object classes it declares. */
+  readonly objects: ReadonlyArray<string>;
+  /** The edits (`<service|package>-edit-<n>`) that are in the uploaded code. */
+  readonly code: ReadonlyArray<string>;
 }
 
 /** What one run of the task did. */
@@ -134,6 +163,8 @@ export interface Outcome {
   /** What `cf` made live during the run, in order. */
   readonly uploads: ReadonlyArray<Upload>;
   readonly head: string;
+  /** The edits the Commander's sources had, as `Upload.code` names them. */
+  readonly sources: ReadonlyArray<string>;
 }
 
 export interface Trial {
@@ -142,6 +173,26 @@ export interface Trial {
   readonly uploads: string;
   edits: number;
 }
+
+/** The sources of the Commander that a test edits. */
+const EDITED = {
+  service: "services/commander/src/edit.ts",
+  package: "packages/edited/src/edit.ts",
+} as const;
+
+const settingsOf = (worker: Worker): Record<string, unknown> => ({
+  name: worker,
+  main: "src/index.ts",
+  compatibility_date: "2026-08-02",
+  workers_dev: false,
+  preview_urls: false,
+  ...(worker === "stavka-app"
+    ? {}
+    : {
+        durable_objects: { bindings: [{ name: "STORE", class_name: "Store" }] },
+        migrations: [{ tag: "v1", new_sqlite_classes: ["Store"] }],
+      }),
+});
 
 const commitAll = (trial: Trial, message: string): void => {
   git(trial.root, "add", "--all");
@@ -155,37 +206,74 @@ const open = (): Trial => {
   write(root, "tools/tasks/node_modules/.bin/cf", CF);
   chmodSync(join(root, "tools/tasks/node_modules/.bin/cf"), 0o755);
 
-  write(root, ".gitignore", "node_modules\ndist\n.cloudflare\n.uploads.json\n/packages\n/.*/\n");
+  write(
+    root,
+    ".gitignore",
+    "node_modules\ndist\n.cloudflare\n.uploads.json\n/packages/*\n!/packages/edited\n/.*/\n",
+  );
   for (const worker of WORKERS) {
     const directory = DIRECTORIES[worker];
     write(root, `${directory}/package.json`, `{ "name": "${worker}", "private": true }\n`);
     write(root, `${directory}/src/index.ts`, "export default {};\n");
-    write(
-      root,
-      `${directory}/wrangler.jsonc`,
-      JSON.stringify({
-        name: worker,
-        main: "src/index.ts",
-        compatibility_date: "2026-08-02",
-        workers_dev: false,
-        preview_urls: false,
-      }),
-    );
+    write(root, `${directory}/wrangler.jsonc`, JSON.stringify(settingsOf(worker)));
   }
+  write(
+    root,
+    "services/commander/src/index.ts",
+    `export { edit } from "./edit";
+export { shared } from "../../../packages/edited/src/edit";
+export default {};
+`,
+  );
+  edit(trial, "service");
+  edit(trial, "package");
   git(root, "init", "--quiet", "--initial-branch=main");
   commitAll(trial, "first");
   git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
   return trial;
 };
 
-const edit = (trial: Trial): void => {
+const edit = (trial: Trial, where: keyof typeof EDITED = "service"): void => {
   trial.edits += 1;
-  write(trial.root, "services/commander/src/edit.ts", `export const edit = ${trial.edits};\n`);
+  const name = where === "service" ? "edit" : "shared";
+  write(trial.root, EDITED[where], `export const ${name} = "${where}-edit-${trial.edits}";\n`);
 };
 
-const deploy = (
+const merge = (trial: Trial): void => {
+  git(trial.root, "update-ref", "refs/remotes/origin/main", "HEAD");
+};
+
+/** Makes the checkout odd for one run; what it returns is the run's environment. */
+const make = (trial: Trial, odd: Odd): Record<string, string> => {
+  switch (odd.is) {
+    case "credentials":
+      return {
+        ...(odd.has === "account" ? {} : { CLOUDFLARE_API_TOKEN: API_TOKEN }),
+        ...(odd.has === "token" ? {} : { CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID }),
+      };
+    case "dirty":
+      edit(trial, odd.in);
+      return odd.allowed ? { DEPLOY_ALLOW_DIRTY: "true" } : {};
+    case "address":
+    case "name": {
+      const { [odd.is === "name" ? "name" : odd.key]: _, ...others } = settingsOf(odd.worker);
+      const value = odd.is === "name" ? { name: odd.name } : odd.value && { [odd.key]: odd.value };
+      write(
+        trial.root,
+        `${DIRECTORIES[odd.worker]}/wrangler.jsonc`,
+        JSON.stringify({ ...others, ...value }),
+      );
+      commitAll(trial, odd.is);
+      merge(trial);
+      return {};
+    }
+  }
+};
+
+const run = (
   trial: Trial,
   { dryRun, fault, elsewhere }: Extract<Call, { readonly as: "deploy" }>,
+  odd: Readonly<Record<string, string>>,
 ): Promise<Outcome> =>
   new Promise((done, failed) => {
     writeFileSync(trial.uploads, "[]");
@@ -201,6 +289,7 @@ const deploy = (
         stdio: ["ignore", "pipe", "pipe"],
         env: {
           ...env,
+          ...odd,
           HOME: trial.root,
           XDG_CONFIG_HOME: join(trial.root, ".config"),
           CF_UPLOADS: trial.uploads,
@@ -219,16 +308,33 @@ const deploy = (
         printed: printed.replaceAll(trial.root, ""),
         uploads: JSON.parse(readFileSync(trial.uploads, "utf8")) as ReadonlyArray<Upload>,
         head: git(trial.root, "rev-parse", "HEAD"),
+        sources: Object.values(EDITED).flatMap(
+          (file) => readFileSync(join(trial.root, file), "utf8").match(/\w+-edit-\d+/g) ?? [],
+        ),
       }),
     );
   });
+
+const deploy = async (
+  trial: Trial,
+  call: Extract<Call, { readonly as: "deploy" }>,
+): Promise<Outcome> => {
+  if (call.odd === undefined) return run(trial, call, {});
+  const [head, main] = ["HEAD", "refs/remotes/origin/main"].map((ref) =>
+    git(trial.root, "rev-parse", ref),
+  ) as [string, string];
+  const outcome = await run(trial, call, make(trial, call.odd));
+  git(trial.root, "reset", "--quiet", "--hard", head);
+  git(trial.root, "update-ref", "refs/remotes/origin/main", main);
+  return outcome;
+};
 
 export const deployment = () =>
   host<Trial, Call, Outcome | null, { readonly head: string }>({
     open,
     async act(trial, call) {
       if (call.as === "deploy") return deploy(trial, call);
-      if (call.as === "merge") git(trial.root, "update-ref", "refs/remotes/origin/main", "HEAD");
+      if (call.as === "merge") merge(trial);
       else edit(trial);
       if (call.as === "commit") commitAll(trial, `edit ${trial.edits}`);
       return null;

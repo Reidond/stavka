@@ -10,15 +10,24 @@ class StavkaTerrain
     return encoded;
   }
 
-  static string Hash(string canonical)
+  // Of the pieces' text put together. Not put together first: to read one
+  // character takes a script longer the longer the string is, which made it
+  // over 4 s for the cells of Everon, all in one frame.
+  static string Hash(notnull array<string> canonical)
   {
     int primary = -2128831035;
     int secondary = -1640531527;
-    for (int index = 0; index < canonical.Length(); index++)
+    int index = 0;
+    foreach (string piece : canonical)
     {
-      int code = canonical.ToAscii(index);
-      primary = (primary ^ code) * 16777619;
-      secondary = (secondary ^ (code + index)) * 1540483477;
+      int length = piece.Length();
+      for (int i = 0; i < length; i++)
+      {
+        int code = piece.ToAscii(i);
+        primary = (primary ^ code) * 16777619;
+        secondary = (secondary ^ (code + index)) * 1540483477;
+        index++;
+      }
     }
     return "stavka-map-v1-" + Hex(primary) + Hex(secondary);
   }
@@ -39,10 +48,12 @@ class StavkaTerrain
       width = Math.Ceil(maximum[0] / resolution);
       height = Math.Ceil(maximum[2] / resolution);
     }
-    array<string> cells = {};
-    array<string> canonicalCells = {};
+    array<string> rows = {};
+    array<string> canonical = {"[\"stavka-map-briefing-v1\"," + StavkaWire.Quote(config.mapName) + "," + width.ToString() + "," + height.ToString()
+      + "," + resolution.ToString() + ",\"arma_extracted\",1,["};
     for (int z = 0; z < height; z++)
     {
+      array<string> cells = {};
       for (int x = 0; x < width; x++)
       {
         float px = (x + 0.5) * resolution;
@@ -63,18 +74,21 @@ class StavkaTerrain
         string grid = "[" + x.ToString() + "," + z.ToString() + "]";
         cells.Insert("{\"grid\":" + grid + ",\"type\":" + StavkaWire.Quote(terrain) + ",\"cover\":\"none\",\"elevation\":"
           + roundedElevation.ToString() + ",\"slope_degrees\":" + slope.ToString() + ",\"traversable\":" + StavkaWire.Boolean(traversable) + "}");
-        canonicalCells.Insert("[" + x.ToString() + "," + z.ToString() + "," + StavkaWire.Quote(terrain) + ",\"none\","
+        if (canonical.Count() > 1) canonical.Insert(",");
+        canonical.Insert("[" + x.ToString() + "," + z.ToString() + "," + StavkaWire.Quote(terrain) + ",\"none\","
           + roundedElevation.ToString() + "," + slope.ToString() + "," + StavkaWire.Boolean(traversable) + "]");
       }
+      if (cells.IsEmpty()) continue;
+      string row = StavkaSnapshot.Join(cells);
+      rows.Insert(row.Substring(1, row.Length() - 2));
     }
-    if (cells.IsEmpty()) return "";
-    string canonical = "[\"stavka-map-briefing-v1\"," + StavkaWire.Quote(config.mapName) + "," + width.ToString() + "," + height.ToString()
-      + "," + resolution.ToString() + ",\"arma_extracted\",1," + StavkaSnapshot.Join(canonicalCells) + ",[]]";
+    if (rows.IsEmpty()) return "";
+    canonical.Insert("],[]]");
     int size = Math.Max(width, height);
     string briefing = "{\"map_name\":" + StavkaWire.Quote(config.mapName) + ",\"grid_size\":" + size.ToString()
       + ",\"grid_width\":" + width.ToString() + ",\"grid_height\":" + height.ToString() + ",\"grid_resolution_meters\":" + resolution.ToString()
       + ",\"source\":\"arma_extracted\",\"classification_version\":1,\"content_hash\":" + StavkaWire.Quote(Hash(canonical))
-      + ",\"terrain_grid\":" + StavkaSnapshot.Join(cells) + ",\"key_features\":[]}";
+      + ",\"terrain_grid\":" + StavkaSnapshot.Join(rows) + ",\"key_features\":[]}";
     return "{" + config.IdentityJson() + ",\"mission_id\":" + StavkaWire.Quote(config.missionId)
       + ",\"briefing\":" + briefing + "}";
   }

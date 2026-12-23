@@ -24,6 +24,7 @@ playable one needs no hook:
 | `StavkaEvening.c` | Hours of matches in one server process |
 | `StavkaWireSmoke.c` | What the bridge writes and reads, at its limits |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
+| `StavkaFramesRun.c`, `StavkaFrameCost.c` | What Stavka costs the server's frames: the run, and the clock with the parts it times |
 | `StavkaHungRun.c` | A soldier's run from an unsafe area that never ends, given to a soldier by a run below |
 | `StavkaReporter.c` | What a test needs to know about the players ("The report about the players", below) |
 
@@ -54,6 +55,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
 | `-stavkaSmokeOff 1`, same world | A service that refuses or does not answer | `stavka-off-smoke-result.json` |
 | `-stavkaSmokeCaptureTime 1`, same world | What an antenna costs a capture | `stavka-capture-time-result.json` |
+| `-stavkaSmokeNotice 1`, same world | What the players of both sides are told on Arland | `stavka-notice-smoke-result.json` |
 | `-stavkaSmokeMatches none` or `grant` | Two matches in one process | `stavka-matches-smoke-result.json` |
 | `-stavkaSmokeEvening <minutes>`, either world | Matches one after the other for hours | `stavka-evening-smoke-result.json` |
 | `-stavkaSmokeWire 1` | What the bridge writes and reads, at its limits | `stavka-wire-smoke-result.json` |
@@ -71,10 +73,12 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
+| `-stavkaSmokeHqAwake 1` | Squads far from every player | `stavka-hq-awake-smoke-result.json` |
 | `-stavkaSmokeHqErrors 1` | What one script error costs | `stavka-hq-errors-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
+| `-stavkaSmokeFrames match`, `stock` or `sites` | What Stavka costs the server's frames; a measurement, no verdict | `stavka-frames-result.json` |
 | `-stavkaSmokeHqPlayer 1` | A real player takes the role | `stavka-hq-player-smoke-result.json` |
 
 The HQ runs use `{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent`.
@@ -559,6 +563,20 @@ would carry them. It checks that:
 - the control point comes first until it has its two squads, then the other base;
 - a squad on its way to the other base turns to a control point that is nearer to
   it, and goes on when that is farther;
+- every Seize label ends with the base's own radio range, or says that the base
+  relays none;
+- while the side has a live Seize task on a base whose own radio reaches a
+  control point, no site toward that control point is offered; the site is back
+  when 20 minutes pass without the capture, and at once when the task ends
+  without it. The run takes the base nearest the HQ with such a control point
+  farther out, widens the HQ's radio until the game says the base is in reach
+  and a base one build from the control point can be ordered (the stand-in for
+  the forward bases a match has by then), and makes the game's own Seize task.
+  With
+  `-stavkaSmokeHqFaction USSR -stavkaReportStart US_5375_11057,USSR_2745_4033`
+  that is the live match of 23 December at 11:41:13: Calvary Hill and
+  Montignac. `inconclusive` when the start has no such pair, or lists no site
+  toward that control point even without the task;
 - a base only players can take is not offered while no player is in the game,
   and is offered as `cannot_capture` while one is (a stand-in number, since the
   server has no client);
@@ -593,15 +611,16 @@ that:
 - a squad on its way that left its first soldier behind (the others are moved on)
   keeps its order. It walks out of the base first: when somebody takes a base, the
   game deletes the soldiers in it whose AI is switched off;
-- a squad on its way that stands still (its soldiers' AI is switched off) gets one
-  new order after 120 s and leaves the task after 120 s more.
+- a squad on its way that stands still (its soldiers' AI is switched off, and the
+  seat's own switch held back) gets one new order after 120 s and leaves the task
+  after 120 s more.
 
 The crew that leaves its truck is checked in the handback run (case `drive`).
 
 ## A waypoint that goes before the squad is there
 
 `-stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about fourteen minutes, with no
+`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about twelve minutes, with no
 player. The seat's own code recruits one squad. A failed move is simulated with
 the call and the reason the game uses for one; the last case is the game's own.
 It checks that:
@@ -614,11 +633,14 @@ It checks that:
 - when one soldier stands at the waypoint and the others are 200 m behind, the
   game completes the waypoint, the squad has arrived, and the others follow into
   the seizing area;
-- a squad whose AI the engine has switched off (the maximum LOD is set) still has
-  the same order after 135 s;
 - a squad that an enemy squad pins on its way (nobody can be hurt, and both are put
   back when they leave their places) still has its task after 270 s. That a squad
   that only stands still leaves it is checked in the lapse run.
+
+There is no case for a squad on its way whose AI the engine has switched off. The
+seat wakes its squads every second (`StavkaHqSquads.StayAwake`), also when the
+engine's AI limit is full (measured: 16 sleeping soldiers, all awake within a
+second under a limit of 4), so none stays that way.
 
 ## Where squads are recruited after the first control point
 
@@ -659,6 +681,33 @@ a place players respawn at, and must get there within a minute. Nothing harms th
 teams, so the map's own mines on the way do not count. It also logs how many of
 the places round the respawn point the game's own search accepts at the
 waterline, on a slope or off the navmesh.
+
+## Squads far from every player
+
+`-stavkaSmoke 1 -stavkaSmokeHqAwake 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqAwakeSmoke.c` on Conflict HQ Commander, about seven minutes, with no
+player. A server without a player has no observer, and then the engine keeps
+every soldier awake; so one of its own observers stands 4 km or more from the
+squads all the time, as a player there would. The seat's own code recruits four
+squads and sends them. The run chooses where a squad meets an enemy and which base it
+holds, makes the last step of a capture with the game's own call, and takes the
+seat with an id no player has. It checks that:
+
+- the squads walk to their tasks;
+- a squad on its way, and a squad that holds a base, shoot back at an enemy squad
+  in sight, which the run keeps awake (shots are the rounds that leave the
+  magazines; the game's own event comes only for players);
+- the game does not delete a garrison when its base is captured;
+- a squad a delivery takes and lets go of stays awake;
+- a soldier who leaves a squad gets their own LOD back, and so do all when a
+  player takes the seat or Stavka stops; they wake up when the seat comes back;
+- no soldier, also one who spawned late, was switched off for more than 3 s while
+  the seat had the squad.
+
+`-stavkaSmokeEye 1` puts the same observer beside any other run of the HQ seat
+(`StavkaEye.c`). The log then says every 30 s how long a soldier was switched
+off, by what the squad did: `[StavkaEye] 12 soldiers seen, the longest switched
+off 1 s, …; moving 1 s, logistics to_site 0 s, construction building 0 s`.
 
 ## What players are told about who commands
 
@@ -701,6 +750,22 @@ popup of a new objective. A client on the USSR side must show one, "Stavka's AI
 commands the enemy side". For the takeover by a real player use the run below:
 the same popup comes 5 s after the vote, and "again" 30 s after the withdraw,
 but not before 3 minutes have passed since the last notice.
+
+**On Arland** `-stavkaSmoke 1 -stavkaSmokeNotice 1` runs `StavkaNoticeSmoke.c`,
+under three minutes, with no player: the same rule for squads Stavka orders
+directly. After its table a real bridge for the USSR has rules only, a grant, a
+model away for 20 s, a grant that ends, a service that does not answer and one
+that ends the session (409), and each step asks what a player of either side
+reads. For a client add `-stavkaSmokeNoticeSpeed 1`: the run then waits for the
+first player in the world and takes 21 minutes from there. On the USSR side
+three popups must come, and none after them:
+
+1. half a minute in, "Stavka commands USSR squads";
+2. about 4½ minutes in, "Stavka's AI commands USSR squads";
+3. about 13 minutes in, "Stavka's AI has stopped commanding".
+
+On the US side one must come, half a minute in: "Stavka commands the enemy's AI
+squads".
 
 **The line under the commander's name** takes a client too, in the same slow
 run. Open the map on the US side and look at the header at the top right:
@@ -884,3 +949,27 @@ The repository's `mod:smoke` and `mod:resources` commands drove these plugins.
 They provided unique native profiles and logs, validated completion identity and
 owned process cleanup. Both were removed in the 2026-12-10 workspace reset; read
 their guide with `git show f4efa4d:docs/arma/cli-tooling.md`.
+
+## What Stavka costs the frames
+
+`-stavkaSmokeFrames match` plays both seats with squads and construction on the
+fixture, sends the terrain, and fills the world with patrols up to the engine's
+limit of active AI. `stock` is the same world and as many soldiers without a
+bridge. The log gets, every five minutes and at the end, one `[Frames]` line per
+part of the addon (calls, mean, 99th percentile, longest), one for the whole
+frames and one for Stavka's share of them, and each frame of 33 ms or more with
+the parts that ran in it. Compare runs with the same headquarters:
+
+```
+-stavkaSmoke 1 -stavkaSmokeFrames match -stavkaSmokeMinutes 30 -stavkaReportStart US_2539_7304,USSR_7536_6058
+```
+
+- `-stavkaSmokeFramesStorm 1`: ten times the usual ticks and orders.
+- `-stavkaSmokeFramesFine 1`: times each call in microseconds. The script clock
+  has whole milliseconds, so this waits for its next step before and after each
+  call: such a run tells nothing about the frames.
+- `sites` asks whether a truck can get to each point of a fixed grid. Its
+  `Logistics:` lines are the same before and after a change that only makes the
+  answer cheaper.
+
+`-logStats 1000` beside it gives the engine's own frame times and memory.
