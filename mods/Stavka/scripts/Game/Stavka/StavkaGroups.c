@@ -22,6 +22,9 @@ class StavkaManagedGroup
   // of its destination since the order was given: a hold whose post it
   // reached was carried out, wherever a fight takes the squad afterwards.
   bool arrived;
+  // The order a spawn gave its own squad is still running. Its receipt was
+  // the spawn's, so only the squad's status is left to follow (Refresh).
+  bool firstOrder;
   float deadline;
   float strengthChangedAt;
   int previousStrength = -1;
@@ -68,6 +71,8 @@ class StavkaGroups
   // Set by the bridge: lift Conflict's player requirement for seizing once
   // the campaign exists.
   bool allowAISeizing;
+  // The bridge is over and the squads are the game's (Leave).
+  bool left;
   // Set by the bridge: manpower comes back with ground held (Income).
   bool income;
   // Set by the bridge in HQ mode (StavkaHq.c): the only command is
@@ -80,10 +85,16 @@ class StavkaGroups
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
+  // Orders remembered in one mission epoch, and whether the log has said that
+  // no more are taken.
+  static const int MAX_RECEIPTS = 8192;
+  bool receiptsFull;
   static const int SPAWN_COST = 6;
   // Metres beyond an order's radius within which the leader still counts as
   // arrived: the engine completes a waypoint when any member is inside it.
   static const float ARRIVAL_MARGIN = 50;
+  // Seconds since a target was last seen within which it counts as in sight.
+  static const float IN_SIGHT = 5;
   // Manpower a held campaign base returns per minute, headquarters included.
   static const float INCOME_PER_BASE_PER_MINUTE = 1;
 
@@ -314,7 +325,19 @@ class StavkaGroups
       return;
     }
     // Never evict an id and risk executing it twice in the same mission epoch.
-    if (receipts.Count() >= 8192) return;
+    // Past the limit an order is refused, not remembered: asked again, it is
+    // refused again.
+    if (receipts.Count() >= MAX_RECEIPTS)
+    {
+      if (!receiptsFull) Print("[Stavka] " + MAX_RECEIPTS.ToString() + " orders in this mission epoch; every further order fails with receipt_limit.", LogLevel.ERROR);
+      receiptsFull = true;
+      StavkaCommandReceipt refused = new StavkaCommandReceipt();
+      refused.id = command.id;
+      refused.status = "failed";
+      refused.reason = "receipt_limit";
+      dirtyReceipts.Set(command.id, refused.ToJson());
+      return;
+    }
     string order = "[Stavka] Order " + command.id + ": " + command.kind;
     if (!command.groupId.IsEmpty()) order += " group=" + command.groupId;
     if (!command.objectiveId.IsEmpty()) order += " objective=" + command.objectiveId;
@@ -450,12 +473,13 @@ class StavkaGroups
   {
     if (!managed.pendingCommand.IsEmpty()) Result(managed.pendingCommand, "failed", reason);
     managed.pendingCommand = "";
+    managed.firstOrder = false;
     ClearWaypoint(managed);
   }
 
   void KeepNativeAIActive(StavkaManagedGroup managed)
   {
-    if (!managed.spawnedByStavka || !managed.entity) return;
+    if (left || !managed.spawnedByStavka || !managed.entity) return;
     managed.entity.ActivateAI();
     array<AIAgent> agents = {};
     managed.entity.GetAgents(agents);
@@ -477,6 +501,27 @@ class StavkaGroups
       if (agent) agent.SetPermanentLOD(previous);
     }
     managed.previousLods.Clear();
+  }
+
+  // The direct-squad bridge is over: what it changed in the game's rules goes
+  // back, and its squads are the game's. Bases need a player to be seized
+  // again (StavkaSeizing.c), no squad keeps a waypoint of the Commander's, and
+  // the engine may put them to sleep. What was done stays: squads in the
+  // world, bases taken, and antennas, without which bases already held would
+  // fall out of their faction's radio network.
+  void Leave()
+  {
+    if (left || hq) return;
+    left = true;
+    allowAISeizing = false;
+    SCR_CampaignSeizingComponent.s_bStavkaAISeizing = false;
+    foreach (string id, StavkaManagedGroup managed : groups)
+    {
+      Cancel(managed, "control_lost");
+      ReleaseNativeAI(managed);
+      managed.state.status = "idle";
+    }
+    Print("[Stavka] The bridge is over: seizing a base needs a player again; " + groups.Count().ToString() + " squads stay in the world without orders, " + antennas.Count().ToString() + " antennas stay.", LogLevel.NORMAL);
   }
 
   // The waypoint of an order, placed and given to the squad; null when the
@@ -716,6 +761,7 @@ class StavkaGroups
               continue;
             }
             managed.pendingCommand = "";
+            managed.firstOrder = true;
           }
           managed.unsettledCost = 0;
           Result(spawnCommandId, "completed", id);
@@ -790,6 +836,20 @@ class StavkaGroups
         else if (now > managed.deadline && managed.pendingKind != "defend_group" && managed.pendingKind != "patrol_group")
         {
           Cancel(managed, "order_timeout");
+          managed.state.status = "idle";
+        }
+      }
+      else if (managed.firstOrder)
+      {
+        // `moving` or `defending` only while the engine has the waypoint. The
+        // Commander reads `idle` as a squad with nothing to do.
+        array<AIWaypoint> first = {};
+        managed.entity.GetWaypoints(first);
+        bool late = managed.pendingKind == "move_group" && now > managed.deadline;
+        if (!managed.waypoint || first.Find(managed.waypoint) < 0 || late)
+        {
+          managed.firstOrder = false;
+          ClearWaypoint(managed);
           managed.state.status = "idle";
         }
       }
@@ -949,6 +1009,20 @@ class StavkaGroups
     return "";
   }
 
+  // Whether one of the commander's squads stands at the base: within the
+  // radius the engine looks for enemies in, or its capture area if wider.
+  bool SquadAt(SCR_CampaignMilitaryBaseComponent base)
+  {
+    float radius = base.GetRadius();
+    SCR_CampaignSeizingComponent seizing = Seizing(base);
+    if (seizing) radius = Math.Max(radius, seizing.GetRadius());
+    foreach (string id, StavkaManagedGroup managed : groups)
+    {
+      if (managed.state.current > 0 && vector.DistanceXZ(managed.state.position, base.GetOwner().GetOrigin()) <= radius) return true;
+    }
+    return false;
+  }
+
   bool BaseTaken(string id)
   {
     if (id.IsEmpty()) return false;
@@ -1032,11 +1106,12 @@ class StavkaGroups
       // own radius (`GetRadius`, logged above), wider than the seizing area.
       // It is not a capture, which `progress` reports.
       if (base.AreEnemiesPresent()) objective.status = "contested";
-      // HQ mode gives the Commander what the faction's map shows and no more
+      // The Commander gets what its faction's map shows and no more
       // (SCR_CampaignMapUIBase: a base's owner, and its capture warning, only
-      // for a headquarters or a base the faction's radio reaches): any other
-      // base reads as the map draws it, neutral, with no progress.
-      if (hq && !base.IsHQ() && !InRadioRange(base))
+      // for a headquarters or a base the faction's radio reaches), and what a
+      // squad of its own sees where it stands. Any other base reads as the map
+      // draws it, neutral, with no progress. HQ mode has no squads here.
+      if (!base.IsHQ() && !InRadioRange(base) && !SquadAt(base))
       {
         objective.status = "neutral";
         objective.progress = 0;
@@ -1074,9 +1149,14 @@ class StavkaGroups
         vector observed = target.GetLastSeenPosition();
         if (vector.Distance(managed.state.position, observed) > config.detectionRange) continue;
         string id = StavkaOpposition.ContactId(target.GetTargetEntity());
-        // A body is not a contact: a perceived enemy who has been killed
-        // leaves the list at once, and the next delta names him as expired.
-        if (!SCR_AIDamageHandling.IsAlive(target.GetTargetEntity())) { contacts.Remove(id); continue; }
+        // A body is not a contact: an enemy killed in a squad's sight leaves
+        // the list at once, and the next delta names him as expired. One who
+        // died where no squad was looking is a contact until it expires.
+        if (!SCR_AIDamageHandling.IsAlive(target.GetTargetEntity()))
+        {
+          if (age <= IN_SIGHT) contacts.Remove(id);
+          continue;
+        }
         StavkaKnownEnemy contact = contacts.Get(id);
         if (!contact)
         {

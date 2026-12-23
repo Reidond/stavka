@@ -9,7 +9,8 @@ class StavkaFixtureTransport : StavkaRestTransport
 {
   // The answer to /api/connect: a status and a body.
   int connectStatus = 200;
-  string connectBody = "{\"protocol_version\":1,\"accepted\":true,\"request_full_snapshot\":true,\"tick_rate_hint\":250}";
+  static const string VALID_CONNECT = "{\"protocol_version\":1,\"accepted\":true,\"request_full_snapshot\":true,\"tick_rate_hint\":250}";
+  string connectBody = VALID_CONNECT;
   static const int HISTORY = 64;
   int tickStatus = 200;
   // What tick replies say: commander_status.mode ("rule" or "llm", a grant),
@@ -121,6 +122,22 @@ class StavkaFixtureTransport : StavkaRestTransport
       if (other == path && otherBodies[j].Contains(text)) return otherBodies[j];
     }
     return "";
+  }
+
+  // The most times in a row one tick body was sent, byte for byte.
+  int SentAgain()
+  {
+    int most;
+    int run;
+    string last;
+    foreach (string body : bodies)
+    {
+      if (body == last) run++;
+      else run = 1;
+      last = body;
+      most = Math.Max(most, run);
+    }
+    return most;
   }
 
   int Count(string path)

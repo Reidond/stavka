@@ -24,7 +24,10 @@ development-only addon `mods/StavkaTools`, loaded beside this one by
 Start parameters the addon reads: `-stavkaEpoch <n>`, the mission epoch of this
 game process (1 to 2147483647), which replaces the profile's `mission_epoch`
 (the host image sets it at every start), the HQ parameters under "The native HQ
-seat", and `-stavkaHqStockFlags 1` ("AI squads for the HQ seat").
+seat", and `-stavkaHqStockFlags 1` ("AI squads for the HQ seat"). The game loads
+its world again in the same process after a match
+(`SCR_BaseGameMode.RestartSession`, 75 s after the end in Conflict); each such
+world takes the next epoch, one above the last.
 
 `scripts/Game/Stavka/StavkaSeizing.c` is a `modded class
 SCR_CampaignSeizingComponent`. Conflict's base prefab
@@ -33,7 +36,8 @@ SCR_CampaignSeizingComponent`. Conflict's base prefab
 that attribute on the authority once the bridge has started (the log says
 `Conflict bases can be seized by AI squads without a player in the capture
 area.`), and never otherwise: a server that only loads the addon, with no
-enabled profile, plays vanilla Conflict. Everything else is the engine's: the
+enabled profile, plays vanilla Conflict. When the bridge stops the attribute
+goes back ("When the bridge stops" below). Everything else is the engine's: the
 50 m area, the timer (15 to 90 s by the number of attackers, longer with
 services), the radio rule (a base must be in range of the attacker's
 headquarters network), the owner change and what follows from it. The log
@@ -47,6 +51,18 @@ whether they can be taken (capturable).` The value is the engine's own test in
 `SCR_Faction.CanCaptureBases()` and
 `SCR_CampaignMilitaryBaseComponent.IsHQRadioTrafficPossible(faction)`, on a
 base that has a seizing component.
+
+The Commander is told what its side can know and no more (`PRODUCT.md` 5.5).
+A base reads as the faction's own map draws it (`SCR_CampaignMapUIBase`): its
+owner, `contested` and capture progress only for a headquarters or a base in
+the faction's radio range. Any other base reads `neutral`, with no progress
+and `capturable` false, its own bases included, until one of the commander's
+squads stands there (`StavkaGroups.SquadAt`). So `neutral` can mean "not
+known". The log keeps the engine's truth for the operator, and manpower counts
+the bases really held. An enemy who dies where no squad saw him in the last 5 s
+stays a contact until it expires. The number of enemy players never leaves the
+addon: `player_count.enemy` is always 0, because the protocol requires the
+field.
 
 The radio network follows captured bases (`StavkaGroups.EnsureAntenna`). A
 base is in a faction's network when a chain of radios with the faction's
@@ -122,6 +138,27 @@ To go back to undefended bases, set `"opposition": false` in
 off in the profile; the engine's ambient patrols stay asleep.` A server that
 only loads the addon, with no enabled profile, is unchanged.
 
+When the bridge stops, for good or at the mission's end, the rest of the match
+is the game's (`StavkaRuntime.Leave`, `StavkaGroups.Leave`):
+
+- each base asks for a player in its capture area again, at its next
+  evaluation, 1 to 3.6 s later; a capture by AI alone that is running ends
+  there;
+- the patrols' observers and the `SpawnAI` flag go;
+- every Commander order ends (`control_lost` in the log), its waypoint is
+  removed, and the engine may put the squads to sleep again
+  (`AIAgent.SetPermanentLOD` gets its old value).
+
+What was done is not undone: the Commander's squads stay in the world and
+defend themselves where they stand, bases keep the owner they have, and the
+antennas stay, because without them bases already held would fall out of their
+faction's radio network. A mission's own squads that the bridge adopted do not
+get back the waypoints they had before the first order. The log:
+
+```text
+[Stavka] The bridge is over: seizing a base needs a player again; 4 squads stay in the world without orders, 2 antennas stay.
+```
+
 Manpower returns with held bases: one a minute for each base of the
 commander's faction, headquarters included, up to the profile's `manpower`
 (`StavkaGroups.Income`). Only the bridge turns it on.
@@ -142,6 +179,15 @@ drops the waypoint of a defend it cannot walk to as well (issue 73, a squad
 900 m from its post whose hold was answered `completed` within seconds). A
 defend whose post the squad reached completes when its waypoint goes,
 wherever the squad stands then.
+
+A spawn that names an objective (`target_objective`) or `behavior: defend`
+gives its squad a first order under the spawn's own command id. The spawn's
+receipt answers for it; the squad reads `moving` or `defending` until that
+waypoint goes, or a move has run 900 s, and `idle` from then on.
+
+In either mode the 8193rd order of a mission epoch and every one after it
+fails with `receipt_limit`: an order id is never forgotten, so that none runs
+twice.
 
 ## Where a squad appears and where its waypoint goes
 
@@ -227,7 +273,10 @@ The setup, packaging, configuration and acceptance guide was removed in the
 2026-12-10 workspace reset. Read it with `git show f4efa4d:docs/arma/README.md`.
 
 The bridge is disabled until the authority's external `$profile:stavka.json`
-is configured. Never put credentials in this addon directory.
+is configured. Never put credentials in this addon directory. A profile with
+a missing or wrong value disables the bridge too, and the log names the field,
+never its value: `[Stavka] Profile refused: doctrine is missing or not
+acceptable; bridge disabled.` No profile, or `"enabled": false`, logs nothing.
 
 ## The native HQ seat
 
@@ -267,7 +316,8 @@ A player commander's tasks come through
 
 A base outside the faction's radio range, other than a headquarters, reads as
 `neutral`, with no progress, as the faction's map draws it
-(`SCR_CampaignMapUIBase`).
+(`SCR_CampaignMapUIBase`), as in the direct-squad bridge. That bridge also
+reports a base one of its squads stands at; HQ mode has no such squads.
 
 **Wire.** The Commander owns the wire; this is the addon's side.
 
@@ -288,15 +338,17 @@ A base outside the faction's radio range, other than a headquarters, reads as
   callsign two bases share is offered for neither.
 - A label is `Seize <name>`, or `Seize control point <name>` for a base the
   game counts towards the win (`IsControlPoint()`), which the faction's own
-  map marks too. At most 128 characters; the end of the name is what is cut.
+  map marks too. At most 128 bytes; the end of the name is what is cut, never
+  inside a character.
 - `revision` goes up when the seat or the options change, and never goes
   back within an epoch: the Commander refuses an applied tick with an older
   revision (400). A restart needs a new epoch; a reconnect of the same process
-  continues its revisions. A new process (a restarted server or a reloaded
-  world) starts again at 1 and its tick ids from the start, so it must connect
-  with a greater `mission_epoch` (`-stavkaEpoch`, which the host image stamps
-  at every start). One that reuses the epoch fails safely: a lower revision
-  gets 400, and a stale tick id may also get 409; the bridge stops.
+  continues its revisions. A restarted server or a reloaded world starts again
+  at 1 and its tick ids from the start, so it connects with a greater
+  `mission_epoch`: the host image stamps every start (`-stavkaEpoch`), and the
+  addon adds one for every world after the first in the same process. A bridge
+  that reuses the epoch fails safely: a lower revision gets 400, and a stale
+  tick id may also get 409; the bridge stops.
 - `tasks` lists the live Seize tasks this seat made.
 - The only command is
   `{"type":"select_hq_task","params":{"option_id":…,"revision":…}}`. The
@@ -309,23 +361,55 @@ A base outside the faction's radio range, other than a headquarters, reads as
   |---|---|
   | `hq_seat_held_by_player` | a player holds the commander role |
   | `hq_revision_stale` | the revision is not the current one |
-  | `hq_option_unavailable` | the option is not offered now, there is no live grant, or the seat was given back |
+  | `hq_option_unavailable` | the option is not offered now, there is no live grant, or the seat was given back or is lent |
   | `hq_native_refused` | the game made no task |
   | `hq_mode_legacy_disabled` | any other command |
 
 **When the seat goes back to the game.** The addon calls `CheckSeizeTasks`
 for the faction, and from then on the AI commander is the game's again, in
-four cases:
+three cases:
 
 - No tick reply says `commander_status.mode` `llm` within 300 s of the bridge
   starting (`HQ_GRANT_WINDOW_SECONDS`).
-- A reply after a grant says another mode. The seat goes back before that
-  reply's commands run. The bridge sends one more tick with their receipts
-  and stops.
-- Three requests fail in a row, or a reply is late by 25 s three times.
-- An HTTP 4xx stops the bridge, or the mission ends.
+- A reply after a grant says `rule`: the grant expired, was revoked, spent its
+  requests or was switched to rules. The seat goes back before that reply's
+  commands run. The bridge sends one more tick with their receipts and stops.
+- An HTTP 4xx stops the bridge (not 408 or 429), or the mission ends.
 
-No task is cancelled or deleted in any case.
+No task is cancelled or deleted then.
+
+**When the Commander does not answer.** After three failed requests in a row
+(`HQ_FAILURES`; a reply late by 25 s is one), about six seconds of quick
+errors, the seat is lent to the game's AI commander in the same way
+(`StavkaHq.Yield`), so the faction is not left waiting. The bridge does not
+stop: it sends the same request again after 8, 16, 32 and then every 60 s.
+Squads, construction and logistics pause as in any lapse of control. The
+Commander keeps a silent session, its epoch and its grant, and answers a tick
+it already took with the stored reply, so no new connect is needed. A reply
+that says `rule` after a grant ends the bridge as above. A seat lent before
+any grant stays the game's until one comes; the 300 s window does not stop its
+bridge.
+
+**When the Commander has no model.** After three failed model calls, a rate
+limit or a rejected key the Commander answers `degraded` for two minutes or
+more, and its grant lives on. The seat is lent in the same way, and the bridge
+ticks on.
+
+**When a lent seat is taken again.** The first reply that says `llm` takes it
+(`StavkaHq.Retake`) before its orders run, but at most once in 60 s
+(`RETAKE_SECONDS`), so a Commander that comes and goes does not switch the seat
+back and forth. While it is lent, `options` is empty and a selection fails with
+`hq_option_unavailable`. By then the game's fill has put a Seize task on every
+base in reach, which would leave the seat nothing to choose; the ones no player
+has taken are cancelled and deleted (`WithdrawFilled`), the rest stay, and so
+do Stavka's own.
+
+```text
+[Stavka] HQ: Commander unreachable after 3 attempts; the bridge keeps trying.
+[Stavka] HQ: USSR seat lent to the game's AI commander (Commander unreachable); its own seize tasks resume. Existing tasks are kept.
+[Stavka] HQ: the Commander is back in mode llm; Stavka holds the USSR AI commander seat.
+[Stavka] HQ: 1 seize tasks the game made for USSR meanwhile, and nobody took, withdrawn.
+```
 
 **The map header.** While Stavka is in control, the faction map's commander
 header reads "AI (Stavka)": the game's own AI text with the suffix. Stavka is
@@ -361,8 +445,8 @@ HQ mode, runs two bridges in one process: the US seat as `BLUFOR` and the
 USSR seat as `OPFOR`, on the same session, mission, epoch and credentials.
 The Commander keeps each (session, faction) apart. Each bridge has its own
 registry, snapshot, receipts, request generation, grant, 300 s window,
-failure count and stop; one that stops, is revoked or is refused gives back
-its own seat only, and the other keeps running. The seize fill is paused per
+failure count and stop; one that stops, is revoked, is refused or cannot reach
+the Commander gives back its own seat only, and the other keeps running. The seize fill is paused per
 held faction, and a selection passes the hold only for its own faction. The
 map header bit is per faction. A player who takes one role stops that seat
 only. In dual mode every bridge line of the log names its seat:
@@ -426,8 +510,8 @@ task drops out. After the release no seat-change event fires and nothing
 claims the seat back; the release event alone ends Stavka's work. A player
 in the role is not a release: tasks stay the provider's.
 
-**For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the held,
-unreleased seat or null. `GetOnTaskMade()` is invoked (faction, task id, base)
+**For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the
+unreleased seat or null; `InControl()` is false while it is lent to the game. `GetOnTaskMade()` is invoked (faction, task id, base)
 after a Stavka selection is read back, never for the game's own fill.
 `GetOnSeatChanged()` (faction, `vacant`|`player`) fires on every change of
 the role, in the refresh that sees it and before that refresh reads any

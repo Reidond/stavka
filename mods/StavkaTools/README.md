@@ -17,6 +17,7 @@ playable one needs no hook:
 | `StavkaFixtureTransport.c` | Stands where the network would be and answers as the Commander would |
 | `StavkaSmoke.c`, `StavkaOppositionSmoke.c` | The base smoke |
 | `StavkaTrials.c` | The first-order trials |
+| `StavkaCoreSmoke.c` | The run of the bridge's own rules |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
 
 The script directory is `scripts/`, lower case: the Linux server ignores
@@ -35,6 +36,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | none, on `{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent` | Base smoke | `stavka-smoke-result.json` |
 | `-stavkaSmokeChain 1`, same world | Base smoke, then two more bases | `stavka-smoke-result.json` |
 | `-stavkaSmokeFirstOrder <trials>`, same world | First-order trials | `stavka-smoke-result.json` |
+| `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
 | `-stavkaSmokeHq 1` | HQ seat | `stavka-hq-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
@@ -46,6 +48,17 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 The HQ runs use `{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent`.
 `-stavkaSmokeFailure 1` makes the base smoke fail on purpose; `-stavkaRunId`
 and `-stavkaSourceHash` are copied into its result.
+
+## The bridge's own rules
+
+`-stavkaSmoke 1 -stavkaSmokeCore 1` runs `StavkaCoreSmoke.c`, about three
+minutes. A direct-squad bridge talks to `StavkaFixtureTransport.c`. The run
+checks the receipt limit, what a base out of radio range says with and without
+a squad at it, that a squad at its first objective reads `idle`, and that an
+enemy killed 700 m from every squad stays a contact. Last, a 409 stops the
+bridge while two squads capture a base: the capture ends, the base asks for a
+player again and is not taken in the next 45 s. No client is connected, so an
+enemy player's absence from `player_count` is not shown.
 
 ## First-order trials
 
@@ -97,11 +110,15 @@ code runs unchanged, and `StavkaRuntime.Start` (`StavkaAcceptance.c`) refuses a
 fixture outside an acceptance run. After 60 s it checks, on what each bridge
 sent: one session and epoch as BLUFOR and OPFOR; `hq_squads` accepted where a connect declared
 it and got a 200, off where it was not declared; a grant by tick reply for
-one side only; selections and receipts per side with the same command id; a
-player in one role; one side's handback; a later bridge whose `hq_squads`
-connect gets a 400, and one whose connect answer is invalid, each stopping and
-giving its seat back with squads off while the other side runs on; and the
-outcome of a native end data on ticks and the disconnect. It also builds the
+one side only; selections and receipts per side with the same command id; one
+side's Commander silent for three ticks (the game's AI gets that seat and its
+own task, the retries are the same bytes) and answering again (the seat is
+Stavka's, the game's unclaimed task is gone); a player in one role; one side's
+Commander in mode `degraded` (the seat is lent, offers nothing, and comes back
+no sooner than a minute after its last return); one side's handback; a later bridge whose `hq_squads` connect gets a 400 and stops, and
+one whose connect answer is invalid until the fourth try, which keeps trying
+and connects, while the other side runs on; and the outcome of a native end
+data on ticks and the disconnect. It also builds the
 Seize label of every base in the world and compares its control point mark
 with the game's own. It writes
 `stavka-hq-dual-smoke-result.json`. No acceptance flag is ever set by hand.
