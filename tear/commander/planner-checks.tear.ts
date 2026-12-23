@@ -125,11 +125,14 @@ const wrong = (
 
 const whatItSays = ({ type, params }: Command): string => JSON.stringify([type, params]);
 
-/** The newest decision shown is the general's and was applied, so its orders are the last word. */
+/**
+ * The newest decision made is the general's and was applied, so its orders are the last word.
+ * One it is still asked for has decided nothing: here the next call is open as soon as one is answered.
+ */
 const lastDecisionStands = (detail: Detail): boolean => {
-  const [latest] = [...detail.decisions].sort(
-    (left, right) => sequence(right.id) - sequence(left.id),
-  );
+  const [latest] = detail.decisions
+    .filter((entry) => entry.status !== "pending")
+    .sort((left, right) => sequence(right.id) - sequence(left.id));
   return latest?.actor === "general" && latest.status === "applied";
 };
 
@@ -282,7 +285,8 @@ export default test<Act, State, { stavka: typeof stack }>({
         `${entry.id} gives two orders to one squad: ${squadsOrdered.join(", ")}`,
       );
     }
-    if (state.decided > 0 && !state.taken.includes("g-sound")) {
+    // A player who had the squad since the last decision ended its order.
+    if (state.settled && !state.taken.includes("g-sound")) {
       const attack = open.some(
         (row) => row.order.group_id === "g-sound" && row.order.command.type === "attack_group",
       );
@@ -296,8 +300,14 @@ export default test<Act, State, { stavka: typeof stack }>({
       const newest = open
         .filter((row) => row.order.group_id === "g-twice")
         .sort((left, right) => sequence(right.command_id) - sequence(left.command_id))[0];
+      const counts = newest?.order.command.type === state.twice || !lastDecisionStands(detail);
+      // The first order was dropped as a repeat, or another still waits to leave after it.
+      if (!counts)
+        knownBug("another-order-than-the-last-decision", {
+          issue: "https://github.com/Reidond/stavka/issues/137",
+        });
       assert(
-        newest?.order.command.type === state.twice || !lastDecisionStands(detail),
+        counts,
         "the-last-decision-counts",
         `the last decision gives g-twice ${state.twice} first, and its newest open order is ${String(newest?.order.command.type)}`,
       );
