@@ -2455,17 +2455,23 @@ export const makeSessionEngine = Effect.gen(function* () {
         (decision) => decision.mission_epoch === epoch,
       );
       // An order the end closed is one the game never answered, not one that failed.
-      const commands = (yield* repo.listCommandsOfEpoch(epoch)).map((command) =>
+      const asAnswered = <A extends Pick<CommandRecord, "status" | "reason">>(command: A): A =>
         command.status === "failed" && command.reason === MISSION_ENDED
-          ? { ...command, status: "sent" as const, reason: null }
-          : command,
-      );
+          ? { ...command, status: "sent", reason: null }
+          : command;
+      const read = decisions.map((decision) => decision.id);
+      const commands = (yield* repo.listCommandsOfDecisions(read)).map(asAnswered);
+      const others = (yield* repo.countOtherCommands(epoch, read, [
+        "superseded",
+        MISSION_ENDED,
+      ])).map(asAnswered);
       const input: DebriefInput = {
         meta: state.meta,
         world: state.world,
         ...(state.tactical.timeline === undefined ? {} : { timeline: state.tactical.timeline }),
         decisions: [...decisions].reverse(),
         commands,
+        others,
         // A decider at its limit may have older entries the debrief did not read.
         capped: ACTORS.filter(
           (actor) =>

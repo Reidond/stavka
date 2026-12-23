@@ -131,8 +131,9 @@ Models read that as a lost fight, so neither document says it:
   changes on the mission's clock. `replaced_by` says whose order took its
   place, only when the log settles it: an order the game may have refused can
   have replaced nothing. Sergeants' orders are counted apart, and so are those
-  of decisions beyond the number read (`older_order_outcomes`). The native
-  seat's log gives an order's status as stored.
+  of decisions beyond the number read (`older_order_outcomes`): the database
+  counts them, because a mission of a week has more orders than fit in the
+  object's 128 MB. The native seat's log gives an order's status as stored.
 - Both debriefs, with or without a model, also get a `timeline` of what the game
   reported (`Tactical.timeline`, `src/brain/timeline.ts`): who held which base at
   the first report, each base known to change hands or new on the map, squads
