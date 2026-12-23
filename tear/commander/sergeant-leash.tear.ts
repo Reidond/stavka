@@ -23,6 +23,7 @@ type Act =
   | { readonly op: "script"; readonly label: Label }
   | { readonly op: "tick"; readonly contact: boolean }
   | { readonly op: "grant" }
+  /** The Commander asks its sergeants a second after the news. */
   | { readonly op: "wait" };
 
 interface State {
@@ -91,13 +92,11 @@ export default test<Act, State, { stavka: typeof stack }>({
         choice<Act>({ op: "script", label: "fall_back" }),
       ];
     }
-    const out: Choice<Act>[] = [
-      choice<Act>({ op: "tick", contact: true }, 4),
-      choice<Act>({ op: "tick", contact: false }, 1),
-      choice<Act>({ op: "wait" }, 1),
-    ];
-    if (state.game.acked !== null && !state.granted) out.push(choice<Act>({ op: "grant" }, 4));
-    return out;
+    const quiet = choice<Act>({ op: "tick", contact: false });
+    if (state.game.acked === null) return [quiet];
+    // The general orders the attack first; the enemy is met on the way.
+    if (!state.granted) return [quiet, choice<Act>({ op: "grant" }, 4)];
+    return [quiet, choice<Act>({ op: "tick", contact: true }, 4), choice<Act>({ op: "wait" }, 2)];
   },
   act(w, action) {
     const { state } = w;
@@ -109,7 +108,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         state.scripted = true;
         return send({ as: "wait", ms: 0, provider: script(ATTACK, action.label) });
       case "wait":
-        return send({ as: "wait", ms: 400 });
+        return send({ as: "wait", ms: 1_050 });
       case "grant":
         state.granted = true;
         return send({
@@ -139,7 +138,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     for (const command of answered?.commands ?? []) state.unaccepted.push(command.command_id);
     const detail = w.snapshots.stavka.detail as Detail | null;
     if (detail === null) return;
-    // Only a sergeant moves a squad here; the general's next order may replace it unsent.
+    // Only a sergeant moves a squad here.
     for (const { command_id: id, order } of ordered(detail)) {
       if (order.command.type !== "move_group") continue;
       const to = JSON.stringify(order.command.params["destination"]);

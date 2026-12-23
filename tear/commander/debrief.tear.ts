@@ -81,7 +81,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         choice<Act>({ op: "grant", budget: 3, short: true }),
         choice<Act>({ op: "stop", how: "game" }),
       );
-    } else out.push(choice<Act>({ op: "rewrite" }, 2));
+    } else out.push(choice<Act>({ op: "rewrite" }, 5));
     if (!state.left) out.push(choice<Act>({ op: "stop", how: "leaves" }, 2));
     out.push(choice<Act>({ op: "stop", how: "owner" }));
     for (const call of w.calls) {

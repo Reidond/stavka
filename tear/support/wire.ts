@@ -206,7 +206,7 @@ export interface Detail {
       readonly reason: string | null;
     }>;
   }>;
-  /** One row per command of the current epoch, with the latest receipt's status. */
+  /** One row per command that left, of this and earlier epochs, with the latest receipt's status. */
   readonly receipts: ReadonlyArray<{
     readonly command_id: string;
     readonly status: string;
