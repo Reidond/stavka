@@ -1686,6 +1686,8 @@ class StavkaHqSquads
     squad.lessee = "";
     squad.leaseTask = "";
     squad.phase = "idle";
+    // A loan that got too long: the lessee may see it before Suspend does.
+    if (suspended) squad.phase = "suspended";
     Log(squad.id + " is returned by " + lessee + "; it waits for a task.");
     return true;
   }

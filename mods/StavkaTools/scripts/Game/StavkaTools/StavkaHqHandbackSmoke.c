@@ -392,7 +392,10 @@ class StavkaHqHandbackSmoke
     string label = which + ": after the role came back Stavka works on the task again or is offered another Establish option";
     StavkaHqOption option = Establish(hq);
     string work = AtWork();
-    if (wire.Saw("/api/tick", "\"outcome\":\"cancelled\",\"reason\":\"Stavka cancelled it: no HQ layout of Stavka's stands\"}")) endTold = true;
+    string reason = "no HQ layout of Stavka's stands";
+    // The delivery went on through the loan and ended when that got too long.
+    if (outage && !visit && hold >= LENT_SECONDS) reason = "the delivery ended while the commander seat was not Stavka's";
+    if (wire.Saw("/api/tick", "\"outcome\":\"cancelled\",\"reason\":\"Stavka cancelled it: " + reason + "\"}")) endTold = true;
     bool settled = hq.InControl() && (now - phaseAt >= 10 || !TaskLive());
     if (outage && !settled) { Late(now, AGAIN_SECONDS, label, "the seat is not Stavka's again"); return; }
     // Four soldiers finish a layout in seconds: it may be built by now.
