@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# player-server — a throwaway Everon server for the player tool (`pnpm player
+# up`; host/README.md, "Playing it"), on the game host.
+#
+#   test-slot player-server RUN [server parameter...]
+#
+# It plays the playable addon from this checkout with the development addon's
+# scripted commander (mods/StavkaTools/README.md, "A real player takes the
+# commander role") and its reporter: no credentials, no Commander, no
+# deployment. Nobody else can join: it has a network of its own, publishes no
+# port and is not in the game's server browser. It ends when its container is
+# stopped, and holds its test slot until then. Its directory,
+# ~/stavka/test/RUN, stays.
+#
+# The two main bases are always the same, so that a scenario meets the same
+# ground; `-stavkaReportStart random` leaves them to the game.
+#
+# A `-stavkaSmokeHq...` parameter runs that acceptance run in place of the
+# commander handoff, for a run that a player has to watch.
+set -eu
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+run="${1:-}"
+[[ "$run" =~ ^[a-z0-9][a-z0-9-]{0,40}$ ]] || { echo "player-server: a run is lower-case letters, digits and dashes" >&2; exit 64; }
+shift
+for word in "$@"; do
+  [[ "$word" =~ ^-?[A-Za-z0-9_.,]+$ ]] || { echo "player-server: '$word' is not a server parameter" >&2; exit 64; }
+done
+case " $* " in *" -stavkaReportStart "*) ;; *) set -- "$@" -stavkaReportStart US_8215_2181,USSR_2539_7304 ;; esac
+case " $* " in *" -stavkaSmokeHq"*) ;; *) set -- "$@" -stavkaSmokeHqPlayer 1 ;; esac
+root="$HOME/stavka/test/$run"
+[ ! -e "$root" ] || { echo "player-server: $root exists; a run is used once" >&2; exit 65; }
+mkdir -p "$root/addons" "$root/profile"
+cp -r "$repo/mods/Stavka" "$repo/mods/StavkaTools" "$root/addons/"
+exec podman run --rm --name "stavka-player-$run" \
+  -v stavka-reforger-server:/reforger:ro -v "$root/addons:/addons:ro,z" -v "$root/profile:/profile:z" \
+  --entrypoint sh localhost/stavka/reforger-server:latest -c \
+  "cd /reforger && exec ./ArmaReforgerServer -server worlds/MP/CTI_Campaign_HQC_Eden.ent \
+   -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0,FC679038AE413B23 -maxFPS 60 -noBackend -logStats 10000 \
+   -stavkaReport 1 -stavkaSmoke 1 -stavkaSmokeMinutes 60 $*" > "$root/stdout.log" 2>&1
