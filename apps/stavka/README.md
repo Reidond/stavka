@@ -165,6 +165,53 @@ No test runs in a browser, so the measured check is
 `document.documentElement.scrollHeight === clientHeight` on the deployed page at 1280×800,
 1100×760 and 900×700.
 
+## The alarm
+
+`GET /api/operator/alarm` says what keeps the models from commanding the sessions the owner granted.
+The Sessions page shows it above the live sessions, every other page as a chip while something is
+wrong, and the CLI as `stavka alarm`.
+
+A session is watched while it has a grant that has not expired, unless the owner switched it to the
+rules. With no such session nothing is watched, and a stopped server is no trouble. A grant for one
+mission whose requests are used up is told until it is renewed or revoked, also after a switch to the
+rules: the Commander records that switch only for a grant that covers later missions.
+
+| Trouble     | When                                                                          |
+| ----------- | ----------------------------------------------------------------------------- |
+| `commander` | The Commander does not answer. The only one that needs no grant.              |
+| `host`      | The host agent does not answer: the host, its network or the tunnel is down.  |
+| `server`    | The game server is not running.                                               |
+| `bridge`    | A bridge of the server has stopped, which only a restart of the server mends. |
+| `disk`      | `doctor` warns about the host's disk (less than 10 GiB free).                 |
+| `session`   | The game has stopped sending, in a mission that has not ended.                |
+| `grant`     | The grant's requests are used up, or it does not cover the running mission.   |
+| `model`     | No model answers, a reached spend cap included: rules or the game command.    |
+| `sergeants` | The squads' fast model is off for the same reasons.                           |
+
+### An e-mail when nobody looks
+
+The Worker's schedule (`triggers` in `wrangler.jsonc`) makes the same check every two minutes. A run
+that finds a trouble fails with the troubles in its error, so the owner can have Cloudflare send an
+e-mail when no run has succeeded for ten minutes. That also covers a Worker that no longer runs, and
+a restart or a change of the match is over before. The app sends nothing itself and needs no secret
+for it. Once, in the Cloudflare dashboard, **Alerts > Monitors > Create a Monitor**: method
+Threshold, evaluation window 10 minutes, result `< 1`, the owner's e-mail address as destination,
+and this query with the account's id:
+
+```sql
+SELECT COUNT(*) AS value
+FROM logs.workersLogs
+WHERE accountTag = '<account id>'
+  AND scriptName = 'stavka-app'
+  AND invocationType = 'cron'
+  AND logType = 'cf-worker-event'
+  AND level = 'info'
+```
+
+Do not count `events.workersInvocations` instead: this Worker's invocations are sampled there, so a
+few good runs can be missing. Revoke the grant when the evening is over and the server is stopped,
+or the alarm goes on until the grant expires.
+
 ## Live view
 
 The pages poll the operator API; there is no WebSocket, so every read passes the Access gate
