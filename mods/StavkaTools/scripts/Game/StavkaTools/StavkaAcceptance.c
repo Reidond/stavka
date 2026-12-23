@@ -63,6 +63,8 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqRecruitSmoke m_StavkaHqRecruitSmoke;
   protected ref StavkaHqAsideSmoke m_StavkaHqAsideSmoke;
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
+  protected ref StavkaHqAwakeSmoke m_StavkaHqAwakeSmoke;
+  protected ref StavkaEye m_StavkaEye;
   protected ref StavkaReporter m_StavkaReporter;
   protected ref StavkaWireSmoke m_StavkaWireSmoke;
   protected ref StavkaHqErrorsSmoke m_StavkaHqErrorsSmoke;
@@ -85,6 +87,9 @@ modded class SCR_BaseGameMode
     // `-stavkaReport 1`: what the player tool needs to know (StavkaReporter.c),
     // beside any run or none.
     if (StavkaReporter.Requested()) m_StavkaReporter = new StavkaReporter();
+    // `-stavkaSmokeEye 1`, beside a run of the HQ seat: an observer 4 km away
+    // (StavkaEye.c).
+    if (StavkaSmokeRequested() && StavkaEye.Requested()) m_StavkaEye = new StavkaEye();
     // `-stavkaSmoke 1 -stavkaSmokeMatches none|grant`: two matches in this
     // process (StavkaMatchesSmoke.c); super has started the bridge.
     if (StavkaSmokeRequested() && StavkaMatchesSmoke.Requested()) { m_StavkaMatchesSmoke = new StavkaMatchesSmoke(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
@@ -134,6 +139,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqEnds 1`: how the seat's tasks end and what
     // the Commander hears of it (StavkaHqEndsSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqEndsSmoke.Requested()) { m_StavkaHqEndsSmoke = new StavkaHqEndsSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqAwake 1`: the seat's squads with the only
+    // player far away (StavkaHqAwakeSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqAwakeSmoke.Requested()) { m_StavkaHqAwakeSmoke = new StavkaHqAwakeSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqOff 1`: what refused keys and a silent
     // service do to the seat (StavkaOffSmoke.c).
     if (StavkaSmokeRequested() && StavkaOffSmoke.SeatRequested()) { m_StavkaOffSmoke = new StavkaOffSmoke(true); m_StavkaSmokeChecked = true; return; }
@@ -188,6 +196,8 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqRecruitSmoke) m_StavkaHqRecruitSmoke.Update(timeSlice);
     if (m_StavkaHqAsideSmoke) m_StavkaHqAsideSmoke.Update(timeSlice);
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
+    if (m_StavkaHqAwakeSmoke) m_StavkaHqAwakeSmoke.Update(timeSlice);
+    if (m_StavkaEye) m_StavkaEye.Update();
     if (m_StavkaWireSmoke) m_StavkaWireSmoke.Update(timeSlice);
     if (m_StavkaHqErrorsSmoke) m_StavkaHqErrorsSmoke.Update();
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
