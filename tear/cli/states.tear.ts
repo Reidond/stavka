@@ -43,9 +43,9 @@ const MARKS = [
   "2 calls, $0.42 of the $1.00",
   "2 calls, $1.00 of the $1.00",
   "The cost of 1 call was",
-  "it timed out",
+  "it timed out, lost its connection",
   "The cost of 2 calls was",
-  "they timed out",
+  "they timed out, lost their connection",
   "$0.39",
 ] as const;
 type Mark = (typeof MARKS)[number];
@@ -276,13 +276,19 @@ const CASES: Readonly<Record<string, Case>> = {
   "a call of unknown cost": probed(
     "tiers",
     0.42,
-    { "never learned": ["The cost of 1 call was", "it timed out", "$0.39"] },
+    { "never learned": ["The cost of 1 call was", "it timed out, lost its connection", "$0.39"] },
     1,
   ),
   "usage with calls of unknown cost": probed(
     "usage",
     0.42,
-    { "never learned": ["The cost of 2 calls was", "they timed out", "$0.39"] },
+    {
+      "never learned": [
+        "The cost of 2 calls was",
+        "they timed out, lost their connection",
+        "$0.39",
+      ],
+    },
     2,
   ),
   "usage without such calls": probed("usage", 0.42, { "never learned": "not shown" }, 0),

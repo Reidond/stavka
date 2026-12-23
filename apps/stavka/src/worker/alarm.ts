@@ -1,0 +1,129 @@
+import type { SessionSummary } from "@stavka/commander-api";
+import { bridgeStopMessage, bridgeStops } from "@stavka/host-api";
+import { Clock, Duration, Effect } from "effect";
+import { HttpApiBuilder } from "effect/http-api";
+
+import { type Alarm, AppApi, type Trouble } from "../api";
+import { HostAgent } from "./host-agent";
+import { Commander, describeFailure } from "./upstream";
+
+const SESSIONS_TIMEOUT = Duration.seconds(15);
+
+const about = (name: string, message: string): Trouble => ({
+  name,
+  session: null,
+  message,
+  since_ms: null,
+});
+
+/**
+ * What is wrong with a session whose grant should have a model at work, or
+ * `null` for one nobody waits for: no grant, one past its expiry, one for a
+ * mission that has ended, or a session the owner switched to the rules. Of a
+ * grant for one mission the Commander does not say whether the owner chose the
+ * rules or the budget ran out, so a used-up one counts until it is revoked.
+ */
+const sessionTroubles = (summary: SessionSummary, now: number): ReadonlyArray<Trouble> | null => {
+  const { grant, faction } = summary;
+  if (
+    grant === null ||
+    grant.expires_at_ms <= now ||
+    grant.rules === true ||
+    (summary.mission_ended && grant.later_missions !== true)
+  ) {
+    return null;
+  }
+  const session = { session_id: summary.session_id, faction };
+  const name = `${summary.session_id}, ${faction}`;
+  if (grant.ended === "spent" || grant.requests_used >= grant.request_budget) {
+    const message = `${name}: the grant's ${grant.request_budget} requests are used up. No model commands until you renew it; revoke it to go on with the rules.`;
+    return [{ name: "grant", session, message, since_ms: null }];
+  }
+  if (grant.ended !== undefined) {
+    const message = `${name}: the grant does not cover this mission. No model commands until you renew it.`;
+    return [{ name: "grant", session, message, since_ms: null }];
+  }
+  // Between two matches there is nothing to hear from the session.
+  if (summary.mission_ended) return [];
+  // Under a grant with budget the rules play only where the owner chose them.
+  if (summary.mode === "rule") return null;
+  const troubles: Array<Trouble> = [];
+  if (!summary.connected) {
+    troubles.push({
+      name: "session",
+      session,
+      message: `${name}: the game has stopped sending.`,
+      since_ms: summary.last_tick_at_ms,
+    });
+  }
+  if (summary.degraded != null) {
+    troubles.push({
+      name: "model",
+      session,
+      message: `${name}: no model commands: ${summary.degraded.reason}`,
+      since_ms: summary.degraded.since_ms,
+    });
+  }
+  if (summary.sergeants_suspended != null) {
+    troubles.push({
+      name: "sergeants",
+      session,
+      message: `${name}: the squads' fast model is off: ${summary.sergeants_suspended.reason}`,
+      since_ms: summary.sergeants_suspended.since_ms,
+    });
+  }
+  return troubles;
+};
+
+const hostTroubles = Effect.gen(function* () {
+  const host = yield* HostAgent;
+  const server = yield* host.call((agent) => agent.server.status());
+  const troubles =
+    server.state === "running"
+      ? bridgeStops(server).map((stop) => about("bridge", bridgeStopMessage(stop)))
+      : [about("server", `The game server is not running: ${server.state}.`)];
+  const report = yield* host.call((agent) => agent.observe.doctor());
+  const disk = report.findings.find((finding) => finding.name === "disk");
+  return disk === undefined || disk.status === "ok"
+    ? troubles
+    : [...troubles, about("disk", `The game host's disk: ${disk.message}.`)];
+}).pipe(
+  Effect.catch((failure) =>
+    Effect.succeed([about("host", `The game host does not answer: ${failure.message}`)]),
+  ),
+);
+
+/** The host is asked only while a session is watched: without one, a stopped server is no trouble. */
+export const checkAlarm = Effect.gen(function* () {
+  const commander = yield* Commander;
+  const checked_at_ms = yield* Clock.currentTimeMillis;
+  const { sessions } = yield* commander.operator
+    .listSessions()
+    .pipe(Effect.timeout(SESSIONS_TIMEOUT));
+  const watched = [];
+  const troubles: Array<Trouble> = [];
+  for (const summary of sessions) {
+    const found = sessionTroubles(summary, checked_at_ms);
+    if (found === null) continue;
+    watched.push({ session_id: summary.session_id, faction: summary.faction });
+    troubles.push(...found);
+  }
+  if (watched.length > 0) troubles.unshift(...(yield* hostTroubles));
+  return { checked_at_ms, watched, troubles } satisfies Alarm;
+}).pipe(
+  Effect.catch((error) =>
+    Effect.gen(function* () {
+      yield* Effect.logError(`commander call failed: ${describeFailure(error)}`);
+      const checked_at_ms = yield* Clock.currentTimeMillis;
+      const troubles = [about("commander", "The Commander does not answer: no session can go on.")];
+      return { checked_at_ms, watched: [], troubles } satisfies Alarm;
+    }),
+  ),
+);
+
+export const AlarmHandlersLive = HttpApiBuilder.group(AppApi, "alarm", (handlers) =>
+  Effect.gen(function* () {
+    const services = yield* Effect.context<Commander | HostAgent>();
+    return handlers.handle("get", () => Effect.provideContext(checkAlarm, services));
+  }),
+);

@@ -56,6 +56,7 @@ const WranglerConfig = Schema.Struct({
       Schema.Struct({ tag: Schema.String, new_sqlite_classes: Schema.Array(Schema.String) }),
     ),
   ),
+  triggers: Schema.optionalKey(Schema.Struct({ crons: Schema.Array(Schema.String) })),
   vars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   observability: Schema.optionalKey(
     Schema.Struct({
@@ -241,6 +242,11 @@ export const workerOutputConfig = (
     ...(config.routes === undefined
       ? {}
       : { domains: config.routes.map((route) => route.pattern) }),
+    ...(config.triggers === undefined
+      ? {}
+      : {
+          triggers: config.triggers.crons.map((schedule) => ({ type: "scheduled", schedule })),
+        }),
     ...(config.assets === undefined
       ? {}
       : {

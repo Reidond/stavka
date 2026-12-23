@@ -495,7 +495,9 @@ class StavkaRuntime
       string key = winner.GetFactionKey();
       string name = StavkaConfig.DualFaction(key);
       if (key == settings.engineFaction) name = settings.faction;
-      if (name.IsEmpty()) name = key;
+      // The other side goes by its own key where this one has the name it is
+      // usually known by: the Commander reads that name as this side winning.
+      if (name.IsEmpty() || (key != settings.engineFaction && name == settings.faction)) name = key;
       if (!StavkaConfig.StartText(name) || names.Count() >= 8) { summary = "winner " + key + " not reportable"; return ""; }
       if (names.Contains(name)) continue;
       names.Insert(name);

@@ -3,7 +3,7 @@
 ## Repository state
 
 - The workspace was reset on 2026-12-10 and rebuilt since. The implementation from before the reset is preserved in git history at `f4efa4d`. `PRODUCT.md` states what is built and what is not.
-- The rules below are the contract. A rule that names a package, script, workflow, or deployed service that does not exist yet describes the target and applies from the moment that piece is created. On 2026-12-22 these do not exist: Warbench (`@stavka/warbench-core`, `pnpm warbench`), a `@stavka/tasks` command that packs the addon or runs the HQ seat's acceptance runs, and the inference Container for subscription accounts. Do not claim a check passed when its command does not exist.
+- The rules below are the contract. A rule that names a package, script, workflow, or deployed service that does not exist yet describes the target and applies from the moment that piece is created. On 2026-12-22 these do not exist: Warbench (`@stavka/warbench-core`, `pnpm warbench`), a `@stavka/tasks` command that runs the HQ seat's acceptance runs, and the inference Container for subscription accounts. Do not claim a check passed when its command does not exist.
 
 ## Python
 
