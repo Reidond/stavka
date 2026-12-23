@@ -1,10 +1,24 @@
 # Far groups: battalion scale after release 0.1
 
 Design for 30 to 50 groups per match under an engine limit of 128 active AI soldiers. Nothing here
-is built and no game server was run for it. Every claim is marked by how it is known:
+is built. Spikes S2 and S7 ran on 2026-12-23; section 8 has their numbers.
 
-- **measured**: `PRODUCT.md` sections 8 and 13 (S8, S15, S17), `ENGINE_RESEARCH.md` or a captured
-  session in `host/captures`.
+**Recommendation after them (2026-12-23): do not build this plan now.** The engine part works: a
+squad sleeps and wakes with the same group, place and waypoint (S2). Five squads waking at once are
+fast enough but break the 50 ms frame rule (S7). Three things found on the way matter more:
+
+1. No match has come near 128. The longest live one peaked at 32 active AI, and supplies stopped
+   recruitment, never the engine. It had no players on the server, so matches with players are open.
+2. The engine already rests far soldiers. Once anyone is on the server, a soldier more than about
+   1 km from every observer has his AI switched off and no longer counts against the 128, unless he
+   is pinned. He keeps his wounds, ammunition and place. That is most of step 1, for free.
+3. The same rule stops the HQ seat's own squads, which nobody pins. That needs a fix before any
+   work on scale.
+
+Every claim is marked by how it is known:
+
+- **measured**: section 8, `PRODUCT.md` sections 8 and 13 (S8, S15, S17), `ENGINE_RESEARCH.md` or a
+  captured session in `host/captures`.
 - **read**: read in the game's own scripts, build 1.9.0.42 (the build on the game host), not run.
 - **model**: output of the prototype in section 6. It shows the rules are stable, not that their
   constants are right.
@@ -73,7 +87,8 @@ groups only. `StavkaGroups.Refresh` already reads `IsDormant()` and `GetDormantA
 
 Measured limits (S8): the server stops at 128 to 129 AI and `-aiLimit 400` does not raise it. At
 that number, without combat, a frame costs 1.0 to 1.1 ms. With one client and up to 89 AI the live
-server held 59 to 60 FPS. A full load with combat and several players is not measured.
+server held 59 to 60 FPS. A script call does raise the limit, and a full load in combat costs far
+more than an idle one (section 8, both measured without players).
 
 ## 3. How others do it
 
@@ -132,8 +147,10 @@ be real, time of the last shot, contact ids. Strength is not copied: it is
 
 - Losses in data are written with `SetDormantCounts(alive, dead)`. At zero the group is eliminated
   and reported as destroyed, as today.
-- Members come back from the prefab: full health, full ammunition (read). So ammunition and wounds
-  are not carried through a despawn, and we do not pretend to track them. Supplies stay where
+- Members come back from the prefab: full health, full ammunition (measured, S2). They also come
+  back in the prefab's order, so a squad that lost its leader wakes with a leader and without its
+  last man. So ammunition, wounds and roles are not carried through a despawn, and we do not pretend
+  to track them. Supplies stay where
   Conflict keeps them, at bases.
 - A group with an unconscious or bleeding member (`CharacterControllerComponent.IsUnconscious()`,
   the damage manager's `IsBleeding()`) is not despawned until the engine has settled it, at most
@@ -155,7 +172,8 @@ be real, time of the last shot, contact ids. Strength is not copied: it is
 
 ### 4.4 Seizing
 
-The engine cannot count a dormant group, and its timer depends on services and radio links that
+The engine cannot count a dormant group (measured: a capture at 27% fell to 0 within 3 s of the squad
+going to sleep and began again when it woke), and its timer depends on services and radio links that
 change during a match: one squad took Moss Hill in 103 s and two in about 30 s (S15, measured),
 where the bare formula gives 35 s and 5 s. So the addon does not imitate it. A far group that
 arrives at a base it must seize, with no living enemy far group there, is spawned with importance
@@ -173,11 +191,11 @@ group exists before an observer has come near is spike S6; if not, the addon kee
 - **Binoculars and scopes.** A player with optics raised gets a watch cone: 1500 m, 10 degrees to
   each side (assumed). Far groups inside it with clear terrain between are spawned. First choice is
   the engine's far observer (spike S4); the fallback is a cone test in the addon.
-- **A driver at 100 km/h.** He covers 600 m in 21.6 s. One squad needs about 4 s (six members at
-  2 Hz plus the roughly 1 s the engine takes to hand over agents, measured in `ENGINE_RESEARCH.md`),
-  five squads about 16 s. That is too close, so a moving player's observer is placed ahead of him
-  by 10 s of travel: 278 m at 100 km/h.
-- **Helicopters.** The same lead: 550 m at 55 m/s (assumed). Above 300 m over ground the ring
+- **A driver at 100 km/h.** He covers 600 m in 21.6 s. Five squads need under 5 s, because the
+  queue serves the groups side by side (S7), and were complete with him 430 m away. A moving
+  player's observer is placed ahead of him by 5 s of travel: 140 m at 100 km/h.
+- **Helicopters.** Five squads were complete at 300 m from an observer at 55 m/s. The same lead:
+  275 m. Above 300 m over ground the ring
   grows to 1200 m, since nothing hides a squad from above. This is the expensive case.
 - **Sound.** A data fight is silent. A player 900 m from it hears nothing where gunfire would have
   carried (range not measured). We accept this for steps 1 to 4 and ask the owner (question 1).
@@ -196,14 +214,17 @@ group exists before an observer has come near is spike S6; if not, the addon kee
   gradual approach (the engine's very-near block). Inside 300 m with a clear line from a player,
   try up to eight spots without one, then wait up to 10 s. General Staff's rule is the same 300 m.
 - **Partial strength.** Members arrive one per dispatch. The row reports the group's alive total,
-  dormant and live together, so strength never dips (S2 checks how the counts move meanwhile). The
-  current order is applied again when the last member exists.
+  dormant and live together, so strength never dips. The addon does not do this today: the engine
+  drops its dormant count with the first member, and a squad of six was reported as 1, 3, 5, 6 over
+  3 s with a false casualty event (measured). The current order is applied again when the last
+  member exists.
 - **Leaving.** Not while in contact or within 60 s of the last shot, not while a member is
   wounded, not while a player is inside 800 m or watching. A player who follows a group therefore
   never sees it go.
 - **Eviction.** The engine may despawn a low-importance group to make room
   (`SCR_AIGroup.DespawnMembersFromC`). The addon must accept `IsDormant()` turning true under it
-  and move the record to `far`.
+  and move the record to `far`. Do not count on it: with the limit full, five CRITICAL sleepers got
+  no soldier in 40 s while LOW squads stayed (measured, no observer). The addon must make the room.
 - **Importance.** Real because a player is within 300 m, or seizing: HIGH. Other real squads:
   NORMAL. FIA patrols keep the stock LOW. Player groups are CRITICAL in stock.
 
@@ -350,17 +371,90 @@ squad waits up to a minute in the worst one.
 
 ### Spikes, in the game, before any step
 
-They need the game host. S2 and S7 go first: they are the two that can stop the plan.
+They need the game host. S2 and S7 went first: they are the two that can stop the plan. Their
+results are below the table.
 
-|     | Run                                                                                                   | Measure                                                                                | If it fails                                                                                                                                    |
-| --- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| S1  | `SetLimitOfActiveAIs` at 160 and 200, and 128 as it is, each with two clients and a fight             | Frame time, server FPS, whether the limit moves at all (S8 saw `-aiLimit 400` ignored) | Nothing stops. The plan assumes 128; if 128 in combat already costs too much, the budget of section 7 shrinks to what this allows.             |
-| S2  | Spawn a squad, `DespawnMembers()`, `SetDormantCounts(3, 3)`, move the entity 500 m, `RequestSpawn()`  | Three members, at the new place, same group id, time to complete                       | **Stops D1.** Fall back to delete and recreate as General Staff does, with ids kept in the record. If that also loses identity, stop the plan. |
-| S3  | 40 dormant groups, transforms written every 25 m of travel                                            | Server frame time and bandwidth per client                                             | Write transforms only at spawn                                                                                                                 |
-| S4  | A client looks through binoculars at a dormant patrol 1000 m away on a dedicated server               | Whether it spawns                                                                      | Use the cone test in the addon                                                                                                                 |
-| S5  | The calibration fights of section 6                                                                   | Losses, durations                                                                      | Add terms; if no fit within 25%, far fights are too unfair to ship: **stop at step 2**                                                         |
-| S6  | A squad spawned on arrival at a base with no player within 2 km; a patrol point nobody has approached | Capture completes; whether the patrol group exists dormant                             | Keep garrison counts in the addon                                                                                                              |
-| S7  | `RequestSpawn` for 1, 3 and 5 squads at once with two clients 400 m away                              | Time to last member, worst frame, client bandwidth                                     | **Stops the plan** above 10 s a squad or with frames over 50 ms; else set the lead time from it                                                |
+|     | Run                                                                                                   | Measure                                                                        | If it fails                                                                                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | `SetLimitOfActiveAIs` at 160 and 200, and 128 as it is, each with two clients and a fight             | Frame time, server FPS (that the limit moves is now measured, without clients) | Nothing stops. The plan assumes 128; if 128 in combat already costs too much, the budget of section 7 shrinks to what this allows.             |
+| S2  | Spawn a squad, `DespawnMembers()`, `SetDormantCounts(3, 3)`, move the entity 500 m, `RequestSpawn()`  | Three members, at the new place, same group id, time to complete               | **Stops D1.** Fall back to delete and recreate as General Staff does, with ids kept in the record. If that also loses identity, stop the plan. |
+| S3  | 40 dormant groups, transforms written every 25 m of travel                                            | Server frame time and bandwidth per client                                     | Write transforms only at spawn                                                                                                                 |
+| S4  | A client looks through binoculars at a dormant patrol 1000 m away on a dedicated server               | Whether it spawns                                                              | Use the cone test in the addon                                                                                                                 |
+| S5  | The calibration fights of section 6                                                                   | Losses, durations                                                              | Add terms; if no fit within 25%, far fights are too unfair to ship: **stop at step 2**                                                         |
+| S6  | A squad spawned on arrival at a base with no player within 2 km; a patrol point nobody has approached | Capture completes; whether the patrol group exists dormant                     | Keep garrison counts in the addon                                                                                                              |
+| S7  | `RequestSpawn` for 1, 3 and 5 squads at once with two clients 400 m away                              | Time to last member, worst frame, client bandwidth                             | **Stops the plan** above 10 s a squad or with frames over 50 ms; else set the lead time from it                                                |
+
+### Results of S2 and S7, 2026-12-23
+
+Game 1.9.0.42, build 26634883, Everon, throwaway servers on one cloud machine (4 virtual CPUs, 8 GB)
+at a 60 FPS cap. No client was connected. A "player" here is an observer the script places
+(`ObserversSystem.InsertObserverSP`), so what a real client sees and receives is not measured.
+
+**S2 passes.** Times are from `RequestSpawn` to the last soldier.
+
+| Round trip                                        | Runs | Soldiers back | Off the place | Last soldier | Group entity, network id, prefab, callsign, waypoint |
+| ------------------------------------------------- | ---- | ------------- | ------------- | ------------ | ---------------------------------------------------- |
+| As written: 6 to (3, 3), moved 500 m              | 5    | 3             | 0 to 8 m      | 1.3 to 1.8 s | All kept                                             |
+| 4 of 4, not moved                                 | 4    | 4             | 10 to 15 m    | 1.7 s        | All kept                                             |
+| 4 to (3, 1), moved 500 m, members pinned at LOD 0 | 4    | 3             | 0 to 8 m      | 1.7 s        | All kept                                             |
+| Leader killed first, 3 of 4, not moved            | 2    | 3             | 1 to 9 m      | 1.2 s        | All kept; a new leader stands in the group           |
+| Fallback: delete, create again with 3             | 3    | 3             | 0 to 8 m      | 1.2 to 1.7 s | Only the prefab; the waypoint must be given again    |
+
+- Woken squads took up the old waypoint by themselves and walked 50 to 92 m in the next 30 s (14 of 14;
+  in one more run the test put the waypoint at the edge of the map).
+- Not kept: a machine gunner at 50% health came back at 100%, and a grenadier stripped to 3 magazines
+  and grenades had 25 again.
+- The soldiers are gone in the same frame and the active count follows within a second.
+- The fallback works but costs every id, so there is no reason to use it.
+
+**S7 is on the edge.** Squads of six at a new place, observer 400 m away, four runs a cell (in the
+first run of one squad the test put the observer 12 km away). The 90 extra soldiers of the full world
+stood far off with their AI at rest, as shown below.
+
+| Squads at once | Last soldier, empty world | Worst frame | Last soldier, full world | Worst frame |
+| -------------- | ------------------------- | ----------- | ------------------------ | ----------- |
+| 1              | 3.4 to 4.1 s              | 24 to 40 ms | 2.6 to 3.6 s             | 30 to 42 ms |
+| 3              | 3.7 to 4.2 s              | 37 to 49 ms | 3.6 to 4.2 s             | 40 to 44 ms |
+| 5              | 4.1 to 4.7 s              | 45 to 55 ms | 4.2 to 4.6 s             | 65 to 87 ms |
+
+- Time is far below the 10 s. Five squads broke the 50 ms rule: one frame in two of four runs in the
+  empty world, four to six frames in every run in the full one. Three at once never did. Server FPS
+  had a median of 60.0 and a lowest five-second mean of 57.4 and 53.8. So: wake at most three squads
+  at once.
+- The engine queue is the right tool. A whole squad per dispatch (`SetPartialFillEnabled(false)`)
+  took 1.1 to 2.6 s for five squads with frames of 109 to 224 ms. `SpawnMembers()` left squads empty
+  for a minute in 11 of 14 runs with three or five squads.
+- Client bandwidth is **open**. It needs two real clients.
+
+**What the plan relied on and nobody had measured**
+
+| Question                                     | Answer                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does the AI limit go down?                   | Yes, and waiting groups take the room at once: 128 fell to 106 a second after 30 soldiers slept and was 130 again 24 s later. The sleepers then could not wake.                                                                                                                                                                                                      |
+| Does a sleeping squad count for a base?      | No. The capture timer went from 27% to 0 within 3 s. After waking it began again, and the base fell 46 s later. Whether an enemy takes a base held only by sleepers is open: four soldiers 25 m from it did not in 90 s, and the run does not show why.                                                                                                              |
+| Does a squad pop into view?                  | With the 600 m ring, one and five squads were complete with a walker at 587 and 530 m, a car at 472 and 430 m, and a helicopter at 351 and 298 m. A standing man has a clear line to another in 9% of random pairs at 600 m, 14% at 400 m and 18% at 300 m. So sometimes yes. `RequestSpawn` has no near-player block; that is only in the engine's distance policy. |
+| Stavka's direct squads (`StavkaGroups`)      | Strength stays right while asleep. The place in the row stays the old one until the squad wakes. On waking strength reads 1, 3, 5, 6 over 3 s, with one false casualty event.                                                                                                                                                                                        |
+| Stavka's HQ squads (`StavkaHqSquads`)        | A sleeping squad is booked as lost within a second and a new one is bought for 300 supplies. Awake again it is idle within 2 s and free for an order; one got its old task back.                                                                                                                                                                                     |
+| The game's HQ Commander task                 | It stays open. The squad only loses its place on it.                                                                                                                                                                                                                                                                                                                 |
+| Do the importance shares (50, 70, 90%) hold? | Not for `RequestSpawn`: NORMAL squads filled all 128, and LOW patrols appeared with 64 active.                                                                                                                                                                                                                                                                       |
+
+**The engine rests far soldiers already.** Six squads with a move order, the observer at one distance
+for 20 s at a time:
+
+| Observer                 | Four plain squads                      | Two squads pinned at LOD 0 | Counted against the limit |
+| ------------------------ | -------------------------------------- | -------------------------- | ------------------------- |
+| None on the server       | Walk 67 to 75 m                        | Walk                       | 24 of 24                  |
+| 5000, 3000, 2000, 1500 m | **Stand still, AI off, LOD 10**        | Walk                       | 8 of 24                   |
+| 1000 m                   | One stands, the three nearer ones walk | Walk                       | 20 of 24                  |
+| 700, 400 m               | Walk                                   | Walk                       | 24 of 24                  |
+
+`StavkaGroups` pins the direct squads. Nothing pins the HQ seat's. With the seat's own code, four
+squads on the march stopped (0 m in 30 s) when the only observer was 4 km away, and walked again
+with it at 400 m. None of the three live matches of 2026-12-23 had a player, so none could show this.
+
+**The limit can be raised.** `SetLimitOfActiveAIs(200)` gave 202 active soldiers. Standing and walking:
+56 to 60 FPS. In a fight kept going everywhere at once: 45 to 60 FPS with 128, 23 to 45 with 200.
+A player would feel the second.
 
 ### Steps
 
@@ -395,8 +489,14 @@ engine's AI limit.
   queue. Kept as the fallback of spike S2.
 - **Seize as data and set the owner from the addon.** Cheaper by a few soldiers. It breaks the
   ownership rule and guesses a timer the engine computes from live state.
-- **Raise the AI limit and skip all this.** S8 measured 128 AI without combat. Fifty groups are
-  300 soldiers before garrisons. Even if S1 finds room, it is not threefold.
+- **Raise the AI limit and skip all this.** One call does it (section 8). It is the first thing to try
+  if a match with players ever meets the limit, at about 160 and after S1 with real clients: 200
+  soldiers all fighting pulled the server down to 23 FPS. Fifty groups are 300 soldiers before
+  garrisons, so it does not replace this plan for that goal.
+- **Leave far soldiers to the engine.** Do not pin a direct squad that holds ground with no player
+  within 1 km. It stops counting against the limit and keeps its soldiers, wounds and ammunition,
+  with no record to keep. It cannot march, fight or hold a base's timer that way, as a dormant group
+  cannot. Better than step 1 as written.
 
 ## 10. Open questions for the owner
 
@@ -404,8 +504,8 @@ engine's AI limit.
    steps 1 to 4. Then try an "earshot" reason at 1200 m with LOW importance, first to be evicted._
 2. **Budget full.** Refuse the farthest spawn or evict another group? _Recommend evict the farthest
    NORMAL or LOW group and never refuse inside 300 m._
-3. **The 128 limit.** Raise it if S1 shows room? _Recommend only after S1 with players and combat,
-   and as tuning. The design must hold at 128._
+3. **The 128 limit.** Raise it if S1 shows room? _Recommend only when a match with players has met
+   it, and only after S1 with players and combat. The design must hold at 128._
 4. **HQ seat squads.** They belong to the stock game. Make them far groups too? _Recommend no
    until step 5. Until then they are real and counted._
 5. **Restart.** Should a match survive a server restart? _Recommend deciding at step 6. Today it
@@ -419,4 +519,5 @@ engine's AI limit.
    _Recommend yes. Fix the real driving, and far groups follow._
 
 Evidence, outside Git on the machine that wrote this: `out/far-groups/` (prototype, results,
-capture figures, public sources) and `out/game-1.9.0.42/` (the game scripts quoted above).
+capture figures, public sources), `out/game-1.9.0.42/` (the game scripts quoted above) and
+`out/far-lab/` (the spikes' code and every run of 2026-12-23).
