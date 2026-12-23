@@ -189,6 +189,13 @@ drops the waypoint of a defend it cannot walk to as well (issue 73, a squad
 defend whose post the squad reached completes when its waypoint goes,
 wherever the squad stands then.
 
+The waypoints of a move, a sweep and a patrol complete on the squad's leader
+(`EAIWaypointCompletionType.Leader`), whose place is the squad's place here. The
+game's own complete on any member: a soldier left behind at a base ended every
+later move to that base within two seconds, and with the squad still far away
+the order failed as `destination_not_reached`. The game's attack and defend
+waypoints do not complete on any member, and stay as they are.
+
 A spawn that names an objective (`target_objective`) or `behavior: defend`
 gives its squad a first order under the spawn's own command id. The spawn's
 receipt answers for it; the squad reads `moving` or `defending` until that
@@ -621,6 +628,23 @@ server's log and the client's:
 [Stavka] HQ intent for this player (US): Take Laruns, then the relay on the hill.
 ```
 
+**What the AI does.** Under that line the same players read where their side's
+squads and truck are going and, for three minutes after a purchase, what it cost
+and what the base has left:
+
+```text
+Squads: 2 to Levie, 1 taking Laruns, 1 holding Morton, 1 waiting. Truck: on its way to build a base toward Levie. New squad: 300 supplies from Levie, 585 left there.
+```
+
+The addon puts it together from its own state (`StavkaHqReport`); no word of it
+is the model's, and nothing is marked on the map. An empty line parts it from the
+general's sentence, and both stand in a shaded box at the header's right edge,
+because snow and bare rock are as white on the map as the words. It goes the way of the
+general's line, so the other side's machines never have it, and there is none
+while Stavka is not in control. A squad that a player leads or ordered is left
+out. What is left is the stock right after the purchase; how much of it stays
+for the players is under "What stays for the players".
+
 **What the players are told.** A player whose side Stavka commands, or fights,
 sees the game's own popup (`SCR_PopUpNotification`, the one of a new
 objective), for 8 s:
@@ -956,6 +980,18 @@ change, the task's completion and the victory.
   (32 soldiers, eight squads). The engine gives its lowest tier, ambient
   patrols, half of the limit, so two seats leave that half alone. A build's crew
   is not held back by this.
+- **Awake far from the players.** As soon as one player is on the server, the
+  engine switches off every soldier more than about 1 km from all players (the
+  maximum AI LOD): no walking, no shooting. Such a soldier does not count in a
+  base's seizing area, and the game deletes them when a side captures that base
+  (`SCR_SeizingComponent.IsDisabledAI`). So each second Stavka pins the soldiers
+  of every squad the seat has to LOD 0 (`StavkaHqSquads.StayAwake`,
+  `AIAgent.SetPermanentLOD`), as it does for direct squads: while they walk,
+  hold, wait or are on lease, and also while the seat is lent. A soldier who
+  leaves the squad gets the old value back within a second. So do a squad a
+  player has, and all squads when a player takes the seat or Stavka stops. A
+  delivery's own switch ("Logistics" below) is another one: neither undoes the
+  other.
 - **Barracks gates.** At a barracks it applies every gate of the stock
   barracks request (`SCR_CatalogEntitySpawnerComponent.GetRequestState` and
   `PerformSpawn`) that does not need a requesting player:
@@ -1753,7 +1789,9 @@ member's distance to it.
 The leased members are kept out of the engine's maximum AI LOD while
 logistics holds them (`AIAgent.PreventMaxLOD`, as `SCR_ResupplyTaskSolver`
 does), and each is allowed again once when the delivery stops, the lease ends
-or goes back.
+or goes back. The seat keeps its squads awake all the time by a switch of its
+own ("AI squads for the HQ seat", "Awake far from the players"), so a crew is
+awake in every stage, also before it boards and while it builds.
 
 Every 30 s while logistics holds the lease it prints one capacity line:
 

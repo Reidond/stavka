@@ -71,6 +71,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
+| `-stavkaSmokeHqAwake 1` | Squads far from every player | `stavka-hq-awake-smoke-result.json` |
 | `-stavkaSmokeHqErrors 1` | What one script error costs | `stavka-hq-errors-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
@@ -90,13 +91,14 @@ again, the manpower of a spawn whose squad is destroyed, ordered or despawned
 while it forms up, that eight squads asked for under an engine AI limit of 40
 and one asked for in its last tenth leave a player's barracks open, what a base
 out of radio range says with and without a squad at it, that a squad at its
-first objective reads `idle`, and that an enemy killed 700 m from every squad
-stays a contact. Last, a 409 stops the bridge while two squads capture a base:
-the capture ends, the base asks for a player again and is not taken in the next
-45 s. Then a registry of its own places antennas: at a base where the engine
-finds no clear ground for ten seconds, and at one whose antenna is deleted. No
-client is connected, so an enemy player's absence from `player_count` is not
-shown.
+first objective reads `idle`, that an enemy killed 700 m from every squad stays
+a contact, and that a move to a place where one of the squad's soldiers already
+stands lasts until its leader is there. Last, a 409 stops the bridge while two
+squads capture a base: the capture ends, the base asks for a player again and is
+not taken in the next 45 s. Then a registry of its own places antennas: at a
+base where the engine finds no clear ground for ten seconds, and at one whose
+antenna is deleted. No client is connected, so an enemy player's absence from
+`player_count` is not shown.
 
 ## A service that refuses or does not answer
 
@@ -592,15 +594,16 @@ that:
 - a squad on its way that left its first soldier behind (the others are moved on)
   keeps its order. It walks out of the base first: when somebody takes a base, the
   game deletes the soldiers in it whose AI is switched off;
-- a squad on its way that stands still (its soldiers' AI is switched off) gets one
-  new order after 120 s and leaves the task after 120 s more.
+- a squad on its way that stands still (its soldiers' AI is switched off, and the
+  seat's own switch held back) gets one new order after 120 s and leaves the task
+  after 120 s more.
 
 The crew that leaves its truck is checked in the handback run (case `drive`).
 
 ## A waypoint that goes before the squad is there
 
 `-stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about fourteen minutes, with no
+`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about twelve minutes, with no
 player. The seat's own code recruits one squad. A failed move is simulated with
 the call and the reason the game uses for one; the last case is the game's own.
 It checks that:
@@ -613,11 +616,14 @@ It checks that:
 - when one soldier stands at the waypoint and the others are 200 m behind, the
   game completes the waypoint, the squad has arrived, and the others follow into
   the seizing area;
-- a squad whose AI the engine has switched off (the maximum LOD is set) still has
-  the same order after 135 s;
 - a squad that an enemy squad pins on its way (nobody can be hurt, and both are put
   back when they leave their places) still has its task after 270 s. That a squad
   that only stands still leaves it is checked in the lapse run.
+
+There is no case for a squad on its way whose AI the engine has switched off. The
+seat wakes its squads every second (`StavkaHqSquads.StayAwake`), also when the
+engine's AI limit is full (measured: 16 sleeping soldiers, all awake within a
+second under a limit of 4), so none stays that way.
 
 ## Where squads are recruited after the first control point
 
@@ -635,6 +641,9 @@ made on the base nearest that point. The seat's own code recruits. It checks tha
 - a control point that is short, out of radio contact, or that somebody fights
   for is left out; a far one pays when the HQ cannot, but no crew for a truck
   nearer to the HQ;
+- the side's players read where its squads are going and, after a purchase, what
+  it cost and what the base has left; the other side's players read nothing of
+  it, and nobody does while a player commands;
 - the game's own barracks sells no squad;
 - a refusal for supplies names every base that was asked.
 
@@ -655,6 +664,33 @@ a place players respawn at, and must get there within a minute. Nothing harms th
 teams, so the map's own mines on the way do not count. It also logs how many of
 the places round the respawn point the game's own search accepts at the
 waterline, on a slope or off the navmesh.
+
+## Squads far from every player
+
+`-stavkaSmoke 1 -stavkaSmokeHqAwake 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqAwakeSmoke.c` on Conflict HQ Commander, about seven minutes, with no
+player. A server without a player has no observer, and then the engine keeps
+every soldier awake; so one of its own observers stands 4 km or more from the
+squads all the time, as a player there would. The seat's own code recruits four
+squads and sends them. The run chooses where a squad meets an enemy and which base it
+holds, makes the last step of a capture with the game's own call, and takes the
+seat with an id no player has. It checks that:
+
+- the squads walk to their tasks;
+- a squad on its way, and a squad that holds a base, shoot back at an enemy squad
+  in sight, which the run keeps awake (shots are the rounds that leave the
+  magazines; the game's own event comes only for players);
+- the game does not delete a garrison when its base is captured;
+- a squad a delivery takes and lets go of stays awake;
+- a soldier who leaves a squad gets their own LOD back, and so do all when a
+  player takes the seat or Stavka stops; they wake up when the seat comes back;
+- no soldier, also one who spawned late, was switched off for more than 3 s while
+  the seat had the squad.
+
+`-stavkaSmokeEye 1` puts the same observer beside any other run of the HQ seat
+(`StavkaEye.c`). The log then says every 30 s how long a soldier was switched
+off, by what the squad did: `[StavkaEye] 12 soldiers seen, the longest switched
+off 1 s, …; moving 1 s, logistics to_site 0 s, construction building 0 s`.
 
 ## What players are told about who commands
 

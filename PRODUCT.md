@@ -674,7 +674,9 @@ general is the only decider. No rules, no sergeants and no squad orders run.
 ### 5.4 Memory, log and replay
 
 - **Working** — a compact rendering of current state: objectives, groups,
-  contacts with age and confidence, reserve, pending orders.
+  contacts with age and confidence, reserve, pending orders. Of more than 64
+  contacts the general is shown the 64 nearest to its squads and a count of
+  the others; the counts near a base and a squad are of all of them.
 - **Short-term** — recent decisions and their outcomes.
 - **Log** — every decision in full, for the general and the sergeants:
   trigger, input, raw output, intent, validated orders, rejections, exact
@@ -1089,17 +1091,18 @@ faction's players see it in their task list and on the map. While the bridge is
 healthy the game's automatic fill is paused for that faction. Everything the
 direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
-the model's intent in one line under it, and the side's players get a popup when
-Stavka takes, hands over or takes back the seat, and at a spawn with what the
-general wants if that is new. The other side is told once that Stavka commands
-its enemy, and never what the general wants.
+the model's intent in one line under it, and below that, in the addon's own
+words, where its squads and truck are going and what a squad it bought just now cost.
+The side's players get a popup when Stavka takes, hands over or takes back the
+seat, and at a spawn with what the general wants if that is new. The other side
+is told once that Stavka commands its enemy, and never what the general wants.
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.
 
 | Option | What it adds |
 |---|---|
-| `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and the last tenth of the engine's 128 AI limit is left to the soldiers players recruit. A squad stands up beside the players' respawn point, at least 25 m from every place they spawn at. One squad holds a base that was taken, until it is lost or a task finds no other squad |
+| `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and the last tenth of the engine's 128 AI limit is left to the soldiers players recruit. The engine switches off soldiers more than about 1 km from every player; a seat's squads stay awake. A squad stands up beside the players' respawn point, at least 25 m from every place they spawn at. One squad holds a base that was taken, until it is lost or a task finds no other squad |
 | `hq_construction` | A second kind of task, Establish. The faction's starter engineer truck (800 supplies) is driven to a site by an AI crew, the game's own HQ composition is placed for 500 supplies from the truck, and the crew builds it. That extends the radio network, which harbours never do. Where the game's rules allow it, the site is one from which the new base's own radio reaches a control point, and the option says so. A short truck is loaded at a held base first. One live Establish task per side. Once a player of the side has deployed, the starter truck is left to the players for the first five minutes of the match, or two when the side has no base in reach. |
 | `hq_dual` | Two commanders in one game process: the US seat as `BLUFOR` and the USSR seat as `OPFOR`, each with its own grant, state and stop |
 

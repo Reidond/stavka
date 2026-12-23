@@ -111,6 +111,9 @@ class StavkaHqSquad
   // Who holds it on lease (phase leased) and for which Establish task.
   string lessee;
   string leaseTask;
+  // Its soldiers that Stavka keeps awake (StayAwake), and the permanent LOD
+  // each had before.
+  ref map<AIAgent, int> awake = new map<AIAgent, int>();
 }
 
 // One recruitment and its charge, as the engine reported the payer's supplies.
@@ -118,6 +121,9 @@ class StavkaHqRecruit
 {
   string squadId;
   string payer;
+  // The payer as players know it, and when it paid.
+  string payerName;
+  float at;
   int price;
   float before;
   float after;
@@ -509,6 +515,7 @@ class StavkaHqSquads
     // Facts first, no orders.
     ObserveTasks();
     ObserveSquads(now);
+    StayAwake(hq.seat != "player");
     if (!InControl(hq))
     {
       string why = "Stavka is not in control of the seat";
@@ -1763,6 +1770,8 @@ class StavkaHqSquads
     StavkaHqRecruit paidFor = new StavkaHqRecruit();
     paidFor.squadId = squad.id;
     paidFor.payer = BaseLabel(source);
+    paidFor.payerName = StavkaHqReport.Place(source, faction);
+    paidFor.at = now;
     paidFor.price = cost;
     paidFor.before = before;
     paidFor.after = after;
@@ -2104,8 +2113,46 @@ class StavkaHqSquads
       ClearOwn(squad);
       if (squad.phase == "leased") EndLease(squad, "released");
     }
+    StayAwake(false);
     Capacity();
     Log("off (" + why + "); " + cleared.ToString() + " Stavka waypoints removed. " + squads.Count().ToString() + " squads stay in the world as the faction's AI; " + spent.ToString() + " supplies were spent and nothing is refunded.");
+  }
+
+  // ---------------------------------------------------------------- awake
+
+  // With no player within about 1 km the engine puts a soldier to sleep (the
+  // maximum LOD): they do not walk or shoot back, do not count in a seizing
+  // area, and the game deletes them there when a side takes the base
+  // (SCR_CampaignSeizingComponent). So the seat's soldiers keep the LOD of a
+  // player's surroundings, as direct squads do (StavkaGroups.KeepNativeAIActive),
+  // whatever they do and whoever has them on lease. Every tick, because they
+  // spawn one by one and the game's own transport unit takes the pin off.
+  // A delivery's PreventMaxLOD and AllowMaxLOD (StavkaHqLogistics) are another
+  // switch and change nothing here.
+  // Soldiers who are no longer the seat's get back the LOD they had: `ours` is
+  // false when a player has the seat or this executor stops.
+  void StayAwake(bool ours)
+  {
+    foreach (StavkaHqSquad squad : squads)
+    {
+      map<AIAgent, int> awake = new map<AIAgent, int>();
+      array<AIAgent> agents = {};
+      if (ours && squad.group && squad.phase != "player") squad.group.GetAgents(agents);
+      foreach (AIAgent agent : agents)
+      {
+        if (!agent) continue;
+        int before;
+        if (!squad.awake.Find(agent, before)) before = agent.GetPermanentLOD();
+        awake.Set(agent, before);
+        agent.SetPermanentLOD(0);
+        agent.ActivateAI();
+      }
+      foreach (AIAgent kept, int previous : squad.awake)
+      {
+        if (kept && !awake.Contains(kept)) kept.SetPermanentLOD(previous);
+      }
+      squad.awake = awake;
+    }
   }
 
   // ---------------------------------------------------------------- telemetry
