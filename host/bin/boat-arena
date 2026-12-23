@@ -19,7 +19,8 @@
 #   --limit   seconds the game may take from its start (default 900)
 #   --world   default {9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent
 #   --mods    directory with Stavka and StavkaTools (default: this checkout's)
-#   --config  a placeholder stavka.json for the profile, without credentials
+#   --config  a stavka.json for the profile, with the word placeholder for each
+#             credential
 #   --until   end at a console.log line that matches, not at the result file
 #   --out     a new directory for the evidence (default out/arena/<run>)
 #   --keep    leave the machine for more runs, an hour past this run's limit
@@ -132,8 +133,8 @@ fi
 for addon in Stavka StavkaTools; do
   [ -f "$mods/$addon/addon.gproj" ] || die "no $addon/addon.gproj in $mods"
 done
-[ -z "$config" ] || ! grep -Eq '"(api_key|access_client_id|access_client_secret)"[[:space:]]*:[[:space:]]*"[^"]' "$config" \
-  || die "$config holds credentials; they never go to a Boat machine"
+[ -z "$config" ] || jq -e '[.api_key, .access_client_id, .access_client_secret] | all(. == null or . == "" or . == "placeholder")' "$config" >/dev/null \
+  || die "$config holds credentials (or is not JSON); they never go to a Boat machine. Write \"placeholder\" for each"
 out="${out:-$repo/out/arena/$run}"
 [ ! -e "$out" ] || die "$out exists"
 [ -n "$on" ] || starts
@@ -194,10 +195,26 @@ fi
 echo "boat-arena: run $run starts on $box after $SECONDS s" >&2
 said="$(boat files put "$box" "$out/send.tgz" "/home/user/$run/send.tgz" --json 2>&1)" || die "could not copy the addons to $box: $said"
 rm -f "$out/send.tgz"
-on_machine 'cd "/home/user/$0" && tar -xzf send.tgz && exec bash run.sh "arena-$0" "$@"' "$run" \
+# Detached: a long run outlives a connection that breaks.
+# shellcheck disable=SC2016
+on_machine 'cd "/home/user/$0" && tar -xzf send.tgz && { setsid nohup bash -c "$1" "$0" "${@:2}" >run.log 2>&1 </dev/null & }' "$run" \
+  'bash run.sh "arena-$0" "$@"; echo "$?" >exit' \
   "$limit" "$until" "$image" -server "$world" -profile /profile -addonsDir /addons \
-  -addons 6A4B4D6187F605E0,FC679038AE413B23 -maxFPS 60 -noBackend -logStats 5000 "$@"
-[ "$?" != 2 ] || die "the run did not start on $box"
+  -addons 6A4B4D6187F605E0,FC679038AE413B23 -maxFPS 60 -noBackend -logStats 5000 "$@" \
+  || die "could not start the run on $box"
+code=""; lost=0
+while [ -z "$code" ]; do
+  # shellcheck disable=SC2016
+  boat exec "$box" --timeout 55 --json -- bash -c 'cd "/home/user/$0" || exit; for _ in $(seq 40); do [ ! -s exit ] || break; sleep 1; done; echo "at:$(cat exit 2>/dev/null)"' "$run" \
+    >"$out/said" 2>/dev/null & wait "$!"
+  said="$(jq -r '.stdout // empty' "$out/said" 2>/dev/null)"
+  case "$said" in
+    at:*) lost=0; code="${said#at:}" ;;
+    *) lost=$((lost + 1)); [ "$lost" -lt 40 ] || die "no answer from $box for ten minutes"; sleep 15 & wait "$!" ;;
+  esac
+done
+rm -f "$out/said"
+[ "$code" != 2 ] || { on_machine 'cat "/home/user/$0/run.log"' "$run"; die "the run did not start on $box"; }
 said="$(boat files get "$box" "/home/user/$run/back.tgz" "$out/back.tgz" --json 2>&1)" && tar -xzf "$out/back.tgz" -C "$out" \
   || die "no evidence came back from $box: $said"
 rm -f "$out/back.tgz"
