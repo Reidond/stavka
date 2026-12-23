@@ -305,6 +305,10 @@ class StavkaHqConstruction
   // CONSTRUCTION_TRUCK_BUILDING_RADIUS of SCR_EstablishBaseMapCommandCursor.
   static const float TRUCK_RADIUS = 35;
   static const int MAX_OPTIONS = 4;
+  // A live Seize task keeps the sites toward a control point its base's own
+  // radio reaches back for this long. In the two live matches of 23 December
+  // the six control points that were taken fell 406 to 935 s after the order.
+  static const float OPENING_SECONDS = 1200;
   static const float TICK_SECONDS = 1;
   static const float BACKOFF_SECONDS = 300;
   // The first minutes of a match, by its own clock (Played), in which a side's
@@ -400,6 +404,10 @@ class StavkaHqConstruction
   ref map<string, bool> barred = new map<string, bool>();
   // Sites with no road near to tell if a truck can get there.
   ref map<string, bool> noRoad = new map<string, bool>();
+  // Since when a live Seize task has kept the sites toward a control point
+  // back, by "<task id>><that point's callsign>", and those whose time is over.
+  ref map<string, float> openingSince = new map<string, float>();
+  ref map<string, bool> openingOver = new map<string, bool>();
   // Sites a crew or a truck once failed to get to: barred the second time.
   ref map<string, bool> faulted = new map<string, bool>();
   // Builds that failed, by the base they were to reach. The Commander reads
@@ -691,9 +699,69 @@ class StavkaHqConstruction
     foreach (int turn : turns) into.Insert(a + Rotate(direction, turn) * (Math.Min(range, NEW_BASE_RANGE) - SITE_MARGIN));
   }
 
-  // Sites toward every control point the faction does not own and cannot
-  // already seize: from each own relaying base the first of Points that the
-  // game lets a commander order and an HQ stand on.
+  // The bases the faction has a live Seize task on, and each task's id.
+  static void Wanted(SCR_CampaignFaction own, notnull array<SCR_CampaignMilitaryBaseComponent> into, notnull array<string> by)
+  {
+    SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
+    if (!system) return;
+    array<SCR_Task> tasks = {};
+    system.GetTasksByStateFiltered(tasks, SCR_ETaskState.CREATED | SCR_ETaskState.ASSIGNED, own.GetFactionKey(), -1, SCR_SeizeCampaignMilitaryBaseTaskEntity);
+    foreach (SCR_Task task : tasks)
+    {
+      SCR_CampaignMilitaryBaseTaskEntity seize = SCR_CampaignMilitaryBaseTaskEntity.Cast(task);
+      if (!seize) continue;
+      SCR_CampaignMilitaryBaseComponent base = SCR_CampaignMilitaryBaseComponent.Cast(seize.GetMilitaryBase());
+      if (!base) continue;
+      into.Insert(base);
+      by.Insert(task.GetTaskID());
+    }
+  }
+
+  // Whether the faction's radio comes to reach `target` with no build. It
+  // does when the target lies in the own range of a base of the network: the
+  // game passes the signal on from every base that hears it. It will when it
+  // lies in the own range of a base the faction has a live Seize task on,
+  // which is itself in reach. Such a task counts for OPENING_SECONDS: a
+  // capture that fails ends its task, and one that takes longer gives the
+  // sites back for as long as that task lives.
+  bool Opening(SCR_CampaignFaction own, SCR_CampaignMilitaryBaseComponent target, notnull array<SCR_CampaignMilitaryBaseComponent> network, notnull array<SCR_CampaignMilitaryBaseComponent> wanted, notnull array<string> wantedBy, notnull map<string, bool> waited)
+  {
+    vector b = target.GetOwner().GetOrigin();
+    foreach (SCR_CampaignMilitaryBaseComponent held : network)
+    {
+      if (vector.DistanceXZ(held.GetOwner().GetOrigin(), b) <= held.GetRadioRange()) return true;
+    }
+    bool opening;
+    foreach (int index, SCR_CampaignMilitaryBaseComponent base : wanted)
+    {
+      if (base == target || !base.IsInitialized() || base.GetCampaignFaction() == own || !base.IsHQRadioTrafficPossible(own)) continue;
+      float gap = vector.DistanceXZ(base.GetOwner().GetOrigin(), b);
+      if (gap > base.GetRadioRange()) continue;
+      string wait = wantedBy[index] + ">" + target.GetCallsign().ToString();
+      waited.Set(wait, true);
+      string names = StavkaGroups.BaseName(target, "base " + target.GetCallsign().ToString()) + " while the Seize task " + wantedBy[index] + " on " + StavkaGroups.BaseName(base, "base " + base.GetCallsign().ToString());
+      float since;
+      if (!openingSince.Find(wait, since))
+      {
+        since = Now();
+        openingSince.Set(wait, since);
+        Print("[Stavka] build " + faction + ": no site toward " + names + " is live: that base's own radio (" + Math.Round(base.GetRadioRange()).ToString() + " m) reaches it, " + Math.Round(gap).ToString() + " m away.", LogLevel.NORMAL);
+      }
+      if (Now() - since > OPENING_SECONDS)
+      {
+        if (!openingOver.Contains(wait)) Print("[Stavka] build " + faction + ": sites toward " + names + " is live are listed again: it was not taken in " + OPENING_SECONDS.ToString() + " s.", LogLevel.NORMAL);
+        openingOver.Set(wait, true);
+        continue;
+      }
+      opening = true;
+    }
+    return opening;
+  }
+
+  // Sites toward every control point the faction does not own, cannot
+  // already seize and will not reach with no build (Opening): from each own
+  // relaying base the first of Points that the game lets a commander order
+  // and an HQ stand on.
   void Refresh(StavkaGroups registry)
   {
     sites.Clear();
@@ -703,6 +771,10 @@ class StavkaHqConstruction
     if (!campaign || !campaign.GetBaseManager()) return;
     array<SCR_CampaignMilitaryBaseComponent> network = {};
     Network(own, network);
+    array<SCR_CampaignMilitaryBaseComponent> wanted = {};
+    array<string> wantedBy = {};
+    Wanted(own, wanted, wantedBy);
+    map<string, bool> waited = new map<string, bool>();
     array<SCR_CampaignMilitaryBaseComponent> all = {};
     campaign.GetBaseManager().GetBases(all);
     array<ref StavkaHqSite> found = {};
@@ -711,6 +783,7 @@ class StavkaHqConstruction
       if (!target || !target.IsInitialized() || !target.IsControlPoint()) continue;
       if (target.GetCampaignFaction() == own) continue;
       if (target.IsHQRadioTrafficPossible(own)) continue;
+      if (Opening(own, target, network, wanted, wantedBy, waited)) continue;
       foreach (SCR_CampaignMilitaryBaseComponent from : network)
       {
         vector a = from.GetOwner().GetOrigin();
@@ -768,6 +841,13 @@ class StavkaHqConstruction
         }
         if (!settled && fallback) found.Insert(fallback);
       }
+    }
+    array<string> ended = {};
+    foreach (string wait, float since : openingSince) if (!waited.Contains(wait)) ended.Insert(wait);
+    foreach (string gone : ended)
+    {
+      openingSince.Remove(gone);
+      openingOver.Remove(gone);
     }
     // Nearest to its control point first, then nearest to its own base; sites
     // the game would refuse as one another's neighbours (450 m) are not both
