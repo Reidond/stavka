@@ -1078,7 +1078,8 @@ role. The bridge goes on asking: a grant that arrives after the 300 s, or after
 an earlier one ended, still takes the seat, within a minute and at any time of
 the match, and under a live grant the addon takes the seat again, at most once a
 minute. The Seize tasks the game made meanwhile, and no player took, are
-withdrawn then.
+withdrawn then. A truck under way or a build waits up to 300 s with its crew and
+goes on when the seat is back.
 
 **Known limits:**
 

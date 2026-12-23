@@ -413,15 +413,17 @@ grant. A new grant in the same match takes the seat again; so does a switch back
 to `llm` under a grant that still runs.
 
 **When the Commander does not answer.** After three failed requests in a row
-(`HQ_FAILURES`; a reply late by 25 s is one), about six seconds of quick
-errors, the seat is lent to the game's AI commander in the same way, so the
-faction is not left waiting. The bridge does not stop: it sends the same
-request again after 8, 16, 32 and then every 60 s. Squads, construction and
-logistics pause as in any lapse of control. The Commander keeps a silent
-session, its epoch and its grant, and answers a tick it already took with the
-stored reply, so no new connect is needed. A reply that says `rule` after a
-grant ends the grant as above. A seat lent without a grant stays the game's
-until one comes, and the bridge asks for it every 30 s as above.
+(`HQ_FAILURES`; a reply late by 25 s is one), about six seconds of quick errors,
+the seat is lent to the game's AI commander in the same way, so the faction is
+not left waiting. The bridge does not stop: it sends the same request again
+after 8, 16, 32 and then every 60 s. Squads, construction and logistics pause as
+in any lapse of control. A leased squad stays with its truck or its build for up
+to 300 s (`StavkaHqSquads.LENT_SECONDS`) and goes on with it when the seat is
+back. The Commander keeps a silent session, its epoch and its grant, and answers
+a tick it already took with the stored reply, so no new connect is needed. A
+reply that says `rule` after a grant ends the grant as above. A seat lent
+without a grant stays the game's until one comes, and the bridge asks for it
+every 30 s as above.
 
 **When the Commander has no model.** After three failed model calls, a rate
 limit or a rejected key the Commander answers `degraded` for two minutes or
@@ -878,9 +880,9 @@ stopped one, with its counters.
   (a WARNING).
 - `GetOnLeaseEnded()` is invoked with (faction, squad id, lessee, why) when the
   game ends a lease. `why` is `player` (a player holds the squad or a
-  soldier), `suspended` (a player commander or the grant paused),
-  `released` (the seat was given back) or `lost` (no live soldier in its
-  group). After it, a Return is refused.
+  soldier), `suspended` (a player commander, the grant ended, or the seat was
+  lent for longer than 300 s), `released` (the seat was given back) or `lost`
+  (no live soldier in its group). After it, a Return is refused.
 - `StavkaHqSquads.NavPoint(group, asked, halfExtents, out note)` is the
   soldier-navmesh point the squads use.
 - `ledger` holds one `StavkaHqRecruit` per recruitment: `squadId`, `payer`,
@@ -1122,8 +1124,8 @@ the task and any layout stay with the game, reported read only. While such a
 task lives no second Establish is offered or paid; what happens to it once a
 player gives the role back is below. The game ending its task after placement
 stops work the same way. A short lapse of control with no seat event pauses;
-after 10 s the build is released, and settled like a takeover once the seat is
-back.
+after 10 s, or 300 s when the seat is only lent under a live grant, the build is
+released, and settled like a takeover once the seat is back.
 A task is cancelled through the game only while the live seat is Stavka's.
 A stuck step ends after 240 s, and so does any build with 240 s of control
 (paused time excluded) and no real progress: a stage advance, a new closest
@@ -1139,8 +1141,8 @@ at all: the task stays, and another truck and crew are asked for. When none can
 be had for 60 s the task is cancelled, and options come back as soon as a truck
 is free again; the third time at one task they come back after 300 s, so a
 player cannot make Stavka buy crews without end. A delivery that ended because
-the seat was taken or lent counts as no failure at all: once the seat is back
-its task is cancelled, and options come back at once.
+the seat was taken, or lent for longer than 300 s, counts as no failure at all:
+once the seat is back its task is cancelled, and options come back at once.
 
 **A paid layout and its crews.** Once the layout is paid for, a crew that got
 nowhere, was lost or was taken by a player is not the end of the build. The
@@ -1513,8 +1515,9 @@ game's task live and read-only, and its `Done("player")` or
 
 If Stavka's control lapses without a seat event (a brief `InControl()` false
 before the seat poll), the delivery pauses: its waypoints come off at once,
-and after 10 s the lease goes back too. Control back in time resumes the
-stage; back after the lease went home, the task is reported `no_squad` once.
+and after 10 s the lease goes back too, unless the seat is only lent
+(`StavkaHqSquads.Lent`). Control back in time resumes the stage; back after the
+lease went home, the task is reported `no_squad` once.
 A stopped delivery that construction has not finished 5 s after Stavka is in
 control again returns its lease and is reported once, so no build waits
 forever. Nothing is reported while a player holds the seat.
