@@ -46,7 +46,6 @@ const TASKS: Readonly<Record<string, Command>> = {
   "pnpm eval": { options: ["--replay", "--fixtures"], before: ["--replay"] },
 };
 
-/** `host/bin/test-slot` is not here yet: it still takes a slot for `--help`. */
 const SCRIPTS: Readonly<Record<string, Command>> = {
   "host/bin/agent-update": { options: [], before: ["--build-only", "--rollback", "HEAD"] },
   "host/bin/host-setup": { options: [], before: ["--install-game", "--server"] },
@@ -55,6 +54,7 @@ const SCRIPTS: Readonly<Record<string, Command>> = {
   "host/bin/game-client": { options: [], before: ["start", "stop", "restart", "build", "logs"] },
   "host/bin/game-host": { options: [] },
   "host/bin/player-server": { options: [], before: [] },
+  "host/bin/test-slot": { options: ["--wait"], before: ["--wait 5", "--wait"] },
   "host/bin/host-ssh": { options: [], before: [] },
 };
 
