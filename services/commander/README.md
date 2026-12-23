@@ -159,9 +159,10 @@ without one until the owner asks for it (`rewriteDebrief`).
 
 Measured on the built Worker, record and debrief together: 12 KB for a short
 match of 8 squads, 48 KB for one of 128. SQLite allows a row 2 MB, so a text laid
-out from the log is cut at 400,000 characters. `pruneLog` drops a match with its
-log, after 60 days, and keeps at most `MATCHES_KEPT` (1000), some 50 MB of the
-10 GB an object has.
+out from the log is cut at 400,000 characters. A week-long match with a squad
+general comes near that cut (370 KB). `pruneLog` drops a match with its log,
+after 60 days, and keeps at most `MATCHES_KEPT` (1000), some 50 MB of the 10 GB
+an object has.
 
 A session stored before this table had two documents instead: `debrief`, the
 last one of whichever match, and `earlier_matches`. The first start of the
