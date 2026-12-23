@@ -11,6 +11,18 @@ import type { Game } from "./support/fake-podman.ts";
 import { agentHost, type Snap } from "./support/host.ts";
 import { type LifecycleAct, serverCall } from "./support/server.ts";
 
+const BAD = [
+  "crashes",
+  "crashes-once",
+  "crashes-then-connects",
+  "unanswered",
+  "refused",
+] as const satisfies ReadonlyArray<Game>;
+
+/** Whether a server that loads such a build ends up connected, if it is left alone. */
+const connectsOn = (game: Game | undefined): boolean =>
+  game === "connects" || game === "crashes-then-connects";
+
 type Build = (typeof BUILDS)[number];
 interface InstallAct {
   readonly op: "install";
@@ -51,10 +63,7 @@ export default test<Act, State, { agent: typeof agent }>({
         g.object({
           op: "install" as const,
           build: g.frequency<Build>([5, g.element(others)], [1, g.element(BUILDS)]),
-          game: g.frequency<Game>(
-            [good, g.constant<Game>("connects")],
-            [4, g.element(["crashes", "crashes-once", "unanswered", "refused"] as const)],
-          ),
+          game: g.frequency<Game>([good, g.constant<Game>("connects")], [4, g.element(BAD)]),
           wait: g.frequency<0 | 1>([1, g.constant<0 | 1>(0)], [3, g.constant<0 | 1>(1)]),
         }) as never,
         6,
@@ -75,12 +84,14 @@ export default test<Act, State, { agent: typeof agent }>({
       }
       return;
     }
-    const { build, game, wait } = action;
+    const { build, game } = action;
+    // The process after the crash connects a moment later; only an install that waits sees which.
+    const wait = game === "crashes-then-connects" ? 1 : action.wait;
     const snap = w.snapshots.agent;
     w.state.games[build] = game;
     w.state.last = {
       step: w.step,
-      install: action,
+      install: { ...action, wait },
       before: snap.server,
       restarts: restartsOf(snap),
     };
@@ -101,7 +112,7 @@ export default test<Act, State, { agent: typeof agent }>({
     const old = last.before.addon_build as Build | null;
     const comparable = wait > 0 && old !== null && old !== build && last.before.state === "running";
     const wasConnected = last.before.bridge === "connected";
-    const crashes = game === "crashes" || game === "crashes-once";
+    const crashes = game.startsWith("crashes");
     const bad = comparable && (crashes || (wasConnected && game !== "connects"));
     expect(
       {
@@ -113,7 +124,7 @@ export default test<Act, State, { agent: typeof agent }>({
     ).toEqual(
       bad
         ? { status: "failed", runs: old, restarts: 2 }
-        : { status: game === "connects" ? "connected" : "installed", runs: build, restarts: 1 },
+        : { status: connectsOn(game) ? "connected" : "installed", runs: build, restarts: 1 },
     );
     if (!bad) return;
     const message = String(install.message);
@@ -122,7 +133,7 @@ export default test<Act, State, { agent: typeof agent }>({
     assert(
       !wasConnected ||
         message.includes(
-          games[old] === "connects" ? "its bridge connected" : "the build may not be the cause",
+          connectsOn(games[old]) ? "its bridge connected" : "the build may not be the cause",
         ),
       "how-it-went-back-is-told",
       message,

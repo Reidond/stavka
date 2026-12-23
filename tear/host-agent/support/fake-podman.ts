@@ -31,9 +31,17 @@ export type Outcome = "passed" | "failed" | "blocked" | "timeout" | "no-result" 
  * load it and get no answer from the Commander, load it and be refused, which
  * stops its bridge for good, run without a word from the addon (it did not
  * load), crash on the way up until Podman gives up on it, or crash once a
- * moment later, whereupon Podman starts it again (`--restart=on-failure`).
+ * moment later, whereupon Podman starts it again (`--restart=on-failure`) and
+ * the next process says nothing, or connects.
  */
-export type Game = "connects" | "unanswered" | "refused" | "no-addon" | "crashes" | "crashes-once";
+export type Game =
+  | "connects"
+  | "unanswered"
+  | "refused"
+  | "no-addon"
+  | "crashes"
+  | "crashes-once"
+  | "crashes-then-connects";
 
 /**
  * How the game server's unit starts the game: with the addon from the
@@ -488,21 +496,26 @@ export class FakePodman {
       entry.exitCode = 139;
       return;
     }
-    if (game === "crashes-once") {
+    if (game === "crashes-once" || game === "crashes-then-connects") {
       this.#crash = setTimeout(() => {
+        const again = Date.now() + 5;
         entry.log.push({ atMs: Date.now(), text: "ENGINE    (F): Crashed" });
-        entry.startedAtMs = Date.now() + 5;
+        entry.startedAtMs = again;
+        if (game === "crashes-then-connects") this.#sayBridge(entry, again, "connects");
       }, CRASH_AFTER_MS);
     }
-    const said = BRIDGE[game];
-    if (said !== undefined) {
-      entry.log.push(
-        { atMs: now, text: "SCRIPT       : [Stavka] Authority bridge enabled" },
-        { atMs: now, text: `SCRIPT       : [Stavka] Mission epoch ${this.#epoch}.` },
-        { atMs: now, text: `SCRIPT       : [Stavka] ${said}` },
-      );
-    }
+    this.#sayBridge(entry, now, game);
     entry.log.push({ atMs: now, text: STATISTICS(0) });
+  }
+
+  #sayBridge(entry: Container, atMs: number, game: Game): void {
+    const said = BRIDGE[game];
+    if (said === undefined) return;
+    entry.log.push(
+      { atMs, text: "SCRIPT       : [Stavka] Authority bridge enabled" },
+      { atMs, text: `SCRIPT       : [Stavka] Mission epoch ${this.#epoch}.` },
+      { atMs, text: `SCRIPT       : [Stavka] ${said}` },
+    );
   }
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {

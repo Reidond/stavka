@@ -495,12 +495,13 @@ export const HostLive = Layer.effect(
         const bridge = current.bridge?.state;
         const stopped =
           current.bridge?.state === "stopped" ? bridgeStopMessage(current.bridge) : null;
+        // A crash counts even when the process Podman started after it has connected by now.
         const fault =
-          bridge === "connected" || before === null
+          before === null
             ? null
             : crashed
               ? "The game server crashed on it."
-              : before.connected && isUp(current.state)
+              : bridge !== "connected" && before.connected && isUp(current.state)
                 ? (stopped ??
                   `Its bridge did not connect within ${patience} s, and the one of the build before it was connected.`)
                 : null;
