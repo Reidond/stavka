@@ -27,6 +27,7 @@ const ENDPOINTS: ReadonlyArray<Endpoint> = [
   ["GET", "/me"],
   ["GET", "/alarm"],
   ["GET", "/sessions"],
+  ["DELETE", "/sessions/grants"],
   ["GET", SESSION],
   ["DELETE", SESSION],
   ["GET", `${SESSION}/decisions`],

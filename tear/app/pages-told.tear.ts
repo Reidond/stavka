@@ -115,7 +115,12 @@ const host = (
   more: ReadonlyArray<Told> = [],
 ): Case => ({
   path: "/host",
-  told: [but(`GET ${O}/host/status`, { server }), ...more],
+  // Without a session there is no `Stop all AI` above the page, whose name begins like `Stop`.
+  told: [
+    but(`GET ${O}/host/status`, { server }),
+    but(`GET ${O}/sessions`, { sessions: [] }),
+    ...more,
+  ],
   press,
   ...rest,
 });
@@ -386,6 +391,31 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["Last modeLLM"],
     never: ["In control"],
   }),
+  "sessions without a live grant": sessions(
+    [
+      { ...LIVE, grant: null },
+      { ...LIVE, session_id: "over", mission_ended: true, grant: { later_missions: false } },
+    ],
+    [],
+    { says: ["Live now"], withholds: ["Stop all AI"] },
+  ),
+  "a stop of all AI that one session missed": {
+    path: "/",
+    told: [
+      but(`GET ${O}/sessions`, { sessions: [LIVE] }),
+      but(`DELETE ${O}/sessions/grants`, {
+        stopped: [],
+        not_stopped: [
+          { session_id: "stuck", faction: FACTION, grant: null, message: "no answer within 5 s" },
+        ],
+      }),
+    ],
+    press: ["Stop all AI", "Stop all AI"],
+    says: ["1 session did not stop", "stuck · OPFOR", "no answer within 5 s"],
+    never: ["AI stopped in", "No AI was running"],
+    offers: ["Try again"],
+    sends: { route: `DELETE ${O}/sessions/grants`, holds: {} },
+  },
   "sessions, spend and host that cannot be read": {
     path: "/models",
     told: [

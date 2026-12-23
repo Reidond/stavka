@@ -61,6 +61,11 @@ const COMMANDS: Readonly<Record<string, Asking>> = {
     sends: `DELETE ${S}/grant`,
     says: "The rule commander takes over",
   },
+  "stop all AI": {
+    args: ["sessions", "stop-ai"],
+    sends: `DELETE ${O}/sessions/grants`,
+    says: "The game goes on",
+  },
   rewrite: {
     args: ["session", "rewrite", ...ONE],
     sends: `POST ${S}/debrief/rewrite`,
