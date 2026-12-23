@@ -27,6 +27,8 @@ const ORDERS: ReadonlyArray<Order> = [
   { action: "defend", group_id: "g-ghost", objective_id: HQ.id },
   // A player has it.
   { action: "defend", group_id: "g-taken", objective_id: HQ.id },
+  // The game is still raising it.
+  { action: "defend", group_id: "g-new", objective_id: HQ.id },
   { action: "defend", group_id: "g-twice", objective_id: HQ.id },
   { action: "attack", group_id: "g-twice", objective_id: AIRPORT.id },
   { action: "defend", group_id: "g-nowhere", objective_id: "base-Nowhere", position: [1200, 3200] },
@@ -46,15 +48,25 @@ const SWAPPED: ReadonlyArray<Order> = ORDERS.map((order) =>
 /** 280 m from the airport, so it defends it, and too far from every squad to concern a sergeant. */
 const DEFENDER: Vector3 = [808, 38, 2652];
 
-const NAMES = ["g-sound", "g-weak", "g-farm", "g-far", "g-sea", "g-taken", "g-twice", "g-nowhere"];
+const NAMES = [
+  "g-sound",
+  "g-weak",
+  "g-farm",
+  "g-far",
+  "g-sea",
+  "g-taken",
+  "g-twice",
+  "g-nowhere",
+  "g-new",
+];
 
 /** What the faction can pay for: a squad costs 6 and 12 manpower stay in reserve. */
 const SUPPLIES = {
   plenty: { manpower: 48, max_active_units: 12, reinforcement_cooldown_seconds: 0 },
   "one squad": { manpower: 23, max_active_units: 12, reinforcement_cooldown_seconds: 0 },
   reserve: { manpower: 17, max_active_units: 12, reinforcement_cooldown_seconds: 0 },
-  "one place": { manpower: 48, max_active_units: 9, reinforcement_cooldown_seconds: 0 },
-  full: { manpower: 48, max_active_units: 8, reinforcement_cooldown_seconds: 0 },
+  "one place": { manpower: 48, max_active_units: 10, reinforcement_cooldown_seconds: 0 },
+  full: { manpower: 48, max_active_units: 9, reinforcement_cooldown_seconds: 0 },
   cooldown: { manpower: 48, max_active_units: 12, reinforcement_cooldown_seconds: 30 },
 } as const;
 type Supply = keyof typeof SUPPLIES;
@@ -108,6 +120,7 @@ const wrong = (
     | undefined;
   if (typeof squad === "string" && !NAMES.includes(squad)) return "nobody reported the squad";
   if (typeof squad === "string" && state.taken.includes(squad)) return "a player has the squad";
+  if (squad === "g-new") return "the squad is still forming";
   if (at !== undefined && (at[0] > 4096 || at[2] > 4096)) return "it points off the map";
   if (at !== undefined && state.mapped && at[0] === SEA[0] && at[2] === SEA[1]) {
     return "it points into the sea";
@@ -191,6 +204,7 @@ export default test<Act, State, { stavka: typeof stack }>({
             ...squad,
             strength: { current: id === "g-weak" ? 3 : 6, max: 6 },
             ...(state.taken.includes(id) ? { controllable: false } : {}),
+            ...(id === "g-new" ? { status: "initializing", strength: { current: 0, max: 0 } } : {}),
           };
         });
         const contacts = [contact("e-1", "g-sound", DEFENDER)];
