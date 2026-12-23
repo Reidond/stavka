@@ -2194,15 +2194,13 @@ class StavkaHqConstruction
     // REAPPROACH_SECONDS; one Move to the layout, bounded and spaced, so it
     // never disturbs a soldier at work. Only here, so only in control and
     // with no foreign orders.
-    // Before half built: after REAPPROACH_SECONDS with no real progress.
     // Past half (the stock layout's unsafe-area event sends AI away on each
-    // action): only after real progress since the last return and once no
-    // one is still running from the danger. Both share the cap and spacing;
-    // a return is never progress.
+    // action) also right after real progress since the last return, and never
+    // while one is still running from the danger. Both share the cap and
+    // spacing; a return is never progress.
     bool pastHalf = buildValue > layout.GetToBuildValue() * 0.5;
-    bool due;
-    if (pastHalf) due = fleeing == 0 && buildValue > build.lastReturnValue;
-    else due = now - build.lastProgressAt >= REAPPROACH_SECONDS;
+    bool due = now - build.lastProgressAt >= REAPPROACH_SECONDS;
+    if (pastHalf) due = fleeing == 0 && (due || buildValue > build.lastReturnValue);
     if (due && present == 0 && able > 0 && OwnWaypointsLeft(build) == 0 && build.reapproaches < REAPPROACH_LIMIT && (build.reapproachAt < 0 || now - build.reapproachAt >= REAPPROACH_SECONDS))
     {
       // The last move ended and nobody ever worked from that spot: the crew

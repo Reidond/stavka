@@ -1131,14 +1131,14 @@ file is the disclosed adaptation, and the only one:
    HQ appears. A soldier of the crew at work on that layout who stands 6.5 m or
    more from the point is clear of it and goes on working
    (`SCR_AIDangerReaction_UnsafeArea`); one closer in, and everybody else, still
-   runs. Before half, if nobody is working,
+   runs. If nobody is working,
    construction's own orders are done and there was no progress for 20 s,
    the crew gets one Move back. If nobody ever worked from the spot it was
    sent to, the Move goes to another spot: every side of the HQ point is
    tried, the one nearest the crew first, and none again before all were.
-   Past half, a Move back follows only real progress since the last one,
-   and only once nobody is still running from the danger. Both share a cap
-   of 8 and 20 s spacing; a Move is never progress.
+   Past half, a Move back also follows real progress since the last one at
+   once, and never while somebody is still running from the danger. Both
+   share a cap of 8 and 20 s spacing; a Move is never progress.
    The game ends such a run after 10 s, but sometimes one never ends: the
    soldier stands still in it, takes no order, and the crew would never go
    back. After 20 s in one and the same run construction ends it with the
