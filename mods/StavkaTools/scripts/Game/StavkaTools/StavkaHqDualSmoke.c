@@ -108,8 +108,8 @@ class StavkaHqDualSmoke
   void CheckWants(string label, string usLine, string ussrLine)
   {
     FactionManager sides = GetGame().GetFactionManager();
-    string usRead = StavkaHqSeatComponent.IntentFor(sides.GetFactionByKey("US"));
-    string ussrRead = StavkaHqSeatComponent.IntentFor(sides.GetFactionByKey("USSR"));
+    string usRead = StavkaHqSeatView.IntentFor(sides.GetFactionByKey("US"));
+    string ussrRead = StavkaHqSeatView.IntentFor(sides.GetFactionByKey("USSR"));
     Check(usRead == usLine && ussrRead == ussrLine, label + ": each side's players read what their own general wants, and only while it commands", usRead + " | " + ussrRead);
   }
 
@@ -199,7 +199,7 @@ class StavkaHqDualSmoke
       bool marked = LabelsMarkControlPoints(usHq, labels);
       Check(marked, "a Seize label marks the game's control points and no other base", labels);
       Check(SeizeTasks("US") == 0 && SeizeTasks("USSR") == 0, "the game's own fill is paused for both", SeizeTasks("US").ToString() + " US, " + SeizeTasks("USSR").ToString() + " USSR");
-      Check(!StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction) && !usHq.InControl() && !ussrHq.InControl(), "no grant: neither seat in control, both headers the game's own");
+      Check(!StavkaHqSeatView.Controls(usFaction) && !StavkaHqSeatView.Controls(ussrFaction) && !usHq.InControl() && !ussrHq.InControl(), "no grant: neither seat in control, both headers the game's own");
       if (!usHq.options.IsEmpty())
       {
         string usTick = usWire.Last("/api/tick");
@@ -222,7 +222,7 @@ class StavkaHqDualSmoke
     if (phase == 1)
     {
       Check(usHq.InControl() && !ussrHq.InControl(), "a US grant by tick reply: only the US seat is in control");
-      Check(StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "a US grant: only the US header reads AI (Stavka)");
+      Check(StavkaHqSeatView.Controls(usFaction) && !StavkaHqSeatView.Controls(ussrFaction), "a US grant: only the US header reads AI (Stavka)");
       CheckWants("a US grant", US_WANTS, "");
       if (!ussrOption.IsEmpty())
         Check(ussrWire.Saw("/api/tick", Receipt("dual-ussr-1", "failed", "hq_option_unavailable")) && SeizeTasks("USSR") == 0, "a US grant does not let OPFOR select", Head(ussrWire.Last("/api/tick"), 200));
@@ -238,7 +238,7 @@ class StavkaHqDualSmoke
     }
     if (phase == 2)
     {
-      Check(usHq.InControl() && ussrHq.InControl() && StavkaHqSeatComponent.Controls(usFaction) && StavkaHqSeatComponent.Controls(ussrFaction), "both grants: both seats in control, both headers AI (Stavka)");
+      Check(usHq.InControl() && ussrHq.InControl() && StavkaHqSeatView.Controls(usFaction) && StavkaHqSeatView.Controls(ussrFaction), "both grants: both seats in control, both headers AI (Stavka)");
       CheckWants("both grants", US_WANTS, USSR_WANTS);
       if (!usTask.IsEmpty())
       {
@@ -254,7 +254,7 @@ class StavkaHqDualSmoke
     }
     if (phase == 3)
     {
-      Check(ussr.active && !released.Contains("USSR") && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && !ussrHq.InControl() && !StavkaHqSeatComponent.Controls(ussrFaction),
+      Check(ussr.active && !released.Contains("USSR") && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && !ussrHq.InControl() && !StavkaHqSeatView.Controls(ussrFaction),
         "three failed ticks: OPFOR's seat goes to the game's AI and its bridge keeps trying", (ussrWire.Count("/api/tick") - outageTicks).ToString() + " tries");
       if (offeredBefore > 0) Check(SeizeTasks("USSR") == offeredBefore, "while the Commander is silent the game's own AI makes OPFOR's seize tasks", SeizeTasks("USSR").ToString() + " of " + offeredBefore.ToString());
       else Unproven("the game's own seize tasks in an outage", "the game offered USSR no base this match");
@@ -267,7 +267,7 @@ class StavkaHqDualSmoke
     {
       retakenBy = GetGame().GetWorld().GetWorldTime() * 0.001;
       Check(ussrWire.SentAgain() >= 3, "the retries carry the same tick, byte for byte", ussrWire.SentAgain().ToString() + " times");
-      Check(ussr.active && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && ussrHq.InControl() && StavkaHqSeatComponent.Controls(ussrFaction) && ussrWire.Count("/api/connect") == 1,
+      Check(ussr.active && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && ussrHq.InControl() && StavkaHqSeatView.Controls(ussrFaction) && ussrWire.Count("/api/connect") == 1,
         "the Commander answers again under a live grant: OPFOR's seat is Stavka's again, with no new connect");
       if (offeredBefore > 0) Check(SeizeTasks("USSR") == 0 && ussrHq.options.Count() == offeredBefore, "the game's unclaimed seize tasks are withdrawn, and the bases are options again",
         SeizeTasks("USSR").ToString() + " tasks, " + ussrHq.options.Count().ToString() + " options");
@@ -292,7 +292,7 @@ class StavkaHqDualSmoke
     if (phase == 6)
     {
       Check(ussrHq.seat == "player" && usHq.seat == "vacant" && usHq.InControl(), "a USSR player commander: only the USSR seat is the player's");
-      Check(StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "a USSR player commander: only the US header still reads AI (Stavka)");
+      Check(StavkaHqSeatView.Controls(usFaction) && !StavkaHqSeatView.Controls(ussrFaction), "a USSR player commander: only the US header still reads AI (Stavka)");
       CheckWants("a USSR player commander", US_WANTS, "");
       Check(ussrWire.Last("/api/tick").Contains("\"seat\":\"player\""), "a USSR player commander: OPFOR's wire says seat player");
       ussrWire.Queue("dual-ussr-2", "seize:1", ussrHq.revision);
@@ -306,7 +306,7 @@ class StavkaHqDualSmoke
     }
     if (phase == 8)
     {
-      Check(ussrHq.seat == "vacant" && ussrHq.InControl() && StavkaHqSeatComponent.Controls(ussrFaction), "the USSR role vacant again: the seat is Stavka's again");
+      Check(ussrHq.seat == "vacant" && ussrHq.InControl() && StavkaHqSeatView.Controls(ussrFaction), "the USSR role vacant again: the seat is Stavka's again");
       // OPFOR's Commander has no model for a while; its grant lives on.
       offeredBefore = ussrHq.options.Count();
       tasksBefore = SeizeTasks("USSR");
@@ -315,7 +315,7 @@ class StavkaHqDualSmoke
     }
     if (phase == 9)
     {
-      Check(ussr.active && !released.Contains("USSR") && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && !ussrHq.InControl() && !StavkaHqSeatComponent.Controls(ussrFaction),
+      Check(ussr.active && !released.Contains("USSR") && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && !ussrHq.InControl() && !StavkaHqSeatView.Controls(ussrFaction),
         "mode degraded under a grant: OPFOR's seat goes to the game's AI and its bridge ticks on");
       Check(ussrHq.options.IsEmpty() && SeizeTasks("USSR") == tasksBefore + offeredBefore, "a lent seat offers the Commander nothing; the game's own AI makes its seize tasks",
         ussrHq.options.Count().ToString() + " options, " + SeizeTasks("USSR").ToString() + " tasks, before " + offeredBefore.ToString() + " and " + tasksBefore.ToString());
@@ -333,7 +333,7 @@ class StavkaHqDualSmoke
     }
     if (phase == 11)
     {
-      Check(ussr.active && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && ussrHq.InControl() && StavkaHqSeatComponent.Controls(ussrFaction), "a minute after the last return OPFOR's seat is Stavka's again");
+      Check(ussr.active && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && ussrHq.InControl() && StavkaHqSeatView.Controls(ussrFaction), "a minute after the last return OPFOR's seat is Stavka's again");
       Check(ussrHq.options.Count() == offeredBefore && SeizeTasks("USSR") == tasksBefore, "after mode degraded the bases are options again, and OPFOR's own task is still there",
         ussrHq.options.Count().ToString() + " options, " + SeizeTasks("USSR").ToString() + " tasks");
       // OPFOR's grant ends: the game has its seat until a new grant comes.
@@ -342,11 +342,11 @@ class StavkaHqDualSmoke
     }
     if (phase == 12)
     {
-      Check(ussr.active && !released.Contains("USSR") && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && !ussrHq.InControl() && !StavkaHqSeatComponent.Controls(ussrFaction),
+      Check(ussr.active && !released.Contains("USSR") && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && !ussrHq.InControl() && !StavkaHqSeatView.Controls(ussrFaction),
         "OPFOR's grant ends: its seat goes to the game's AI at once and its bridge goes on");
       Check(ussrHq.options.IsEmpty() && SeizeTasks("USSR") == tasksBefore + offeredBefore, "after the grant the seat offers the Commander nothing; the game's own AI makes its seize tasks",
         ussrHq.options.Count().ToString() + " options, " + SeizeTasks("USSR").ToString() + " tasks, before " + offeredBefore.ToString() + " and " + tasksBefore.ToString());
-      Check(us.active && usHq.InControl() && StavkaHqSeatComponent.Controls(usFaction), "BLUFOR keeps control after OPFOR's grant ended");
+      Check(us.active && usHq.InControl() && StavkaHqSeatView.Controls(usFaction), "BLUFOR keeps control after OPFOR's grant ended");
       if (!usTask.IsEmpty()) Check(SCR_TaskSystem.GetTaskFromTaskID(usTask, false) != null, "the end of OPFOR's grant keeps BLUFOR's task");
       waitTicks = ussrWire.Count("/api/tick");
       // Longer than the minute after which the seat may be taken again.
@@ -363,7 +363,7 @@ class StavkaHqDualSmoke
     }
     if (phase == 14 && !freed)
     {
-      Check(ussr.active && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && ussrHq.InControl() && StavkaHqSeatComponent.Controls(ussrFaction) && ussrWire.Count("/api/connect") == 1,
+      Check(ussr.active && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && ussrHq.InControl() && StavkaHqSeatView.Controls(ussrFaction) && ussrWire.Count("/api/connect") == 1,
         "a new grant in the same match: OPFOR's seat is Stavka's again within 30 s, with no new connect");
       Check(ussrHq.options.Count() == offeredBefore && SeizeTasks("USSR") == tasksBefore, "under the new grant the bases are options again, and OPFOR's own task is still there",
         ussrHq.options.Count().ToString() + " options, " + SeizeTasks("USSR").ToString() + " tasks");
@@ -409,7 +409,7 @@ class StavkaHqDualSmoke
     if (phase == 17)
     {
       Check(!ussr.active && released.Contains("USSR") && !released.Contains("US") && StavkaHq.ForFaction("USSR") == null, "a 409 while OPFOR waits for a grant: only its bridge stops and only its seat is released");
-      Check(us.active && usHq.InControl() && StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "BLUFOR keeps control after OPFOR's handback");
+      Check(us.active && usHq.InControl() && StavkaHqSeatView.Controls(usFaction) && !StavkaHqSeatView.Controls(ussrFaction), "BLUFOR keeps control after OPFOR's handback");
       // A new OPFOR bridge whose connect with hq_squads is refused.
       StavkaConfig squads = shared.Side("USSR");
       squads.hqSquads = true;
@@ -460,7 +460,7 @@ class StavkaHqDualSmoke
       string outcome = "{\"winner_factions\":[\"BLUFOR\"],\"end_reason\":\"FACTION_VICTORY_SCORE\",\"own_result\":\"won\"}";
       Check(usWire.Saw("/api/tick", "\"outcome\":" + outcome), "mission end: BLUFOR's ticks carry the outcome", outcome);
       Check(usWire.Saw("/api/disconnect", "\"reason\":\"mission_ended\",\"outcome\":" + outcome) && !us.active, "mission end: the outcome is acknowledged, then the disconnect carries it");
-      Check(released.Contains("US") && StavkaHq.ForFaction("US") == null && !StavkaHqSeatComponent.Controls(usFaction), "mission end: the US seat goes back to the game");
+      Check(released.Contains("US") && StavkaHq.ForFaction("US") == null && !StavkaHqSeatView.Controls(usFaction), "mission end: the US seat goes back to the game");
       CheckOutcome(usFaction);
       Finish();
     }
