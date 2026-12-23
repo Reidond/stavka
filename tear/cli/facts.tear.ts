@@ -140,7 +140,12 @@ const CASES: Readonly<Record<string, Case>> = {
   "a refused game in the list": {
     args: ["sessions", "list"],
     told: answer(`GET ${O}/sessions`, { sessions: [{ refusal: REFUSAL }] }),
-    says: ["Refused", "last mode", "HTTP 409: tick 7 was already answered", "Restart the game server"],
+    says: [
+      "Refused",
+      "last mode",
+      "HTTP 409: tick 7 was already answered",
+      "Restart the game server",
+    ],
     never: [],
   },
   "an order nobody answered yet": {
