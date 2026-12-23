@@ -4,7 +4,7 @@ State on 2026-12-23, game 1.9.0.42, repository at `9aeedad` plus the change that
 last edited this file. Release 0.1 is milestone M4 in
 [PRODUCT.md](../../PRODUCT.md) section 11.
 
-**Nothing is published yet.** The first upload to the Workshop is the step that
+**`mods/Stavka` is not published yet.** The first upload to the Workshop is the step that
 unblocks most of the rest, and only the owner can do it.
 
 ## Can I run Stavka on my own server?
