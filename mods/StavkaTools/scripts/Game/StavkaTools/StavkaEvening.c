@@ -210,9 +210,12 @@ class StavkaEvening
     if (!hq.InControl()) return;
     string side = Side(runtime);
     StavkaHqOption best;
+    StavkaHqOption again;
     foreach (StavkaHqOption site : hq.options)
     {
-      if (site.kind == "establish" && !best && !Lately(side, site.id, AGAIN_SECONDS)) best = site;
+      if (site.kind != "establish") continue;
+      if (!Lately(side, site.id, AGAIN_SECONDS)) { if (!best) best = site; }
+      else if (!again) again = site;
     }
     if (!best)
     {
@@ -234,6 +237,7 @@ class StavkaEvening
         if (Lately(side, option.id, AGAIN_SECONDS)) score += 1000000;
         if (score < nearest) { nearest = score; best = option; }
       }
+      if (!best) best = again;
     }
     if (!best) return;
     asked.Set(side + " " + best.id, Now());
