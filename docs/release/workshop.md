@@ -122,8 +122,9 @@ under it.
 
 ## Before the upload
 
-1. Pack the release commit and run the packed checks from
-   [host/README.md](../../host/README.md). An agent can do this.
+1. Pack the release commit with `pnpm mod:pack` and run the packed checks from
+   [host/README.md](../../host/README.md), "Packing for the Workshop". An agent
+   can do this.
 2. **Owner:** `StavkaTest` (`68B1A0F0C0DE0001`) is public, version 1.0.2 for game
    1.6, and describes the old design. Open
    `mods/StavkaTest` in Workbench as in "First upload", with the same Bohemia

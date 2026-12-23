@@ -1231,6 +1231,7 @@ minutes.
 | `pnpm mod:check` | Sync the sources of both addons, compile, run a scenario on a throwaway server, print one JSON result | Built |
 | `pnpm mod:deploy` | Install the current build on `reforger-server` and wait until the bridge connects | Built |
 | `pnpm mod:logs` | Bounded, filtered server log | Built |
+| `pnpm mod:pack` | Pack the addon of a commit the way a server and a player load it, check the pack against the commit, write a manifest; publishes nothing | Built |
 | `pnpm mod:doctor` | Check the host is ready | Built |
 | `mod:docs` | Search an index of the offline Enforce API reference | Not built |
 | `mod:resources` | Look up prefab paths and GUIDs | Not built |
