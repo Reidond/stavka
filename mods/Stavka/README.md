@@ -725,8 +725,10 @@ change, the task's completion and the victory.
   - A soldier who leaves the group, for example recruited by a player or moved
     by the game, is not counted, gives no position and takes no task. Stavka
     never pulls them back.
-  - While a player holds such a soldier, the whole squad stays under player
-    precedence.
+  - A soldier a player recruits is that player's. The others keep their task,
+    and no squad is recruited in their place. Only a crew on lease stops: its
+    lease ends, and the others wait for a task. The game leaves a soldier the
+    player lets go without a group, and Stavka does not take them back.
   - A squad with no live soldier left in its group is lost: it takes no task
     and holds no capacity. If the game puts a soldier back in the group, the
     squad works again.
@@ -739,8 +741,8 @@ change, the task's completion and the victory.
   - A revoke or release stops the executor.
   - In both cases the squads stay in the world as ordinary AI of their
     faction, and nothing is refunded.
-  - A squad a player joins, controls a soldier of, or recruits from gets no
-    order from Stavka while that lasts.
+  - A squad a player joins or controls a soldier of gets no order from Stavka
+    while that lasts.
   - **Outside orders.** A squad that is not leased and whose group holds a
     waypoint Stavka did not give gets no order, task or lease while that
     waypoint stands. Stavka removes only its own, so the outside waypoint

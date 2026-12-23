@@ -55,8 +55,8 @@ class StavkaHqLimitsSmoke
   bool done;
   float startedAt = -1;
   float lastStep;
-  // settle | control | sites | supplies | empty | store | full | half | seat |
-  // arrive | taken | hold | lost | losses | rested
+  // settle | control | sites | supplies | recruited | empty | store | full |
+  // half | seat | arrive | taken | hold | lost | losses | rested
   string phase = "settle";
   float phaseAt;
   ref array<SCR_CampaignMilitaryBaseComponent> targets = {};
@@ -73,6 +73,12 @@ class StavkaHqLimitsSmoke
   int paid;
   bool sites;
   bool offered;
+  // The squad a player recruits a soldier from, its task, that soldier, and the
+  // player's group.
+  StavkaHqSquad robbed;
+  string robbedTask;
+  SCR_ChimeraCharacter recruit;
+  SCR_AIGroup playerGroup;
 
   static bool Requested()
   {
@@ -252,6 +258,49 @@ class StavkaHqLimitsSmoke
     }
   }
 
+  // A player recruits one soldier of a squad on its way to a task. No client is
+  // connected: the player is an id no client holds, and the group, its slave
+  // group and the calls are those a client's command ends in on the server.
+  bool Recruit()
+  {
+    foreach (StavkaHqSquad squad : executor.squads)
+    {
+      if (squad.phase == "moving" && squad.alive == 4 && !squad.taskId.IsEmpty()) robbed = squad;
+    }
+    SCR_GroupsManagerComponent groups = SCR_GroupsManagerComponent.GetInstance();
+    if (!robbed || !groups) return false;
+    foreach (IEntity member : robbed.members)
+    {
+      SCR_ChimeraCharacter soldier = SCR_ChimeraCharacter.Cast(member);
+      if (soldier && soldier.IsRecruitable() && StavkaGroups.AgentOf(soldier) != robbed.group.GetLeaderAgent()) recruit = soldier;
+    }
+    playerGroup = groups.CreateNewPlayableGroup(robbed.group.GetFaction());
+    if (!recruit || !playerGroup || !playerGroup.GetSlave()) return false;
+    robbedTask = robbed.taskId;
+    SCR_AIGroup slave = playerGroup.GetSlave();
+    playerGroup.AddPlayer(StavkaSmoke.STAND_IN_PLAYER);
+    if (!slave.IsAIActivated()) slave.ActivateAI();
+    slave.AddAgentFromControlledEntity(recruit);
+    groups.AskAddAiMemberToGroup(RplComponent.Cast(slave.FindComponent(RplComponent)).Id(), recruit.GetRplComponent().Id());
+    return StavkaGroups.AgentOf(recruit).GetParentGroup() == slave;
+  }
+
+  // The player lets the soldier go and leaves.
+  void Dismiss()
+  {
+    SCR_AIGroup slave = playerGroup.GetSlave();
+    slave.RemoveAgentFromControlledEntity(recruit);
+    SCR_GroupsManagerComponent.GetInstance().AskRemoveAiMemberFromGroup(RplComponent.Cast(slave.FindComponent(RplComponent)).Id(), recruit.GetRplComponent().Id());
+    playerGroup.RemovePlayer(StavkaSmoke.STAND_IN_PLAYER);
+  }
+
+  static int Waypoints(SCR_AIGroup group)
+  {
+    array<AIWaypoint> waypoints = {};
+    if (group) group.GetWaypoints(waypoints);
+    return waypoints.Count();
+  }
+
   int Holding(SCR_CampaignMilitaryBaseComponent base)
   {
     int count;
@@ -329,11 +378,21 @@ class StavkaHqLimitsSmoke
       int price;
       executor.nextRecruit = 0;
       Check(executor.WorkerAvailable(home.GetOwner().GetOrigin(), why, payer, price), "after that a crew for a build can still be recruited", "HQ " + Math.Round(home.GetSupplies()).ToString() + ", price " + price.ToString() + "; " + why);
-      MakeTask(hq, targets[2]);
-      Fill(0);
-      home.SetSupplies(SHORT);
-      paid = executor.recruits;
-      Enter("empty", now);
+      home.SetSupplies(home.GetSuppliesMax());
+      Again();
+      if (Recruit()) { Enter("recruited", now); return; }
+      Unproven("a squad a player recruits a soldier from keeps its task", "no squad on its way, or no player group;" + Squads());
+      Empty(hq, now);
+      return;
+    }
+    if (phase == "recruited")
+    {
+      if (waited < LOAD_SECONDS) return;
+      string robbedNow = robbed.id + " " + robbed.phase + " " + robbed.alive.ToString() + ", " + Waypoints(robbed.group).ToString() + " waypoints; " + (executor.recruits - paid).ToString() + " squads recruited since;" + Squads();
+      Check(robbed.alive == 3 && robbed.phase != "player" && robbed.taskId == robbedTask && Waypoints(robbed.group) == 1, "a squad a player recruits a soldier from keeps its task", robbedNow);
+      Check(StavkaGroups.AgentOf(recruit).GetParentGroup() == playerGroup.GetSlave() && Waypoints(playerGroup.GetSlave()) == 0, "the recruited soldier stays the player's and gets no order from Stavka");
+      Dismiss();
+      Empty(hq, now);
       return;
     }
     if (phase == "empty")
@@ -492,6 +551,16 @@ class StavkaHqLimitsSmoke
     paid = executor.recruits;
     executor.nextRecruit = 0;
     executor.nextSeize = 0;
+  }
+
+  // A third task, a squad's price and a load at the HQ, and no load aboard.
+  void Empty(StavkaHq hq, float now)
+  {
+    MakeTask(hq, targets[2]);
+    Fill(0);
+    home.SetSupplies(SHORT);
+    Again();
+    Enter("empty", now);
   }
 
   // Put the squad at the base it held, with no task, as a capture leaves it.

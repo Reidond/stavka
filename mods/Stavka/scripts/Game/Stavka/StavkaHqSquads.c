@@ -80,11 +80,13 @@ class StavkaHqSquad
   float bannedUntil;
   // Live soldiers in the group now: the engine's membership is the truth.
   ref array<IEntity> members = {};
-  // Live soldiers that were in it and left (a player recruited them, the game
-  // moved them). Never ordered, counted or pulled back; watched only so a
-  // player who holds them keeps precedence. One the game puts back is a
-  // member again.
+  // Live soldiers that were in it and left because the game moved them. Never
+  // ordered, counted or pulled back; watched only so a player who controls one
+  // keeps precedence. One a player recruits is let go (LetGo). One the game
+  // puts back is a member again.
   ref array<IEntity> detached = {};
+  // How many of its soldiers players recruited.
+  int recruitedAway;
   int alive;
   bool everAlive;
   // Idle in a vehicle: since when, and how often it was told to get out.
@@ -512,16 +514,38 @@ class StavkaHqSquads
     {
       if (!Alive(member)) continue;
       if (players && players.GetPlayerIdFromControlledEntity(member) > 0) return "player_controls_member";
-      AIControlComponent control = AIControlComponent.Cast(member.FindComponent(AIControlComponent));
-      if (!control || !control.GetControlAIAgent()) continue;
-      SCR_AIGroup parent = SCR_AIGroup.Cast(control.GetControlAIAgent().GetParentGroup());
-      if (parent && parent != squad.group)
-      {
-        SCR_AIGroup master = parent.GetMaster();
-        if (master && master.GetPlayerCount() > 0) return "player_recruited_member";
-      }
     }
     return "";
+  }
+
+  // Whether the soldier is in the group of the soldiers a player recruited.
+  static bool RecruitedByPlayer(IEntity member)
+  {
+    AIControlComponent control = AIControlComponent.Cast(member.FindComponent(AIControlComponent));
+    if (!control || !control.GetControlAIAgent()) return false;
+    SCR_AIGroup parent = SCR_AIGroup.Cast(control.GetControlAIAgent().GetParentGroup());
+    if (!parent) return false;
+    SCR_AIGroup master = parent.GetMaster();
+    return master && master.GetPlayerCount() > 0;
+  }
+
+  // A soldier a player recruited is that player's: the squad lets go of the
+  // soldier, also when the player lets them go later (the game then leaves them
+  // without a group), and the others keep their task. A lessee hears of it as
+  // of any player who takes the squad.
+  void LetGo(StavkaHqSquad squad)
+  {
+    int gone;
+    for (int i = squad.detached.Count() - 1; i >= 0; i--)
+    {
+      if (!RecruitedByPlayer(squad.detached[i])) continue;
+      squad.detached.Remove(i);
+      gone++;
+    }
+    if (gone == 0) return;
+    squad.recruitedAway += gone;
+    Log("a player recruited " + gone.ToString() + " of " + squad.id + "'s soldiers; " + squad.alive.ToString() + " stay in the squad.");
+    if (squad.phase == "leased") EndLease(squad, "player");
   }
 
   void Track(StavkaHqSquad squad)
@@ -608,6 +632,7 @@ class StavkaHqSquads
       squad.dropped = false;
       if (squad.phase == "lost" && !squad.group) continue;
       Track(squad);
+      LetGo(squad);
       if (squad.phase == "lost")
       {
         // The game may put soldiers back in the group; then it works again,
@@ -644,7 +669,9 @@ class StavkaHqSquads
           else if (squad.detached.IsEmpty())
           {
             lost++;
-            Log(squad.id + " has no soldier alive.");
+            string away;
+            if (squad.recruitedAway > 0) away = "; players recruited " + squad.recruitedAway.ToString();
+            Log(squad.id + " has no live soldier left" + away + ".");
           }
           else
           {
