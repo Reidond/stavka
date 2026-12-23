@@ -5,7 +5,8 @@
 // follow for a side that has a choice: it takes an empty base rather than wait
 // at a defended one, and it does not send every squad to one of two bases that
 // are as near. Each report is of squads the Commander never saw, so none has an
-// order, and nobody can raise another.
+// order, and nobody can raise another: there is no manpower, or no base where
+// one could appear, because an enemy is near the only one the side holds.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -44,6 +45,8 @@ interface Act {
   readonly farm: Holder;
   /** The base where the defenders are seen. */
   readonly seen: Target | null;
+  /** There is manpower, and an enemy 250 m from the headquarters, the only base of the side. */
+  readonly besieged: boolean;
 }
 
 interface State {
@@ -80,15 +83,17 @@ export default test<Act, State, { stavka: typeof stack }>({
               null,
               ...(airport === "ours" ? [] : [AIRPORT.id]),
               ...(farm === "ours" ? [] : [FARM.id]),
-            ].map((seen) =>
-              choice<Act>(
-                { at, squads, airport, farm, seen },
-                // What is seen once stays known: a trial is of no use without an empty base.
-                (seen === null || state.defended.includes(seen) ? 5 : 1) *
-                  // The held base nearest to the squads is not the one nearest to the target.
-                  (airport === "open" && farm === "ours" && at === "east" ? 6 : 1) *
-                  (airport === "open" ? 2 : 1) *
-                  (farm === "open" ? 2 : 1),
+            ].flatMap((seen) =>
+              (airport === "ours" || farm === "ours" ? [false] : [false, true]).map((besieged) =>
+                choice<Act>(
+                  { at, squads, airport, farm, seen, besieged },
+                  // What is seen once stays known: a trial is of no use without an empty base.
+                  (seen === null || state.defended.includes(seen) ? 5 : 1) *
+                    // The held base nearest to the squads is not the one nearest to the target.
+                    (airport === "open" && farm === "ours" && at === "east" ? 6 : 1) *
+                    (airport === "open" ? 2 : 1) *
+                    (farm === "open" ? 2 : 1),
+                ),
               ),
             ),
           ),
@@ -98,7 +103,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   act(w, action) {
     const { state } = w;
     state.now = action;
-    const { seen } = action;
+    const { seen, besieged } = action;
     const ours = { [AIRPORT.id]: action.airport, [FARM.id]: action.farm } as Record<Target, Holder>;
     state.defended = state.defended.filter((id) => ours[id] !== "ours");
     if (seen !== null && !state.defended.includes(seen)) state.defended.push(seen);
@@ -115,7 +120,11 @@ export default test<Act, State, { stavka: typeof stack }>({
             const [x, y, z] = positionOf(seen);
             return contact(`e-${seen}-${index}`, state.squads[0]!, [x + index, y, z - 100]);
           });
-    const says = { groups, contacts, resources: { manpower: 0 } };
+    if (besieged) {
+      const [x, y, z] = HQ.position;
+      contacts.push(contact("e-home", state.squads[0]!, [x - 250, y, z]));
+    }
+    const says = { groups, contacts, resources: { manpower: besieged ? 48 : 0 } };
     const bases = { [AIRPORT.id]: HOLDERS[action.airport], [FARM.id]: HOLDERS[action.farm] };
     w.hosts.stavka.send(report(state.game, says, bases));
   },
@@ -130,7 +139,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const orders = standing(detail).filter((row) => squads.includes(row.squad));
     const attacked = orders.filter(attacks).map(baseOf);
     const held = orders.filter(defends).map(baseOf);
-    const says = `${now.squads} squads ${now.at}, airport ${now.airport}, farm ${now.farm}, defenders seen at ${defended.join(", ") || "no base"}: ${attacked.length === 0 ? "none attacks" : `${attacked.join(", ")} attacked`}, ${held.join(", ")} held`;
+    const says = `${now.squads} squads ${now.at}, airport ${now.airport}, farm ${now.farm}, defenders seen at ${defended.join(", ") || "no base"}${now.besieged ? ", an enemy near the headquarters" : ""}: ${attacked.length === 0 ? "none attacks" : `${attacked.join(", ")} attacked`}, ${held.join(", ")} held`;
     const holder = { [AIRPORT.id]: now.airport, [FARM.id]: now.farm } as Record<Target, Holder>;
     const bases: Target[] = [AIRPORT.id, FARM.id];
     const open = bases.filter((id) => holder[id] === "open" || holder[id] === "entered");

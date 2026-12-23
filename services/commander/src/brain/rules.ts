@@ -480,7 +480,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const sound = controllable.filter((group) => !isWeak(group));
   const company =
     spent !== undefined ||
-    (affordable && !full) ||
+    (affordable && !full && quiet.length > 0) ||
     input.pendingSpawns > 0 ||
     world.groups.some((group) => group.status === "initializing") ||
     sound.some((group) => kept.get(group.id)?.type === "attack_group") ||
