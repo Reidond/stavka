@@ -5,7 +5,7 @@
 // order, so it must not hold the next one back either. In this game a stranded
 // squad stands at the headquarters and each of its orders ends
 // `destination_not_reached`; the others carry out what they are told.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, group, type Receipt } from "../support/wire.ts";
@@ -120,11 +120,6 @@ export default test<Act, State, { stavka: typeof stack }>({
         `a reinforcement was ordered with ${shown}, and ${useful.join(", ")} can still be sent somewhere`,
       );
       return;
-    }
-    if (now === 0) {
-      knownBug("a-stranded-squad-holds-reinforcements-back", {
-        issue: "https://github.com/Reidond/stavka/issues/227",
-      });
     }
     assert(
       now > 0,

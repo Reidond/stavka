@@ -5,7 +5,7 @@
 // base that comes into radio range or falls out of it. After its first call
 // the general is asked once for each such change, whatever it ordered itself.
 // Every call is paid for.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, fullTick, OBJECTIVES, type Receipt, sequence } from "../support/wire.ts";
@@ -153,11 +153,6 @@ export default test<Act, State, { stavka: typeof stack }>({
         "something happened since the general's last call, and it was not asked again",
       );
       return;
-    }
-    if (!news) {
-      knownBug("the-general-is-asked-about-its-own-orders", {
-        issue: "https://github.com/Reidond/stavka/issues/228",
-      });
     }
     assert(
       news,

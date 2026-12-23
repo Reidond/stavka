@@ -61,7 +61,7 @@ import {
   GeneralOutput,
   toPlan,
 } from "../brain/general";
-import { situationDigest } from "../brain/general-digest";
+import { type DigestInput, situationDigest } from "../brain/general-digest";
 import {
   buildHqSituation,
   checkSelection,
@@ -80,7 +80,7 @@ import {
   STALL_RADIUS_METERS,
 } from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
-import { ruleOrders, THREAT_RANGE_METERS } from "../brain/rules";
+import { type RuleInput, ruleOrders, stuckSetbacks, THREAT_RANGE_METERS } from "../brain/rules";
 import { coolingDown, setbacksAfter, UNREACHABLE_COOLDOWN_MS } from "../brain/setbacks";
 import {
   actionDraft,
@@ -317,6 +317,8 @@ interface GeneralJob {
   readonly charge: Charge;
   /** `Meta.general_seen` for this call's situation, kept if the decision is applied. */
   readonly seen: string;
+  /** What `seen` was made of, on the squad path: the decision's own orders are no news either. */
+  readonly situation?: DigestInput;
   /** An `hq_mode` call: the `hq` the model was shown. */
   readonly hq?: HqState;
 }
@@ -1157,7 +1159,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (!state.meta.baseline || isHq(state.meta)) return;
       state.meta = { ...state.meta, rule_last_at_ms: state.now };
       const open = yield* repo.listCommands(state.meta.mission_epoch, OPEN);
-      const drafts = ruleOrders({
+      const input: RuleInput = {
         world: state.world,
         groups: state.tactical.groups,
         current: currentOrders(open),
@@ -1166,8 +1168,17 @@ export const makeSessionEngine = Effect.gen(function* () {
         pendingSpawns: pendingSpawns(state, open),
         reserveManpower: settings.reserveManpower,
         threatRangeMeters: THREAT_RANGE_METERS,
+        contactRangeMeters: settings.contactRangeMeters,
         ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
-      });
+      };
+      for (const { group_id, objective_id, setbacks } of stuckSetbacks(input)) {
+        remember(state, group_id, { setbacks });
+        note(
+          state,
+          `${group_id} stands still on its way to ${objective_id}; the rules send it elsewhere for ${UNREACHABLE_COOLDOWN_MS / 60_000} min`,
+        );
+      }
+      const drafts = ruleOrders({ ...input, groups: state.tactical.groups });
       if (drafts.length === 0) return;
       const decision = nextDecision(state);
       const orders = yield* enqueue(state, drafts, decision.id);
@@ -1448,17 +1459,16 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (!hard && (meta.grant?.requests_used ?? 0) + 1 > pacedAllowance(meta, now)) return null;
       const trigger = meta.general_early ?? SCHEDULED_TRIGGER;
       const open = yield* repo.listCommands(meta.mission_epoch, OPEN);
-      const seen = yield* sha256(
-        situationDigest({
-          world: state.world,
-          tactical: state.tactical,
-          doctrine: meta.doctrine,
-          current: currentOrders(open),
-          reserveManpower: settings.reserveManpower,
-          nowMs: now,
-          recalls: meta.general_recalls ?? 0,
-        }),
-      );
+      const situation: DigestInput = {
+        world: state.world,
+        tactical: state.tactical,
+        doctrine: meta.doctrine,
+        current: currentOrders(open),
+        reserveManpower: settings.reserveManpower,
+        nowMs: now,
+        recalls: meta.general_recalls ?? 0,
+      };
+      const seen = yield* sha256(situationDigest(situation));
       // An early trigger is always answered. On the interval the general is
       // asked only about a situation that differs from the one its last
       // applied decision was given, or after the longest allowed silence.
@@ -1534,6 +1544,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         request,
         charge,
         seen,
+        situation,
       };
       return job;
     });
@@ -1836,7 +1847,15 @@ export const makeSessionEngine = Effect.gen(function* () {
           onModelSuccess(state, "general");
           const plan = toPlan(output, state.world);
           const orders = yield* enqueue(state, plan.drafts, job.decisionId);
-          state.meta = { ...state.meta, general_seen: job.seen };
+          const own = currentOrders(yield* repo.listCommandsOfDecisions([job.decisionId]));
+          const { situation } = job;
+          const seen =
+            situation === undefined
+              ? job.seen
+              : yield* sha256(
+                  situationDigest({ ...situation, current: { ...situation.current, ...own } }),
+                );
+          state.meta = { ...state.meta, general_seen: seen };
           // A rejected order of its own changes nothing the digest sees: the
           // general is asked again at its next look.
           if (plan.unresolved.length > 0 || orders.some((order) => order.rejection !== null)) {
@@ -2389,7 +2408,8 @@ export const makeSessionEngine = Effect.gen(function* () {
           continue;
         }
         if (receipt.status === "accepted" && command.status === "accepted") continue;
-        if (receipt.status === "failed") recall(state);
+        // Not for an order a newer one replaced: the Commander gave that one too.
+        if (receipt.status === "failed" && receipt.reason !== "superseded") recall(state);
         // Under a late answer the Commander's own reason goes, also when the answer gives none.
         const reason = receipt.reason ?? (UNANSWERED.has(command.reason) ? null : undefined);
         if (command.command.type === "spawn_group") {

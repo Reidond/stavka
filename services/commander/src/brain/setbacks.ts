@@ -122,7 +122,8 @@ export const setbacksAfter = (
 /**
  * Whether the rule commander keeps the group away from the objective now: an
  * order of its to there ended `destination_not_reached`, or
- * `TIMEOUTS_BEFORE_COOLDOWN` in a row ended `order_timeout`, less than
+ * `TIMEOUTS_BEFORE_COOLDOWN` in a row ended `order_timeout`, or the rules found
+ * it stuck on its way there (`stuckSetbacks`), less than
  * `UNREACHABLE_COOLDOWN_MS` ago and less than `UNREACHABLE_FROM_METERS` from
  * where it is now (`position`).
  */

@@ -240,9 +240,9 @@ export const Meta = Schema.Struct({
   sergeant_round_at_ms: Schema.optionalKey(Schema.NullOr(Nat)),
   /**
    * sha256 of the situation digest (`brain/general-digest.ts`) the general's
-   * last applied decision was given. `null` or absent: the next look is a
-   * call. Optional, like the two keys below: a session stored before they
-   * existed has none.
+   * last applied decision was given, with that decision's own orders in it.
+   * `null` or absent: the next look is a call. Optional, like the two keys
+   * below: a session stored before they existed has none.
    */
   general_seen: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /**

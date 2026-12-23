@@ -419,8 +419,10 @@ last applied decision was given, and makes no model call while they are equal.
   enemies are known, in bands of none, 1 to 4, 5 to 11 and 12 or more; whether
   manpower is at the reserve and whether a squad can be spawned; the doctrine.
 - Not in it: positions, the clock, capture progress and contact ages.
+- The orders of that decision count as given: they are no news to the general.
 - A grant, a change of mode, a reconnect, any order that failed or was
-  rejected, and every early trigger lead to a call whatever the digest says.
+  rejected, and every early trigger lead to a call whatever the digest says. An
+  order replaced by a newer one did not fail.
 - After five minutes without a decision the general is called anyway
   (`GENERAL_MAX_SILENCE_SECONDS`, 300).
 - A look without a call spends no request and writes no decision. The session's
@@ -505,9 +507,10 @@ minutes, one more than the addon's own deadline). It gives up a kept order in
 three cases only: a garrison above the doctrine's share returns its newest
 defenders to the attack, a held objective threatened with nobody on it and
 nobody free calls the nearest attacker home, and an assault that is lost or a
-squad too weak for it withdraws. The rules reinforce one squad at a time, and
-not while a squad stands idle or is still forming within 150 m of where the new
-one would appear.
+squad too weak for it withdraws. The rules reinforce one squad at a time: none
+while another is still forming, wherever it is, and none while a squad stands
+idle within 150 m of where the new one would appear. A squad the rules have
+nothing for, because it could get nowhere, does not count.
 
 **The rules fight by strength.** The only measure of the enemy is the contacts:
 one per enemy soldier a squad has seen (section 8). An objective's known
@@ -560,8 +563,17 @@ shown with `standing_still_s`, and that alone makes the general's next look a
 call. It is asked to give the squad a different order: pinned with an enemy near,
 stuck with none. In the live match of 2026-12-15 squads stood 300 to 430 m short
 of their target for two to twelve minutes, and the general saw only a running
-order and a distance. The rule commander does not use it. *Away decision,
-2026-12-23.* To undo it, raise `STANDSTILL_MS` in `brain/standstill.ts`.
+order and a distance. *Away decision, 2026-12-23.* To undo it, raise
+`STANDSTILL_MS` in `brain/standstill.ts`.
+
+**The rules send a squad that is stuck elsewhere.** A squad that stands still
+more than 300 m from where its order sends it is stuck when nothing explains it:
+no known enemy within 600 m, no casualty in the last two minutes, no capture
+running at its target or where it stands. The rule commander treats the target
+as one the squad could not get to: for fifteen minutes, or until the squad is
+200 m away, it gets the next-best target or the nearest held objective, and with
+neither it keeps the order it has. *Away decision, 2026-12-23.* Before it, such
+a squad waited for the addon's fifteen minute deadline, twice.
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
@@ -647,7 +659,7 @@ order, still open and failed, so the debrief does not call one the other.
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
 fails without calling a provider. That is what `pnpm eval -- --replay` runs.
-Built differently from the plan: the nine session cases in
+Built differently from the plan: the ten session cases in
 `services/commander/eval/fixtures/replay` are scripted, with answers written by
 hand. The engine side is real: five captured game sessions are replayed in
 `rule` mode. No case holds a real model's recorded answers yet.
