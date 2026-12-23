@@ -1344,8 +1344,8 @@ export const makeSessionEngine = Effect.gen(function* () {
    * the sergeants', stays in `llm` until it is answered: the request is paid,
    * and a decision that comes back to another mode is discarded. A native-seat
    * session also stays while its selection is not answered yet: the addon
-   * releases the seat and refuses selections on any reply in another mode.
-   * Only a spent budget waits; a revoke or an expiry does not.
+   * releases the seat and refuses selections on a reply in `rule`. Only a spent
+   * budget waits; a revoke or an expiry does not.
    */
   const spentBudgetHolds = (state: State) =>
     Effect.gen(function* () {
