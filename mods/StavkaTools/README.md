@@ -63,6 +63,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
+| `-stavkaSmokeHqLapse 1` | What squads do when the seat is lost and back | `stavka-hq-lapse-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
@@ -494,6 +495,28 @@ would carry them. It checks that:
   failed builds the labels of the sites toward that base say how many failed,
   and no others do.
 
+## Losing the seat and having it back
+
+`-stavkaSmoke 1 -stavkaSmokeHqLapse 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqLapseSmoke.c` on Conflict HQ Commander, about nine minutes, with no
+player. The seat's own code recruits two squads. One is moved to a base that the
+game's owner change then gives its side; the other is on its way to a base that
+is no control point, and a control point is open. The seat is lent (the fixture
+answers `degraded`, then `llm`), then taken by an id no player has. It checks
+that:
+
+- while the seat is lent or taken there is no order and no waypoint of Stavka's;
+- after the loan the first squad holds its base again, with the time it had, and
+  the second goes on with its task, not to the control point;
+- after the takeover a squad does not go back to a base its side lost meanwhile,
+  and a squad with somebody else's waypoint keeps only that one;
+- a squad on its way that left its first soldier behind (the others are moved on)
+  keeps its order;
+- a squad on its way that stands still (its soldiers' AI is switched off) gets one
+  new order after 120 s and leaves the task after 120 s more.
+
+The crew that leaves its truck is checked in the handback run (case `drive`).
+
 ## Where squads are recruited after the first control point
 
 `-stavkaSmoke 1 -stavkaSmokeHqRecruit 1 [-stavkaSmokeHqFaction US|USSR]` runs
@@ -600,7 +623,9 @@ its way, `layout` only with a paid layout partly built; without it both run in
 one match. `-stavkaSmokeHqHandbackBy outage` lends the seat instead: the
 fixture answers `degraded`, then `llm` again, after 25 s or
 `-stavkaSmokeHqHandbackLent N`. For less than 300 s the same squad must go on
-with the same task. With `visit` a player also takes the role and leaves it
+with the same task. When the control really ends during the drive (a player, or
+more than 300 s lent), the crew must get one order, to leave the truck, and no
+other. With `visit` a player also takes the role and leaves it
 while the seat is lent, and the squad's lease must end at once. `-stavkaSmokeHqFaction US|USSR`
 (default US) and `-stavkaSmokeMinutes N` (default 40) are as in the other runs.
 The result is `<profile>/profile/stavka-hq-handback-smoke-result.json`.

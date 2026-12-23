@@ -899,13 +899,24 @@ change, the task's completion and the victory.
   player or an outside order, or while Stavka is not in control.
 - **Dropped waypoints.** A waypoint the engine drops (the `EMoveError` is
   logged) is given again once from the base's own position. After a second
-  drop the squad leaves that task for 300 s.
+  drop the squad leaves that task for 300 s. A squad that stands still on its
+  way, its middle no further than 10 m in 120 s, is treated the same, so another
+  squad may have the task. One that stands still inside the seizing area holds there.
 - **A human always wins.**
   - A player who takes the commander role suspends every order in the same
     tick.
   - A revoke or release stops the executor.
   - In both cases the squads stay in the world as ordinary AI of their
     faction, and nothing is refunded.
+  - **The last order.** When a player takes the role, the grant ends or the
+    seat has been lent for 300 s, a squad that sits in a vehicle, such as the
+    crew of the engineer truck, is told once to get out: the side may have no
+    other truck that can place an HQ. Nothing follows that order. A squad a
+    player has or ordered does not get it, nor one in a vehicle a player is in.
+  - **When Stavka has the seat again,** a squad that held a base holds it again
+    if it is still its side's, and one on its way goes on if its task still
+    lives. The others wait for a task. A squad a player ordered meanwhile stays
+    the player's.
   - A squad a player joins or controls a soldier of gets no order from Stavka
     while that lasts.
   - **Outside orders.** A squad that is not leased and whose group holds a
