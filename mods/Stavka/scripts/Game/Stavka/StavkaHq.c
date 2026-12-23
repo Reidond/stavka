@@ -15,7 +15,9 @@
 // game: while the bridge is healthy, CheckSeizeTasks no longer fills the
 // faction's bases by itself (StavkaHqSeat below); when the bridge stops, the
 // addon calls CheckSeizeTasks again and the AI commander is the game's.
-// No task is ever cancelled or deleted.
+// A Seize task a player commander left on a base when the seat came back is
+// chosen like any other option and taken over (Select): no second task is made.
+// No task a player made is ever cancelled or deleted.
 // Another part of the addon that offers the HQ seat options of its own kind
 // (construction: "establish"), registered at run time with
 // StavkaHq.RegisterProvider, so this file never names it. It is asked only in
@@ -83,7 +85,8 @@ class StavkaHq
   string signature;
   ref array<ref StavkaHqOption> options = {};
   ref array<string> taskJson = {};
-  // Tasks this seat made, by native task id, with the state last logged.
+  // Tasks this seat made or took over, by native task id, with the state last
+  // logged.
   ref map<string, string> made = new map<string, string>();
   bool released;
   // Whether the game's AI commander acts in the seat while the Commander
@@ -224,7 +227,8 @@ class StavkaHq
   }
 
   // Invoked (string engineFaction, string taskId, SCR_CampaignMilitaryBaseComponent base)
-  // after a selection made the game's own Seize task and it was read back.
+  // after a selection made the game's own Seize task, or took over the one the
+  // faction had on the base, and it was read back.
   static ScriptInvoker GetOnTaskMade()
   {
     if (!s_OnTaskMade) s_OnTaskMade = new ScriptInvoker();
@@ -323,9 +327,9 @@ class StavkaHq
   }
 
   // The game's fill puts a Seize task on every base in reach. Kept, they would
-  // leave the retaken seat nothing to choose for the rest of the match, and no
-  // AI squad works them. So the ones nobody has taken go, in the game's own
-  // way; one that players work on stays.
+  // stand on the faction's map as if Stavka had chosen every one of them. So
+  // the ones nobody has taken go, in the game's own way; one that players work
+  // on stays, and is offered like one a player commander left (SeizeTask).
   void WithdrawFilled()
   {
     SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
@@ -386,23 +390,30 @@ class StavkaHq
     else Print("[Stavka] HQ: the " + config.engineFaction + " map header is the game's own again.", LogLevel.NORMAL);
   }
 
-  bool HasSeizeTask(SCR_CampaignMilitaryBaseComponent base, SCR_CampaignFaction faction)
+  // The faction's live Seize task on a base, or null: the one this seat made or
+  // took over when there is one, else one a player commander left. The game
+  // lets a player put a second one on the same base.
+  SCR_Task SeizeTask(SCR_CampaignMilitaryBaseComponent base, SCR_CampaignFaction faction)
   {
+    SCR_Task found;
     array<SCR_Task> tasks = {};
     SCR_TaskSystem system = SCR_TaskSystem.GetInstance();
-    if (!system) return true;
+    if (!system) return null;
     system.GetTasksByStateFiltered(tasks, SCR_ETaskState.CREATED | SCR_ETaskState.ASSIGNED, faction.GetFactionKey(), -1, SCR_SeizeCampaignMilitaryBaseTaskEntity);
     foreach (SCR_Task task : tasks)
     {
       SCR_CampaignMilitaryBaseTaskEntity baseTask = SCR_CampaignMilitaryBaseTaskEntity.Cast(task);
-      if (baseTask && baseTask.GetMilitaryBase() == base) return true;
+      if (!baseTask || baseTask.GetMilitaryBase() != base) continue;
+      found = task;
+      if (made.Contains(task.GetTaskID())) break;
     }
-    return false;
+    return found;
   }
 
   // The game's own conditions for the AI commander's Seize task on a base,
   // from SCR_CampaignFactionCommanderHandlerComponent.CheckSeizeTasks and
-  // CreateSeizeTask (game 1.9.0.42). Empty when the task may be made.
+  // CreateSeizeTask (game 1.9.0.42). Empty when the task may be made, or the
+  // one a player commander left there taken over.
   string Refusal(SCR_CampaignMilitaryBaseComponent base, SCR_CampaignFaction faction)
   {
     if (!faction) return "hq_native_refused";
@@ -412,7 +423,9 @@ class StavkaHq
     SCR_CampaignFaction owner = base.GetCampaignFaction();
     if (!owner || owner == faction) return "hq_option_unavailable";
     if (!base.IsHQRadioTrafficPossible(faction)) return "hq_option_unavailable";
-    if (HasSeizeTask(base, faction)) return "hq_option_unavailable";
+    SCR_Task live = SeizeTask(base, faction);
+    if (live && made.Contains(live.GetTaskID())) return "hq_option_unavailable";
+    if (live) return "";
     SCR_GroupTaskManagerComponent manager = SCR_GroupTaskManagerComponent.GetInstance();
     if (!manager || !manager.CanCreateNewTaskWithResourceName(SEIZE_PREFAB, faction)) return "hq_option_unavailable";
     return "";
@@ -723,12 +736,22 @@ class StavkaHq
     if (!refusal.IsEmpty()) { registry.Result(command.id, "failed", refusal); return; }
     SCR_CampaignFactionCommanderHandlerComponent handler = Handler();
     if (!handler) { registry.Result(command.id, "failed", "hq_native_refused"); return; }
-    // The vanilla AI commander's own call; the task id is the game's.
-    SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqCreating = faction.GetFactionKey();
-    handler.CreateSeizeTask(faction, base, -1);
-    SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqCreating = "";
-    string taskId = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, faction.GetFactionKey(), base.GetCallsign());
-    SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
+    // A player commander's task on the base is taken over as it stands: its id,
+    // its assignees and its place on the map stay.
+    SCR_Task task = SeizeTask(base, faction);
+    string taskId;
+    string how = "taken over by";
+    if (task) taskId = task.GetTaskID();
+    else
+    {
+      // The vanilla AI commander's own call; the task id is the game's.
+      SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqCreating = faction.GetFactionKey();
+      handler.CreateSeizeTask(faction, base, -1);
+      SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqCreating = "";
+      taskId = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, faction.GetFactionKey(), base.GetCallsign());
+      task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
+      how = "made by";
+    }
     if (!Made(task, faction, base))
     {
       Print("[Stavka] HQ " + config.engineFaction + " select " + command.id + ": the game made no task for " + chosen.targetId + ".", LogLevel.WARNING);
@@ -736,7 +759,7 @@ class StavkaHq
       return;
     }
     made.Set(taskId, "created");
-    Print("[Stavka] HQ " + config.engineFaction + " select " + command.id + ": native task " + taskId + " (Seize " + chosen.targetId + ") made by the " + faction.GetFactionKey() + " AI commander seat; visible to the faction's players.", LogLevel.NORMAL);
+    Print("[Stavka] HQ " + config.engineFaction + " select " + command.id + ": native task " + taskId + " (Seize " + chosen.targetId + ") " + how + " the " + faction.GetFactionKey() + " AI commander seat; visible to the faction's players.", LogLevel.NORMAL);
     registry.Result(command.id, "completed", taskId);
     if (s_OnTaskMade) s_OnTaskMade.Invoke(faction.GetFactionKey(), taskId, base);
     Refresh();

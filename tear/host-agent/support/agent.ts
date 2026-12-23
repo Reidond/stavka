@@ -7,7 +7,15 @@
 // is mounted. Nothing is imported from the repository.
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -106,6 +114,10 @@ export class Agent {
     this.data = join(dir, "data");
     this.bearer = bearer;
     this.podman = new FakePodman(join(dir, "podman.sock"), server);
+    // Every uploaded build names itself in its project file (`#layout`).
+    const project = join(this.data, "addons", "Stavka", "addon.gproj");
+    this.podman.installed = () =>
+      existsSync(project) ? readFileSync(project, "utf8").trim() : null;
     this.#env = env;
   }
 
@@ -296,10 +308,14 @@ export class Agent {
   }
 
   /** One CLI command, run beside the API as `podman exec stavka-host-agent host-agent …` does. */
-  cli(args: ReadonlyArray<string>): Promise<{ code: number; stdout: string; stderr: string }> {
+  /** `env`: variables for this command alone, as `podman exec -e` gives them. */
+  cli(
+    args: ReadonlyArray<string>,
+    env: Readonly<Record<string, string>> = {},
+  ): Promise<{ code: number; stdout: string; stderr: string }> {
     return new Promise((done, fail) => {
       const child = spawn("node", [PROGRAM, ...args], {
-        env: this.#variables(),
+        env: { ...this.#variables(), ...env },
         stdio: ["ignore", "pipe", "pipe"],
       });
       this.#commands.add(child);

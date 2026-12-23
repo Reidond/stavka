@@ -45,8 +45,8 @@ export type Call =
   | { readonly as: "probe"; readonly tokens: number; readonly restart: boolean }
   /** Another caller of the host agent begins to restart the game server, or is done with it. */
   | { readonly as: "server-taken"; readonly taken: boolean }
-  /** What the game server's next processes do. */
-  | { readonly as: "game"; readonly game: Game }
+  /** What the game server's next processes do, or those that run this build. */
+  | { readonly as: "game"; readonly game: Game; readonly build?: string }
   /** The install under way ends, and the page has read that, if it still reads. */
   | { readonly as: "install-ends" }
   /** The owner asks for an install without the page: the operator API, or the `stavka` CLI. */
@@ -341,7 +341,8 @@ const act = async (trial: Trial, call: Call): Promise<Pressed | Answered | null>
       return null;
     }
     case "game":
-      agentOf(trial).podman.game = call.game;
+      if (call.build === undefined) agentOf(trial).podman.game = call.game;
+      else agentOf(trial).podman.games.set(call.build, call.game);
       return null;
     case "install-ends":
       await installEnds(trial);

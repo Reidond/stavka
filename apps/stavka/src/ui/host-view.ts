@@ -67,6 +67,16 @@ export const installNote = (
       }
     : null;
 
+/** What an install does, for the question that is asked before one. */
+export const installEffects = (server: ServerStatus | null, waitSeconds: number): string =>
+  `The build replaces the installed addon (${
+    server?.addon_build ?? "unknown"
+  }) and the server restarts: anyone connected is dropped and the running mission ends. ${
+    waitSeconds === 0
+      ? "The host does not wait for the Stavka bridge, so it keeps the build even if that does not work."
+      : `The host then waits up to ${waitSeconds} s for the Stavka bridge to connect. If the server crashes on the build, or the bridge does not connect where it was connected before, the host goes back to the build before, once, which can take some minutes more.`
+  }`;
+
 /** What the Host page says about the addon's bridge to the Commander. */
 export interface BridgeView {
   readonly tone: Tone;

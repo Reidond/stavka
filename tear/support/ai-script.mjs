@@ -213,10 +213,13 @@ export const scriptControl = (url, request, response, readBody, json) => {
     // `after`: only calls received after the call with this number.
     const contains = url.searchParams.get("contains");
     const after = Number(url.searchParams.get("after") ?? "0");
+    // `entries`: only calls these entries took, each with its body.
+    const by = url.searchParams.get("entries")?.split(",").map(Number) ?? null;
     json(response, 200, {
       received,
       calls: calls
         .filter((call) => call.n > after && (contains === null || call.text.includes(contains)))
+        .filter((call) => by === null || by.includes(call.entry))
         .map(({ n, model, path, text, entry, closed }) => ({
           n,
           model,
@@ -224,6 +227,7 @@ export const scriptControl = (url, request, response, readBody, json) => {
           length: text.length,
           entry,
           closed,
+          ...(by === null ? {} : { body: parse(text) }),
         })),
     });
     return true;

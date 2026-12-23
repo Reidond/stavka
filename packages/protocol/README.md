@@ -106,8 +106,8 @@ game itself lists as legal, and nothing else.
 | Where                                  | Key                                   | Meaning                                                                                       |
 | -------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `connect`                              | `hq_mode: true` (optional)            | This game process plays the seat. Set by the epoch's first connect; a later one must match    |
-| `snapshot` and `changes` of every tick | `hq` (required in such an epoch only) | The seat, the options the game allows now and the Stavka-made tasks still live, complete      |
-| Command                                | `select_hq_task`                      | `option_id`, `revision`: create that native task. The only command such an epoch is ever sent |
+| `snapshot` and `changes` of every tick | `hq` (required in such an epoch only) | The seat, the options the game allows now and Stavka's tasks still live, complete             |
+| Command                                | `select_hq_task`                      | `option_id`, `revision`: make or adopt that task. The only command such an epoch is ever sent |
 
 `hq` is `{ revision, seat, options, tasks? }`:
 
@@ -119,13 +119,14 @@ game itself lists as legal, and nothing else.
   `seize` or, only in an `hq_construction` epoch, `establish` ("Establish and
   logistics"). A `seize` option's `option_id` is `seize:<callsign>` and its
   `target_id` the base's objective id: it passes every check the game makes
-  before its own AI commander creates a seize task, and its base has no seize
-  task yet. `squads` comes only in an `hq_squads` epoch ("Squads on the seat's
-  tasks").
+  before its own AI commander creates a seize task, and Stavka has no live
+  seize task on its base. A player commander may have left one there: selecting
+  the option takes that task over instead of creating a second. `squads` comes
+  only in an `hq_squads` epoch ("Squads on the seat's tasks").
 - `tasks` (optional, at most 32):
   `{ task_id, kind, target_id?, state, squads?, activity? }` of the tasks
-  Stavka created that are still live. `state` is `created` or `assigned`;
-  `squads` and `activity` come only in an `hq_squads` epoch.
+  Stavka created or took over that are still live. `state` is `created` or
+  `assigned`; `squads` and `activity` come only in an `hq_squads` epoch.
 - `revision` grows whenever the seat or the options change.
 
 Fail closed, both ways:

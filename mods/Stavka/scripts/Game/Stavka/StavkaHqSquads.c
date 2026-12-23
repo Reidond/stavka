@@ -347,7 +347,7 @@ class StavkaHqSquads
     faction = engineFaction;
     lastTick = Now();
     GetGame().GetCallqueue().CallLater(Tick, TICK_SECONDS * 1000, true);
-    Print("[Stavka] HQ squads " + faction + ": on. Stavka-made Seize tasks are worked by AI squads recruited at the faction's barracks at catalog prices.", LogLevel.NORMAL);
+    Print("[Stavka] HQ squads " + faction + ": on. Seize tasks Stavka made or took over are worked by AI squads recruited at the faction's barracks at catalog prices.", LogLevel.NORMAL);
   }
 
   static float Now()

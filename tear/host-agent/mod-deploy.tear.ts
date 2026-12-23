@@ -3,7 +3,8 @@
 // became of the upload, and has its record. The Host page offers every
 // directory of `builds/` for install. The operator is at a developer machine or
 // on the host itself; `ssh` runs the remote command line here, and `rsync`
-// copies the addon or stops after the first file.
+// copies the addon or stops after the first file. A build that the host left
+// again for the one before is no success, though that one's bridge connected.
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -23,13 +24,21 @@ import {
 
 const REPOSITORY = fileURLToPath(new URL("../..", import.meta.url));
 
-/** The agent's CLI in its container: every install succeeds. */
+/** The agent's CLI in its container: an install succeeds, or the host goes back to the build before. */
 const PODMAN = `#!/usr/bin/env node
 const [, , , command, build] = process.argv.slice(2);
-if (command === "install") console.log(JSON.stringify({ build, status: "connected" }));
+const status = process.env.TEAR_INSTALL;
+const server = { bridge: { state: "connected" } };
+if (command === "install") console.log(JSON.stringify({ build, status, server, message: "went back" }));
 `;
 
-type Act = { readonly op: "deploy"; readonly upload: "arrives" | "breaks"; readonly desk: Desk };
+type Install = "connected" | "failed";
+interface Act {
+  readonly op: "deploy";
+  readonly upload: "arrives" | "breaks";
+  readonly install: Install;
+  readonly desk: Desk;
+}
 
 interface Snap {
   /** What the agent can list: every directory of `builds/` that is a build id. */
@@ -46,7 +55,11 @@ const desk = host<Bench, Act, { readonly exit: number | null; readonly status: u
     return new Promise((done, fail) => {
       const child = spawn("node", ["--import", "tsx", "src/cli.ts", "mod-deploy", "--wait", "0"], {
         cwd: join(REPOSITORY, "tools", "tasks"),
-        env: { ...benchVariables(bench, action.desk), TEAR_UPLOAD: action.upload },
+        env: {
+          ...benchVariables(bench, action.desk),
+          TEAR_UPLOAD: action.upload,
+          TEAR_INSTALL: action.install,
+        },
         stdio: ["ignore", "pipe", "ignore"],
       });
       let stdout = "";
@@ -84,6 +97,7 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
       g.object({
         op: "deploy" as const,
         upload: g.element(["arrives", "breaks"] as const),
+        install: g.element<Install>(["connected", "failed"]),
         desk: g.element<Desk>(["away", "on-the-host"]),
       }) as never,
     ),
@@ -93,9 +107,11 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
     w.hosts.desk.send(action);
   },
   reply(_w, sent, raw) {
-    const arrives = (sent.action as Act).upload === "arrives";
+    const { upload, install } = sent.action as Act;
     expect(raw, "deploy-says-how-it-ended").toEqual(
-      arrives ? { exit: 0, status: "connected" } : { exit: 1, status: null },
+      upload === "breaks"
+        ? { exit: 1, status: null }
+        : { exit: install === "connected" ? 0 : 1, status: install },
     );
   },
   check(w) {
