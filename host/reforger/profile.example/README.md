@@ -7,6 +7,9 @@ reads `$profile:` files from `/profile/profile`, so the bridge's settings are
 
 This directory holds no credentials. Copy the template to its place on the host
 and fill it in there; the filled-in file never enters the repository or an image.
+On the host the file is for its owner only (mode 600 below), and inside the
+container the game process reads it, with the server scripts of every mod that
+server loads (`docs/release/server.md`, "The settings").
 In a checkout on the host:
 
 ```bash

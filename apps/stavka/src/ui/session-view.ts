@@ -1147,6 +1147,10 @@ export const debriefWriterText = (
   }
 };
 
+/** What the owner authorizes by having the model rewrite a debrief. */
+export const REWRITE_TEXT =
+  "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
+
 export const verdictTone: Record<DecisionOrderDetail["verdict"], Tone> = {
   accepted: "green",
   rejected: "red",
