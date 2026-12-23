@@ -66,6 +66,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
+| `-stavkaSmokeHqAwake 1` | Squads far from every player | `stavka-hq-awake-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
@@ -527,6 +528,32 @@ a place players respawn at, and must get there within a minute. Nothing harms th
 teams, so the map's own mines on the way do not count. It also logs how many of
 the places round the respawn point the game's own search accepts at the
 waterline, on a slope or off the navmesh.
+
+## Squads far from every player
+
+`-stavkaSmoke 1 -stavkaSmokeHqAwake 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqAwakeSmoke.c` on Conflict HQ Commander, about seven minutes, with no
+player. A server without a player has no observer, and then the engine keeps
+every soldier awake; so one of its own observers stands 4 km or more from the squads all
+the time, as a player there would. The seat's own code recruits four squads and
+sends them. The run chooses where a squad meets an enemy and which base it
+holds, makes the last step of a capture with the game's own call, and takes the
+seat with an id no player has. It checks that:
+
+- the squads walk to their tasks;
+- a squad on its way, and a squad that holds a base, shoot back at an enemy squad
+  in sight, which the run keeps awake (shots are counted by the game's own event);
+- the game does not delete a garrison when its base is captured;
+- a squad a delivery takes and lets go of stays awake;
+- a soldier who leaves a squad gets their own LOD back, and so do all when a
+  player takes the seat or Stavka stops; they wake up when the seat comes back;
+- no soldier, also one who spawned late, was switched off for more than 3 s while
+  the seat had the squad.
+
+`-stavkaSmokeEye 1` puts the same observer beside any other run of the HQ seat
+(`StavkaEye.c`). The log then says every 30 s how long a soldier was switched
+off, by what the squad did: `[StavkaEye] 12 soldiers seen, the longest switched
+off 1 s, …; moving 1 s, logistics to_site 0 s, construction building 0 s`.
 
 ## What players are told about who commands
 
