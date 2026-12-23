@@ -487,6 +487,25 @@ the log:
 [Stavka] HQ: the USSR map header is the game's own again.
 ```
 
+**What the general wants.** Under the commander's name in the same header the
+players of the side read the general's own sentence, such as "Take Laruns, then
+the relay on the hill." It comes with the tick reply
+(`commander_status.intent`, "What the seat wants" in
+`packages/protocol/README.md`) and is there only while Stavka is in control.
+`StavkaWire.IsPlayersLine` lets through one line of plain text, and the widget
+looks up no string table, so nothing in it is read as markup.
+
+The line is no replicated property. The server sends it to each player of the
+side alone (`SCR_CampaignFactionCommanderPlayerComponent.StavkaSendIntent`, an
+owner RPC), looks once a second who is on which side, and takes it back from a
+player who leaves the side. The other side's machines never receive it. The
+server's log and the client's:
+
+```text
+[Stavka] HQ: the players of US read: Take Laruns, then the relay on the hill.
+[Stavka] HQ intent for this player (US): Take Laruns, then the relay on the hill.
+```
+
 **What the players of the side are told.** A player whose side Stavka commands
 sees the game's own popup (`SCR_PopUpNotification`, the one of a new
 objective), for 8 s:

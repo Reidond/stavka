@@ -1,4 +1,4 @@
-import type { HqState } from "@stavka/protocol";
+import { type HqState, MAX_PLAYERS_LINE_LENGTH } from "@stavka/protocol";
 import { Schema } from "effect";
 
 import type { CommandRecord, DecisionRecord, OrderDraft, World } from "../session/model";
@@ -19,7 +19,7 @@ What wins: a faction wins by holding enough control points for long enough. A se
 You receive the seat, the options, the tasks you already created that are still live, and your recent decisions with the game's answers. "targets" gives, for the bases of your live tasks and recent selections, what your faction's own map shows: "friendly" (yours), "enemy", "neutral" (which may also mean out of your radio range, so unknown) or "contested" (enemies near the base's owner), and "capture_progress" (1 on a base you hold; between 0 and 1 while your capture runs). "bases_held" counts the bases your map shows as yours. "bases_under_threat" lists those of them with enemies near ("contested") or with an enemy capture running ("capture_progress" below 1). You have no task that defends a base; one you lose no longer counts for you, and what its radio reached may go out of reach with it. "players_online" is how many players your faction has in the game now; without it the number is not known. On an option, "target_status" is that same status of the base it would seize, and "distance_meters" is the straight line to that base, or to the site of an establish option, from the nearest base your map shows as yours: squads and trucks start from your bases, so a shorter one is reached sooner. A task that is no longer live was not necessarily carried out: only a target that reads "friendly" was taken. When an option or task has "squads", the game's AI squads carry out your tasks: "can_capture" means they can take that base, "cannot_capture" means only players can, so AI squads will not take it, and with no player online nobody will. When a live task has "activity", it is what the addon reports doing for it now: "groups" and "members_alive" count the AI squads on it, "stage" is the addon's own step ("capturing" only while the game's capture timer runs), and on an establish task "supplies" ("delivered" against "required"), "vehicles" and, once placed, "build" ("value" against "required"). An establish task is done only when the game reports a new base, and while one is live no other establish option is offered. Activity is not success: only the game's objectives say a base was taken or built. You are told nothing else about the enemy.
 
 Answer with one JSON object that matches the schema:
-- "intent": one line stating what you want the faction to achieve now.
+- "intent": one short sentence, at most 160 characters, stating what you want the faction to achieve now. The faction's own players read it on their map, so use the names of places and no ids.
 - "option_id": the "option_id" of the one option you create now, copied exactly. Leave it out to create nothing this time (for example when your live tasks already give the faction enough to do).
 - "reason": one line on why this option and not another.
 
@@ -70,6 +70,27 @@ export interface HqSituationInput {
     readonly commands: ReadonlyArray<CommandRecord>;
   }>;
 }
+
+/**
+ * An intent as the side's players read it in the game (`PlayersLine` of the
+ * protocol): the model's own words, without what the game's text widgets could
+ * read as anything but text, cut at a word. `null` when nothing is left.
+ */
+export const playersLine = (intent: string): string | null => {
+  const plain = intent
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .replaceAll(/[\u2018\u2019]/g, "'")
+    .replaceAll(/[\u201C\u201D]/g, '"')
+    .replaceAll(/[\u2010-\u2015]/g, "-")
+    .replaceAll(/[^A-Za-z0-9.,;:!?'"()/+-]+/g, " ")
+    .trim();
+  if (!/[A-Za-z0-9]/.test(plain)) return null;
+  if (plain.length <= MAX_PLAYERS_LINE_LENGTH) return plain;
+  const cut = plain.slice(0, MAX_PLAYERS_LINE_LENGTH - 3);
+  const word = plain[cut.length] === " " ? cut.length : cut.lastIndexOf(" ");
+  return `${cut.slice(0, word > 0 ? word : cut.length).trimEnd()}...`;
+};
 
 const optionOf = (command: CommandRecord): string =>
   command.command.type === "select_hq_task"

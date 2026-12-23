@@ -147,6 +147,14 @@ Models read that as a lost fight, so neither document says it:
   ends (`Tactical.ended_tasks`), with a paragraph of instructions about them.
   An addon that does not report them leaves both prompts as they were.
 
+## What the players are told
+
+On the native seat the intent of the last applied decision goes back in the
+tick's answer (`commander_status.intent`, "What the seat wants" in the
+protocol's README). `playersLine` in `src/brain/hq.ts` makes it one plain line,
+`Meta.hq_intent` keeps it with the grant it was decided under, and
+`toldPlayers` in `src/session/engine.ts` says when it is sent.
+
 ## When the general is called
 
 Every `GENERAL_INTERVAL_SECONDS` (45) the general looks; it is called only if

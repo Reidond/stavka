@@ -73,6 +73,7 @@ import { type DigestInput, situationDigest } from "../brain/general-digest";
 import {
   buildHqSituation,
   checkSelection,
+  playersLine,
   selectableOptions,
   hqInstructions,
   HQ_OUTPUT_SCHEMA,
@@ -556,6 +557,18 @@ export const makeSessionEngine = Effect.gen(function* () {
   const nothingToChoose = (meta: Meta, hq: HqState): boolean =>
     selectableOptions(hq).length === 0 && !seatOnTrial(meta);
 
+  /** The seat's intent for its side's players, while the model decides in it. */
+  const toldPlayers = ({ meta, world }: State): { readonly intent?: string } => {
+    const told = meta.hq_intent;
+    return isHq(meta) &&
+      told != null &&
+      told.granted_at_ms === meta.grant?.granted_at_ms &&
+      shownMode(meta) === "llm" &&
+      world.hq?.seat === "vacant"
+      ? { intent: told.line }
+      : {};
+  };
+
   /**
    * The grant still covers a selection already paid for: this epoch's, not
    * expired. A spent budget does not void it: the request that chose it was
@@ -925,6 +938,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_inflight_id: null,
         general_early: null,
         general_seen: null,
+        hq_intent: null,
         general_recalls: 0,
         general_quiet: null,
         general_failures: 0,
@@ -1937,6 +1951,15 @@ export const makeSessionEngine = Effect.gen(function* () {
         }
         state.meta = { ...state.meta, general_seen: job.seen };
         if (orders.some((order) => order.rejection !== null)) recall(state);
+        else {
+          // What the players read. Not of a choice that was not made: the
+          // general is asked again at once, and the last one stands.
+          const line = playersLine(output.intent);
+          state.meta = {
+            ...state.meta,
+            hq_intent: line === null ? null : { granted_at_ms: job.charge, line },
+          };
+        }
         yield* repo.saveDecision({
           ...base,
           status: "applied",
@@ -3155,6 +3178,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           decision_pending: state.meta.general_inflight_since_ms !== null,
           active_groups: state.world.groups.length,
           doctrine: state.meta.doctrine,
+          ...toldPlayers(state),
         },
         commands,
       };

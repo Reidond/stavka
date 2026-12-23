@@ -116,6 +116,8 @@ class StavkaHq
   ref map<string, string> reportedEstablishTargets = new map<string, string>();
   // Whether a tick reply has said `commander_status.mode` "llm" or "degraded" (a live grant).
   bool granted;
+  // What the general wants, as the last tick reply said it (`commander_status.intent`).
+  protected string m_sIntent;
   ref map<string, bool> ambiguous = new map<string, bool>();
   // The replicated flag behind the map header's "AI (Stavka)", and what it says now.
   StavkaHqSeatComponent seatView;
@@ -391,6 +393,21 @@ class StavkaHq
   {
     SCR_CampaignFaction faction = OwnFaction();
     return !released && granted && faction && faction.IsAICommander() && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds(config.engineFaction);
+  }
+
+  void Tell(string intent)
+  {
+    if (intent == m_sIntent) return;
+    m_sIntent = intent;
+    if (!intent.IsEmpty()) Print("[Stavka] HQ: the players of " + config.engineFaction + " read: " + intent, LogLevel.NORMAL);
+  }
+
+  // What this side's players may read now: nothing while Stavka is not in
+  // control, whatever it wanted last.
+  string PlayersIntent()
+  {
+    if (!InControl()) return "";
+    return m_sIntent;
   }
 
   void Publish()

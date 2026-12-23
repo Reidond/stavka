@@ -379,6 +379,7 @@ class StavkaRuntime
         Print(Tag() + "HQ: the grant ended; the bridge goes on asking for a new one every " + HQ_GRANT_WAIT_SECONDS.ToString() + " s.", LogLevel.NORMAL);
         hq.Yield("grant ended, Commander mode " + reply.mode);
       }
+      if (hq) hq.Tell(reply.intent);
       forceFull = reply.full;
       if (tick == 0) Print(Tag() + "First snapshot acknowledged.", LogLevel.NORMAL);
       else if (tick % 60 == 0) Print(Tag() + "Snapshot acknowledged: tick=" + tick.ToString(), LogLevel.NORMAL);
