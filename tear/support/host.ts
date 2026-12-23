@@ -105,9 +105,18 @@ const RESEND_MS = 15_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
+/** The list of sessions without those of the process's earlier trials. */
+const ownSessions = (trial: Trial, body: unknown): unknown => {
+  const { sessions } = body as { readonly sessions?: ReadonlyArray<{ session_id: string }> };
+  return { sessions: sessions?.filter((row) => row.session_id === trial.session) };
+};
+
 /** Replies lose their wall-clock fields, so a replay of the same steps reads the same. */
-const send = (trial: Trial, call: Call): Promise<HttpReply> =>
-  request(trial, call).then((reply) => ({ status: reply.status, body: withoutClock(reply.body) }));
+const send = async (trial: Trial, call: Call): Promise<HttpReply> => {
+  const { status, body } = await request(trial, call);
+  const listed = call.as === "operator" && call.path === "/sessions" && status === 200;
+  return { status, body: withoutClock(listed ? ownSessions(trial, body) : body) };
+};
 
 const request = (trial: Trial, call: Call): Promise<HttpReply> => {
   trial.settled = null;
