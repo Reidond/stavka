@@ -5,12 +5,16 @@
 #              [--until REGEX] [--out DIR] [--keep | --on MACHINE] -- PARAMETER...
 #   boat-arena --prepare
 #
-# Takes a new Default machine (4 vCPU, 8 GB) from the saved snapshot that holds
-# the pinned game server, copies mods/Stavka and mods/StavkaTools of this
-# checkout to it, starts one server without any network with the PARAMETERs
-# (mods/StavkaTools/README.md) and waits for its result file. Then it brings
-# the profile with the logs back and deletes the machine, also when it is
-# interrupted. host/README.md, "Test runs on Boat", has the rules.
+# More than one run: --keep on the first, --on MACHINE on every other. The
+# account may start a limited number of machines in 24 hours, for all projects.
+#
+# Without --on it takes a new Default machine (4 vCPU, 8 GB) from the saved
+# snapshot that holds the pinned game server. It copies mods/Stavka and
+# mods/StavkaTools of this checkout to the machine, starts one server without
+# any network with the PARAMETERs (mods/StavkaTools/README.md) and waits for its
+# result file. Then it brings the profile with the logs back and, without --keep
+# or --on, deletes the machine, also when it is interrupted. host/README.md,
+# "Test runs on Boat", has the rules.
 #
 #   --limit   seconds the game may take from its start (default 900)
 #   --world   default {9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent
@@ -21,6 +25,8 @@
 #   --keep    leave the machine for more runs, an hour past this run's limit
 #   --on      run on a machine that --keep left; it stays for another hour
 #   --prepare build the snapshot for the build in host/reforger/game.lock
+#   --spend-last-starts  the operator's own decision, never an agent's: start a
+#             machine though fewer than 40 starts are left today
 #
 # Exit code: 0 passed, 1 failed or did not compile, 2 no run, 3 limit reached,
 # 4 inconclusive or a result without a verdict (always so with --until).
@@ -35,11 +41,12 @@ snapshot="stavka-arena-$build"
 image=localhost/stavka/reforger-server:latest
 
 limit=900; world='{9DF143A76F5C6461}worlds/MP/CTI_Campaign_HQC_Eden.ent'
-mods="$repo/mods"; config=""; until=""; out=""; prepare=0; keep=0; on=""; box=""
+mods="$repo/mods"; config=""; until=""; out=""; prepare=0; keep=0; on=""; box=""; reserve=40
 die() { echo "boat-arena: $*" >&2; exit 2; }
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --prepare) prepare=1; shift ;;
+    --spend-last-starts) reserve=1; shift ;;
     --keep) keep=1; shift ;;
     --on) on="${2:-}"; keep=1; [ -n "$on" ] || die "--on takes a machine"; shift 2 ;;
     --limit) limit="${2:-}"; shift 2 ;;
@@ -75,11 +82,26 @@ trap clean EXIT
 trap 'exit 130' INT TERM HUP
 field() { boat info "$box" --json | jq -r ".sandbox.$1"; }
 
+# Past the day's limit a start costs money, and other projects need some.
+starts() {
+  local left
+  left="$(boat limits --json 2>/dev/null | jq -r '.starts | if .unlimited then 1000000 else .day.remaining end')"
+  case "$left" in ''|*[!0-9]*) die "could not read how many machine starts are left today (boat limits); no machine started" ;; esac
+  [ "$left" -ge "$reserve" ] || die "only $left machine starts are left for the account today, and this needs $reserve; no machine started. Run on a machine you kept (--on MACHINE), or wait"
+}
+
 machine() { # seconds, arguments of boat new...
-  local ttl="$1" ready size; shift
-  ready="$(boat new --type default --no-env --ttl "$ttl" --label stavka=arena --name "stavka-arena-$run" --json "$@")"
-  box="$(printf '%s\n' "$ready" | jq -r 'select(.event == "created") | .id' | head -n 1)"
-  [ -n "$box" ] || die "no machine: $(printf '%s' "$ready" | tail -n 1)"
+  local ttl="$1" ready size try; shift
+  for try in 1 2 3 4 5; do
+    starts
+    ready="$(boat new --type default --no-env --ttl "$ttl" --label stavka=arena --name "stavka-arena-$run" --json "$@" 2>&1)"
+    box="$(printf '%s\n' "$ready" | jq -rR 'fromjson? | select(.event? == "created") | .id' | head -n 1)"
+    [ -z "$box" ] || break
+    # Boat has no machine for the moment. Any other refusal is final.
+    [[ "$ready" == *service_unavailable* && "$try" != 5 ]] || die "no machine: $(printf '%s' "$ready" | tail -n 1)"
+    echo "boat-arena: Boat could not start a machine; try $((try + 1)) of 5 in a minute" >&2
+    sleep 60 & wait "$!"
+  done
   size="$(field type)"
   if [ "$size" != default ]; then keep=0; die "machine $box has the size '$size', not default"; fi
 }
@@ -114,6 +136,7 @@ done
   || die "$config holds credentials; they never go to a Boat machine"
 out="${out:-$repo/out/arena/$run}"
 [ ! -e "$out" ] || die "$out exists"
+[ -n "$on" ] || starts
 mkdir -p "$out/send/profile/profile" || die "cannot create $out"
 cp -R "$mods/Stavka" "$mods/StavkaTools" "$out/send/" || die "cannot copy the addons"
 [ -z "$config" ] || cp "$config" "$out/send/profile/profile/stavka.json" || die "cannot read $config"
@@ -129,6 +152,7 @@ for _ in $(seq 60); do docker image inspect "$image" >/dev/null 2>&1 && break; s
 docker run -d --name "$name" --network none -v /home/user/arena/game:/reforger:ro -v "$PWD:/addons:ro" \
   -v "$PWD/profile:/profile" --entrypoint /bin/sh "$image" \
   -c 'cd /reforger && exec ./ArmaReforgerServer "$@"' arena "$@" >/dev/null || exit 2
+: >machine.log
 start=$SECONDS; end=limit; tick=0
 logs() { grep -qsE -- "$1" profile/logs/*/console.log; }
 while [ $((SECONDS - start)) -lt "$limit" ]; do

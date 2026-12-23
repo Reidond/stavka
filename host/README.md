@@ -287,16 +287,25 @@ there are machines:
 host/bin/boat-arena --limit 600 -- -stavkaSmoke 1 -stavkaSmokeHqNotice 1
 ```
 
-It takes a new Default machine (4 vCPU, 8 GB) from a saved snapshot with the
-game server, copies the two addons of this checkout there, starts the server as
+For more than one run, give the first `--keep`: it leaves the machine and prints
+its id. Give every other run `--on <id>`, and end with `boat delete <id> --yes`.
+
+Without `--on` it takes a new Default machine (4 vCPU, 8 GB) from a saved
+snapshot with the game server, copies the two addons of this checkout there,
+starts the server as
 `mods/StavkaTools/README.md` does, waits for the result file, brings the profile
 with the logs back to `out/arena/<run>` and deletes the machine. Its first lines
 say what the options are. Several runs at a time are several calls.
 
 A new machine first waits a minute or two until Boat has fetched the 12 GB of
 the game: a server started before that reads through the network and hangs in
-its frames. For a series of runs, `--keep` leaves the machine and prints its id,
-`--on <id>` takes it again, and `boat delete <id> --yes` ends it.
+its frames. A kept machine has them.
+
+The account may start a limited number of machines in 24 hours, for all its
+projects, and a start past that costs money. The script reads what is left and
+starts no machine when it is under 40; only the operator may decide otherwise,
+with `--spend-last-starts`. When Boat has no machine for the moment, it tries
+again each minute, five times in all.
 
 What keeps it apart from everything else:
 
