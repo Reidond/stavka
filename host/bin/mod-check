@@ -21,6 +21,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 host="${STAVKA_HOST:-silverblue}"
 scenario="smoke"; timeout_s=240; passthrough=()
+slot_wait_s=1800 # how long an offline scenario waits for a test slot (test-slot)
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host) host="$2"; shift 2 ;;
@@ -69,18 +70,22 @@ ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=auto -o "Contro
 trap 'ssh "${ssh_opts[@]}" -O exit "$host" >/dev/null 2>&1' EXIT
 
 # The sources go to the host agent's `sources` directory, so the agent's own
-# `check` (CLI or HTTP) runs the tree synced last.
-err="$(ssh "${ssh_opts[@]}" "$host" 'mkdir -p ~/stavka/agent/sources ~/stavka/bin' 2>&1)" \
+# `check` (CLI or HTTP) runs the tree synced last, and to this run's own
+# directory, so another run's sync cannot change them while this one waits.
+err="$(ssh "${ssh_opts[@]}" "$host" "mkdir -p ~/stavka/agent/sources ~/stavka/bin ~/stavka/runs/$run_id/addons" 2>&1)" \
   || blocked host_unreachable "ssh $host: $(printf '%s' "$err" | tail -n 1)"
 err="$(rsync -a --delete -e "ssh ${ssh_opts[*]}" \
         --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/agent/sources/" 2>&1 \
+      && rsync -a -e "ssh ${ssh_opts[*]}" --exclude '.DS_Store' "$repo/mods/Stavka/" "$host:stavka/runs/$run_id/addons/Stavka/" 2>&1 \
+      && rsync -a -e "ssh ${ssh_opts[*]}" "$here/test-slot" "$host:stavka/bin/test-slot" 2>&1 \
       && rsync -a -e "ssh ${ssh_opts[*]}" "$repo/host/reforger/run-check.sh" "$host:stavka/bin/run-check" 2>&1)" \
   || blocked sync_failed "$(printf '%s' "$err" | tail -n 1)"
 sync_ms=$(( $(now_ms) - t0 ))
 
 # The host enforces its own deadline; this outer limit only covers a lost link.
-remote="bash ~/stavka/bin/run-check --run-id $run_id --scenario $scenario --timeout $timeout_s --sync-ms $sync_ms --expect-hash $source_hash ${passthrough[*]:-}"
-out="$(ssh "${ssh_opts[@]}" -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$host" "timeout -k 10 $(( timeout_s + 60 )) $remote" 2>/dev/null)"
+# What the run waits for arrives on stderr.
+remote="bash ~/stavka/bin/run-check --run-id $run_id --scenario $scenario --timeout $timeout_s --slot-wait $slot_wait_s --sync-ms $sync_ms --expect-hash $source_hash ${passthrough[*]:-}"
+out="$(ssh "${ssh_opts[@]}" -o ServerAliveInterval=5 -o ServerAliveCountMax=3 "$host" "timeout -k 10 $(( slot_wait_s + timeout_s + 60 )) $remote")"
 code=$?
 if [ -z "$out" ]; then
   # The link may have dropped while the host finished on its own: the host

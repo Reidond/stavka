@@ -1115,10 +1115,11 @@ run.
 
 What makes it reliable: one result document per run with `passed`, `failed`,
 `blocked` or `timeout`; a fresh profile and container per run; a hard timeout;
-one lock per host; and no route to the real backend. In the scenarios that use
-the bridge, `stavka.sands.red` resolves to loopback inside the container and a
-throwaway certificate is trusted, so the addon's origin pin stays intact. The
-captured request bodies are kept in `host/captures/`.
+one lock per host, which a few slots for offline runs share; and no route to
+the real backend. In the scenarios that use the bridge, `stavka.sands.red`
+resolves to loopback inside the container and a throwaway certificate is
+trusted, so the addon's origin pin stays intact. The captured request bodies
+are kept in `host/captures/`.
 
 What the agent needs to know rather than guess: the engine quirks in
 `ENGINE_RESEARCH.md` and `host/README.md`, and the Arma skills in
