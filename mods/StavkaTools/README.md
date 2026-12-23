@@ -69,6 +69,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
 | `-stavkaSmokeHqLapse 1` | What squads do when the seat is lost and back | `stavka-hq-lapse-smoke-result.json` |
 | `-stavkaSmokeHqDrops 1` | What a squad does whose waypoint goes too early | `stavka-hq-drops-smoke-result.json` |
+| `-stavkaSmokeHqForward 1` | Where squads without a task wait | `stavka-hq-forward-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
@@ -625,6 +626,30 @@ There is no case for a squad on its way whose AI the engine has switched off. Th
 seat wakes its squads every second (`StavkaHqSquads.StayAwake`), also when the
 engine's AI limit is full (measured: 16 sleeping soldiers, all awake within a
 second under a limit of 4), so none stays that way.
+
+## Where squads without a task wait
+
+`-stavkaSmoke 1 -stavkaSmokeHqForward 1 -stavkaReportStart
+US_5370_11064,USSR_2740_4040` runs `StavkaHqForwardSmoke.c` on Conflict HQ
+Commander, about twelve minutes, with no player. The start parameter puts the
+main bases where the run needs them. The seat's own code recruits three squads.
+The run makes and ends their Seize tasks and gives the side its bases with the
+game's own calls, takes the defenders off, and puts squads where they would have
+walked. It checks that:
+
+- with only the main base nobody goes anywhere;
+- once the side has a pier near the next control point, two squads go to wait
+  there and one stays for the next build; the side's players are told so;
+- Seize tasks take all three at once, two of them on their way, and the general is
+  told of no other squad on a task; without the tasks the two set out again;
+- at the pier they wait with no further order, also when the control point is taken
+  and is 85 m nearer to the next one;
+- once the side has a harbour far nearer to the next one, the next build's crew, the
+  last squad in the control point and a squad players recruited from stay; the
+  last of these goes when that is over;
+- of two squads in the control point none leaves while an enemy squad is in it, and
+  one leaves when the enemy is gone;
+- a squad whose moves fail waits where it stands.
 
 ## Where squads are recruited after the first control point
 

@@ -41,8 +41,10 @@ class StavkaHqReport
     foreach (StavkaHqSquad squad : executor.squads)
     {
       if (squad.alive <= 0) continue;
-      if (squad.phase == "idle") waiting++;
-      if (!squad.target || (squad.phase != "moving" && squad.phase != "holding")) continue;
+      // One on its way to wait nearer to the front is going there.
+      bool forward = squad.phase == "idle" && squad.forward;
+      if (squad.phase == "idle" && !forward) waiting++;
+      if (!squad.target || (squad.phase != "moving" && squad.phase != "holding" && !forward)) continue;
       string place = "to ";
       if (squad.phase == "holding") place = "holding ";
       if (squad.phase == "holding" && !squad.taskId.IsEmpty()) place = "taking ";

@@ -911,7 +911,8 @@ change, the task's completion and the victory.
   with a Move waypoint. On arrival it switches to a Defend waypoint, so the
   squad stays in the seizing area while the game's timer runs.
 - When a base is taken, one squad holds it: one that stands there before one on
-  its way. The others wait for the next task.
+  its way. The others wait for the next task, near where it will be ("Waiting at
+  the front" below).
 - A squad holds a base for at least 300 s, because the game sends the defenders
   that are left to take it back. It goes on when the base is lost. It leaves a
   base the faction still has, and nobody is taking, only for a task that no
@@ -1035,6 +1036,29 @@ change, the task's completion and the victory.
   point first as well. One that has its two squads holds nobody back from other
   tasks. A squad on its way to another base turns to a control point that opens
   meanwhile (a build brings it into reach), but only to one nearer than its base.
+- **Waiting at the front.** The way to a control point is 1 to 2 km, and squads
+  used to start it from wherever their last task ended. Now a squad without a
+  task goes to the front and waits there (`StavkaHqSquads.Forward`). The front
+  is the base its side holds nearest to the next control point. That is the one
+  the side's open build is to bring into reach, else the one it was, else the
+  one nearest to any base the side holds, and never one only players can take.
+  - The squad goes only if that saves it at least 300 m of the way to the control
+    point, and after 30 s without a task, a vehicle or an enemy in sight.
+  - At a base where players respawn it waits beside that place, like a squad that
+    is recruited there ("Where it recruits").
+  - It goes once for each front, so not back and forth. The front stays where it
+    is while the side holds it, until another base is 300 m nearer.
+  - It stays free: a Seize task or a build takes it at once, also on its way.
+    After that it may set out again. On the way it is no task's in `activity`,
+    and the players read `1 to Levie`, not `1 waiting`.
+  - It stays where it is when it is the free squad nearest to the engineer truck, a
+    build may come next and the front is farther from the truck; when it stands in a base of its side that somebody
+    is taking or where the game sees an enemy (the game does not look for one at a
+    harbour, pier or dock); when it is the last squad in a control point of its
+    side; and when players recruited soldiers from it.
+  - Nobody is sent to a front that somebody is taking or where the game sees an
+    enemy.
+  - When its way fails (next two points) it waits where it stands.
 - **Orders only while in control, for live tasks.** Each second it first
   observes members, waypoints, owners and tasks, then, only if in control,
   gives orders.
@@ -1167,6 +1191,8 @@ stopped one, with its counters.
 [Stavka] HQ squads US: recruited sq-US-1 ({84E5BBAB25EA23E5}Prefabs/Groups/BLUFOR/Group_US_FireTeam.et) at its HQ #AR-Campaign_MapLocation_MOB for task US_SeizeCampaignMilitaryBase_54; catalog price 300, supplies 1000 -> 700.
 [Stavka] HQ squads US: sq-US-1 moves on #AR-Campaign_MapLocation_Pier_Laruns for task US_SeizeCampaignMilitaryBase_54, 313 m away (from <...> to <...>, on navmesh).
 [Stavka] HQ squads US: sq-US-1 holds #AR-Campaign_MapLocation_Pier_Laruns.
+[Stavka] HQ squads US: the front is #AR-Campaign_MapLocation_Pier_Kermovan, 519 m from #AR-Campaign_MapLocation_PowerPlant.
+[Stavka] HQ squads US: sq-US-2 goes to wait at #AR-Campaign_MapLocation_Pier_Kermovan for #AR-Campaign_MapLocation_PowerPlant, 1687 m away (from <...> to <...>, on navmesh).
 [Stavka] HQ squads USSR: no recruitment: no held base can raise a squad for 300 supplies; #AR-Campaign_MapLocation_MOB has 700 and keeps 470.
 [Stavka] Capacity v1 f=US live=2 chars=8 tasks=1 assigned=2 moving=2 stuck=0 reached=0 captures=0 spawn_fail=0 refused_res=0 refused_cap=0 lost=0 wp_drop=0 orders=2 lag_ms=0
 ```
