@@ -45,6 +45,8 @@ class StavkaHqConstructionChecks
     {
       string refusal = live.SiteRefusal(site.position);
       if (!refusal.IsEmpty()) return site.id + " refused by the game now: " + refusal;
+      refusal = live.OrderRefusal(site.order);
+      if (!refusal.IsEmpty()) return site.id + " could not be ordered by a commander now: " + refusal;
       if (live.listed.Count() > 1 && site.targetId.IsEmpty()) return site.id + " names no target";
     }
     return "";

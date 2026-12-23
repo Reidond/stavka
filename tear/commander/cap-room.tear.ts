@@ -7,7 +7,7 @@
 // - only-a-reached-cap-stops-a-general: the refused one is not given up for
 //   minutes, as it is when the cap itself is reached.
 // - asked-again: its next look, within a minute, is a call.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { TIERS } from "../support/stack.ts";
@@ -137,14 +137,8 @@ export default test<Act, State, { stavka: typeof stack }>({
   check(w) {
     for (const side of SIDES) {
       const detail = w.snapshots.stavka.sides[side]?.detail as Detail | null | undefined;
-      const stopped = detail?.summary.mode === "degraded";
-      if (stopped) {
-        knownBug("only-a-reached-cap-stops-a-general", {
-          issue: "https://github.com/Reidond/stavka/issues/296",
-        });
-      }
       assert(
-        !stopped,
+        detail?.summary.mode !== "degraded",
         "only-a-reached-cap-stops-a-general",
         `${side}'s general is given up for minutes: ${JSON.stringify(detail?.summary)}`,
       );

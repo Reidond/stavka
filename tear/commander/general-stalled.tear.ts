@@ -5,7 +5,7 @@
 // general reads that number as `known_defenders`, so its instructions must not
 // say that only enemies that were seen are in it. The clock moves by a little
 // less than a minute a step; the provider's answers are scripted.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { group, OBJECTIVES, type Receipt } from "../support/wire.ts";
@@ -17,7 +17,6 @@ import { script } from "./scripted.ts";
 import { report } from "./standing.ts";
 
 const [, AIRPORT] = OBJECTIVES;
-const ISSUE = "https://github.com/Reidond/stavka/issues/286";
 const SQUAD = "g-alpha";
 const [X, Y, Z] = AIRPORT.position;
 
@@ -101,10 +100,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     const told = objectives.find((row) => row.id === AIRPORT.id)?.known_defenders ?? 0;
     const text = String((last.body as { inputs?: { system?: unknown } }).inputs?.system);
     const says = text.split("\n").find((line) => line.startsWith('- "known_defenders"')) ?? "";
-    const explained = told <= state.seen || says.includes("attack_stalled");
-    if (!explained) knownBug("unseen-defenders-are-said-not-to-count", { issue: ISSUE });
     assert(
-      explained,
+      told <= state.seen || says.includes("attack_stalled"),
       "the-instructions-say-who-is-counted",
       `${state.seen} defenders were ever seen, the document has ${told}, and the instructions say: ${says}`,
     );

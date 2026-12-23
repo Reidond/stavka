@@ -1,4 +1,13 @@
-import { ago, clock, count, dateTime, duration, latency, span } from "@stavka/app/view/format";
+import {
+  ago,
+  clock,
+  count,
+  dateTime,
+  duration,
+  latency,
+  serverNow,
+  span,
+} from "@stavka/app/view/format";
 import {
   answerText,
   commandsCutText,
@@ -176,7 +185,7 @@ const stripText = (detail: SessionDetail, now: number): string => {
 };
 
 const showText = (detail: SessionDetail): string => {
-  const now = Date.now();
+  const now = serverNow();
   const { summary, groups, objectives, contacts } = detail;
   const notices = noticeLines(summary, now);
   const held = playerHeldCount(groups);
@@ -438,11 +447,11 @@ const followDecisions = (
         );
       }
       const { summary } = detail;
-      const control = controlOf(detail, Date.now());
+      const control = controlOf(detail, serverNow());
       const stands = `${control.word} ${control.text} ${linkText(summary)}`;
       if (stands !== standing) {
         yield* explain(
-          summaryLine(summary, Date.now(), control.word),
+          summaryLine(summary, serverNow(), control.word),
           // The word of a native seat does not say what it means for Stavka.
           ...(summary.hq_mode === true ? [control.text] : []),
         );
@@ -696,7 +705,7 @@ export const sessionCommands = define({
               ? "No older commands."
               : NO_COMMANDS
             : blocks(
-                commandsTable(value.receipts, epoch, Date.now()),
+                commandsTable(value.receipts, epoch, serverNow()),
                 goesOn("commands", input, value.next),
               ),
         );
@@ -708,7 +717,7 @@ export const sessionCommands = define({
         next: detail.older?.receipts ?? null,
       };
       yield* emit(answer, (value) => {
-        const now = Date.now();
+        const now = serverNow();
         return blocks(
           value.receipts.length === 0
             ? NO_COMMANDS
@@ -739,7 +748,7 @@ export const sessionUnmatched = define({
       yield* emit(detail.unmatched_receipts ?? [], (receipts) =>
         receipts.length === 0
           ? "No unmatched receipts: the addon reported only on commands this Commander sent."
-          : unmatchedBlock(receipts, Date.now()),
+          : unmatchedBlock(receipts, serverNow()),
       );
     }),
 });
@@ -985,7 +994,7 @@ const grant = (
     }
     const epoch = epochOf(input.epoch, summary);
     const later = input.laterMissions;
-    const dialog = grantDialog(input.session, input.faction, epoch, summary, later, Date.now());
+    const dialog = grantDialog(input.session, input.faction, epoch, summary, later, serverNow());
     const description = [
       dialog.description,
       `Request budget ${input.budget}; expires after ${input.minutes} minutes.`,
@@ -1016,13 +1025,13 @@ const grant = (
         payload: {
           mission_epoch: epoch,
           request_budget: input.budget,
-          expires_at_ms: Date.now() + input.minutes * 60_000,
+          expires_at_ms: serverNow() + input.minutes * 60_000,
           ...(later ? { later_missions: true as const } : {}),
           ...squads,
         },
       }),
     );
-    yield* emit(granted, (value) => summaryLine(value, Date.now()));
+    yield* emit(granted, (value) => summaryLine(value, serverNow()));
   });
 
 export const sessionGrant = define({
@@ -1064,12 +1073,12 @@ export const sessionRevoke = define({
     Effect.gen(function* () {
       const operator = yield* Operator;
       const current = yield* readDetail(input);
-      const dialog = revokeDialog(input.session, input.faction, current.summary, Date.now());
+      const dialog = revokeDialog(input.session, input.faction, current.summary, serverNow());
       yield* confirm({ ...dialog, description: [dialog.description] });
       const summary = yield* operator.call((api) =>
         api.sessions.revoke({ params: paramsOf(input) }),
       );
-      yield* emit(summary, (value) => summaryLine(value, Date.now()));
+      yield* emit(summary, (value) => summaryLine(value, serverNow()));
     }),
 });
 
@@ -1096,7 +1105,7 @@ export const sessionMode = define({
       const operator = yield* Operator;
       if (input.mode === "rule") {
         const { summary: current } = yield* readDetail(input);
-        const dialog = rulesDialog(input.session, input.faction, current, Date.now());
+        const dialog = rulesDialog(input.session, input.faction, current, serverNow());
         // The page has no such button once the seat is back with the game.
         if (dialog !== null && current.mode !== "rule" && !current.mission_ended) {
           yield* confirm({ ...dialog, description: [dialog.description] });
@@ -1105,7 +1114,7 @@ export const sessionMode = define({
       const summary = yield* operator.call((api) =>
         api.sessions.setMode({ params: paramsOf(input), payload: { mode: input.mode } }),
       );
-      yield* emit(summary, (value) => summaryLine(value, Date.now()));
+      yield* emit(summary, (value) => summaryLine(value, serverNow()));
     }),
 });
 
@@ -1132,11 +1141,11 @@ export const sessionEnd = define({
         );
       }
       const epoch = epochOf(input.epoch, summary);
-      const plan = debriefPlan(summary, Date.now());
+      const plan = debriefPlan(summary, serverNow());
       yield* confirm({
         title: "End mission",
         description: [
-          endMissionText(input.session, input.faction, epoch, summary, Date.now()),
+          endMissionText(input.session, input.faction, epoch, summary, serverNow()),
           `${plan.model ? "Debrief by the model" : "Debrief without a model"}. ${plan.text.replace(
             "from the Debrief tab",
             "with `stavka session rewrite`",
@@ -1147,6 +1156,6 @@ export const sessionEnd = define({
       const ended = yield* operator.call((api) =>
         api.sessions.endMission({ params: paramsOf(input), payload: { mission_epoch: epoch } }),
       );
-      yield* emit(ended, (value) => summaryLine(value, Date.now()));
+      yield* emit(ended, (value) => summaryLine(value, serverNow()));
     }),
 });
