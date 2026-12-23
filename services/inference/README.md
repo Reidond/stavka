@@ -202,8 +202,14 @@ every `classify` and `decide` answers `failed`.
   carry over to the other.
 - **How a Claude reply ends.** Only `end_turn` and `stop_sequence` are a
   complete reply. Any other `stop_reason` (`max_tokens`, `refusal`,
-  `schema_enforcement_failed`, one added later) is `invalid`, "stopped with
-  <reason>", even when the text parses.
+  `model_context_window_exceeded`, `schema_enforcement_failed`, one added
+  later) is `invalid`, "stopped with <reason>", even when the text parses.
+- **What Opus 5.6 refuses is not sent.** It answers 400 to `thinking:
+  disabled`, to a forced `tool_choice`, to `temperature`, `top_p` and `top_k`,
+  and to a last message from the assistant. A decision sends no `thinking`, no
+  tools and no sampling settings, and always names its effort. The model's
+  thinking blocks are not read, and not sent back with a repair: Anthropic
+  accepts a turn without any of them.
 - **Claude.** Cloudflare's ids (`anthropic/claude-opus-5.6`) carry no
   snapshot date and no pinning mechanism is documented. The id is saved and
   called exactly as written; ids ending in `latest` are refused.
@@ -217,7 +223,9 @@ every `classify` and `decide` answers `failed`.
   is Cloudflare's (gateway codes 2021 and 2052) or the provider's own:
   Anthropic answers HTTP 402 with the error type `billing_error`, which is
   recognised by that type in the thrown text, also behind another gateway
-  code, and is `limited` with `reason: "usage"`.
+  code, and is `limited` with `reason: "usage"`. Its `rate_limit_error` (429)
+  and `authentication_error` (401) are recognised the same way, as `limited`
+  with `reason: "rate_limit"` and as `unauthenticated`.
 - **Refusals by place.** Two failures get a plain message and an optional
   `failure` field on the result and the probe; the status stays `failed`, so
   callers do not change. `region_refused`: the provider does not serve the
@@ -259,20 +267,23 @@ every `classify` and `decide` answers `failed`.
 - **Repair.** A decision whose output is not valid JSON for `output_schema`
   (JSON Schema 2020-12, checked with `@cfworker/json-schema`) is retried once
   with the rejected reply and the validation errors, then `invalid`. Both
-  attempts count as one call in usage and their tokens are summed. A reply
-  that stopped with `refusal` is not asked again: the same request to the
-  same model is refused, and billed, again, so the decision is `invalid`
-  after one call. An `output_schema` that cannot be compiled is HTTP 400.
+  attempts count as one call in usage and their tokens are summed. Three
+  replies are not asked again, and the decision is `invalid` after one call:
+  one that stopped with `refusal`, because the same model usually refuses the
+  same request again; one that stopped with `model_context_window_exceeded`,
+  because the repair's request is longer still; and a response that is not a
+  Messages reply, because nothing in it can be corrected. A response that
+  cannot be used is charged with the tokens it reports. An `output_schema`
+  that cannot be compiled is HTTP 400.
 - **Idempotency.** Results are stored per operation and `request_id` for 24
   hours, whatever their status, and a repeat returns the stored result without
   a call. Requests with the same `request_id` that arrive while its call is
   running share that call. It runs until the latest of their deadlines (a
   repeat whose deadline ends less than 250 ms after the call's does not move
   it, so requests sent together with one deadline share one end whichever
-  arrives first), and it is cancelled once none of them waits any more. A
-  caller that drops its connection is not seen as gone on workerd (measured
-  on the built Worker, 2026-12-22): the call runs to its deadline, and its
-  result is stored and counted. Each request is answered by its own
+  arrives first). It does not end earlier when a caller drops its connection:
+  the provider may bill it all the same, so its result is stored for a repeat
+  and counted. Each request is answered by its own
   deadline, with the call's result, or with `timeout` and the message
   `no answer within <deadline_ms> ms; the call goes on for another request
   with this request_id and a later deadline; …` when another request still
@@ -372,7 +383,8 @@ still assumptions:
   `@cloudflare/workers-types` but not in the documentation.
 - Errors are recognised by the gateway code in the thrown message
   (`AiGatewayError: 2018: …`), which is all the documentation gives. How a
-  provider's own 429 or 401 reads through the binding is guessed from text.
+  provider's own 429 or 401 reads through the binding is guessed from text:
+  Anthropic's documented error type, or the number.
 - `output_config.format` is not documented for Anthropic models on this path;
   the default therefore asks for JSON in the system prompt.
 - Whether Jev needs anything beyond Unified Billing, and its rate limits.

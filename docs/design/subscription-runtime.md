@@ -175,19 +175,11 @@ most $1.30 to $2.90 an hour, and the plan credit covers that already.
    remaining credit and its expiry are on the Console's Billing page. No weekly
    limit applies, because plan usage is not involved.
 
-### One gap to close first
+### An empty balance
 
-Read in the code, not reproduced. An empty Anthropic balance is a
-[`billing_error`, HTTP 402][a-errors]. The service knows only Cloudflare's own
-balance codes, 2021 and 2052
-(`services/inference/src/workers-ai-backend.ts:63`). Any other gateway code, and
-any text without 429 or 401, becomes `failed` (lines 132 and 142).
-
-The game stays safe: after three failures in a row the session is `degraded`
-and rules play (`services/commander/src/config.ts:82`). But the operator reads
-"failing" when the truth is "out of credit until the next cycle". It should be
-`limited` with reason `usage`. How the gateway words this error is not
-documented, so the fix has to match the provider's `billing_error` text and be
+An empty Anthropic balance is a [`billing_error`, HTTP 402][a-errors]. The
+service reports it as `limited` with reason `usage`, by that type in the error's
+text. How the gateway words this error is not documented, so it still has to be
 checked once against a real empty balance.
 
 ### Order of work
@@ -196,10 +188,7 @@ checked once against a real empty balance.
    gateway's `default` Anthropic key, set decisions 1 and 2, save the caps, and
    probe `anthropic/claude-opus-5.6` on the Models page. Then check in the
    Console that the credit was used.
-2. One small PR in `services/inference`: report an empty provider balance as
-   `limited`. Its Tear model has the provider stand-in answer 402
-   `billing_error`, and must fail on the present source.
-3. One documentation PR, once this paper is accepted: mark the subscription
+2. One documentation PR, once this paper is accepted: mark the subscription
    runtimes as cut in `PRODUCT.md` (principles 6 and 7, sections 3, 4.2, 4.4,
    4.5, 4.7, 10, 11 and 12, and S2, S3, S6 and S7) and remove the exception for
    subscription accounts in `AGENTS.md` (lines 75 and 76).

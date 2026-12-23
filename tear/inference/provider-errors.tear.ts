@@ -8,7 +8,7 @@
 //   rejected key (401) is `unauthenticated`: bare, or behind the gateway's
 //   generic code. A provider fault (500, 529) is `failed`. None is asked again.
 // - The Models page's provider line shows the outcome of the last call.
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -122,11 +122,6 @@ export default test<Act, State, { inference: typeof inference }>({
     const body = reply.body as { status: string; reason?: string };
     const expected = EXPECTED[answer];
     expect([reply.status, reply.upstream.length], "answered-after-one-call").toEqual([200, 1]);
-    if ((answer === "rate-coded" || answer === "key-coded") && body.status === "failed") {
-      knownBug("provider-error-behind-a-generic-code", {
-        issue: "https://github.com/Reidond/stavka/issues/186",
-      });
-    }
     expect([body.status, body.reason ?? null], "status-for-provider-error").toEqual(
       expected.result,
     );

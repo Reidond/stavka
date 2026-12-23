@@ -17,20 +17,7 @@ import {
   type Usage,
   type UsageReport,
 } from "@stavka/inference-api";
-import {
-  Cause,
-  Clock,
-  Context,
-  Data,
-  Deferred,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Option,
-  Schema,
-} from "effect";
+import { Clock, Context, Data, Deferred, Duration, Effect, Layer, Option, Schema } from "effect";
 
 import { InferenceConfig } from "./config";
 import { IdempotencyRepository } from "./idempotency-repository";
@@ -90,15 +77,14 @@ interface Deadline {
 
 /**
  * The call for one `request_id`, shared by every request with that id that
- * waits for it. It ends by the latest of their deadlines, and is cancelled
- * when none of them waits any more.
+ * arrives while it runs. It ends by the latest of their deadlines, whether or
+ * not a caller is still there: its result is stored for a repeat, and what it
+ * cost is counted.
  */
 interface Shared {
   readonly hash: string;
   readonly done: Deferred.Deferred<unknown, ServiceError>;
   deadline: Deadline;
-  waiting: number;
-  fiber: Fiber.Fiber<unknown, ServiceError> | undefined;
 }
 
 const TIERS = ["stavka/sergeant", "stavka/commander", "stavka/heavy"] as const;
@@ -211,7 +197,9 @@ const settle = <A>(
   effect.pipe(
     Effect.catch((error) => {
       if (error._tag === "ReplayMiss") return Effect.fail(error);
-      if (error._tag === "BackendInvalid") charge(usage, error.usage);
+      if (error._tag === "BackendInvalid" || error._tag === "BackendFailed") {
+        charge(usage, error.usage ?? meter());
+      }
       return Effect.succeed<Outcome<A>>(outcomeOfError(error));
     }),
   );
@@ -331,8 +319,8 @@ export const InferenceServiceLive = Layer.effect(
     /**
      * One attempt, then at most `repairs` more with the rejected reply and the
      * validation problems. A reply the backend could not read counts as a
-     * failed attempt, not as a separate path, unless asking again cannot
-     * change it (a refusal): that one ends the decision.
+     * failed attempt, not as a separate path, unless the backend marks it
+     * `final` (a refusal): that one ends the decision.
      */
     const decideWith =
       (
@@ -565,26 +553,14 @@ export const InferenceServiceLive = Layer.effect(
             hash,
             done: Deferred.makeUnsafe<unknown, ServiceError>(),
             deadline,
-            waiting: 1,
-            fiber: undefined,
           };
           inFlight.set(key, shared);
           return { shared, start: true };
         }
         if (existing.hash !== hash) return undefined;
-        existing.waiting += 1;
         if (deadline.at >= existing.deadline.at + MIN_EXTENSION_MS) existing.deadline = deadline;
         return { shared: existing, start: false };
       };
-
-      /** The last request to stop waiting cancels a call that has not ended. */
-      const leave = (shared: Shared) =>
-        Effect.suspend(() => {
-          shared.waiting -= 1;
-          return shared.waiting > 0 || shared.fiber === undefined
-            ? Effect.void
-            : Fiber.interrupt(shared.fiber);
-        });
 
       /**
        * The call's exit, or none when this request's deadline passed first
@@ -608,9 +584,9 @@ export const InferenceServiceLive = Layer.effect(
           if (joined === undefined) return yield* reused;
           const { shared } = joined;
           if (joined.start) {
-            // The call runs in a fiber of its own: it goes on while any
-            // request with this request_id waits for it, not only the first.
-            shared.fiber = yield* owned(() => shared.deadline).pipe(
+            // The call runs in a fiber of its own, so it does not end with the
+            // request that started it.
+            yield* owned(() => shared.deadline).pipe(
               Effect.onExit((exit) =>
                 Effect.sync(() => {
                   if (inFlight.get(key) === shared) inFlight.delete(key);
@@ -619,15 +595,9 @@ export const InferenceServiceLive = Layer.effect(
               Effect.forkDetach,
             );
           }
-          const waited = yield* wait(shared, deadline.at).pipe(Effect.ensuring(leave(shared)));
+          const waited = yield* wait(shared, deadline.at);
           if (Option.isNone(waited)) return goesOn;
-          const exit = waited.value;
-          if (Exit.isSuccess(exit)) return exit.value as Result;
-          // The call was cancelled before it stored a result, though this
-          // request still waited: it is served again, in what is left of its
-          // deadline.
-          if (Cause.hasInterruptsOnly(exit.cause)) return yield* serve(deadline);
-          return yield* Effect.failCause(exit.cause);
+          return (yield* waited.value) as Result;
         });
 
       return Effect.gen(function* () {

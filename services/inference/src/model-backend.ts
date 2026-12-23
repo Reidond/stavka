@@ -56,8 +56,8 @@ export class BackendTimeout extends Data.TaggedError("BackendTimeout")<{
 
 /**
  * The backend answered, but not in the shape the operation requires: `invalid`.
- * `final` marks an answer that asking again cannot change (the model refused
- * the request), so a decision is not repaired after it.
+ * `final` marks an answer that asking again is not expected to change (the
+ * model refused the request), so a decision is not repaired after it.
  */
 export class BackendInvalid extends Data.TaggedError("BackendInvalid")<{
   readonly message: string;
@@ -74,6 +74,8 @@ export class BackendFailed extends Data.TaggedError("BackendFailed")<{
   readonly message: string;
   readonly failure?: FailureKind;
   readonly sent?: false;
+  /** Set when the provider answered and charged for it. */
+  readonly usage?: Usage;
 }> {}
 
 /**

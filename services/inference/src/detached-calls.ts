@@ -42,20 +42,6 @@ export class DetachedStartTimeout extends Error {
   }
 }
 
-/** Counts since this instance was created. They are lost when it is evicted. */
-export interface DetachedStats {
-  readonly queued: number;
-  readonly started: number;
-  /** Calls that failed with `DetachedStartTimeout`. */
-  readonly notStarted: number;
-  /** Times the alarm was set again because calls were still waiting. */
-  readonly rearmed: number;
-  /** Times setting the alarm failed. */
-  readonly armFailed: number;
-  /** Calls whose `start` threw instead of returning a promise. */
-  readonly startThrew: number;
-}
-
 /** How long a call waits for the alarm when the caller does not say. */
 export const DEFAULT_START_WITHIN_MS = 5000;
 /** The pause before the alarm is first set again; it doubles up to the maximum. */
@@ -71,29 +57,12 @@ interface Job {
 export class DetachedCalls {
   readonly #waiting: Array<Job> = [];
   readonly #arm: () => Promise<void>;
-  readonly #stats = {
-    queued: 0,
-    started: 0,
-    notStarted: 0,
-    rearmed: 0,
-    armFailed: 0,
-    startThrew: 0,
-  };
   #rearmTimer: ReturnType<typeof setTimeout> | undefined;
   #rearmPauseMs = FIRST_REARM_MS;
 
   /** `arm` schedules the alarm for now; the object's `alarm()` calls `startWaiting`. */
   constructor(arm: () => Promise<void>) {
     this.#arm = arm;
-  }
-
-  /** How many calls are waiting for the alarm. */
-  get waiting(): number {
-    return this.#waiting.length;
-  }
-
-  get stats(): DetachedStats {
-    return { ...this.#stats };
   }
 
   run<A>(
@@ -120,9 +89,7 @@ export class DetachedCalls {
         if (forget()) reject(signal.reason);
       };
       const giveUp = () => {
-        if (!forget()) return;
-        this.#stats.notStarted += 1;
-        reject(new DetachedStartTimeout(startWithinMs, job.armed));
+        if (forget()) reject(new DetachedStartTimeout(startWithinMs, job.armed));
       };
       const bound = setTimeout(giveUp, startWithinMs);
       const release = () => {
@@ -133,13 +100,11 @@ export class DetachedCalls {
         armed: 0,
         begin: () => {
           release();
-          this.#stats.started += 1;
           let running: Promise<A>;
           try {
             running = start();
           } catch (cause) {
             // A throw here would otherwise leave this caller waiting for ever.
-            this.#stats.startThrew += 1;
             reject(cause);
             return;
           }
@@ -148,7 +113,6 @@ export class DetachedCalls {
       };
       signal.addEventListener("abort", abandon, { once: true });
       this.#waiting.push(job);
-      this.#stats.queued += 1;
       this.#armNow().catch((cause: unknown) => {
         if (forget()) reject(cause);
       });
@@ -168,18 +132,9 @@ export class DetachedCalls {
   }
 
   /** Sets the alarm and counts it for every call it would start. */
-  #armNow(): Promise<void> {
+  async #armNow(): Promise<void> {
     for (const job of this.#waiting) job.armed += 1;
-    let armed: Promise<void>;
-    try {
-      armed = this.#arm();
-    } catch (cause) {
-      armed = Promise.reject(cause);
-    }
-    return armed.catch((cause: unknown) => {
-      this.#stats.armFailed += 1;
-      throw cause;
-    });
+    await this.#arm();
   }
 
   /**
@@ -192,8 +147,7 @@ export class DetachedCalls {
     this.#rearmTimer = setTimeout(() => {
       this.#rearmTimer = undefined;
       if (this.#waiting.length === 0) return;
-      this.#stats.rearmed += 1;
-      // A failure here is counted; the calls keep their own bound.
+      // If this fails, the waiting calls keep their own bound.
       this.#armNow().catch(() => {});
       this.#rearmPauseMs = Math.min(this.#rearmPauseMs * 2, MAX_REARM_MS);
       this.#keepRearming();

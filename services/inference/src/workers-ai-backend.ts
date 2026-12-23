@@ -53,7 +53,6 @@ export class AiBinding extends Context.Service<AiBinding, AiBindingShape>()(
 ) {}
 
 const MESSAGE_LIMIT = 300;
-const NO_USAGE: Usage = { input_tokens: 0, output_tokens: 0 };
 
 // --- errors -----------------------------------------------------------------
 
@@ -87,8 +86,11 @@ const REGION_REFUSED =
 // The provider's own balance is empty: Anthropic answers HTTP 402 with the
 // error type `billing_error`. The thrown text carries the provider's body and
 // not its status, and no gateway code is documented for it, so it is
-// recognised by that type, also behind a generic code.
+// recognised by that type, also behind a generic code. The same goes for the
+// provider's own rate limit (HTTP 429) and its refusal of the key (HTTP 401).
 const PROVIDER_BALANCE_EMPTY = /\bbilling_error\b/;
+const PROVIDER_RATE_LIMIT = /\brate_limit_error\b/;
+const PROVIDER_KEY_REJECTED = /\bauthentication_error\b/;
 
 /** What the owner can do, then what the provider said, within the result's limit. */
 const explained = (advice: string, raw: string): string =>
@@ -127,6 +129,10 @@ export const backendErrorFromThrown = (thrown: unknown): BackendError => {
   if (PROVIDER_BALANCE_EMPTY.test(raw)) {
     return new BackendLimited({ reason: "usage", reset_at_ms: null, message });
   }
+  if (PROVIDER_RATE_LIMIT.test(raw)) {
+    return new BackendLimited({ reason: "rate_limit", reset_at_ms: null, message });
+  }
+  if (PROVIDER_KEY_REJECTED.test(raw)) return new BackendUnauthenticated({ message });
   if (code !== undefined) {
     const reason = LIMITED_CODES[code];
     if (reason !== undefined) return new BackendLimited({ reason, reset_at_ms: null, message });
@@ -143,7 +149,7 @@ export const backendErrorFromThrown = (thrown: unknown): BackendError => {
   if (/\b429\b|rate.?limit/i.test(raw)) {
     return new BackendLimited({ reason: "rate_limit", reset_at_ms: null, message });
   }
-  if (/\b401\b|authentication_error|invalid x-api-key|unauthorized/i.test(raw)) {
+  if (/\b401\b|invalid x-api-key|unauthorized/i.test(raw)) {
     return new BackendUnauthenticated({ message });
   }
   if (/timed? ?out/i.test(raw)) return new BackendTimeout({ message });
@@ -198,10 +204,36 @@ const JevAnswer = Schema.Union([
   }),
 ]);
 const TokenCount = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
+const BilledUsage = Schema.Struct({
+  input_tokens: TokenCount,
+  output_tokens: TokenCount,
+  cache_creation_input_tokens: Schema.optionalKey(Schema.NullOr(TokenCount)),
+  cache_read_input_tokens: Schema.optionalKey(Schema.NullOr(TokenCount)),
+});
+const Billed = Schema.Struct({ usage: BilledUsage });
+
+/**
+ * What a response says it used, also when the rest of it cannot be read: it is
+ * billed all the same. Cache tokens are billed too; this service sends no cache
+ * markers, so they are normally zero and are counted as input when they are not.
+ */
+const usageOf = (response: unknown): Usage => {
+  const billed = Schema.decodeUnknownOption(Billed)(response);
+  if (billed._tag === "None") return { input_tokens: 0, output_tokens: 0 };
+  const { usage } = billed.value;
+  return {
+    input_tokens:
+      usage.input_tokens +
+      (usage.cache_creation_input_tokens ?? 0) +
+      (usage.cache_read_input_tokens ?? 0),
+    output_tokens: usage.output_tokens,
+  };
+};
+
 const JevResponse = Schema.Struct({
   model: Schema.String,
   answers: Schema.Record(Schema.String, JevAnswer),
-  usage: Schema.Struct({ input_tokens: TokenCount, output_tokens: TokenCount }),
+  usage: BilledUsage,
 });
 
 /**
@@ -319,22 +351,19 @@ const THINKING_CAN_BE_OFF = /^anthropic\/claude-haiku-/;
  */
 const COMPLETE_STOPS = new Set(["end_turn", "stop_sequence"]);
 /**
- * The model, or Anthropic's classifier before it, declined the request. The
- * same request to the same model is declined again, and billed again.
+ * Asking again would only pay for the same end: the model, or Anthropic's
+ * classifier before it, declined the request, which the same model usually does
+ * again; or the reply ran into the end of the context window, and a repair
+ * sends a longer request.
  */
-const REFUSAL = "refusal";
+const FINAL_STOPS = new Set(["refusal", "model_context_window_exceeded"]);
 
 const AnthropicResponse = Schema.Struct({
   content: Schema.Array(
     Schema.Struct({ type: Schema.String, text: Schema.optionalKey(Schema.String) }),
   ),
   stop_reason: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  usage: Schema.Struct({
-    input_tokens: TokenCount,
-    output_tokens: TokenCount,
-    cache_creation_input_tokens: Schema.optionalKey(Schema.NullOr(TokenCount)),
-    cache_read_input_tokens: Schema.optionalKey(Schema.NullOr(TokenCount)),
-  }),
+  usage: BilledUsage,
 });
 
 /**
@@ -427,23 +456,17 @@ export const WorkersAiBackendLive = Layer.effect(
       deadlineMs: number,
     ) {
       const raw = yield* runDetached(model, inputs, deadlineMs);
+      const usage = usageOf(raw);
       const decoded = Schema.decodeUnknownOption(AnthropicResponse)(raw);
       if (decoded._tag === "None") {
+        // There is no reply in it that a repair could correct.
         return yield* new BackendInvalid({
           message: `${model} answered in an unexpected shape`,
-          usage: NO_USAGE,
+          usage,
+          final: true,
         });
       }
       const response = decoded.value;
-      // Cache tokens are billed too; this service sends no cache markers, so
-      // they are normally zero and are counted as input when they are not.
-      const usage: Usage = {
-        input_tokens:
-          response.usage.input_tokens +
-          (response.usage.cache_creation_input_tokens ?? 0) +
-          (response.usage.cache_read_input_tokens ?? 0),
-        output_tokens: response.usage.output_tokens,
-      };
       const text = response.content
         .map((block) => (block.type === "text" ? (block.text ?? "") : ""))
         .join("");
@@ -452,7 +475,7 @@ export const WorkersAiBackendLive = Layer.effect(
         return yield* new BackendInvalid({
           message: `${model} stopped with ${stop.slice(0, 40)}`,
           usage,
-          ...(stop === REFUSAL ? { final: true as const } : {}),
+          ...(FINAL_STOPS.has(stop) ? { final: true as const } : {}),
         });
       }
       return { text, usage };
@@ -492,17 +515,19 @@ export const WorkersAiBackendLive = Layer.effect(
       );
       const unwrapped = jevResponseBody(raw, target.id);
       if ("failure" in unwrapped) return yield* unwrapped.failure;
+      const usage = usageOf(unwrapped.body);
       const decoded = Schema.decodeUnknownOption(JevResponse)(unwrapped.body);
       if (decoded._tag === "None") {
         return yield* new BackendInvalid({
           message: `${target.id} answered in an unexpected shape`,
-          usage: NO_USAGE,
+          usage,
         });
       }
       const response = decoded.value;
       if (response.model !== target.reports) {
         return yield* new BackendFailed({
           message: `${call.model} is pinned but ${target.id} answered as ${response.model}`,
+          usage,
         });
       }
       const answers: Record<string, Answer> = {};
@@ -512,12 +537,12 @@ export const WorkersAiBackendLive = Layer.effect(
         if (typeof mapped === "string") {
           return yield* new BackendInvalid({
             message: `${target.id} gave no usable answer for question ${name}: ${mapped}`,
-            usage: response.usage,
+            usage,
           });
         }
         answers[name] = mapped;
       }
-      return { answers, usage: response.usage };
+      return { answers, usage };
     });
 
     const decide = Effect.fn("WorkersAi.decide")(function* (call: DecideCall) {
