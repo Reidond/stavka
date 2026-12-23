@@ -1,5 +1,6 @@
 // A small repository of its own for a trial of one of `@stavka/tasks`: the
 // task package's own files, with the packages this repository has installed.
+import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,25 @@ export const REPOSITORY = fileURLToPath(new URL("../../..", import.meta.url));
 export const write = (root: string, file: string, text: string): void => {
   mkdirSync(dirname(join(root, file)), { recursive: true });
   writeFileSync(join(root, file), text);
+};
+
+/** Git without this machine's settings and clock, so the same steps give the same commits. */
+export const GIT_ENV = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_SYSTEM: "/dev/null",
+  GIT_AUTHOR_NAME: "tear",
+  GIT_AUTHOR_EMAIL: "tear@tear.test",
+  GIT_COMMITTER_NAME: "tear",
+  GIT_COMMITTER_EMAIL: "tear@tear.test",
+  GIT_AUTHOR_DATE: "2026-12-22T00:00:00Z",
+  GIT_COMMITTER_DATE: "2026-12-22T00:00:00Z",
+};
+
+export const git = (root: string, ...args: ReadonlyArray<string>): string => {
+  const run = spawnSync("git", args, { cwd: root, env: GIT_ENV, encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")}: ${run.stderr}`);
+  return run.stdout.trim();
 };
 
 /** A directory whose entries are links to the installed packages of the real one, all but `cf`. */
