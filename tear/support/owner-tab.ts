@@ -5,7 +5,7 @@
 import { host } from "@anomaly/tear/mbt";
 
 import { FACTION, type Stack, stavka, TIERS } from "./stack.ts";
-import { Edge, type Link, type Look, Tab, type Write } from "./war-room.ts";
+import { Edge, type Link, type Look, settled, Tab, type Write } from "./war-room.ts";
 import {
   connect,
   deltaTick,
@@ -327,8 +327,7 @@ export const ownerTabHost = (
           return true;
         case "press": {
           const pressed = await trial.tab.press(call.name);
-          // The page answers a press at once; a write it sends comes back within this.
-          await sleep(250);
+          await settled(trial);
           await read(trial);
           return pressed;
         }
