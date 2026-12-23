@@ -576,16 +576,16 @@ time: the next goes once a new squad has appeared, or after five minutes
 (`RETIRE_AGAIN_MS`). A squad the game would not remove keeps its post for as
 long, and another is tried.
 
-No squad vanishes before a player's eyes. A squad a player holds is never
-ordered at all, a despawn included, and the addon refuses to remove one with a
-living player of either side near it (section 8). An addon from before
-2026-12-23 does not refuse, and the wire does not say where the players are, so
-the rules also retire none while the snapshot counts a player of the faction in
-the game. A full cap of worn squads then stays as it is for as long as one is.
-That check can go once the live server runs the newer addon. *Away decision,
-2026-12-23.* Before it, on the live Arland server, worn squads filled the cap
-after 0.5 to 2.6 hours of a match and no order was given again, for up to 62
-hours. To undo it, let `spentSquad` in `brain/rules.ts` return nothing.
+No squad vanishes before the eyes of a player near it. A squad a player holds is
+never ordered at all, a despawn included. The wire does not say where players
+are, so the game decides: the addon refuses to remove a squad with a living
+player of either side within 300 m of one of its soldiers (section 8). While
+players stand near every worn squad of a full cap, none goes. This Commander
+needs an addon with that refusal (#332, 2026-12-23): an older one removes the
+squad before their eyes. *Away decision, 2026-12-23.* Before it, on the live
+Arland server, worn squads filled the cap after 0.5 to 2.6 hours of a match and
+no order was given again, for up to 62 hours. To undo it, let `spentSquad` in
+`brain/rules.ts` return nothing.
 
 **An attack that is held up ends.** An accepted attack or sweep whose squad has
 stood within 300 m of the objective for five minutes while no capture ran is
