@@ -161,8 +161,9 @@ and its `message` says what was wrong with the new build, which build the host
 went back to and whether that one connected. When it did not either, the build
 may not be the cause (the Commander may be down), and the message says that.
 
-A silent bridge gets at least `STAVKA_WAY_BACK_SECONDS` (default 180) from the
-restart, also when `wait_seconds` is shorter. On the host a healthy build
+A silent bridge gets at least `STAVKA_WAY_BACK_SECONDS` (default 180), also when
+`wait_seconds` is shorter. Both begin when Podman has answered the restart, so an
+old process that is slow to stop takes nothing of them. On the host a healthy build
 connected after 19 s and after 20 s, but the server writes its log in bursts,
 and a line can come a minute or two late. An install therefore ends after at
 most twice the longer of the two, plus the copies and restarts.
