@@ -235,7 +235,10 @@ class StavkaHqBuild
   ref array<vector> triedSpots = {};
   int actionsAtOrder = -1;
   // The crew was told to get out of the truck; the walk is ordered after it.
+  // Since when it is getting out, and what was done about it (HelpOut).
   bool gotOut;
+  float gettingOutAt = -1;
+  int helpedOut;
   // The paid layout has no crew and is waiting for the next one; how many
   // crews in a row left it without a gain in build value, and the last one.
   bool relief;
@@ -299,6 +302,9 @@ class StavkaHqConstruction
   static const float SCATTER_METRES = 60;
   // A soldier this long in one run from danger hangs in it.
   static const float FLIGHT_SECONDS = 20;
+  // A crew is out of its truck in 6 to 8 s; whoever still sits in it after
+  // this long hangs there.
+  static const float GET_OUT_SECONDS = 15;
   // Crews in a row that may leave a paid layout with no build value gained
   // before it is given up.
   static const int CREW_LIMIT = 3;
@@ -2010,6 +2016,7 @@ class StavkaHqConstruction
     {
       if (!build.gotOut && StavkaHqSquads.Riding(build.crew)) build.gotOut = GetOut(build);
       else if (OwnWaypointsLeft(build) == 0) build.moved = Approach(build);
+      else if (Now() - build.gettingOutAt >= GET_OUT_SECONDS) HelpOut(build);
       if (build.moved) Print("[Stavka] build " + faction + ": crew sent to the HQ layout for " + build.taskId + "; action duration " + duration.ToString() + " s, build value " + layout.GetToBuildValue().ToString() + ".", LogLevel.NORMAL);
     }
     IEntity site = layout.GetOwner();
@@ -2357,7 +2364,55 @@ class StavkaHqConstruction
   {
     vector truckAt = build.placePos;
     if (build.truck) truckAt = build.truck.GetOrigin();
+    build.gettingOutAt = Now();
+    build.helpedOut = 0;
     return Give(build, GET_OUT_WAYPOINT, truckAt, 10);
+  }
+
+  // Now and then the game's get-out never ends: the soldier sits on in the
+  // truck, which nobody can use again, and the crew's walk is never ordered.
+  // Then, GET_OUT_SECONDS apart: his get-out is ended the game's way and he
+  // gets another; he is put out at the door, as the game's editor does; the
+  // crew walks without him.
+  void HelpOut(StavkaHqBuild build)
+  {
+    build.gettingOutAt = Now();
+    build.helpedOut++;
+    if (build.helpedOut > 2) LeaveBehind(build);
+    array<AIAgent> agents = {};
+    build.crew.GetAgents(agents);
+    foreach (int index, AIAgent agent : agents)
+    {
+      SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
+      if (!Able(character) || PlayerControlled(character) || !character.IsInVehicle()) continue;
+      SCR_AIUtilityComponent utility = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      if (!utility) continue;
+      SCR_AIGetOutVehicle hung = SCR_AIGetOutVehicle.Cast(utility.GetCurrentAction());
+      if (hung) hung.Fail();
+      string how = "the crew walks without him";
+      if (build.helpedOut == 1)
+      {
+        utility.AddAction(new SCR_AIGetOutVehicle(utility, null, CompartmentAccessComponent.GetVehicleIn(character), priority: SCR_AIActionBase.PRIORITY_BEHAVIOR_GET_OUT_VEHICLE_HIGH_PRIORITY));
+        how = "told to get out again";
+      }
+      else if (build.helpedOut == 2)
+      {
+        character.GetCompartmentAccessComponent().GetOutVehicle(EGetOutType.TELEPORT, -1, ECloseDoorAfterActions.INVALID, false);
+        how = "put out at the door";
+      }
+      Print("[Stavka] build " + faction + ": m" + (index + 1).ToString() + " of the crew for " + build.taskId + " is still in the truck after " + (build.helpedOut * GET_OUT_SECONDS).ToString() + " s; " + how + ".", LogLevel.WARNING);
+    }
+  }
+
+  // Ends the get-out for the whole crew. The truck is no longer the group's to
+  // use, as after a get-out that ended by itself: the walk would board it.
+  void LeaveBehind(StavkaHqBuild build)
+  {
+    RemoveOwnWaypoints(build);
+    if (!build.truck) return;
+    SCR_AIGroupUtilityComponent utility = SCR_AIGroupUtilityComponent.Cast(build.crew.FindComponent(SCR_AIGroupUtilityComponent));
+    SCR_AIVehicleUsageComponent usage = SCR_AIVehicleUsageComponent.FindOnNearestParent(build.truck, build.truck);
+    if (utility && usage && utility.IsUsableVehicle(usage)) utility.RemoveUsableVehicle(usage);
   }
 
   // Sends the crew to the work spot. A group walks in formation on its leader:

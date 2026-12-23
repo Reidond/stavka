@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -81,6 +81,10 @@
 //            can build it. The task must end through the game's CANCELLED with
 //            the layout left standing and one charge, and then another
 //            Establish be offered, selected and driven to.
+//   stays    FORCED: no get-out of the first soldier of the crew told to leave
+//            the truck at the site ever ends (StavkaHqStays.c). The crew must
+//            still walk and the truck be empty within STAYS_SECONDS; then the
+//            run goes on as without a case, so round 2 needs the same truck.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -230,7 +234,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays")) caseName = named;
     // Observers only: the game's own events, read for the case's evidence.
     StavkaHqSquads.GetOnLeaseEnded().Insert(OnLeaseEnded);
     StavkaHq.GetOnReleased().Insert(OnReleased);
@@ -329,7 +333,7 @@ class StavkaHqLogisticsSmoke
     lastStep = now;
     HqSupplies();
     // A triggered case watches its own evidence until it closes.
-    if (caseTriggered)
+    if (caseTriggered && caseName != "stays")
     {
       if (caseName == "cancel") CancelStep(now);
       else if (caseName == "killed") KilledStep(now);
@@ -494,6 +498,7 @@ class StavkaHqLogisticsSmoke
       Check(receipt && offered == build.truck && boxAtAccept >= CATALOG, engine + ": the offer receipt: this truck arrived with the supplies the HQ costs", "box " + boxAtAccept.ToString() + ", pool " + receiptPool.ToString());
       ParkChecks(build);
       if (round == 2) Reload();
+      else if (caseName == "stays") SCR_AIGetOutVehicle.s_StavkaCrew = build.crew;
       Enter("paid", now);
       return;
     }
@@ -522,6 +527,7 @@ class StavkaHqLogisticsSmoke
       if (caseName == "cancel" && CancelTrigger(build, value, now)) return;
       if (caseName == "killed" && KilledTrigger(build, value, now)) return;
       if (caseName == "tools" && ToolsTrigger(build, now)) return;
+      if (caseName == "stays" && !caseClosed && StaysStep(build, now)) return;
       if (!buildingChecked && build.crew)
       {
         int working = AliveIn(build.crew);
@@ -568,7 +574,7 @@ class StavkaHqLogisticsSmoke
       Check(!unpaidFailed && unpaidChecks > 0, engine + ": no build work before the charge for " + taskId, unpaidChecks.ToString() + " checks");
       Expansion();
       float left = wall - (now - startedAt);
-      if (round == 1 && caseName != "")
+      if (round == 1 && caseName != "" && caseName != "stays")
       {
         Finish("case " + caseName + " ended with round 1 built");
         return;
@@ -593,6 +599,8 @@ class StavkaHqLogisticsSmoke
   static const float RELEASE_WATCH_SECONDS = 30;
   // Until the release event, after the tick replies turned to "rule".
   static const float RELEASE_EVENT_SECONDS = 10;
+  // stays: from the first get-out that hangs until the crew walks.
+  static const float STAYS_SECONDS = 90;
 
   bool CaseCheck(bool condition, string label, string detail = "")
   {
@@ -834,6 +842,26 @@ class StavkaHqLogisticsSmoke
     CaseTruck("the truck and its box are unchanged");
     Holds(StavkaHqConstructionChecks.RunValid(), "case killed: no build marked the run invalid");
     Finish("case killed");
+  }
+
+  // The crew is out and on its way, whoever hangs in his get-out. True: the
+  // run ended here.
+  bool StaysStep(StavkaHqBuild build, float now)
+  {
+    if (!SCR_AIGetOutVehicle.s_StavkaStays) return false;
+    if (!caseTriggered)
+    {
+      caseTriggered = true;
+      caseAt = now;
+    }
+    bool empty = StavkaHqSquads.Riding(build.crew) == null;
+    bool walks = build.moved && empty;
+    if (!walks && now - caseAt <= STAYS_SECONDS) return false;
+    caseClosed = true;
+    SCR_AIGetOutVehicle.s_StavkaCrew = null;
+    CaseCheck(walks, "a soldier who hangs in his get-out holds up neither the crew nor the truck", Math.Round(now - caseAt).ToString() + " s, crew sent " + build.moved.ToString() + ", truck empty of the crew " + empty.ToString());
+    if (!walks) Finish("case stays");
+    return !walks;
   }
 
   // One charge of the catalog price, the one it had when the case began.

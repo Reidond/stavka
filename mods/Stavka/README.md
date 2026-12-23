@@ -897,6 +897,12 @@ file is the disclosed adaptation, and the only one:
    The plain `AIWaypoint_GetOut` first gathers the whole group at the
    point, so one soldier the truck left behind kept the others sitting in
    it for up to three and a half minutes of the 240 s the step has.
+   A crew is out in 6 to 8 s, but about one soldier in thirty never ended
+   his get-out: he sat on in the truck, the walk below was never ordered and
+   no later delivery could use the truck. So 15 s after the order his get-out
+   is ended with the game's `Fail()` and he gets a new one; 15 s later he is
+   put out at the door the way the game's editor does it
+   (`EGetOutType.TELEPORT`); and 15 s after that the crew walks without him.
 
    Once they are out, the soldier with the shortest open way to the spot
    leads the walk. A group walks in formation on its leader, and left alone
@@ -904,7 +910,7 @@ file is the disclosed adaptation, and the only one:
    there first. The game's path does not know parked vehicles either: a
    straight way through the truck ends with the leader stuck against it. If a
    vehicle stands in the way, the walk goes first to the nearest point with an
-   open way past it. Nobody is moved by hand. A crew that goes on to
+   open way past it. Nobody is moved by hand on that walk. A crew that goes on to
    the next delivery first waits, up to 120 s, for a soldier still more than
    60 m from another: he comes to them by himself. Then the soldier farthest
    from the truck leads again: the game's next boarding walks everybody to
