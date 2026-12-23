@@ -83,13 +83,14 @@ again, the manpower of a spawn whose squad is destroyed, ordered or despawned
 while it forms up, that eight squads asked for under an engine AI limit of 40
 and one asked for in its last tenth leave a player's barracks open, what a base
 out of radio range says with and without a squad at it, that a squad at its
-first objective reads `idle`, and that an enemy killed 700 m from every squad
-stays a contact. Last, a 409 stops the bridge while two squads capture a base:
-the capture ends, the base asks for a player again and is not taken in the next
-45 s. Then a registry of its own places antennas: at a base where the engine
-finds no clear ground for ten seconds, and at one whose antenna is deleted. No
-client is connected, so an enemy player's absence from `player_count` is not
-shown.
+first objective reads `idle`, that an enemy killed 700 m from every squad stays
+a contact, and that a move to a place where one of the squad's soldiers already
+stands lasts until its leader is there. Last, a 409 stops the bridge while two
+squads capture a base: the capture ends, the base asks for a player again and is
+not taken in the next 45 s. Then a registry of its own places antennas: at a
+base where the engine finds no clear ground for ten seconds, and at one whose
+antenna is deleted. No client is connected, so an enemy player's absence from
+`player_count` is not shown.
 
 ## A service that refuses or does not answer
 

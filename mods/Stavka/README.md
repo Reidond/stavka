@@ -189,6 +189,13 @@ drops the waypoint of a defend it cannot walk to as well (issue 73, a squad
 defend whose post the squad reached completes when its waypoint goes,
 wherever the squad stands then.
 
+The waypoints of a move, a sweep and a patrol complete on the squad's leader
+(`EAIWaypointCompletionType.Leader`), whose place is the squad's place here. The
+game's own complete on any member: a soldier left behind at a base ended every
+later move to that base within two seconds, and with the squad still far away
+the order failed as `destination_not_reached`. The game's attack and defend
+waypoints do not complete on any member, and stay as they are.
+
 A spawn that names an objective (`target_objective`) or `behavior: defend`
 gives its squad a first order under the spawn's own command id. The spawn's
 receipt answers for it; the squad reads `moving` or `defending` until that
