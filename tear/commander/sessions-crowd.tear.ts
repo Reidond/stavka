@@ -1,18 +1,16 @@
-// Pass 1. The list of sessions is where the owner finds a game that plays, so
-// no number of other sessions may take a playing one off it, and the connected
-// ones stand first. The list is the 200 rows that changed last, which keeps
-// neither: both invariants are known bugs (issue 240).
+// Pass 1. The list of sessions is where the owner finds a game that plays. It
+// lists every connected session first and only then the others, the newest 200
+// (`packages/commander-api/README.md`, "`listSessions`"), so no number of
+// other sessions takes a playing one off it.
 //
 // - playing-is-listed: a session whose last tick is under half a minute old is
 //   on the list, whatever else connected since.
 // - connected-first: no session that reads as not connected stands before one
 //   that reads as connected.
-import { type Choice, choice, expect, host, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { FACTION, type Stack, stavka } from "../support/stack.ts";
 import { connect, disconnect, fullTick, group } from "../support/wire.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/240";
 
 /** More than the list holds of sessions that are not connected. */
 const CROWD = 205;
@@ -144,9 +142,7 @@ export default test<Send, { ticked: boolean; crowds: number }, { game: typeof ga
   reply(_w, _sent, raw) {
     const answer = raw as Answer;
     expect(answer.accepted, "accepted").toEqual(true);
-    if (answer.playing && !answer.listed) knownBug("playing-is-listed", { issue: ISSUE });
     if (answer.playing) expect(answer.listed, "playing-is-listed").toEqual(true);
-    if (answer.misplaced > 0) knownBug("connected-first", { issue: ISSUE });
     expect(answer.misplaced, "connected-first").toEqual(0);
   },
   check() {},

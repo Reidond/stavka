@@ -11,8 +11,23 @@ export interface RegistryEntry {
 
 export interface RegistryRepositoryShape {
   readonly upsert: (summary: SessionSummary, atMs: number) => Effect.Effect<void, StorageError>;
-  /** Most recently updated first. */
-  readonly list: (limit: number) => Effect.Effect<ReadonlyArray<RegistryEntry>, StorageError>;
+  /**
+   * Every live session, then at most `limit` of the others; each kind most
+   * recently updated first. Live: the summary says connected, and its last
+   * tick, or without one its last update, is not before `liveSinceMs`.
+   */
+  readonly list: (
+    limit: number,
+    liveSinceMs: number,
+  ) => Effect.Effect<ReadonlyArray<RegistryEntry>, StorageError>;
+  /**
+   * Drops the rows last updated before `deadBeforeMs`, and those of sessions
+   * that never sent a tick last updated before `unusedBeforeMs`.
+   */
+  readonly prune: (
+    deadBeforeMs: number,
+    unusedBeforeMs: number,
+  ) => Effect.Effect<void, StorageError>;
 }
 
 /** The only module that knows the registry's SQL schema. */
@@ -22,6 +37,10 @@ export class RegistryRepository extends Context.Service<
 >()("@stavka/commander/RegistryRepository") {}
 
 const decodeSummary = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionSummary));
+
+/** Takes one binding, the time a live session was last heard at or after. */
+const LIVE = `json_extract(summary, '$.connected')
+  AND COALESCE(json_extract(summary, '$.last_tick_at_ms'), updated_at_ms) >= ?`;
 
 export const makeRegistryRepository = (
   sql: SqlExecutor,
@@ -38,6 +57,9 @@ export const makeRegistryRepository = (
         PRIMARY KEY (session_id, faction)
       )`),
     );
+    yield* attempt("initialize registry", () =>
+      sql.run("CREATE INDEX IF NOT EXISTS sessions_updated ON sessions (updated_at_ms)"),
+    );
     return {
       upsert: (summary, atMs) =>
         attempt("upsert session", () =>
@@ -51,13 +73,29 @@ export const makeRegistryRepository = (
             atMs,
           ),
         ).pipe(Effect.asVoid),
-      list: (limit) =>
-        attempt("list sessions", () =>
+      prune: (deadBeforeMs, unusedBeforeMs) =>
+        attempt("prune sessions", () =>
           sql.run(
-            "SELECT summary, updated_at_ms FROM sessions ORDER BY updated_at_ms DESC LIMIT ?",
+            `DELETE FROM sessions WHERE updated_at_ms < ?
+               AND (updated_at_ms < ? OR json_extract(summary, '$.last_tick_at_ms') IS NULL)`,
+            unusedBeforeMs,
+            deadBeforeMs,
+          ),
+        ).pipe(Effect.asVoid),
+      list: (limit, liveSinceMs) =>
+        attempt("list sessions", () => [
+          ...sql.run(
+            `SELECT summary, updated_at_ms FROM sessions WHERE ${LIVE}
+             ORDER BY updated_at_ms DESC`,
+            liveSinceMs,
+          ),
+          ...sql.run(
+            `SELECT summary, updated_at_ms FROM sessions WHERE NOT (${LIVE})
+             ORDER BY updated_at_ms DESC LIMIT ?`,
+            liveSinceMs,
             limit,
           ),
-        ).pipe(
+        ]).pipe(
           Effect.flatMap((rows) =>
             Effect.forEach(rows, (row) =>
               decodeSummary(String(row["summary"])).pipe(
