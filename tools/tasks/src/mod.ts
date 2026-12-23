@@ -1,4 +1,4 @@
-import { Config, Console, Data, Effect, FileSystem, Path } from "effect";
+import { Console, Data, Effect, FileSystem, Path } from "effect";
 
 // The one list of check scenarios, read from the contract package's source:
 // that module imports nothing, and this package may not depend on the contract.
@@ -29,13 +29,19 @@ export class ModBridgeStopped extends Data.TaggedError("ModBridgeStopped")<{
 }> {}
 
 /**
- * The way to the game host, for `ssh` and for rsync's `--rsh`: SSH to the alias
- * in `STAVKA_HOST` (Tailscale SSH is the developer path to it), or this machine
- * when that is `local`. Every command runs from the repository root.
+ * The way to the game host, for `ssh` and for rsync's `--rsh`: SSH to its name
+ * (Tailscale SSH is the developer path to it), or this machine when that is
+ * `local`. Every command runs from the repository root.
  */
 const HOST_SSH = "host/bin/host-ssh";
 
-const hostAlias = Config.string("STAVKA_HOST").pipe(Config.withDefault("silverblue"));
+/** Where the game host is, by the same rule as the scripts: `local`, or its SSH name. */
+const findHost = (repositoryRoot: string) =>
+  captureOutput(repositoryRoot, {
+    label: "Find the game host",
+    executable: "host/bin/game-host",
+    arguments: [],
+  });
 
 /** Quote one word for the shell on the host that `host-ssh` hands the command line to. */
 export const shellQuote = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`;
@@ -298,7 +304,7 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
   Effect.gen(function* () {
     const options = parseDeployArguments(forwarded(args));
     if (typeof options === "string") return yield* new ModUsageError({ message: options });
-    const host = yield* hostAlias;
+    const host = yield* findHost(repositoryRoot);
     const commit = yield* captureOutput(repositoryRoot, {
       label: "Read the commit",
       executable: "git",
@@ -340,7 +346,7 @@ export const modDeploy = (repositoryRoot: string, args: ReadonlyArray<string>) =
 /** `pnpm mod:logs [-- --level all --limit 200 …]`: bounded, filtered, errors only by default. */
 export const modLogs = (repositoryRoot: string, args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
-    const host = yield* hostAlias;
+    const host = yield* findHost(repositoryRoot);
     yield* runSequentially(repositoryRoot, [
       agentCommand(host, `Server log from ${host}`, ["logs", ...forwarded(args)]),
     ]);
@@ -349,6 +355,6 @@ export const modLogs = (repositoryRoot: string, args: ReadonlyArray<string>) =>
 /** `pnpm mod:doctor`: is the host ready. */
 export const modDoctor = (repositoryRoot: string) =>
   Effect.gen(function* () {
-    const host = yield* hostAlias;
+    const host = yield* findHost(repositoryRoot);
     yield* runSequentially(repositoryRoot, [agentCommand(host, `Doctor on ${host}`, ["doctor"])]);
   });

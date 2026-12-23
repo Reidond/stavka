@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# game-host — prints where the game host is, for the scripts beside it and
+# `pnpm mod:*`: `local` when it is this machine, else its SSH name.
+#
+# STAVKA_HOST is that answer wherever it is set. Without it this machine is the
+# game host when the host agent's unit is installed for this user. A new host
+# has no agent yet, so there STAVKA_HOST=local says it.
+set -eu
+if [ -n "${STAVKA_HOST:-}" ]; then
+  printf '%s\n' "$STAVKA_HOST"
+elif [ -f "$HOME/.config/containers/systemd/stavka-host-agent.container" ]; then
+  echo local
+else
+  echo "game-host: this machine is not the game host (it has no stavka-host-agent unit), and STAVKA_HOST does not name one; set it to the SSH name of the game host, or to local on a new host" >&2
+  exit 78
+fi

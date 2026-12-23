@@ -25,15 +25,22 @@ import { host } from "@anomaly/tear/mbt";
 
 const HOST = fileURLToPath(new URL("../../../host", import.meta.url));
 
-/** Where the operator is: at a developer machine, or on the game host, where `ssh` reaches nothing. */
-export type Desk = "away" | "on-the-host";
+/**
+ * Where the operator is (`host/README.md` "Where the commands run"): at a
+ * developer machine whose `STAVKA_HOST` names the game host; on the game host,
+ * which has the host agent's unit and where `ssh` reaches nothing; on a new
+ * host, which has no unit yet and says `local`; or at a machine that is not the
+ * host and does not say where it is.
+ */
+export type Desk = "away" | "on-the-host" | "new-host" | "nowhere";
 
 /**
  * The link while `mod-check` runs its check: it holds; it drops, so the check
  * finishes on the host with nobody to print to; it is gone before the check
- * starts; or there is none, because the operator is on the host.
+ * starts; there is none, because the operator is on the host; or nobody said
+ * where the host is.
  */
-export type Link = "holds" | "drops" | "is-gone" | "none";
+export type Link = "holds" | "drops" | "is-gone" | "none" | "nowhere";
 
 /** A container of somebody else that is running when the script starts. */
 export type Other = "none" | "server" | "agent-check" | "mod-check";
@@ -45,7 +52,11 @@ export type Script =
       readonly verdict: "passed" | "failed";
       readonly other: Other;
     }
-  | { readonly script: "install-game"; readonly link: "holds" | "none"; readonly other: Other };
+  | {
+      readonly script: "install-game";
+      readonly link: "holds" | "none" | "nowhere";
+      readonly other: Other;
+    };
 
 export interface Ran {
   readonly exit: number | null;
@@ -182,13 +193,24 @@ export const makeBench = (prefix: string, commands: Readonly<Record<string, stri
   return { dir };
 };
 
-/** What a script finds in its environment: the stand-ins first, the trial's home, and the way to the host. */
-export const benchVariables = (bench: Bench, desk: Desk): Record<string, string> => ({
-  PATH: `${join(bench.dir, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
-  HOME: join(bench.dir, "home"),
-  TMPDIR: bench.dir,
-  STAVKA_HOST: desk === "away" ? "host" : "local",
-});
+const UNITS = join("home", ".config", "containers", "systemd");
+
+/** What a script finds in its environment: the stand-ins first, the trial's home, and what says where the host is. */
+export const benchVariables = (bench: Bench, desk: Desk): Record<string, string> => {
+  const unit = join(bench.dir, UNITS, "stavka-host-agent.container");
+  rmSync(unit, { force: true });
+  if (desk === "on-the-host") {
+    mkdirSync(join(bench.dir, UNITS), { recursive: true });
+    writeFileSync(unit, "[Container]\n");
+  }
+  return {
+    PATH: `${join(bench.dir, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
+    HOME: join(bench.dir, "home"),
+    TMPDIR: bench.dir,
+    ...(desk === "away" ? { STAVKA_HOST: "host" } : {}),
+    ...(desk === "new-host" ? { STAVKA_HOST: "local" } : {}),
+  };
+};
 
 /** Every file below a directory with what it holds. */
 export const treeOf = (directory: string): Readonly<Record<string, string>> =>
@@ -210,6 +232,8 @@ const seedRun = (dir: string, name: string, hoursOld: number, finished: boolean)
   utimesSync(path, at, at);
 };
 
+const DESKS = { none: "on-the-host", nowhere: "nowhere" } as const;
+
 const run = (bench: Bench, script: Script): Promise<Ran> => {
   const state = join(bench.dir, "podman.json");
   const others =
@@ -226,7 +250,10 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
   return new Promise((done, fail) => {
     const child = spawn(join(HOST, "bin", program), args, {
       env: {
-        ...benchVariables(bench, script.link === "none" ? "on-the-host" : "away"),
+        ...benchVariables(
+          bench,
+          script.link === "none" || script.link === "nowhere" ? DESKS[script.link] : "away",
+        ),
         // A test slot is given out on a quiet host only, which this one need not be.
         STAVKA_SLOT_QUIET: "0 100000 101",
         TEAR_PODMAN: state,

@@ -1,8 +1,8 @@
 // Pass 1. `pnpm mod:deploy` up to the install (`host/agent/README.md` "Builds
 // and retention"): a build the agent can list and install is whole, whatever
 // became of the upload, and has its record. The Host page offers every
-// directory of `builds/` for install. The operator is at a developer machine or
-// on the host itself; `ssh` runs the remote command line here, and `rsync`
+// directory of `builds/` for install. The operator is at a developer machine, on
+// the host itself, or where nothing says which machine the host is; `ssh` runs the remote command line here, and `rsync`
 // copies the addon or stops after the first file. A build that the host left
 // again for the one before is no success, though that one's bridge connected.
 import { spawn } from "node:child_process";
@@ -86,6 +86,8 @@ const desk = host<Bench, Act, { readonly exit: number | null; readonly status: u
   close: async (bench) => rmSync(bench.dir, { recursive: true, force: true }),
 });
 
+const arrives = ({ upload, desk }: Act): boolean => upload === "arrives" && desk !== "nowhere";
+
 export default test<Act, { arrived: number }, { desk: typeof desk }>({
   id: "host-mod-deploy",
   maxSteps: 3,
@@ -98,20 +100,20 @@ export default test<Act, { arrived: number }, { desk: typeof desk }>({
         op: "deploy" as const,
         upload: g.element(["arrives", "breaks"] as const),
         install: g.element<Install>(["connected", "failed"]),
-        desk: g.element<Desk>(["away", "on-the-host"]),
+        desk: g.element<Desk>(["away", "on-the-host", "new-host", "nowhere"]),
       }) as never,
     ),
   ],
   act(w, action) {
-    if (action.upload === "arrives") w.state.arrived += 1;
+    if (arrives(action)) w.state.arrived += 1;
     w.hosts.desk.send(action);
   },
   reply(_w, sent, raw) {
-    const { upload, install } = sent.action as Act;
+    const action = sent.action as Act;
     expect(raw, "deploy-says-how-it-ended").toEqual(
-      upload === "breaks"
-        ? { exit: 1, status: null }
-        : { exit: install === "connected" ? 0 : 1, status: install },
+      arrives(action)
+        ? { exit: action.install === "connected" ? 0 : 1, status: action.install }
+        : { exit: 1, status: null },
     );
   },
   check(w) {

@@ -1,14 +1,13 @@
-import { Duration, Effect } from "effect";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/unstable/httpapi";
 
 import { AppApi, errorBody, type HostError, type HostStatus } from "../api";
 import {
   type AgentError,
-  DEFAULT_INSTALL_WAIT_SECONDS,
-  HOST_INSTALL_MARGIN,
   HOST_LIFECYCLE_TIMEOUT,
   HostAgent,
   HostUnreachable,
+  installAndWait,
 } from "./host-agent";
 
 /**
@@ -94,15 +93,7 @@ export const HostHandlersLive = HttpApiBuilder.group(AppApi, "host", (handlers) 
           .pipe(Effect.catch(refuse)),
       )
       .handle("installAddon", ({ payload }) =>
-        host
-          .call(
-            (agent) => agent.server.installAddon({ payload }),
-            Duration.sum(
-              Duration.seconds(payload.wait_seconds ?? DEFAULT_INSTALL_WAIT_SECONDS),
-              HOST_INSTALL_MARGIN,
-            ),
-          )
-          .pipe(Effect.catch(refuse)),
+        installAndWait(host, payload).pipe(Effect.catch(refuse)),
       )
       .handle("startInstall", ({ payload }) =>
         host.call((agent) => agent.server.startInstall({ payload })).pipe(Effect.catch(refuse)),

@@ -20,8 +20,8 @@
 set -eu
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-host="${STAVKA_HOST:-silverblue}" # `local`: this machine is the game host
-PATH="$here:$PATH" # host-ssh, for rsync too
+PATH="$here:$PATH" # game-host, and host-ssh for rsync too
+host="$(game-host)" # `local`: this machine is the game host
 image="localhost/stavka/host-agent"
 context="stavka/build/agent"
 unit="stavka-host-agent.service"

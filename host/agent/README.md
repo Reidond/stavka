@@ -6,10 +6,10 @@ program used two ways: an HTTP API behind the Cloudflare Tunnel, implementing
 Both call the operations in `src/host.ts`.
 
 ```
-ssh silverblue podman exec stavka-host-agent host-agent doctor
+podman exec stavka-host-agent host-agent doctor
 ```
 
-On the host itself, leave out `ssh silverblue`.
+That is on the host itself; from a developer machine, through `ssh`.
 
 | CLI                                                              | HTTP                                             |
 | ---------------------------------------------------------------- | ------------------------------------------------ |
@@ -86,8 +86,8 @@ On the host itself, leave out `ssh silverblue`.
 
 ## Builds and retention
 
-`pnpm mod:deploy` uploads a build over SSH, or on the host itself with
-`STAVKA_HOST=local` (`../README.md`): the addon sources into
+`pnpm mod:deploy` uploads a build, on the host itself or over SSH
+(`../README.md`, "Where the commands run"): the addon sources into
 `builds/.incoming/`, then, when all of them are there, one small JSON file
 into `builds/.meta/` and the sources to `builds/<build>/` by a rename. An
 upload that breaks off is therefore no build; what it left goes with the first
@@ -330,8 +330,8 @@ commit of this repository, in one fixed place, `~/stavka/build/agent`
 (next to `~/stavka/build/reforger`, the game image's context).
 
 ```
-# from a checkout on a developer machine: build the image on the host
-host/bin/agent-update --build-only
+# in a checkout on the host, or on a developer machine with STAVKA_HOST=<its SSH name>
+STAVKA_HOST=local host/bin/agent-update --build-only
 # once, on the host
 podman tag localhost/stavka/host-agent:<tag printed above> localhost/stavka/host-agent:latest
 openssl rand -hex 32 | tr -d '\n' | podman secret create stavka-host-agent-bearer -

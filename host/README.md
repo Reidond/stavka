@@ -1,7 +1,7 @@
 # Game host
 
-Everything Stavka runs on the game host (`silverblue`) runs in a container
-built from a Dockerfile here. Nothing is installed on the host itself; state
+Everything Stavka runs on the game host runs in a container built from a
+Dockerfile here. Nothing is installed on the host itself; state
 lives under `~/stavka` and in rootless Podman storage.
 
 | Path | What it is |
@@ -20,6 +20,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/host-setup` | Explicit operator action: build the image, create the volume, install or update the game, install the server unit |
 | `bin/agent-update` | Explicit operator action: build the host agent on the host from a commit and restart it, or roll it back (`agent/README.md`) |
 | `bin/mod-check` | The check loop, run from a developer machine or on the host |
+| `bin/game-host` | Where the game host is: this machine, or the one `STAVKA_HOST` names (below) |
 | `bin/host-ssh` | How the scripts here and `pnpm mod:*` reach the host: SSH, or directly on the host itself (below) |
 | `bin/test-slot` | Runs one offline game test in one of the host's test slots (below) |
 | `client/` | The `game-client` image: Steam for Linux, a display on the GPU, noVNC and the tools to drive it. No game files, no account. For tests that need a player ("The game client", below) |
@@ -38,17 +39,18 @@ One image, one tag, one volume: `localhost/stavka/reforger-server:latest` and
 
 `bin/host-setup`, `bin/agent-update`, `bin/mod-check`, `bin/game-client` and
 the `pnpm mod:*` tasks do their work on the game host, wherever they are
-started. `STAVKA_HOST` says how they get there:
+started. `bin/game-host` finds it for all of them:
 
-| `STAVKA_HOST` | |
-|---|---|
-| an SSH alias (default `silverblue`) | From a developer machine, over SSH in batch mode |
-| `local` | On the host itself. No SSH, so neither an SSH server nor a host name is needed |
+| `STAVKA_HOST` | This machine | Where the work is done |
+|---|---|---|
+| not set | has the host agent's unit (`~/.config/containers/systemd/stavka-host-agent.container`) | Here. No SSH, so neither an SSH server nor a host name is needed |
+| not set | has no such unit | Nowhere: the command says so and stops (`mod-check`: `blocked`, `host_unknown`) |
+| an SSH name | any | On that host, over SSH in batch mode |
+| `local` | any | Here. For a new host, which has no agent yet |
 
 ```bash
-STAVKA_HOST=local pnpm mod:check
-export STAVKA_HOST=local             # for a shell on the host (bash)
-set -Ux STAVKA_HOST local            # for every shell of the user (fish)
+pnpm mod:check                            # on the host itself
+STAVKA_HOST=my-game-host pnpm mod:check   # from a developer machine
 ```
 
 The commands, their options and what they leave under `~/stavka` are the same
@@ -56,12 +58,14 @@ both ways. Every step goes through `bin/host-ssh`, which takes ssh's arguments:
 for `local` it runs the command with bash in the home directory, as sshd would,
 and rsync copies through it too; for any other host it is ssh. Run them as the
 user whose rootless Podman runs the containers, not as root and not inside a
-toolbox. An SSH alias cannot be called `local`.
+toolbox. An SSH name cannot be `local`.
 
-The `ssh silverblue …` lines in these READMEs are for a developer machine; on
-the host, run what follows the host name.
+The other command lines in these READMEs are for a shell on the host; from a
+developer machine, open one with `ssh` first.
 
 ## Setup
+
+On a new host, `export STAVKA_HOST=local` first, until the agent is installed.
 
 ```bash
 host/bin/host-setup --install-game   # image, volume, game (anonymous SteamCMD, about 12 GB)
@@ -101,7 +105,7 @@ The pin goes stale whenever Bohemia moves the public branch, forward or back.
 To see whether it has moved:
 
 ```bash
-ssh silverblue podman run --rm localhost/stavka/reforger-server:latest public
+podman run --rm localhost/stavka/reforger-server:latest public
 ```
 
 It asks Steam anonymously for the public builds of the server (1874900) and
@@ -143,10 +147,10 @@ When it has moved:
 Before a game install, export the volume to an owner-only archive:
 
 ```bash
-ssh silverblue 'umask 077; mkdir -p ~/stavka/backups && chmod 700 ~/stavka/backups
+(umask 077; mkdir -p ~/stavka/backups && chmod 700 ~/stavka/backups
   f=~/stavka/backups/stavka-reforger-server-<version>-build<build>.tar
   podman volume export stavka-reforger-server --output "$f" && chmod 600 "$f"
-  sha256sum "$f" > "$f.sha256"'
+  sha256sum "$f" > "$f.sha256")
 ```
 
 Podman writes the archive world-readable whatever the umask, hence the
@@ -160,7 +164,6 @@ Podman writes the archive world-readable whatever the umask, hence the
 To go back to an archived build:
 
 ```bash
-ssh silverblue
 f=~/stavka/backups/stavka-reforger-server-1.9.0.47-build26937022.tar
 sha256sum -c "$f.sha256"
 systemctl --user stop reforger-server   # after host/bin/game-client stop
@@ -173,8 +176,8 @@ flock -n ~/stavka/lock sh -c "
 The volume is emptied first because `podman volume import` only adds and
 overwrites; files of the newer build that the archive lacks would stay. The
 lock keeps a check from starting on a half-restored volume (the host agent's
-checks take their own lock, so stop them too). Then, on a developer machine,
-put the archived build's values back in `reforger/game.lock` (for 1.9.0.47:
+checks take their own lock, so stop them too). Then, in a checkout of this
+repository, put the archived build's values back in `reforger/game.lock` (for 1.9.0.47:
 `BUILD_ID=26937022`, `GAME_VERSION=1.9.0.47`, `ENGINE_VERSION=193814`,
 manifests `2717250436140259120` and `2055048128810116400`, as at commit
 `d412678`), run `host/bin/host-setup`, and start the server with
@@ -328,7 +331,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures |
 | `--timeout S` | Hard deadline. Through `pnpm mod:check` the default is the limit of the scenario (above); the script run directly defaults to 240 |
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |
-| `--host ALIAS` | SSH alias, or `local` on the host itself; default `STAVKA_HOST`, then `silverblue` |
+| `--host NAME` | The game host's SSH name, or `local`, in the place of what `bin/game-host` finds |
 
 What a run does: rsync `mods/Stavka` and `mods/StavkaTools` to a fresh
 `~/stavka/runs/<run-id>`, put a copy of them in the place of
@@ -348,7 +351,7 @@ The document's top level carries the host agent's result fields (`status`,
 `timings`) next to the detail (`reason`, `game`, `timings_ms`, `compile`,
 `smoke`, `server`, `capture`, `load`, `artifacts`).
 
-`blocked` reasons: `host_unreachable`, `sync_failed`, `lock_held`,
+`blocked` reasons: `host_unknown`, `host_unreachable`, `sync_failed`, `lock_held`,
 `image_missing`, `game_not_installed`, `game_version_mismatch`,
 `sources_missing`, `sync_mismatch`, `container_start_failed`, `check_hung`,
 `report_failed`, `remote_failed`.
@@ -496,11 +499,10 @@ Both come from `localhost/stavka/game-client:latest`, built in
 the game is installed), `run` (the socket and logs), `evidence` (screenshots,
 named by UTC time; never committed).
 
-- **Watching and signing in.** `ssh -N -L 6080:127.0.0.1:6080 silverblue`, then
-  `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale`. There is no VNC
-  password: the viewer listens on the host's loopback only and is reached
-  through SSH, or by a browser on the host itself without the `ssh` line, and
-  the socket behind it is in a directory only the owner can enter. Steam's
+- **Watching and signing in.** `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale`
+  in a browser on the host, or on another machine after
+  `ssh -N -L 6080:127.0.0.1:6080 <host>`. There is no VNC password: the viewer
+  listens on the host's loopback only, and the socket behind it is in a directory only the owner can enter. Steam's
   sign-in and Steam Guard are the owner's, typed in that page; no tool here enters, reads or stores a credential, and Steam keeps its own
   session in `~/stavka/client/home`.
 - **Another server.** `STAVKA_CLIENT_SERVER=<container name>` starts the
@@ -881,8 +883,8 @@ server kept running with its bridge `connected`.
 
 **Not shown.** `pnpm mod:check` itself: it reached the host over SSH only, and
 the host runs no SSH server of its own, so those two runs used the host side of
-the same check. Since then `STAVKA_HOST=local pnpm mod:check` runs it on the
-host ("Where the commands run", above).
+the same check. Since then `pnpm mod:check` also runs on the host itself
+("Where the commands run", above).
 
 ### A retail client on the live server
 
@@ -982,8 +984,8 @@ is written down where it belongs:
    [docs/release/server.md](../docs/release/server.md), "Install it". Published
    UDP ports of a rootless container are untested on this host. The agent installs
    no build on that server (`agent/README.md`).
-3. **Choose how the commands reach the host.** `STAVKA_HOST=local` works on the
-   host itself (above). From a developer machine they need SSH in batch mode under
+3. **Choose how the commands reach the host.** On the host itself they need
+   nothing (above). From a developer machine they need SSH in batch mode under
    the name in `STAVKA_HOST`; a Tailscale policy that asks for a browser check
    makes them report `blocked` (`host_unreachable`) or fail rather than wait.
 

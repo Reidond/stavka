@@ -5,7 +5,9 @@
 // sources and leaves the ones a check of the agent has mounted as they are; it
 // keeps the newest 20 runs and any that has no result yet; and `host-setup
 // --install-game` never changes the game volume while a container uses it. All
-// of it from a developer machine and on the host itself ("On the host itself").
+// of it from a developer machine and on the host itself, which they find out by
+// themselves ("Where the commands run"); where nothing says which machine the
+// host is they say so and do nothing.
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import {
@@ -29,7 +31,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
       "mod-check",
       g.object({
         script: "mod-check" as const,
-        link: g.element<Link>(["holds", "drops", "none"]),
+        link: g.element<Link>(["holds", "drops", "none", "nowhere"]),
         verdict: g.element(["passed", "failed"] as const),
         other: g.element<Other>(["none", "server", "agent-check"]),
       }) as never,
@@ -49,7 +51,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
       "install-game",
       g.object({
         script: "install-game" as const,
-        link: g.element(["holds", "none"] as const),
+        link: g.element(["holds", "none", "nowhere"] as const),
         other: g.element<Other>(["none", "server", "agent-check"]),
       }) as never,
     ),
@@ -68,8 +70,16 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
     assert(ran.runs.includes(WAITING), "a-waiting-run-stays", ran.runs.join(", "));
     if (script.script === "install-game") {
       expect(ran.installedUnder, "game-volume-is-free").toEqual(
-        script.other === "none" ? [] : null,
+        script.other === "none" && script.link !== "nowhere" ? [] : null,
       );
+      return;
+    }
+    if (script.link === "nowhere") {
+      expect({ ...ran.document, exit: ran.exit }, "an-unknown-host-is-said").toEqual({
+        status: "blocked",
+        reason: "host_unknown",
+        exit: 2,
+      });
       return;
     }
     expect(

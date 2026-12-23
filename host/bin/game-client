@@ -2,7 +2,7 @@
 # game-client — explicit operator action: a real Arma Reforger game client on
 # the game host, in a container, for tests that need a player on the live
 # server. Runs on a developer machine and drives the host over SSH, or on the
-# host itself (STAVKA_HOST=local). Never part of CI or `pnpm verify`. See
+# host itself. Never part of CI or `pnpm verify`. See
 # host/README.md, "The game client".
 #
 #   host/bin/game-client build          build the image on the host from host/client
@@ -42,8 +42,8 @@
 set -eu
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-host="${STAVKA_HOST:-silverblue}" # `local`: this machine is the game host
-PATH="$here:$PATH" # host-ssh, for rsync too
+PATH="$here:$PATH" # game-host, and host-ssh for rsync too
+host="$(game-host)" # `local`: this machine is the game host
 # STAVKA_CLIENT_IMAGE: the image to start, localhost/stavka/game-client:<tag>
 # or a full image id (64 hex); default :latest. start prints the image id.
 image="${STAVKA_CLIENT_IMAGE:-localhost/stavka/game-client:latest}"

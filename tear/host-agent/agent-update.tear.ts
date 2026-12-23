@@ -70,7 +70,7 @@ interface Snap {
   readonly answers: boolean;
 }
 
-const DESK = g.element<Desk>(["away", "on-the-host"]);
+const DESK = g.element<Desk>(["away", "on-the-host", "new-host"]);
 
 const images = (bench: Bench): Images =>
   JSON.parse(readFileSync(join(bench.dir, "images.json"), "utf8")) as Images;

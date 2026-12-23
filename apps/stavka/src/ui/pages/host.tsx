@@ -17,6 +17,7 @@ import {
   installEffects,
   installEnding,
   installNote,
+  installRunning,
   type LogFilter,
   parseWaitSeconds,
   serverTone,
@@ -180,7 +181,7 @@ function InstallBanner(props: { readonly install: InstallState; readonly now: nu
       <Banner
         title={`Installing build ${install.build}`}
         ticking={`Started ${ago(install.started_at_ms, props.now)}.`}
-        description={`The host copies the build, restarts the server and waits up to ${install.wait_seconds} s for the Stavka bridge. This page reads the host every ${INSTALL_RUNNING_INTERVAL_MS / 1000} s; it is safe to leave it.`}
+        description={`${installRunning(install.wait_seconds)} This page reads the host every ${INSTALL_RUNNING_INTERVAL_MS / 1000} s; it is safe to leave it.`}
       />
     );
   }
