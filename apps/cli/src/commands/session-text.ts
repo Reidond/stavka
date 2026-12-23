@@ -4,6 +4,7 @@ import {
   grantReachText,
   grantStanding,
   groupCountText,
+  modeIsNow,
   modeWord,
   nativeHqOf,
   outcomeText,
@@ -16,9 +17,9 @@ import type { SessionSummary } from "@stavka/commander-api";
 
 import { blocks, table } from "../text";
 
-/** The mode's word; of a session that is not live the last one, as on the Sessions page: nobody commands it now. */
+/** The mode's word; of a session that is not live, or was refused, the last one, as on the Sessions page: nobody commands it now. */
 const modeText = (summary: SessionSummary): string =>
-  `${summary.mission_ended || !summary.connected ? "last mode " : ""}${modeWord[summary.mode].toUpperCase()}`;
+  `${modeIsNow(summary) ? "" : "last mode "}${modeWord[summary.mode].toUpperCase()}`;
 
 export const linkText = (summary: SessionSummary): string =>
   summary.refusal !== undefined

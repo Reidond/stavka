@@ -7,7 +7,7 @@
 // - refused-is-not-in-control: nor do they say that the commander commands it.
 // - accepted-again-is-told: after a tick that is accepted, or in a new mission,
 //   nothing of it is left.
-import { assert, type Choice, choice, expect, test } from "@anomaly/tear/mbt";
+import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { ownerTabHost, type Snap } from "../support/owner-tab.ts";
 
@@ -21,7 +21,8 @@ type Act =
 
 const page = ownerTabHost("{session}", 3);
 const TOLD = ["The game was refused at", "HTTP 400", "Restart the game server"];
-const COMMANDS = "The rule commander commands";
+/** What the war room and the list say of a game the rule commander commands. */
+const COMMANDS = ["The rule commander commands", "In controlRules"];
 
 export default test<Act, { refused: boolean }, { page: typeof page }>({
   id: "app-refusal-told",
@@ -52,7 +53,7 @@ export default test<Act, { refused: boolean }, { page: typeof page }>({
         return void tab.send({ as: "accept", commands: [] });
       case "list":
         tab.send({ as: "press", name: "Sessions" });
-        return void tab.send({ as: "shows", text: "Session history" });
+        return void tab.send({ as: "shows", text: "Live sessions" });
       case "room":
         tab.send({ as: "press", name: "Open war room" });
         return void tab.send({ as: "shows", text: "on the roster" });
@@ -65,10 +66,9 @@ export default test<Act, { refused: boolean }, { page: typeof page }>({
     const told = TOLD.filter((each) => text.includes(each));
     if (!w.state.refused) return expect(told, "accepted-again-is-told").toEqual([]);
     expect(told, "refusal-is-told").toEqual(TOLD);
-    assert(
-      !text.includes(COMMANDS),
+    expect(
+      COMMANDS.filter((each) => text.includes(each)),
       "refused-is-not-in-control",
-      `the game was refused, and the page says: ${COMMANDS}`,
-    );
+    ).toEqual([]);
   },
 });

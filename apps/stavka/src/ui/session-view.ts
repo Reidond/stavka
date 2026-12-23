@@ -1086,6 +1086,11 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
 /** The link of a session whose last game call was refused, whatever else is known of it. */
 export const REFUSED = "Refused";
 
+/** Whether the mode is who commands now, and not who did last. */
+export const modeIsNow = (
+  summary: Pick<SessionSummary, "mission_ended" | "connected" | "refusal">,
+): boolean => summary.connected && !summary.mission_ended && summary.refusal === undefined;
+
 /** What the owner does once the addon has stopped on a refusal; `null` while the game is accepted. */
 export const refusalNotice = (summary: Pick<SessionSummary, "refusal">) => {
   const { refusal } = summary;
