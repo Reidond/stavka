@@ -121,7 +121,7 @@ const nameOf = (element) => {
 };
 
 const CONTROLS =
-  'button, a[href], input:not([type="hidden"]):not([aria-hidden="true"]), select, textarea, [role="button"], [role="option"], [role="tab"], [role="combobox"]';
+  'button, a[href], input:not([type="hidden"]):not([aria-hidden="true"]), select, textarea:not([aria-hidden="true"]), [role="button"], [role="option"], [role="tab"], [role="combobox"]';
 
 const usable = (element) =>
   !element.hasAttribute("disabled") && element.getAttribute("aria-disabled") !== "true";
