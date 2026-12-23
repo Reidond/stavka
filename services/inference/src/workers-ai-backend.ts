@@ -14,6 +14,7 @@ import {
   type ClassifyCall,
   type DecideCall,
   ModelBackend,
+  REPAIR_PROBLEMS_LIMIT,
 } from "./model-backend";
 import { redactCredentials } from "./redact";
 
@@ -391,7 +392,10 @@ export const anthropicInputs = (
   const correction =
     repair === undefined
       ? undefined
-      : `Your previous reply was rejected:\n${repair.problems.map((problem) => `- ${problem}`).join("\n")}\n\n` +
+      : `Your previous reply was rejected:\n${repair.problems
+          .map((problem) => `- ${problem}`)
+          .join("\n")
+          .slice(0, REPAIR_PROBLEMS_LIMIT)}\n\n` +
         "Reply again with only the corrected JSON value.";
   const messages =
     correction === undefined

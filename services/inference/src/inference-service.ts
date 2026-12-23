@@ -22,7 +22,12 @@ import { Clock, Context, Data, Deferred, Duration, Effect, Layer, Option, Schema
 
 import { InferenceConfig } from "./config";
 import { IdempotencyRepository } from "./idempotency-repository";
-import { type BackendError, ModelBackend, type ReplayMiss } from "./model-backend";
+import {
+  type BackendError,
+  ModelBackend,
+  REPAIR_PROBLEMS_LIMIT,
+  type ReplayMiss,
+} from "./model-backend";
 import { ObservationRepository } from "./observation-repository";
 import { outputChecker } from "./output-schema";
 import { RepositoryError } from "./sql";
@@ -61,6 +66,9 @@ export class InferenceService extends Context.Service<InferenceService, Inferenc
 
 /** Probes are one minimal call; they get more room than a live classify. */
 export const PROBE_DEADLINE_MS = { classify: 10_000, decide: 60_000 } as const;
+
+/** The longest repair there is: no character of a string takes more bytes than `€`. */
+const LONGEST_REPAIR = { previous: "-", problems: ["€".repeat(REPAIR_PROBLEMS_LIMIT)] };
 
 /**
  * A repeat whose deadline ends less than this after the call's does not move
@@ -739,10 +747,12 @@ export const InferenceServiceLive = Layer.effect(
         call: (model) => decideWith(model, request, check, 1),
         ceiling: (model) => {
           const first = backend.decideCeiling({ model, request });
-          // The repair sends the request again, with the reply to correct.
+          // The repair sends the request again, with the reply to correct, which
+          // has at most the first call's output tokens, and what was wrong with it.
+          const repair = backend.decideCeiling({ model, request, repair: LONGEST_REPAIR });
           return {
-            input_tokens: 2 * first.input_tokens + first.output_tokens,
-            output_tokens: 2 * first.output_tokens,
+            input_tokens: first.input_tokens + first.output_tokens + repair.input_tokens,
+            output_tokens: first.output_tokens + repair.output_tokens,
           };
         },
         shape: (outcome, detail): DecideResult =>

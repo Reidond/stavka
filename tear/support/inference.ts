@@ -82,7 +82,7 @@ export interface Reply {
   /** The body without wall-clock fields and with the trial's prefix as `{trial}`. */
   readonly body: unknown;
   /** The model calls the stand-in received for this request's marker, or while it ran. */
-  readonly upstream: ReadonlyArray<Pick<ModelCall, "model" | "closed">>;
+  readonly upstream: ReadonlyArray<Pick<ModelCall, "model" | "length" | "closed">>;
   readonly late: boolean;
   /** What a `reset_at_ms` in the body names; `null` when there is none. */
   readonly opens: "next midnight" | "another time" | null;
@@ -316,7 +316,7 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   return {
     status: reply.status,
     body: withoutClock(unfill(reply.body, trial.prefix)),
-    upstream: seen.calls.map(({ model, closed }) => ({ model, closed })),
+    upstream: seen.calls.map(({ model, length, closed }) => ({ model, length, closed })),
     late: call.withinMs !== undefined && elapsed > call.withinMs + lost,
     opens: opensAt(reply.body),
   };

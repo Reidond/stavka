@@ -265,15 +265,15 @@ every `classify` and `decide` answers `failed`.
   aborts the `AbortSignal` given to `env.AI.run`, and the result is `timeout`.
 - **Repair.** A decision whose output is not valid JSON for `output_schema`
   (JSON Schema 2020-12, checked with `@cfworker/json-schema`) is retried once
-  with the rejected reply and the validation errors, then `invalid`. Both
-  attempts count as one call in usage and their tokens are summed. Three
-  replies are not asked again, and the decision is `invalid` after one call:
-  one that stopped with `refusal`, because the same model usually refuses the
-  same request again; one that stopped with `model_context_window_exceeded`,
-  because the repair's request is longer still; and a response that is not a
-  Messages reply, because nothing in it can be corrected. A response that
-  cannot be used is charged with the tokens it reports. An `output_schema`
-  that cannot be compiled is HTTP 400.
+  with the rejected reply and the validation errors, cut to 2,000 characters,
+  then `invalid`. Both attempts count as one call in usage and their tokens are
+  summed. Three replies are not asked again, and the decision is `invalid` after
+  one call: one that stopped with `refusal`, because the same model usually
+  refuses the same request again; one that stopped with
+  `model_context_window_exceeded`, because the repair's request is longer still;
+  and a response that is not a Messages reply, because nothing in it can be
+  corrected. A response that cannot be used is charged with the tokens it
+  reports. An `output_schema` that cannot be compiled is HTTP 400.
 - **Idempotency.** Results are stored per operation and `request_id` for 24
   hours, whatever their status, and a repeat returns the stored result without
   a call. Requests with the same `request_id` that arrive while its call is
@@ -295,12 +295,13 @@ every `classify` and `decide` answers `failed`.
   day's spend has reached the cap; a cap of 0 closes the tier. What a call
   costs is known only when it ends, so until then the most it can cost counts
   against the calls that come after it: one input token per byte of the body,
-  `max_tokens` of output, and for a decision its repair as well ($0.4 to $0.5 on
-  Opus 5.6). A call that could pass the cap only together with those is refused
-  with `reset_at_ms: null`, because the cap has not been reached and the room
-  comes back when they end. A call with no other beside it starts whenever the
-  cap is not reached, so a cap smaller than that most still works, and the day
-  ends above the cap by less than one call.
+  `max_tokens` of output, and for a decision its repair as well, with the first
+  reply and the longest errors it can quote ($0.4 to $0.5 on Opus 5.6). A call
+  that could pass the cap only together with those is refused with
+  `reset_at_ms: null`, because the cap has not been reached and the room comes
+  back when they end. A call with no other beside it starts whenever the cap is
+  not reached, so a cap smaller than that most still works, and the day ends
+  above the cap by less than one call.
 - **Prices are required.** A model without a price cannot be saved to a tier or
   probed.
 - **Classify has no retry and no repair.** One call per request, on either

@@ -13,6 +13,9 @@ export interface ClassifyCall {
   readonly request: ClassifyRequest;
 }
 
+/** The most characters of a repair's `problems` that are sent: the first few correct a reply. */
+export const REPAIR_PROBLEMS_LIMIT = 2_000;
+
 /**
  * One decide call to an exact model. `repair` is set on the single repair
  * attempt and carries the output that failed and why.

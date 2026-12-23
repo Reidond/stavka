@@ -52,6 +52,8 @@ export interface ModelCall {
   readonly n: number;
   readonly model: string;
   readonly path: string;
+  /** The characters of its body. */
+  readonly length: number;
   readonly entry: number | null;
   readonly closed: "answered" | "aborted" | null;
 }
