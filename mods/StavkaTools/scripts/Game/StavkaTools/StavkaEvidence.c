@@ -156,6 +156,24 @@ modded class SCR_CampaignSeizingComponent
     text += " registered=" + (m_Base != null).ToString();
     return text;
   }
+
+  //------------------------------------------------------------------------------------------------
+  // The world's own flag, set as a base like Saules has it (StavkaHqChoicesSmoke.c).
+  void StavkaRequirePlayer(bool required)
+  {
+    m_bCapturingRequiresPlayer = required;
+  }
+}
+
+// Players a run without a client pretends are in the game, for either side.
+modded class StavkaSnapshot
+{
+  static int s_iStavkaPretendPlayers;
+
+  override static int PlayersOf(string engineFaction)
+  {
+    return super.PlayersOf(engineFaction) + s_iStavkaPretendPlayers;
+  }
 }
 
 modded class StavkaHqConstruction

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { statfs } from "node:fs/promises";
 
-import { BridgeStatus, CheckRun, InstallState, Slug } from "@stavka/host-api";
+import { BridgeSide, BridgeStatus, CheckRun, InstallState, Slug } from "@stavka/host-api";
 import {
   Clock,
   Context,
@@ -102,6 +102,8 @@ const StoredBridgeScan = Schema.Struct({
   started_at_ms: Schema.Number,
   scanned_to_ms: Schema.NullOr(Schema.Number),
   bridge: BridgeStatus,
+  /** An agent older than 0.6.0 did not read the sides. */
+  bridges: Schema.optionalKey(Schema.Array(BridgeSide)),
 });
 
 const StoredLog = Schema.Array(
@@ -414,7 +416,15 @@ export const StoreLive = Layer.effect(
       setInstall: (state) => writeJson(installFile, state),
       bridgeScan: Effect.gen(function* () {
         if (!(yield* exists(bridgeFile))) return null;
-        return yield* readJson(StoredBridgeScan, bridgeFile).pipe(Effect.orElseSucceed(() => null));
+        return yield* readJson(StoredBridgeScan, bridgeFile).pipe(
+          Effect.map(({ bridges, ...scan }) =>
+            // What the older agent knew stands until the log, read once more, says otherwise.
+            bridges === undefined
+              ? { ...scan, scanned_to_ms: null, bridges: [] }
+              : { ...scan, bridges },
+          ),
+          Effect.orElseSucceed(() => null),
+        );
       }),
       setBridgeScan: (scan) => writeJson(bridgeFile, scan),
       saveRun: (run) => writeJson(path.join(runs, `${run.run_id}.json`), run),

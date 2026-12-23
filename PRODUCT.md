@@ -651,6 +651,12 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   about 2 s, or after 8 s: a choice made from an older step is refused.
 - The safety net is the game's own AI commander: without a grant the seat goes
   back to it.
+- After `degraded` the general is tried again with the seat still lent, also
+  while the game lists no option. The mode stays `degraded` to the game and to
+  the owner until the general has answered. *Away decision, 2026-12-23.* Before
+  it the mode was `llm` during each try: with the daily cap reached the seat
+  went to Stavka and back after 2, 4, 8 and then every 15 minutes, and each time
+  the Seize tasks the game's AI had made, and no player took, were withdrawn.
 - The model can decide everything the scripted commanders of the acceptance
   runs decide (PR 103). Asked 192 times with Opus 5.6 about simulated Everon
   situations, every reply was valid and every choice legal. With a harbour far
@@ -677,7 +683,8 @@ the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
 The model and the export read "the owner"; who that is stays on the session
 page. Beside the log it gets a short timeline of what the game reported: bases
-that changed hands, squads and men left, and on the HQ seat how each task went.
+that changed hands, squads and men left, and on the HQ seat how each task went
+and how the game ended it.
 It holds at most 100 entries, and the text written without a model has it too.
 A squad session's log keeps apart orders carried out, replaced by a newer
 order, still open and failed, so the debrief does not call one the other.
@@ -783,8 +790,9 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
   `report_player_control: true`, and for how the game ended with
   `report_outcome: true`: `mission.outcome` on every tick after the end and
   `outcome` on the `mission_ended` disconnect (`packages/protocol/README.md`,
-  "How the game ended"). Bodies are decoded closed, so the addon sends a key
-  added after release only to a Commander that asked for it.
+  "How the game ended"). In a native-seat epoch it also asks how each task
+  ended, with `report_ended_tasks: true`. Bodies are decoded closed, so the
+  addon sends a key added after release only to a Commander that asked for it.
 - A group row carries `controllable: false` while a player has the squad
   (section 8); the key is absent otherwise.
 
@@ -798,6 +806,10 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
   optionally, `tasks` (the tasks Stavka made or took over that are still live).
   `revision` covers the seat and the options and only goes forward within an
   epoch.
+- `ended_tasks` (optional) says how tasks ended: `outcome` is `completed`,
+  `cancelled`, `failed` or `deleted` as the game set it, and `reason` is what
+  the game showed then, absent when it showed nothing. The general is shown the
+  last eight, and the debrief tells each.
 - An option holds `option_id`, `kind`, `label` and optionally `target_id`,
   `position` and `squads`. A task holds `task_id`, `kind`, `state` (`created`
   or `assigned`) and optionally `target_id`, `squads` and `activity`.

@@ -56,7 +56,7 @@ import {
   type DebriefInput,
   DEBRIEF_OUTPUT_SCHEMA,
   DebriefOutput,
-  HQ_DEBRIEF_INSTRUCTIONS,
+  hqDebriefInstructions,
   ruleDebrief,
   withoutAddress,
 } from "../brain/debrief";
@@ -72,7 +72,7 @@ import {
   buildHqSituation,
   checkSelection,
   selectableOptions,
-  HQ_INSTRUCTIONS,
+  hqInstructions,
   HQ_OUTPUT_SCHEMA,
   HqOutput,
   toHqPlan,
@@ -100,7 +100,13 @@ import {
 } from "../brain/sergeant";
 import { stoodAt } from "../brain/standstill";
 import { raiseDefenders, rememberDefenders } from "../brain/strength";
-import { rememberFacts } from "../brain/timeline";
+import {
+  ENDED_TASKS_KEPT,
+  ENDED_TASKS_LIMIT,
+  newlyEnded,
+  rememberEnds,
+  rememberFacts,
+} from "../brain/timeline";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
@@ -531,7 +537,22 @@ export const makeSessionEngine = Effect.gen(function* () {
    * request did since. The grant itself stays: it still pays for the debrief.
    */
   const seatReleased = (meta: Meta): boolean => isHq(meta) && meta.mission_ended;
-  const shownMode = (meta: Meta): Meta["mode"] => (seatReleased(meta) ? "rule" : meta.mode);
+
+  /**
+   * The general of a native seat is tried again after a `degraded` pause. The
+   * addon takes the seat back on a reply in `llm`, and that cancels tasks of
+   * the game's own AI, so the seat stays lent until the general has answered.
+   */
+  const seatOnTrial = (meta: Meta): boolean =>
+    isHq(meta) && meta.mode === "llm" && meta.degraded !== null;
+
+  /** The mode the addon and the owner are told. */
+  const shownMode = (meta: Meta): Meta["mode"] =>
+    seatReleased(meta) ? "rule" : seatOnTrial(meta) ? "degraded" : meta.mode;
+
+  /** A lent seat lists no option, and its general is tried again all the same. */
+  const nothingToChoose = (meta: Meta, hq: HqState): boolean =>
+    selectableOptions(hq).length === 0 && !seatOnTrial(meta);
 
   /**
    * The grant still covers a selection already paid for: this epoch's, not
@@ -902,7 +923,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         isHq(meta) &&
         (state.world.hq === undefined ||
           state.world.hq.seat !== "vacant" ||
-          selectableOptions(state.world.hq).length === 0 ||
+          nothingToChoose(meta, state.world.hq) ||
           !grantLive(meta, now));
       if (meta.mode === "llm") {
         const settledAt = isHq(meta) ? hqSettledAt(meta) : 0;
@@ -1668,7 +1689,8 @@ export const makeSessionEngine = Effect.gen(function* () {
   /**
    * The native HQ path's decision: one model call that may pick one of the
    * game's own legal options. Only while the seat is the AI's, an option is
-   * listed and no selection is still open.
+   * listed (or the general is tried again, `seatOnTrial`) and no selection is
+   * still open.
    */
   const startHq = (state: State) =>
     Effect.gen(function* () {
@@ -1683,7 +1705,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         !grantLive(meta, now) ||
         hq === undefined ||
         hq.seat !== "vacant" ||
-        selectableOptions(hq).length === 0 ||
+        nothingToChoose(meta, hq) ||
         now < hqSettledAt(meta)
       ) {
         return null;
@@ -1733,6 +1755,8 @@ export const makeSessionEngine = Effect.gen(function* () {
             ({ id: base, status }) => base === id && status !== "neutral",
           ),
         ),
+        ended: (state.tactical.ended_tasks ?? []).slice(-ENDED_TASKS_LIMIT),
+        nowMs: now,
         pending: open,
         recent: decisions.map((decision) => ({
           decision,
@@ -1743,7 +1767,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const request: DecideRequest = {
         request_id: nextRequestId(state, "h"),
         tier: "stavka/commander",
-        instructions: HQ_INSTRUCTIONS,
+        instructions: hqInstructions(input),
         input: input as unknown as DecideRequest["input"],
         output_schema: HQ_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
         deadline_ms: settings.generalDeadlineMs,
@@ -1943,8 +1967,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_last_at_ms: state.now,
       };
       if (job.hq !== undefined) {
+        const before = shownMode(state.meta);
         yield* finishHq(state, { ...job, hq: job.hq }, base, result, stillOwned);
-        yield* publishIfModeChanged(state, "llm");
+        yield* publishIfModeChanged(state, before);
         yield* commit(state);
         return;
       }
@@ -2029,7 +2054,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     });
 
   const publishIfModeChanged = (state: State, before: Meta["mode"]) =>
-    state.meta.mode === before ? Effect.void : publish(state);
+    shownMode(state.meta) === before ? Effect.void : publish(state);
 
   // --- sergeants and triage ---------------------------------------------------
 
@@ -2427,7 +2452,9 @@ export const makeSessionEngine = Effect.gen(function* () {
   const debriefRequest = (state: State, input: DebriefInput): DecideRequest => ({
     request_id: nextRequestId(state, "h"),
     tier: "stavka/heavy",
-    instructions: isHq(state.meta) ? HQ_DEBRIEF_INSTRUCTIONS : DEBRIEF_INSTRUCTIONS,
+    instructions: isHq(state.meta)
+      ? hqDebriefInstructions(state.tactical.ended_tasks !== undefined)
+      : DEBRIEF_INSTRUCTIONS,
     input: buildDebriefInput(input) as unknown as DecideRequest["input"],
     output_schema: DEBRIEF_OUTPUT_SCHEMA as unknown as DecideRequest["output_schema"],
     deadline_ms: settings.debriefDeadlineMs,
@@ -2925,7 +2952,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       if (
         hq !== undefined &&
         !hqConstruction(state.meta) &&
-        [...hq.options, ...(hq.tasks ?? [])].some((item) => item.kind === "establish")
+        [...hq.options, ...(hq.tasks ?? []), ...(hq.ended_tasks ?? [])].some(
+          (item) => item.kind === "establish",
+        )
       ) {
         return yield* new BadRequest({
           message: "establish is sent only in an epoch whose connect set hq_construction",
@@ -2987,12 +3016,26 @@ export const makeSessionEngine = Effect.gen(function* () {
         const { outcome: _outcome, ...mission } = state.world.mission;
         state.world = { ...state.world, mission };
       }
+      // Nor does it carry how tasks ended: that is news once, kept apart.
+      if (state.world.hq?.ended_tasks !== undefined) {
+        const { ended_tasks: _ended, ...seat } = state.world.hq;
+        state.world = { ...state.world, hq: seat };
+      }
       const lost = requestFull ? [] : rememberGround(state);
+      // The addon sends an end until a tick is answered, applied or not.
+      const { timeline, ended_tasks: kept = [] } = state.tactical;
+      const news = newlyEnded(kept, hq, timeline, now);
+      const endedTasks = [...kept, ...news].slice(-ENDED_TASKS_KEPT);
+      if (news.length > 0) state.tactical = { ...state.tactical, ended_tasks: endedTasks };
       if (!requestFull && !state.meta.mission_ended) {
-        const { timeline } = state.tactical;
         state.tactical = {
           ...state.tactical,
-          timeline: rememberFacts(timeline, worldBefore, state.world, now),
+          timeline: rememberFacts(timeline, worldBefore, state.world, now, endedTasks),
+        };
+      } else if (news.length > 0 && timeline !== undefined && !state.meta.mission_ended) {
+        state.tactical = {
+          ...state.tactical,
+          timeline: rememberEnds(timeline, state.world, now, news),
         };
       }
       state.meta = {
@@ -3072,7 +3115,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
         config_updates: isHq(state.meta)
-          ? { report_outcome: true }
+          ? { report_outcome: true, report_ended_tasks: true }
           : { report_capturable: true, report_player_control: true },
         commander_status: {
           mode: shownMode(state.meta),

@@ -32,29 +32,33 @@ class StavkaSnapshot
     return "[" + result + "]";
   }
 
+  // The players of a faction in the game now. The game keeps a player's
+  // faction, so one who is dead or choosing where to spawn counts too.
+  static int PlayersOf(string engineFaction)
+  {
+    int count;
+    array<int> players = {};
+    GetGame().GetPlayerManager().GetPlayers(players);
+    foreach (int playerId : players)
+    {
+      Faction side = SCR_FactionManager.SGetPlayerFaction(playerId);
+      if (side && side.GetFactionKey() == engineFaction) count++;
+    }
+    return count;
+  }
+
   // The Commander knows only what its own side can know (PRODUCT.md 5.5), and
   // nobody on it can count the other side's players: `enemy` is always 0. The
   // protocol requires the field, so it stays on the wire.
   string MissionJson()
   {
     StavkaConfig config = registry.config;
-    int friendly;
-    array<int> players = {};
-    GetGame().GetPlayerManager().GetPlayers(players);
-    foreach (int playerId : players)
-    {
-      IEntity entity = GetGame().GetPlayerManager().GetPlayerControlledEntity(playerId);
-      if (!entity) continue;
-      FactionAffiliationComponent affiliation = FactionAffiliationComponent.Cast(entity.FindComponent(FactionAffiliationComponent));
-      if (!affiliation || !affiliation.GetAffiliatedFaction()) continue;
-      if (affiliation.GetAffiliatedFaction().GetFactionKey() == config.engineFaction) friendly++;
-    }
     string outcome;
     if (!outcomeJson.IsEmpty()) outcome = ",\"outcome\":" + outcomeJson;
     return "{\"id\":" + StavkaWire.Quote(config.missionId) + ",\"epoch\":" + config.epoch.ToString()
       + ",\"name\":" + StavkaWire.Quote(config.missionId) + ",\"map\":" + StavkaWire.Quote(config.mapName)
       + ",\"time_elapsed_seconds\":" + StavkaWire.Number(registry.Now())
-      + ",\"player_count\":{\"friendly\":" + friendly.ToString() + ",\"enemy\":0}" + outcome + "}";
+      + ",\"player_count\":{\"friendly\":" + PlayersOf(config.engineFaction).ToString() + ",\"enemy\":0}" + outcome + "}";
   }
 
   string Build(int tick, bool forceFull)
@@ -120,7 +124,11 @@ class StavkaSnapshot
     }
     pendingEventCount = registry.events.Count();
     string hqJson;
-    if (registry.hq) hqJson = ",\"hq\":" + registry.hq.ToJson();
+    if (registry.hq)
+    {
+      hqJson = ",\"hq\":" + registry.hq.ToJson();
+      registry.hq.endedSent = registry.hq.endedJson.Count();
+    }
     string resources = "{\"manpower\":" + config.manpower.ToString() + ",\"vehicle_pool\":0,\"reinforcement_cooldown_seconds\":0,\"max_active_units\":" + config.maxGroups.ToString() + "}";
     string body = "{" + config.IdentityJson() + ",\"tick_id\":" + tick.ToString() + ",\"timestamp\":" + System.GetUnixTime().ToString()
       + ",\"full_snapshot_interval\":" + config.fullInterval.ToString() + ",\"sergeant_reports\":[],\"events\":" + Join(registry.events)
@@ -150,5 +158,6 @@ class StavkaSnapshot
       if (registry.dirtyReceipts.Get(commandId) == receipt) registry.dirtyReceipts.Remove(commandId);
     }
     for (int i = 0; i < pendingEventCount && registry.events.Count() > 0; i++) registry.events.RemoveOrdered(0);
+    if (registry.hq) registry.hq.EndedAcknowledged();
   }
 }

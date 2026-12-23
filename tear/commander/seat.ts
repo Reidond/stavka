@@ -11,6 +11,8 @@ export interface Seat {
   readonly seat: "vacant" | "player";
   readonly options: ReadonlyArray<SeatOption>;
   readonly tasks?: ReadonlyArray<SeatTask>;
+  /** How tasks ended: only from an addon the Commander asked (`report_ended_tasks`). */
+  readonly ended_tasks?: ReadonlyArray<SeatEnd>;
 }
 
 interface SeatOption {
@@ -26,6 +28,22 @@ interface SeatTask {
   readonly target_id: string;
   readonly state: "created" | "assigned";
 }
+
+export interface SeatEnd {
+  readonly task_id: string;
+  readonly kind: "seize";
+  readonly target_id: string;
+  readonly outcome: "completed" | "cancelled" | "failed" | "deleted";
+  readonly reason?: string;
+}
+
+/** Ends as the addon gives them (`mods/Stavka/README.md`, "How a task ended"). */
+export const ENDS: ReadonlyArray<Pick<SeatEnd, "outcome" | "reason">> = [
+  { outcome: "completed", reason: "the base is the faction's" },
+  { outcome: "cancelled", reason: "the base is out of the faction's radio reach" },
+  { outcome: "cancelled" },
+  { outcome: "deleted" },
+];
 
 const [, AIRPORT, FARM] = OBJECTIVES;
 
@@ -48,12 +66,21 @@ export const seatConnect = (epoch: number): Call => ({
   body: { ...connect(epoch), hq_mode: true },
 });
 
-/** The next tick with this `hq`, or with none: a delta, unless `whole` or only a full one can follow. */
+/**
+ * The next tick with this `hq`, or with none: a delta, unless `whole` or only
+ * a full one can follow. `lost` is a delta on a tick that never arrived, which
+ * the Commander cannot apply.
+ */
 export const seatTick = (
   game: Game,
   hq: Seat | null,
-  options: { readonly whole?: boolean; readonly receipts?: ReadonlyArray<Receipt> } = {},
+  options: {
+    readonly whole?: boolean;
+    readonly lost?: boolean;
+    readonly receipts?: ReadonlyArray<Receipt>;
+  } = {},
 ): Call => {
+  if (options.lost === true) game.next += 1;
   const tickId = game.next;
   game.next += 1;
   const report = hq === null ? {} : { hq };
@@ -66,7 +93,8 @@ export const seatTick = (
       body: { ...body, snapshot: { ...body.snapshot, ...report } },
     };
   }
-  const body = deltaTick({ epoch: game.epoch, tickId, sinceTick: game.acked, receipts });
+  const sinceTick = options.lost === true ? tickId - 1 : game.acked;
+  const body = deltaTick({ epoch: game.epoch, tickId, sinceTick, receipts });
   return { as: "game", call: "tick", body: { ...body, changes: { ...body.changes, ...report } } };
 };
 

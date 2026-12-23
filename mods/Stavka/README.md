@@ -68,7 +68,9 @@ known". The log keeps the engine's truth for the operator, and manpower counts
 the bases really held. An enemy who dies where no squad saw him in the last 5 s
 stays a contact until it expires. The number of enemy players never leaves the
 addon: `player_count.enemy` is always 0, because the protocol requires the
-field.
+field. `player_count.friendly` counts the players of the commander's faction in
+the game (`StavkaSnapshot.PlayersOf`), also one who is dead or choosing where to
+spawn.
 
 The radio network follows captured bases (`StavkaGroups.EnsureAntenna`). A base
 is in a faction's network when a chain of radios with the faction's encryption
@@ -516,7 +518,9 @@ such an epoch every option and task whose base has a seizing component
 carries `"squads":"can_capture"` or `"cannot_capture"`: the engine's own
 `m_bCapturingRequiresPlayer` on that base as the world sets it
 (`SCR_CampaignSeizingComponent.StavkaRequiresPlayer()`). A headquarters has
-no seizing component and no key.
+no seizing component and no key. A `cannot_capture` base is not offered while no
+player of the faction is in the game (`StavkaHq.NobodyCanTake`): its task would
+wait for nobody. It is offered again when one joins.
 
 **Construction.** `"hq_construction": true` or `-stavkaHqConstruction 1`,
 with HQ mode and `hq_squads`, adds `"hq_construction":true` to each connect.
@@ -560,6 +564,32 @@ tick and an outcome tick never carry the last moving activity, and an ended
 task drops out. After the release no seat-change event fires and nothing
 claims the seat back; the release event alone ends Stavka's work. A player
 in the role is not a release: tasks stay the provider's.
+
+**How a task ended.** The game sets a task's final state and deletes the task in
+the same frame, so a look once a second only finds it gone. The seat therefore
+listens to `SCR_Task.GetOnTaskStateChanged()`. To a Commander that sent
+`config_updates.report_ended_tasks` it says on `hq.ended_tasks` how each task it
+reported ended, on every tick until one is acknowledged, at most the newest 16:
+
+```json
+{"task_id":"US_SeizeCampaignMilitaryBase_47","kind":"seize","target_id":"base-Farm","outcome":"cancelled","reason":"the base is out of the faction's radio reach"}
+```
+
+`outcome` is the state the game set: `completed`, `failed` or `cancelled`.
+`deleted` is a task that is gone with no final state seen. The game keeps no
+reason, so `reason` is only what can be read from it at that moment:
+
+| `reason`                                       | Read from                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------ |
+| `the base is the faction's`                    | A completed Seize task whose base the faction holds          |
+| `the base is out of the faction's radio reach` | A cancelled Seize task: `IsHQRadioTrafficPossible()` is false |
+| `a player held the faction's commander role`   | Any other end while the role was a player's                  |
+| `Stavka cancelled it: <why>`                   | Construction gave the Establish task up (its own section)    |
+
+The second and third can both hold; then both are given, with `; ` between them.
+Anything else, such as a Game Master's cancel, has no reason. A task still live
+when the seat is given back for good is not followed further. In the log:
+`[Stavka] HQ US task US_SeizeCampaignMilitaryBase_47 ended: cancelled (…).`
 
 **For other addon code.** `StavkaHq.ForFaction("US"|"USSR")` is the
 unreleased seat or null; `InControl()` is false while it is lent to the game. `GetOnTaskMade()` is invoked (faction, task id, base)
@@ -724,7 +754,13 @@ change, the task's completion and the victory.
   does not make a build's crew wait.
 - **Bases AI cannot take.** A base whose seizing component requires a player
   (`m_bCapturingRequiresPlayer`; on Everon HQC only Saules) gets no squad and
-  no spending. Its options carry `"squads":"cannot_capture"`.
+  no spending. Its options carry `"squads":"cannot_capture"`, and are listed
+  only while a player of the faction is in the game.
+- **Control points first.** Only control points win the match. An idle squad
+  takes a live task on a control point before any other, then the task with the
+  fewest squads, then the nearest. The next squad is recruited for a control
+  point first as well. One that has its two squads holds nobody back from other
+  tasks.
 - **Orders only while in control, for live tasks.** Each second it first
   observes members, waypoints, owners and tasks, then, only if in control,
   gives orders.
@@ -773,13 +809,13 @@ in control, even before any task; it spends nothing until a live Seize task
 or a lease asks it to. `Running()` never starts one; `Last()` also returns a
 stopped one, with its counters.
 
-- `WorkerAvailable(near, out why, out payer, out price)` (alias `Leasable`):
-  whether a worker can be had now, with nothing spent. An idle squad answers
-  with payer `null` and price 0; otherwise every recruitment gate above is
-  asked, and `payer` is the `SCR_CampaignMilitaryBaseComponent` that would pay
-  the catalog `price`. Idle squads are read again at the call, membership and
-  player precedence included, so a squad a player took since the last tick is
-  never offered or lent. The ledger's `payer` is the base's name, for display.
+- `WorkerAvailable(near, out why, out payer, out price)`: whether a worker can
+  be had now, with nothing spent. An idle squad answers with payer `null` and
+  price 0; otherwise every recruitment gate above is asked, and `payer` is the
+  `SCR_CampaignMilitaryBaseComponent` that would pay the catalog `price`. Idle
+  squads are read again at the call, membership and player precedence included,
+  so a squad a player took since the last tick is never offered or lent. The
+  ledger's `payer` is the base's name, for display.
 - `Lease(lessee, near, establishTaskId, out why)` returns a squad id or `""`.
   It needs Stavka in control and a live (`CREATED`/`ASSIGNED`)
   `SCR_EstablishBaseTaskEntity` that Stavka selected for this faction
@@ -800,9 +836,8 @@ stopped one, with its counters.
   soldier), `suspended` (a player commander or the grant paused),
   `released` (the seat was given back) or `lost` (no live soldier in its
   group). After it, a Return is refused.
-- `MembersNear(squadId, point, radius)` counts the live soldiers of the group
-  near a point. `StavkaHqSquads.NavPoint(group, asked, halfExtents, out note)`
-  is the soldier-navmesh point the squads use.
+- `StavkaHqSquads.NavPoint(group, asked, halfExtents, out note)` is the
+  soldier-navmesh point the squads use.
 - `ledger` holds one `StavkaHqRecruit` per recruitment: `squadId`, `payer`,
   `price`, `before`, `after`, `bootstrap`, and `forTask` (the Seize or
   Establish task).

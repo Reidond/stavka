@@ -262,8 +262,22 @@ the previous process's and are not read):
 | `Commander connected.`                                                                                                   | `connected`                                                         |
 | `First snapshot acknowledged.`, `Snapshot acknowledged: tick=`, `Commander orders received:`, `Native terrain accepted.` | `connected`: the addon prints them only while the Commander answers |
 | `Bridge stopped after HTTP <code>`                                                                                       | `stopped`, with `stopped_http_status`                               |
-| `… bridge stopped …`, `… bridge disabled.`, `REST headers rejected.`                                                     | `stopped`, with the line in `stopped_reason`                        |
+| `…; bridge stopped …`, `…; bridge disabled.`, `REST headers rejected.`                                                   | `stopped`, with the line in `stopped_reason`                        |
 | `Request failed; retry in …`, `Request rejected: …`, orders, receipts, anything else                                     | no change                                                           |
+
+With both HQ seats on (`hq_dual`) the addon runs one bridge for each side and
+puts the side in front of its lines: `[Stavka] US: Commander connected.` The
+agent keeps the state of each in `status.bridges`, and `status.bridge` is the
+one that is worst off. `HQ dual: both commander seats …` begins such a mission,
+and `HQ dual: the US bridge did not start` is `stopped` for that side. A few
+lines name no side there: `Native terrain accepted.` then changes nothing, and a
+stop is kept as a bridge of its own with `side: null`, because the log does not
+say which of the two it was. `Profile refused: …` stops them all. A server with
+one seat has an empty `status.bridges`.
+
+After a stop the addon says that the commander seat went back to the game
+(`HQ: US seat returned to the game's AI commander (bridge stopped)`), which
+changes nothing: the state keeps the HTTP status of the stop.
 
 No bridge line at all is `unknown`: the addon is not loaded, has no profile,
 or has not started yet. `bridge_connected` is `state === "connected"`, so it
@@ -373,7 +387,10 @@ podman exec stavka-host-agent host-agent doctor
 ```
 
 An older agent ignores `agent/bridge.json` and answers without `bridge`; the
-app then shows what `bridge_connected` meant before 0.3.0. An agent older
+app then shows what `bridge_connected` meant before 0.3.0. An agent older than
+0.6.0 answers without `bridges` and gives the wrong `bridge` for a server with
+both HQ seats on; an agent that finds the `bridge.json` of such a one reads the
+newest 40 000 lines once more. An agent older
 than 0.4.0 ignores `scenario` in a check request and runs the request's
 `kind`, so the Host page's `chain`, `seize`, `capture` and `stats` run as
 `smoke` against it, with the old 180 s limit; an app older than the scenarios

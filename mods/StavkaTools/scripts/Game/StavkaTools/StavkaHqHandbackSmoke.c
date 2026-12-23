@@ -72,6 +72,8 @@ class StavkaHqHandbackSmoke
 
   // The takeover under way: "drive" or "layout", and what held at it.
   string which;
+  // A tick said that Stavka cancelled the task, and why.
+  bool endTold;
   ref StavkaHqPlayerCounters before;
   IEntity truck;
   float box = -1;
@@ -119,6 +121,7 @@ class StavkaHqHandbackSmoke
     config.hqSquads = true;
     config.hqConstruction = true;
     wire = new StavkaFixtureTransport();
+    wire.reportEndedTasks = true;
     bridge = new StavkaRuntime();
     bridge.transport = wire;
     if (!bridge.Start(config)) bridge = null;
@@ -340,8 +343,12 @@ class StavkaHqHandbackSmoke
     string label = which + ": after the role came back Stavka works on the task again or is offered another Establish option";
     StavkaHqOption option = Establish(hq);
     string work = AtWork();
+    if (wire.Saw("/api/tick", "\"outcome\":\"cancelled\",\"reason\":\"Stavka cancelled it: no HQ layout of Stavka's stands\"}")) endTold = true;
     if (option && !TaskLive() && hq.InControl())
     {
+      // The tick that says so follows the end.
+      if (which == "drive" && !endTold && now - phaseAt < TASK_SECONDS) return;
+      if (which == "drive") Check(endTold, "drive: the Commander is told that Stavka cancelled the task, and why");
       Check(true, label, Math.Round(now - phaseAt).ToString() + " s: " + taskId + " ended " + StavkaHqConstructionChecks.TaskOutcome(engine, taskId) + ", offered " + option.id);
       Check(Math.AbsFloat(StavkaHqConstruction.Supplies(truck) - box) < 0.5, which + ": the truck still holds what it had", box.ToString() + " -> " + StavkaHqConstruction.Supplies(truck).ToString());
       if (which == "layout")

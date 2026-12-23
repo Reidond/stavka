@@ -250,12 +250,11 @@ every count. Four dual runs were `inconclusive`, exactly those in which a side
 drew the headquarters site that is offered no base; one of them ran alone.
 
 Of 18 runs of `--scenario smoke`, three at a time, 16 passed. Two failed one
-assertion each, on the start that takes Moss Hill, and not because of the
-servers beside them: "every base has open ground for a new squad" (7 of 8) also
-failed in a run alone on 2026-12-11, and "every commanded squad has one
-observer" fails when two squads stand less than a metre apart, because the
-engine then counts their observers as one. A smoke that fails only one of these
-is worth repeating.
+assertion each, and not because of the servers beside them: both assertions were
+wrong, and are corrected since. "Every base has open ground for a new squad" (7
+of 8) looked again at places where a squad had been sent meanwhile, and "every
+commanded squad has one observer" counted two squads less than a metre apart as
+one, as the engine lists them.
 
 One server takes 0.3–0.5 of a core and 2.5–4 GiB. Three is the number because
 of the memory, and because of the live server: beside other work of more than 12

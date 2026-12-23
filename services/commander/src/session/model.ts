@@ -6,6 +6,7 @@ import {
   Doctrine,
   GameEvent,
   GroupState,
+  HqEndedTask,
   HqState,
   KnownEnemy,
   MapBriefing,
@@ -176,6 +177,14 @@ export const Tactical = Schema.Struct({
         Schema.Struct({ since_ms: Nat, most_men: Nat, stages: Schema.Array(Schema.String) }),
       ),
     }),
+  ),
+  /**
+   * How the last native tasks ended (`hq.ended_tasks`), oldest first, at most
+   * `ENDED_TASKS_KEPT`; `at_ms` is when the tick came. Absent until the addon
+   * reports one, so always for an addon that does not know the key.
+   */
+  ended_tasks: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ ...HqEndedTask.fields, at_ms: Nat })),
   ),
 });
 export type Tactical = typeof Tactical.Type;

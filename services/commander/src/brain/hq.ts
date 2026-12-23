@@ -3,6 +3,7 @@ import { Schema } from "effect";
 
 import type { CommandRecord, DecisionRecord, OrderDraft, World } from "../session/model";
 import { distance, round } from "../session/world";
+import type { EndedTask } from "./timeline";
 
 /**
  * The native HQ path (`hq_mode`, `packages/protocol/README.md`): the model
@@ -23,6 +24,15 @@ Answer with one JSON object that matches the schema:
 - "reason": one line on why this option and not another.
 
 "recent_decisions" lists the newest first. There, "hq_native_refused" and "hq_option_unavailable" are the game refusing that very option: when the newest decision shows one, choose another option or nothing this time, even if the refused one is the only control point. "hq_revision_stale", "hq_seat_held_by_player" and "hq_grant_ended" say nothing against the option, only that the list, the seat or the grant changed before your choice arrived: choose it again if it is still offered and still the best. Use only ids that appear in "options".`;
+
+/** How to read "ended_tasks": only for a situation that has it. */
+const ENDED_TASKS_INSTRUCTIONS = `"ended_tasks" lists your tasks that ended lately, newest first. "outcome" is how the game ended it: "completed", "cancelled", "failed" or "deleted" (gone, with no result set). "reason" is what the game showed at that moment; without it nobody knows why. When the base is out of your radio reach, only an option the game offers again can bring it back. When a player held the commander role, that player could cancel or finish the task. "Stavka cancelled it" means the AI crew could not carry it out, for the reason given. "seconds_ago" is how long you have known.`;
+
+/** The instructions for a situation; an addon that reports no ends leaves them as they are. */
+export const hqInstructions = (situation: ReturnType<typeof buildHqSituation>): string =>
+  situation.ended_tasks === undefined
+    ? HQ_INSTRUCTIONS
+    : `${HQ_INSTRUCTIONS}\n\n${ENDED_TASKS_INSTRUCTIONS}`;
 
 /** The JSON Schema sent to inference as `output_schema`. */
 export const HQ_OUTPUT_SCHEMA = {
@@ -49,6 +59,9 @@ export interface HqSituationInput {
   readonly trigger: string;
   /** The ids of the objectives the faction holds, one the enemy is capturing now included. */
   readonly held: ReadonlyArray<string>;
+  /** How the last tasks ended, oldest first; empty when the addon reported none. */
+  readonly ended: ReadonlyArray<EndedTask>;
+  readonly nowMs: number;
   /** Selections not yet terminal. */
   readonly pending: ReadonlyArray<CommandRecord>;
   /** Recent HQ decisions, newest first, with their commands. */
@@ -152,8 +165,17 @@ export const buildHqSituation = (input: HqSituationInput) => {
       ...(task.squads === undefined ? {} : { squads: task.squads }),
       ...(task.activity === undefined ? {} : { activity: task.activity }),
     })),
+    ...(input.ended.length === 0
+      ? {}
+      : {
+          ended_tasks: [...input.ended].reverse().map(({ at_ms, ...task }) => ({
+            ...task,
+            seconds_ago: round((input.nowMs - at_ms) / 1000),
+          })),
+        }),
     targets: targetsOf(world, [
       ...(hq.tasks ?? []).map((task) => task.target_id),
+      ...input.ended.map((task) => task.target_id),
       ...input.recent.flatMap(({ commands }) => commands.map((command) => command.objective_id)),
     ]),
     bases_held: held.length,

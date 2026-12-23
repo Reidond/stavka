@@ -248,6 +248,22 @@ export const HqTask = Schema.Struct({
 export type HqTask = typeof HqTask.Type;
 
 /**
+ * A task of `tasks` that is over, as the game ended it. `outcome` is the
+ * final state the game set (`SCR_ETaskState`), or `deleted` when the task is
+ * gone and the game set none. `reason` is what the addon read from the game at
+ * that moment, or that Stavka itself cancelled the task; absent when neither
+ * says anything, never a guess.
+ */
+export const HqEndedTask = Schema.Struct({
+  task_id: Text,
+  kind: HqTaskKind,
+  target_id: Schema.optionalKey(Text),
+  outcome: Schema.Literals(["completed", "cancelled", "failed", "deleted"]),
+  reason: Schema.optionalKey(Text),
+});
+export type HqEndedTask = typeof HqEndedTask.Type;
+
+/**
  * The faction commander seat as the game shows it, sent complete on every
  * tick of an epoch whose `connect` set `hq_mode` and on no other.
  * `seat` `player`: a human holds the faction's commander role; nothing is
@@ -265,6 +281,14 @@ export const HqState = Schema.Struct({
       Schema.isMaxLength(MAX_HQ_OPTIONS),
       uniqueBy<HqTask>((task) => task.task_id, "hq.tasks"),
     ),
+  ),
+  /**
+   * The tasks that ended since the last acknowledged tick, oldest first: only
+   * from an addon asked with `report_ended_tasks`, and only when there are any.
+   * Each is sent on every tick until one that carried it is acknowledged.
+   */
+  ended_tasks: Schema.optionalKey(
+    Schema.Array(HqEndedTask).check(Schema.isMaxLength(MAX_HQ_OPTIONS)),
   ),
 });
 export type HqState = typeof HqState.Type;

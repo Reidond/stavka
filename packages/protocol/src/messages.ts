@@ -181,6 +181,12 @@ export const ConfigUpdates = Schema.Struct({
    * update ignores it and never sends the key.
    */
   report_outcome: Schema.optionalKey(Schema.Boolean),
+  /**
+   * `true` asks the addon to report how each native task ended
+   * (`hq.ended_tasks`), for the rest of the game process. An addon that does
+   * not know this update ignores it and never sends the key.
+   */
+  report_ended_tasks: Schema.optionalKey(Schema.Boolean),
 });
 export type ConfigUpdates = typeof ConfigUpdates.Type;
 

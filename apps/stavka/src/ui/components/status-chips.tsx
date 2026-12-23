@@ -72,7 +72,7 @@ export function useOverview(interval = SESSIONS_MS) {
 
   const status = host.error === undefined ? host.data : undefined;
   // The server can run for hours after its bridge gave up: no session is live then.
-  const bridgeStopped = status?.reachable === true && bridgeView(status.server).stopped !== null;
+  const bridgeStopped = status?.reachable === true ? bridgeView(status.server).stopped : null;
   const rows = usage.error === undefined ? usage.data?.rows : undefined;
   const spend = rows === undefined ? "—" : usd(rows.reduce((sum, row) => sum + row.spend_usd, 0));
   const calls = rows?.reduce((sum, row) => sum + row.calls, 0);
@@ -126,17 +126,19 @@ export function StatusChips() {
         tone={
           status === undefined
             ? "neutral"
-            : status.reachable && !bridgeStopped
+            : status.reachable && bridgeStopped === null
               ? serverTone[status.server.state]
               : "red"
         }
-        frame={status !== undefined && (!status.reachable || bridgeStopped) ? "bad" : "quiet"}
+        frame={
+          status !== undefined && (!status.reachable || bridgeStopped !== null) ? "bad" : "quiet"
+        }
         title="The game server on the host, as the host agent last reported it"
       >
         {status === undefined
           ? "—"
           : status.reachable
-            ? `${status.server.state}${bridgeStopped ? ", bridge stopped" : ""}`
+            ? `${status.server.state}${bridgeStopped === null ? "" : `, ${bridgeStopped.text}`}`
             : "unreachable"}
       </Chip>
       <Chip
