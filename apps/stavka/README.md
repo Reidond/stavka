@@ -38,6 +38,9 @@ to start, stop or restart the server, 75 s for a probe and 225 s for a save of t
 the controls can be used again. A write whose answer was lost, by the limit or by a broken
 connection, is never called failed: the page says that the change may still have been made.
 
+A control that goes away once it has done its work leaves the keyboard in the panel it was in
+(`src/ui/kept-focus.ts`), so the next Tab does not start at the top of the page.
+
 ## Decisions, commands and the debrief
 
 The Decisions and Commands tabs show the lists of the live read. When the mission has more than they

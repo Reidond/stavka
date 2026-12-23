@@ -53,6 +53,7 @@ export function Panel(props: {
 }) {
   return (
     <section
+      aria-label={props.title}
       className={cn(
         "relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-panel",
         props.className,
