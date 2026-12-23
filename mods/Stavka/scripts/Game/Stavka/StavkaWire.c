@@ -160,6 +160,10 @@ class StavkaWire
     {
       if (!context.ReadValue("report_outcome", reply.reportOutcome)) return null;
     }
+    if (context.DoesKeyExist("report_ended_tasks"))
+    {
+      if (!context.ReadValue("report_ended_tasks", reply.reportEndedTasks)) return null;
+    }
     if (!context.EndObject() || !context.StartObject("commander_status")) return null;
     if (!ReadText(context, "mode", reply.mode)) return null;
     if (reply.mode != "rule" && reply.mode != "llm" && reply.mode != "degraded") return null;
@@ -208,6 +212,9 @@ class StavkaTickReply
   // The Commander reads `mission.outcome` and the disconnect's `outcome`, the
   // stock mission's own result. One that never says so refuses the key.
   bool reportOutcome;
+  // The Commander reads `hq.ended_tasks`, how each native task ended. One that
+  // never says so refuses the key.
+  bool reportEndedTasks;
   string mode;
   ref array<ref StavkaCommand> commands = {};
 }

@@ -1,9 +1,39 @@
-import type { HqTask, ObjectiveState } from "@stavka/protocol";
+import type { HqState, HqTask, ObjectiveState } from "@stavka/protocol";
 
 import type { Tactical, World } from "../session/model";
 
 /** The debrief is told at most this many facts, the newest; older ones are counted. */
 export const TIMELINE_LIMIT = 100;
+
+/** The general is shown at most this many of the tasks that ended, the newest. */
+export const ENDED_TASKS_LIMIT = 8;
+
+export type EndedTask = NonNullable<Tactical["ended_tasks"]>[number];
+
+/**
+ * The tasks a tick reports as ended that are news. The addon repeats one until
+ * a tick that carried it is acknowledged; one already kept is a repeat unless
+ * its task was made again since and is gone only now.
+ */
+export const newlyEnded = (
+  kept: ReadonlyArray<EndedTask>,
+  hq: HqState | undefined,
+  before: World,
+  nowMs: number,
+): ReadonlyArray<EndedTask> => {
+  const has = (tasks: ReadonlyArray<{ readonly task_id: string }> = [], id: string) =>
+    tasks.some((task) => task.task_id === id);
+  return (hq?.ended_tasks ?? [])
+    .filter(
+      ({ task_id }) =>
+        !has(kept, task_id) || (has(before.hq?.tasks, task_id) && !has(hq?.tasks, task_id)),
+    )
+    .map((task) => ({ ...task, at_ms: nowMs }));
+};
+
+/** How the game ended a task, and what it showed then. */
+const endText = ({ outcome, reason }: EndedTask): string =>
+  `${outcome}${reason === undefined ? "" : ` (${reason})`}`;
 
 /**
  * What the game reported since the mission began, for the debrief: the log of
@@ -84,13 +114,15 @@ const opening = (world: World): string => {
  * Adds what this tick changed: a base that changed hands or is new on the
  * map, a squad that joined or is no longer reported, and on the native seat
  * the start, each new step and the end of a task. `before` is the world of
- * the tick before.
+ * the tick before, `ended` what the addon said of tasks that ended, oldest
+ * first.
  */
 export const rememberFacts = (
   timeline: Timeline | undefined,
   before: World,
   world: World,
   nowMs: number,
+  ended: ReadonlyArray<EndedTask> = [],
 ): Timeline => {
   const facts: Array<string> = [];
   const native = world.hq !== undefined;
@@ -142,10 +174,22 @@ export const rememberFacts = (
     const known = timeline?.tasks[task.task_id];
     if (known === undefined || tasks[task.task_id] !== undefined) continue;
     const target = world.objectives.find((objective) => objective.id === task.target_id);
+    const end = ended
+      .filter(({ task_id, at_ms }) => task_id === task.task_id && at_ms >= known.since_ms)
+      .at(-1);
     const most =
       task.activity === undefined ? "" : `, at most ${count(known.most_men, "man", "men")} at once`;
     facts.push(
-      `task over after ${Math.round((nowMs - known.since_ms) / 1000)} s, last ${taskText(world, task)}${most}${target === undefined ? "" : `; the base: ${holderText(target, holders[target.id])}`}`,
+      `task over after ${Math.round((nowMs - known.since_ms) / 1000)} s${end === undefined ? "" : `, ${endText(end)}`}, last ${taskText(world, task)}${most}${target === undefined ? "" : `; the base: ${holderText(target, holders[target.id])}`}`,
+    );
+  }
+
+  // One that was made and over between two ticks was never among the tasks.
+  for (const task of ended) {
+    if (task.at_ms !== nowMs || timeline?.tasks[task.task_id] !== undefined) continue;
+    const target = world.objectives.find((objective) => objective.id === task.target_id);
+    facts.push(
+      `task over: ${task.task_id} (${task.kind}${target === undefined ? "" : ` ${target.name}`}), ${endText(task)}`,
     );
   }
 

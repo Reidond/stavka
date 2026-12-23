@@ -54,6 +54,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqRecruit 1` | Where squads are recruited after the first control point | `stavka-hq-recruit-smoke-result.json` |
+| `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqVisit 1` | Seize tasks a player commander leaves | `stavka-hq-visit-smoke-result.json` |
@@ -297,6 +298,30 @@ native HQ seat" with these arguments:
 
 The player takeover in this run is simulated. A real client takeover is a
 separate test.
+
+## How the seat's tasks end
+
+`-stavkaSmoke 1 -stavkaSmokeHqEnds 1` runs `StavkaHqEndsSmoke.c` on Conflict HQ
+Commander, about four minutes, with no player. Both seats run on real bridges;
+the one the game offers more bases makes Seize tasks. What the bridge sent is
+read from its ticks. It checks that:
+
+- a Commander that never asked is told nothing of how a task ended;
+- a task the run cancels, fails or deletes the way the game does is reported so,
+  once, with no reason;
+- while no tick is answered the entry is sent again, and it is gone after the
+  answer;
+- a cancel while a (simulated) player holds the role says that;
+- a base out of radio reach, after the main base's radio was cut to 1 m, has its
+  task cancelled, and one given to the side by the game's owner change has it
+  completed, both by the game itself;
+- of 20 ends at once 16 are sent, and an answer clears only what its tick
+  carried;
+- the other side hears nothing of these tasks.
+
+A start that offers neither side a base ends `inconclusive`. That Stavka's own
+cancel of an Establish task says why is checked in the handback run (case
+`drive`).
 
 ## What squads may take and hold
 

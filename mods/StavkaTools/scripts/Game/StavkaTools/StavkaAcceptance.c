@@ -46,6 +46,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqVisitSmoke m_StavkaHqVisitSmoke;
   protected ref StavkaHqLimitsSmoke m_StavkaHqLimitsSmoke;
   protected ref StavkaHqRecruitSmoke m_StavkaHqRecruitSmoke;
+  protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
   protected bool m_StavkaSmokeChecked;
 
   static bool StavkaSmokeRequested()
@@ -87,6 +88,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqRecruit 1`: where squads are recruited once
     // the side holds a control point (StavkaHqRecruitSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqRecruitSmoke.Requested()) { m_StavkaHqRecruitSmoke = new StavkaHqRecruitSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqEnds 1`: how the seat's tasks end and what
+    // the Commander hears of it (StavkaHqEndsSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqEndsSmoke.Requested()) { m_StavkaHqEndsSmoke = new StavkaHqEndsSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
     // the seat here, before the game's first seize-task fill.
     if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -119,6 +123,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqVisitSmoke) m_StavkaHqVisitSmoke.Update(timeSlice);
     if (m_StavkaHqLimitsSmoke) m_StavkaHqLimitsSmoke.Update(timeSlice);
     if (m_StavkaHqRecruitSmoke) m_StavkaHqRecruitSmoke.Update(timeSlice);
+    if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
   }

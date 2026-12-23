@@ -338,6 +338,11 @@ class StavkaRuntime
         reportOutcome = true;
         Print(Tag() + "The stock mission's outcome will be reported at its end.", LogLevel.NORMAL);
       }
+      if (reply.reportEndedTasks && hq && !hq.reportEnded)
+      {
+        hq.reportEnded = true;
+        Print(Tag() + "HQ: how each native task ends will be reported (ended_tasks).", LogLevel.NORMAL);
+      }
       if (reply.reportPlayerControl && !StavkaGroupState.s_bReportPlayerControl)
       {
         StavkaGroupState.s_bReportPlayerControl = true;

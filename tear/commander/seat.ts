@@ -11,6 +11,8 @@ export interface Seat {
   readonly seat: "vacant" | "player";
   readonly options: ReadonlyArray<SeatOption>;
   readonly tasks?: ReadonlyArray<SeatTask>;
+  /** How tasks ended: only from an addon the Commander asked (`report_ended_tasks`). */
+  readonly ended_tasks?: ReadonlyArray<SeatEnd>;
 }
 
 interface SeatOption {
@@ -26,6 +28,22 @@ interface SeatTask {
   readonly target_id: string;
   readonly state: "created" | "assigned";
 }
+
+export interface SeatEnd {
+  readonly task_id: string;
+  readonly kind: "seize";
+  readonly target_id: string;
+  readonly outcome: "completed" | "cancelled" | "failed" | "deleted";
+  readonly reason?: string;
+}
+
+/** Ends as the addon gives them (`mods/Stavka/README.md`, "How a task ended"). */
+export const ENDS: ReadonlyArray<Pick<SeatEnd, "outcome" | "reason">> = [
+  { outcome: "completed", reason: "the base is the faction's" },
+  { outcome: "cancelled", reason: "the base is out of the faction's radio reach" },
+  { outcome: "cancelled" },
+  { outcome: "deleted" },
+];
 
 const [, AIRPORT, FARM] = OBJECTIVES;
 

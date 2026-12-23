@@ -138,7 +138,8 @@ Fail closed, both ways:
   and a connect that changes `hq_mode` within an epoch. A missed delta or a
   reconnect therefore cannot turn squad commands back on.
 - In such an epoch the Commander runs no rule commander, no sergeant and no
-  squad general, and replies with `config_updates: { report_outcome: true }`. It sends
+  squad general, and replies with
+  `config_updates: { report_outcome: true, report_ended_tasks: true }`. It sends
   `select_hq_task` only under a live grant in `llm` mode, one at a time, for an
   option the model was shown, at the revision it was shown, and only while the
   latest `hq` is still at that revision with the seat `vacant` and the option
@@ -204,6 +205,39 @@ and disconnect. The Commander keeps every side apart by `session_id` and
 across sides), receipts, events, grants, decisions, debriefs and model
 request ids. The addon keeps its own registries per side and never matches a
 receipt or event of one side against the other's.
+
+## How a native task ended
+
+Added 2026-12-23, protocol version unchanged.
+
+A task that is over leaves `hq.tasks`, which does not say how it ended.
+
+| Where                             | Key                                   | Meaning                                                                                                                             |
+| --------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Tick reply, `config_updates`      | `report_ended_tasks: true` (optional) | The Commander reads `hq.ended_tasks`; it asks in a native-seat (`hq_mode`) epoch. An addon that does not know the update ignores it |
+| `hq`, in `snapshot` and `changes` | `ended_tasks` (optional, at most 32)  | The tasks of `hq.tasks` that ended, oldest first; absent when there are none                                                        |
+
+An entry is `{ task_id, kind, target_id?, outcome, reason? }`:
+
+- `outcome` is the final state the game set on the task: `completed`,
+  `cancelled` or `failed`. `deleted` says that the game holds the task no longer
+  and set no final state.
+- `reason` is what the game showed at that moment, as a short text
+  (`mods/Stavka/README.md` lists them), or `Stavka cancelled it: …` for a task
+  the addon itself cancelled. It is absent when neither says anything: the addon
+  never guesses.
+
+The addon sends an entry on every tick until one that carried it is
+acknowledged, and keeps the newest 16. The Commander takes the entries of every
+tick it answers with 200, also of a delta it could not apply. An entry it
+already has is a repeat and counts once, unless the task was made again under
+the same id since and is gone only now.
+
+Every pairing of old and new works: an old Commander never asks, so a new addon
+sends the `hq` it always sent; an old addon ignores the request, and the
+Commander then says of a task's end what it said before, with no reason. The
+app's game ingress decodes the same schemas, so it must carry this version
+before a Commander that asks is deployed behind it.
 
 ## How the game ended
 

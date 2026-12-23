@@ -120,7 +120,11 @@ class StavkaSnapshot
     }
     pendingEventCount = registry.events.Count();
     string hqJson;
-    if (registry.hq) hqJson = ",\"hq\":" + registry.hq.ToJson();
+    if (registry.hq)
+    {
+      hqJson = ",\"hq\":" + registry.hq.ToJson();
+      registry.hq.endedSent = registry.hq.endedJson.Count();
+    }
     string resources = "{\"manpower\":" + config.manpower.ToString() + ",\"vehicle_pool\":0,\"reinforcement_cooldown_seconds\":0,\"max_active_units\":" + config.maxGroups.ToString() + "}";
     string body = "{" + config.IdentityJson() + ",\"tick_id\":" + tick.ToString() + ",\"timestamp\":" + System.GetUnixTime().ToString()
       + ",\"full_snapshot_interval\":" + config.fullInterval.ToString() + ",\"sergeant_reports\":[],\"events\":" + Join(registry.events)
@@ -150,5 +154,6 @@ class StavkaSnapshot
       if (registry.dirtyReceipts.Get(commandId) == receipt) registry.dirtyReceipts.Remove(commandId);
     }
     for (int i = 0; i < pendingEventCount && registry.events.Count() > 0; i++) registry.events.RemoveOrdered(0);
+    if (registry.hq) registry.hq.EndedAcknowledged();
   }
 }
