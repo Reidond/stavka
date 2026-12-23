@@ -181,6 +181,9 @@ export class Edge {
     this.#detailPath = detailPath;
   }
 
+  /** How much later than now its answers say they were sent (`Date`, as Cloudflare adds it). */
+  aheadMs = 0;
+
   get origin(): string {
     return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`;
   }
@@ -245,6 +248,8 @@ export class Edge {
         const bytes = Buffer.from(await upstream.arrayBuffer());
         if (upstream.status >= 400) asked.refusal = bytes.toString("utf8");
         const read = method === "GET" && upstream.status === 200;
+        // Not in `writeHead`: Bun would send its own `Date` as well.
+        response.setHeader("date", new Date(Date.now() + this.aheadMs).toUTCString());
         response.writeHead(upstream.status, {
           "content-type": upstream.headers.get("content-type") ?? "application/json",
           "content-length": bytes.length,
