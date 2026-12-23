@@ -1024,20 +1024,24 @@ export const UNMATCHED_TITLE = "Receipts for commands this Commander did not sen
 export const UNMATCHED_EXPLANATION =
   "The addon reported on these command ids, but this Commander has no record of sending them. That usually means a previous Commander instance, a restart, or another controller is commanding this faction. The Commander does not act on them.";
 
-/** One thing the operator should know about why the models are not all deciding. */
+/** One thing the owner should know about why no model, or not every model, is playing. */
 export interface PauseNotice {
-  readonly kind: "degraded" | "sergeants";
-  /** `error` when a key was rejected: nothing recovers until the operator acts. */
+  readonly kind: "refused" | "disconnected" | "grant" | "degraded" | "sergeants";
+  /** `error` when a key was rejected, or the game: nothing recovers until the operator acts. */
   readonly tone: "alert" | "error";
   readonly title: string;
+  /** The Commander's own word for the cause, where the title says it in other words. */
+  readonly reason: string | null;
   /** The whole notice: `lasting` and `retry` in sentences. */
   readonly text: string;
   /** What holds while the notice stands. */
   readonly lasting: string;
-  /** When the paused path is tried again, counted down: it changes every second. */
+  /** When the paused path is tried again, counted down: it changes every second. Empty when nothing is. */
   readonly retry: string;
-  /** When the paused path is tried again, for a tooltip with the wall-clock time. */
-  readonly until_ms: number;
+  /** When the paused path is tried again, for a tooltip with the wall-clock time; `null` when no time decides. */
+  readonly until_ms: number | null;
+  /** What the owner does about it: the control's words, and the page or the dialog it opens. */
+  readonly action: { readonly label: string; readonly opens: "models" | "host" | "grant" };
 }
 
 const KEY_REJECTED =
@@ -1060,10 +1064,102 @@ const retry = (pause: ModelPause, now: number, what: string): string =>
     ? `${what} is tried again in ${duration(pause.until_ms - now)}.`
     : `${what} is being retried: its next call decides.`;
 
+/** The Commander's reason for a key the provider rejects. */
+const UNAUTHENTICATED = "unauthenticated";
+
 /**
- * Why a session is `degraded`, and whether its sergeants are suspended, in
- * words. Empty when every model path is healthy, and for a Commander from
- * before these keys.
+ * Why no model plays a running mission although a grant was given, for the
+ * war room and `stavka session show`: the grant ran out, or does not cover
+ * this mission. `null` while a model may decide, without a grant (the strip's
+ * own state), and for a session that is not live or was refused.
+ */
+export const grantNotice = (summary: SessionSummary, now: number): PauseNotice | null => {
+  const { grant } = summary;
+  if (grant === null || summary.mode !== "rule" || !modeIsNow(summary)) return null;
+  const standing = grantStanding(grant, now);
+  if (standing === "live" || standing === "ending") return null;
+  const lasting =
+    summary.hq_mode === true
+      ? "The game's AI commander has the seat. Renew the grant and Stavka takes it back within a minute."
+      : "The rule commander has the session. Renew the grant and the model commands again.";
+  return {
+    kind: "grant",
+    tone: "alert",
+    title: `The AI is not playing: ${
+      standing === "spent"
+        ? `the grant's ${grant.request_budget} requests are spent`
+        : standing === "expired"
+          ? `the grant expired at ${clock(grant.expires_at_ms)}`
+          : "the grant does not cover this mission"
+    }`,
+    reason: null,
+    text: lasting,
+    lasting,
+    retry: "",
+    until_ms: null,
+    action: { label: "Renew grant", opens: "grant" },
+  };
+};
+
+/**
+ * That the last call of the game was refused, and what the owner does about it,
+ * by whether the addon has stopped on it. `null` while the game is accepted.
+ */
+export const refusalNotice = (summary: Pick<SessionSummary, "refusal">): PauseNotice | null => {
+  const { refusal } = summary;
+  if (refusal === undefined) return null;
+  const lasting = `The Commander answered its ${refusal.call} with HTTP ${refusal.status}: ${refusal.message}. ${
+    isBuiltAgain(refusal)
+      ? "The addon builds the tick again by itself, at least once a minute. A refusal that stays means a script error on the game server, or a build of the addon that does not fit this deployment: look at the server's log first. If nothing changes within a few minutes, restart the game server; that ends the running match."
+      : `The addon stops on that and does not connect again by itself. Restart the game server; that ends the running match. ${
+          refusal.status === 409
+            ? "If it is refused again, another server plays under this session id, or the clock of the host went back."
+            : "If it is refused again, install the build of the addon that fits this deployment."
+        }`
+  }`;
+  return {
+    kind: "refused",
+    tone: "error",
+    title: `The game was refused at ${dateTime(refusal.refused_at_ms)}`,
+    reason: null,
+    text: lasting,
+    lasting,
+    retry: "",
+    until_ms: null,
+    action: { label: "Open Host", opens: "host" },
+  };
+};
+
+/**
+ * That the game server of a running mission stopped reporting, for the war
+ * room and `stavka session show`: everything they show is then its last
+ * report. `null` for a live session, for an ended mission, and for a game that
+ * was refused: that server did report.
+ */
+export const disconnectedNotice = (summary: SessionSummary, now: number): PauseNotice | null => {
+  if (summary.connected || summary.mission_ended || summary.refusal !== undefined) return null;
+  const lasting = "This is the last state it reported. The Host page says whether the server runs.";
+  const since =
+    summary.last_tick_at_ms === null
+      ? ""
+      : `Its last tick came ${duration(now - summary.last_tick_at_ms)} ago.`;
+  return {
+    kind: "disconnected",
+    tone: "alert",
+    title: "The game server stopped sending ticks",
+    reason: null,
+    text: [lasting, ...(since === "" ? [] : [since])].join(" "),
+    lasting,
+    retry: since,
+    until_ms: null,
+    action: { label: "Open Host", opens: "host" },
+  };
+};
+
+/**
+ * Why no model, or not every model, plays a session, in words: it is
+ * `degraded`, or its sergeants are suspended. Empty when every model path is
+ * healthy, and for a Commander from before these keys.
  */
 export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArray<PauseNotice> => {
   const notices: Array<PauseNotice> = [];
@@ -1073,14 +1169,30 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
     lasting: advice === null ? lasting : `${lasting} ${advice}`,
     retry: again,
   });
+  const mends = (pause: ModelPause) =>
+    ({
+      label: pause.reason === SPEND_CAP ? "Raise the cap" : "Open Models",
+      opens: "models",
+    }) as const;
   if (degraded != null) {
     const waiting = summary.mode === "degraded";
+    // In words while the session waits; the retry that follows names the Commander's reason.
+    const plain = !waiting
+      ? null
+      : degraded.reason === SPEND_CAP
+        ? `The model is out of money for today: ${causeOf(degraded)}`
+        : degraded.reason === UNAUTHENTICATED
+          ? "The provider rejects the key for the commander tier"
+          : null;
     notices.push({
       kind: "degraded",
       tone: degraded.flagged ? "error" : "alert",
-      title: waiting
-        ? `Degraded: ${causeOf(degraded)}`
-        : `Retrying after degraded: ${causeOf(degraded)}`,
+      title:
+        plain ??
+        (waiting
+          ? `Degraded: ${causeOf(degraded)}`
+          : `Retrying after degraded: ${causeOf(degraded)}`),
+      reason: plain === null ? null : degraded.reason,
       ...words(
         waiting
           ? summary.hq_mode === true
@@ -1091,19 +1203,25 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
         adviceOf(degraded),
       ),
       until_ms: degraded.until_ms,
+      action: mends(degraded),
     });
   }
   if (sergeants != null) {
+    const rejected = sergeants.reason === UNAUTHENTICATED;
     notices.push({
       kind: "sergeants",
       tone: sergeants.flagged ? "error" : "alert",
-      title: `Sergeants suspended: ${causeOf(sergeants)}`,
+      title: `Sergeants suspended: ${
+        rejected ? "the provider rejects the key for the sergeant tier" : causeOf(sergeants)
+      }`,
+      reason: rejected ? sergeants.reason : null,
       ...words(
         "The general keeps deciding and urgent events go to it directly.",
         retry(sergeants, now, "The sergeant tier"),
         adviceOf(sergeants),
       ),
       until_ms: sergeants.until_ms,
+      action: mends(sergeants),
     });
   }
   return notices;
@@ -1116,24 +1234,6 @@ export const REFUSED = "Refused";
 export const modeIsNow = (
   summary: Pick<SessionSummary, "mission_ended" | "connected" | "refusal">,
 ): boolean => summary.connected && !summary.mission_ended && summary.refusal === undefined;
-
-/** What the owner does about a refusal, by whether the addon has stopped on it; `null` while the game is accepted. */
-export const refusalNotice = (summary: Pick<SessionSummary, "refusal">) => {
-  const { refusal } = summary;
-  if (refusal === undefined) return null;
-  return {
-    title: `The game was refused at ${dateTime(refusal.refused_at_ms)}`,
-    text: `The Commander answered its ${refusal.call} with HTTP ${refusal.status}: ${refusal.message}. ${
-      isBuiltAgain(refusal)
-        ? "The addon builds the tick again by itself, at least once a minute. A refusal that stays means a script error on the game server, or a build of the addon that does not fit this deployment: look at the server's log first. If nothing changes within a few minutes, restart the game server; that ends the running match."
-        : `The addon stops on that and does not connect again by itself. Restart the game server; that ends the running match. ${
-            refusal.status === 409
-              ? "If it is refused again, another server plays under this session id, or the clock of the host went back."
-              : "If it is refused again, install the build of the addon that fits this deployment."
-          }`
-    }`,
-  };
-};
 
 /** Under the title of a match's timeline: what of it is not there; `null` when all of it is. */
 export const timelineGapText = ({ timeline }: Pick<MatchDetail, "timeline">): string | null =>

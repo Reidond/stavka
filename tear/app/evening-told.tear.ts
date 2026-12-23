@@ -9,6 +9,10 @@
 //   only, later ones too with each one covered so far, or, when it ended
 //   before this one, why.
 // - an-end-can-be-made: while a grant waits for the next mission it can be revoked.
+// - ran-out-is-said: of a running mission that its grant does not cover the
+//   page says that the AI is not playing, with a button that renews the grant.
+// - said-only-then: the page says so only beside a grant that it shows as
+//   run out.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, ownerTabHost, type Snap } from "../support/owner-tab.ts";
@@ -31,6 +35,7 @@ const page = ownerTabHost("{session}", 3);
 
 const OPENS = ["Grant AI", "Renew grant"];
 const LATER = "Later missions too";
+const NOT_PLAYING = "The AI is not playing: ";
 
 export default test<Act, State, { page: typeof page }>({
   id: "app-evening-told",
@@ -103,6 +108,20 @@ export default test<Act, State, { page: typeof page }>({
       typeof told === "string" ? text.includes(told) : told.test(text),
       "the-reach-is-told",
       `the page does not say "${told}": ${text}`,
+    );
+    const live = !summary.mission_ended && summary.connected;
+    if (live && summary.mode === "rule" && grant?.ended !== undefined) {
+      assert(
+        text.includes(NOT_PLAYING) &&
+          look.controls.filter((name) => name === OPENS[1]).length === 2,
+        "ran-out-is-said",
+        `the grant ended (${grant.ended}) before this mission, and the page says: ${text}`,
+      );
+    }
+    assert(
+      !text.includes(NOT_PLAYING) || /This mission is not covered|, spent|expired/.test(text),
+      "said-only-then",
+      `the page shows no grant that ran out, and says: ${text}`,
     );
     if (summary.mission_ended && /Later missions too/.test(text)) {
       assert(

@@ -98,7 +98,13 @@ const CASES: Readonly<Record<string, Case>> = {
         degraded: { reason: "limited (spend_cap)", since_ms: 0, until_ms: 0, flagged: false },
       },
     }),
-    says: ["daily spend cap", "higher cap", "renew the grant", "00:00 UTC"],
+    says: [
+      "out of money for today",
+      "daily spend cap",
+      "higher cap",
+      "renew the grant",
+      "00:00 UTC",
+    ],
     never: ["spend_cap"],
   },
   "a debrief the cap refused": {
@@ -106,6 +112,18 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(`${S}/debrief`, { without_model: "model_failed", model_error: REFUSED }),
     says: [REFUSED],
     never: ["was asked"],
+  },
+  "a grant that ran out": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { mode: "rule", grant: { requests_used: 500 } } }),
+    says: ["The AI is not playing: the grant's 500 requests are spent", "Renew the grant"],
+    never: [],
+  },
+  "a game server that stopped reporting": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { connected: false } }),
+    says: ["The game server stopped sending ticks", "the last state it reported"],
+    never: [],
   },
   "a seat that ticks": {
     args: ["session", "show", NATIVE, FACTION],
@@ -142,6 +160,20 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(S, { summary: { refusal: { ...REFUSAL, status: 400, undecoded: true } } }),
     says: ["TICK REFUSED", "builds the tick again by itself", "look at the server's log first"],
     never: ["Connected", "commander commands", "has stopped", "does not connect again"],
+  },
+  "a refused game that has been silent since": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { refusal: REFUSAL, connected: false } }),
+    says: ["The game was refused at", "Restart the game server"],
+    never: ["stopped sending ticks"],
+  },
+  "a refused game whose grant ran out": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, {
+      summary: { refusal: REFUSAL, mode: "rule", grant: { requests_used: 500 } },
+    }),
+    says: ["The game was refused at", "Restart the game server"],
+    never: ["The AI is not playing", "commander has the session"],
   },
   "a refused game in the list": {
     args: ["sessions", "list"],

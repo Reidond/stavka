@@ -1,6 +1,8 @@
 import { ago, dateTime } from "@stavka/app/view/format";
 import {
+  disconnectedNotice,
   grantGoesOn,
+  grantNotice,
   grantReachText,
   grantStanding,
   groupCountText,
@@ -61,30 +63,36 @@ export const grantText = (summary: SessionSummary, now: number): string => {
 export const grantCovers = (summary: SessionSummary, now: number): string | null =>
   summary.grant === null ? null : grantReachText(summary.grant, now);
 
-/** Why the game's last call was refused, and what to do. */
-const refusalLines = (summary: SessionSummary): ReadonlyArray<string> => {
-  const notice = refusalNotice(summary);
-  return notice === null ? [] : [`${notice.title}. ${notice.text}`];
-};
-
 /**
- * Why the game was refused, the session is degraded or its sergeants are
- * suspended: a title and a text per notice.
+ * Why no model, or not every model, plays the session, and that its game was
+ * refused or its server stopped reporting: a title and a text per notice, as in
+ * the war room.
  */
-export const noticeLines = (summary: SessionSummary, now: number): ReadonlyArray<string> => [
-  ...refusalLines(summary),
-  ...pauseNotices(summary, now).map(
-    (notice) => `${notice.title}. ${notice.text} Retry at ${dateTime(notice.until_ms)}.`,
-  ),
-];
+export const noticeLines = (summary: SessionSummary, now: number): ReadonlyArray<string> =>
+  [
+    refusalNotice(summary),
+    disconnectedNotice(summary, now),
+    grantNotice(summary, now),
+    ...pauseNotices(summary, now),
+  ]
+    .filter((notice) => notice !== null)
+    .map(
+      (notice) =>
+        `${notice.title}. ${notice.text}${
+          notice.until_ms === null ? "" : ` Retry at ${dateTime(notice.until_ms)}.`
+        }`,
+    );
 
 /** The rows of the Sessions page, and under them why a game among them was refused. */
 export const sessionsTable = (rows: ReadonlyArray<SessionSummary>, now: number): string =>
   blocks(
     rowsTable(rows, now),
-    ...rows.flatMap((summary) =>
-      refusalLines(summary).map((line) => `${summary.session_id} / ${summary.faction}: ${line}`),
-    ),
+    ...rows.flatMap((summary) => {
+      const notice = refusalNotice(summary);
+      return notice === null
+        ? []
+        : [`${summary.session_id} / ${summary.faction}: ${notice.title}. ${notice.text}`];
+    }),
   );
 
 const rowsTable = (rows: ReadonlyArray<SessionSummary>, now: number): string =>

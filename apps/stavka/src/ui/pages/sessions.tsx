@@ -18,7 +18,6 @@ import {
   NativeHqBadge,
   OutcomeBadge,
   PauseNotices,
-  RefusalNotice,
   SessionControls,
   TickAge,
 } from "../components/session-controls";
@@ -288,8 +287,7 @@ function LiveSession(props: SessionProps) {
       {summary.refusal === undefined &&
       summary.degraded == null &&
       summary.sergeants_suspended == null ? null : (
-        <div className="flex flex-col gap-2 px-4 pt-3">
-          <RefusalNotice summary={summary} />
+        <div className="px-4 pt-3">
           <PauseNotices summary={summary} now={now} />
         </div>
       )}
@@ -335,7 +333,6 @@ function HistoryRow(props: SessionProps) {
         <div className="bg-sunken">
           <div className="flex flex-col gap-2 border-t border-line px-5 py-3">
             <Mission summary={summary} />
-            <RefusalNotice summary={summary} />
             <PauseNotices summary={summary} now={now} />
           </div>
           <Facts {...props} />
