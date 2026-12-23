@@ -20,7 +20,7 @@ type Act =
 interface State {
   granted: number[];
   ended: boolean;
-  /** The matches the game ended, those under a grant with a debrief of the model's. */
+  /** The matches the game ended. No model answers for their debrief by itself. */
   over: number[];
   /** The matches the owner had the model write the debrief of. */
   written: number[];
@@ -42,18 +42,9 @@ const modelOn = (epoch: number): string => `The model on match ${epoch}`;
 
 /** What the owner may still have the model do in a match that is open. */
 const offered = (
-  {
-    granted,
-    over,
-    written,
-  }: Readonly<Record<"granted" | "over" | "written", ReadonlyArray<number>>>,
+  { over, written }: Readonly<Record<"over" | "written", ReadonlyArray<number>>>,
   epoch: number,
-): string | null =>
-  written.includes(epoch) || (over.includes(epoch) && granted.includes(epoch))
-    ? null
-    : over.includes(epoch)
-      ? REWRITE
-      : WRITE;
+): string | null => (written.includes(epoch) ? null : over.includes(epoch) ? REWRITE : WRITE);
 
 export default test<Act, State, { page: typeof page }>({
   id: "app-matches-shown",
