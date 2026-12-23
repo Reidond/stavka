@@ -73,8 +73,11 @@ All endpoints are in one group, `inference`.
   contract only carries the field.
 - **Replay.** `requestHash` is the canonical hash of a model request (SHA-256
   of key-sorted JSON without `request_id` and `deadline_ms`), and `ReplayCase`
-  is the file format `pnpm eval -- --replay` reads. Replay itself belongs to
-  the Commander; the format lives here because it is made of these schemas.
+  is the file format this service's `pnpm eval -- --replay` reads. With
+  `--fixtures <dir>` that command also checks the cases of another directory,
+  relative to where it is run: every request needs its recording, and a
+  directory that is missing or has no case fails. Replay itself belongs to the
+  Commander; the format lives here because it is made of these schemas.
 - Request payloads are decoded with Effect's default excess-key policy
   (unknown keys are stripped) by `HttpApi`. The schemas are closed when decoded
   with `onExcessProperty: "error"`, which the tests use.

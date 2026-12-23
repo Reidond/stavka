@@ -120,13 +120,13 @@ export const verificationTask = (files: ReadonlyArray<string>): ReadonlyArray<Ta
 ];
 
 /**
- * After the fixture corpus is checked, every workspace package that defines an
- * `eval:replay` script runs it. That is where a service replays its own
- * recorded sessions; the script must fail on a miss and must not call a
- * provider.
+ * Every workspace package that defines an `eval:replay` script runs it. That is
+ * where a service replays its own recorded sessions; the script must fail on a
+ * miss and when it has no case, and must not call a provider. Without
+ * `--if-present`, pnpm fails when no package has the script.
  */
 export const workspaceReplayTask: ReadonlyArray<TaskCommand> = [
-  pnpm("workspace replay", "--recursive", "--if-present", "run", "eval:replay"),
+  pnpm("workspace replay", "--recursive", "run", "eval:replay"),
 ];
 
 export interface EvalOptions {
