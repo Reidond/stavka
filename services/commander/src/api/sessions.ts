@@ -110,12 +110,26 @@ export const toCallError = (error: EngineError): CallError => {
   }
 };
 
+/**
+ * What an object answers a call for an operation its code does not have. The
+ * Worker that sends the call can be newer than the object: a Durable Object
+ * that a game keeps awake goes on with the code it has for up to five minutes
+ * after a deployment (`AGENTS.md`, "Production deployment").
+ */
+export const unknownOperation = (op: unknown): CallResult<never> => ({
+  ok: false,
+  error: {
+    code: "INTERNAL",
+    message: `this object runs another version of the Commander, without the operation ${JSON.stringify(op)}; within five minutes of a deployment it restarts with the Worker's code`,
+  },
+});
+
 /** Runs one call against an engine. Never fails: errors are values. */
 export const runCall = (
   engine: SessionEngineShape,
   call: SessionCall,
 ): Effect.Effect<CallResult<unknown>> => {
-  const run = (): Effect.Effect<unknown, EngineError> => {
+  const run = (): Effect.Effect<unknown, EngineError> | null => {
     switch (call.op) {
       case "connect":
         return engine.connect(call.body);
@@ -151,9 +165,13 @@ export const runCall = (
         return engine.rewriteDebrief(call.body);
       case "forgetSession":
         return engine.forget;
+      default:
+        return null;
     }
   };
-  return run().pipe(
+  const work = run();
+  if (work === null) return Effect.succeed(unknownOperation(call.op));
+  return work.pipe(
     Effect.map((value): CallResult<unknown> => ({ ok: true, value })),
     Effect.catch((error) =>
       Effect.succeed<CallResult<unknown>>({ ok: false, error: toCallError(error) }),
