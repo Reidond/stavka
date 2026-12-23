@@ -136,9 +136,9 @@ under it.
 
 ## First upload
 
-1. Open the display: `host/bin/game-client start`, then
-   `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale` in a browser on
-   the game host. On another machine, first `ssh -N -L 6080:127.0.0.1:6080 <host>`.
+1. Open the display: `host/bin/game-client start`. Look at it with
+   `host/bin/game-client shot <name> <file>` and work in it with
+   `host/bin/game-client act` (`host/README.md`, "Driving the game").
 2. Put a writable copy of `mods/Stavka` at the release commit, without its
    `README.md`, in `~/stavka/client/home/stavka-publish/Stavka`. Workbench writes
    into it. In a checkout on the game host:

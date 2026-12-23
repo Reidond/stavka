@@ -23,7 +23,7 @@ lives under `~/stavka` and in rootless Podman storage.
 | `bin/game-host` | Where the game host is: this machine, or the one `STAVKA_HOST` names (below) |
 | `bin/host-ssh` | How the scripts here and `pnpm mod:*` reach the host: SSH, or directly on the host itself (below) |
 | `bin/test-slot` | Runs one offline game test in one of the host's test slots (below) |
-| `client/` | The `game-client` image: Steam for Linux, a display on the GPU, noVNC and the tools to drive it. No game files, no account. For tests that need a player ("The game client", below) |
+| `client/` | The `game-client` image: Steam for Linux, a headless display on the GPU and the tools to drive and record it. No game files, no account. For tests that need a player ("The game client", below) |
 | `bin/game-client` | Explicit operator action: build, start, stop and drive the game client on the host. Never part of CI or `pnpm verify` |
 | `captures/arma-<version>/` | Request bodies posted by the real addon on the Game Master world, byte for byte, with `index.json`. `pnpm session:replay` plays them against the deployment (below) |
 | `captures/arma-<version>-conflict/` | The same scripted run on the Conflict world: every tick carries the campaign's bases as objectives |
@@ -473,38 +473,49 @@ check-only capture mode.
 Some behaviour needs a player on the server ("a player joining a group
 revokes Commander control of it", `PRODUCT.md` section 8). `host/bin/game-client`
 runs a real Arma Reforger client on the host for that: the Windows game under
-Steam for Linux and Proton, on a virtual display that renders on the host's
+Steam for Linux and Proton, on a headless display that renders on the host's
 GPU, driven by screenshots and synthetic input. It is an explicit operator
 action, outside CI and `pnpm verify`, and nothing else depends on it.
 
 ```bash
 host/bin/game-client build       # the image, from host/client, on the host
-host/bin/game-client start       # the display and the viewer
+host/bin/game-client start       # the display
 host/bin/game-client gpu-check   # Vulkan device, OpenGL renderer, vkcube
 host/bin/game-client steam       # Steam on the display; the owner signs in
 host/bin/game-client play        # the game, as a client of the server
 host/bin/game-client shot join /tmp/join.png   # a screenshot, kept on the host
-host/bin/game-client xdo mousemove 960 540 click 1
+host/bin/game-client act 'move 960 540' 'click'
 host/bin/game-client stop
 ```
 
-| Container | What it is |
-|---|---|
-| `stavka-game-client` | Xvnc with the GPU's render node, a window manager, Steam, Proton and the game. It joins the network namespace of `reforger-server` (`--network container:reforger-server`), so the server is `127.0.0.1:2001` for it and no game port is published anywhere. It opens no port itself: its VNC is the Unix socket `~/stavka/client/run/vnc.sock` |
-| `stavka-game-client-view` | noVNC and websockify, bridging a browser to that socket. Published on the host's `127.0.0.1:6080` only. A second container because one that shares another's network cannot publish a port |
+There is one container, `stavka-game-client`, from
+`localhost/stavka/game-client:latest`, built in `~/stavka/build/client`. It
+holds the display, Steam, Proton and the game. It joins the network namespace
+of `reforger-server` (`--network container:reforger-server`), so the server is
+`127.0.0.1:2001` for it and no game port is published anywhere. It opens no
+port itself. State is under `~/stavka/client`, every directory `0700`: `home`
+(Steam's own state, its library and the game), `run` (the socket of
+`client-hand` and the logs), `evidence` (screenshots, named by UTC time, and
+recordings; never committed).
 
-Both come from `localhost/stavka/game-client:latest`, built in
-`~/stavka/build/client`. State is under `~/stavka/client`, every directory
-`0700`: `home` (Steam's own state, its library and the game, about 3 GB before
-the game is installed), `run` (the socket and logs), `evidence` (screenshots,
-named by UTC time; never committed).
-
-- **Watching and signing in.** `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale`
-  in a browser on the host, or on another machine after
-  `ssh -N -L 6080:127.0.0.1:6080 <host>`. There is no VNC password: the viewer
-  listens on the host's loopback only, and the socket behind it is in a directory only the owner can enter. Steam's
-  sign-in and Steam Guard are the owner's, typed in that page; no tool here enters, reads or stores a credential, and Steam keeps its own
-  session in `~/stavka/client/home`.
+- **The display** is sway on its headless backend: one 1920x1080 output that
+  exists in the GPU's memory only and ticks at 60 Hz, with Xwayland for Steam
+  and the game. gamescope held 60 Hz here as well (vkcube, 1200 frames in
+  20 s). sway was chosen because the standard tools speak its protocols: grim
+  takes a picture, wf-recorder hands frames to the video encoder without
+  copying them off the GPU, and a virtual keyboard and pointer are the
+  compositor's own. gamescope shows only one window and wants a libei client
+  and a PipeWire consumer for the same.
+- **Two workspaces.** Steam is on `steam`, every window of the game on `game`,
+  full screen, which comes to the front when the game opens. `windows` lists
+  them, `show steam` and `show game` switch.
+- **Signing in to Steam.** Nobody types a password here. Steam's sign-in window
+  shows a QR code for Steam's mobile app: `steam`, then `shot signin
+  /tmp/signin.png`, and give the owner that picture privately; he scans it with
+  the app (Steam Guard, "Scan a QR code") within about a minute, before Steam
+  replaces the code. Steam keeps its own session in `~/stavka/client/home`, so
+  this is needed again only when that session ends. No tool here enters, reads
+  or stores a credential.
 - **Another server.** `STAVKA_CLIENT_SERVER=<container name>` starts the
   client in the network of another game server container on the host, for
   example a throwaway one, instead of `reforger-server`;
@@ -582,45 +593,49 @@ named by UTC time; never committed).
   Steam name, chose the Soviet Army, joined a playable group, was made its
   leader and deployed.
 - **The GPU.** `--device /dev/dri`, Mesa in the image, nothing on the host.
-  `gpu-check` on 2026-12-11: `AMD Radeon RX 9070 XT (RADV GFX1201)`, Mesa
-  26.2.8, OpenGL on radeonsi with direct rendering, vkcube 600 frames in under
-  2 s. Xvnc has no monitor, and with no viewer connected its frame clock ticks
-  about once a second, so a program that waits for vertical sync renders one
-  frame a second (vkcube: 60 frames in 57 s). The image therefore sets
-  `MESA_VK_WSI_PRESENT_MODE=immediate` and `vblank_mode=0`.
+  `gpu-check` shows the Vulkan and OpenGL devices and runs vkcube, which waits
+  for the display at every frame: 600 frames take about 10 s at 60 Hz.
 - **Steam's runtime** makes its own user namespaces (pressure-vessel), so the
   client container runs with `seccomp=unconfined` and `unmask=ALL`, as the
   owner's user (`--userns=keep-id`), with no added capability.
 
 ### Driving the game
 
-The game runs in a window on the 1920x1080 display. Look with `shot`, act
-with `xdo`.
+The game fills the 1920x1080 display. Look with `shot`, act with `act`. Each
+argument of `act` is one step; without an argument it lists them all:
 
-- **Menus need a held click.** `xdo click 1` only moves the highlight. Press
-  and release with a pause: `xdo mousemove X Y sleep 0.2 mousedown 1 sleep 0.15
-  mouseup 1`.
-- **In the world the pointer turns the view.** `xdo mousemove_relative -- DX DY`
-  turns it by about that many screen pixels; the crosshair is the centre of
-  the window. Take a screenshot, measure from the centre to the target, move,
-  and look again: soldiers walk.
-- **The commanding menu** opens and closes with the grave key (`xdo key
-  grave`); it is a toggle, not a hold. What it offers is decided when it
-  opens: with the crosshair on a friendly AI soldier a few metres away its top
-  item is **Recruit**, or **Remove from group** for a soldier already
-  recruited; otherwise neither is there. Recruiting needs the player to lead
-  his group. While the menu is open the pointer chooses the item, not the
-  view: move it onto the item (three steps of `mousemove_relative -- 0 -50`
-  reach the top one), check the highlight in a screenshot, then a held left
-  click. To close the menu without an order, bring the pointer back to the
-  centre and press grave again.
+```bash
+host/bin/game-client act 'move 960 540' 'click'             # a menu entry
+host/bin/game-client act 'hold w 3000' 'turn 400 0 500'     # walk 3 s, turn right
+host/bin/game-client act 'down shift' 'hold w 5000' 'up shift' 'key m' 'settle 500'
+```
+
+`client-hand` in the container carries them out. It is the compositor's own
+virtual keyboard and pointer, so a key goes the way a real one goes:
+compositor, Xwayland, Wine, game. All steps of a call are read before the first
+one is done. Whatever is held is released at the end of the call, when a step
+fails, when the caller dies and after 10 s without an order. One caller has the
+devices at a time.
+
+- **Menus** need a held click; `click` holds for 80 ms.
+- **In the world the pointer turns the view.** `turn DX DY` turns it by about
+  that many screen pixels; the crosshair is the centre of the display. Take a
+  screenshot, measure from the centre to the target, turn, and look again:
+  soldiers walk.
+- **The commanding menu** opens and closes with the grave key (`key grave`); it
+  is a toggle, not a hold. What it offers is decided when it opens: with the
+  crosshair on a friendly AI soldier a few metres away its top item is
+  **Recruit**, or **Remove from group** for a soldier already recruited;
+  otherwise neither is there. Recruiting needs the player to lead his group.
+  While the menu is open the pointer chooses the item, not the view: move it
+  onto the item, check the highlight in a screenshot, then click. To close the
+  menu without an order, bring the pointer back to the centre and press grave
+  again.
 - **The pause menu** is Escape; "Exit to main menu" and its confirmation
   leave the server and keep the game open.
-- **One action per look.** Take a screenshot, check it shows the screen the
-  action is meant for, act once, look again. Never send several clicks in one
-  command across a change of screen: when the host stalls, the game falls back
-  to the server browser and a queued click lands on a public server's row.
-  Join only by Direct Join code, from the empty Favorite tab.
+- **One action per look** across a change of screen. When the host stalls, the
+  game falls back to the main menu, and a queued click lands on whatever is
+  there. Never open the server browser: `-client` is the only way in.
 
 ### Recording
 
@@ -636,8 +651,7 @@ and every other stream (Steam, its notifications) to `discard`, and logs each
 move to `~/stavka/client/run/audio-route.log`. So the sound is the game's
 only: no microphone, no voice chat input, no other application.
 `client-capture start` refuses to record unless `discard` is the default and
-the router runs. Before a long take, check `audio-route.log` names the game's
-stream and that the recording is not silent.
+the router runs, and `stop` warns when the recording has no sound.
 
 ```bash
 host/bin/game-client capture start battle-1 observer   # stream id, role
@@ -647,39 +661,29 @@ host/bin/game-client capture stop battle-1
 host/bin/game-client stage battle-1        # to output/battle-capture/battle-1/
 ```
 
-- **Picture.** The whole 1920x1080 display, no pointer, H.264 at a constant
-  30 frames a second, a keyframe every 2 s, no B-frames: `h264_vaapi` at
-  constant QP 20 on the GPU, or `CAPTURE_ENCODER=x264` (libx264, CRF) when
-  VAAPI is not available. `CAPTURE_FPS`, `CAPTURE_SIZE`, `CAPTURE_QP` and
-  `CAPTURE_SEGMENT` change the defaults.
-- **Sound.** FLAC, 48 kHz stereo.
-- **Files**, in `~/stavka/client/evidence/capture/<stream-id>/`: Matroska
-  segments of 600 s from ffmpeg's segment muxer with timestamps that run on
-  across segments, `segments.csv` (the closed ones), `capture.json` (encoding,
-  and at the stop `pts0_host_utc_ns`: the host UTC of timestamp 0),
-  `clock.csv` (host UTC ns, frame and output time every 10 s), `privacy.json`
-  (spans to hide: UTC from and to, `full` or a `WxH+X+Y` rectangle), the
-  encoder's log, and `SHA256SUMS` over all of them, written at the stop.
-- **Staging.** `stage` copies the closed segments and the metadata to the
-  checkout's ignored `output/battle-capture/<stream-id>/`, or to a directory
-  given after the id, and checks every file `SHA256SUMS` lists; during a
-  recording it copies what is closed so far. The destination is created
-  owner-only; an existing one must already be the caller's with mode 700.
-- **Encoder ends.** `stop` signals only a process whose command line writes
-  this stream's segments; when the encoder has already exited it closes the
-  stream as it is. `SHA256SUMS` and `stage` cover exactly the closed segments
-  `segments.csv` lists (`seg-00000.mkv` on, in order, none missing, none
-  empty), read by one rule: every row complete as the muxer writes it, the
-  last one with or without its newline. A truncated or malformed row, or a
-  stopped stream with no closed segment, fails both. A segment the encoder was
-  still writing stays on disk, outside both, and `stop` names it in a warning. A new recording takes a new stream id with
-  the same role.
+- **Picture.** The whole 1920x1080 display, no pointer, H.264 at a constant 60
+  frames a second, encoded on the GPU by VAAPI at constant QP 24, a keyframe
+  every 2 s. `CAPTURE_FPS` and `CAPTURE_QP` change the defaults.
+- **Sound.** AAC, 48 kHz stereo.
+- **Files**, in `~/stavka/client/evidence/capture/<stream-id>/`: `video.mkv`,
+  which plays up to the last moment whatever ends the recorder; `video.mp4`,
+  the same streams for any player, made at the stop without encoding again;
+  `capture.json`, with `pts0_host_utc_ns` at the stop: the host UTC of the
+  video's time 0; `privacy.json` (spans to hide: UTC from and to, `full` or a
+  `WxH+X+Y` rectangle); the recorder's log; and `SHA256SUMS` over all of them.
+- **Staging.** `stage` copies a stopped stream to the checkout's ignored
+  `output/battle-capture/<stream-id>/`, or to a directory given after the id,
+  and checks it against `SHA256SUMS`. The destination is created owner-only; an
+  existing one must already be the caller's with mode 700.
+- **The recorder ends by itself.** `stop` signals only a process whose command
+  line writes this stream's file; when it has already ended, `stop` keeps what
+  it wrote. A new recording takes a new stream id.
 - **Image.** `STAVKA_CLIENT_IMAGE=localhost/stavka/game-client:<tag>` (or a
   full image id) starts another build of the image; `start` prints the id it
   runs. `CAPTURE_*` variables set for `capture` reach `client-capture`.
 - **Privacy.** The game's menus show the Steam account name at the top right.
   Record every span where it, or anything else of the account, is on screen
-  with `capture privacy`; Steam's own window stays minimized while recording.
+  with `capture privacy`.
 
 ### The player-takeover test
 

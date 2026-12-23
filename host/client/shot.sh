@@ -5,5 +5,5 @@ set -eu
 name="${1:-}"
 case "$name" in *[!A-Za-z0-9._-]*) echo "client-shot: a name holds letters, digits, dot, dash and underscore only" >&2; exit 64 ;; esac
 file="/evidence/$(date -u +%Y%m%dT%H%M%SZ)${name:+-$name}.png"
-xwd -root -silent -display "${DISPLAY:-:1}" | magick xwd:- "png:$file"
+grim -l 1 "$file"
 echo "$file"

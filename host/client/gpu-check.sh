@@ -1,8 +1,9 @@
 #!/bin/bash
-# client-gpu-check: prove that the display renders on the GPU before Steam is
-# involved. Prints the Vulkan and OpenGL devices as the display's clients see
-# them, runs vkcube for 600 frames on the display and takes a screenshot while
-# it runs. Fails when there is no hardware Vulkan device.
+# client-gpu-check: prove that the display renders on the GPU, at its own rate,
+# before Steam is involved. Prints the Vulkan and OpenGL devices as the
+# display's clients see them, runs vkcube for 600 frames, which waits for the
+# display at every one, and takes a screenshot while it runs. Fails when there
+# is no hardware Vulkan device.
 set -eu
 echo "== Vulkan devices"
 vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|deviceType|driverName|driverInfo|apiVersion' \
@@ -11,7 +12,7 @@ echo "== OpenGL on $DISPLAY"
 glxinfo -B 2>/dev/null | grep -E 'OpenGL renderer|direct rendering|Accelerated' || true
 echo "== vkcube, 600 frames"
 start=$(date +%s.%N)
-vkcube --c 600 >/tmp/vkcube.log 2>&1 &
+vkcube --wsi xcb --c 600 >/tmp/vkcube.log 2>&1 &
 cube=$!
 sleep 1.5
 kill -0 "$cube" 2>/dev/null && client-shot gpu-check
