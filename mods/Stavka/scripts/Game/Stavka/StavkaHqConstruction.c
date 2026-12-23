@@ -296,8 +296,10 @@ class StavkaHqConstruction
   static const float NEW_BASE_RANGE = 1000;
   static const float SITE_MARGIN = 100;
   // The game's base stands up to this far from the HQ point, so an HQ point
-  // brings a control point into radio reach only from that much nearer (OptionJson);
-  // the sites chosen for it lie REACH_MARGIN nearer.
+  // brings a control point into radio reach only from that much nearer
+  // (OptionJson); the sites chosen for it lie REACH_MARGIN nearer. Height does
+  // not count: the game links two radios by their flat distance
+  // (SCR_RadioCoverageSystem.HandleRanges).
   static const float BASE_OFFSET = 7;
   static const float REACH_MARGIN = 10;
   // CONSTRUCTION_TRUCK_BUILDING_RADIUS of SCR_EstablishBaseMapCommandCursor.
