@@ -180,6 +180,15 @@ modded class StavkaHqConstruction
 {
   // And whether one of those players has deployed.
   static bool s_bStavkaPretendDeployed;
+  // The match's clock stands still on a server with no player: what it would
+  // read, or -1 for the game's own.
+  static float s_fStavkaPretendPlayed = -1;
+
+  override float Played()
+  {
+    if (s_fStavkaPretendPlayed >= 0) return s_fStavkaPretendPlayed;
+    return super.Played();
+  }
 
   override bool PlayerDeployed()
   {

@@ -203,10 +203,13 @@ class StavkaHqSquads
   static const float LENT_SECONDS = 300;
   static const float SPAWN_SEARCH = 40;
   static const float SPAWN_CLEAR = 4;
-  // A squad stands up this far from the players' respawn point, on open ground
-  // found this near to that spot.
+  // A squad stands up this far from the middle of the players' respawn area, or
+  // further out by this much twice, on open ground found this near to that spot,
+  // and this clear of every place the game spawns players at.
   static const float ASIDE_METRES = 45;
+  static const float ASIDE_STEP = 35;
   static const float ASIDE_SEARCH = 15;
+  static const float ASIDE_CLEAR = 25;
   // The approach is a plain move into the seizing area; the squad then
   // defends the base, where the engine's seizing counts it. A search and
   // destroy waypoint completes on its own timer (m_holdingTime 600).
@@ -969,25 +972,42 @@ class StavkaHqSquads
     return asked;
   }
 
-  // Where a squad stands up that is recruited at the players' respawn point:
-  // clear of it, on the side toward `target` if there is room, so that nobody
-  // spawns among its soldiers and it does not leave through them. Without room
-  // all around, the respawn point.
-  static vector Aside(vector respawn, vector target)
+  // Where a squad stands up that is recruited where players respawn: beside the
+  // respawn point, on the side toward `target` if there is room, so that nobody
+  // spawns among its soldiers and it does not leave through them. The game
+  // spawns a base's players at any of the places within its radius that carry
+  // SCR_SpawnPositionComponent, so it is kept clear of each. Without room all
+  // around, a place where a player would spawn now, as the game picks it.
+  static vector Aside(SCR_SpawnPoint respawn, vector target)
   {
-    vector forward = target - respawn;
+    vector middle = respawn.GetOrigin();
+    vector forward = target - middle;
     forward[1] = 0;
     if (forward.Length() < 1) forward = "0 0 1";
     forward.Normalize();
     array<float> turns = {0, 45, -45, 90, -90, 135, -135, 180};
-    foreach (float turn : turns)
+    for (int ring = 0; ring < 3; ring++)
     {
-      vector asked = respawn + StavkaHqConstruction.Rotate(forward, turn) * ASIDE_METRES;
-      asked[1] = GetGame().GetWorld().GetSurfaceY(asked[0], asked[2]);
-      vector place;
-      if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, ASIDE_SEARCH, SPAWN_CLEAR, 2)) return place;
+      foreach (float turn : turns)
+      {
+        vector asked = middle + StavkaHqConstruction.Rotate(forward, turn) * (ASIDE_METRES + ring * ASIDE_STEP);
+        asked[1] = GetGame().GetWorld().GetSurfaceY(asked[0], asked[2]);
+        vector place;
+        if (SCR_WorldTools.FindEmptyTerrainPosition(place, asked, ASIDE_SEARCH, SPAWN_CLEAR, 2) && ClearOfSpawns(place)) return place;
+      }
     }
-    return respawn;
+    vector angles;
+    vector at;
+    respawn.GetPositionAndRotation(at, angles);
+    return at;
+  }
+
+  static bool ClearOfSpawns(vector place)
+  {
+    SCR_SpawnPositionComponentManager manager = SCR_SpawnPositionComponentManager.GetInstance(false);
+    if (!manager) return true;
+    array<SCR_SpawnPositionComponent> near = {};
+    return manager.GetSpawnPositionsInRange(place, ASIDE_CLEAR, near) == 0;
   }
 
   // The point a squad is sent to near a base, on the soldiers' navmesh as
@@ -1293,13 +1313,8 @@ class StavkaHqSquads
     if (crew && !bestSlot && bestDistance > homeDistance) { reason += "; " + BaseLabel(best) + " is too far for a crew"; return null; }
     reason = "";
     bootstrap = best.IsHQ();
-    vector angles;
     if (bestSlot) at = bestSlot.GetOwner().GetOrigin();
-    else
-    {
-      best.GetSpawnPoint().GetPositionAndRotation(at, angles);
-      at = Aside(at, target);
-    }
+    else at = Aside(best.GetSpawnPoint(), target);
     return best;
   }
 

@@ -2,7 +2,7 @@
 // only by the authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqChoices 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about six minutes.
+// credentials, model or players; about two minutes.
 //
 // The seat is a real bridge (StavkaRuntime) that declares hq_squads and
 // hq_construction; only its transport is the acceptance fixture. The run makes
@@ -15,7 +15,8 @@
 //   game. The world's own flag is set on a base in reach and put back; the
 //   player is a number (StavkaSnapshot.PlayersOf in StavkaEvidence.c);
 // - a player of the side in the game in the first minutes, and after them: is
-//   the side's one truck left to the players;
+//   the side's one truck left to the players. The match's clock, which the game
+//   stops while no player is there, is a number too (Played);
 // - two builds toward one control point that fail. The tasks are the game's,
 //   made by selections; the failure is the truck source's own report.
 // The result is $profile:stavka-hq-choices-smoke-result.json.
@@ -38,7 +39,7 @@ class StavkaHqChoicesSmoke
   bool done;
   float startedAt = -1;
   float lastStep;
-  // settle | control | truck | left | option | task
+  // settle | control | truck | option | task
   string phase = "settle";
   float phaseAt;
   // The control point the failed builds were to reach, and how many failed.
@@ -131,13 +132,16 @@ class StavkaHqChoicesSmoke
       return;
     }
     StavkaHqConstruction construction = StavkaHqConstruction.ForFaction(engine);
-    float played = SCR_BaseGameMode.Cast(GetGame().GetGameMode()).GetElapsedTime();
-    string clock = Math.Round(played).ToString() + " s into the match";
     if (phase == "truck")
     {
-      bool early = played < construction.PlayersFirst() - 10;
-      if (early && !Listed(construction, hq)) return;
-      if (!early) { Unproven("a side's truck is left to its players in the first minutes", "no site was offered in that time"); Enter("option", now); return; }
+      if (!Listed(construction, hq))
+      {
+        if (now - phaseAt < CONTROL_SECONDS * 2) return;
+        Unproven("a side's truck is left to its players in the first minutes", "no site is offered in this match");
+        Enter("option", now);
+        return;
+      }
+      StavkaHqConstruction.s_fStavkaPretendPlayed = 10;
       float wait = 120;
       if (hq.AnyToSeize()) wait = 300;
       Check(construction.PlayersFirst() == wait, "the wait is five minutes, and two for a side with no base in reach", Math.Round(wait).ToString() + " s, " + hq.options.Count().ToString() + " options");
@@ -145,33 +149,27 @@ class StavkaHqChoicesSmoke
       Check(construction.PlayersFirst() == 120, "two minutes, had this side no base in reach");
       StavkaSnapshot.s_iStavkaPretendPlayers = 1;
       hq.Refresh();
-      Check(Listed(construction, hq) != null, "a player who has not deployed keeps no build from being offered", clock);
+      Check(Listed(construction, hq) != null, "a player who has not deployed keeps no build from being offered");
       StavkaHqConstruction.s_bStavkaPretendDeployed = true;
       hq.Refresh();
-      Check(!Listed(construction, hq) && construction.lastReady == "left_to_players", "once one has deployed none is offered in the first minutes", clock);
+      Check(!Listed(construction, hq) && construction.lastReady == "left_to_players", "once one has deployed none is offered in the first minutes", construction.lastReady);
       StavkaHqConstruction.s_bStavkaPretendDeployed = false;
       hq.Refresh();
-      Check(!Listed(construction, hq), "nor while that player waits to respawn", clock);
+      Check(!Listed(construction, hq), "nor while that player waits to respawn");
       StavkaSnapshot.s_iStavkaPretendPlayers = 0;
       hq.Refresh();
-      Check(Listed(construction, hq) != null, "it is again when the side has no player left", clock);
+      Check(Listed(construction, hq) != null, "it is again when the side has no player left");
       StavkaSnapshot.s_iStavkaPretendPlayers = 1;
       StavkaHqConstruction.s_bStavkaPretendDeployed = true;
+      StavkaHqConstruction.s_fStavkaPretendPlayed = wait - 1;
       hq.Refresh();
-      Enter("left", now);
-      return;
-    }
-    if (phase == "left")
-    {
-      if (played < construction.PlayersFirst())
-      {
-        if (Listed(construction, hq)) { Check(false, "no build is offered while the truck is left to the players", clock); Enter("option", now); }
-        return;
-      }
+      Check(!Listed(construction, hq), "nor in the last second of those minutes");
+      StavkaHqConstruction.s_fStavkaPretendPlayed = wait;
       hq.Refresh();
-      Check(Listed(construction, hq) != null, "after the first minutes it is offered with a player there too", clock);
+      Check(Listed(construction, hq) != null, "after them it is offered with a player there too");
       StavkaSnapshot.s_iStavkaPretendPlayers = 0;
       StavkaHqConstruction.s_bStavkaPretendDeployed = false;
+      StavkaHqConstruction.s_fStavkaPretendPlayed = -1;
       Enter("option", now);
       return;
     }

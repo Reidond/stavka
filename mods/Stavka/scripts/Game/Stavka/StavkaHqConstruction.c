@@ -286,7 +286,8 @@ class StavkaHqConstruction
   static const int MAX_OPTIONS = 4;
   static const float TICK_SECONDS = 1;
   static const float BACKOFF_SECONDS = 300;
-  // The first minutes of a match, in which a side's players may want its truck.
+  // The first minutes of a match, by its own clock (Played), in which a side's
+  // players may want its truck.
   static const float PLAYERS_FIRST_SECONDS = 300;
   // The same for a side with no base in reach: only a new base gets it further.
   static const float PLAYERS_FIRST_STUCK_SECONDS = 120;
@@ -753,11 +754,20 @@ class StavkaHqConstruction
   // nobody has deployed, and no longer when the side's last player is gone.
   bool LeftToPlayers()
   {
-    SCR_BaseGameMode mode = SCR_BaseGameMode.Cast(GetGame().GetGameMode());
-    if (!mode || mode.GetElapsedTime() >= PlayersFirst()) return false;
+    if (Played() >= PlayersFirst()) return false;
     if (StavkaSnapshot.PlayersOf(faction) == 0) playersCame = false;
     else if (!playersCame) playersCame = PlayerDeployed();
     return playersCame;
+  }
+
+  // The match's clock. The game stops it while nobody is on the server
+  // (SCR_BaseGameMode.m_bAdvanceTimeRequiresPlayers), so a match that ran
+  // without players still has its first minutes when the first one comes.
+  float Played()
+  {
+    SCR_BaseGameMode mode = SCR_BaseGameMode.Cast(GetGame().GetGameMode());
+    if (!mode) return PLAYERS_FIRST_SECONDS;
+    return mode.GetElapsedTime();
   }
 
   float PlayersFirst()
