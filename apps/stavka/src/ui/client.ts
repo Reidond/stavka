@@ -1,12 +1,16 @@
 import { Cause, Duration, Effect, Exit, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
 import { OperatorApi } from "../api";
+import { heardAt } from "./format";
 
-const makeClient = HttpApiClient.make(OperatorApi, { baseUrl: window.location.origin }).pipe(
-  Effect.provide(FetchHttpClient.layer),
-);
+const makeClient = HttpApiClient.make(OperatorApi, {
+  baseUrl: window.location.origin,
+  transformClient: HttpClient.tap((response) =>
+    Effect.sync(() => heardAt(response.headers["date"])),
+  ),
+}).pipe(Effect.provide(FetchHttpClient.layer));
 
 /** The typed client of the operator API, derived from the contract the Worker implements. */
 export type OperatorClient = Effect.Success<typeof makeClient>;

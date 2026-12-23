@@ -234,8 +234,9 @@ Everything else that needs the host for itself takes `~/stavka/lock` as
 before: `host-setup --install-game`, a volume restore, the scenarios with
 network, a script with plain `flock ~/stavka/lock`. A slot holds that lock
 shared, so such work waits for the running tests to end, or with `flock -n`
-is refused, and no new test starts while it waits or runs. The host agent
-takes neither lock.
+is refused, and no new test starts while it waits or runs. `test-slot` finds
+the work that waits by its `flock` process, so wait for the lock with that
+command. The host agent takes neither lock.
 
 Measured on 2026-12-22 on the host (24 threads, 62 GB, the live server and
 other work beside), game 1.9.0.42, Everon, servers started together:
