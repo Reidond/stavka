@@ -644,6 +644,9 @@ class StavkaHqSquads
 
   void ObserveSquads(float now)
   {
+    // Not the squad's phase: while a player commands, a squad whose outside
+    // order has gone is idle, not suspended.
+    bool inControl = InControl(StavkaHq.ForFaction(faction));
     foreach (StavkaHqSquad squad : squads)
     {
       squad.arrived = false;
@@ -728,7 +731,7 @@ class StavkaHqSquads
         Log("no player has " + squad.id + " any more.");
         continue;
       }
-      if (squad.phase != "suspended") EndFlights(squad);
+      if (inControl) EndFlights(squad);
       if (squad.phase != "moving" || !squad.target) continue;
       float distance = vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin());
       if (squad.lastDistance < 0 || distance < squad.lastDistance - 5)
