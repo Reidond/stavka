@@ -200,10 +200,11 @@ and fighting.
 
 Run it on Arland with the rule commander, so it costs nothing. Do not grant AI.
 
-1. For each step set `max_groups` in `stavka.json` to 8, 12, 16 and then 20, which is
-   the addon's maximum. Set `manpower` to six times that plus 12: 60, 84, 108, 132.
-   The commander always keeps 12 in reserve, so the default of 48 pays for only six
-   squads at the start. Restart after each change.
+1. For each step set `max_groups` in `stavka.json` to 8 and then 12. Set `manpower` to
+   six times that plus 12: 60 and 84. The commander always keeps 12 in reserve, so the
+   default of 48 pays for only six squads at the start. Restart after each change.
+   More steps show nothing new: the addon never has more than ten whole squads of six,
+   half of the 128, so that players can hire soldiers.
 2. Four players join and stay near the fighting.
 3. Wait until the session page shows no more new squads. Let 3 minutes pass, then
    measure 10 minutes. Note the lowest number of squads alive in that time.
@@ -215,10 +216,10 @@ squad in ten is stuck.
 
 **The ceiling** is the largest number that passed twice. Write it on the
 [Workshop page](workshop-page.md) as "N squads of six, with P players connected", and
-in S8 in PRODUCT.md. If 20 passes, write "at least 20, the addon's maximum".
+in S8 in PRODUCT.md. If 12 passes, write "ten whole squads, the addon's maximum".
 
 The FIA counts toward the 128 too, and its patrols stop appearing when half of the
-limit is in use. So above ten squads the commander meets fewer patrols. Record
+limit is in use. So near ten squads the commander meets fewer patrols. Record
 `ai_max` with every step.
 
 ## After the tests
