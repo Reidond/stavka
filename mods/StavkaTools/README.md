@@ -480,6 +480,8 @@ would carry them. It checks that:
 - a base only players can take is not offered while no player is in the game,
   and is offered as `cannot_capture` while one is (a stand-in number, since the
   server has no client);
+- the label of a site says whether a base there brings its control point into
+  radio reach, by the distance between the two;
 - the label of a site that leads to such a base says so, and after one and two
   failed builds the labels of the sites toward that base say how many failed,
   and no others do.
