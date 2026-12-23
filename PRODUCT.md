@@ -568,8 +568,10 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   AI holds the seat. Everything else is refused.
 - It sees the options with the target's status and distance from the nearest
   base held, which options are control points, its live tasks with the squads'
-  reported activity, how many bases it holds, and its recent choices with the
-  game's answers. It gets no enemy positions.
+  reported activity, how many bases it holds and which of them have enemies near
+  or an enemy capture running, how many of the faction's players are in the
+  game, and its recent choices with the game's answers. It gets no enemy
+  positions. It has no task that defends a base.
 - It is asked early, about 10 s after its last call, when the options or the
   seat change, when a live task ends, and when the game refused its last choice.
 - The safety net is the game's own AI commander: without a grant the seat goes
