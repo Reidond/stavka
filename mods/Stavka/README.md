@@ -1639,6 +1639,27 @@ it did before. Each delivery logs one of `the empty truck at <pos> is turned
 from <n> to <m> degrees, its way out` and `the truck at <pos> starts as it
 stands: <why>`.
 
+**A truck shut in.** The game puts a headquarters' starting vehicles down
+wherever it finds room for one. At some headquarters the engineer truck then
+stands shut in by a house, trees and the others: at grid 075 088 the only way
+out led through a parked transport truck, and the truck hardly ever got away.
+So once per match, as soon as the vehicles are there, the same grid tells
+whether any way leads from the truck's place 160 m out (`Berths`). The navmesh
+does not know parked vehicles, nor does the driver AI's way, which leads into
+them; a navmesh ray goes through trees, but the driver AI goes round them,
+however far. So this grid leaves out the ground within 1.5 m of a vehicle and,
+off the road, within 2.8 m of a tree, as far as 60 m from the truck. If no way
+leads out, the truck changes places with the first of the other starting
+vehicles from whose place one does. Both must stand empty where the game put
+them, Stavka must be in control of the side, and no player may own one or be
+within 300 m; if that does not hold it is tried again until the first delivery
+takes the truck. The game itself put each of them where nothing stood within 6
+m, so either fits in the other's place. These vehicles come from the
+headquarters (`SpawnStartingVehicles`), not from the map's ambient vehicle
+points, so no spawn point misses the one it made. Logged: `the engineer truck
+at <pos> stood shut in; it changed places with <prefab> at <pos>, from where a
+way leads out`, or once `stands shut in, and so do the vehicles beside it`.
+
 **A jammed truck.** Elsewhere too a truck can stand nose against something. The
 driver AI backs off a few metres, drives into it again,
 and soon the stock `STUCK` orders the crew out. A crewed truck on its way, more

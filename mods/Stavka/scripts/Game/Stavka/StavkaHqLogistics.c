@@ -301,6 +301,27 @@ class StavkaHqDelivery
   string loadVerdict;
 }
 
+// Where a headquarters' engineer truck was put down, looked at once per match.
+class StavkaHqBerth
+{
+  string faction;
+  Vehicle truck;
+  vector from;
+  // The other starting vehicles, and the one whose place is read (-1: the truck's own).
+  ref array<Vehicle> others = {};
+  int next = -1;
+  ref StavkaHqSiteWay way;
+  bool told;
+  bool done;
+
+  void Read(vector place)
+  {
+    way = new StavkaHqSiteWay();
+    way.at = place;
+    way.standing = true;
+  }
+}
+
 class StavkaHqLogistics : StavkaHqTruckSource
 {
   static const ResourceName GET_IN_WAYPOINT = "{A201D854142CB8F0}PrefabsEditable/Auto/AI/Waypoints/E_AIWaypoint_GetInSelected.et";
@@ -433,6 +454,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   protected float m_JudgedAt = -1;
   // By faction: the navmesh around the place its truck stands on (Face).
   protected ref map<string, ref StavkaHqSiteWay> m_WaysOut = new map<string, ref StavkaHqSiteWay>();
+  // By headquarters: whether its engineer truck can get out (Berths).
+  protected ref map<IEntity, ref StavkaHqBerth> m_Berths = new map<IEntity, ref StavkaHqBerth>();
   protected ref map<string, ref StavkaHqDelivery> m_Deliveries = new map<string, ref StavkaHqDelivery>();
   // Task ids already answered with a reason: reported once, never retried.
   protected ref map<string, string> m_Refused = new map<string, string>();
@@ -629,10 +652,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return true;
     }
     float before = truck.GetYawPitchRoll()[0];
-    truck.Teleport(turned);
-    // As the game does when it spawns it: the wheels settle on the ground.
-    Physics physics = truck.GetPhysics();
-    if (physics) physics.SetVelocity("0 -0.1 0");
+    PutDown(truck, turned);
     Print(string.Format("[Stavka] Logistics: %1 task %2: the empty truck at %3 is turned from %4 to %5 degrees, its way out.", delivery.faction, delivery.taskId, truck.GetOrigin(), Math.Round(before), Math.Round(yaw)), LogLevel.NORMAL);
     return true;
   }
@@ -650,7 +670,121 @@ class StavkaHqLogistics : StavkaHqTruckSource
       way.Explore(paths, EXPLORE_MS);
       return;
     }
+    foreach (IEntity home, StavkaHqBerth berth : m_Berths)
+    {
+      if (berth.done || !berth.way || berth.way.explored) continue;
+      AIPathfindingComponent berthPaths = Paths(berth.truck);
+      if (!mesh || !berthPaths || !berth.way.Loaded(mesh, StavkaHqSquads.Now())) continue;
+      berth.way.Explore(berthPaths, EXPLORE_MS);
+      return;
+    }
     GetGame().GetCallqueue().Remove(Explore);
+  }
+
+  // The game puts a headquarters' starting vehicles down wherever it finds room
+  // for one. At some headquarters the engineer truck then stands shut in by a
+  // house, trees and the others, and the driver AI, who does not see parked
+  // vehicles, drives into them until the delivery is given up. So once per
+  // match, as soon as they are there, it is looked at whether any way leads from
+  // the truck's place; if none does, it changes places with the first of the
+  // others from whose place one does.
+  protected void Berths()
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    NavmeshWorldComponent mesh = StavkaHqSiteWay.Mesh();
+    if (!campaign || !campaign.GetBaseManager() || !mesh) return;
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (!base || !base.IsHQ() || !base.GetFaction() || !StavkaHq.ForFaction(base.GetFaction().GetFactionKey())) continue;
+      StavkaHqBerth berth = m_Berths.Get(base.GetOwner());
+      if (!berth)
+      {
+        berth = new StavkaHqBerth();
+        berth.faction = base.GetFaction().GetFactionKey();
+        array<IEntity> vehicles = {};
+        base.StavkaStartingVehicles(vehicles);
+        foreach (IEntity entity : vehicles)
+        {
+          Vehicle vehicle = Vehicle.Cast(entity);
+          if (!vehicle) continue;
+          if (!berth.truck && BoxFault(vehicle, false) == "") berth.truck = vehicle;
+          else berth.others.Insert(vehicle);
+        }
+        if (!berth.truck) continue;
+        berth.from = berth.truck.GetOrigin();
+        berth.Read(berth.from);
+        m_Berths.Set(base.GetOwner(), berth);
+      }
+      if (!berth.done) Berth(berth, mesh);
+    }
+  }
+
+  protected void Berth(StavkaHqBerth berth, NavmeshWorldComponent mesh)
+  {
+    // Somebody has it already, or it is on its way.
+    if (!berth.truck || Destroyed(berth.truck) || Claimed(berth.truck) || vector.DistanceXZ(berth.truck.GetOrigin(), berth.from) > 1)
+    {
+      berth.done = true;
+      return;
+    }
+    if (!berth.way.explored)
+    {
+      if (!berth.way.Loaded(mesh, StavkaHqSquads.Now())) return;
+      GetGame().GetCallqueue().Remove(Explore);
+      GetGame().GetCallqueue().CallLater(Explore, 1, true);
+      return;
+    }
+    string place = "[Stavka] Logistics: " + berth.faction + ": the engineer truck at " + berth.from.ToString();
+    if (!berth.way.Leads())
+    {
+      berth.next++;
+      while (berth.next < berth.others.Count() && !berth.others[berth.next]) berth.next++;
+      if (berth.next < berth.others.Count())
+      {
+        berth.Read(berth.others[berth.next].GetOrigin());
+        return;
+      }
+      berth.done = true;
+      Print(place + " stands shut in, and so do the vehicles beside it.", LogLevel.WARNING);
+      return;
+    }
+    if (berth.next < 0)
+    {
+      berth.done = true;
+      return;
+    }
+    if (!Allowed(berth.faction)) return;
+    Vehicle other = berth.others[berth.next];
+    string kept = "";
+    if (!other || Destroyed(other) || vector.DistanceXZ(other.GetOrigin(), berth.way.at) > 1) kept = "the vehicle whose place is better is gone";
+    else if (Manned(berth.truck) || Manned(other)) kept = "somebody is in it or in the vehicle whose place is better";
+    else if (PlayerOwned(berth.truck) || PlayerOwned(other)) kept = "a player has it or the vehicle whose place is better";
+    else if (PlayerNear(berth.truck, SEEN_METRES) || PlayerNear(other, SEEN_METRES)) kept = "a player is within " + SEEN_METRES.ToString() + " m";
+    // Until a delivery takes the truck it is tried again.
+    if (kept != "")
+    {
+      if (!berth.told) Print(place + " stands shut in, and stays there for now: " + kept + ".", LogLevel.WARNING);
+      berth.told = true;
+      return;
+    }
+    berth.done = true;
+    vector mine[4];
+    vector better[4];
+    berth.truck.GetTransform(mine);
+    other.GetTransform(better);
+    PutDown(berth.truck, better);
+    PutDown(other, mine);
+    Print(place + " stood shut in; it changed places with " + other.GetPrefabData().GetPrefabName() + " at " + berth.way.at.ToString() + ", from where a way leads out.", LogLevel.NORMAL);
+  }
+
+  protected static void PutDown(Vehicle vehicle, vector at[4])
+  {
+    vehicle.Teleport(at);
+    // As the game does when it spawns it: the wheels settle on the ground.
+    Physics physics = vehicle.GetPhysics();
+    if (physics) physics.SetVelocity("0 -0.1 0");
   }
 
   // Would the truck stand there clear of everything but itself, FIT_METRES to
@@ -867,6 +1001,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   {
     Follow();
     KeepTrucks();
+    Berths();
     array<string> keys = {};
     foreach (string key, StavkaHqDelivery delivery : m_Deliveries) keys.Insert(key);
     foreach (string key : keys)

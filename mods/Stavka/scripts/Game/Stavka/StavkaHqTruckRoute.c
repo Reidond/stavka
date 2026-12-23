@@ -31,6 +31,17 @@ class StavkaHqSiteWay
   static const float ROUGH = 3;
   static const float REST = 1.3;
   static const float OUT_METRES = 24;
+  // For Leads: vehicles and trees this near to the truck stand in its way.
+  static const float STANDS_METRES = 60;
+  // The truck's middle passes a vehicle this far from its side: half the
+  // truck's width and a little more.
+  static const float PASS = 1.5;
+  // And a tree this far from its trunk: the width the vehicle navmesh is made
+  // for (WalkableRadius 2.6). A ray over it goes through trees, but the driver
+  // AI goes round them, however far.
+  static const float PASS_TREE = 2.8;
+  // A cell with a vehicle or a tree in it.
+  static const int SHUT = -1;
 
   vector at;
   // 1: a way in; 2: no road near enough to tell; 0: not judged yet; -1: none.
@@ -41,6 +52,10 @@ class StavkaHqSiteWay
   ref array<vector> parks = {};
   // The cheapest ways from here to every cell, read bit by bit (Explore).
   bool explored;
+  // What stands around counts as well as the navmesh (Leads).
+  bool standing;
+  protected ref array<IEntity> m_Vehicles = {};
+  protected ref array<vector> m_Trees = {};
   protected ref array<vector> m_Spots = {};
   protected ref array<int> m_Marks = {};
   protected ref array<float> m_Costs = {};
@@ -176,13 +191,16 @@ class StavkaHqSiteWay
     {
       array<int> roads = {};
       RoadCells(side, m_Marks, roads);
+      if (standing) GetGame().GetWorld().QueryEntitiesBySphere(at, STANDS_METRES, AddStanding);
+      foreach (IEntity vehicle : m_Vehicles) ShutCells(side, vehicle.GetOrigin(), vehicle);
+      foreach (vector tree : m_Trees) ShutCells(side, tree, null);
       float nearest = CELL * 3;
       foreach (int index, vector spot : m_Spots)
       {
         m_Costs.Insert(float.MAX);
         m_Back.Insert(-1);
         m_Queued.Insert(false);
-        if (m_Marks[index] == 0 || vector.DistanceXZ(spot, at) >= nearest) continue;
+        if (m_Marks[index] <= 0 || vector.DistanceXZ(spot, at) >= nearest) continue;
         nearest = vector.DistanceXZ(spot, at);
         m_iStart = index;
       }
@@ -206,7 +224,9 @@ class StavkaHqSiteWay
         int besideB = cell % side + stepB[m];
         if (besideA < 0 || besideB < 0 || besideA >= side || besideB >= side) continue;
         int beside = besideA * side + besideB;
-        if (m_Marks[beside] == 0) continue;
+        if (m_Marks[beside] <= 0) continue;
+        // Not across the corner of what stands beside.
+        if (m >= 4 && (m_Marks[besideA * side + cell % side] == SHUT || m_Marks[(cell / side) * side + besideB] == SHUT)) continue;
         float cost = vector.Distance(m_Spots[cell], m_Spots[beside]);
         if (m_Marks[cell] != 2 || m_Marks[beside] != 2) cost *= ROUGH;
         cost += m_Costs[cell];
@@ -220,6 +240,61 @@ class StavkaHqSiteWay
       if (System.GetTickCount() - began >= budget) return;
     }
     explored = true;
+  }
+
+  // What stands around here. The navmesh does not know the vehicles, nor does
+  // the driver AI's way: it drives into them.
+  protected bool AddStanding(IEntity entity)
+  {
+    if (Tree.Cast(entity))
+    {
+      if (entity.GetPhysics()) m_Trees.Insert(entity.GetOrigin());
+      return true;
+    }
+    Vehicle vehicle = Vehicle.Cast(entity);
+    if (vehicle && vector.DistanceXZ(vehicle.GetOrigin(), at) > 1 && !m_Vehicles.Contains(vehicle)) m_Vehicles.Insert(vehicle);
+    return true;
+  }
+
+  // The cells this vehicle, or without one this tree, stands in or too near to.
+  // A road is wide enough beside its trees.
+  protected void ShutCells(int side, vector stands, IEntity vehicle)
+  {
+    int middleA = Math.Round((stands[0] - at[0]) / CELL) + HALF;
+    int middleB = Math.Round((stands[2] - at[2]) / CELL) + HALF;
+    int reach = 1;
+    if (vehicle) reach = 3;
+    for (int a = Math.Max(middleA - reach, 0); a <= Math.Min(middleA + reach, side - 1); a++)
+    {
+      for (int b = Math.Max(middleB - reach, 0); b <= Math.Min(middleB + reach, side - 1); b++)
+      {
+        int cell = a * side + b;
+        if (vector.DistanceXZ(m_Spots[cell], at) <= CELL) continue;
+        if (vehicle && Stands(vehicle, m_Spots[cell])) m_Marks[cell] = SHUT;
+        if (!vehicle && m_Marks[cell] != 2 && vector.DistanceXZ(m_Spots[cell], stands) < PASS_TREE) m_Marks[cell] = SHUT;
+      }
+    }
+  }
+
+  // The truck's middle cannot be at that spot for this vehicle.
+  protected static bool Stands(notnull IEntity vehicle, vector spot)
+  {
+    vector mins, maxs;
+    vehicle.GetBounds(mins, maxs);
+    vector local = vehicle.CoordToLocal(spot);
+    return local[0] > mins[0] - PASS && local[0] < maxs[0] + PASS && local[2] > mins[2] - PASS && local[2] < maxs[2] + PASS;
+  }
+
+  // Once explored: does any way from here lead off the grid?
+  bool Leads()
+  {
+    int side = HALF * 2 + 1;
+    foreach (int i, float cost : m_Costs)
+    {
+      if (cost == float.MAX) continue;
+      if (i / side == 0 || i % side == 0 || i / side == side - 1 || i % side == side - 1) return true;
+    }
+    return false;
   }
 
   // The point to face for the drive from here to the goal, once explored: the
