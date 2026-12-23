@@ -116,7 +116,7 @@ export interface Snap {
   readonly today: string;
   readonly usage: ReadonlyArray<UsageRow>;
   readonly probes: ReadonlyArray<ProbeRow>;
-  /** Of both, the calls whose cost was never learned: a restart or a timeout ended them. */
+  /** Of both, the calls whose cost was never learned: nobody read their answer. */
   readonly lost: { readonly calls: number; readonly spend_usd: number };
   /** The last install as the operator API has it. */
   readonly install: {

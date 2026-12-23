@@ -14,7 +14,7 @@
 //   `max_tokens` of the one without an answer. One not sent costs nothing.
 // - cap-remembers: what the provider charged a tier ends above its cap by less
 //   than one call, however often the service restarted or a call was lost.
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, calledAs, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -240,7 +240,7 @@ export default test<Act, State, { inference: typeof inference }>({
     if (act.op === "ask") w.state.dearest = Math.max(w.state.dearest, charged);
   },
   check(w) {
-    const { act, ask, probe, limit, dearest } = w.state;
+    const { ask, probe, limit, dearest } = w.state;
     const { usage, probes, lost } = w.snapshots.inference;
     const heavy = Object.entries(usage)
       .filter(([key]) => key.includes(` ${HEAVY} `))
@@ -257,12 +257,6 @@ export default test<Act, State, { inference: typeof inference }>({
     }
     if (limit !== null) {
       expect(ask.charged - limit < Math.max(1, dearest), "cap-remembers").toEqual(true);
-    }
-    const dropped = act !== null && act.op !== "cap" && /unanswered|halfway/.test(act.end);
-    if (dropped && lost.calls < ask.lost + probe.lost) {
-      knownBug("a-lost-connection-is-free", {
-        issue: "https://github.com/Reidond/stavka/issues/271",
-      });
     }
     expect(
       {

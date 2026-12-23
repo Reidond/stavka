@@ -71,6 +71,8 @@ class StavkaGroups
   static const ResourceName ANTENNA_USSR = "{5BA978B9D36641DD}Prefabs/Props/Military/Compositions/USSR/Antenna_01_USSR.et";
   static const ResourceName ANTENNA_US = "{CF4F7AEE0BFA7B25}Prefabs/Props/Military/Compositions/US/Antenna_01_US.et";
   static const float ANTENNA_RETRY_SECONDS = 30;
+  // No squad is despawned with a living player this near, in metres.
+  static const float DESPAWN_SIGHT = 300;
   // Set by the bridge: lift Conflict's player requirement for seizing once
   // the campaign exists.
   bool allowAISeizing;
@@ -97,6 +99,8 @@ class StavkaGroups
   ref array<int> answered = {};
   int forgotten;
   static const int SPAWN_COST = 6;
+  // The soldiers of one squad, the most any template has (ConfigureTemplates).
+  static const int SQUAD_SOLDIERS = 6;
   // Metres beyond an order's radius within which the leader still counts as
   // arrived: the engine completes a waypoint when any member is inside it.
   static const float ARRIVAL_MARGIN = 50;
@@ -418,6 +422,7 @@ class StavkaGroups
     if (command.kind == "despawn_group")
     {
       if (!managed.spawnedByStavka) { Result(command.id, "failed", "mission_group_cannot_be_deleted"); return; }
+      if (PlayerSees(managed)) { Result(command.id, "failed", "cannot_despawn_now"); return; }
       Cancel(managed, "despawned");
       DeleteGroup(managed);
       groups.Remove(command.groupId);
@@ -452,6 +457,39 @@ class StavkaGroups
     return false;
   }
 
+  // How many more soldiers the engine's active-AI limit has room for, by the
+  // rule of the HQ seat's squads (StavkaHqSquads.c): nothing above AI_SHARE of
+  // it, where the rest is for soldiers players hire and lead, and the
+  // commander's own squads at most what both seats may have, half of it. A
+  // squad still forming up counts whole.
+  int AIRoom()
+  {
+    AIWorld aiWorld = GetGame().GetAIWorld();
+    // What a barracks asks (SCR_SpawnerAIGroupManagerComponent.IsAtAILimit).
+    if (!aiWorld || !aiWorld.CanActivateGroup(null)) return 0;
+    int commanded, forming;
+    foreach (string id, StavkaManagedGroup managed : groups)
+    {
+      if (!managed.entity) continue;
+      int soldiers = managed.entity.GetAgentsCount();
+      commanded += soldiers;
+      if (managed.pendingKind == "spawn_group" && !managed.pendingCommand.IsEmpty()) forming += Math.Max(0, SQUAD_SOLDIERS - soldiers);
+    }
+    float limit = aiWorld.GetLimitOfActiveAIs();
+    float room = Math.Min(limit * StavkaHqSquads.AI_SHARE - aiWorld.GetCurrentNumOfActiveAIs(), limit * 2 * StavkaHqSquads.SEAT_SHARE - commanded);
+    return Math.Max(0, Math.Floor(room - forming));
+  }
+
+  // The cap the Commander is told: the profile's, or less while the engine's
+  // limit has no room for that many, so it does not ask for a squad that would
+  // be refused. The HQ seat's squads are not in this registry.
+  int SquadCap()
+  {
+    if (hq) return config.maxGroups;
+    int fit = AIRoom() / SQUAD_SOLDIERS;
+    return Math.Min(config.maxGroups, groups.Count() + fit);
+  }
+
   void Spawn(StavkaCommand command)
   {
     if ((!command.faction.IsEmpty() && command.faction != config.faction) || !config.templates.Contains(command.templateName))
@@ -461,6 +499,7 @@ class StavkaGroups
     int cost = SPAWN_COST;
     if (groups.Count() >= config.maxGroups || config.manpower < cost)
     { Result(command.id, "failed", "reinforcement_limit"); return; }
+    if (AIRoom() < SQUAD_SOLDIERS) { Result(command.id, "failed", "ai_limit"); return; }
     vector position;
     if (!GroundPosition(command.position, position)) { Result(command.id, "failed", "invalid_position"); return; }
     vector asked = position;
@@ -1087,6 +1126,36 @@ class StavkaGroups
       if (vector.DistanceXZ(base.GetOwner().GetOrigin(), position) <= radius) return id;
     }
     return "";
+  }
+
+  // The characters players control now, of either side.
+  void PlayerBodies(notnull array<IEntity> bodies)
+  {
+    PlayerManager players = GetGame().GetPlayerManager();
+    array<int> ids = {};
+    players.GetPlayers(ids);
+    foreach (int id : ids)
+    {
+      IEntity body = players.GetPlayerControlledEntity(id);
+      if (body) bodies.Insert(body);
+    }
+  }
+
+  // Whether a living player is near enough to a soldier of the squad to see
+  // them vanish.
+  bool PlayerSees(StavkaManagedGroup managed)
+  {
+    array<IEntity> bodies = {};
+    PlayerBodies(bodies);
+    foreach (IEntity body : bodies)
+    {
+      if (!Alive(body)) continue;
+      foreach (IEntity member : managed.members)
+      {
+        if (member && Alive(member) && vector.Distance(body.GetOrigin(), member.GetOrigin()) <= DESPAWN_SIGHT) return true;
+      }
+    }
+    return false;
   }
 
   // Whether one of the commander's squads stands at the base: within the

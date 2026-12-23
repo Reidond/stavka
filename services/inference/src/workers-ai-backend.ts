@@ -96,6 +96,10 @@ const REGION_REFUSED =
 const BALANCE_EMPTY = /\bbilling_error\b|\binsufficient balance\b/i;
 const PROVIDER_RATE_LIMIT = /\brate_limit_error\b/;
 const PROVIDER_KEY_REJECTED = /\bauthentication_error\b/;
+// The name of what the binding throws for an answered HTTP error, whatever its
+// text. When the connection is lost before the whole answer has come, it throws
+// the runtime's own `Error: Network connection lost.` (workerd's `ai-api.ts`).
+const ANSWERED = "InferenceUpstreamError";
 
 /** What the owner can do, then what the provider said, within the result's limit. */
 const explained = (advice: string, raw: string): string =>
@@ -158,7 +162,8 @@ export const backendErrorFromThrown = (thrown: unknown): BackendError => {
     return new BackendUnauthenticated({ message });
   }
   if (/timed? ?out/i.test(raw)) return new BackendTimeout({ message });
-  return new BackendFailed({ message });
+  if (thrown instanceof Error && thrown.name === ANSWERED) return new BackendFailed({ message });
+  return new BackendFailed({ message, answered: false });
 };
 
 // --- Jev --------------------------------------------------------------------

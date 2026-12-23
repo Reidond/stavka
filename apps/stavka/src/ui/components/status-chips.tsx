@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { alarmView } from "../alarm-view";
 import { usd, utcDay } from "../format";
 import { useNow, usePolled } from "../hooks";
 import { bridgeView, serverTone } from "../host-view";
@@ -13,6 +14,8 @@ import { sessionGroups } from "../session-view";
 const SESSIONS_MS = 10_000;
 const HOST_MS = 15_000;
 const SPEND_MS = 60_000;
+/** Each check asks the host for its doctor's report. */
+const ALARM_MS = 30_000;
 
 const frame: Record<"quiet" | "warn" | "bad", string> = {
   quiet: "border-line",
@@ -53,6 +56,15 @@ export function useHostGlance() {
   // The server can run for hours after its bridge gave up: no session is live then.
   const bridgeStopped = status?.reachable === true ? bridgeView(status.server).stopped : null;
   return { status, bridgeStopped, refresh: host.refresh };
+}
+
+/** What the alarm's last check found; `undefined` while it could not be made. */
+export function useAlarm() {
+  const alarm = usePolled("bar/alarm", (api) => api.alarm.get(), ALARM_MS);
+  return {
+    view: alarm.data === undefined || alarm.error !== undefined ? undefined : alarmView(alarm.data),
+    refresh: alarm.refresh,
+  };
 }
 
 /** Share the sessions and the spend between the dashboard and the header. */
@@ -124,6 +136,17 @@ function HostChip() {
   );
 }
 
+/** Only while something is wrong: the Sessions page says what. */
+function AlarmChip() {
+  const { view } = useAlarm();
+  if (view === undefined || view.troubles.length === 0) return null;
+  return (
+    <Chip to="/" label="Alarm" tone="red" frame="bad" title={view.title}>
+      {view.troubles.length}
+    </Chip>
+  );
+}
+
 /**
  * A failed read shows a dash, never a stale number as if fresh. The Host page
  * reads the server itself and more often: beside it the host's chip could only
@@ -140,6 +163,7 @@ export function StatusChips({ host }: { readonly host: boolean }) {
 
   return (
     <>
+      <AlarmChip />
       <Chip
         to="/"
         label="Sessions"

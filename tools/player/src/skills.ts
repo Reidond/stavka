@@ -1,7 +1,7 @@
 import { Clock, Effect } from "effect";
 
 import { type Failure, SkillFailed } from "./failure";
-import { mapHeader, taskPanel } from "./glance";
+import { mapHeader, taskPanel, wheelTop } from "./glance";
 import type { Body, Play } from "./play";
 import { distance, type Near, type Place, type Player, type World } from "./report";
 import { aim, walk } from "./steer";
@@ -249,10 +249,12 @@ const soldierOf = (play: Play, wanted: (thing: Near) => boolean) =>
 const onSoldier = (
   play: Play,
   skill: string,
+  item: "recruit" | "remove",
   wanted: (thing: Near) => boolean,
   so: (recruits: number) => boolean,
 ) =>
   Effect.gen(function* () {
+    let top: string | undefined;
     for (let attempt = 1; attempt <= TRIES; attempt++) {
       const soldier = yield* soldierOf(play, wanted);
       if (soldier === undefined) {
@@ -274,7 +276,12 @@ const onSoldier = (
       if (distance(before, at) > 0.5) continue;
       yield* aim(play, [at[0], at[1] + CHEST, at[2]]);
       yield* play.act("key grave", "wait 450", "turn 0 -160 200", "wait 250");
-      yield* play.see(`${skill.replaceAll(" ", "-")}-${attempt}`, { width: 640 });
+      // Aimed past the soldier, the wheel's top item is another order: that one is not given.
+      top = yield* play.look(`${skill}-${attempt}`, wheelTop);
+      if (top !== undefined && top !== item) {
+        if (top !== "no_menu") yield* play.act("key grave", "wait 300");
+        continue;
+      }
       yield* play.act("click left 150");
       const { ok, value } = yield* until(play.player, ({ group }) => so(group?.recruits ?? 0), 2.5);
       yield* play.note({ what: "check", skill, ok, attempt, recruits: value.group?.recruits ?? 0 });
@@ -283,7 +290,7 @@ const onSoldier = (
     const picture = yield* play.see(`failed-${skill.replaceAll(" ", "-")}`);
     return yield* new SkillFailed({
       skill,
-      message: `the group did not change in ${TRIES} tries; picture ${picture}`,
+      message: `the group did not change in ${TRIES} tries${top === undefined ? "" : `, the wheel's top item read '${top}'`}; picture ${picture}`,
     });
   });
 
@@ -293,6 +300,7 @@ export const recruit = (play: Play) =>
     const before = (yield* play.player).group?.recruits ?? 0;
     return yield* onSoldier(
       play,
+      "recruit",
       "recruit",
       (thing) => (thing.squad ?? "") !== "" && thing.recruited !== true,
       (recruits) => recruits > before,
@@ -309,6 +317,7 @@ export const dismiss = (play: Play) =>
     return yield* onSoldier(
       play,
       "dismiss",
+      "remove",
       (thing) => thing.recruited === true,
       (recruits) => recruits < before,
     );
