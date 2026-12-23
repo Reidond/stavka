@@ -395,9 +395,10 @@ const CASES: Readonly<Record<string, Case>> = {
     never: ["In control"],
   }),
   "sessions without a live grant": sessions(
+    // The second has a grant, for its own mission alone, and that is over.
     [
       { ...LIVE, grant: null },
-      { ...LIVE, session_id: "over", mission_ended: true, grant: { later_missions: false } },
+      { ...LIVE, session_id: "over", mission_ended: true },
     ],
     [],
     { says: ["Live now"], withholds: ["Stop all AI"] },
