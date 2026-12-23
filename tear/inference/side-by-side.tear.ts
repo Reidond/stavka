@@ -12,8 +12,6 @@
 // - a-cap-is-for-one-tier: the tier with room is always answered, and a call
 //   that is alone on the other one is too, until that one's own spend has
 //   reached its cap, whatever the first tier spends or has open.
-// - our-cap-is-not-the-providers: the Models page does not take a refusal of
-//   our own for one of the provider, which answered every call it got.
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
@@ -169,11 +167,7 @@ export default test<Act, State, { inference: typeof inference }>({
   check(w) {
     const { limit, dearest, untilMidnight, step } = w.state;
     if (limit === null || step !== w.step) return;
-    const { usage, headroom, providers } = w.snapshots.inference;
-    expect(
-      Object.values(providers).filter((outcome) => outcome !== "ok"),
-      "our-cap-is-not-the-providers",
-    ).toEqual([]);
+    const { usage, headroom } = w.snapshots.inference;
     const spent = Object.entries(usage)
       .filter(([key]) => key.includes(` ${HEAVY} `))
       .reduce((sum, [, row]) => sum + row.spend_nano_usd, 0);

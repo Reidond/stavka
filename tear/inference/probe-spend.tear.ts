@@ -10,6 +10,8 @@
 // - priced-only: a model without a price is not probed.
 // - probes-are-one-call: one whose reply is of no use is `invalid` and is not
 //   asked again, as a decision would be; it is paid for like the others.
+// - our-cap-is-not-the-providers: the Models page does not take a refusal of
+//   our own for one of the provider, which answered every probe it got.
 import { assert, type Choice, choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
@@ -209,6 +211,11 @@ export default test<Act, State, { inference: typeof inference }>({
   },
   check(w) {
     const { seen, since, dearest } = w.state;
+    const lines = Object.values(w.snapshots.inference.providers);
+    expect(
+      lines.filter((outcome) => outcome !== "ok"),
+      "our-cap-is-not-the-providers",
+    ).toEqual([]);
     // An earlier trial may have reached the cap with a dearer probe than this one's.
     if (seen === null || since.calls === 0) return;
     const over = seen.spend + since.spend - CAP_NANO;
