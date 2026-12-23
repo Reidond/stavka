@@ -33,13 +33,13 @@ const HOLDERS = {
 } as const;
 type Holder = keyof typeof HOLDERS;
 
-/** Too many for three squads of six, too. */
-const DEFENDERS = 10;
+/** Too many for four squads of six, too. */
+const DEFENDERS = 13;
 
 interface Act {
   readonly at: keyof typeof PLACES;
-  /** Of two squads one attacks, of five three. */
-  readonly squads: 2 | 5;
+  /** Of two squads one attacks, of six four: enough for two to go to each base. */
+  readonly squads: 2 | 6;
   readonly airport: Holder;
   readonly farm: Holder;
   /** The base where the defenders are seen. */
@@ -73,7 +73,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({ game: newGame(), born: 0, now: null, squads: [], defended: [] }),
   choices: ({ state }): Choice<Act>[] =>
     (Object.keys(PLACES) as Act["at"][]).flatMap((at) =>
-      ([2, 5] as const).flatMap((squads) =>
+      ([2, 6] as const).flatMap((squads) =>
         (Object.keys(HOLDERS) as Holder[]).flatMap((airport) =>
           (Object.keys(HOLDERS) as Holder[]).flatMap((farm) =>
             [
@@ -144,7 +144,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       const first = nearest(PLACES[now.at], empty);
       assert(attacked.length === 1 && attacked[0] === first, "the-nearest-empty-base-first", says);
     }
-    if (now.squads === 5 && now.at === "between" && empty.length === 2) {
+    if (now.squads === 6 && now.at === "between" && empty.length === 2) {
       assert(new Set(attacked).size === 2, "bases-as-near-are-attacked-at-once", says);
     }
     const [target] = open;
