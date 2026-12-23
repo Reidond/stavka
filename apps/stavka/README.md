@@ -42,10 +42,10 @@ actions, so that the grant can be revoked.
 `Stop all AI` ends the grants of every session at once. It is a component of its own
 (`src/ui/components/stop-all-ai.tsx`) in two places: the head of the Sessions page, and the top bar of
 every other page, so also above the war room. It is there while the list of sessions shows a live
-grant, which the bar reads every ten seconds, and when that list could not be read at all. Its dialog
-says what goes on (the game) and what is still paid for. It stays open with the result: each session
-that stopped and what its grant had used, and apart from those each session that did not, with
-`Try again`.
+grant, which the bar reads every ten seconds, and while the last read of that list failed: a grant may
+have been given since the one before. Its dialog says what goes on (the game) and what is still paid
+for. It stays open with the result: each session that stopped and what its grant had used, and apart
+from those each session that did not, with `Try again`.
 
 `Forget session` removes a session whose game is not connected: everything the Commander stored of
 it (decisions, commands and receipts, log, debrief, earlier matches, map, grant) and its row in the list. Its dialog

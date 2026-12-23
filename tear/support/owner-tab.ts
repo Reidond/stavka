@@ -30,8 +30,13 @@ export type Requests = "all" | "writes" | "usage";
 export type Call =
   /** A mission starts: the first one, or the next epoch over the running one. The tab shows it on return. */
   | { readonly as: "mission"; readonly seat: Seat }
-  /** The owner grants AI for the running mission, or the later ones too, from elsewhere. */
-  | { readonly as: "grant"; readonly later?: true; readonly lastsMs?: number }
+  /** The owner grants AI for the running mission, or the later ones too, from elsewhere; `unseen`: the tab need not show it. */
+  | {
+      readonly as: "grant";
+      readonly later?: true;
+      readonly lastsMs?: number;
+      readonly unseen?: true;
+    }
   /** The owner takes the grant back, from elsewhere. */
   | { readonly as: "revoke" }
   /** The Commander's object for the session, or for the list of sessions, fails every call from now on; `null`: none. */
@@ -330,7 +335,9 @@ export const ownerTabHost = (
               ...(call.later === true ? { later_missions: true } : {}),
             }),
           );
-          await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
+          if (call.unseen !== true) {
+            await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
+          }
           return true;
         case "revoke":
           await accepted(

@@ -798,8 +798,9 @@ The shell shows the deployed commit and warns when the three services differ, an
 alarm has something to say. The app makes the alarm's check every two minutes on its own; a
 monitor in the Cloudflare account can send the owner an e-mail when it fails
 (`apps/stavka/README.md`, "The alarm").
-While a grant is live, `Stop all AI` (section 5.3) is in the head of the Sessions
-page and in the top bar of every other page.
+While a grant is live, or the list of sessions cannot be read, `Stop all AI`
+(section 5.3) is in the head of the Sessions page and in the top bar of every
+other page.
 
 There is one origin. Test sessions are separated by `session_id` and by AI
 being off until granted, not by a staging hostname: the addon refuses any

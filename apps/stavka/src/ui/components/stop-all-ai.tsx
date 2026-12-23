@@ -35,9 +35,9 @@ function Result(props: { readonly result: StoppedAi }) {
 
 /**
  * "Stop all AI": ends the grants of every session, after a dialog that says
- * what goes on. It is there while a grant is live, and when the sessions could
- * not be read at all: then nobody knows that none is. Its dialog stays open
- * with what was stopped, though the button behind it has gone.
+ * what goes on. It is there while a grant is live, and when the last read of
+ * the sessions failed: one may have been given since the read before. Its
+ * dialog stays open with what was stopped, though the button behind it has gone.
  */
 export function StopAllAi(props: { readonly sessions: Polled<SessionList>; readonly now: number }) {
   const { sessions, now } = props;
@@ -51,9 +51,7 @@ export function StopAllAi(props: { readonly sessions: Polled<SessionList>; reado
     },
   );
   const wanted =
-    sessions.data === undefined
-      ? sessions.error !== undefined
-      : grantedSessions(sessions.data.sessions, now).length > 0;
+    sessions.error !== undefined || grantedSessions(sessions.data?.sessions ?? [], now).length > 0;
   const shown = wanted || open;
 
   const before = useRef(shown);

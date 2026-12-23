@@ -5,8 +5,9 @@
 // fail every call.
 //
 // - offered-while-live: once the page has read the list of sessions again, the
-//   button is there when a grant is live and only then, on both pages. While
-//   the list cannot be read it may be there without one.
+//   button is there when a grant is live, or when that read failed, and only
+//   then, on both pages. A grant made while the list cannot be read is one the
+//   page does not know of.
 // - sent-when-confirmed: one stop is sent for each confirmation, none before.
 // - says-what-goes-on: the dialog says that the game goes on, and what is still paid for.
 // - told-what-stopped: after a stop the dialog names the session with the
@@ -54,6 +55,8 @@ interface State {
 const STOP = "Stop all AI";
 /** The link on each of the two pages that leads to the other. */
 const other = (path: string): string => (path === "/" ? "Open war room" : "Sessions");
+/** What the Sessions page says when its last read of the list failed; the bar's chip shows a dash. */
+const UNREAD = /Session data is out of date|Sessions could not be read/;
 /** Above the bar's ten seconds between two reads. */
 const READ_AGAIN_MS = 12_000;
 /** Above the longest pause after reads that failed. */
@@ -97,9 +100,9 @@ export default test<Act, State, { page: typeof page }>({
     }
     if (!state.read) return [choice<Act>({ op: "wait" })];
     return [
-      ...(state.broken !== null || state.granted ? [] : [choice<Act>({ op: "grant" }, 6)]),
+      ...(state.broken === "session" || state.granted ? [] : [choice<Act>({ op: "grant" }, 6)]),
       // Above all while the button has the focus, after "Cancel": it goes with the grant.
-      ...(state.broken === null && state.granted
+      ...(state.broken !== "session" && state.granted
         ? [choice<Act>({ op: "revoke" }, snap.look.focus === STOP ? 6 : 1)]
         : []),
       ...(controls.includes(STOP) ? [choice<Act>({ op: "press", name: STOP }, 6)] : []),
@@ -122,13 +125,13 @@ export default test<Act, State, { page: typeof page }>({
       case "grant":
         state.granted = true;
         state.read = false;
-        return send({ as: "grant" });
+        return send({ as: "grant", ...(state.broken === "list" ? { unseen: true } : {}) });
       case "revoke":
         state.granted = false;
         state.read = false;
         return send({ as: "revoke" });
       case "go":
-        state.read = !state.granted;
+        state.read = !state.granted && state.broken !== "list";
         return send({ as: "press", name: other((w.snapshots.page as Snap).look.path) });
       case "broken":
         state.broken = action.broken;
@@ -171,10 +174,13 @@ export default test<Act, State, { page: typeof page }>({
     ).toEqual({ methods: state.confirmed === 0 ? "" : "DELETE", stops: state.confirmed });
     if (state.read && dialog === null) {
       const offered = controls.includes(STOP);
+      const wanted = state.granted || state.broken === "list";
+      // On a slow machine a read can also fail by the page's own time limit.
+      const failed = UNREAD.test(look.text) || controls.includes("Sessions—");
       assert(
-        offered === state.granted || (offered && state.broken === "list"),
+        offered === wanted || (offered && failed),
         "offered-while-live",
-        `on ${look.path} a grant ${state.granted ? "is" : "is not"} live, and the page offers ${controls.join(", ")}`,
+        `on ${look.path} a grant ${state.granted ? "is" : "is not"} live, the list ${state.broken === "list" ? "cannot" : "can"} be read, and the page offers ${controls.join(", ")}`,
       );
     }
     assert(
