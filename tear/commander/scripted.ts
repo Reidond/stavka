@@ -19,9 +19,14 @@ const claude = (decision: unknown) => ({
  */
 export const LATE_MS = 1_200;
 
-/** Every sergeant answers `label`. */
-export const sergeants = (label: string, confidence = 0.9, delayMs = 0): ScriptEntry => {
-  const answers: Record<string, unknown> = { "triage.early": { type: "noul", noul: 0.1 } };
+/** Every sergeant answers `label`; `news`: how sure it is that the general should know. */
+export const sergeants = (
+  label: string,
+  confidence = 0.9,
+  delayMs = 0,
+  news = 0.1,
+): ScriptEntry => {
+  const answers: Record<string, unknown> = { "triage.early": { type: "noul", noul: news } };
   for (let index = 0; index < 6; index += 1) {
     answers[`g${index}.action`] = {
       type: "choice",

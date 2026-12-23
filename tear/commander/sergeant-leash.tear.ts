@@ -3,15 +3,17 @@
 // leash (400 m from the objective of the squad's order) bounds where a press
 // or a flank may lead, not whether the squad may stop or withdraw. The squad
 // here was ordered by the general to take the airport and meets the enemy
-// 500 m short of it, farther from the airport than the leash, and farther
-// still from the headquarters it would fall back to. Its sergeant answers
-// "hold" or "fall back" with confidence; the provider's answers are scripted,
-// because a sergeant's call is cancelled after 2 s.
+// 420 m short of it, farther from the airport than the leash; the headquarters
+// it would fall back to is farther still from the airport, and farther from
+// the squad than the airport is. Its sergeant answers "hold" or "fall back"
+// with confidence; the provider's answers are scripted, because a sergeant's
+// call is cancelled after 2 s.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { FACTION } from "../support/stack.ts";
-import { fullTick, type Group, OBJECTIVES, type Receipt } from "../support/wire.ts";
+import { type Detail, fullTick, type Group, OBJECTIVES, type Receipt } from "../support/wire.ts";
+import { ordered } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { script } from "./scripted.ts";
 
@@ -22,6 +24,7 @@ type Act =
   | { readonly op: "script"; readonly label: Label }
   | { readonly op: "tick"; readonly contact: boolean }
   | { readonly op: "grant" }
+  /** The Commander asks its sergeants a second after the news. */
   | { readonly op: "wait" };
 
 interface State {
@@ -32,14 +35,14 @@ interface State {
   unaccepted: string[];
 }
 
-const AIRPORT = OBJECTIVES[1].position;
+const [HQ, { position: AIRPORT }] = OBJECTIVES;
 
-/** One squad on its way to the airport, 500 m east of it, in a fight. */
+/** One squad on its way to the airport, 420 m west of it, in a fight. */
 const SQUAD: Group = {
   id: "g-alpha",
   faction: FACTION,
   template: "infantry_squad",
-  position: [AIRPORT[0] + 500, AIRPORT[1], AIRPORT[2]],
+  position: [526.642, AIRPORT[1], AIRPORT[2]],
   strength: { current: 6, max: 6 },
   behavior: "native",
   status: "engaged",
@@ -52,7 +55,7 @@ const ENEMIES = [0, 1, 2].map((index) => ({
   type: "infantry",
   estimated_count: 1,
   last_known_position: [
-    SQUAD.position[0] + 80 + index * 4,
+    SQUAD.position[0] - 80 - index * 4,
     SQUAD.position[1],
     SQUAD.position[2] - 60,
   ],
@@ -90,13 +93,11 @@ export default test<Act, State, { stavka: typeof stack }>({
         choice<Act>({ op: "script", label: "fall_back" }),
       ];
     }
-    const out: Choice<Act>[] = [
-      choice<Act>({ op: "tick", contact: true }, 4),
-      choice<Act>({ op: "tick", contact: false }, 1),
-      choice<Act>({ op: "wait" }, 1),
-    ];
-    if (state.game.acked !== null && !state.granted) out.push(choice<Act>({ op: "grant" }, 4));
-    return out;
+    const quiet = choice<Act>({ op: "tick", contact: false });
+    if (state.game.acked === null) return [quiet];
+    // The general orders the attack first; the enemy is met on the way.
+    if (!state.granted) return [quiet, choice<Act>({ op: "grant" }, 4)];
+    return [quiet, choice<Act>({ op: "tick", contact: true }, 4), choice<Act>({ op: "wait" }, 2)];
   },
   act(w, action) {
     const { state } = w;
@@ -108,7 +109,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         state.scripted = true;
         return send({ as: "wait", ms: 0, provider: script(ATTACK, action.label) });
       case "wait":
-        return send({ as: "wait", ms: 400 });
+        return send({ as: "wait", ms: 1_050 });
       case "grant":
         state.granted = true;
         return send({
@@ -136,10 +137,19 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answered = acknowledged(state.game, call, answer as { status: number; body: unknown });
     for (const command of answered?.commands ?? []) state.unaccepted.push(command.command_id);
-    const detail = w.snapshots.stavka.detail as {
-      readonly decisions?: ReadonlyArray<{ readonly id: string; readonly actor: string }>;
-    } | null;
-    for (const decision of detail?.decisions ?? []) {
+    const detail = w.snapshots.stavka.detail as Detail | null;
+    if (detail === null) return;
+    // Only a sergeant moves a squad here.
+    for (const { command_id: id, order } of ordered(detail)) {
+      if (order.command.type !== "move_group") continue;
+      const to = JSON.stringify(order.command.params["destination"]);
+      assert(
+        to === JSON.stringify(HQ.position),
+        "a-squad-falls-back-to-ground-the-faction-holds",
+        `${id} withdraws the squad to ${to}`,
+      );
+    }
+    for (const decision of detail.decisions) {
       if (decision.actor !== "sergeant") continue;
       const refusal = /outside_leash: (hold|fall_back)/.exec(JSON.stringify(decision));
       assert(

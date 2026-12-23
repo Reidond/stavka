@@ -7,7 +7,7 @@
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { type Detail, disconnect } from "../support/wire.ts";
+import { type Detail, disconnect, sequence } from "../support/wire.ts";
 import { full } from "./field.ts";
 import { acknowledged, type Game, newGame, SQUADS } from "./game.ts";
 import { grantShown } from "./llm.ts";
@@ -73,17 +73,28 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     if (state.game.acked === null) return [choice<Act>({ op: "tick" })];
     const out: Choice<Act>[] = [];
-    if (state.over === null) {
-      out.push(
-        choice<Act>({ op: "tick" }),
-        choice<Act>({ op: "grant", budget: 1, short: false }),
-        choice<Act>({ op: "grant", budget: 3, short: false }),
-        choice<Act>({ op: "grant", budget: 3, short: true }),
-        choice<Act>({ op: "stop", how: "game" }),
-      );
-    } else out.push(choice<Act>({ op: "rewrite" }, 2));
-    if (!state.left) out.push(choice<Act>({ op: "stop", how: "leaves" }, 2));
-    out.push(choice<Act>({ op: "stop", how: "owner" }));
+    // An interim debrief still being written when the end comes is answered next.
+    const { over } = state;
+    const late = w.calls.filter(
+      (call) => over !== null && tierOf(call) === "heavy" && sequence(call.id) <= over.at,
+    );
+    if (late.length > 0) {
+      return late.map(({ id: call }) => choice<Act>({ op: "answer", call, well: true }));
+    }
+    if (over === null) {
+      out.push(choice<Act>({ op: "tick" }), choice<Act>({ op: "stop", how: "game" }));
+      if (!state.granted) {
+        out.push(
+          choice<Act>({ op: "grant", budget: 1, short: false }, 3),
+          choice<Act>({ op: "grant", budget: 3, short: false }, 4),
+          choice<Act>({ op: "grant", budget: 3, short: true }),
+        );
+      }
+    } else out.push(choice<Act>({ op: "rewrite" }, 5));
+    const leaving = state.granted && over === null ? 8 : 2;
+    if (!state.left) out.push(choice<Act>({ op: "stop", how: "leaves" }, leaving));
+    const interim = over === null && w.calls.some((call) => tierOf(call) === "heavy");
+    out.push(choice<Act>({ op: "stop", how: "owner" }, interim ? 12 : 1));
     for (const call of w.calls) {
       const well = choice<Act>({ op: "answer", call: call.id, well: true }, 2);
       out.push(...(tierOf(call) === "heavy" ? [well] : []));
@@ -137,7 +148,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       case "answer": {
         const open = w.calls.find((call) => call.id === action.call);
         if (open === undefined) return;
-        const good = tierOf(open) === "heavy" ? debrief() : decision([]);
+        // Each text says which call wrote it.
+        const good =
+          tierOf(open) === "heavy" ? debrief(`# Debrief ${sequence(open.id)}`) : decision([]);
         w.services["llm"]?.reply(open.id, action.well ? good : outage());
       }
     }
@@ -182,6 +195,12 @@ export default test<Act, State, { stavka: typeof stack }>({
     );
     const writing = w.calls.some((call) => tierOf(call) === "heavy");
     const told = shown.model !== null || shown.without_model !== undefined;
+    const by = /^# Debrief (\d+)/.exec(shown.markdown ?? "");
+    assert(
+      by === null || Number(by[1]) > over.at,
+      "a-late-interim-text-is-not-the-final-debrief",
+      `the debrief shown after the end is the answer to llm#${String(by?.[1])}, asked before it`,
+    );
     assert(
       shown.cause === over.cause &&
         (writing ||

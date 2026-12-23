@@ -3,11 +3,11 @@
 // grant stands, has requests left and has not expired, and the owner did not
 // switch it off; in every other case the rule commander, which orders the
 // squads at once. The owner can switch the general on only when a grant pays
-// for it.
+// for it, and no switch gives back a request already used.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { type Detail, type Group, group } from "../support/wire.ts";
+import { type Detail, type Group, group, sequence } from "../support/wire.ts";
 import { full, newestOrder } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS, grantShown, type OpenCall } from "./llm.ts";
@@ -31,6 +31,10 @@ interface State {
   off: boolean;
   /** Whether a grant paid for the general just before this step; `null`: its last request was open. */
   paid: boolean | null;
+  /** The requests used when the owner switched the general on or off in this step; else 0. */
+  used: number;
+  /** The newest model call when this step began. */
+  top: number;
 }
 
 const SHORT_MS = 400;
@@ -56,7 +60,7 @@ const pays = (w: {
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-who-decides",
-  maxSteps: 10,
+  maxSteps: 8,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
@@ -66,6 +70,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     grant: "none",
     off: false,
     paid: false,
+    used: 0,
+    top: 0,
   }),
   choices(w): Choice<Act>[] {
     const { state } = w;
@@ -96,6 +102,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.hosts.stavka.send(call);
     };
     state.paid = pays(w);
+    state.used = 0;
+    state.top = Math.max(state.top, ...w.calls.map((call) => sequence(call.id)));
     switch (action.op) {
       case "tick":
         state.squads = [group(`g-${state.born}`), group(`g-${state.born + 1}`, 1)];
@@ -114,6 +122,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           state.grant = "none";
           return send({ as: "operator", method: "DELETE", path: "{session}/grant" });
         }
+        state.used = grantShown(w.snapshots.stavka.detail)?.requests_used ?? 0;
         const body = { mode: action.does };
         return send({ as: "operator", method: "PUT", path: "{session}/mode", body });
       }
@@ -163,6 +172,19 @@ export default test<Act, State, { stavka: typeof stack }>({
       mode === decider && (shown === null) === (state.grant === "none"),
       "the-war-room-says-who-decides",
       `the session is ${mode} and shows ${shown === null ? "no grant" : `${shown.requests_used} of ${shown.request_budget} requests used`}; the grant is ${state.grant} and the owner ${state.off ? "switched the general off" : "left the general on"}`,
+    );
+    assert(
+      shown === null || shown.requests_used >= state.used,
+      "a-switch-gives-no-request-back",
+      `the owner switched the general on or off and requests_used went from ${state.used} to ${shown?.requests_used}`,
+    );
+    const asked = w.calls.filter(
+      (call) => sequence(call.id) > state.top && tierOf(call) === "general",
+    );
+    assert(
+      paid || state.paid !== false || asked.length === 0,
+      "nobody-asks-a-general-no-grant-pays-for",
+      `${asked.map((call) => call.id).join(", ")} asked the general; the grant is ${state.grant}`,
     );
     if (decider === "llm") return;
     for (const squad of state.squads) {

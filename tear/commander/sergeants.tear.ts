@@ -9,7 +9,7 @@ import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 import { type Call, stavkaHost } from "../support/host.ts";
 import type { ScriptEntry } from "../support/stack.ts";
 import { type Detail, group, OBJECTIVES, type Vector3 } from "../support/wire.ts";
-import { contact, full, type Row } from "./field.ts";
+import { contact, full, ordered, type Row } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS } from "./llm.ts";
 import { askedOf, decision, grant, isGrantCall, type Standing, tierOf } from "./provider.ts";
@@ -20,6 +20,8 @@ const [HQ] = OBJECTIVES;
 const POST: Vector3 = [1507, 1.2, 3270];
 const NEAR: Vector3 = [1607, 1.2, 3270];
 const FAR: Vector3 = [2700, 1.2, 3270];
+/** A second squad of the Commander's, out of range of every enemy. */
+const REAR: Vector3 = [500, 1.2, 3270];
 
 /** What the general lets the sergeant of g-alpha do; `leash_m` is measured from the headquarters. */
 const STANDING = {
@@ -38,6 +40,14 @@ const CHOICE: Readonly<Record<string, Label>> = {
   move_group: "fall_back",
   attack_group: "press",
   sweep_group: "flank",
+};
+
+/** Where each choice leads, in metres; a flank goes round the enemy. */
+const LEADS: Readonly<Record<Label, { readonly to: Vector3; readonly within: number }>> = {
+  hold: { to: POST, within: 1 },
+  fall_back: { to: HQ.position, within: 1 },
+  press: { to: NEAR, within: 1 },
+  flank: { to: NEAR, within: 200 },
 };
 
 /**
@@ -182,6 +192,7 @@ export default test<Act, State, { stavka: typeof stack }>({
         const groups: Row[] = [
           { ...group("g-alpha"), position: POST },
           { ...group("g-taken"), position: POST, controllable: false },
+          { ...group("g-rear"), position: REAR },
         ];
         const contacts =
           action.enemy === "none"
@@ -242,6 +253,19 @@ export default test<Act, State, { stavka: typeof stack }>({
           `${id} gave the order ${type} with the standing order "${String(state.orders)}", ${live ? "under a grant" : "without a grant"}; the tier's answers: ${JSON.stringify(state.tier)}`,
         );
       }
+    }
+    const theirs = bySergeants(detail).flatMap(({ orders }) => orders.map((one) => one.command_id));
+    for (const { command_id: id, order } of ordered(detail)) {
+      const label = CHOICE[order.command.type];
+      if (label === undefined || !theirs.includes(id)) continue;
+      const { params } = order.command;
+      const [x, , z] = (params["destination"] ?? params["position"]) as Vector3;
+      const { to, within } = LEADS[label];
+      assert(
+        Math.hypot(x - to[0], z - to[2]) <= within,
+        "a-squad-is-sent-where-its-sergeant-said",
+        `${id} (${label}) sends the squad to ${x}, ${z}`,
+      );
     }
     assert(
       !state.live || detail.summary.mode === "llm",
