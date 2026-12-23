@@ -186,6 +186,9 @@ const CRASH_AFTER_MS = 300;
 /** How long a lifecycle call of the server takes, so that two of them could overlap. */
 const LIFECYCLE_MS = 80;
 
+/** How long a process that is slow to stop takes: more than the second a test's install waits. */
+const SLOW_STOP_MS = 1_200;
+
 export class FakePodman {
   readonly socket: string;
   readonly #server: Server;
@@ -214,7 +217,10 @@ export class FakePodman {
   readonly games = new Map<string, Game>();
   /** The addon build in the directory the server mounts. */
   installed: () => string | null = () => null;
-  #crash: NodeJS.Timeout | undefined;
+  /** The game process that runs now is slow to stop (a full server that saves its state). */
+  slowToStop = false;
+  /** When the game process that runs now crashes, and what it does then. */
+  #crash: { readonly atMs: number; readonly run: () => void } | null = null;
 
   constructor(
     socket: string,
@@ -271,7 +277,6 @@ export class FakePodman {
   }
 
   close(): Promise<void> {
-    clearTimeout(this.#crash);
     this.release();
     for (const waiters of this.#waiting.values()) for (const wake of waiters) wake(137);
     this.#waiting.clear();
@@ -450,7 +455,7 @@ export class FakePodman {
     this.#record(op, request, path, name, busy > 0);
     this.#busy.set(name, busy + 1);
     try {
-      await sleep(LIFECYCLE_MS);
+      await sleep(name === SERVER && this.slowToStop ? SLOW_STOP_MS : LIFECYCLE_MS);
       change();
     } finally {
       this.#busy.set(name, (this.#busy.get(name) ?? 1) - 1);
@@ -463,7 +468,8 @@ export class FakePodman {
    * the time of the exit.
    */
   #endServer(entry: Container, exitCode: number): void {
-    clearTimeout(this.#crash);
+    this.#crash = null;
+    this.slowToStop = false;
     if (entry.state !== "running") return;
     const now = Date.now();
     const connected = entry.log.some(
@@ -503,13 +509,15 @@ export class FakePodman {
     }
     if (game === "crashes-first") entry.log.push({ atMs: now, text: "ENGINE    (F): Crashed" });
     if (game === "crashes-once" || game === "crashes-then-connects") {
-      this.#crash = setTimeout(() => {
-        const again = Date.now() + 5;
-        entry.log.push({ atMs: Date.now(), text: "ENGINE    (F): Crashed" });
+      const atMs = now + CRASH_AFTER_MS;
+      const run = () => {
+        const again = atMs + 5;
+        entry.log.push({ atMs, text: "ENGINE    (F): Crashed" });
         entry.startedAtMs = again;
         entry.restarts = 1;
         if (game === "crashes-then-connects") this.#sayBridge(entry, again, "connects");
-      }, CRASH_AFTER_MS);
+      };
+      this.#crash = { atMs, run };
     }
     this.#sayBridge(entry, now, game === "crashes-first" ? "connects" : game);
     entry.log.push({ atMs: now, text: STATISTICS(0) });
@@ -526,6 +534,12 @@ export class FakePodman {
   }
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    // A crash that is due has happened, however busy the machine the test runs on is.
+    if (this.#crash !== null && Date.now() >= this.#crash.atMs) {
+      const { run } = this.#crash;
+      this.#crash = null;
+      run();
+    }
     if (this.down) {
       request.socket.destroy();
       return;
