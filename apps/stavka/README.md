@@ -45,8 +45,9 @@ A control that goes away once it has done its work leaves the keyboard in the pa
 
 The Decisions and Commands tabs show the lists of the live read. When the mission has more than they
 hold, the tab's count ends in `+`, the foot of the list says that it is cut, and `Older`, `Newer` and
-`Newest` turn the pages of the whole log. A page of the log is read once and does not change while it
-is open. The Decisions tab can show one decider at a time.
+`Newest` turn the pages of the whole log. A page of the log is read once, and its rows keep their
+places while it is open. A row that the live read has too is shown as that read last had it; a command
+the game answers moves to the front of that read. The Decisions tab can show one decider at a time.
 
 A model writes the debrief from what the game and its players wrote, so it is not trusted.
 `src/ui/markdown.ts` reads headings, emphasis, lists, quotes, code and tables into plain values, and

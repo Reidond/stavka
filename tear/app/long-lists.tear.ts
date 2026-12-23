@@ -1,11 +1,15 @@
 // Pass 1. A mission with more commands than a session's list holds
 // (`apps/stavka/README.md`, the war room), in the built client over the built
 // Workers (`../support/owner-tab.ts`): the game collects an order for each of
-// 64 new squads at a time, and the owner reads back to the first of them.
+// 64 new squads at a time, and the owner reads back to the first of them. The
+// game may answer a command while the owner has an older page open.
 //
 // - lists-what-was-sent: the Commands tab shows commands the game received,
 //   the newest ones at first; each `Older commands` goes on where the page
 //   before ended, and at the end every command of the mission has been shown.
+// - answer-is-shown: a command the game has answered says so, also on an older
+//   page that was open when the answer came, and still when the newest list
+//   has gone on without it. The page keeps its commands in their places.
 // - cut-is-said: when commands of the mission are missing from the newest
 //   page, it says so, and there is a way to older ones; the last page has none.
 // - opens-what-it-names: a command's decision opens in the Decisions tab, with
@@ -18,24 +22,60 @@ type Act =
   | { readonly op: "companies"; readonly count: number }
   | { readonly op: "tab"; readonly name: "Commands" | "Decisions" }
   | { readonly op: "turn"; readonly to: "Older" | "Newer" | "Newest" }
+  /**
+   * The game accepts the first or the last command of the open older page, or
+   * as many at once as the newest list holds, which push all others out of it.
+   */
+  | { readonly op: "answer"; readonly which: "first" | "last" | "many" }
   /** The decision behind the last command of the page. */
   | { readonly op: "decision" };
 
+/** A page of commands as it was when the owner turned to it. */
+interface Page {
+  readonly ids: ReadonlyArray<string>;
+  /** When its last command had changed last: the next page has what is older. */
+  readonly end: number;
+  readonly older: boolean;
+}
+
 interface State {
   tab: string;
-  /** How many commands each page before the open one held. */
+  /** The `end` of each page before the open one. */
   before: number[];
+  /** The open older page, while the mission goes on under it. */
+  kept: Page | null;
+  answered: string[];
   /** The decision asked for, until it is checked. */
   wanted: string | null;
 }
 
+/** How many commands the newest list holds (`packages/commander-api/README.md`). */
+const LISTED = 200;
+
 const page = ownerTabHost("{session}", 3, { RULE_INTERVAL_SECONDS: "0.1" });
 
-const number = (id: string): number => Number(id.slice(id.indexOf("-") + 1));
-const newestFirst = (ids: Iterable<string>): string[] =>
-  [...ids].sort((a, b) => number(b) - number(a));
+/** Every command, the one that changed last first, with when that was. */
+const log = (snap: Snap): ReadonlyArray<readonly [id: string, at: number]> =>
+  [...new Map(snap.commands.map((id, at) => [id, at]))].sort(([, a], [, b]) => b - a);
 const shownOn = (snap: Snap): string[] =>
-  newestFirst(new Set([...snap.look.text.matchAll(/c\d+-\d+(?= · )/g)].map(([id]) => id)));
+  [...snap.look.text.matchAll(/c\d+-\d+(?= · )/g)].map(([id]) => id);
+const saysAnswered = (snap: Snap, id: string): boolean =>
+  snap.look.text.includes(`Addon answered accepted${id} · `);
+/** What the open page has to show; how many commands a page holds is up to the app. */
+const pageOf = (
+  snap: Snap,
+  { before, kept }: { readonly before: ReadonlyArray<number>; readonly kept: Page | null },
+): Page => {
+  if (kept !== null) return kept;
+  const start = before.at(-1) ?? Number.POSITIVE_INFINITY;
+  const all = log(snap).filter(([, at]) => at < start);
+  const rows = all.slice(0, shownOn(snap).length);
+  return {
+    ids: rows.map(([id]) => id),
+    end: rows.at(-1)?.[1] ?? 0,
+    older: all.length > rows.length,
+  };
+};
 const lastDecision = (snap: Snap): string | undefined =>
   snap.look.controls.filter((name) => /^decision d\d+-\d+$/.test(name)).at(-1);
 
@@ -43,7 +83,13 @@ export default test<Act, State, { page: typeof page }>({
   id: "app-long-lists",
   maxSteps: 9,
   hosts: { page },
-  state: () => ({ tab: "Decisions", before: [], wanted: null }),
+  state: () => ({
+    tab: "Decisions",
+    before: [],
+    kept: null,
+    answered: [],
+    wanted: null,
+  }),
   choices(w): Choice<Act>[] {
     const snap = w.snapshots.page as Snap | undefined;
     const controls = snap?.look.controls ?? [];
@@ -55,6 +101,11 @@ export default test<Act, State, { page: typeof page }>({
     }
     if (w.state.tab !== "Commands") return [choice<Act>({ op: "tab", name: "Commands" })];
     return [
+      ...(w.state.before.length === 0
+        ? []
+        : (["first", "last", "many"] as const).map((which) =>
+            choice<Act>({ op: "answer", which }, 2),
+          )),
       ...(["Older", "Newer", "Newest"] as const)
         .filter((to) => controls.includes(`${to} commands`))
         .map((to) => choice<Act>({ op: "turn", to }, to === "Older" ? 6 : 1)),
@@ -72,6 +123,25 @@ export default test<Act, State, { page: typeof page }>({
       for (let at = 0; at < action.count; at += 1) tab.send({ as: "company" });
       return;
     }
+    const open = pageOf(snap, state);
+    if (action.op === "answer") {
+      const waits = (id: string): boolean => !state.answered.includes(id);
+      const left = open.ids.filter(waits);
+      const commands = {
+        first: left.slice(0, 1),
+        last: left.slice(-1),
+        many: log(snap)
+          .map(([id]) => id)
+          .filter(waits)
+          .slice(0, LISTED)
+          .reverse(),
+      }[action.which];
+      if (commands.length === 0) return;
+      state.kept = open;
+      state.answered = [...state.answered, ...commands];
+      return void tab.send({ as: "accept", commands });
+    }
+    state.kept = null;
     if (action.op === "tab") {
       state.tab = action.name;
       const name = snap.look.controls.find((each) => each.startsWith(`${action.name} `));
@@ -85,13 +155,13 @@ export default test<Act, State, { page: typeof page }>({
     }
     if (action.to === "Newest") state.before = [];
     if (action.to === "Newer") state.before = state.before.slice(0, -1);
-    if (action.to === "Older") state.before = [...state.before, shownOn(snap).length];
+    if (action.to === "Older") state.before = [...state.before, open.end];
     tab.send({ as: "press", name: `${action.to} commands` });
   },
   check(w) {
     const { state } = w;
     const snap = w.snapshots.page;
-    const { look, commands } = snap;
+    const { look } = snap;
     if (state.wanted !== null) {
       expect(
         { open: look.text.includes(`Decision${state.wanted}Started`), focus: look.focus !== null },
@@ -101,16 +171,18 @@ export default test<Act, State, { page: typeof page }>({
     }
     if (state.tab !== "Commands") return;
     const shown = shownOn(snap);
-    const all = newestFirst(commands);
-    const before = state.before.reduce((sum, count) => sum + count, 0);
-    expect(shown, "lists-what-was-sent").toEqual(all.slice(before, before + shown.length));
-    const left = all.length - before - shown.length;
+    const { ids, older } = pageOf(snap, state);
+    expect(shown, "lists-what-was-sent").toEqual([...ids]);
+    expect(
+      shown.filter((id) => state.answered.includes(id) && !saysAnswered(snap, id)),
+      "answer-is-shown",
+    ).toEqual([]);
     expect(
       {
         said: look.text.includes("Older commands are not listed"),
         older: look.controls.includes("Older commands"),
       },
       "cut-is-said",
-    ).toEqual({ said: before === 0 && left > 0, older: left > 0 });
+    ).toEqual({ said: state.before.length === 0 && older, older });
   },
 });

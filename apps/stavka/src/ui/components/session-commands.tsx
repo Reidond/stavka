@@ -2,7 +2,7 @@ import type { ReceiptEntry, SessionDetail, UnmatchedReceipt } from "@stavka/comm
 import { Effect } from "effect";
 
 import { clock } from "../format";
-import { usePolled } from "../hooks";
+import { useLatest, usePolled } from "../hooks";
 import { cn } from "../kit/cn";
 import { Badge, Empty, LoadingPane } from "../kit/feedback";
 import { SectionLabel } from "../kit/layout";
@@ -93,7 +93,8 @@ function UnmatchedRow(props: { readonly receipt: UnmatchedReceipt; readonly epoc
  * what it ordered, why, where it stands and what the addon answered; and,
  * apart from them, the receipts the addon sent for commands it did not send.
  * Each list scrolls on its own, so neither pushes the other out of view.
- * Behind the session's own list is the whole log, a page at a time.
+ * Behind the session's own list is the whole log, a page at a time. The game
+ * may still answer a command on such a page: its row then changes in place.
  */
 export function SessionCommands(props: {
   readonly sessionId: string;
@@ -118,7 +119,8 @@ export function SessionCommands(props: {
           query: { before },
         }),
   );
-  const receipts = before === undefined ? detail.receipts : page.data?.receipts;
+  const paged = useLatest(page.data?.receipts, detail.receipts, (entry) => entry.command_id);
+  const receipts = before === undefined ? detail.receipts : paged;
   const older = before === undefined ? (detail.older?.receipts ?? null) : (page.data?.next ?? null);
   const cut = commandsCutText(detail);
   return (
@@ -159,11 +161,12 @@ export function SessionCommands(props: {
             text={
               before === undefined
                 ? (cut ?? "")
-                : receipts === undefined
+                : page.data === undefined || page.data === null
                   ? "Reading older commands."
-                  : pageText(
+                  : // Where the page is in the log, whatever changed on it since.
+                    pageText(
                       "command",
-                      receipts.map((entry) => entry.updated_at_ms),
+                      page.data.receipts.map((entry) => entry.updated_at_ms),
                       older,
                     )
             }

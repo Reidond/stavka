@@ -209,6 +209,25 @@ export function usePolled<A>(
   };
 }
 
+/**
+ * The rows of a page that is read once, each in its place and as the live read
+ * last had it. The live list is bounded, so a row keeps what it was last seen
+ * as when that list has gone on without it.
+ */
+export function useLatest<A>(
+  rows: ReadonlyArray<A> | undefined,
+  live: ReadonlyArray<A>,
+  idOf: (row: A) => string,
+): ReadonlyArray<A> | undefined {
+  const seen = useRef({ rows, latest: rows });
+  if (seen.current.rows !== rows) seen.current = { rows, latest: rows };
+  if (seen.current.latest !== undefined) {
+    const now = new Map(live.map((row) => [idOf(row), row]));
+    seen.current.latest = seen.current.latest.map((row) => now.get(idOf(row)) ?? row);
+  }
+  return seen.current.latest;
+}
+
 export interface Action<Input> {
   readonly run: (input: Input) => Promise<boolean>;
   readonly pending: boolean;

@@ -20,7 +20,7 @@ import {
 } from "../components/session-controls";
 import { coordinates, type MapSelection, TacticalMap } from "../components/tactical-map";
 import { ago, clock, count, dateTime, latency, span } from "../format";
-import { useAction, useNow, usePolled } from "../hooks";
+import { useAction, useLatest, useNow, usePolled } from "../hooks";
 import { Button } from "../kit/button";
 import { cn, label, type Tone } from "../kit/cn";
 import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
@@ -164,6 +164,14 @@ function Decision(props: {
                 <ol className="m-0 flex list-none flex-col gap-2 p-0">
                   {decision.orders.map((order) => {
                     const receipt = receipts.find((entry) => entry.command_id === order.command_id);
+                    // A decision on an older page is as old as the page; its receipt is not.
+                    const outcome =
+                      receipt === undefined
+                        ? order.outcome
+                        : receipt.status === "pending"
+                          ? "queued"
+                          : receipt.status;
+                    const reason = receipt === undefined ? order.reason : receipt.reason;
                     return (
                       <li
                         key={order.command_id}
@@ -174,10 +182,8 @@ function Decision(props: {
                           {order.group_id === null ? null : (
                             <span className="font-mono text-fg-muted">{order.group_id}</span>
                           )}
-                          <Badge tone={outcomeTone[order.outcome]}>{order.outcome}</Badge>
-                          {order.reason === null ? null : (
-                            <span className="text-fg-muted">{order.reason}</span>
-                          )}
+                          <Badge tone={outcomeTone[outcome]}>{outcome}</Badge>
+                          {reason === null ? null : <span className="text-fg-muted">{reason}</span>}
                         </div>
                         <p className="mx-0 mt-1 mb-0 text-sm">
                           {order.intent === "" ? "No stated intent" : order.intent}
@@ -222,7 +228,8 @@ const deciders: ReadonlyArray<{ readonly value: string; readonly label: string }
 /**
  * The Decisions tab: the session's newest decisions as every read brings
  * them, and behind them the whole log, a page at a time. A page of the log is
- * read once: what it holds is over.
+ * read once; a decision on it that is also in the live read is shown as that
+ * has it, and what became of an order comes from the order's receipt.
  */
 function DecisionList(props: {
   readonly sessionId: string;
@@ -244,6 +251,7 @@ function DecisionList(props: {
             query: { before, ...(decider === null ? {} : { actor: decider }) },
           }),
   );
+  const paged = useLatest(page.data?.decisions, detail.decisions, (entry) => entry.id);
   if (detail.decisions.length === 0) {
     return (
       <Empty
@@ -255,7 +263,7 @@ function DecisionList(props: {
   const rows =
     before === undefined
       ? detail.decisions.filter((entry) => decider === null || entry.actor === decider)
-      : page.data?.decisions;
+      : paged;
   const older = before === undefined ? olderDecisions(detail, decider) : (page.data?.next ?? null);
   const cut = decisionsCutText(detail, decider);
   return (
