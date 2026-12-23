@@ -30,6 +30,10 @@
 //                       request to the inference Worker with the header
 //                       `tear-late-alarm` holds that Worker's alarms back for so
 //                       many milliseconds.
+//   Broken sessions     A Durable Object can fail each call or answer none, as one
+//                       that cannot start or is stuck does. On request the
+//                       Commander's calls to the objects a test names by their
+//                       session and faction, or to its list of sessions, end so.
 //   Eviction            On request every Durable Object stops as it is and
 //                       starts again from its storage with the next request.
 //   Assets              The built UI (`pnpm build`), served as the app's
@@ -163,6 +167,52 @@ const inferenceWorker = (() => {
     ...worker,
     modules: [
       { type: "ESModule", path: join(worker.modulesRoot, "late-alarm.mjs"), contents },
+      { type: "ESModule", path: scriptPath },
+    ],
+  };
+})();
+
+/**
+ * The Commander's bundle as it is, over Durable Objects of which some do not
+ * work. `tear-broken`, on the Worker's own socket, says which: a list of
+ * `{ named, how }`, where `named` are lines of the object's name, and `fails`
+ * rejects each call at once and `hangs` after 7 s.
+ */
+const commanderWorker = (() => {
+  const { scriptPath, ...worker } = commander.worker;
+  const contents = `
+    import worker from "./index.js";
+    export * from "./index.js";
+    let broken = [];
+    const over = (namespace) => ({
+      idFromName: (name) => ({ name, id: namespace.idFromName(name) }),
+      get({ name, id }) {
+        const parts = name.split("\\n");
+        const fault = broken.find(({ named }) => named.every((part) => parts.includes(part)));
+        if (fault === undefined) return namespace.get(id);
+        return {
+          async invoke() {
+            if (fault.how === "hangs") await scheduler.wait(7000);
+            throw new Error("stand-in: the object is broken");
+          },
+        };
+      },
+    });
+    export default {
+      fetch(request, env, context) {
+        const said = request.headers.get("tear-broken");
+        if (said !== null) {
+          broken = JSON.parse(said);
+          return new Response(null, { status: 204 });
+        }
+        const objects = { SESSION: over(env.SESSION), REGISTRY: over(env.REGISTRY) };
+        return worker.fetch(request, { ...env, ...objects }, context);
+      },
+    };`;
+  return {
+    ...worker,
+    modules: [
+      { type: "ESModule", path: join(worker.modulesRoot, "broken-sessions.mjs"), contents },
       { type: "ESModule", path: scriptPath },
     ],
   };
@@ -358,6 +408,12 @@ const control = createServer((request, response) => {
       json(response, 200, { ok: true });
     });
   }
+  if (url.pathname === "/__control/broken" && request.method === "POST") {
+    return void Promise.all([readBody(request), miniflare.unsafeGetDirectURL(commander.config.name)])
+      .then(([broken, url]) => fetch(url, { headers: { "tear-broken": broken } }))
+      .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
+      .catch((cause) => json(response, 500, { error: String(cause) }));
+  }
   if (url.pathname === "/__control/evict" && request.method === "POST") {
     return void miniflare
       .unsafeGetDirectURL("evict")
@@ -423,10 +479,11 @@ const options = {
       ...appAssets,
     },
     {
-      ...commander.worker,
+      ...commanderWorker,
       // COMMANDER_VARS: the Commander's documented tuning variables
       // (services/commander/README.md), chosen by the test.
       bindings: { ...commander.vars, ...JSON.parse(process.env.COMMANDER_VARS ?? "{}") },
+      unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
     },
     {
       ...inferenceWorker,

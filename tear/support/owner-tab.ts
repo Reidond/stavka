@@ -32,6 +32,8 @@ export type Call =
   | { readonly as: "mission"; readonly seat: Seat }
   /** The owner grants AI for the running mission, or the later ones too, from elsewhere. */
   | { readonly as: "grant"; readonly later?: true; readonly lastsMs?: number }
+  /** The Commander's session fails every call from now on, or works again. */
+  | { readonly as: "broken"; readonly broken: boolean }
   /** The provider refuses the general's calls from now on, or answers them again. */
   | { readonly as: "model"; readonly refuses: boolean }
   /** The model writes this as the debrief when the mission ends under a grant. */
@@ -328,6 +330,9 @@ export const ownerTabHost = (
           );
           await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
           return true;
+        case "broken":
+          await stack.broken(call.broken ? [{ named: [session, FACTION], how: "fails" }] : []);
+          return true;
         case "model":
           await stack.clearScript(trial.refusals);
           trial.refusals = call.refuses
@@ -463,7 +468,10 @@ export const ownerTabHost = (
       await trial.tab.close();
       await trial.edge.close();
       await trial.stack.clearScript([...trial.refusals, ...trial.debriefs]);
+      await trial.stack.broken([]);
       if (trial.epoch === 0) return;
+      // A grant that is left would offer the next trial "Stop all AI".
+      await trial.stack.operator("DELETE", `/sessions/${trial.session}/factions/${FACTION}/grant`);
       await trial.stack.game("disconnect", {
         ...disconnect(trial.epoch, "trial_over"),
         session_id: trial.session,

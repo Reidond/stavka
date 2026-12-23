@@ -6,6 +6,7 @@ import { host } from "@anomaly/tear/mbt";
 import {
   type Bearer,
   FACTION,
+  type Fault,
   type HttpReply,
   type Identity,
   type ScriptEntry,
@@ -40,6 +41,8 @@ export type Call =
       readonly faction?: string;
       readonly identity?: Identity;
       readonly bearer?: Bearer;
+      /** While this request is on its way, the Commander's session of this side does not work. */
+      readonly broken?: { readonly faction: string; readonly how: Fault };
     }
   /** The Durable Objects of every side stop and start again from their storage (`Stack.evict`). */
   | { readonly as: "evict"; readonly faction?: never }
@@ -119,6 +122,9 @@ const degradedFor = (detail: unknown): number | null => {
 /** `commandResendMs` of the Commander: a command with no receipt is sent again after this long. */
 const RESEND_MS = 15_000;
 
+/** `DELETE`: "Stop all AI" (`packages/operator-api/README.md`). */
+export const STOP_ALL = "/sessions/grants";
+
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** The list of sessions without those of the process's earlier trials. */
@@ -127,11 +133,35 @@ const ownSessions = (trial: Trial, body: unknown): unknown => {
   return { sessions: sessions?.filter((row) => row.session_id === trial.session) };
 };
 
+/** The answer of "Stop all AI" without the sessions of the process's earlier trials. */
+const ownStops = (trial: Trial, body: unknown): unknown => {
+  const { stopped, not_stopped } = body as {
+    readonly stopped: ReadonlyArray<{ readonly summary: { readonly session_id: string } }>;
+    readonly not_stopped: ReadonlyArray<{ readonly session_id: string }>;
+  };
+  return {
+    stopped: stopped.filter((each) => each.summary.session_id === trial.session),
+    not_stopped: not_stopped.filter((each) => each.session_id === trial.session),
+  };
+};
+
 /** Replies lose their wall-clock fields, so a replay of the same steps reads the same. */
 const send = async (trial: Trial, call: Call): Promise<HttpReply> => {
+  const broken = call.as === "operator" ? call.broken : undefined;
+  if (broken !== undefined) {
+    await trial.stack.broken([{ named: [trial.session, broken.faction], how: broken.how }]);
+  }
   const { status, body } = await request(trial, call);
-  const listed = call.as === "operator" && call.path === "/sessions" && status === 200;
-  return { status, body: withoutClock(listed ? ownSessions(trial, body) : body) };
+  if (broken !== undefined) await trial.stack.broken([]);
+  const own =
+    call.as !== "operator" || status !== 200
+      ? body
+      : call.path === "/sessions"
+        ? ownSessions(trial, body)
+        : call.path === STOP_ALL
+          ? ownStops(trial, body)
+          : body;
+  return { status, body: withoutClock(own) };
 };
 
 const request = (trial: Trial, call: Call): Promise<HttpReply> => {
