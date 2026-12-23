@@ -1072,6 +1072,7 @@ const grant = (
     const later = input.laterMissions;
     const dialog = grantDialog(input.session, input.faction, epoch, summary, later, serverNow());
     const description = [
+      dialog.lead,
       dialog.description,
       `Request budget ${input.budget}; expires after ${input.minutes} minutes.`,
     ];

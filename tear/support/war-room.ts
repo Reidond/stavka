@@ -310,9 +310,14 @@ export interface Look {
   readonly path: string;
   /** All the text on the page. */
   readonly text: string;
-  /** The strip's cells `In control` and `View`; `null` outside a war room. */
+  /**
+   * The strip's cells `In control` and `View`; `null` outside a war room, and
+   * `view` also while the view is current, which the strip does not say.
+   */
   readonly control: string | null;
   readonly view: string | null;
+  /** What hovering over the strip's mission says: its map, epoch and doctrine. */
+  readonly mission: string | null;
   readonly dialog: { readonly title: string; readonly text: string } | null;
   /** The buttons, links and fields that can be used now, by accessible name; those of an open dialog only. */
   readonly controls: ReadonlyArray<string>;
