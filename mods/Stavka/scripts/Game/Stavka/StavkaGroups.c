@@ -685,8 +685,17 @@ class StavkaGroups
     AIWaypoint waypoint = AIWaypoint.Cast(GetGame().SpawnEntityPrefab(resource, GetGame().GetWorld(), parameters));
     if (!waypoint) return null;
     waypoint.SetCompletionRadius(radius);
+    EndWithLeader(waypoint);
     managed.entity.AddWaypoint(waypoint);
     return waypoint;
+  }
+
+  // The game's own move, sweep and patrol waypoints end when any soldier of the
+  // squad is there: one left behind at the destination would end the order for
+  // all of them. Its attack and defend waypoints ask for more and stay as they are.
+  static void EndWithLeader(AIWaypoint waypoint)
+  {
+    if (waypoint.GetCompletionType() == EAIWaypointCompletionType.Any) waypoint.SetCompletionType(EAIWaypointCompletionType.Leader);
   }
 
   SCR_AIGroupUtilityComponent Utility(StavkaManagedGroup managed)
@@ -746,6 +755,7 @@ class StavkaGroups
     managed.entity.GetWaypoints(previous);
     foreach (AIWaypoint previousWaypoint : previous) managed.entity.RemoveWaypoint(previousWaypoint);
     waypoint.SetCompletionRadius(command.radius);
+    EndWithLeader(waypoint);
     managed.entity.AddWaypoint(waypoint);
     KeepNativeAIActive(managed);
     managed.waypoint = waypoint;

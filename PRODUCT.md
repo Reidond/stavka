@@ -1089,10 +1089,11 @@ faction's players see it in their task list and on the map. While the bridge is
 healthy the game's automatic fill is paused for that faction. Everything the
 direct path changes is off: no capture rule lifted, no antenna, no patrols
 woken, no abstract reserve. The map's commander header reads "AI (Stavka)" with
-the model's intent in one line under it, and the side's players get a popup when
-Stavka takes, hands over or takes back the seat, and at a spawn with what the
-general wants if that is new. The other side is told once that Stavka commands
-its enemy, and never what the general wants.
+the model's intent in one line under it, and below that, in the addon's own
+words, where its squads and truck are going and what a squad it bought just now cost.
+The side's players get a popup when Stavka takes, hands over or takes back the
+seat, and at a spawn with what the general wants if that is new. The other side
+is told once that Stavka commands its enemy, and never what the general wants.
 
 Three options extend it. `hq_construction` needs `hq_squads`; `hq_dual` needs
 only the seat.
