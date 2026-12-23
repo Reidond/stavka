@@ -17,7 +17,7 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { HttpBody, HttpClient, HttpClientRequest } from "effect/unstable/http";
+import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
 
 import {
   Acknowledgement,
@@ -283,8 +283,8 @@ const readCredential = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const found = yield* Config.all({
-      value: Config.option(Config.redacted(name)),
-      file: Config.option(Config.string(`${name}_FILE`)),
+      value: Config.option(Config.Redacted(name)),
+      file: Config.option(Config.String(`${name}_FILE`)),
     }).pipe(Effect.orElseSucceed(() => ({ value: Option.none(), file: Option.none() })));
     const inline = Option.filter(found.value, (value) => Redacted.value(value) !== "");
     const file = Option.filter(found.file, (value) => value !== "");
@@ -1194,9 +1194,9 @@ const redacted = (failure: ReplayFailure, redact: (text: string) => string): Rep
 // --- the command -------------------------------------------------------------
 
 const environment = Config.all({
-  origin: Config.string(ENVIRONMENT.origin).pipe(Config.withDefault(PRODUCTION_ORIGIN)),
+  origin: Config.String(ENVIRONMENT.origin).pipe(Config.withDefault(PRODUCTION_ORIGIN)),
   // pnpm runs a package script in the package's directory and keeps the caller's here.
-  callerDirectory: Config.option(Config.string("INIT_CWD")),
+  callerDirectory: Config.option(Config.String("INIT_CWD")),
 });
 
 const printReport = (report: ReplayReport) => Console.log(JSON.stringify(report, null, 2));

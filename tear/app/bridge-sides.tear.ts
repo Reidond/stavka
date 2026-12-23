@@ -19,7 +19,10 @@ type Side = (typeof SIDES)[number];
 /** What a bridge says (`mods/Stavka`, `StavkaRuntime.c`), and what that makes of it. */
 const SAID = {
   "Commander connected.": "Connected",
-  "Bridge stopped after HTTP 403; inspect server configuration.": "Stopped after HTTP 403",
+  "Bridge stopped after HTTP 403: the service refused access_client_id and access_client_secret. The game goes on without the AI commander. Check access_client_id and access_client_secret in $profile:stavka.json and restart the server. The service gives keys to its author's server only.":
+    "Stopped after HTTP 403",
+  "Bridge stopped after HTTP 401: the service refused api_key for 10 minutes. The game goes on without the AI commander. Check api_key in $profile:stavka.json and restart the server.":
+    "Stopped after HTTP 401",
   "HQ: last receipts delivered; bridge stopped.": "Stopped",
 } as const;
 type Said = keyof typeof SAID;

@@ -1,7 +1,7 @@
 import { readRevision, type Revision, RevisionApi } from "@stavka/inference-api";
 import { Duration, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/unstable/http";
-import { HttpApiBuilder, HttpApiClient } from "effect/unstable/httpapi";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiBuilder, HttpApiClient } from "effect/http-api";
 
 import { AppApi, describeDeployment } from "../api";
 import { Bindings, describeFailure, type FetchBinding, overBinding } from "./upstream";

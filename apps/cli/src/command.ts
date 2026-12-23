@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { Command, type GlobalFlag } from "effect/unstable/cli";
+import { Command, type GlobalFlag } from "effect/cli";
 
 import type { Operator } from "./client";
 import type { CliFailure } from "./failure";

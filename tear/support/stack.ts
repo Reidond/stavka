@@ -33,6 +33,8 @@ export interface ScriptedAnswer {
   readonly delayMs?: number;
   /** Never answer: the call stays open until the binding closes it. */
   readonly hold?: true;
+  /** The connection is lost after the call: before any answer, or in the middle of it. */
+  readonly drop?: "unanswered" | "halfway";
 }
 
 export interface ScriptEntry {

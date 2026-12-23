@@ -315,6 +315,8 @@ export interface Look {
   readonly nameless: ReadonlyArray<string>;
   /** Where the keyboard is: the focused element's name, or `null` when it is nowhere. */
   readonly focus: string | null;
+  /** The names of what Tab goes through from the top, in the open dialog when there is one. */
+  readonly stops: ReadonlyArray<string>;
   /** The texts the page's alerts have had since the last look, each once. */
   readonly alerts: ReadonlyArray<string>;
   /** The names of the elements in the war room's open tab, each once. */
@@ -395,6 +397,11 @@ export class Tab {
   async fill(name: string, nth: number, value: string): Promise<boolean> {
     return (await this.#send<{ readonly filled: boolean }>({ op: "fill", name, nth, value }))
       .filled;
+  }
+
+  /** Presses a key where the keyboard is; the name of what it is on afterwards. */
+  async key(key: string): Promise<string | null> {
+    return (await this.#send<{ readonly focus: string | null }>({ op: "key", key })).focus;
   }
 
   /** The page has some turns of its own event loop, however long the machine takes over them. */
