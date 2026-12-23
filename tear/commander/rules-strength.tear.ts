@@ -77,13 +77,14 @@ export default test<Act, State, { stavka: typeof stack }>({
   choices(w): Choice<Act>[] {
     const out = [2, 4].flatMap((squads) =>
       [0, 1, 2].flatMap((weak) =>
-        [0, 3, 9].flatMap((defenders) =>
+        [0, 3, 7].flatMap((defenders) =>
           [false, true].flatMap((atHome) =>
             [48, 18, 17].map((manpower) =>
-              // Two sound squads and a base they can take tempt the rules to leave home empty.
+              // Two sound squads and a base they can take tempt the rules to leave home empty;
+              // two squads that attack seven defenders are more than they are, and too few.
               choice<Act>(
                 { op: "report", squads, weak, defenders, atHome, manpower },
-                (weak === 0 ? 2 : 1) * (defenders === 9 ? 1 : 2) * (atHome ? 1 : 2),
+                (weak === 0 ? 2 : 1) * (defenders === 7 ? 1 : 2) * (atHome ? 1 : 2),
               ),
             ),
           ),

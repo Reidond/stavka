@@ -13,6 +13,8 @@ class StavkaFixtureTransport : StavkaRestTransport
   string connectBody = VALID_CONNECT;
   static const int HISTORY = 64;
   int tickStatus = 200;
+  // Milliseconds the next tick is asked for in.
+  int tickRateHint = 250;
   // What tick replies say: commander_status.mode ("rule" or "llm", a grant),
   // whether they ask for the outcome, for how native tasks ended, for the keys
   // a direct-squad session is asked for (`capturable`, `controllable`), and
@@ -72,15 +74,21 @@ class StavkaFixtureTransport : StavkaRestTransport
       int tickId = -1;
       JsonLoadContext request = new JsonLoadContext();
       if (request.LoadFromString(body)) request.ReadValue("tick_id", tickId);
-      string updates = "{}";
-      if (reportOutcome) updates = "{\"report_outcome\":true}";
-      if (reportEndedTasks) updates = "{\"report_ended_tasks\":true}";
-      if (reportFields) updates = "{\"report_capturable\":true,\"report_player_control\":true}";
+      array<string> asked = {};
+      if (reportOutcome) asked.Insert("\"report_outcome\":true");
+      if (reportEndedTasks) asked.Insert("\"report_ended_tasks\":true");
+      if (reportFields) asked.Insert("\"report_capturable\":true,\"report_player_control\":true");
+      string updates;
+      foreach (int i, string key : asked)
+      {
+        if (i > 0) updates += ",";
+        updates += key;
+      }
       string intent;
       if (!intentJson.IsEmpty()) intent = ",\"intent\":" + intentJson;
       if (!playersDebriefJson.IsEmpty()) intent += ",\"players_debrief\":" + playersDebriefJson;
-      string reply = "{\"protocol_version\":1,\"tick_id\":" + tickId.ToString() + ",\"tick_rate_hint\":250,\"request_full_snapshot\":" + requestFull.ToString()
-        + ",\"config_updates\":" + updates + ",\"commander_status\":{\"mode\":" + StavkaWire.Quote(mode)
+      string reply = "{\"protocol_version\":1,\"tick_id\":" + tickId.ToString() + ",\"tick_rate_hint\":" + tickRateHint.ToString() + ",\"request_full_snapshot\":" + requestFull.ToString()
+        + ",\"config_updates\":{" + updates + "},\"commander_status\":{\"mode\":" + StavkaWire.Quote(mode)
         + ",\"connected\":true,\"decision_pending\":false,\"active_groups\":0,\"doctrine\":\"balanced\"" + intent + "},\"commands\":" + StavkaSnapshot.Join(queued) + "}";
       queued.Clear();
       owner.Response(generation, tickStatus, reply);

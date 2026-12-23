@@ -120,7 +120,7 @@ and 2026-12-23. The addons updated since November target game 1.9, and so does
 ## 3. System
 
 ```
- Game host (silverblue) — containers only        Cloudflare
+ Game host (winbutt) — containers only           Cloudflare
 ┌─────────────────────────────────┐   ┌──────────────────────────────────────────┐
 │ reforger-server                 │   │ Stavka app — stavka.sands.red, Access    │
 │  └─ mods/Stavka (authority)     │──►│  ├─ game ingress /api/connect|map|tick|  │
@@ -284,7 +284,7 @@ used and latency.
 |---|---|---|
 | `ok` | Answer is well-formed | Use it |
 | `invalid` | Output failed the schema after one repair attempt | Log, stay on rules this cycle |
-| `limited` | Rate-limited, out of subscription usage, or over the spend cap | Switch to `degraded` until the reported reset; over the spend cap, which the owner can raise at any time, try again on the usual backoff (section 5.3) |
+| `limited` | Rate-limited, out of subscription usage, or over the spend cap | Switch to `degraded` until the reported reset; over the spend cap, which the owner can raise at any time, try again on the usual backoff (section 5.3). When only the calls being made now hold the rest of the cap, stay on rules this cycle |
 | `unauthenticated` | Key rejected, or a subscription login expired | Switch to `degraded`, flag it |
 | `timeout` | Deadline passed; the call was cancelled | Stay on rules this cycle |
 | `failed` | Provider or platform error, including a provider's refusal by region or caller location and a call the service's timer did not start; the message says which | Stay on rules this cycle |
@@ -982,7 +982,8 @@ owner, 2026-12-22: the published addon holds only the product.*
 - **Waypoints.** Movement uses the forced-move waypoint. Attack, defend, patrol
   and sweep use their native waypoints.
 - **Mission groups** already in the world are adopted only when configured and
-  can never be despawned.
+  can never be despawned. A squad of the commander's own is not despawned while a
+  living player is within 300 m of one of its soldiers: `cannot_despawn_now`.
 - **A player joining a group revokes Commander control of it**, for as long as
   the player has it: a player is in the group or its master or slave group,
   controls one of its characters, or recruited one of its soldiers. The addon
@@ -1154,7 +1155,7 @@ to the addon, not a tuning knob.
 
 ## 9. Game host
 
-`silverblue` is the game host: Fedora Silverblue, 24 cores, 62 GB RAM, Radeon
+`winbutt` is the game host: Fedora Kinoite, 24 cores, 62 GB RAM, Radeon
 RX 9070, rootless Podman. It holds the `reforger-server` image built from
 `host/reforger/Dockerfile` and the dedicated server in the named volume
 `stavka-reforger-server`, installed by anonymous SteamCMD: Steam app 1874900,
@@ -1332,7 +1333,7 @@ commit `6c9e3fc`. What `main` has beyond it is not deployed.
 
 | | Milestone | Done when | Status on 2026-12-22 |
 |---|---|---|---|
-| M0 | Host and loop | Containers run on silverblue; the addon is ported to the current game; `mod:check` returns a structured result inside the time budget; real connect, map and tick bodies are captured to files | **Done** |
+| M0 | Host and loop | Containers run on winbutt; the addon is ported to the current game; `mod:check` returns a structured result inside the time budget; real connect, map and tick bodies are captured to files | **Done** |
 | M1 | Wire and Commander | Protocol restored and decoding the M0 captures; app ingress and Commander deployed; the rule commander plays a live Conflict session and receipts return | **Done** |
 | M2 | Models | Inference serves Jev classify and Claude decide; a granted session runs with model sergeants and an LLM general; the planner rejects bad orders; limits fall to `degraded`; replay evaluation runs with no provider call | **Done as written.** The general does not yet play well, see below |
 | M3 | Explain | Every order carries an intent; the war room shows decisions and outcomes live; a debrief is written at mission end | **Done**, except a recorded walk through the live war room |
@@ -1429,7 +1430,7 @@ the HQ seat on Everon, which has no sergeants.
 
 | | Question | State | Blocks |
 |---|---|---|---|
-| S1 | Do Workbench's validate and pack run under Proton in a container on silverblue? | **Answered for the pack 2026-12-23.** `pnpm mod:pack` packs in the game client's container with nobody at the screen. Workbench has to be started by a Steam that is signed in there; without Steam it stops before it packs. The pack passes `compile` and the smokes on an offline server. Open: a command-line validate | M4 |
+| S1 | Do Workbench's validate and pack run under Proton in a container on winbutt? | **Answered for the pack 2026-12-23.** `pnpm mod:pack` packs in the game client's container with nobody at the screen. Workbench has to be started by a Steam that is signed in there; without Steam it stops before it packs. The pack passes `compile` and the smokes on an offline server. Open: a command-line validate | M4 |
 | S2 | Can the Claude runtime's login be driven headless in a container with the URL relayed out and the code relayed in? Which files hold its credentials, and how does refresh behave? | **Open** | After release |
 | S3 | `codex app-server` in a Cloudflare Container: memory, cold start, several homes side by side | **Open** | After release |
 | S4 | Does the Linux server load the addon without a Workbench pack? | **Answered** for loose and for packed files, with `-addonsDir <parent> -addons 6A4B4D6187F605E0`. The script directory must be spelled `scripts/`. `-config` cannot be combined with `-addons`, so a server with a local addon is started with `-server <world>`, and the game's server browser does not list it. A client joins it by address when the world is named by path without its GUID. **Open:** `-config` with the Workshop-installed addon, which is also the way to a listed server | M4 |
