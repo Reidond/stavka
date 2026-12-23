@@ -584,28 +584,46 @@ server's log and the client's:
 [Stavka] HQ intent for this player (US): Take Laruns, then the relay on the hill.
 ```
 
-**What the players of the side are told.** A player whose side Stavka commands
+**What the players are told.** A player whose side Stavka commands, or fights,
 sees the game's own popup (`SCR_PopUpNotification`, the one of a new
 objective), for 8 s:
 
 | When                                                  | Popup                                                                                                   |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Stavka took the seat, or the player joined after that | **Stavka's AI commands your side** A language model chooses your side's new objectives.                 |
+| Stavka took the seat, or the player joined after that | **Stavka's AI commands your side** The general's sentence, or "Its plan is on the map, under the commander's name." |
+| The player spawns, and the general wants something new | **The AI commander's plan** The general's sentence.                                                      |
 | The seat is lent to the game's AI, or given back      | **The game's AI commands your side for now** Stavka's AI gives no orders until it is back.              |
-| A player took the role from Stavka                    | **Stavka's AI has handed over command** It gives no orders while a player commands your side.           |
-| Stavka is back                                        | **Stavka's AI commands your side again** A language model chooses your side's new objectives.           |
+| A player took the role from Stavka                    | **Stavka's AI has handed over command** It returns if the commander steps down or is relieved by vote (player list). |
+| Stavka is back                                        | **Stavka's AI commands your side again** The general's sentence, as above.                              |
+| Stavka commands the enemy; once in a match            | **Stavka's AI commands the enemy side**                                                                 |
 
 - A new holder is told of after 30 s in the seat, a player after 5 s. So a lapse
   of half a minute says nothing.
 - After a notice the next one waits 180 s, and is not shown when the seat is back
   by then. Only that a player took over does not wait.
+- At a spawn the sentence comes only when none of these came in the last 180 s,
+  and only if the player has not read it in a popup yet.
 - What passes between the game's AI and a player is left to the game, which has a
-  radio line for it. A side Stavka never commanded is told nothing.
+  radio line for it.
+- The vote is the game's own: "Start vote to relieve Commander" in the player
+  list. When it passes, the game gives the seat to its AI, and Stavka takes it
+  back as after a commander who stepped down.
+- Of the enemy a player learns only that. What its general wants is not on their
+  machine.
 
-Each client decides this for its own player from the replicated bit and the
-game's commander id (`StavkaTellPlayer`, `StavkaHqSeatNotice`). The server sends nothing for it, and the other side's players see nothing. The
-player's own setting "show notifications" turns it off, and an open map covers
-it, as with every popup of the game. The client's log has the line
+**How many.** In an hour in which nobody touches the commander's role a player
+reads one popup, or two on a server where Stavka commands both sides, and at
+most one at each of their own spawns. A seat that changes hands brings more, but
+never more than three in an hour that the player's own spawn did not bring; a
+fourth waits, and is dropped when it is no longer true.
+
+Each client decides this for its own player from the replicated bit, the game's
+commander id and the general's line it has (`StavkaTellPlayer`,
+`StavkaHqSeatNotice`). The server sends nothing for it. The
+player's own setting "show notifications" turns it off. It waits its turn behind
+the game's own popups, so at a spawn it comes some seconds after the name of the
+base. Over an open map it is drawn too, but pale and hard to read there; the
+same sentence is then in the header. The client's log has the line
 `[Stavka] HQ notice to this player (US): …`.
 
 **Start parameters.** These override the profile for one game process, so an
