@@ -7,13 +7,11 @@
 // - a-body-of-the-addon-is-taken: every one is answered 200.
 // - the-addon-reads-the-answer: its reader takes the reply and every order in it.
 // - the-owner-sees-the-session: whatever its names are, the operator API shows it.
-import { assert, choice, type Choice, g, generated, host, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import { connectUnread, decimal, list, place, quote, tickUnread } from "../support/addon.ts";
 import { FACTION, type HttpReply, type Stack, stavka } from "../support/stack.ts";
 import { type Cell, contentHash } from "./map.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/291";
 
 /** `StavkaConfig.MAX_GROUPS_CEILING`, and the limits of `StavkaGroups.c`, `StavkaHq.c`. */
 const GROUPS = 20;
@@ -386,9 +384,6 @@ export default test<Act, { stage: "off" | "on" | "over" }, { engine: typeof engi
       const what = `${path} of ${length} bytes, ${JSON.stringify(sent.action)},`;
       const said = JSON.stringify(answer.body).slice(0, 400);
       assert(length <= 900_000, "the-addon-would-send-it", `${what} is over its limit`);
-      if (answer.status === 400 && said.includes("trailing whitespace")) {
-        knownBug("a-wide-space-at-the-end-is-refused", { issue: ISSUE });
-      }
       assert(
         answer.status === 200,
         "a-body-of-the-addon-is-taken",

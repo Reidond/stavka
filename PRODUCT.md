@@ -888,9 +888,9 @@ resent until the tick that carried them is acknowledged.
 **Limits.** 900,000 bytes per body; 64 commands per reply; 256 receipts and
 256 events per tick; 32 options and 32 tasks in `hq`; text fields 1–128
 characters (UTF-16 code units) with no control characters, escaped ones
-included, and no leading or trailing whitespace; coordinates finite, within
-±1,000,000, three decimal places. A body over a limit is refused whole (400,
-or 413 for its size).
+included, and no space at either end (the plain one: the game's own `Trim`
+takes no other off); coordinates finite, within ±1,000,000, three decimal
+places. A body over a limit is refused whole (400, or 413 for its size).
 
 **Failure behaviour.** 5xx, 408, 429 and timeouts back off exponentially up to
 60 seconds and retry the identical body. Any other 4xx stops the bridge until
