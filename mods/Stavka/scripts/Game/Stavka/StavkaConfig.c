@@ -54,6 +54,10 @@ class StavkaConfig
   // like hq_squads, which it needs. Profile `"hq_construction": true` or
   // `-stavkaHqConstruction 1`.
   bool hqConstruction;
+  // The only side players may join, US or USSR; the other is Stavka's
+  // (StavkaPlayers.c). Profile `"player_faction"`; needs HQ mode, and with one
+  // seat it is not that seat's side. Empty: players join any side.
+  string playerFaction;
   ref map<string, ResourceName> templates = new map<string, ResourceName>();
 
   // Why a profile that exists was refused: a field name, never a value. Empty
@@ -157,6 +161,7 @@ class StavkaConfig
     if (hqDual && !hqMode) { rejected = "stavkaHqDual"; return false; }
     if (hqSquads && !hqMode) { rejected = "stavkaHqSquads"; return false; }
     if (hqConstruction && (!hqMode || !hqSquads)) { rejected = "stavkaHqConstruction"; return false; }
+    if (!playerFaction.IsEmpty() && (!hqMode || (!hqDual && playerFaction == engineFaction))) return Refuse("player_faction");
     rejected = "";
     return true;
   }
@@ -300,6 +305,7 @@ class StavkaConfig
     if (context.DoesKeyExist("hq_construction") && !context.ReadValue("hq_construction", hqConstruction)) return Refuse("hq_construction");
     if (context.DoesKeyExist("hq_squads") && !context.ReadValue("hq_squads", hqSquads)) return Refuse("hq_squads");
     if (context.DoesKeyExist("hq_dual") && !context.ReadValue("hq_dual", hqDual)) return Refuse("hq_dual");
+    if (context.DoesKeyExist("player_faction") && (!StavkaWire.ReadText(context, "player_faction", playerFaction) || (playerFaction != "US" && playerFaction != "USSR"))) return Refuse("player_faction");
     if (context.DoesKeyExist("map_resolution_meters") && !context.ReadValue("map_resolution_meters", mapResolution)) return Refuse("map_resolution_meters");
     if (!StavkaWire.IsFinite(mapResolution) || mapResolution < 50 || mapResolution > 2000) return Refuse("map_resolution_meters");
     return true;
@@ -342,6 +348,7 @@ class StavkaConfig
     side.hqDual = true;
     side.hqSquads = hqSquads;
     side.hqConstruction = hqConstruction;
+    side.playerFaction = playerFaction;
     side.engineFaction = engine;
     side.faction = DualFaction(engine);
     side.ConfigureTemplates();
