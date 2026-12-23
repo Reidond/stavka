@@ -614,8 +614,10 @@ fourth waits, and is dropped when it is no longer true.
 Each client decides this for its own player from the replicated bit, the game's
 commander id and the general's line it has (`StavkaTellPlayer`,
 `StavkaHqSeatNotice`). The server sends nothing for it. The
-player's own setting "show notifications" turns it off, and an open map covers
-it, as with every popup of the game. The client's log has the line
+player's own setting "show notifications" turns it off. It waits its turn behind
+the game's own popups, so at a spawn it comes some seconds after the name of the
+base. Over an open map it is drawn too, but pale and hard to read there; the
+same sentence is then in the header. The client's log has the line
 `[Stavka] HQ notice to this player (US): …`.
 
 **Start parameters.** These override the profile for one game process, so an
