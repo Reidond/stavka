@@ -34,6 +34,20 @@ export type Outcome = "passed" | "failed" | "blocked" | "timeout" | "no-result" 
  */
 export type Game = "connects" | "unanswered" | "refused" | "no-addon" | "crashes";
 
+/**
+ * How the game server's unit starts the game: with the addon from the
+ * directory installs go to (`host/reforger/reforger-server.container`), or
+ * with a configuration that names the published addon, which the game then
+ * downloads from the Workshop (`docs/release/server.md`).
+ */
+export const SERVER_COMMANDS = {
+  build:
+    "server -server Worlds/StavkaConflict_Arland.ent -profile /profile -addonsDir /addons -addons 6A4B4D6187F605E0 -maxFPS 60 -logStats 10000",
+  workshop:
+    "server -config /config/server.json -profile /profile -maxFPS 60 -logStats 10000 -autoreload 60 -autoshutdown 1",
+} as const;
+export type AddonSource = keyof typeof SERVER_COMMANDS;
+
 /** What the bridge says last on the way up, where the addon loads. */
 const BRIDGE: Partial<Record<Game, string>> = {
   connects: "Commander connected.",
@@ -74,6 +88,8 @@ export interface Container {
   readonly createdAtMs: number;
   readonly labels: Readonly<Record<string, string>>;
   readonly create: CreateBody | null;
+  /** The command its unit gave it, for the containers the agent did not create. */
+  readonly command?: ReadonlyArray<string>;
   /** How the test ended it; `null` while it runs or for the server. */
   outcome: Outcome | null;
   log: Array<{ readonly atMs: number; readonly text: string }>;
@@ -179,7 +195,10 @@ export class FakePodman {
   #released: Array<() => void> = [];
   game: Game = "connects";
 
-  constructor(socket: string, options: { readonly server?: boolean } = {}) {
+  constructor(
+    socket: string,
+    options: { readonly server?: boolean; readonly addon?: AddonSource } = {},
+  ) {
     this.socket = socket;
     if (options.server !== false) {
       this.#containers.set(SERVER, {
@@ -191,6 +210,7 @@ export class FakePodman {
         createdAtMs: Date.now() - 60_000,
         labels: { "stavka.game-version": GAME_VERSION },
         create: null,
+        command: SERVER_COMMANDS[options.addon ?? "build"].split(" "),
         outcome: null,
         log: [],
       });
@@ -566,7 +586,7 @@ export class FakePodman {
               ? "0001-01-01T00:00:00Z"
               : new Date(entry.startedAtMs).toISOString(),
         },
-        Config: { Labels: entry.labels },
+        Config: { Labels: entry.labels, Cmd: entry.command ?? entry.create?.command ?? [] },
       });
     }
     if (verb === "/logs" && method === "GET") {

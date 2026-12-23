@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CHECK_PREFIX, FakePodman, GAME_VERSION } from "./fake-podman.ts";
+import { type AddonSource, CHECK_PREFIX, FakePodman, GAME_VERSION } from "./fake-podman.ts";
 
 export const PROGRAM = fileURLToPath(
   new URL("../../../host/agent/dist/host-agent.mjs", import.meta.url),
@@ -63,6 +63,8 @@ export interface AgentOptions {
   readonly env?: Readonly<Record<string, string>>;
   /** Whether the game server container exists (the host unit defined it). */
   readonly server?: boolean;
+  /** Where the game server's unit loads the addon from: the installed build unless said otherwise. */
+  readonly addon?: AddonSource;
   /** Whether `pnpm mod:check` has synced the development-only addon to `tools/` (the README's table). */
   readonly tools?: boolean;
   /** The bearer the agent expects, when a caller such as the app already has one. */
@@ -98,12 +100,12 @@ export class Agent {
     dir: string,
     bearer: string,
     env: Readonly<Record<string, string>>,
-    server: boolean,
+    server: { readonly server?: boolean; readonly addon?: AddonSource },
   ) {
     this.dir = dir;
     this.data = join(dir, "data");
     this.bearer = bearer;
-    this.podman = new FakePodman(join(dir, "podman.sock"), { server });
+    this.podman = new FakePodman(join(dir, "podman.sock"), server);
     this.#env = env;
   }
 
@@ -113,7 +115,10 @@ export class Agent {
     // A test value, the length `openssl rand -hex 32` gives; never a real secret.
     const bearer =
       options.bearer ?? createHash("sha256").update(`tear-agent-${seed}`).digest("hex");
-    const agent = new Agent(dir, bearer, options.env ?? {}, options.server ?? true);
+    const agent = new Agent(dir, bearer, options.env ?? {}, {
+      server: options.server ?? true,
+      addon: options.addon ?? "build",
+    });
     agent.#layout(options.oldRuns ?? 0, options.buildFiles ?? 0);
     if (options.leftover === true) {
       agent.podman.leave(`${CHECK_PREFIX}${oldRun(0).id}`);
