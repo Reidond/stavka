@@ -200,14 +200,6 @@ const COMMANDER_CLOSED: ReadonlySet<string> = new Set([
 ]);
 /** Closed only for want of an answer: one that comes after all is the truth (`applyReceipts`). */
 const UNANSWERED: ReadonlySet<string | null> = new Set([RECEIPT_TIMEOUT, MISSION_ENDED]);
-/** A stored reason is only ever replaced: under an answer that gave none, the Commander's own is left. */
-const withoutOwnReason = (commands: ReadonlyArray<CommandRecord>): ReadonlyArray<CommandRecord> =>
-  commands.map((command) =>
-    (command.status === "accepted" || command.status === "completed") &&
-    UNANSWERED.has(command.reason)
-      ? { ...command, reason: null }
-      : command,
-  );
 /**
  * Before the last request of a grant's even pace, this many may be spent at
  * once: the first decisions of a grant, and a burst of fighting.
@@ -348,14 +340,7 @@ interface SergeantJob {
 }
 
 export const makeSessionEngine = Effect.gen(function* () {
-  const stored = yield* SessionRepository;
-  const repo: typeof stored = {
-    ...stored,
-    listRecentCommands: (limit) => Effect.map(stored.listRecentCommands(limit), withoutOwnReason),
-    listCommandsOfDecisions: (ids) =>
-      Effect.map(stored.listCommandsOfDecisions(ids), withoutOwnReason),
-    listCommandsOfEpoch: (epoch) => Effect.map(stored.listCommandsOfEpoch(epoch), withoutOwnReason),
-  };
+  const repo = yield* SessionRepository;
   const inference = yield* Inference;
   const time = yield* Time;
   const alarm = yield* Alarm;
@@ -2403,6 +2388,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         }
         if (receipt.status === "accepted" && command.status === "accepted") continue;
         if (receipt.status === "failed") recall(state);
+        // Under a late answer the Commander's own reason goes, also when the answer gives none.
+        const reason = receipt.reason ?? (UNANSWERED.has(command.reason) ? null : undefined);
         if (command.command.type === "spawn_group") {
           // A spawn is answered `accepted (<group>)`, then a bare `accepted`
           // for the squad's first order, then `completed (<group>)`
@@ -2414,7 +2401,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           const groupId = failed ? null : (receipt.reason ?? earlier ?? `g-${command.command_id}`);
           yield* repo.updateCommand(command.command_id, {
             status: receipt.status,
-            reason: failed ? (receipt.reason ?? null) : groupId,
+            reason: failed ? reason : groupId,
             updated_at_ms: state.now,
           });
           // Only a group the snapshot already shows has a memory row to mark;
@@ -2426,7 +2413,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         }
         yield* repo.updateCommand(command.command_id, {
           status: receipt.status,
-          reason: receipt.reason ?? null,
+          reason,
           updated_at_ms: state.now,
         });
         if (receipt.status === "accepted" || command.group_id === null) continue;
