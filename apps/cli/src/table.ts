@@ -43,7 +43,7 @@ import {
   sessionShow,
   sessionUnmatched,
 } from "./commands/session";
-import { sessionsList } from "./commands/sessions";
+import { sessionsList, sessionsStopAi } from "./commands/sessions";
 import { revision, whoami } from "./commands/shell";
 
 type Commands = readonly [OperatorCommand, ...Array<OperatorCommand>];
@@ -63,6 +63,7 @@ type Commands = readonly [OperatorCommand, ...Array<OperatorCommand>];
  */
 export const operatorCommands = {
   "sessions.list": [sessionsList],
+  "sessions.stopAll": [sessionsStopAi],
   "sessions.get": [sessionShow, sessionUnmatched, sessionLog],
   "sessions.decisions": [sessionDecisions],
   "sessions.commands": [sessionCommands],

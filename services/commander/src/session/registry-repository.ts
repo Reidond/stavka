@@ -1,5 +1,5 @@
-import { SessionSummary } from "@stavka/commander-api";
-import { Context, Effect, Layer, Schema } from "effect";
+import { AiGrant, SessionSummary } from "@stavka/commander-api";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import type { SqlExecutor } from "../storage/sql";
 import { StorageError } from "./session-repository";
@@ -7,6 +7,14 @@ import { StorageError } from "./session-repository";
 export interface RegistryEntry {
   readonly summary: SessionSummary;
   readonly updated_at_ms: number;
+}
+
+/** A session that has a row, and the grant the row shows. */
+export interface KnownSession {
+  readonly session_id: string;
+  readonly faction: string;
+  /** `null` when the row has none, or one this Commander cannot read. */
+  readonly grant: AiGrant | null;
 }
 
 export interface RegistryRepositoryShape {
@@ -20,15 +28,20 @@ export interface RegistryRepositoryShape {
     limit: number,
     liveSinceMs: number,
   ) => Effect.Effect<ReadonlyArray<RegistryEntry>, StorageError>;
+  /** Every row, without a limit; of a summary only the grant is read. */
+  readonly known: Effect.Effect<ReadonlyArray<KnownSession>, StorageError>;
   /** Whether there was a row. */
   readonly remove: (sessionId: string, faction: string) => Effect.Effect<boolean, StorageError>;
   /**
    * Drops the rows last updated before `deadBeforeMs`, and those of sessions
-   * that never sent a tick last updated before `unusedBeforeMs`.
+   * that never sent a tick last updated before `unusedBeforeMs`. A row whose
+   * grant has not expired by `now` stays: without it nobody would find the
+   * grant to end it.
    */
   readonly prune: (
     deadBeforeMs: number,
     unusedBeforeMs: number,
+    now: number,
   ) => Effect.Effect<void, StorageError>;
 }
 
@@ -39,6 +52,8 @@ export class RegistryRepository extends Context.Service<
 >()("@stavka/commander/RegistryRepository") {}
 
 const decodeSummary = Schema.decodeUnknownEffect(Schema.fromJsonString(SessionSummary));
+
+const decodeGrant = Schema.decodeUnknownOption(Schema.fromJsonString(AiGrant));
 
 /** Takes one binding, the time a live session was last heard at or after. */
 const LIVE = `json_extract(summary, '$.connected')
@@ -75,6 +90,18 @@ export const makeRegistryRepository = (
             atMs,
           ),
         ).pipe(Effect.asVoid),
+      known: attempt("list every session", () =>
+        sql
+          .run(
+            `SELECT session_id, faction, json_extract(summary, '$.grant') AS ai_grant
+             FROM sessions ORDER BY session_id, faction`,
+          )
+          .map((row) => ({
+            session_id: String(row["session_id"]),
+            faction: String(row["faction"]),
+            grant: Option.getOrNull(decodeGrant(row["ai_grant"])),
+          })),
+      ),
       remove: (sessionId, faction) =>
         attempt("remove session", () =>
           sql.run(
@@ -83,13 +110,15 @@ export const makeRegistryRepository = (
             faction,
           ),
         ).pipe(Effect.map((rows) => rows.length > 0)),
-      prune: (deadBeforeMs, unusedBeforeMs) =>
+      prune: (deadBeforeMs, unusedBeforeMs, now) =>
         attempt("prune sessions", () =>
           sql.run(
             `DELETE FROM sessions WHERE updated_at_ms < ?
-               AND (updated_at_ms < ? OR json_extract(summary, '$.last_tick_at_ms') IS NULL)`,
+               AND (updated_at_ms < ? OR json_extract(summary, '$.last_tick_at_ms') IS NULL)
+               AND COALESCE(json_extract(summary, '$.grant.expires_at_ms'), 0) <= ?`,
             unusedBeforeMs,
             deadBeforeMs,
+            now,
           ),
         ).pipe(Effect.asVoid),
       list: (limit, liveSinceMs) =>

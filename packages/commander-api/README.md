@@ -15,7 +15,9 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
 | `game`     | `map`           | `POST /v1/game/map`                                       | `MapRequest`        | `Acknowledgement`  |
 | `game`     | `tick`          | `POST /v1/game/tick`                                      | `TickRequest`       | `TickResponse`     |
 | `game`     | `disconnect`    | `POST /v1/game/disconnect`                                | `DisconnectRequest` | `Acknowledgement`  |
+| `game`     | `undecoded`     | `POST /v1/game/undecoded`                                 | `UndecodedCall`     | `Acknowledgement`  |
 | `operator` | `listSessions`  | `GET /v1/sessions`                                        | —                   | `SessionList`      |
+| `operator` | `stopAllAi`     | `DELETE /v1/sessions/grants`                              | —                   | `StoppedAi`        |
 | `operator` | `getSession`    | `GET /v1/sessions/:session_id/factions/:faction`          | —                   | `SessionDetail`    |
 | `operator` | `forgetSession` | `DELETE /v1/sessions/:session_id/factions/:faction`       | —                   | `ForgottenSession` |
 | `operator` | `grantAi`       | `PUT /v1/sessions/:session_id/factions/:faction/grant`    | `GrantRequest`      | `SessionSummary`   |
@@ -43,6 +45,18 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   `GRANT_REQUIRED`, 500 `INTERNAL`. The app decides what the addon sees;
   remember the addon stops on each of these 4xx, so a stale epoch
   stopping the bridge is intended and a 5xx is retried with the same body.
+- **`refusal` says why a game was refused.** The addon stops on a 400 or a 409
+  and logs the status only, so the session keeps the last one: which call, the
+  status, the Commander's own message and when. The refused call changes
+  nothing else. A message the app cannot decode never reaches the Commander:
+  the app sends its session, faction, epoch and call, and nothing more of it,
+  as `undecoded`, and the refusal says so. On such a tick the addon does not
+  stop: it builds the tick again. A body that names no session, one over the size
+  limit and one without the right credentials are kept nowhere, and neither is
+  a refusal of a session the Commander does not have, nor one of an earlier
+  epoch, or of none that can be read, while the running one is connected: that
+  is a straggler, and the game that plays is fine. The key goes with the next
+  connect or tick that is accepted.
 - **A repeated tick is a success**, not an error: the same `tick_id` with the
   same body returns the stored `TickResponse`.
 - **`listSessions` never leaves a playing session out.** It returns every
@@ -51,11 +65,12 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   one the connect, is under a minute old. A session publishes its row when
   something changes and every 10 s while it ticks. A row is dropped 60 days
   after its last change, and after one day when its session never sent a
-  tick; the registry looks for such rows at most once an hour, before a
-  publish or a list, whichever comes first. That drops the row only: the
-  session keeps what it stored, answers under its own path and is listed
-  again when its game comes back. A session that is not connected can still
-  be past the 200: it is listed again when its game connects.
+  tick, but not before the grant it shows has expired; the registry looks for
+  such rows at most once an hour, before a publish or a list, whichever comes
+  first. That drops the row only: the session keeps what it stored, answers
+  under its own path and is listed again when its game comes back. A session
+  that is not connected can still be past the 200: it is listed again when its
+  game connects.
 - **`forgetSession` removes a session that is not connected**: everything its
   object stored, its earlier matches included, and its row in the list. While
   its game is connected (the summary's `connected`) it is a 409
@@ -76,6 +91,18 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   `request_budget`, `expires_at_ms`, `granted_by`. `PUT` replaces it, `DELETE`
   removes it, and both return the `SessionSummary`. A grant for another epoch
   than the session's is a 409 `STALE_EPOCH`.
+- **`stopAllAi` ends the grant of every session** as `DELETE` on that one grant
+  does. It asks every session with a row in the list, also one `listSessions`
+  leaves out and whatever the row says, because the row can be older than the
+  session's last grant: all at the same time, and each for at most 5 seconds.
+  The answer is a 200 also when some fail: `stopped` has each session that had a
+  live grant, as it is now and with that grant as it ended (`requests_used`
+  counts the calls still out); `not_stopped` has each session that failed, was
+  silent or answered outside its contract, with the grant its row last showed
+  and why. An expired grant that could still pay for a debrief is ended and not
+  listed. A second call finds nothing more to stop. It is a 500 only when the
+  list of sessions itself cannot be read within 5 seconds: then no session was
+  asked.
 - **`GrantRequest.later_missions` lets a grant go on to the next epochs.**
   Absent, the grant ends with its epoch. `true`, its `mission_epoch` moves to
   each epoch that starts while it has time and budget, `requests_used` counts

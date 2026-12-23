@@ -563,6 +563,20 @@ would carry them. It checks that:
 - the control point comes first until it has its two squads, then the other base;
 - a squad on its way to the other base turns to a control point that is nearer to
   it, and goes on when that is farther;
+- every Seize label ends with the base's own radio range, or says that the base
+  relays none;
+- while the side has a live Seize task on a base whose own radio reaches a
+  control point, no site toward that control point is offered; the site is back
+  when 20 minutes pass without the capture, and at once when the task ends
+  without it. The run takes the base nearest the HQ with such a control point
+  farther out, widens the HQ's radio until the game says the base is in reach
+  and a base one build from the control point can be ordered (the stand-in for
+  the forward bases a match has by then), and makes the game's own Seize task.
+  With
+  `-stavkaSmokeHqFaction USSR -stavkaReportStart US_5375_11057,USSR_2745_4033`
+  that is the live match of 23 December at 11:41:13: Calvary Hill and
+  Montignac. `inconclusive` when the start has no such pair, or lists no site
+  toward that control point even without the task;
 - a base only players can take is not offered while no player is in the game,
   and is offered as `cannot_capture` while one is (a stand-in number, since the
   server has no client);

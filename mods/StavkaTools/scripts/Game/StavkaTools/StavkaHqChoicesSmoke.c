@@ -17,6 +17,11 @@
 // - a player of the side in the game in the first minutes, and after them: is
 //   the side's one truck left to the players. The match's clock, which the game
 //   stops while no player is there, is a number too (Played);
+// - a live Seize task on a base whose own radio reaches a control point the
+//   side's radio does not: the live match of 23 December (USSR, 11:41:13,
+//   Calvary Hill and Montignac). The task is the game's own; the base comes
+//   into reach by a wider radio at the HQ, which is put back, where the match
+//   had two forward bases. `-stavkaReportStart` gives that match's start;
 // - two builds toward one control point that fail. The tasks are the game's,
 //   made by selections; the failure is the truck source's own report.
 // The result is $profile:stavka-hq-choices-smoke-result.json.
@@ -24,6 +29,7 @@ class StavkaHqChoicesSmoke
 {
   static const float SETTLE_SECONDS = 60;
   static const float CONTROL_SECONDS = 20;
+  static const float REACH_SECONDS = 90;
   static const float OPTION_SECONDS = 120;
   static const float TASK_SECONDS = 30;
   static const float WALL_SECONDS = 10 * 60;
@@ -33,6 +39,7 @@ class StavkaHqChoicesSmoke
   static const string NOTE_REACH = "; brings it into radio reach";
   // The two other notes a site's label may carry, at their longest.
   static const string NOTE_PLAYERS = "; only players can take it";
+  static const string OPENS = "while a Seize task is live on a base whose own radio reaches a control point, no site toward that control point is offered";
 
   ref StavkaRuntime bridge;
   ref StavkaFixtureTransport wire;
@@ -43,12 +50,19 @@ class StavkaHqChoicesSmoke
   bool done;
   float startedAt = -1;
   float lastStep;
-  // settle | control | truck | option | task
+  // settle | control | truck | reach | option | task
   string phase = "settle";
   float phaseAt;
   // The control point the failed builds were to reach, and how many failed.
   string targetId;
   int failures;
+  // The side's HQ with its radio's own range, a base the side could seize
+  // next, and a control point that base's own radio reaches.
+  SCR_CampaignMilitaryBaseComponent home;
+  float homeRange;
+  SCR_CampaignMilitaryBaseComponent opener;
+  SCR_CampaignMilitaryBaseComponent opened;
+  string openedId;
 
   static bool Requested()
   {
@@ -132,6 +146,7 @@ class StavkaHqChoicesSmoke
       }
       ControlPointFirst();
       OnlyPlayers(hq);
+      Relays();
       Enter("truck", now);
       return;
     }
@@ -142,7 +157,8 @@ class StavkaHqChoicesSmoke
       {
         if (now - phaseAt < CONTROL_SECONDS * 2) return;
         Unproven("a side's truck is left to its players in the first minutes", "no site is offered in this match");
-        Enter("option", now);
+        if (Stage(hq)) Enter("reach", now);
+        else Enter("option", now);
         return;
       }
       StavkaHqConstruction.s_fStavkaPretendPlayed = 10;
@@ -184,6 +200,20 @@ class StavkaHqChoicesSmoke
       StavkaSnapshot.s_iStavkaPretendPlayers = 0;
       StavkaHqConstruction.s_bStavkaPretendDeployed = false;
       StavkaHqConstruction.s_fStavkaPretendPlayed = -1;
+      if (Stage(hq)) Enter("reach", now);
+      else Enter("option", now);
+      return;
+    }
+    if (phase == "reach")
+    {
+      // The truck source judges a new site's road one point a second.
+      bool reached = opener.IsHQRadioTrafficPossible(hq.OwnFaction());
+      if (reached) construction.Refresh(bridge.registry);
+      if (reached && Toward(construction, openedId) > 0) Opens(hq, construction);
+      else if (now - phaseAt <= REACH_SECONDS) return;
+      else if (!reached) Unproven(OPENS, "the game did not bring " + StavkaHqSquads.BaseLabel(opener) + " into radio reach in " + REACH_SECONDS.ToString() + " s");
+      else Unproven(OPENS, StavkaHqSquads.BaseLabel(opener) + " and " + StavkaHqSquads.BaseLabel(opened) + ": no site toward it was offered in " + REACH_SECONDS.ToString() + " s even with no Seize task; " + Sites(construction));
+      home.StavkaRangeNow(homeRange);
       Enter("option", now);
       return;
     }
@@ -350,6 +380,115 @@ class StavkaHqChoicesSmoke
     seizing.StavkaRequirePlayer(false);
     hq.Refresh();
     Check(Option(hq, id) != null, "a base AI squads can take is offered with no player in the game", id);
+  }
+
+  // Every Seize label ends with the base's own radio range, or says the base
+  // relays none.
+  void Relays()
+  {
+    int relaying, silent;
+    string wrong;
+    foreach (string id, SCR_CampaignMilitaryBaseComponent base : bridge.registry.bases)
+    {
+      if (!base) continue;
+      string note = "; relays no radio";
+      if (base.GetRadioRange() > 1) note = "; relays radio " + Math.Round(base.GetRadioRange()).ToString() + " m around it";
+      string label = StavkaHq.SeizeLabel(base, id);
+      if (!label.EndsWith(note) || label.Length() > 128) wrong = label;
+      if (base.GetRadioRange() > 1) relaying++;
+      else silent++;
+    }
+    Check(wrong.IsEmpty() && relaying > 0 && silent > 0, "every Seize label ends with the base's own radio range, or says that it relays none", relaying.ToString() + " relay, " + silent.ToString() + " do not; " + wrong);
+  }
+
+  // The base nearest the HQ whose own radio reaches a control point that lies
+  // farther from the HQ and out of the side's reach, and that control point.
+  // The HQ's radio is widened to reach the base and the place of a new base
+  // one build from the control point, not the control point: the stand-in for
+  // the forward bases a match has by then.
+  bool Stage(StavkaHq hq)
+  {
+    SCR_CampaignFaction own = hq.OwnFaction();
+    foreach (string homeId, SCR_CampaignMilitaryBaseComponent main : bridge.registry.bases)
+    {
+      if (main && main.IsHQ() && StavkaHqSquads.OwnerOf(main) == engine) home = main;
+    }
+    if (!home || home.GetRadioRange() <= 1) { Unproven(OPENS, "the side's HQ has no radio to widen"); return false; }
+    vector at = home.GetOwner().GetOrigin();
+    float nearest = float.MAX;
+    float beyond;
+    array<string> ids = {};
+    foreach (string known, SCR_CampaignMilitaryBaseComponent any : bridge.registry.bases) if (any) ids.Insert(known);
+    foreach (string id : ids)
+    {
+      SCR_CampaignMilitaryBaseComponent base = bridge.registry.bases.Get(id);
+      if (base.IsHQ() || !base.IsValidForSeizeTask() || StavkaHqSquads.OwnerOf(base) == engine) continue;
+      float away = vector.DistanceXZ(at, base.GetOwner().GetOrigin());
+      if (away >= nearest) continue;
+      foreach (string pointId : ids)
+      {
+        SCR_CampaignMilitaryBaseComponent point = bridge.registry.bases.Get(pointId);
+        if (point == base || !point.IsControlPoint() || StavkaHqSquads.OwnerOf(point) == engine || point.IsHQRadioTrafficPossible(own)) continue;
+        if (vector.DistanceXZ(base.GetOwner().GetOrigin(), point.GetOwner().GetOrigin()) > base.GetRadioRange()) continue;
+        if (vector.DistanceXZ(at, point.GetOwner().GetOrigin()) <= away + 20) continue;
+        nearest = away;
+        beyond = vector.DistanceXZ(at, point.GetOwner().GetOrigin());
+        opener = base;
+        opened = point;
+        openedId = pointId;
+      }
+    }
+    if (!opener) { Unproven(OPENS, "from this start no base's own radio reaches a control point farther out"); return false; }
+    homeRange = home.GetRadioRange();
+    home.StavkaRangeNow(Math.Max(nearest + 10, beyond - StavkaHqConstruction.NEW_BASE_RANGE + 100));
+    return true;
+  }
+
+  static int Toward(StavkaHqConstruction construction, string pointId)
+  {
+    int count;
+    foreach (StavkaHqSite site : construction.sites) if (site.targetId == pointId) count++;
+    return count;
+  }
+
+  static string Sites(StavkaHqConstruction construction)
+  {
+    string text;
+    foreach (StavkaHqSite site : construction.sites) text += " " + site.id + " toward " + site.targetName + " (" + Math.Round(site.targetDistance).ToString() + " m)";
+    return construction.sites.Count().ToString() + " listed:" + text;
+  }
+
+  // With the opener in reach: the sites toward the control point it opens
+  // before the Seize task, with it, after its 20 minutes, and after its end.
+  void Opens(StavkaHq hq, StavkaHqConstruction construction)
+  {
+    SCR_CampaignFaction own = hq.OwnFaction();
+    string pair = StavkaHqSquads.BaseLabel(opener) + " (own radio " + Math.Round(opener.GetRadioRange()).ToString() + " m) and " + StavkaHqSquads.BaseLabel(opened) + ", "
+      + Math.Round(vector.DistanceXZ(opener.GetOwner().GetOrigin(), opened.GetOwner().GetOrigin())).ToString() + " m from it";
+    string before = Sites(construction);
+    SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqCreating = engine;
+    StavkaHq.Handler().CreateSeizeTask(own, opener, -1);
+    SCR_CampaignFactionCommanderHandlerComponent.s_sStavkaHqCreating = "";
+    string taskId = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, engine, opener.GetCallsign());
+    SCR_Task task = SCR_TaskSystem.GetTaskFromTaskID(taskId, false);
+    if (!Check(task != null, "the game makes the side's Seize task on the base that opens the control point", taskId + "; " + pair)) return;
+    construction.Refresh(bridge.registry);
+    Check(Toward(construction, openedId) == 0, OPENS, pair + "; before " + before + "; with " + taskId + " " + Sites(construction));
+    string wait = taskId + ">" + opened.GetCallsign().ToString();
+    bool waiting = construction.openingSince.Contains(wait);
+    construction.openingSince.Set(wait, StavkaHqConstruction.Now() - StavkaHqConstruction.OPENING_SECONDS - 1);
+    construction.Refresh(bridge.registry);
+    int late = Toward(construction, openedId);
+    construction.Refresh(bridge.registry);
+    Check(waiting && late > 0 && Toward(construction, openedId) > 0 && construction.openingOver.Contains(wait), "when the base is not taken in 20 minutes the site is offered again, and stays while that task lives", Sites(construction));
+    construction.openingSince.Remove(wait);
+    construction.openingOver.Remove(wait);
+    construction.Refresh(bridge.registry);
+    int hidden = Toward(construction, openedId);
+    SCR_TaskSystem.GetInstance().SetTaskState(task, SCR_ETaskState.CANCELLED);
+    SCR_TaskSystem.GetInstance().DeleteTask(task);
+    construction.Refresh(bridge.registry);
+    Check(hidden == 0 && Toward(construction, openedId) > 0 && !construction.openingSince.Contains(wait), "when the Seize task ends without the capture the site is offered again at once", Sites(construction));
   }
 
   // The notes of a site's label: at first only whether a base there brings its

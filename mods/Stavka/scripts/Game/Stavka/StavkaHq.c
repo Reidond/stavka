@@ -488,13 +488,18 @@ class StavkaHq
 
   // A Seize option's label. A control point says so, as the faction's map
   // marks it: only control points count towards the win. The mark leads, so
-  // the length limit never cuts it.
+  // the length limit never cuts it. The note says how far the base's own radio
+  // relays, by the game's number now: what taking it brings into reach, or
+  // that it brings nothing. The note is never cut: a long name is.
   static string SeizeLabel(SCR_CampaignMilitaryBaseComponent base, string id)
   {
     string label = "Seize ";
     if (base && base.IsControlPoint()) label += "control point ";
     label += StavkaGroups.BaseName(base, id);
-    return StavkaWire.Cut(label);
+    string note;
+    if (base && base.GetRadioRange() <= 1) note = "; relays no radio";
+    else if (base) note = "; relays radio " + Math.Round(base.GetRadioRange()).ToString() + " m around it";
+    return StavkaWire.Cut(label, 128 - note.Length()) + note;
   }
 
   void Refresh()

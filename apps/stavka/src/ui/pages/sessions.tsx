@@ -22,6 +22,7 @@ import {
   TickAge,
 } from "../components/session-controls";
 import { useAlarm, useHostGlance, useOverview } from "../components/status-chips";
+import { StopAllAi } from "../components/stop-all-ai";
 import { ago, count } from "../format";
 import { serverTone } from "../host-view";
 import { Button } from "../kit/button";
@@ -34,6 +35,7 @@ import {
   filterSessions,
   grantGoesOn,
   groupCountText,
+  modeIsNow,
   noLiveSessions,
   noMatchingSessions,
 } from "../session-view";
@@ -209,11 +211,7 @@ function Facts({ summary, now, onChanged }: SessionProps) {
       <dl className="m-0 flex min-w-0 flex-1 basis-104 flex-wrap items-start justify-between gap-x-6 gap-y-3 text-sm lg:max-w-xl">
         <div>
           <dt className="mb-1 text-xs text-fg-subtle">
-            {summary.mission_ended || !summary.connected
-              ? "Last mode"
-              : summary.hq_mode === true
-                ? "Mode"
-                : "In control"}
+            {!modeIsNow(summary) ? "Last mode" : summary.hq_mode === true ? "Mode" : "In control"}
           </dt>
           <dd className="m-0 flex flex-wrap gap-1.5">
             <ModeBadge mode={summary.mode} />
@@ -287,7 +285,9 @@ function LiveSession(props: SessionProps) {
           Open war room <ArrowRightIcon weight="bold" aria-hidden size={16} />
         </RouteLink>
       </div>
-      {summary.degraded == null && summary.sergeants_suspended == null ? null : (
+      {summary.refusal === undefined &&
+      summary.degraded == null &&
+      summary.sergeants_suspended == null ? null : (
         <div className="px-4 pt-3">
           <PauseNotices summary={summary} now={now} />
         </div>
@@ -402,6 +402,7 @@ export function SessionsPage() {
             {sessions.updatedAt === undefined ? null : (
               <span>Updated {ago(sessions.updatedAt, now)}</span>
             )}
+            <StopAllAi sessions={sessions} now={now} />
             <Button
               onClick={() => {
                 overview.refresh();

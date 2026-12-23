@@ -1,9 +1,10 @@
 // Pass 1. "A spent squad makes room for a new one" (`PRODUCT.md` section 5.3).
 // The game raises and removes the squads it is asked to and says what became
 // of it. Once they fill the cap they are worn down, an enemy comes near, a
-// player joins the game or takes a squad, the game refuses to remove one, or
-// has no room for another in the place of one that left. A worn squad goes when
-// none of that stands against it, and never otherwise.
+// player takes a squad, the game refuses to remove one because a player would
+// see it, or has no room for another in the place of one that left. A worn
+// squad goes when none of that stands against it, and never otherwise. That a
+// player is in the game does not: where they are only the game knows.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -54,7 +55,7 @@ const rows = (detail: Detail | null, type: string) =>
 
 /** The squads that may go, by what the game last said. */
 const spent = (state: State): string[] =>
-  (state.squads.length < CAP && !state.crowded) || state.awaited || state.inGame
+  (state.squads.length < CAP && !state.crowded) || state.awaited
     ? []
     : state.squads
         .filter(
@@ -95,7 +96,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "tick" }, 3),
       choice<Act>({ op: "wear" }, 1),
       choice<Act>({ op: "enemy", near: !state.enemy }, state.enemy ? 3 : 1),
-      choice<Act>({ op: "player", inGame: !state.inGame }, state.inGame ? 3 : 1),
+      choice<Act>({ op: "player", inGame: !state.inGame }, 1),
       choice<Act>({ op: "hold", squad: state.held === null ? (weakest?.id ?? null) : null }, 1),
       choice<Act>({ op: "refuse", refuses: !state.refuses }, 2),
       choice<Act>({ op: "crowd", crowded: !state.crowded }, state.crowded ? 1 : 3),
@@ -184,7 +185,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const shown = `squads ${state.squads.map(({ id, strength }) => `${id} (${strength})`).join(", ")}; enemy near ${state.enemy}, player in the game ${state.inGame}, held ${state.held}, room for no other ${state.crowded}, a new one awaited ${state.awaited}, refused ${state.refused.join() || "none"}`;
     assert(
       now.every((squad) => squad !== null && may.includes(squad)),
-      "only-a-spent-squad-nobody-can-see-is-retired",
+      "only-a-spent-squad-is-retired",
       `${now.join()} was to go: ${shown}`,
     );
     assert(open.length <= 1, "one-squad-is-retired-at-a-time", `${open.length} are to go`);

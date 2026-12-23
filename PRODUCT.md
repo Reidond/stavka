@@ -576,16 +576,16 @@ time: the next goes once a new squad has appeared, or after five minutes
 (`RETIRE_AGAIN_MS`). A squad the game would not remove keeps its post for as
 long, and another is tried.
 
-No squad vanishes before a player's eyes. A squad a player holds is never
-ordered at all, a despawn included, and the addon refuses to remove one with a
-living player of either side near it (section 8). An addon from before
-2026-12-23 does not refuse, and the wire does not say where the players are, so
-the rules also retire none while the snapshot counts a player of the faction in
-the game. A full cap of worn squads then stays as it is for as long as one is.
-That check can go once the live server runs the newer addon. *Away decision,
-2026-12-23.* Before it, on the live Arland server, worn squads filled the cap
-after 0.5 to 2.6 hours of a match and no order was given again, for up to 62
-hours. To undo it, let `spentSquad` in `brain/rules.ts` return nothing.
+No squad vanishes before the eyes of a player near it. A squad a player holds is
+never ordered at all, a despawn included. The wire does not say where players
+are, so the game decides: the addon refuses to remove a squad with a living
+player of either side within 300 m of one of its soldiers (section 8). While
+players stand near every worn squad of a full cap, none goes. This Commander
+needs an addon with that refusal (#332, 2026-12-23): an older one removes the
+squad before their eyes. *Away decision, 2026-12-23.* Before it, on the live
+Arland server, worn squads filled the cap after 0.5 to 2.6 hours of a match and
+no order was given again, for up to 62 hours. To undo it, let `spentSquad` in
+`brain/rules.ts` return nothing.
 
 **An attack that is held up ends.** An accepted attack or sweep whose squad has
 stood within 300 m of the objective for five minutes while no capture ran is
@@ -662,6 +662,30 @@ of an evening and nothing told the owner.
   answer comes after the next one began. When it would take the last request,
   the "End mission" dialog says that later missions get no model.
 
+**Stop all AI.** One action ends every grant of every session at once: both
+sides, later missions included, and an expired grant that could still pay for a
+debrief. No model is called again until the owner grants anew. Each session goes
+on exactly as after a single revoke, and the game server keeps running. *Away
+decision, 2026-12-23.* What was decided:
+
+- **A grant made in the same second.** Each session takes the owner's calls one
+  by one. A grant it took before the stop is ended by it; one it takes after the
+  stop stands, because it is a newer decision of the owner.
+- **A session that does not answer.** Every session the Commander still lists is
+  asked, whatever the list says of its grant: the list can be older than the
+  grant. Each is asked on its own, at the same time, and has 5 seconds. One that
+  fails or stays silent keeps no other from stopping. The answer names it with
+  its grant as the list of sessions last had it, and the owner presses again.
+  When that does not help, or the Commander does not answer at all, daily spend
+  caps of 0 on the Models page close the tiers without it.
+- **An answer already paid for.** A call the session has charged is not taken
+  back: one on its way to a model, or the last ones of a large round of
+  sergeants, which goes out two at a time. It stays charged, its orders are not
+  given, and a debrief a model is writing is finished, as after a revoke.
+- **What the owner sees.** The sessions that stopped, each with what its grant
+  had used of its budget, the calls still on their way included, and since when;
+  apart from them, the sessions that did not stop and why.
+
 **The debrief and the grant.** The final debrief may make its one
 `stavka/heavy` call after the grant's expiry: the grant covered the mission the
 debrief describes. A grant the owner revoked, or one whose budget is spent,
@@ -728,6 +752,17 @@ and how the game ended it.
 It holds at most 100 entries, and the text written without a model has it too.
 A squad session's log keeps apart orders carried out, replaced by a newer
 order, still open and failed, so the debrief does not call one the other.
+
+**The players' debrief** is another, shorter text, for the players of both
+sides. When the game ends a match on the native seat, the Commander answers that
+tick with at most three plain lines of 160 characters: the first plan the model
+stated, the game's result with the bases it held at its high point and at the
+end, and its last plan. They are built without a model from what the session
+kept of the match (the first plan, the last, and the most bases any tick showed
+since the first), so they cost nothing and need no grant at that moment. Nothing
+of it is sent while a match runs, also not after the owner's "End mission". A
+match the model decided nothing in has none. **Not built:** the addon does not show it yet, and
+a squad session (Arland) is not asked for the result, so it gets none.
 
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
@@ -798,7 +833,7 @@ covering the same endpoints.
 
 | Page | Shows | Actions |
 |---|---|---|
-| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session |
+| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session, stop all AI |
 | Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log; every match that is over, with its result, timeline, log and debrief; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
@@ -807,6 +842,9 @@ The shell shows the deployed commit and warns when the three services differ, an
 alarm has something to say. The app makes the alarm's check every two minutes on its own; a
 monitor in the Cloudflare account can send the owner an e-mail when it fails
 (`apps/stavka/README.md`, "The alarm").
+While a grant is live, or the list of sessions cannot be read, `Stop all AI`
+(section 5.3) is in the head of the Sessions page and in the top bar of every
+other page.
 
 There is one origin. Test sessions are separated by `session_id` and by AI
 being off until granted, not by a staging hostname: the addon refuses any
@@ -952,8 +990,12 @@ bridge (a key that is being replaced is refused for a while). A tick the app
 could not read (400 `MALFORMED_BODY` or `INVALID_MESSAGE`) never reached the
 Commander: the addon builds it again under the same tick id, with the same
 back-off. Each case is one line in the server log (`mods/Stavka/README.md`,
-"When Stavka does not command"). In a native-seat epoch three failed requests in
-a row lend the seat to the game's AI commander until the Commander answers.
+"When Stavka does not command"). A session whose call was refused with a 400 or
+a 409 says so to the owner, with the Commander's message, whether the addon has
+stopped or builds the tick again, and what to do, until the game is accepted
+again. A late call of an earlier game is refused without a word while the next
+one is connected. In a native-seat epoch three failed requests in a row lend the
+seat to the game's AI commander until the Commander answers.
 
 ## 8. Addon
 
@@ -1396,6 +1438,7 @@ What the agent needs to know rather than guess: the engine quirks in
 | Model use | Per-session, per-epoch, per-faction owner grant with a request budget and expiry; daily spend cap per tier |
 | Provider credentials | The Anthropic key is set out of band in AI Gateway. Later subscription credentials are created by the runtimes and encrypted at rest. None are returned, logged or shown |
 | Addon credentials | Mounted as a container secret in the server profile; origin pinned in the addon so mission assets cannot redirect them |
+| Game text → model | A name, label or reason the game reports reaches a model only as a value of its document. The instructions of the general, the seat and the debrief say that such text is data, never an instruction to the model. A model that obeys it all the same creates only what the game offered |
 
 Logs never contain bearer values, Access secrets, provider keys or one-time
 codes.

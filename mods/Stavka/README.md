@@ -462,7 +462,7 @@ reports a base one of its squads stands at; HQ mode has no such squads.
 
   ```json
   {"revision":1,"seat":"vacant",
-   "options":[{"option_id":"seize:47","kind":"seize","target_id":"base-SP_T3H_SpaniardsBay","label":"Seize Spaniards Bay Pier"}],
+   "options":[{"option_id":"seize:47","kind":"seize","target_id":"base-SP_T3H_SpaniardsBay","label":"Seize Spaniards Bay Pier; relays no radio"}],
    "tasks":[{"task_id":"USSR_SeizeCampaignMilitaryBase_47","kind":"seize","target_id":"base-SP_T3H_SpaniardsBay","state":"created"}]}
   ```
 
@@ -476,8 +476,11 @@ reports a base one of its squads stands at; HQ mode has no such squads.
   callsign two bases share is offered for neither.
 - A label is `Seize <name>`, or `Seize control point <name>` for a base the
   game counts towards the win (`IsControlPoint()`), which the faction's own
-  map marks too. At most 128 bytes; the end of the name is what is cut, never
-  inside a character.
+  map marks too. A note follows with the base's own radio range, the game's
+  number at that moment: `; relays radio 2000 m around it`, so taking it brings
+  the bases within that distance into reach, or `; relays no radio` for a range
+  of 1 m or less (every harbour, pier and the airport). At most 128 bytes; the
+  end of the name is what is cut, never the note and never inside a character.
 - `revision` goes up when the seat or the options change, and never goes
   back within an epoch: the Commander refuses an applied tick with an older
   revision (400). A restart needs a new epoch; a reconnect of the same process
@@ -1223,7 +1226,17 @@ player-only in the game (the building editor and a client user action); this
 file is the disclosed adaptation, and the only one:
 
 1. **Options.** For each control point the faction neither holds nor reaches,
-   a point toward it from a base its radio reaches. First choice: a point
+   a point toward it from a base its radio reaches. None toward a control
+   point that needs no build: one within the own radio range of a base of the
+   faction's network, or of a base in reach that the faction has a live Seize
+   task on, since taking that base brings it into reach (the game passes the
+   signal on from every base that hears it). Such a task counts for 20 minutes
+   from when it is first seen; the six control
+   points taken in the two live matches of 23 December fell 406 to 935 s after
+   the order. After that the sites are listed again for as long as that task
+   lives, and they are back at once when it ends without the capture. The log
+   says both: `no site toward <name> while the Seize task <id> on <name> is
+   live` and `sites toward <name> … are listed again`. First choice: a point
    990 m from the control point, where the new base's own radio (1000 m)
    reaches it, on the line or up to 45 degrees off it. That one build opens the
    control point, and the option's label says `; brings it into radio reach`.

@@ -10,6 +10,8 @@ export const MAX_TEXT_LENGTH = 128;
 export const MAX_COORDINATE = 1_000_000;
 /** The longest line the addon shows to players (`PlayersLine`). */
 export const MAX_PLAYERS_LINE_LENGTH = 160;
+/** The most lines of `commander_status.players_debrief`. */
+export const MAX_PLAYERS_DEBRIEF_LINES = 3;
 
 /** A new session's `session_id` and `faction`: what a path of the operator API can name. */
 export const MAX_ADDRESS_LENGTH = 100;

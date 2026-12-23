@@ -42,6 +42,7 @@ export const ROUTES = {
   "save-tiers": { method: "PUT", path: "/api/operator/models/tiers", body: "{}" },
   "host-stop": { method: "POST", path: "/api/operator/host/server/stop" },
   revoke: { method: "DELETE", path: `${SESSION}/grant` },
+  "stop-all": { method: "DELETE", path: "/api/operator/sessions/grants" },
   end: { method: "POST", path: `${SESSION}/end`, body: "{}" },
   forget: { method: "DELETE", path: SESSION },
   tick: { method: "POST", path: "/api/tick", body: "{}", contentType: FORM },
@@ -66,6 +67,7 @@ export const OPERATOR_WRITES: ReadonlyArray<RouteName> = [
   "save-tiers",
   "host-stop",
   "revoke",
+  "stop-all",
   "end",
   "forget",
 ];
