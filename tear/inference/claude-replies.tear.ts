@@ -12,7 +12,7 @@
 //   (`model_context_window_exceeded`: the repair's prompt is longer) and a
 //   response that is no Anthropic message.
 // - Usage counts the request once, with the tokens of every reply received.
-import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply, type UsageDelta } from "../support/inference.ts";
 
@@ -158,9 +158,6 @@ export default test<Act, State, { inference: typeof inference }>({
     const body = reply.body as { status: string; message?: string };
     assert(reply.status === 200, "decide-answered", `decide answered HTTP ${reply.status}`);
     const repaired = REPAIRED.includes(first);
-    if ((first === "window" || first === "no message") && reply.upstream.length === 2) {
-      knownBug("pointless-repair", { issue: "https://github.com/Reidond/stavka/issues/183" });
-    }
     expect(reply.upstream.length, repaired ? "one-repair" : "asked-once").toEqual(repaired ? 2 : 1);
     expect(body.status, "decision-status").toEqual(
       first === "ok" || (repaired && second === "ok") ? "ok" : "invalid",

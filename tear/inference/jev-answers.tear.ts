@@ -17,7 +17,7 @@
 //   `score` → the nearest level, its confidence and one probability per
 //   level; numbers clamped to 0..1.
 // - Every response is charged with the tokens it reports, usable or not.
-import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, calledAs, inferenceHost, type Reply } from "../support/inference.ts";
 
@@ -305,14 +305,6 @@ export default test<Act, State, { inference: typeof inference }>({
     const charged = Object.entries(w.snapshots.inference.usage)
       .filter(([key]) => key.includes(" stavka/sergeant "))
       .reduce((sum, [, row]) => sum + row.input_tokens, 0);
-    const uncharged = Object.values(w.state.draws).some(
-      ({ kind }) => kind === "wrong-version" || kind === "misshapen",
-    );
-    if (uncharged && charged < w.state.tokens) {
-      knownBug("unusable-jev-response-is-free", {
-        issue: "https://github.com/Reidond/stavka/issues/184",
-      });
-    }
     expect(charged, "jev-tokens-charged").toEqual(w.state.tokens);
     // Calls in one step finish in any order; a call alone says what is shown.
     const [kind, ...others] = w.state.step === w.step ? w.state.kinds : [];

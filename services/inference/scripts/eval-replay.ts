@@ -84,6 +84,7 @@ const main = Effect.gen(function* () {
   const files = readdirSync(FIXTURES)
     .filter((name) => name.endsWith(".json"))
     .sort();
+  if (files.length === 0) return yield* Effect.fail(new Error(`no replay cases in ${FIXTURES}`));
   const reports = yield* Effect.forEach(files, evaluate);
   for (const report of reports) {
     const verdict = report.problems.length === 0 ? "ok" : "FAILED";

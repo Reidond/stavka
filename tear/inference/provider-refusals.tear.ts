@@ -10,7 +10,7 @@
 //   provider quoted, in whatever form it quoted it.
 // - last-answer-kept: the page says when a provider last answered, also after
 //   it refused.
-import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply, TRIAL } from "../support/inference.ts";
 
@@ -29,6 +29,7 @@ const QUOTED = {
   field: `{"access_token":"${SECRET}"}`,
   "escaped field": `{\\"x-api-key\\":\\"${SECRET}\\"}`,
   "other scheme": `Authorization: Token ${SECRET}`,
+  "no scheme": `Authorization: ${SECRET} rejected by upstream`,
   "service token": `CF-Access-Client-Secret: ${SECRET}`,
   password: `password=${SECRET}`,
   "in an address": `https://gateway:${SECRET}@example.test/v1`,
@@ -157,11 +158,6 @@ export default test<Act, State, { inference: typeof inference }>({
     const act = w.state.act as Act;
     const reply = raw as Reply;
     const text = JSON.stringify(reply.body);
-    if (text.includes(SECRET)) {
-      knownBug("credential-form-not-removed", {
-        issue: "https://github.com/Reidond/stavka/issues/185",
-      });
-    }
     expect(
       [KEY, SECRET].filter((secret) => text.includes(secret)),
       "no-credential",
