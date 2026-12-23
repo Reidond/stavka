@@ -61,6 +61,7 @@ class StavkaHqAwakeSmoke
   SCR_AIGroup enemy;
   vector enemyAt;
   vector squadAt;
+  vector post;
   // Rounds fired, by what left the magazines: the game raises its event for a
   // shot only for players. Of each soldier, the muzzle in use and its rounds.
   int ownShots;
@@ -259,7 +260,7 @@ class StavkaHqAwakeSmoke
   }
 
   // The squad stands at the base as one that took it: no task, no waypoint.
-  void Garrison(SCR_CampaignMilitaryBaseComponent base, float now)
+  void Garrison(SCR_CampaignMilitaryBaseComponent base, vector at, float now)
   {
     base.SetFaction(bridge.hq.OwnFaction());
     executor.ClearOwn(squad);
@@ -267,9 +268,26 @@ class StavkaHqAwakeSmoke
     squad.target = base;
     squad.taskId = "";
     squad.heldSince = now;
-    vector at;
-    if (!SCR_WorldTools.FindEmptyTerrainPosition(at, base.GetOwner().GetOrigin(), 30, 3, 2)) at = base.GetOwner().GetOrigin();
     Place(squad, at);
+  }
+
+  // A place within 40 m of the base's middle, with room for an enemy in sight.
+  bool Post(SCR_CampaignMilitaryBaseComponent base, out vector at)
+  {
+    vector middle = base.GetOwner().GetOrigin();
+    for (int metres = 0; metres <= 40; metres += 10)
+    {
+      for (int turn = 0; turn < 8; turn++)
+      {
+        if (metres == 0 && turn > 0) break;
+        float angle = turn * 45 * Math.DEG2RAD;
+        vector asked = Ground(middle + Vector(Math.Sin(angle) * metres, 0, Math.Cos(angle) * metres));
+        if (!SCR_WorldTools.FindEmptyTerrainPosition(at, asked, 5, 3, 2)) continue;
+        at = Ground(at);
+        if (Opposite(at, home.GetOwner().GetOrigin(), enemyAt)) return true;
+      }
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------- the enemy
@@ -466,7 +484,7 @@ class StavkaHqAwakeSmoke
     {
       KeepEnemyAwake();
       if (Enemies() < 4 && waited < 20) return;
-      if (work == "marches") Place(squad, squadAt);
+      Place(squad, squadAt);
       Attack();
       Enter("fight", now);
       return;
@@ -488,7 +506,7 @@ class StavkaHqAwakeSmoke
       if (waited < HOLD_SECONDS) return;
       if (work == "guards")
       {
-        if (Call("holds a base", executor.Position(squad), home.GetOwner().GetOrigin(), now)) return;
+        if (Call("holds a base", post, home.GetOwner().GetOrigin(), now)) return;
         Unproven("a squad that holds a base shoots back at an enemy", "no place in sight of it");
         Change(now);
         return;
@@ -581,7 +599,13 @@ class StavkaHqAwakeSmoke
       Change(now);
       return;
     }
-    Garrison(targets[0], now);
+    SCR_CampaignMilitaryBaseComponent base = targets[0];
+    if (!Post(base, post))
+    {
+      base = targets[2];
+      if (!Post(base, post)) post = base.GetOwner().GetOrigin();
+    }
+    Garrison(base, post, now);
     Enter("hold", now);
   }
 
@@ -595,7 +619,9 @@ class StavkaHqAwakeSmoke
       Take(now);
       return;
     }
-    Garrison(targets[1], now);
+    vector at;
+    if (!SCR_WorldTools.FindEmptyTerrainPosition(at, targets[1].GetOwner().GetOrigin(), 30, 3, 2)) at = targets[1].GetOwner().GetOrigin();
+    Garrison(targets[1], at, now);
     Enter("hold", now);
   }
 

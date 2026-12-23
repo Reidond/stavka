@@ -593,15 +593,16 @@ that:
 - a squad on its way that left its first soldier behind (the others are moved on)
   keeps its order. It walks out of the base first: when somebody takes a base, the
   game deletes the soldiers in it whose AI is switched off;
-- a squad on its way that stands still (its soldiers' AI is switched off) gets one
-  new order after 120 s and leaves the task after 120 s more.
+- a squad on its way that stands still (its soldiers' AI is switched off, and the
+  seat's own switch held back) gets one new order after 120 s and leaves the task
+  after 120 s more.
 
 The crew that leaves its truck is checked in the handback run (case `drive`).
 
 ## A waypoint that goes before the squad is there
 
 `-stavkaSmoke 1 -stavkaSmokeHqDrops 1 [-stavkaSmokeHqFaction US|USSR]` runs
-`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about fourteen minutes, with no
+`StavkaHqDropsSmoke.c` on Conflict HQ Commander, about twelve minutes, with no
 player. The seat's own code recruits one squad. A failed move is simulated with
 the call and the reason the game uses for one; the last case is the game's own.
 It checks that:
@@ -614,11 +615,14 @@ It checks that:
 - when one soldier stands at the waypoint and the others are 200 m behind, the
   game completes the waypoint, the squad has arrived, and the others follow into
   the seizing area;
-- a squad whose AI the engine has switched off (the maximum LOD is set) still has
-  the same order after 135 s;
 - a squad that an enemy squad pins on its way (nobody can be hurt, and both are put
   back when they leave their places) still has its task after 270 s. That a squad
   that only stands still leaves it is checked in the lapse run.
+
+There is no case for a squad on its way whose AI the engine has switched off. The
+seat wakes its squads every second (`StavkaHqSquads.StayAwake`), also when the
+engine's AI limit is full (measured: 16 sleeping soldiers, all awake within a
+second under a limit of 4), so none stays that way.
 
 ## Where squads are recruited after the first control point
 
@@ -662,9 +666,9 @@ waterline, on a slope or off the navmesh.
 `-stavkaSmoke 1 -stavkaSmokeHqAwake 1 [-stavkaSmokeHqFaction US|USSR]` runs
 `StavkaHqAwakeSmoke.c` on Conflict HQ Commander, about seven minutes, with no
 player. A server without a player has no observer, and then the engine keeps
-every soldier awake; so one of its own observers stands 4 km or more from the squads all
-the time, as a player there would. The seat's own code recruits four squads and
-sends them. The run chooses where a squad meets an enemy and which base it
+every soldier awake; so one of its own observers stands 4 km or more from the
+squads all the time, as a player there would. The seat's own code recruits four
+squads and sends them. The run chooses where a squad meets an enemy and which base it
 holds, makes the last step of a capture with the game's own call, and takes the
 seat with an id no player has. It checks that:
 
