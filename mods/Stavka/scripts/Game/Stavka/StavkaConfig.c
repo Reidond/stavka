@@ -2,8 +2,8 @@
 // from $profile:stavka.json; that file must never be packed into an addon.
 class StavkaConfig
 {
-  // The dedicated server stops at 128 AI characters (PRODUCT.md S8): 20 squads
-  // of six leave eight for the mission's own AI.
+  // The most squads a profile may ask for, whatever they have left. The engine's
+  // limit of 128 active AI holds fewer whole ones (StavkaGroups.AIRoom).
   static const int MAX_GROUPS_CEILING = 20;
   static const string PINNED_ORIGIN = "https://stavka.sands.red";
   static const string PROFILE_PATH = "$profile:stavka.json";

@@ -15,4 +15,7 @@ export class SkillFailed extends Data.TaggedError("SkillFailed")<{
   readonly message: string;
 }> {}
 
-export type Failure = Usage | NotReady | HandFailed | SkillFailed;
+/** The quick eye gave no answer: no key, no network, or one it was not asked for. */
+export class EyeFailed extends Data.TaggedError("EyeFailed")<{ readonly message: string }> {}
+
+export type Failure = Usage | NotReady | HandFailed | SkillFailed | EyeFailed;

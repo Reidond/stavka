@@ -1,11 +1,13 @@
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { Clock, Effect, Schema, type Scope } from "effect";
+import { Clock, Console, Effect, Schema, type Scope } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
-import { NotReady, SkillFailed } from "./failure";
+import { EYE_LOOKS, openEye } from "./eye";
+import { EyeFailed, NotReady, SkillFailed } from "./failure";
+import type { Question } from "./glance";
 import { type DoneStep, type Hand, type HandFailedOrNotReady, openHand } from "./hand";
 import { type Place, type Player, readPlayer, readTrack, readWorld, type World } from "./report";
 import { captureOutput } from "./run";
@@ -91,6 +93,11 @@ export interface Play {
   ) => Effect.Effect<string, NotReady>;
   /** Answer a small question about the picture (glance.ts). */
   readonly ask: <A>(question: (session: Session) => Glance<A>) => Effect.Effect<A, NotReady>;
+  /** Ask the quick eye; `undefined` when there is none: a skill then goes on without it. */
+  readonly look: <Answer extends string>(
+    name: string,
+    question: Question<Answer>,
+  ) => Effect.Effect<Answer | undefined, NotReady>;
   readonly note: (entry: Record<string, unknown>) => Effect.Effect<void>;
 }
 
@@ -130,6 +137,12 @@ export const see = (
 /** Steps that press, click and move nothing. */
 const letsGo = (steps: ReadonlyArray<string>) => steps.every((step) => /^(up|wait) /.test(step));
 
+/** How often this session has asked the quick eye, in all its commands. */
+export const looks = (run: string) =>
+  existsSync(logFile(run))
+    ? readFileSync(logFile(run), "utf8").split('"what":"look"').length - 1
+    : 0;
+
 /** The hand, the report and the camera of the open session. */
 export const openPlay: Effect.Effect<
   Play,
@@ -141,6 +154,7 @@ export const openPlay: Effect.Effect<
   const hand: Hand = yield* openHand(process.env.STAVKA_HAND_SOCKET ?? HAND_SOCKET);
   const report = reportFile(session.run);
   const player = readPlayer(report);
+  const eye = yield* Effect.cached(openEye());
   return {
     session,
     act: (...steps) =>
@@ -176,6 +190,30 @@ export const openPlay: Effect.Effect<
       question(session).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       ),
+    look: (name, question) =>
+      Effect.gen(function* () {
+        const picture = yield* see(session, name, { area: question.area });
+        return yield* Effect.gen(function* () {
+          if (looks(session.run) >= EYE_LOOKS) {
+            return yield* new EyeFailed({ message: `a session has ${EYE_LOOKS} looks` });
+          }
+          const { answer, confidence, ms } = yield* (yield* eye).look(picture, question).pipe(
+            // Asked is asked: a look without an answer counts and may cost as much.
+            Effect.tapError(({ message }) =>
+              note(session.run, { what: "look", name, failed: message }),
+            ),
+          );
+          yield* note(session.run, { what: "look", name, answer, confidence, ms });
+          return answer;
+        }).pipe(
+          Effect.catchTag("EyeFailed", ({ message }) =>
+            note(session.run, { what: "no eye", name, message }).pipe(
+              Effect.andThen(Console.error(`player: going on without the eye: ${message}`)),
+              Effect.as(undefined),
+            ),
+          ),
+        );
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
     note: (entry) => note(session.run, entry),
   };
 });

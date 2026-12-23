@@ -10,7 +10,7 @@ the Workshop, at least Unlisted.
 | C    | Several clients at once                | The owner and three friends     | 45 min |
 | D    | Disconnect and reconnect               | The same people                 | 20 min |
 | E    | Match end and restart                  | The operator                    | 30 min |
-| F    | 12 groups per side                     | Two clients or more, Everon     | 60 min |
+| F    | 8 groups per side                      | Two clients or more, Everon     | 60 min |
 | G    | The live group ceiling                 | Four clients, Arland            | 2 h    |
 
 The host can run one real client, with one Steam account. C, D and G need other
@@ -73,12 +73,12 @@ sh ~/stavka/bin/server-stats.sh ~/stavka/logs/release/<test>.log 18:05:00 18:35:
    ```
 
 3. Join with the host's client. It must not use `-client`, which skips Bohemia and
-   BattlEye:
+   BattlEye. Steam in the client must be signed in: the owner does that with a QR code
+   ([host/README.md](../../host/README.md), "The game client"):
 
    ```bash
    host/bin/game-client restart
-   host/bin/game-client exec sh -c '. /run/stavka-client/session.env
-     nohup steam -applaunch 1874880 -window -noSplash -logStats 1000 >>/run/stavka-client/steam.log 2>&1 &'
+   host/bin/game-client steam -applaunch 1874880 -window -noSplash -logStats 1000
    ```
 
    In the game open Multiplayer, Direct Join, and enter the code. Let it download
@@ -160,16 +160,19 @@ stay. Pass: a new `Mission epoch` line, `Commander connected`, and orders in the
 second match. Until now this was shown offline only. If it passes, both parameters
 can go ([server.md](server.md), "After a match").
 
-## F. Twelve groups per side
+## F. Eight groups per side
 
 Only the Everon scenario has a commander on both sides, with `hq_mode`, `hq_dual`
 and `hq_squads` on. Turn `hq_construction` on too. Without it a side cannot build at
-new bases or bring supplies, and stays near its first three teams.
+new bases or bring supplies, and stays near its first two teams.
 
 **It cannot work with full squads.** 24 squads of six are 144 soldiers, and the
-server stops at 128. It fits with teams of four: 96, plus the FIA. Supplies limit it
+server stops at 128. Twelve teams of four a side would fit, but a seat has at most
+eight: 32 soldiers, a quarter of the limit (`mods/Stavka/README.md`, "A seat's
+share"). Supplies limit it
 too. A team costs 300 and a headquarters holds at most 1,000, so each side starts
-with about three teams and gets more only by taking bases.
+with one team and the crew of its first build, as it keeps supplies for the players
+and the build, and gets more only by taking bases.
 
 1. Two or more clients join. Within 5 minutes of the start of the match, grant AI to
    both sides with `pnpm stavka session grant <session> BLUFOR` and the same for
@@ -184,7 +187,7 @@ with about three teams and gets more only by taking bases.
    `live` is the number of teams, `refused_res` counts refusals for supplies,
    `refused_cap` those at the AI limit.
 
-**Pass:** 12 or more on each side for 10 minutes within the server limits, with at
+**Pass:** eight on each side, a seat's most, for 10 minutes within the server limits, with at
 most 10% `stuck`. **If the game's supplies stop it earlier,** the result is "N per
 side, limited by supplies". That is an answer, not a failure of the server.
 
@@ -200,10 +203,11 @@ and fighting.
 
 Run it on Arland with the rule commander, so it costs nothing. Do not grant AI.
 
-1. For each step set `max_groups` in `stavka.json` to 8, 12, 16 and then 20, which is
-   the addon's maximum. Set `manpower` to six times that plus 12: 60, 84, 108, 132.
-   The commander always keeps 12 in reserve, so the default of 48 pays for only six
-   squads at the start. Restart after each change.
+1. For each step set `max_groups` in `stavka.json` to 8 and then 12. Set `manpower` to
+   six times that plus 12: 60 and 84. The commander always keeps 12 in reserve, so the
+   default of 48 pays for only six squads at the start. Restart after each change.
+   More steps show nothing new: the addon never has more than ten whole squads of six,
+   half of the 128, so that players can hire soldiers.
 2. Four players join and stay near the fighting.
 3. Wait until the session page shows no more new squads. Let 3 minutes pass, then
    measure 10 minutes. Note the lowest number of squads alive in that time.
@@ -215,10 +219,10 @@ squad in ten is stuck.
 
 **The ceiling** is the largest number that passed twice. Write it on the
 [Workshop page](workshop-page.md) as "N squads of six, with P players connected", and
-in S8 in PRODUCT.md. If 20 passes, write "at least 20, the addon's maximum".
+in S8 in PRODUCT.md. If 12 passes, write "ten whole squads, the addon's maximum".
 
 The FIA counts toward the 128 too, and its patrols stop appearing when half of the
-limit is in use. So above ten squads the commander meets fewer patrols. Record
+limit is in use. So near ten squads the commander meets fewer patrols. Record
 `ai_max` with every step.
 
 ## After the tests
