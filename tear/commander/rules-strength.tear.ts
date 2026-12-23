@@ -62,7 +62,7 @@ const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-rules-strength",
-  maxSteps: 10,
+  maxSteps: 7,
   hosts: { stavka: stack },
   state: () => ({
     game: newGame(),

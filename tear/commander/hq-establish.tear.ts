@@ -185,7 +185,7 @@ const stack = stavkaHost({ GENERAL_INTERVAL_SECONDS: "0.1" });
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-hq-establish",
-  maxSteps: 14,
+  maxSteps: 9,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({

@@ -140,7 +140,7 @@ const stack = stavkaHost({ ...GENERAL_ALWAYS_CALLS, GENERAL_UNDER_FIRE_SECONDS: 
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-planner-checks",
-  maxSteps: 10,
+  maxSteps: 7,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
