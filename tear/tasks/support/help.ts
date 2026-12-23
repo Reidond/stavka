@@ -55,6 +55,7 @@ export interface Call {
 
 export interface Ran {
   readonly last: string;
+  /** `null` when it had not ended after `PATIENCE`. */
   readonly exit: number | null;
   readonly stdout: string;
   readonly stderr: string;
@@ -77,6 +78,9 @@ const files = (root: string): ReadonlyArray<string> =>
     (path) => path !== CALLED && !/^\.|(^|\/)node_modules(\/|$)/.test(path),
   );
 
+/** Help takes about a second. A command that acts may wait for a host that never answers. */
+const PATIENCE = 20_000;
+
 const run = (root: string, call: Call, last: string): Promise<Ran> =>
   new Promise((done, failed) => {
     const [program = "", ...words] = call.command.split(" ");
@@ -91,6 +95,7 @@ const run = (root: string, call: Call, last: string): Promise<Ran> =>
       [...words, ...call.before, last],
       {
         cwd: root,
+        detached: true, // a group of its own, to end what it started with it
         stdio: ["ignore", "pipe", "pipe"],
         env: {
           ...env,
@@ -104,7 +109,13 @@ const run = (root: string, call: Call, last: string): Promise<Ran> =>
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
     child.once("error", failed);
-    child.once("close", (exit) => done({ last, exit, stdout, stderr }));
+    const late = setTimeout(() => {
+      if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+    }, PATIENCE);
+    child.once("close", (exit) => {
+      clearTimeout(late);
+      done({ last, exit, stdout, stderr });
+    });
   });
 
 export const typed = () =>
@@ -120,6 +131,8 @@ export const typed = () =>
         recursive: true,
         filter: (path) => !/node_modules|captures|\/dist/.test(path),
       });
+      // Without its sources a check of the addon stops before it reaches anything.
+      for (const addon of ["Stavka", "StavkaTools"]) write(root, `mods/${addon}/addon.gproj`, "");
       const commands = {
         ...Object.fromEntries(OUTSIDE.map((name) => [name, note(root, name)])),
         pnpm: pnpm(root),

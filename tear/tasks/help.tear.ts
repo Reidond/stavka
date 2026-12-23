@@ -125,7 +125,7 @@ export default test<Call, { typed: ReadonlyArray<Call> }, { shell: typeof shell 
     for (const { last, exit, stdout, stderr } of runs) {
       const said = `\`${line} ${last}\` exited ${String(exit)} and said: ${(stdout + stderr).trim().slice(0, 700)}`;
       if (last === "--bogus") {
-        assert(exit !== 0, "an-unknown-flag-is-refused", said);
+        assert(exit !== 0 && exit !== null, "an-unknown-flag-is-refused", said);
         continue;
       }
       assert(exit === 0, "help-is-no-failure", said);
