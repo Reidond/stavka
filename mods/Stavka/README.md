@@ -1119,8 +1119,12 @@ file is the disclosed adaptation, and the only one:
    HQ point and out of reach walks on to a place of his own (`Join`): chosen
    by the same rules as the spot, 2 m or more from it and from the others'
    places, only if no vehicle stands in his way, with the game's move for one soldier
-   (`SCR_AIMoveIndividuallyBehavior`), at most three times each. Logged:
+   (`SCR_AIMoveIndividuallyBehavior`), at most three times each, and leaves
+   the formation. Logged:
    `m<n> of the crew for <task> walks to a place of his own at the layout`.
+   Whoever is within reach stands still with the game's wait
+   (`SCR_AIWaitBehavior`) until the work or the walk ends: an idle soldier
+   goes back to the formation or into cover after 10 to 15 s.
 
    Past half built, the stock layout sends nearby AI away after each action
    (its unsafe-area danger event), so that nobody stands where the finished

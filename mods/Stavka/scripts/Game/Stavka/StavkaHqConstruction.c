@@ -236,11 +236,13 @@ class StavkaHqBuild
   ref array<vector> triedSpots = {};
   int actionsAtOrder = -1;
   // The soldier who leads the walk to it. Every other one has a place of his
-  // own beside it, the walk that takes him there, and a count of them (Join).
+  // own beside it, the walk that takes him there, and a count of them; who
+  // stands at work is told to stay (Join).
   AIAgent lead;
   ref map<IEntity, vector> places = new map<IEntity, vector>();
   ref map<IEntity, ref SCR_AIMoveIndividuallyBehavior> walks = new map<IEntity, ref SCR_AIMoveIndividuallyBehavior>();
   ref map<IEntity, int> joins = new map<IEntity, int>();
+  ref map<IEntity, ref SCR_AIWaitBehavior> stays = new map<IEntity, ref SCR_AIWaitBehavior>();
   // The crew was told to get out of the truck; the walk is ordered after it.
   // Since when it is getting out, and what was done about it (HelpOut).
   bool gotOut;
@@ -2540,20 +2542,29 @@ class StavkaHqConstruction
   // The game ends the crew's walk as its leader stands on the work spot, and
   // the others stop where they are, out of reach of the layout. So every other
   // soldier who came with the truck and has an open way walks to a place of his
-  // own beside that spot, with the game's move for one soldier.
+  // own beside that spot, with the game's move for one soldier, and leaves the
+  // formation, which would take him off again. Whoever is within reach stays:
+  // the game's idle soldier walks off after 10 to 15 s (Idle.bt).
   void Join(StavkaHqBuild build, vector contextPos, float contextRadius, notnull array<AIAgent> agents)
   {
     foreach (int index, AIAgent agent : agents)
     {
       SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
-      if (agent == build.lead || !Able(character) || PlayerControlled(character) || character.IsInVehicle() || Fleeing(agent)) continue;
-      float distance = vector.Distance(character.GetOrigin(), contextPos);
-      if (distance <= contextRadius || distance > JOIN_METRES || Walking(build.walks.Get(character)) || build.joins.Get(character) >= JOIN_LIMIT) continue;
       SCR_AIUtilityComponent utility = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      if (!utility || !Able(character) || PlayerControlled(character) || character.IsInVehicle() || Fleeing(agent)) continue;
+      if (build.places.Contains(character)) utility.SetStateAllActionsOfType(SCR_AIMoveInFormationBehavior, EAIActionState.FAILED);
+      float distance = vector.Distance(character.GetOrigin(), contextPos);
+      if (distance <= contextRadius && !utility.HasActionOfType(SCR_AIWaitBehavior))
+      {
+        SCR_AIWaitBehavior stay = new SCR_AIWaitBehavior(utility, null);
+        utility.AddAction(stay);
+        build.stays.Set(character, stay);
+      }
+      if (agent == build.lead || distance <= contextRadius || distance > JOIN_METRES || utility.HasActionOfType(SCR_AIMoveIndividuallyBehavior) || build.joins.Get(character) >= JOIN_LIMIT) continue;
       vector place;
       string note;
       build.places.Remove(character);
-      if (!utility || !WorkSpot(build, contextPos, contextRadius, character.GetOrigin(), place, note) || !WalkClear(character.GetOrigin(), place)) continue;
+      if (!WorkSpot(build, contextPos, contextRadius, character.GetOrigin(), place, note) || !WalkClear(character.GetOrigin(), place)) continue;
       SCR_AIMoveIndividuallyBehavior walk = new SCR_AIMoveIndividuallyBehavior(utility, null, place, radius: WORK_WAYPOINT_RADIUS);
       utility.AddAction(walk);
       build.places.Set(character, place);
@@ -2561,11 +2572,6 @@ class StavkaHqConstruction
       build.joins.Set(character, build.joins.Get(character) + 1);
       Print("[Stavka] build " + faction + ": m" + (index + 1).ToString() + " of the crew for " + build.taskId + " walks to a place of his own at the layout, " + Math.Round(vector.Distance(character.GetOrigin(), place)).ToString() + " m (" + note + ").", LogLevel.NORMAL);
     }
-  }
-
-  static bool Walking(SCR_AIMoveIndividuallyBehavior walk)
-  {
-    return walk && walk.GetActionState() != EAIActionState.COMPLETED && walk.GetActionState() != EAIActionState.FAILED;
   }
 
   // Is this soldier of a crew building the layout at `at`, and clear of where
@@ -2706,11 +2712,13 @@ class StavkaHqConstruction
   }
 
   // Take back and delete construction's own waypoints, and end its soldiers'
-  // own walks; every other order on the group stays.
+  // own walks and stays; every other order on the group stays.
   void RemoveOwnWaypoints(StavkaHqBuild build)
   {
-    foreach (IEntity soldier, SCR_AIMoveIndividuallyBehavior walk : build.walks) if (soldier && Walking(walk)) walk.Fail();
+    foreach (IEntity walker, SCR_AIMoveIndividuallyBehavior walk : build.walks) if (walker) walk.Fail();
+    foreach (IEntity worker, SCR_AIWaitBehavior stay : build.stays) if (worker) stay.Fail();
     build.walks.Clear();
+    build.stays.Clear();
     build.places.Clear();
     build.joins.Clear();
     build.lead = null;
