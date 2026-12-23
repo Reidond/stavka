@@ -4,7 +4,7 @@
 // addon of a commit, whole and unchanged, with nothing of the development
 // addon in it, and the manifest says what it is. A run that does not end so
 // leaves nothing behind and starts nothing that could publish.
-import { assert, choice, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import {
   type Call,
@@ -44,24 +44,20 @@ export default test<Call, State, { task: typeof task }>({
   maxSteps: 6,
   hosts: { task },
   state: () => ({ leak: null, clean: true }),
-  choices: (): Choice<Call>[] => [
-    choice<Call>({ as: "commit", leak: null }, 4),
-    ...LEAKS.map((leak) => choice<Call>({ as: "commit", leak })),
-    choice<Call>({ as: "edit", file: "known" }),
-    choice<Call>({ as: "edit", file: "new" }),
-    choice<Call>({ as: "open in Workbench" }),
-    choice<Call>({ as: "pack", fault: null, place: "default" }, 3),
-    ...FAULTS.map((fault) => choice<Call>({ as: "pack", fault, place: "default" })),
-    generated<Call>(
-      "pack badly or elsewhere",
-      g.object({
-        as: "pack" as const,
-        fault: g.element([null, ...FAULTS]),
-        place: g.element(PLACES),
-      }) as never,
-      3,
-    ),
-  ],
+  choices(w): Choice<Call>[] {
+    // An addon that may not be packed is refused the same way each time: one try, then a commit.
+    const may = w.state.clean && w.state.leak === null;
+    return [
+      choice<Call>({ as: "commit", leak: null }, may ? 1 : 12),
+      ...LEAKS.map((leak) => choice<Call>({ as: "commit", leak })),
+      choice<Call>({ as: "edit", file: "known" }),
+      choice<Call>({ as: "edit", file: "new" }),
+      choice<Call>({ as: "open in Workbench" }),
+      choice<Call>({ as: "pack", fault: null, place: "default" }, 3),
+      ...FAULTS.map((fault) => choice<Call>({ as: "pack", fault, place: "default" }, may ? 3 : 1)),
+      ...PLACES.map((place) => choice<Call>({ as: "pack", fault: null, place })),
+    ];
+  },
   act(w, call) {
     if (call.as === "commit") Object.assign(w.state, { leak: call.leak, clean: true });
     if (call.as === "edit") w.state.clean = false;

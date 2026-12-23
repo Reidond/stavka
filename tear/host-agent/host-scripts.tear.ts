@@ -99,7 +99,9 @@ export default test<Script, { synced: boolean }, { scripts: typeof scripts }>({
       script.link === "is-gone" ? null : script.pack ? "pack" : "checkout",
     );
     if (!script.pack) w.state.synced = true;
-    expect(ran.synced, "the-agent-gets-the-sources-and-no-pack").toEqual(w.state.synced);
+    expect(ran.agentHas, "the-agent-gets-the-sources-and-no-pack").toEqual(
+      w.state.synced ? "checkout" : "yesterday",
+    );
     assert(
       ran.mountedStay,
       "mounted-sources-stay",

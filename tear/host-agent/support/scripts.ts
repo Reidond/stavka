@@ -75,8 +75,8 @@ export interface Ran {
    * they were, under whatever name: a check of the agent has them mounted.
    */
   readonly mountedStay: boolean;
-  /** Whether the agent's `sources` and `tools` are now this checkout's addons. */
-  readonly synced: boolean;
+  /** What the agent's `sources` and `tools` are now: this checkout's addons, or those of yesterday. */
+  readonly agentHas: "checkout" | "yesterday" | "another";
   /** Which playable addon the check's container had; `null` when none ran. */
   readonly checked: "pack" | "checkout" | "another" | null;
 }
@@ -231,6 +231,12 @@ export const treeOf = (directory: string): Readonly<Record<string, string>> =>
 export const sameTree = (one: string, other: string): boolean =>
   JSON.stringify(treeOf(one)) === JSON.stringify(treeOf(other));
 
+/** What the agent had from an earlier check, before the trial. */
+const YESTERDAY = "synced yesterday\n";
+const isOfYesterday = (tree: string): boolean =>
+  readdirSync(tree).join() === "addon.gproj" &&
+  readFileSync(join(tree, "addon.gproj"), "utf8") === YESTERDAY;
+
 const seedRun = (dir: string, name: string, hoursOld: number, finished: boolean): void => {
   const path = join(dir, RUNS, name);
   mkdirSync(path, { recursive: true });
@@ -303,9 +309,13 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
             statSync(join(agent, name)).ino === mounted &&
             JSON.stringify(treeOf(join(agent, name))) === before,
         ),
-        synced:
+        agentHas:
           sameTree(join(agent, "sources"), join(HOST, "..", "mods", "Stavka")) &&
-          sameTree(join(agent, "tools"), join(HOST, "..", "mods", "StavkaTools")),
+          sameTree(join(agent, "tools"), join(HOST, "..", "mods", "StavkaTools"))
+            ? "checkout"
+            : ["sources", "tools"].every((tree) => isOfYesterday(join(agent, tree)))
+              ? "yesterday"
+              : "another",
         checked:
           left.addons === null
             ? null
@@ -325,7 +335,7 @@ export const hostScripts = () =>
       const { dir } = makeBench("tear-scripts-", { ssh: SSH, rsync: RSYNC, podman: PODMAN });
       for (const tree of ["sources", "tools"]) {
         mkdirSync(join(dir, AGENT, tree), { recursive: true });
-        writeFileSync(join(dir, AGENT, tree, "addon.gproj"), "synced yesterday\n");
+        writeFileSync(join(dir, AGENT, tree, "addon.gproj"), YESTERDAY);
       }
       mkdirSync(join(dir, PACK), { recursive: true });
       for (const file of ["addon.gproj", "data.pak", "resourceDatabase.rdb"]) {
