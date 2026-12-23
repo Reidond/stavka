@@ -22,20 +22,43 @@ SLOTS=3
 read -r min_free_gib max_load max_stalled <<< "${STAVKA_SLOT_QUIET:-30 16 1}"
 root="${STAVKA_HOST_ROOT:-$HOME/stavka}"
 wait_s=7200
-if [ "${1:-}" = --wait ]; then wait_s="${2:-}"; shift 2; fi
+while :; do
+  case "${1:-}" in
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --wait) wait_s="${2:-}"; shift 2 || break ;;
+    -*) echo "test-slot: unknown option $1" >&2; exit 64 ;;
+    *) break ;;
+  esac
+done
 case "$wait_s" in ''|*[!0-9]*) echo "test-slot: --wait takes whole seconds" >&2; exit 64 ;; esac
 [ "$#" -gt 0 ] || { echo "usage: test-slot [--wait SECONDS] COMMAND [ARGUMENT...]" >&2; exit 64; }
 
 mkdir -p "$root/slots" || exit 73
 exec 8>>"$root/lock" || exit 73
-inode="$(stat -Lc %i "$root/lock")"
+
+# Whether a `flock` is waiting for the lock. /proc/locks cannot tell: it lists
+# a waiter only while it is queued, and every test that ends wakes it to queue
+# again. Its process is there all the while, with the file open and no lock on it.
+waiter() {
+  local process fd
+  for process in $(grep -lsx flock /proc/[0-9]*/comm); do
+    process="${process%/comm}"
+    # Another test-slot tries and gives back, and does not wait.
+    case "$(tr '\0' ' ' < "$process/cmdline")" in "flock -ns 8 " | "flock -u 8 ") continue ;; esac
+    for fd in "$process"/fd/*; do
+      [ "$fd" -ef "$root/lock" ] || continue
+      grep -qs ^lock: "$process/fdinfo/${fd##*/}"
+      [ $? = 1 ] && return 0 # 0: it holds the lock; 2: it is gone
+    done
+  done 2>/dev/null
+  return 1
+}
 
 # Take the shared lock and a slot, or say in `why` what is in the way.
 take() {
   # Linux gives out new shared locks past a waiting exclusive one, so a stream
   # of tests would keep that one waiting for ever: step back for it.
-  if awk -v inode=":$inode\$" '$2 == "->" && $3 == "FLOCK" && $5 == "WRITE" && $7 ~ inode { found = 1 }
-      END { exit !found }' /proc/locks; then
+  if waiter; then
     why="work that needs the host for itself is waiting for $root/lock"; return 1
   fi
   local free load stalled

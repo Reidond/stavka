@@ -1,7 +1,8 @@
 // Pass 1. `degraded` (`PRODUCT.md` section 5.3): when the general's key is
 // rejected, or it fails three times in a row, it is not called again and the
 // rules give the orders; the rules also cover a failure now and then, which
-// changes nothing else. The owner's next grant tries the model again.
+// changes nothing else. The owner's next grant, or switch to `llm`, tries the
+// model again from the start: it takes three failures in a row once more.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -16,7 +17,6 @@ import {
   arrived,
   decision,
   grant,
-  isGrantCall,
   newest,
   outage,
   refusal,
@@ -27,6 +27,8 @@ type Act =
   /** Two squads the Commander never saw are reported, so somebody has to order them. */
   | { readonly op: "tick" }
   | { readonly op: "grant" }
+  /** The owner's own switch, once the general had to stop. */
+  | { readonly op: "llm" }
   | { readonly op: "answer"; readonly call: string; readonly how: "well" | "down" | "refused" };
 
 interface State {
@@ -64,7 +66,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     if (state.game.acked === null) return [choice<Act>({ op: "tick" })];
     const asked = w.calls.filter((call) => tierOf(call) === "general");
-    if (asked.length === 0) return [choice<Act>({ op: "tick" }, 2), choice<Act>({ op: "grant" })];
+    if (asked.length === 0) {
+      const again = state.stoppedAt === null ? [] : [choice<Act>({ op: "llm" }, 2)];
+      return [choice<Act>({ op: "tick" }, 2), choice<Act>({ op: "grant" }), ...again];
+    }
     return [
       choice<Act>({ op: "tick" }),
       ...asked.flatMap((call) => [
@@ -84,6 +89,13 @@ export default test<Act, State, { stavka: typeof stack }>({
       w.hosts.stavka.send(full(state.game, { groups: state.squads }));
     } else if (action.op === "grant") {
       w.hosts.stavka.send(grant(state.game.epoch, 6));
+    } else if (action.op === "llm") {
+      w.hosts.stavka.send({
+        as: "operator",
+        method: "PUT",
+        path: "{session}/mode",
+        body: { mode: "llm" },
+      });
     } else {
       const answer = { well: () => decision([]), down: outage, refused: refusal }[action.how]();
       w.services["llm"]?.reply(action.call, answer);
@@ -98,7 +110,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answer = reply as { status: number; body: unknown };
     acknowledged(state.game, call, answer);
-    if (isGrantCall(call) && answer.status === 200) {
+    if (call.as === "operator" && call.method === "PUT" && answer.status === 200) {
       state.stoppedAt = null;
       state.failures = 0;
     }

@@ -2,7 +2,9 @@
 // section 5.3), whoever gave it and whatever has changed by the time it
 // leaves. Every decision of this general holds one sound order and one of
 // each kind the game could not carry out; the game's supplies, its map and
-// who has which squad change between ticks.
+// who has which squad change between ticks. The page of a decision says which
+// of its orders the planner refused or took back (`packages/commander-api/README.md`,
+// "`getDecision` is one decision end to end").
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -27,6 +29,8 @@ const ORDERS: ReadonlyArray<Order> = [
   { action: "defend", group_id: "g-ghost", objective_id: HQ.id },
   // A player has it.
   { action: "defend", group_id: "g-taken", objective_id: HQ.id },
+  // The game is still raising it.
+  { action: "defend", group_id: "g-new", objective_id: HQ.id },
   { action: "defend", group_id: "g-twice", objective_id: HQ.id },
   { action: "attack", group_id: "g-twice", objective_id: AIRPORT.id },
   { action: "defend", group_id: "g-nowhere", objective_id: "base-Nowhere", position: [1200, 3200] },
@@ -46,15 +50,25 @@ const SWAPPED: ReadonlyArray<Order> = ORDERS.map((order) =>
 /** 280 m from the airport, so it defends it, and too far from every squad to concern a sergeant. */
 const DEFENDER: Vector3 = [808, 38, 2652];
 
-const NAMES = ["g-sound", "g-weak", "g-farm", "g-far", "g-sea", "g-taken", "g-twice", "g-nowhere"];
+const NAMES = [
+  "g-sound",
+  "g-weak",
+  "g-farm",
+  "g-far",
+  "g-sea",
+  "g-taken",
+  "g-twice",
+  "g-nowhere",
+  "g-new",
+];
 
 /** What the faction can pay for: a squad costs 6 and 12 manpower stay in reserve. */
 const SUPPLIES = {
   plenty: { manpower: 48, max_active_units: 12, reinforcement_cooldown_seconds: 0 },
   "one squad": { manpower: 23, max_active_units: 12, reinforcement_cooldown_seconds: 0 },
   reserve: { manpower: 17, max_active_units: 12, reinforcement_cooldown_seconds: 0 },
-  "one place": { manpower: 48, max_active_units: 9, reinforcement_cooldown_seconds: 0 },
-  full: { manpower: 48, max_active_units: 8, reinforcement_cooldown_seconds: 0 },
+  "one place": { manpower: 48, max_active_units: 10, reinforcement_cooldown_seconds: 0 },
+  full: { manpower: 48, max_active_units: 9, reinforcement_cooldown_seconds: 0 },
   cooldown: { manpower: 48, max_active_units: 12, reinforcement_cooldown_seconds: 30 },
 } as const;
 type Supply = keyof typeof SUPPLIES;
@@ -63,7 +77,9 @@ type Act =
   | { readonly op: "tick"; readonly supply: Supply; readonly soundTaken: boolean }
   | { readonly op: "map" }
   | { readonly op: "grant" }
-  | { readonly op: "decide"; readonly call: string; readonly swapped: boolean };
+  | { readonly op: "decide"; readonly call: string; readonly swapped: boolean }
+  /** The owner opens a decision that had an order taken back as it left. */
+  | { readonly op: "open"; readonly decision: string };
 
 interface State {
   game: Game;
@@ -108,6 +124,7 @@ const wrong = (
     | undefined;
   if (typeof squad === "string" && !NAMES.includes(squad)) return "nobody reported the squad";
   if (typeof squad === "string" && state.taken.includes(squad)) return "a player has the squad";
+  if (squad === "g-new") return "the squad is still forming";
   if (at !== undefined && (at[0] > 4096 || at[2] > 4096)) return "it points off the map";
   if (at !== undefined && state.mapped && at[0] === SEA[0] && at[2] === SEA[1]) {
     return "it points into the sea";
@@ -122,6 +139,18 @@ const wrong = (
   }
   return null;
 };
+
+type ListedOrder = Detail["decisions"][number]["orders"][number];
+interface OpenedOrder extends ListedOrder {
+  readonly verdict: "accepted" | "rejected" | "dropped";
+  readonly verdict_reason: string | null;
+}
+
+/** An order the planner refused has no command: the log numbers it within its decision. */
+const REFUSED = /-r\d+$/;
+/** Queued, and refused as it was to leave. */
+const takenBack = ({ command_id, outcome }: ListedOrder): boolean =>
+  outcome === "rejected" && !REFUSED.test(command_id ?? "");
 
 const whatItSays = ({ type, params }: Command): string => JSON.stringify([type, params]);
 
@@ -163,11 +192,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     ]);
     if (state.game.acked === null) return ticks;
     const asked = w.calls.filter((call) => tierOf(call) === "general");
-    const { grant: shown } = (w.snapshots.stavka.detail as Detail).summary;
+    const { decisions, summary } = w.snapshots.stavka.detail as Detail;
+    const tookBack = decisions.find((entry) => entry.orders.some(takenBack));
+    const { grant: shown } = summary;
     return [
       ...ticks,
       ...(state.mapped ? [] : [choice<Act>({ op: "map" }, 8)]),
       ...(shown === null ? [choice<Act>({ op: "grant" }, 40)] : []),
+      ...(tookBack === undefined ? [] : [choice<Act>({ op: "open", decision: tookBack.id }, 6)]),
       ...asked.flatMap((call) =>
         [false, true].map((swapped) =>
           choice<Act>({ op: "decide", call: call.id, swapped }, state.settled ? 5 : 15),
@@ -191,6 +223,7 @@ export default test<Act, State, { stavka: typeof stack }>({
             ...squad,
             strength: { current: id === "g-weak" ? 3 : 6, max: 6 },
             ...(state.taken.includes(id) ? { controllable: false } : {}),
+            ...(id === "g-new" ? { status: "initializing", strength: { current: 0, max: 0 } } : {}),
           };
         });
         const contacts = [contact("e-1", "g-sound", DEFENDER)];
@@ -205,6 +238,13 @@ export default test<Act, State, { stavka: typeof stack }>({
       case "grant":
         w.hosts.stavka.send(grant(state.game.epoch, 5));
         return;
+      case "open":
+        w.hosts.stavka.send({
+          as: "operator",
+          method: "GET",
+          path: `{session}/decisions/${action.decision}`,
+        });
+        return;
       case "decide":
         state.decided += 1;
         state.settled = true;
@@ -217,6 +257,18 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answer = reply as { status: number; body: unknown };
     assert(answer.status === 200, "accepted", `${call.as} was answered ${JSON.stringify(answer)}`);
+    for (const order of (answer.body as { orders?: ReadonlyArray<OpenedOrder> }).orders ?? []) {
+      const due = REFUSED.test(order.command_id ?? "")
+        ? "rejected"
+        : takenBack(order)
+          ? "dropped"
+          : "accepted";
+      assert(
+        order.verdict === due && (order.verdict_reason === null) === (due === "accepted"),
+        "a-decision-says-what-became-of-its-orders",
+        `${order.command_id} is ${due}, and the decision's page says ${order.verdict} (${String(order.verdict_reason)})`,
+      );
+    }
     // An order may have waited while the game changed: it is judged again as it leaves.
     for (const command of acknowledged(state.game, call, answer)?.commands ?? []) {
       if (state.sent.includes(command.command_id)) continue;
