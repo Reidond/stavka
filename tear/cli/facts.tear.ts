@@ -79,6 +79,17 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["Degraded: timeout"],
     never: ["since the grant ended", "The rule commander has the session"],
   },
+  "a tier at its spend cap": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, {
+      summary: {
+        mode: "degraded",
+        degraded: { reason: "limited (spend_cap)", since_ms: 0, until_ms: 0, flagged: false },
+      },
+    }),
+    says: ["daily spend cap", "higher cap", "renew the grant", "00:00 UTC"],
+    never: ["spend_cap"],
+  },
   "a seat that ticks": {
     args: ["session", "show", NATIVE, FACTION],
     // Read as the answer is sent: a slow machine comes to this case late.

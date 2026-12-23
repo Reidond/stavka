@@ -1507,6 +1507,14 @@ export const makeSessionEngine = Effect.gen(function* () {
     result: Exclude<ClassifyResult | DecideResult, { readonly status: "ok" }>,
   ): void => {
     if (state.meta.mode !== "llm") return;
+    // The cap is not reached: other calls hold the rest of it until they end.
+    if (
+      result.status === "limited" &&
+      result.reason === "spend_cap" &&
+      result.reset_at_ms === null
+    ) {
+      return;
+    }
     if (path === "sergeant") {
       if (result.status === "limited") {
         suspendSergeants(state, `limited (${result.reason})`, { untilMs: retryAt(result) });
