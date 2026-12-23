@@ -1,4 +1,4 @@
-// Pass 1. "A failing sergeant tier takes only the sergeants out" (`PRODUCT.md`
+// Pass 1. "A failing sergeant tier suspends only the sergeants" (`PRODUCT.md`
 // section 5.3): after a rejected key at once, after other failures the fifth
 // time in a row, they are not asked for two minutes, then for twice as long
 // after a retry that fails; one answer, or the owner's new grant, ends it. The

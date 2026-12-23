@@ -1,8 +1,8 @@
 // Pass 1. When a squad is raised (`PRODUCT.md` section 5.3, "Orders are
-// stable"): "The rules reinforce one squad at a time, and not while a squad
-// stands idle [...] within 150 m of where the new one would appear". Once the
-// squad has appeared and has its order, the next one is raised. Of two bases the
-// new squad appears at the one farther from the enemy's.
+// stable"): "The rules reinforce one squad at a time: [...] none while a squad
+// stands idle within 150 m of where the new one would appear". Once the squad
+// has appeared and has its order, the next one is raised. Of two bases the new
+// squad appears at the one farther from the enemy's.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
