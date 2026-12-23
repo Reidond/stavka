@@ -43,6 +43,12 @@ const HQ_GRANT_WINDOW =
 const HQ_LENT =
   "The seat is lent to the game's AI commander: Stavka takes it back under the same grant once a model answers.";
 
+/**
+ * A game that ticks every second or two and has been silent for this long has
+ * most likely failed the three requests after which the addon lends the seat.
+ */
+const HQ_SILENT_MS = 15_000;
+
 /** A native-seat session whose mission has ended: the seat is the game's, LLM mode is refused. */
 export const hqEnded = (
   summary: Pick<SessionSummary, "hq_mode"> & Partial<Pick<SessionSummary, "mission_ended">>,
@@ -401,15 +407,19 @@ export const hqEpochGranted = (detail: {
  * sessions never claim live control. A revoke clears the grant, so a seat
  * returned before any decision reads as waiting, with the window that limits it.
  */
-export const hqControl = (detail: {
-  readonly summary: Pick<
-    SessionSummary,
-    "mode" | "grant" | "mission_ended" | "connected" | "mission_epoch"
-  >;
-  readonly hq?: HqState | undefined;
-  readonly decisions: ReadonlyArray<Pick<DecisionEntry, "id">>;
-  readonly receipts: ReadonlyArray<Pick<ReceiptEntry, "command_id">>;
-}): {
+export const hqControl = (
+  detail: {
+    readonly summary: Pick<
+      SessionSummary,
+      "mode" | "grant" | "mission_ended" | "connected" | "mission_epoch" | "last_tick_at_ms"
+    >;
+    readonly hq?: HqState | undefined;
+    readonly decisions: ReadonlyArray<Pick<DecisionEntry, "id">>;
+    readonly receipts: ReadonlyArray<Pick<ReceiptEntry, "command_id">>;
+  },
+  /** When `detail` was read, against which its last tick is old or not. */
+  readAt: number,
+): {
   readonly word: string;
   readonly text: string;
   readonly detail: string | null;
@@ -435,6 +445,16 @@ export const hqControl = (detail: {
       word: "PLAYER",
       text: "A human holds the seat; Stavka selects nothing.",
       detail: null,
+      tone: "warn",
+    };
+  const silent =
+    summary.last_tick_at_ms !== null && readAt - summary.last_tick_at_ms >= HQ_SILENT_MS;
+  if (summary.mode === "llm" && silent)
+    return {
+      word: "SILENT",
+      text: "The game sends no ticks: its own AI commander may have the seat.",
+      detail:
+        "The addon lends the seat to the game's AI commander after three failed requests, and takes it back under the same grant once the Commander answers it again.",
       tone: "warn",
     };
   if (summary.mode === "llm")
@@ -1100,6 +1120,13 @@ export const verdictTone: Record<DecisionOrderDetail["verdict"], Tone> = {
   rejected: "red",
   dropped: "orange",
 };
+
+/**
+ * What became of an order, in the list of decisions. The contract's `queued`
+ * also covers a command that was sent: the Commands list says which.
+ */
+export const orderOutcomeText = (outcome: DecisionEntry["orders"][number]["outcome"]): string =>
+  outcome === "queued" ? "no answer yet" : outcome;
 
 /** What the planner did with an order, and why, in a sentence. */
 export const verdictText = (

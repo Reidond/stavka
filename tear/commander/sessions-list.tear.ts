@@ -1,8 +1,9 @@
 // Pass 1. The list of sessions is where the owner looks first, and it says the
 // same as the session's own page: which game it is, who decides, whether the
-// game is there, whether the mission is over and which grant stands. The list
-// is a copy that every change must reach. A game that has sent nothing for a
-// minute counts as gone in both; the model moves the clock past it.
+// game is there and has ticked, how many groups it has, whether the mission is
+// over and which grant stands. The list is a copy that every change must reach.
+// A game that has sent nothing for a minute counts as gone in both; the model
+// moves the clock past it.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -34,6 +35,8 @@ const said = (summary: Summary) => ({
   game: summary.mission_epoch,
   decides: summary.mode,
   connected: summary.connected,
+  ticked: summary.last_tick_id !== null,
+  groups: summary.group_count,
   over: summary.mission_ended,
   budget: summary.grant?.request_budget ?? null,
 });
@@ -48,12 +51,15 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({ game: newGame(), changed: false, heard: false }),
   choices(w): Choice<Act>[] {
     const { state } = w;
-    if (state.game.epoch === 1 && state.game.next === 0) return [choice<Act>({ op: "tick" })];
+    if (state.game.epoch === 1 && state.game.next === 0) {
+      return [choice<Act>({ op: "tick" }), choice<Act>({ op: "restart" })];
+    }
     if (state.changed) return [choice<Act>({ op: "look" })];
     const { grant: shown, mission_ended: over } = (w.snapshots.stavka.detail as Detail).summary;
     if (over) return [choice<Act>({ op: "restart" }, 3), choice<Act>({ op: "leave" })];
     return [
-      choice<Act>({ op: "tick" }),
+      // A game that has just connected ticks at once.
+      choice<Act>({ op: "tick" }, state.game.next === 0 ? 8 : 1),
       choice<Act>({ op: "restart" }),
       choice<Act>({ op: "leave" }),
       ...(state.heard ? [choice<Act>({ op: "vanish" }, 2)] : []),

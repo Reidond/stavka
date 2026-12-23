@@ -29,6 +29,7 @@ import {
   nativeHqOf,
   noAnswerText,
   olderDecisions,
+  orderOutcomeText,
   outcomeText,
   orderText,
   PLAYER_HELD,
@@ -114,10 +115,13 @@ const place = (position: Vector3): string =>
 // --- the war room ------------------------------------------------------------------
 
 /** Who commands, as the strip shows it: by the mode, or on a native-seat session by the seat; nobody once the mission has ended. */
-const controlOf = (detail: SessionDetail): { readonly word: string; readonly text: string } => {
+const controlOf = (
+  detail: SessionDetail,
+  now: number,
+): { readonly word: string; readonly text: string } => {
   const { summary } = detail;
   if (summary.hq_mode !== true) return squadControl(summary);
-  const native = hqControl(detail);
+  const native = hqControl(detail, now);
   return {
     word: native.word,
     text: [
@@ -134,7 +138,7 @@ const controlOf = (detail: SessionDetail): { readonly word: string; readonly tex
 
 const stripText = (detail: SessionDetail, now: number): string => {
   const { summary, mission, resources } = detail;
-  const control = controlOf(detail);
+  const control = controlOf(detail, now);
   const grant = summary.grant;
   return facts([
     ["Control", `${control.word}. ${control.text}`],
@@ -391,7 +395,7 @@ const decisionBlock = (decision: DecisionEntry, epoch: number, withOrders = true
     ...(model === null ? [] : [indent(model)]),
     ...(withOrders ? decision.orders : []).map((order) =>
       indent(
-        `${order.outcome}  ${order.type}${order.group_id === null ? "" : ` ${order.group_id}`}  ${order.intent}${
+        `${orderOutcomeText(order.outcome)}  ${order.type}${order.group_id === null ? "" : ` ${order.group_id}`}  ${order.intent}${
           order.reason === null ? "" : ` (${order.reason})`
         }  [${order.command_id}]`,
         "    ",
@@ -427,7 +431,7 @@ const followDecisions = (
         );
       }
       const { summary } = detail;
-      const control = controlOf(detail);
+      const control = controlOf(detail, Date.now());
       const stands = `${control.word} ${control.text} ${linkText(summary)}`;
       if (stands !== standing) {
         yield* explain(

@@ -62,6 +62,24 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["Degraded: timeout"],
     never: ["since the grant ended", "The rule commander has the session"],
   },
+  "a seat that ticks": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: [],
+    says: ["Stavka can create HQ tasks"],
+    never: ["sends no ticks"],
+  },
+  "a seat of a game that went silent": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: answer(N, { summary: { last_tick_at_ms: Date.now() - 30_000 } }),
+    says: ["sends no ticks"],
+    never: ["Stavka can create HQ tasks"],
+  },
+  "an order nobody answered yet": {
+    args: ["session", "decisions", ...ONE],
+    told: answer(S, { decisions: [{ orders: [{ outcome: "queued" }] }] }),
+    says: ["no answer yet"],
+    never: ["queued"],
+  },
   "players of a side nobody counts": {
     args: ["session", "show", ...ONE],
     told: [],

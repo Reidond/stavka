@@ -177,6 +177,7 @@ export interface Detail {
     readonly connected: boolean;
     readonly mission_ended: boolean;
     readonly last_tick_id: number | null;
+    readonly group_count: number;
     readonly grant: {
       readonly mission_epoch: number;
       readonly request_budget: number;

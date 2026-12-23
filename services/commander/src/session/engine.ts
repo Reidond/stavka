@@ -2968,6 +2968,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const before = state.meta.mode;
       const worldBefore = state.world;
       const wasConnected = isConnected(state.meta, now);
+      const firstTick = state.meta.last_tick_at_ms === null;
       const grantUntold = hqGrantUntold(state.meta);
       let requestFull = false;
       if (body.type === "full") {
@@ -3093,7 +3094,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       const stale =
         state.meta.published_at_ms === null ||
         now - state.meta.published_at_ms >= settings.registryPublishMs;
-      if (stale || !wasConnected || state.meta.mode !== before || endedNow) {
+      // The connect published the epoch without a tick and without groups.
+      if (stale || firstTick || !wasConnected || state.meta.mode !== before || endedNow) {
         yield* publish(state);
       }
       yield* commit(state);
