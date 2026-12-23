@@ -318,7 +318,8 @@ class StavkaHqBerth
   ref array<vector> places = {};
   int next = -1;
   ref StavkaHqSiteWay way;
-  bool told;
+  // Why it stays for now, each said once.
+  string told;
   bool done;
 
   void Read(vector place)
@@ -793,22 +794,24 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     if (!Allowed(berth.faction)) return;
     Vehicle other = berth.others[berth.next];
-    string kept = "";
-    if (Manned(berth.truck) || Manned(other)) kept = "somebody is in it or in the vehicle whose place is better";
-    else if (PlayerOwned(berth.truck) || PlayerOwned(other)) kept = "a player has it or the vehicle whose place is better";
-    else if (PlayerNear(berth.truck, SEEN_METRES) || PlayerNear(other, SEEN_METRES)) kept = "a player is within " + SEEN_METRES.ToString() + " m";
-    // Until a delivery takes the truck it is tried again.
-    if (kept != "")
-    {
-      if (!berth.told) Print(place + " stands shut in, and stays there for now: " + kept + ".", LogLevel.WARNING);
-      berth.told = true;
-      return;
-    }
-    berth.done = true;
     vector mine[4];
     vector better[4];
     berth.truck.GetTransform(mine);
     other.GetTransform(better);
+    string kept = "";
+    if (Manned(berth.truck) || Manned(other)) kept = "somebody is in it or in the vehicle whose place is better";
+    else if (PlayerOwned(berth.truck) || PlayerOwned(other)) kept = "a player has it or the vehicle whose place is better";
+    else if (PlayerNear(berth.truck, SEEN_METRES) || PlayerNear(other, SEEN_METRES)) kept = "a player is within " + SEEN_METRES.ToString() + " m";
+    else if (!Fits(berth.truck, better, other) || !Fits(other, mine, berth.truck)) kept = "another vehicle or somebody stands where one of the two would go";
+    // Until a delivery takes the truck it is tried again.
+    if (kept != "")
+    {
+      if (berth.told.Contains(kept)) return;
+      berth.told += kept;
+      Print(place + " stands shut in, and stays there for now: " + kept + ".", LogLevel.WARNING);
+      return;
+    }
+    berth.done = true;
     PutDown(berth.truck, better);
     PutDown(other, mine);
     Print(place + " stood shut in; it changed places with " + other.GetPrefabData().GetPrefabName() + " at " + berth.way.at.ToString() + ", from where a way leads out.", LogLevel.NORMAL);
@@ -830,8 +833,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   // Would the truck stand there clear of everything but itself, FIT_METRES to
   // spare on each side? What is lower than its wheels are high does not count.
-  protected static bool Fits(Vehicle truck, vector at[4])
+  // To change places with `other` it need only be clear of other vehicles and
+  // people: the game chose both places, but not what came to stand there since.
+  protected static bool Fits(Vehicle truck, vector at[4], Vehicle other = null)
   {
+    float spare = FIT_METRES;
+    if (other) spare = 0;
     vector mins, maxs;
     truck.GetBounds(mins, maxs);
     TraceOBB trace = new TraceOBB();
@@ -839,16 +846,29 @@ class StavkaHqLogistics : StavkaHqTruckSource
     trace.Mat[1] = at[1];
     trace.Mat[2] = at[2];
     trace.Start = at[3];
-    trace.Mins = Vector(mins[0] - FIT_METRES, FIT_ABOVE, mins[2] - FIT_METRES);
-    trace.Maxs = Vector(maxs[0] + FIT_METRES, maxs[1], maxs[2] + FIT_METRES);
+    trace.Mins = Vector(mins[0] - spare, FIT_ABOVE, mins[2] - spare);
+    trace.Maxs = Vector(maxs[0] + spare, maxs[1], maxs[2] + spare);
     trace.Flags = TraceFlags.ENTS;
     trace.LayerMask = EPhysicsLayerPresets.Projectile;
     array<IEntity> own = {};
     own.Insert(truck);
     SCR_EntityHelper.GetHierarchyEntityList(truck, own);
+    if (other)
+    {
+      own.Insert(other);
+      SCR_EntityHelper.GetHierarchyEntityList(other, own);
+    }
     trace.ExcludeArray = own;
-    GetGame().GetWorld().TracePosition(trace, null);
+    if (other) GetGame().GetWorld().TracePosition(trace, CameThere);
+    else GetGame().GetWorld().TracePosition(trace, null);
     return trace.TraceEnt == null;
+  }
+
+  // A vehicle, or somebody alive on foot.
+  protected static bool CameThere(notnull IEntity entity, vector start = "0 0 0", vector dir = "0 0 0")
+  {
+    IEntity root = entity.GetRootParent();
+    return Vehicle.Cast(root) || Alive(root);
   }
 
   protected static AIPathfindingComponent Paths(Vehicle truck)

@@ -1691,9 +1691,10 @@ however far. So this grid leaves out the ground within 1.5 m of a vehicle and,
 off the road, within 2.8 m of a tree, as far as 60 m from the truck. If no way
 leads out, the truck changes places with the first of the other starting
 vehicles from whose place one does. Both must stand empty where the game put
-them, Stavka must be in control of the side, and no player may own one or be
-within 300 m; if that does not hold it is tried again until the first delivery
-takes the truck. One that is deleted, destroyed or driven off meanwhile is
+them, Stavka must be in control of the side, no player may own one or be
+within 300 m, and no other vehicle and nobody on foot may stand where one of
+the two would go; if that does not hold it is tried again until the first
+delivery takes the truck. One that is deleted, destroyed or driven off meanwhile is
 passed over for the next. The game itself put each of them where nothing stood
 within 6 m, so either fits in the other's place. These vehicles come from the
 headquarters (`SpawnStartingVehicles`), not from the map's ambient vehicle
