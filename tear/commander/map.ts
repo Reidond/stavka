@@ -13,7 +13,7 @@ export const POND = [1300, 3500] as const;
 
 type Point = readonly [number, number];
 
-const terrainWith = (water: Point) =>
+const terrainWith = (water: Point): Cell[] =>
   Array.from({ length: CELLS * CELLS }, (_, index) => {
     const grid = [index % CELLS, Math.floor(index / CELLS)] as const;
     const wet = grid.every((cell, axis) => cell === Math.floor((water[axis] ?? 0) / METERS));
@@ -27,14 +27,29 @@ const terrainWith = (water: Point) =>
     };
   });
 
-/** The addon's content hash: two 32-bit mixes over the briefing written as one JSON list. */
-const contentHash = (terrain: ReturnType<typeof terrainWith>): string => {
+/** One cell of a briefing's `terrain_grid`. */
+export interface Cell {
+  readonly grid: Point;
+  readonly type: string;
+  readonly cover: string;
+  readonly elevation: number;
+  readonly slope_degrees: number;
+  readonly traversable: boolean;
+}
+
+/**
+ * The addon's content hash: two 32-bit mixes over the briefing written as one JSON list.
+ * `size` is the cells along x, those along z and the metres of one.
+ */
+export const contentHash = (
+  name: string,
+  size: readonly [number, number, number],
+  terrain: ReadonlyArray<Cell>,
+): string => {
   const canonical = JSON.stringify([
     "stavka-map-briefing-v1",
-    "Arland",
-    CELLS,
-    CELLS,
-    METERS,
+    name,
+    ...size,
     "arma_extracted",
     1,
     terrain.map((cell) => [
@@ -74,7 +89,7 @@ export const arenaMap = (epoch: number, water: Point = SEA) => {
       grid_resolution_meters: METERS,
       source: "arma_extracted",
       classification_version: 1,
-      content_hash: contentHash(terrain),
+      content_hash: contentHash("Arland", [CELLS, CELLS, METERS], terrain),
       terrain_grid: terrain,
       key_features: [],
     },
