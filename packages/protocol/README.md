@@ -225,6 +225,42 @@ do now, in its own words, for the faction's own players.
 It is for one side only. The answer goes to the session's own game process, and
 the addon passes the line on to the players of that side and to nobody else.
 
+## What the players read after the match
+
+Added 2026-12-23, protocol version unchanged. `commander_status.players_debrief`
+(optional) in a tick's answer is what the model in the seat wanted in the match
+that is over, for the players of every side, on the game's own end screen.
+
+- It comes only in an `hq_mode` epoch, and only in the answer to a tick the
+  Commander applied that carries the game's own `mission.outcome` ("How the game
+  ended"). No answer to any other tick has it, also after the owner ended the
+  mission while the game goes on. So nothing of a plan leaves while a match runs.
+- It is one to three `PlayersLine`s, built without a model from what the session
+  kept of the epoch: `Opening plan:` with the intent of the first decision the
+  model made in the seat, however long the match was; the game's result for the
+  side (`It won.`, `It lost.` or `No winner.`) with the number of bases the
+  faction's own map showed as held; and `Last plan:` with the intent of the last
+  decision, when that is another. A decision whose option was refused does not
+  count. A line that would be longer is cut at a word with `...`.
+- The bases are counted in every tick the Commander applies from the first
+  decision on, not only when the model decides. The second line names a high
+  point (`Its high point came after 23 min with 6 bases. It ended with 4.`) when
+  any such tick showed more than the tick that ended the game, with the game's
+  clock of the first tick that showed that many. Otherwise it says the side
+  grew to the end, or held the same number at its first decision and at the
+  end. Bases held before the model's first decision are not counted.
+- An epoch in which no decision of the model was applied has no key.
+- The lines are of one mission epoch. The next one begins with nothing of the
+  one before: not its plans, also not from an answer of the model that comes
+  after the restart, and not its bases.
+- The same tick sent again is answered with the same lines. A later tick with
+  the outcome is answered from the same plans and the map that tick shows.
+- An older addon ignores the key; an older Commander never sends it. The app's
+  game ingress decodes the same schemas, so it passes the key on once it carries
+  this version.
+
+The addon may show it to every player, and only once its own game has ended.
+
 ## Two commanders in one game
 
 Added 2026-12-16, protocol version unchanged, no new key.

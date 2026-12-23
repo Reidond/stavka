@@ -4,7 +4,7 @@
 // trial is one game session and one tab.
 import { host } from "@anomaly/tear/mbt";
 
-import { FACTION, type Stack, stavka, TIERS } from "./stack.ts";
+import { FACTION, LIST_OF_SESSIONS, type Stack, stavka, TIERS } from "./stack.ts";
 import { Edge, type Link, type Look, settled, Tab, type Write } from "./war-room.ts";
 import {
   connect,
@@ -30,8 +30,17 @@ export type Requests = "all" | "writes" | "usage";
 export type Call =
   /** A mission starts: the first one, or the next epoch over the running one. The tab shows it on return. */
   | { readonly as: "mission"; readonly seat: Seat }
-  /** The owner grants AI for the running mission, or the later ones too, from elsewhere. */
-  | { readonly as: "grant"; readonly later?: true; readonly lastsMs?: number }
+  /** The owner grants AI for the running mission, or the later ones too, from elsewhere; `unseen`: the tab need not show it. */
+  | {
+      readonly as: "grant";
+      readonly later?: true;
+      readonly lastsMs?: number;
+      readonly unseen?: true;
+    }
+  /** The owner takes the grant back, from elsewhere. */
+  | { readonly as: "revoke" }
+  /** The Commander's object for the session, or for the list of sessions, fails every call from now on; `null`: none. */
+  | { readonly as: "broken"; readonly broken: "session" | "list" | null }
   /** The provider refuses the general's calls from now on, or answers them again. */
   | { readonly as: "model"; readonly refuses: boolean }
   /** The model writes this as the debrief when the mission ends under a grant. */
@@ -42,6 +51,15 @@ export type Call =
   | { readonly as: "losses" }
   /** The game answers these commands in one tick: accepted. With none it only ticks. */
   | { readonly as: "accept"; readonly commands: ReadonlyArray<string> }
+  /**
+   * The game is refused with a 400, and the tab has read on: by the app, for a key the protocol does
+   * not have, or by the Commander, for an epoch more than a day ahead of the clock.
+   */
+  | {
+      readonly as: "refused";
+      readonly call: "connect" | "tick";
+      readonly by: "app" | "commander";
+    }
   /** The same for each of these in turn, while the owner looks at another tab. */
   | { readonly as: "accept-unseen"; readonly ticks: ReadonlyArray<ReadonlyArray<string>> }
   /** The game reports who holds each of the mission's three bases now, in one tick. */
@@ -267,6 +285,20 @@ const isSession = (path: string): boolean => path.endsWith(`/factions/${FACTION}
 
 const inWarRoom = (look: Look): boolean => look.path.startsWith("/sessions/");
 
+/** The tab has read what its page shows, the session or the list of them, once more than it had. */
+const readOn = async (trial: Trial, before: number): Promise<void> => {
+  const deadline = Date.now() + SHOWN_WITHIN_MS;
+  // The war room's frame reads the list as well.
+  const read = inWarRoom(await trial.tab.look())
+    ? isSession
+    : (path: string): boolean => path === "/api/operator/sessions";
+  while (!trial.edge.asked.slice(before).some((asked) => read(asked.path) && !asked.open)) {
+    if (Date.now() > deadline) throw new Error("the tab never read the session again");
+    await sleep(50);
+  }
+  await trial.tab.rest();
+};
+
 /**
  * The tab opens on `page`; `{session}` is the war room of the trial's
  * session, which then has a mission from the start. `speed`: how many times
@@ -326,7 +358,27 @@ export const ownerTabHost = (
               ...(call.later === true ? { later_missions: true } : {}),
             }),
           );
-          await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
+          if (call.unseen !== true) {
+            await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));
+          }
+          return true;
+        case "revoke":
+          await accepted(
+            "the revoke",
+            stack.operator("DELETE", `/sessions/${session}/factions/${FACTION}/grant`),
+          );
+          return true;
+        case "broken":
+          await stack.broken(
+            call.broken === null
+              ? []
+              : [
+                  {
+                    named: call.broken === "list" ? [LIST_OF_SESSIONS] : [session, FACTION],
+                    how: "fails",
+                  },
+                ],
+          );
           return true;
         case "model":
           await stack.clearScript(trial.refusals);
@@ -377,6 +429,20 @@ export const ownerTabHost = (
             look.text.includes(`(tick ${trial.tickId})`),
           );
           return true;
+        case "refused": {
+          const { tickId } = trial;
+          const epoch = call.by === "app" ? trial.epoch : 2_147_483_647;
+          const { status } = await stack.game(call.call, {
+            ...(call.call === "connect"
+              ? connect(epoch)
+              : deltaTick({ epoch, tickId: tickId + 1, sinceTick: tickId })),
+            session_id: session,
+            ...(call.by === "app" ? { unknown_key: 1 } : {}),
+          });
+          if (status !== 400) throw new Error(`the ${call.call} answered ${status}, not 400`);
+          await readOn(trial, edge.asked.length);
+          return true;
+        }
         case "accept-unseen":
           await trial.tab.visibility(true);
           for (const commands of call.ticks) await tick(trial, null, receiptsOf(commands));
@@ -437,12 +503,7 @@ export const ownerTabHost = (
           const before = edge.asked.length;
           if (call.as === "later") edge.aheadMs += call.ms;
           await trial.tab.later(call.ms);
-          const deadline = Date.now() + SHOWN_WITHIN_MS;
-          while (!edge.asked.slice(before).some((read) => isSession(read.path) && !read.open)) {
-            if (Date.now() > deadline) throw new Error("the tab never read the session again");
-            await sleep(50);
-          }
-          await trial.tab.rest();
+          await readOn(trial, before);
           return true;
         }
       }
@@ -463,7 +524,10 @@ export const ownerTabHost = (
       await trial.tab.close();
       await trial.edge.close();
       await trial.stack.clearScript([...trial.refusals, ...trial.debriefs]);
+      await trial.stack.broken([]);
       if (trial.epoch === 0) return;
+      // A grant that is left would offer the next trial "Stop all AI".
+      await trial.stack.operator("DELETE", `/sessions/${trial.session}/factions/${FACTION}/grant`);
       await trial.stack.game("disconnect", {
         ...disconnect(trial.epoch, "trial_over"),
         session_id: trial.session,

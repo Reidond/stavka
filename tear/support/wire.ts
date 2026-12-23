@@ -37,6 +37,8 @@ export interface TickReply {
     readonly decision_pending: boolean;
     /** What the native seat's model wants, for the side's players. */
     readonly intent?: string;
+    /** What it wanted in the match that is over, for the players of every side. */
+    readonly players_debrief?: ReadonlyArray<string>;
   };
   readonly commands: ReadonlyArray<Command>;
 }
@@ -204,6 +206,13 @@ export interface Detail {
     readonly hq_mode?: true;
     readonly hq_squads?: true;
     readonly hq_construction?: true;
+    /** The last refused game call, until the game is accepted again. */
+    readonly refusal?: {
+      readonly call: string;
+      readonly status: number;
+      readonly undecoded: boolean;
+      readonly message: string;
+    };
     /** How the game ended the epoch, as it first reported it. */
     readonly outcome?: {
       readonly winner_factions: ReadonlyArray<string>;

@@ -5,12 +5,14 @@ import {
   noMatchingSessions,
   sessionGroups,
 } from "@stavka/app/view/session";
+import { STOP_ALL_AI, STOP_FAILED, STOPPED_NEXT, stoppedView } from "@stavka/app/view/stop";
 import { Effect } from "effect";
 import { Flag } from "effect/cli";
 
 import { Operator } from "../client";
 import { define } from "../command";
-import { emit } from "../output";
+import { failure } from "../failure";
+import { confirm, emit } from "../output";
 import { blocks, section } from "../text";
 import { sessionsTable } from "./session-text";
 
@@ -51,5 +53,49 @@ export const sessionsList = define({
             : section(`Mission ended (${ended.length} ended)`, sessionsTable(ended, now)),
         );
       });
+    }),
+});
+
+export const sessionsStopAi = define({
+  path: ["sessions", "stop-ai"],
+  page: "Sessions",
+  control: "the Stop all AI button (also in the top bar of every other page)",
+  summary: "Stop all AI: revoke the grants of every session at once",
+  details: [
+    "Asks for confirmation unless --yes. The game goes on: to end a match, use `stavka session end` or `stavka host stop`.",
+    "Every session is asked at once and has 5 seconds to answer. One that does not is named with what its grant had used, the others have stopped, and the exit code is 1.",
+    "A grant made while this runs is ended if its session took it before the stop, and stands if it came after.",
+  ],
+  confirms: true,
+  config: {},
+  run: () =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      yield* confirm(STOP_ALL_AI);
+      const result = yield* operator
+        .call((api) => api.sessions.stopAll())
+        .pipe(
+          Effect.mapError((error) =>
+            error.kind === "failure"
+              ? failure(
+                  error.kind,
+                  error.code,
+                  error.message,
+                  error.hint === undefined ? STOP_FAILED : `${error.hint} ${STOP_FAILED}`,
+                )
+              : error,
+          ),
+        );
+      const { failed, done } = stoppedView(result);
+      yield* emit(result, () =>
+        blocks(
+          failed === null ? null : section(failed.title, failed.lines.join("\n")),
+          done === null ? null : section(done.title, done.lines.join("\n")),
+          STOPPED_NEXT,
+        ),
+      );
+      if (failed !== null) {
+        return yield* failure("failure", "AI_NOT_STOPPED", `${failed.title}.`, STOP_FAILED);
+      }
     }),
 });

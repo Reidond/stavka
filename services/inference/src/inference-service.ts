@@ -656,21 +656,27 @@ export const InferenceServiceLive = Layer.effect(
           );
         });
 
+      /** The result this request got before, if any; fails when another request used its `request_id`. */
+      const before = Effect.gen(function* () {
+        const stored = yield* idempotency.find(operation, request.request_id);
+        if (Option.isNone(stored)) return Option.none<Result>();
+        if (stored.value.request_hash !== hash) return yield* reused;
+        const result = yield* options.decode(stored.value.result).pipe(
+          Effect.mapError(
+            () =>
+              new RepositoryError({
+                operation: "idempotency.decode",
+                message: `the stored ${operation} result for ${request.request_id} is unreadable`,
+              }),
+          ),
+        );
+        return Option.some(result);
+      });
+
       const owned = (deadline: () => Deadline) =>
         Effect.gen(function* () {
-          const stored = yield* idempotency.find(operation, request.request_id);
-          if (Option.isSome(stored)) {
-            if (stored.value.request_hash !== hash) return yield* reused;
-            return yield* options.decode(stored.value.result).pipe(
-              Effect.mapError(
-                () =>
-                  new RepositoryError({
-                    operation: "idempotency.decode",
-                    message: `the stored ${operation} result for ${request.request_id} is unreadable`,
-                  }),
-              ),
-            );
-          }
+          const repeated = yield* before;
+          if (Option.isSome(repeated)) return repeated.value;
           const result = yield* fresh(deadline);
           const now = yield* Clock.currentTimeMillis;
           yield* idempotency.store({
@@ -738,7 +744,12 @@ export const InferenceServiceLive = Layer.effect(
       const serve = (deadline: Deadline): Effect.Effect<Result, ServiceError> =>
         Effect.gen(function* () {
           const joined = join(deadline);
-          if (joined === undefined) return yield* reused;
+          if (joined === undefined) {
+            // The other request may be the one that reused the id, and is not
+            // refused yet: then this one's result is stored.
+            const repeated = yield* before;
+            return Option.isSome(repeated) ? repeated.value : yield* reused;
+          }
           const { shared } = joined;
           if (joined.start) {
             // The call runs in a fiber of its own, so it does not end with the

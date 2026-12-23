@@ -9,7 +9,8 @@
     "./view/host": "./src/ui/host-view.ts",
     "./view/models": "./src/ui/models-view.ts",
     "./view/revision": "./src/ui/revision-view.ts",
-    "./view/session": "./src/ui/session-view.ts"
+    "./view/session": "./src/ui/session-view.ts",
+    "./view/stop": "./src/ui/stop-view.ts"
   },
   "scripts": {
     "build": "vp build",
