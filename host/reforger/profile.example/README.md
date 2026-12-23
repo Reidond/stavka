@@ -5,15 +5,15 @@ on the host at `/profile`. The engine keeps its logs in `/profile/logs` and
 reads `$profile:` files from `/profile/profile`, so the bridge's settings are
 `~/stavka/server/profile/profile/stavka.json`.
 
-This directory holds no credentials. Copy the template to the host and fill it
-in there; the filled-in file never enters the repository or an image.
+This directory holds no credentials. Copy the template to its place on the host
+and fill it in there; the filled-in file never enters the repository or an image.
+In a checkout on the host:
 
 ```bash
-ssh silverblue 'mkdir -p ~/stavka/server/profile/profile && chmod 700 ~/stavka/server/profile'
-scp host/reforger/profile.example/profile/stavka.example.json \
-    silverblue:stavka/server/profile/profile/stavka.json
-ssh silverblue 'chmod 600 ~/stavka/server/profile/profile/stavka.json'
-# then edit it on the host
+mkdir -p ~/stavka/server/profile/profile && chmod 700 ~/stavka/server/profile
+install -m 600 host/reforger/profile.example/profile/stavka.example.json \
+    ~/stavka/server/profile/profile/stavka.json
+# then edit it
 ```
 
 | Field | Value |

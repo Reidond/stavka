@@ -137,15 +137,15 @@ under it.
 ## First upload
 
 1. Open the display: `host/bin/game-client start`, then
-   `ssh -N -L 6080:127.0.0.1:6080 silverblue` and
-   `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale`.
+   `http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale` in a browser on
+   the game host. On another machine, first `ssh -N -L 6080:127.0.0.1:6080 <host>`.
 2. Put a writable copy of `mods/Stavka` at the release commit, without its
    `README.md`, in `~/stavka/client/home/stavka-publish/Stavka`. Workbench writes
-   into it. In a checkout on a developer machine:
+   into it. In a checkout on the game host:
 
    ```bash
-   ssh silverblue mkdir -p stavka/client/home/stavka-publish
-   rsync -a --exclude README.md mods/Stavka silverblue:stavka/client/home/stavka-publish/
+   mkdir -p ~/stavka/client/home/stavka-publish
+   rsync -a --exclude README.md mods/Stavka ~/stavka/client/home/stavka-publish/
    ```
 
    Never copy `mods/StavkaTools`. Put the images beside the `Stavka` folder, not

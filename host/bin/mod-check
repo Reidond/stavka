@@ -5,7 +5,7 @@
 # with it and loaded only by the scenarios that use it (compile, smoke, chain).
 #
 # Runs on a developer machine and drives the game host over SSH, or on the host
-# itself (--host local). Prints exactly one JSON document on stdout. Exit code:
+# itself. Prints exactly one JSON document on stdout. Exit code:
 # 0 passed, 1 failed, 2 blocked, 3 timeout. Needs bash, ssh (not for local),
 # rsync and shasum or sha256sum here; the host needs rootless Podman and the
 # image and game volume from host/bin/host-setup.
@@ -23,8 +23,8 @@ export LC_ALL=C
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
-host="${STAVKA_HOST:-silverblue}" # `local`: this machine is the game host
-PATH="$here:$PATH" # host-ssh, for rsync too
+PATH="$here:$PATH" # game-host, and host-ssh for rsync too
+host="" # `local`: this machine is the game host
 scenario="smoke"; timeout_s=240; passthrough=()
 slot_wait_s=1800 # how long an offline scenario waits for a test slot (test-slot)
 while [ "$#" -gt 0 ]; do
@@ -61,6 +61,7 @@ blocked() { # reason, message
   exit 2
 }
 
+[ -n "$host" ] || host="$(game-host 2>&1)" || blocked host_unknown "$host"
 for addon in Stavka StavkaTools; do
   [ -f "$repo/mods/$addon/addon.gproj" ] || blocked sources_missing "mods/$addon/addon.gproj not found under $repo"
 done
