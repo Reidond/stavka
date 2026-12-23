@@ -18,6 +18,7 @@
 //   {"op":"look"}                      -> what `Look` of `war-room.ts` says
 //   {"op":"press","name":"End mission"} -> {"pressed":true}
 //   {"op":"fill","name":"Request budget","nth":0,"value":"5"} -> {"filled":true}
+//   {"op":"key","key":"Tab"}         -> {"focus":"End mission"} (goes to the control the keyboard is on)
 //   {"op":"rest"}                      -> {} once the page had some turns of its own
 //   {"op":"later","ms":86400000}       -> {} (the page's clock goes on by that much)
 //   {"op":"close"}                     -> {} and the process ends
@@ -120,7 +121,7 @@ const nameOf = (element) => {
 };
 
 const CONTROLS =
-  'button, a[href], input:not([type="hidden"]):not([aria-hidden="true"]), select, textarea, [role="button"], [role="tab"], [role="combobox"]';
+  'button, a[href], input:not([type="hidden"]):not([aria-hidden="true"]), select, textarea, [role="button"], [role="option"], [role="tab"], [role="combobox"]';
 
 const usable = (element) =>
   !element.hasAttribute("disabled") && element.getAttribute("aria-disabled") !== "true";
@@ -134,6 +135,24 @@ const openDialog = () =>
       !element.hasAttribute("data-closed") &&
       !element.hasAttribute("data-ending-style"),
   ) ?? null;
+
+/** Whether nothing the element is in keeps it from being shown. */
+const shown = (element) =>
+  element.closest("[hidden], [inert]") === null &&
+  (element.localName === "summary" || element.closest("details:not([open])") === null);
+
+/** What Tab goes through, in its order: the page gives no element a `tabindex` above 0. */
+const stops = () =>
+  [
+    ...(openDialog() ?? window.document).querySelectorAll(
+      "a[href], button, input, select, textarea, summary, [tabindex]",
+    ),
+  ].filter(
+    (element) =>
+      !element.hasAttribute("disabled") &&
+      !element.getAttribute("tabindex")?.startsWith("-") &&
+      shown(element),
+  );
 
 /** The controls of the open dialog, or of the page. */
 const controls = () => [...(openDialog() ?? window.document).querySelectorAll(CONTROLS)];
@@ -152,9 +171,15 @@ new window.MutationObserver(listen).observe(window.document, {
   characterData: true,
 });
 
+/** The name of what the keyboard is on; `null` when it is nowhere. */
+const focusName = () => {
+  const active = window.document.activeElement;
+  if (active === null || active === window.document.body) return null;
+  return active.tagName === "MAIN" ? "main" : nameOf(active);
+};
+
 const look = () => {
   const dialog = openDialog();
-  const active = window.document.activeElement;
   return {
     title: window.document.title,
     path: window.location.pathname,
@@ -169,12 +194,8 @@ const look = () => {
     nameless: [...window.document.querySelectorAll(CONTROLS)]
       .filter((element) => nameOf(element) === "" || element.closest('[role="img"]') !== null)
       .map((element) => element.outerHTML.slice(0, 200)),
-    focus:
-      active === null || active === window.document.body
-        ? null
-        : active.tagName === "MAIN"
-          ? "main"
-          : nameOf(active),
+    focus: focusName(),
+    stops: stops().map(nameOf),
     alerts: said.splice(0),
     panel: [
       ...new Set(
@@ -184,6 +205,26 @@ const look = () => {
       ),
     ],
   };
+};
+
+/**
+ * One press of a key where the keyboard is, with what a browser itself does
+ * for it: Tab goes to the next stop, from the last one round to the first, and
+ * Enter and Space press a button or a link.
+ */
+const key = (name) => {
+  const { document } = window;
+  const at = document.activeElement ?? document.body;
+  const event = new window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+  if (!at.dispatchEvent(event)) return;
+  if (name === "Tab") {
+    const all = stops();
+    const follows = (element) =>
+      (at.compareDocumentPosition(element) & window.Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    ((at === document.body ? undefined : all.find(follows)) ?? all[0])?.focus();
+  } else if ((name === "Enter" || name === " ") && at.matches("button, a[href], summary")) {
+    at.click();
+  }
 };
 
 const press = (name) => {
@@ -236,6 +277,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     answer({ pressed: press(command.name) });
   } else if (command.op === "fill") {
     answer({ filled: fill(command) });
+  } else if (command.op === "key") {
+    key(command.key);
+    await rest();
+    answer({ focus: focusName() });
   } else if (command.op === "rest") {
     await rest();
     answer({});
