@@ -53,6 +53,9 @@ class StavkaHqVisitSmoke
   ref array<string> unproven = {};
   bool failed;
   bool done;
+  // The run got to its last check. Ended before that, by the wall or by the
+  // game, it has not passed.
+  bool complete;
   bool untilCapture;
   float wall = 10 * 60;
   float startedAt = -1;
@@ -363,8 +366,7 @@ class StavkaHqVisitSmoke
       return;
     }
     if (now - phaseAt <= OPTION_SECONDS) return;
-    Unproven("a player commander's visit", "the match gives neither side a base in reach that AI alone can take");
-    Finish("no option");
+    Finish("the match gives neither side a base in reach that AI alone can take");
   }
 
   void Visit1(float now)
@@ -489,7 +491,7 @@ class StavkaHqVisitSmoke
     string seen = UnderWay(taskId);
     if (seen.IsEmpty()) { Late(now, SQUAD_SECONDS, "visit 3: a squad works the task that was taken over"); return; }
     Check(true, "visit 3: a squad works the task that was taken over", seen);
-    if (!untilCapture) { Finish("a squad is under way"); return; }
+    if (!untilCapture) { complete = true; Finish("a squad is under way"); return; }
     Enter("capture", now);
   }
 
@@ -497,6 +499,7 @@ class StavkaHqVisitSmoke
   {
     if (StavkaHqSquads.OwnerOf(target) != engine) return;
     Check(!Live(taskId), "the base is taken by the squads, and the game ends the visitor's task", targetId);
+    complete = true;
     Finish("the base is taken");
   }
 
@@ -504,8 +507,7 @@ class StavkaHqVisitSmoke
   {
     if (done) return;
     done = true;
-    if (untilCapture && phase == "capture" && StavkaHqSquads.OwnerOf(target) != engine) Unproven("the base is taken by the squads", why);
-    else if (!failed && phase != "squad3" && phase != "capture" && unproven.IsEmpty()) Unproven("the three visits", why + " in phase " + phase);
+    if (!complete && !failed) Unproven("the run was not finished", why + ", in phase " + phase);
     string status = "passed";
     if (failed) status = "failed";
     else if (!unproven.IsEmpty()) status = "inconclusive";

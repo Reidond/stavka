@@ -339,7 +339,8 @@ cancels it and leaves another, assigned from the start. After each visit the
 seat must be offered the bases again, take over the task that is there and send
 a squad. `-stavkaSmokeUntil capture` goes on until the base is taken, and
 `-stavkaSmokeMinutes N` (default 10) is the limit. The status is `inconclusive`
-when no side has such a base, or when the game assigns no group.
+when no side has such a base, when the game assigns no group, or when the limit
+or the end of the match comes before the last check.
 
 The visits are simulated (`SetFactionCommander` with an id no player has, and
 the calls the game's server code makes for a player commander's task), so what
