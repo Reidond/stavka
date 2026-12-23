@@ -753,6 +753,17 @@ It holds at most 100 entries, and the text written without a model has it too.
 A squad session's log keeps apart orders carried out, replaced by a newer
 order, still open and failed, so the debrief does not call one the other.
 
+**The players' debrief** is another, shorter text, for the players of both
+sides. When the game ends a match on the native seat, the Commander answers that
+tick with at most three plain lines of 160 characters: the first plan the model
+stated, the game's result with the bases it held at its high point and at the
+end, and its last plan. They are built without a model from what the session
+kept of the match (the first plan, the last, and the most bases any tick showed
+since the first), so they cost nothing and need no grant at that moment. Nothing
+of it is sent while a match runs, also not after the owner's "End mission". A
+match the model decided nothing in has none. **Not built:** the addon does not show it yet, and
+a squad session (Arland) is not asked for the result, so it gets none.
+
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
   that epoch, and an HQ seat goes back to the game.
