@@ -104,7 +104,7 @@ const REFUSED_PART = {
 const RefusedRequestLive = HttpApiMiddleware.layerSchemaErrorTransform(
   HostAgentRefusedRequest,
   (error) =>
-    error.kind === "Body"
+    error.kind === "Body" || error.kind === "ResponseHeaders"
       ? Effect.logError(`an answer does not match the contract: ${error.cause.message}`).pipe(
           Effect.andThen(
             Effect.fail({

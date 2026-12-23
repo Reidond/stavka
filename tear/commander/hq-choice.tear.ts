@@ -95,13 +95,11 @@ export default test<Act, State, { stavka: typeof stack }>({
         state.epochAt = state.newest;
         return send(seatConnect(game.epoch));
       case "tick": {
-        const receipts = state.sent.map(
-          (id): Receipt => ({
-            command_id: id,
-            status: "completed",
-            reason: `USSR_SeizeCampaignMilitaryBase_${id}`,
-          }),
-        );
+        const receipts = state.sent.map((id): Receipt => ({
+          command_id: id,
+          status: "completed",
+          reason: `USSR_SeizeCampaignMilitaryBase_${id}`,
+        }));
         state.sent = [];
         return send(seatTick(game, HQ, { receipts }));
       }
