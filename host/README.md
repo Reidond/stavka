@@ -467,6 +467,23 @@ prints why and exits 0, and the container is `stopped`. Only two starts skip
 that test, because they cannot reach a backend: `-noBackend`, and the
 check-only capture mode.
 
+### What grows on the host
+
+Measured on 2026-12-23, after two weeks. Nothing that grows by itself can fill the
+disk within months. `doctor` warns below 10 GiB.
+
+| What | Size | What removes it |
+|---|---|---|
+| The game's logs: `~/stavka/server/profile/logs/logs_<start>`, one directory for each process | 27 MB. About 3 MB a day without players, 1.4 MB an hour on Everon with both seats commanded | Each start of the server, once nothing was written in the directory for 30 days (`LOG_DAYS` in `reforger/entrypoint.sh`) |
+| The same lines in the system's journal, where `podman logs` and the agent read them | 3.9 GB, shared with everything else on the machine; systemd's own limit is 4 GB | systemd: the oldest entries, whoever wrote them |
+| Builds, check runs, their results and sources | 36 MB | The agent keeps the newest 5 builds and 100 runs, `mod-check` the newest 20 of `~/stavka/runs` |
+| Images of the agent and the game server | A few MB for each build, because they share their layers | Nobody. Do not prune `localhost/stavka/host-agent`: `--rollback` needs `:previous` |
+| `~/stavka/client` (Steam, the game, recordings) and `~/stavka/backups` | 80 GB, and 12 GB for each archived game | The operator |
+
+**Both logs hold player names and ids.** The 30 days hold for the game's own files
+only. How far the journal goes back depends on what else the machine writes: 11
+days on the day of the measurement.
+
 ## The game client
 
 Some behaviour needs a player on the server ("a player joining a group
