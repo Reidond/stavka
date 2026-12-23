@@ -73,12 +73,12 @@ sh ~/stavka/bin/server-stats.sh ~/stavka/logs/release/<test>.log 18:05:00 18:35:
    ```
 
 3. Join with the host's client. It must not use `-client`, which skips Bohemia and
-   BattlEye:
+   BattlEye. Steam in the client must be signed in: the owner does that with a QR code
+   ([host/README.md](../../host/README.md), "The game client"):
 
    ```bash
    host/bin/game-client restart
-   host/bin/game-client exec sh -c '. /run/stavka-client/session.env
-     nohup steam -applaunch 1874880 -window -noSplash -logStats 1000 >>/run/stavka-client/steam.log 2>&1 &'
+   host/bin/game-client steam -applaunch 1874880 -window -noSplash -logStats 1000
    ```
 
    In the game open Multiplayer, Direct Join, and enter the code. Let it download

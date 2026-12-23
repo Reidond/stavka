@@ -59,7 +59,9 @@ Support for other operators is planned for after 0.1 (PRODUCT.md, section 11).
 ## Next, without the owner
 
 Operator commands, run in a checkout on the game host, or on a machine that
-reaches it ([host/README.md](../../host/README.md), "Where the commands run").
+reaches it ([host/README.md](../../host/README.md), "Where the commands run"). A
+checkout is a clone in which `pnpm install --frozen-lockfile` has run
+([README.md](../../README.md), "Check a change").
 
 1. `host/bin/agent-update`. The agent on the host is 0.5.0 (`6c9e3fc`), from
    before #273.
