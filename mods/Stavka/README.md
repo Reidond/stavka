@@ -627,8 +627,9 @@ names the key. There is no start parameter for it.
   `IsPlayable` alone on the server, so the closed side recruits, takes bases,
   builds and wins as before. In a scenario whose manager does allow the change
   the key does nothing, and the log says so.
-- **Every match.** A new match, also one in the same process, closes the sides
-  again. Nobody is moved: a player who is already on a closed side stays there.
+- **Every match.** At the end of a match the sides open; the next one, also in the
+  same process, closes them again. Nobody is moved: a player who is already on a
+  closed side stays there.
 - **When the bridge stops for good** (section "When Stavka does not command") the
   sides open again: `[Stavka] Players: they may join FIA, USSR, RNGD again (bridge stopped).`
   A player who joined while they were closed may see them only after

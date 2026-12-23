@@ -1108,8 +1108,11 @@ strong enemy, and "too easy" is the known complaint about such servers:
 - a seat has at most 32 soldiers, in teams of four, on foot;
 - without a grant the closed side has no squads at all.
 
-Nobody has played such a match yet. Whether the public server uses the key is the
-owner's decision.
+Shown offline on 2026-12-23 on Everon, with no player: while the USSR was closed
+to players, its squads were recruited and took a base, an AI crew built one,
+and the game gave the USSR the match; a restarted match closed it again. **Not
+shown:** the deploy screen on a real client, and a match with players. Whether the
+public server uses the key is the owner's decision.
 
 **Known limits:**
 
