@@ -16,7 +16,7 @@ import { accepted, startMission } from "./owner-tab.ts";
 import { FACTION, type Stack, stavka, type TIERS } from "./stack.ts";
 import { Follow } from "./stavka-follow.ts";
 import { Tunnel } from "./tunnel.ts";
-import { Edge, type Look, Tab } from "./war-room.ts";
+import { Edge, type Look, settled, Tab } from "./war-room.ts";
 import { disconnect } from "./wire.ts";
 
 export type Tier = keyof typeof TIERS;
@@ -159,16 +159,6 @@ const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 /** Waits for something the test itself brought about; Tear ends an action that never does. */
 const until = async (met: () => boolean | Promise<boolean>): Promise<void> => {
   while (!(await met())) await sleep(10);
-};
-
-/** The tab has the answer to all it asked for, and had its turns to show it. */
-const settled = async ({ edge, tab }: Trial): Promise<void> => {
-  for (;;) {
-    const count = edge.asked.length;
-    const answered = edge.asked.every(({ open }) => !open);
-    await tab.rest();
-    if (answered && edge.asked.length === count) return;
-  }
 };
 
 const press = async (trial: Trial, name: string): Promise<Pressed> => {

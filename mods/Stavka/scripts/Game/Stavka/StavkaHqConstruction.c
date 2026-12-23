@@ -959,6 +959,13 @@ class StavkaHqConstruction
     return true;
   }
 
+  // The delivery outlived a time in which the seat was not Stavka's.
+  static void DeliveryGoesOn(string engineFaction, string taskId)
+  {
+    StavkaHqBuild build = ForFaction(engineFaction).Find(taskId);
+    if (build) build.lapsed = false;
+  }
+
   static void TruckUnavailable(string engineFaction, string taskId, string why)
   {
     StavkaHqConstruction live = ForFaction(engineFaction);
@@ -1410,7 +1417,7 @@ class StavkaHqConstruction
   {
     if (build.blocked == "not_in_control")
     {
-      if (Now() - build.pausedSince >= LAPSE_SECONDS) LapseRelease(build);
+      if (Now() - build.pausedSince >= LAPSE_SECONDS && !StavkaHqSquads.Lent(faction)) LapseRelease(build);
       return;
     }
     build.blocked = "not_in_control";
@@ -1419,10 +1426,10 @@ class StavkaHqConstruction
     Print("[Stavka] build " + faction + ": " + build.taskId + " paused; the commander seat is not Stavka's right now.", LogLevel.NORMAL);
   }
 
-  // The seat stayed away past LAPSE_SECONDS with no seat event: the crew
-  // and lease go back; a placed layout and its task stay for anyone until the
-  // seat is back (TakeBack); an unplaced task is then cancelled through the
-  // game.
+  // The seat stayed away past LAPSE_SECONDS with no seat event, and is not only
+  // lent (StavkaHqSquads.Lent): the crew and lease go back; a placed layout and
+  // its task stay for anyone until the seat is back (TakeBack); an unplaced task
+  // is then cancelled through the game.
   void LapseRelease(StavkaHqBuild build)
   {
     if (build.done) return;

@@ -161,8 +161,9 @@ and its `message` says what was wrong with the new build, which build the host
 went back to and whether that one connected. When it did not either, the build
 may not be the cause (the Commander may be down), and the message says that.
 
-A silent bridge gets at least `STAVKA_WAY_BACK_SECONDS` (default 180) from the
-restart, also when `wait_seconds` is shorter. On the host a healthy build
+A silent bridge gets at least `STAVKA_WAY_BACK_SECONDS` (default 180), also when
+`wait_seconds` is shorter. Both begin when Podman has answered the restart, so an
+old process that is slow to stop takes nothing of them. On the host a healthy build
 connected after 19 s and after 20 s, but the server writes its log in bursts,
 and a line can come a minute or two late. An install therefore ends after at
 most twice the longer of the two, plus the copies and restarts.
@@ -268,11 +269,13 @@ With both HQ seats on (`hq_dual`) the addon runs one bridge for each side and
 puts the side in front of its lines: `[Stavka] US: Commander connected.` The
 agent keeps the state of each in `status.bridges`, and `status.bridge` is the
 one that is worst off. `HQ dual: both commander seats …` begins such a mission,
-and `HQ dual: the US bridge did not start` is `stopped` for that side. A few
-lines name no side there: `Native terrain accepted.` then changes nothing, and a
-stop is kept as a bridge of its own with `side: null`, because the log does not
-say which of the two it was. `Profile refused: …` stops them all. A server with
-one seat has an empty `status.bridges`.
+and `HQ dual: the US bridge did not start` is `stopped` for that side.
+`Native terrain accepted.` names no side there and changes nothing. An addon from
+before 2026-12-24 names none in some of its stops either, such as `Protocol
+envelope exceeds native REST limit; bridge stopped.`: that is kept as a bridge
+of its own with `side: null`, because the log does not say which of the two it
+was. `Profile refused: …` stops them all. A server with one seat has an empty
+`status.bridges`.
 
 After a stop the addon says that the commander seat went back to the game
 (`HQ: US seat returned to the game's AI commander (bridge stopped)`), which

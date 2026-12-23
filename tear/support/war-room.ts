@@ -420,6 +420,21 @@ export class Tab {
   }
 }
 
+/**
+ * The tab has the answer to all it asked for, with the reads that follow a
+ * write's answer, and had its turns to show it, however long the machine takes
+ * over that. What the edge holds or refuses gets no answer.
+ */
+export const settled = async (at: { readonly edge: Edge; readonly tab: Tab }): Promise<void> => {
+  const { edge, tab } = at;
+  for (;;) {
+    const count = edge.asked.length;
+    const answered = edge.asked.every(({ open }) => !open);
+    await tab.rest();
+    if (answered && edge.asked.length === count) return;
+  }
+};
+
 export interface Trial {
   readonly stack: Stack;
   readonly session: string;
