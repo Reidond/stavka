@@ -1142,6 +1142,10 @@ files of the commit, and no test code. Then the packed addon ran beside
 Against the loose run the pack's log differs in the index, below, and in nothing
 else that is not chance, such as where the headquarters starts.
 
+The pack of `f48a2eb`, made the same day after #289 took the one prefab out, has 17
+files in a `data.pak` of 160,917 bytes. `compile` passed with it; the smokes were not
+repeated.
+
 **A pack has an index, loose files do not.** The engine finds a resource that
 only its GUID names through the addon's `resourceDatabase.rdb`. `mods/Stavka` in
 Git has none, so a server that loads it as loose files logs `could not open the

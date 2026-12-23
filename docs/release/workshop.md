@@ -55,10 +55,10 @@ container has to be signed in, so it does not run in CI
 
 - The publish dialog in that container was never opened. If it does not work
   there, use a Windows PC with Arma Reforger Tools.
-- The release commit itself is not packed yet. The newest pack is `bad9559` of
-  23 December: 18 files, one of them the prefab that #289 has since removed, and no
-  test code. It passes the compile check and the smokes on an offline server. No real
-  client has loaded a pack that new.
+- The release commit itself is not packed yet. The newest pack is `f48a2eb` of
+  23 December: 17 files, no test code, and it passes the compile check on an offline
+  server. The smokes passed with the pack before it, `bad9559`, which still had the
+  prefab that #289 removed. No real client has loaded a pack that new.
 
 ## What ships
 
