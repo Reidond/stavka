@@ -791,9 +791,20 @@ change, the task's completion and the victory.
   fails, nothing is spawned or charged.
 - **Where it recruits.** A Conflict HQ has no barracks, and no barracks of
   Everon's control points sells a squad (1.9.0.42). So a squad is recruited at
-  the players' respawn point (`SCR_SpawnPoint`) of the HQ or of a held base with
-  a barracks, at the same price, from that base's supplies. Of those that can
-  pay and keep what stays for the players, it is the one nearest to the task.
+  the HQ or at a held base with a barracks, at the same price, from that base's
+  supplies. Of those that can pay and keep what stays for the players, it is the
+  one nearest to the task. It stands up beside the base's respawn point
+  (`SCR_SpawnPoint`), on open ground 30 to 60 m from it, or up to 130 m where
+  there is no room, on the side toward the task if it can
+  (`StavkaHqSquads.Aside`). The game spawns a base's players at any of the
+  places in it that carry `SCR_SpawnPositionComponent`; the squad is at least
+  25 m from each, so that nobody spawns among its soldiers. The game's search for
+  open ground (`SCR_WorldTools.FindEmptyTerrainPosition`) refuses the open sea,
+  but takes the waterline and a steep slope. Such a place is passed over for the
+  next side, as is one off the soldiers' navmesh (`StavkaHqSquads.CanLeave`).
+  The game stands the soldiers up in a wedge, the last 8.5 m behind the first, so
+  a place where one of them would stand against something comes last too
+  (`RoomForAll`): that soldier could start on top of it and never get down.
   - Only where the game lets the faction's players respawn now: a base in radio
     contact with the HQ that nobody is capturing.
   - A barracks that does sell the squad, for example another addon's, comes
@@ -1045,8 +1056,19 @@ file is the disclosed adaptation, and the only one:
    position, label and target for the whole match. Options are listed only
    while no Stavka Establish task lives, outside a back-off, and while the
    truck source says a stock starter engineer truck and a worker can serve it.
+   Once a player of the side has deployed, none is listed in the first five
+   minutes of the match (`StavkaHqConstruction.LeftToPlayers`): that truck is
+   the side's only one, and a crew would drive it off before a player can get to
+   it. At a start with no base in reach it is two minutes: only a new base gets
+   that side further. These minutes are the match's own clock, which the game
+   stops while nobody is on the server: a match that ran without players has them
+   when the first one comes, and only once. It does not hold while nobody has deployed, nor after the
+   side's last player left. Meanwhile the seat goes on with its Seize tasks, the sites are
+   judged, and the HQ keeps the price of the build's crew
+   (`StavkaHqSquads.BuildNeeds`), so the build can start when the time is up.
 2. **Task.** A select makes the game's Establish task, at the point a commander
-   would order it, exactly as the commander menu does (`EstablishBaseTaskEntity.et`, executor ownership, group
+   would order it, exactly as the commander menu does
+   (`EstablishBaseTaskEntity.et`, executor ownership, group
    visibility, the AI commander's group) and reads it back. The truck source
    is asked to deliver on the next tick, after the bridge has recorded the
    task.

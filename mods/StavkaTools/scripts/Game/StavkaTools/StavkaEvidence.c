@@ -187,6 +187,28 @@ modded class StavkaSnapshot
 
 modded class StavkaHqConstruction
 {
+  // And whether one of those players has deployed.
+  static bool s_bStavkaPretendDeployed;
+  // The match's clock stands still on a server with no player: what it would
+  // read, or -1 for the game's own.
+  static float s_fStavkaPretendPlayed = -1;
+
+  static StavkaHqTruckSource StavkaTruckSource()
+  {
+    return s_Source;
+  }
+
+  override float Played()
+  {
+    if (s_fStavkaPretendPlayed >= 0) return s_fStavkaPretendPlayed;
+    return super.Played();
+  }
+
+  override bool PlayerDeployed()
+  {
+    return s_bStavkaPretendDeployed || super.PlayerDeployed();
+  }
+
   // Evidence for the smoke: the faction's state without creating it, and any
   // build (finished ones included) by task id.
   static StavkaHqConstruction Peek(string engineFaction)
