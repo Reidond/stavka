@@ -179,7 +179,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1", "seize:2"], home: "ours" }, 2),
       choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1"], home: "capturing" }, 2),
       choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1"], home: "taken" }, 1),
-      choice<Act>({ op: "tick", seat: "player", options: ["seize:1"], home: "ours" }, 2),
+      choice<Act>({ op: "tick", seat: "player", options: ["seize:1"], home: "ours" }, 5),
       choice<Act>({ op: "grant", budget: 4 }, 2),
       choice<Act>({ op: "grant", budget: 1 }, 2),
       choice<Act>({ op: "revoke" }, 1),

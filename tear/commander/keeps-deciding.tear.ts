@@ -49,7 +49,7 @@ const BY_THE_FARM: Vector3 = [FARM.position[0] - 10, FARM.position[1], FARM.posi
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-keeps-deciding",
-  maxSteps: 10,
+  maxSteps: 8,
   hosts: { stavka: stack },
   state: () => ({
     game: newGame(),

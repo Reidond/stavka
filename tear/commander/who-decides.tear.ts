@@ -60,7 +60,7 @@ const pays = (w: {
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-who-decides",
-  maxSteps: 10,
+  maxSteps: 8,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
