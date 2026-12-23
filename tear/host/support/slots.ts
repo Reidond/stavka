@@ -22,6 +22,8 @@ export type Kind = "test" | "alone";
 export type Call =
   /** Start this many jobs at the same moment. */
   | { readonly as: "start"; readonly kind: Kind; readonly count: number }
+  /** Start a test on a host that has less memory free than a test needs, and wait until it has given up. */
+  | { readonly as: "start-busy" }
   /** End the job that runs in this slot, or the one that runs `alone`. */
   | { readonly as: "end"; readonly slot: string };
 
@@ -54,6 +56,29 @@ const waiting = (trial: Trial, kind: Kind): ReadonlyArray<Job> =>
 const running = (trial: Trial): ReadonlyArray<Job> =>
   trial.jobs.filter((job) => job.slot !== null && !ended(job));
 
+/** How a test ended that found the host busy, and whether its command ran. */
+export interface GaveUp {
+  readonly exit: number | null;
+  readonly ran: boolean;
+}
+
+const startBusy = (trial: Trial): Promise<GaveUp> =>
+  new Promise((done, fail) => {
+    const child = spawn(SCRIPT, ["--wait", "0", "echo", "ran"], {
+      // More GiB than any machine has available.
+      env: {
+        ...process.env,
+        STAVKA_HOST_ROOT: trial.root,
+        STAVKA_SLOT_QUIET: "1000000 100000 101",
+      },
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    let said = "";
+    child.stdout.on("data", (chunk: Buffer) => (said += chunk.toString("utf8")));
+    child.once("error", fail);
+    child.once("close", (exit) => done({ exit, ran: said !== "" }));
+  });
+
 const start = (trial: Trial, kind: Kind): void => {
   const [command, args] =
     kind === "test"
@@ -80,7 +105,7 @@ const start = (trial: Trial, kind: Kind): void => {
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 export const slots = () =>
-  host<Trial, Call, null, Snap>({
+  host<Trial, Call, GaveUp | null, Snap>({
     open: () =>
       Promise.resolve({
         root: mkdtempSync(join(tmpdir(), "tear-slots-")),
@@ -90,6 +115,7 @@ export const slots = () =>
       }),
     act(trial, call) {
       trial.changedAt = Date.now();
+      if (call.as === "start-busy") return startBusy(trial);
       if (call.as === "start") {
         for (let started = 0; started < call.count; started++) start(trial, call.kind);
       } else

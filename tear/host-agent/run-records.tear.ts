@@ -2,7 +2,8 @@
 // limits", `host/agent/README.md`, `packages/host-api/README.md`): its
 // scenario is one of the list, with that scenario's kind and limit, and once
 // its container ends the run's status is what the result says (no result file
-// or an unreadable one is `blocked`).
+// or an unreadable one is `blocked`). Its command is given the scenario's limit,
+// inside the agent's own wait, so a check that is too slow still says what it saw.
 import { assert, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { SCENARIOS, type Scenario } from "./support/agent.ts";
@@ -50,7 +51,13 @@ export default test<Act, undefined, { agent: typeof agent }>({
     }
     for (const check of snap.podman.checks) {
       const run = snap.runs.find((entry) => `${CHECK_PREFIX}${entry.run}` === check.name);
-      if (run === undefined || LIVE.has(String(run.status)) || check.outcome === null) continue;
+      if (run === undefined) continue;
+      const command = check.create?.command ?? [];
+      expect(
+        [command[1], command[command.indexOf("--timeout") + 1]],
+        "command-has-the-scenarios-limit",
+      ).toEqual([run.scenario, String(run.timeout_seconds)]);
+      if (LIVE.has(String(run.status)) || check.outcome === null) continue;
       expect({ run: run.run, status: run.status }, "status-from-result").toEqual({
         run: run.run,
         status: RECORDED[check.outcome],

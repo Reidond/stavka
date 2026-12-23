@@ -186,6 +186,9 @@ const CRASH_AFTER_MS = 300;
 /** How long a lifecycle call of the server takes, so that two of them could overlap. */
 const LIFECYCLE_MS = 80;
 
+/** What Podman answers when it cannot do what was asked of the game server. */
+export const REFUSAL = "/home/operator/.local/share/containers: input/output error";
+
 /** How long a process that is slow to stop takes: more than the second a test's install waits. */
 const SLOW_STOP_MS = 1_200;
 
@@ -207,6 +210,10 @@ export class FakePodman {
   failCreate = false;
   /** Podman refuses to remove check containers (a mount that is still busy). */
   failRemove = false;
+  /** Podman refuses to start, stop or restart the game server, and says why as it does: with its own paths. */
+  refuses = false;
+  /** How often a process of the game server was killed before it had stopped by itself. */
+  killed = 0;
   /** Podman's service drops every connection, as one that is starting or restarting does. */
   down = false;
   /** Operations Podman takes and does not answer until `release`. */
@@ -442,7 +449,8 @@ export class FakePodman {
   /**
    * Records a lifecycle call as it arrives, noting whether another one on the
    * same container was still being answered, then makes the change after a
-   * while, as Podman does.
+   * while, as Podman does. A process that is not given that long to stop
+   * (`patience`, in milliseconds) is killed.
    */
   async #lifecycle(
     op: string,
@@ -450,12 +458,16 @@ export class FakePodman {
     path: string,
     name: string,
     change: () => void,
+    patience = Infinity,
   ): Promise<void> {
     const busy = this.#busy.get(name) ?? 0;
     this.#record(op, request, path, name, busy > 0);
     this.#busy.set(name, busy + 1);
     try {
-      await sleep(name === SERVER && this.slowToStop ? SLOW_STOP_MS : LIFECYCLE_MS);
+      const takes = name === SERVER && this.slowToStop ? SLOW_STOP_MS : LIFECYCLE_MS;
+      const stops = name === SERVER && this.#containers.get(name)?.state === "running";
+      await sleep(Math.min(takes, patience));
+      if (stops && patience < takes) this.killed += 1;
       change();
     } finally {
       this.#busy.set(name, (this.#busy.get(name) ?? 1) - 1);
@@ -628,6 +640,14 @@ export class FakePodman {
       return json(response, 404, { cause: "no such endpoint", message: path });
     }
 
+    if (this.refuses && name === SERVER && /^\/(start|stop|kill|restart)$/.test(verb)) {
+      this.#record(verb.slice(1), request, path, name);
+      return json(response, 500, { cause: REFUSAL, message: REFUSAL, response: 500 });
+    }
+    // Podman's own default is 10 s; `stop` names it `timeout` and `restart` `t`.
+    const patience =
+      1000 * Number(url.searchParams.get(verb === "/stop" ? "timeout" : "t") ?? "10");
+
     if (verb === "/json" && method === "GET") {
       this.#record("inspect", request, path, name);
       if (entry === undefined) return json(response, 404, { message: "no such container" });
@@ -699,16 +719,23 @@ export class FakePodman {
         return json(response, 404, { message: "no such container" });
       }
       const wasRunning = entry.state === "running";
-      await this.#lifecycle(verb.slice(1), request, path, entry.name, () => {
-        if (!wasRunning) return;
-        const exitCode = verb === "/kill" ? 137 : 0;
-        if (entry.name === SERVER) this.#endServer(entry, exitCode);
-        else {
-          entry.state = "exited";
-          entry.exitCode = exitCode;
-        }
-        this.#wake(entry.name, exitCode);
-      });
+      await this.#lifecycle(
+        verb.slice(1),
+        request,
+        path,
+        entry.name,
+        () => {
+          if (!wasRunning) return;
+          const exitCode = verb === "/kill" ? 137 : 0;
+          if (entry.name === SERVER) this.#endServer(entry, exitCode);
+          else {
+            entry.state = "exited";
+            entry.exitCode = exitCode;
+          }
+          this.#wake(entry.name, exitCode);
+        },
+        patience,
+      );
       return json(response, wasRunning ? 204 : 304);
     }
     if (verb === "/restart" && method === "POST") {
@@ -716,13 +743,20 @@ export class FakePodman {
         this.#record("restart", request, path, name);
         return json(response, 404, { message: "no such container" });
       }
-      await this.#lifecycle("restart", request, path, entry.name, () => {
-        if (entry.name === SERVER) this.#startServer(entry);
-        else {
-          entry.state = "running";
-          entry.startedAtMs = Date.now();
-        }
-      });
+      await this.#lifecycle(
+        "restart",
+        request,
+        path,
+        entry.name,
+        () => {
+          if (entry.name === SERVER) this.#startServer(entry);
+          else {
+            entry.state = "running";
+            entry.startedAtMs = Date.now();
+          }
+        },
+        patience,
+      );
       return json(response, 204);
     }
     if (verb === "" && method === "DELETE") {

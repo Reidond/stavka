@@ -4,8 +4,9 @@
 // it removes no container of anybody else; it gives the host agent the new
 // sources and leaves the ones a check of the agent has mounted as they are; it
 // keeps the newest 20 runs and any that has no result yet; and `host-setup
-// --install-game` never changes the game volume while a container uses it. All
-// of it from a developer machine and on the host itself, which they find out by
+// --install-game` never changes the game volume while a container uses it or
+// another caller's check has the host; and neither of them starts, stops or
+// restarts a unit, which would end the match that is played. All of it from a developer machine and on the host itself, which they find out by
 // themselves ("Where the commands run"); where nothing says which machine the
 // host is they say so and do nothing.
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
@@ -52,8 +53,9 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
       g.object({
         script: "install-game" as const,
         link: g.element(["holds", "none", "nowhere"] as const),
-        other: g.element<Other>(["none", "server", "agent-check"]),
+        other: g.element<Other>(["none", "none", "server", "agent-check", "mod-check-begins"]),
       }) as never,
+      3,
     ),
   ],
   act(w, action) {
@@ -68,6 +70,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
       `${script.script} removed ${ran.removed.join(", ")}`,
     );
     assert(ran.runs.includes(WAITING), "a-waiting-run-stays", ran.runs.join(", "));
+    expect(ran.units, "no-unit-is-touched").toEqual([]);
     if (script.script === "install-game") {
       expect(ran.installedUnder, "game-volume-is-free").toEqual(
         script.other === "none" && script.link !== "nowhere" ? [] : null,
