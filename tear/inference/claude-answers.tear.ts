@@ -9,12 +9,17 @@
 //   or the reply was cut off.
 // - no-thinking-on-haiku: the call switches thinking off and asks for no more
 //   output than the answers need, about 200 tokens for three questions.
+// - haiku-at-its-price: every answer is charged, usable or not, at $0.1 in and
+//   $0.5 out per million tokens.
 import { type Choice, choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply } from "../support/inference.ts";
 import { TIERS } from "../support/stack.ts";
 
 const HAIKU = "anthropic/claude-haiku-5.5";
+/** What every reply reports, and the price in nano-dollars per token. */
+const TOKENS = { input: 300, output: 90 };
+const NANO = { input: 100, output: 500 };
 const QUESTIONS = {
   clear: { type: "noul", text: "Is the objective clear?" },
   order: {
@@ -140,7 +145,7 @@ export default test<Act, { act: Act | null; sent: number }, { inference: typeof 
             json: {
               content: [{ type: "text", text: replyText(action) }],
               stop_reason: action.stop,
-              usage: { input_tokens: 300, output_tokens: 90 },
+              usage: { input_tokens: TOKENS.input, output_tokens: TOKENS.output },
             },
           },
         },
@@ -169,5 +174,11 @@ export default test<Act, { act: Act | null; sent: number }, { inference: typeof 
     const { status, answers } = reply.body as { status: string; answers?: object };
     expect({ status, answers: answers ?? null }, "answers-as-written").toEqual(expected(act));
   },
-  check() {},
+  check(w) {
+    const rows = Object.entries(w.snapshots.inference.usage).filter(([key]) => key.includes(HAIKU));
+    expect(
+      rows.reduce((sum, [, row]) => sum + row.spend_nano_usd, 0),
+      "haiku-at-its-price",
+    ).toEqual(w.state.sent * (TOKENS.input * NANO.input + TOKENS.output * NANO.output));
+  },
 });

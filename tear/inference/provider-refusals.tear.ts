@@ -25,6 +25,7 @@ const SECRET = `Quoted0${TRIAL}Secret1xyz`;
 const QUOTED = {
   "x-api-key": `x-api-key: ${KEY}`,
   bearer: `authorization: Bearer ${KEY}`,
+  "bearer alone": `Bearer ${SECRET} was refused`,
   parameter: `token=${SECRET}`,
   field: `{"access_token":"${SECRET}"}`,
   "escaped field": `{\\"x-api-key\\":\\"${SECRET}\\"}`,
@@ -35,6 +36,7 @@ const QUOTED = {
   "in an address": `https://gateway:${SECRET}@example.test/v1`,
   "in a sentence": `the token ${SECRET} is invalid`,
   "sk with underscores": `sk_live_${SECRET}`,
+  "web token": `session eyJhbGciOiJIUzI1NiJ9.eyJ${SECRET}.c2lnbmF0dXJl has expired`,
 } as const;
 type Quote = keyof typeof QUOTED;
 const QUOTES = Object.keys(QUOTED) as ReadonlyArray<Quote>;
@@ -92,7 +94,14 @@ const ANSWERS = {
   },
 } as const;
 type Kind = keyof typeof ANSWERS;
-const KINDS = Object.keys(ANSWERS) as ReadonlyArray<Kind>;
+/** Often one that quotes the credential. */
+const KINDS: ReadonlyArray<Kind> = [
+  ...(Object.keys(ANSWERS) as ReadonlyArray<Kind>),
+  ...Array.from(
+    { length: 3 },
+    () => ["key rejected", "location refused", "broken"] as const,
+  ).flat(),
+];
 
 type Provider = "typesafe" | "anthropic";
 type Act =
