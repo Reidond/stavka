@@ -953,6 +953,8 @@ const hqSeatToVictory: Scenario = {
       body: hqTick(fullTick({ tickId: 1, objectives: objectives() }), seat(1, [seizeFarm])),
     },
     { do: "grant", request: grantRequest(START, { request_budget: 3 }) },
+    // The options must have stood still for a moment.
+    { do: "advance", ms: 2_500 },
     { do: "alarm" },
     { do: "advance", ms: 2_000 },
     {
@@ -1049,6 +1051,8 @@ const hqRefusedThenOther: Scenario = {
       ),
     },
     { do: "grant", request: grantRequest(START, { request_budget: 10 }) },
+    // The options must have stood still for a moment.
+    { do: "advance", ms: 2_500 },
     { do: "alarm" },
     { do: "advance", ms: 2_000 },
     {

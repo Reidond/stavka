@@ -607,6 +607,30 @@ export const makeSessionEngine = Effect.gen(function* () {
       ? settings.generalMinSpacingMs
       : Math.max(settings.generalMinSpacingMs, settings.generalUnderFireMs);
 
+  /**
+   * The game does not know of the grant yet. It lists the sites of Establish
+   * tasks only once it does, so its options are about to change.
+   */
+  const hqGrantUntold = (meta: Meta): boolean =>
+    settings.hqQuietMs > 0 &&
+    hqConstruction(meta) &&
+    meta.grant !== null &&
+    (meta.last_tick_at_ms ?? 0) <= meta.grant.granted_at_ms;
+
+  /**
+   * When the native seat's options have settled. They change in steps: a base
+   * falls, its task ends, and the sites it opens follow over the next seconds.
+   * A choice made at the first step comes back `hq_revision_stale` and is asked
+   * for again, so the seat waits for the last one, `hqQuietMaxMs` at most.
+   */
+  const hqSettledAt = (meta: Meta): number => {
+    if (hqGrantUntold(meta)) return Number.POSITIVE_INFINITY;
+    const run = meta.hq_changing;
+    return run === undefined
+      ? 0
+      : Math.min(run.last_at_ms + settings.hqQuietMs, run.since_ms + settings.hqQuietMaxMs);
+  };
+
   const pauseOf = (pause: Degraded | null | undefined): ModelPause | null =>
     pause == null
       ? null
@@ -781,12 +805,13 @@ export const makeSessionEngine = Effect.gen(function* () {
           selectableOptions(state.world.hq).length === 0 ||
           !grantLive(meta, now));
       if (meta.mode === "llm") {
+        const settledAt = isHq(meta) ? hqSettledAt(meta) : 0;
         if (meta.general_inflight_since_ms !== null) {
           candidates.push(meta.general_inflight_since_ms + settings.generalDeadlineMs + 30_000);
         } else if (hqIdle) {
           // Nothing to ask the model now.
         } else if (meta.general_last_at_ms === null) {
-          candidates.push(now);
+          candidates.push(Math.max(now, settledAt));
         } else {
           const hard = earlyIsHard(meta);
           const at =
@@ -800,7 +825,7 @@ export const makeSessionEngine = Effect.gen(function* () {
                 );
           // A call the pace holds back is due when the pace lets one out.
           const used = meta.grant?.requests_used ?? 0;
-          candidates.push(hard ? at : Math.max(at, pacedBy(meta, used + 1)));
+          candidates.push(Math.max(settledAt, hard ? at : Math.max(at, pacedBy(meta, used + 1))));
         }
         if (isHq(meta)) {
           // No sergeants on a native seat.
@@ -1545,7 +1570,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         !grantLive(meta, now) ||
         hq === undefined ||
         hq.seat !== "vacant" ||
-        selectableOptions(hq).length === 0
+        selectableOptions(hq).length === 0 ||
+        now < hqSettledAt(meta)
       ) {
         return null;
       }
@@ -2803,6 +2829,7 @@ export const makeSessionEngine = Effect.gen(function* () {
 
       const before = state.meta.mode;
       const wasConnected = isConnected(state.meta, now);
+      const grantUntold = hqGrantUntold(state.meta);
       let requestFull = false;
       if (body.type === "full") {
         state.world = fromSnapshot(body.snapshot);
@@ -2864,6 +2891,18 @@ export const makeSessionEngine = Effect.gen(function* () {
         previousHq?.revision !== hq.revision
       ) {
         wakeGeneral(state, `hq:revision:${hq.revision}`, false);
+      }
+      if (
+        hq !== undefined &&
+        !requestFull &&
+        (previousHq?.revision !== hq.revision || grantUntold)
+      ) {
+        const run = state.meta.hq_changing;
+        const goesOn = run !== undefined && now < run.last_at_ms + settings.hqQuietMs;
+        state.meta = {
+          ...state.meta,
+          hq_changing: { since_ms: goesOn ? run.since_ms : now, last_at_ms: now },
+        };
       }
       // A base taken leaves the options as they were, so the revision does not
       // say that the task on it is over and the seat has room for another.

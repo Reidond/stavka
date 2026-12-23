@@ -22,11 +22,13 @@ export interface OpenCall {
 /** Every model call seen so far, by its arrival number. */
 export type Calls = Record<string, Kind>;
 
-// The general looks every quarter second and every look is a call; the rule
-// commander keeps its default 45 s and stays out of the way.
+// The general looks every quarter second and every look is a call, also of a
+// native seat whose options have just changed; the rule commander keeps its
+// default 45 s and stays out of the way.
 export const GENERAL_ALWAYS_CALLS = {
   GENERAL_INTERVAL_SECONDS: "0.1",
   GENERAL_MAX_SILENCE_SECONDS: "0.1",
+  HQ_QUIET_SECONDS: "0",
 } as const;
 
 /** A provider's 200 for a Claude model that answered `text`. */

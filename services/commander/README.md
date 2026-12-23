@@ -73,10 +73,10 @@ nothing in the engine: a queued command is still sent. It is kept in the
 
 ## Tuning
 
-Defaults are in `src/config.ts`. Eight are Worker variables: `GENERAL_INTERVAL_SECONDS`,
-`GENERAL_MAX_SILENCE_SECONDS`, `GENERAL_UNDER_FIRE_SECONDS`, `RULE_INTERVAL_SECONDS`,
-`SERGEANT_HEARTBEAT_SECONDS`, `SERGEANT_ROUND_SECONDS`, `SERGEANT_CONFIDENCE`,
-`TRIAGE_THRESHOLD`.
+Defaults are in `src/config.ts`. Nine are Worker variables: `GENERAL_INTERVAL_SECONDS`,
+`GENERAL_MAX_SILENCE_SECONDS`, `GENERAL_UNDER_FIRE_SECONDS`, `HQ_QUIET_SECONDS`,
+`RULE_INTERVAL_SECONDS`, `SERGEANT_HEARTBEAT_SECONDS`, `SERGEANT_ROUND_SECONDS`,
+`SERGEANT_CONFIDENCE`, `TRIAGE_THRESHOLD`.
 
 ## A squad a player has
 
@@ -156,6 +156,11 @@ the look finds something new (`PRODUCT.md` section 5.3).
   and so do a new revision (`hq:revision:…`) and a live task that is gone
   (`hq:task_ended:…`). They wait `generalMinSpacingMs` (10 s) from the last
   call, and the grant's pace still applies.
+- The game changes the seat's options in steps, a second or two apart, and
+  refuses a choice made from an older step. So the seat is asked only once the
+  revision has stood still for `HQ_QUIET_SECONDS` (2.25), or has kept changing
+  for 8 s (`hqSettledAt`). In an `hq_construction` epoch the first tick after a
+  grant counts as a change: the game lists the sites to build on after it.
 - `GENERAL_MAX_SILENCE_SECONDS` (300) after the last decision the general is
   called whatever the digest says. At or below the interval, every look is a
   call, which is the behaviour before the digest existed.

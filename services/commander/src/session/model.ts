@@ -209,6 +209,11 @@ export const Meta = Schema.Struct({
    */
   general_early_hard: Schema.optionalKey(Schema.Boolean),
   /**
+   * The native seat's options changed last at `last_at_ms`, the latest of a
+   * run of changes that began at `since_ms` (`hqSettledAt`). Optional, as above.
+   */
+  hq_changing: Schema.optionalKey(Schema.Struct({ since_ms: Nat, last_at_ms: Nat })),
+  /**
    * When the session's last classify round was sent; the next waits
    * `sergeantRoundMs`. Optional, as above.
    */

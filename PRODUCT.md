@@ -593,6 +593,8 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   positions. It has no task that defends a base.
 - It is asked early, about 10 s after its last call, when the options or the
   seat change, when a live task ends, and when the game refused its last choice.
+  Options that change in steps are asked about once they have stood still for
+  about 2 s, or after 8 s: a choice made from an older step is refused.
 - The safety net is the game's own AI commander: without a grant the seat goes
   back to it.
 - The model can decide everything the scripted commanders of the acceptance
