@@ -626,6 +626,12 @@ general is the only decider. No rules, no sergeants and no squad orders run.
   about 2 s, or after 8 s: a choice made from an older step is refused.
 - The safety net is the game's own AI commander: without a grant the seat goes
   back to it.
+- After `degraded` the general is tried again with the seat still lent, also
+  while the game lists no option. The mode stays `degraded` to the game and to
+  the owner until the general has answered. *Away decision, 2026-12-23.* Before
+  it the mode was `llm` during each try: with the daily cap reached the seat
+  went to Stavka and back after 2, 4, 8 and then every 15 minutes, and each time
+  the Seize tasks the game's AI had made, and no player took, were withdrawn.
 - The model can decide everything the scripted commanders of the acceptance
   runs decide (PR 103). Asked 192 times with Opus 5.6 about simulated Everon
   situations, every reply was valid and every choice legal. With a harbour far

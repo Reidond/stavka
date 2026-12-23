@@ -503,7 +503,22 @@ export const makeSessionEngine = Effect.gen(function* () {
    * request did since. The grant itself stays: it still pays for the debrief.
    */
   const seatReleased = (meta: Meta): boolean => isHq(meta) && meta.mission_ended;
-  const shownMode = (meta: Meta): Meta["mode"] => (seatReleased(meta) ? "rule" : meta.mode);
+
+  /**
+   * The general of a native seat is tried again after a `degraded` pause. The
+   * addon takes the seat back on a reply in `llm`, and that cancels tasks of
+   * the game's own AI, so the seat stays lent until the general has answered.
+   */
+  const seatOnTrial = (meta: Meta): boolean =>
+    isHq(meta) && meta.mode === "llm" && meta.degraded !== null;
+
+  /** The mode the addon and the owner are told. */
+  const shownMode = (meta: Meta): Meta["mode"] =>
+    seatReleased(meta) ? "rule" : seatOnTrial(meta) ? "degraded" : meta.mode;
+
+  /** A lent seat lists no option, and its general is tried again all the same. */
+  const nothingToChoose = (meta: Meta, hq: HqState): boolean =>
+    selectableOptions(hq).length === 0 && !seatOnTrial(meta);
 
   /**
    * The grant still covers a selection already paid for: this epoch's, not
@@ -827,7 +842,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         isHq(meta) &&
         (state.world.hq === undefined ||
           state.world.hq.seat !== "vacant" ||
-          selectableOptions(state.world.hq).length === 0 ||
+          nothingToChoose(meta, state.world.hq) ||
           !grantLive(meta, now));
       if (meta.mode === "llm") {
         const settledAt = isHq(meta) ? hqSettledAt(meta) : 0;
@@ -1589,7 +1604,8 @@ export const makeSessionEngine = Effect.gen(function* () {
   /**
    * The native HQ path's decision: one model call that may pick one of the
    * game's own legal options. Only while the seat is the AI's, an option is
-   * listed and no selection is still open.
+   * listed (or the general is tried again, `seatOnTrial`) and no selection is
+   * still open.
    */
   const startHq = (state: State) =>
     Effect.gen(function* () {
@@ -1604,7 +1620,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         !grantLive(meta, now) ||
         hq === undefined ||
         hq.seat !== "vacant" ||
-        selectableOptions(hq).length === 0 ||
+        nothingToChoose(meta, hq) ||
         now < hqSettledAt(meta)
       ) {
         return null;
@@ -1863,8 +1879,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         general_last_at_ms: state.now,
       };
       if (job.hq !== undefined) {
+        const before = shownMode(state.meta);
         yield* finishHq(state, { ...job, hq: job.hq }, base, result, stillOwned);
-        yield* publishIfModeChanged(state, "llm");
+        yield* publishIfModeChanged(state, before);
         yield* commit(state);
         return;
       }
@@ -1949,7 +1966,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     });
 
   const publishIfModeChanged = (state: State, before: Meta["mode"]) =>
-    state.meta.mode === before ? Effect.void : publish(state);
+    shownMode(state.meta) === before ? Effect.void : publish(state);
 
   // --- sergeants and triage ---------------------------------------------------
 
