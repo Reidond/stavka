@@ -2673,7 +2673,7 @@
         "request": {
           "request_id": "60eabe85074d22c1:7:h5",
           "tier": "stavka/heavy",
-          "instructions": "You are writing the after-action debrief of an AI commander for the operator who ran the mission.\nYou receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, and how its mode changed.\n\nWrite Markdown with these sections: \"What the commander believed\", \"What it ordered and why\", \"Where it was wrong\", \"How the fight turned\".\nBe specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {\"markdown\": \"...\"}.\n\nReading the log:\n- \"at_seconds\" is the mission's own clock. Use it to say when things happened.\n- An order's \"outcome\": \"completed\" was carried out; \"replaced\" means a newer order took its place (\"replaced_by\" says whose), which is neither a failure nor a success; \"open\" means the squad took the order and nothing more was reported before the log ended, so write that it was ordered, never that it was done; \"unanswered\" never got a reply; \"failed\" is a real failure, with its \"reason\".\n- An intent is what the commander wrote at that moment. It shows a belief, not that the belief was true. Call something a belief only when an intent states it; when you infer it from an order, say so.\n- \"final_state\" is the map at the end; a base with status \"unknown\" is out of radio range, and nobody can say who holds it. The log has no record of when a base changed hands, of enemy strength or of losses beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.\n- Sergeants' decisions are counts only; which squad and when is not recorded.",
+          "instructions": "You are writing the after-action debrief of an AI commander for the operator who ran the mission.\nYou receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, how its mode changed, and in \"timeline\" what the game reported meanwhile.\n\nWrite Markdown with these sections: \"What the commander believed\", \"What it ordered and why\", \"Where it was wrong\", \"How the fight turned\".\nBe specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {\"markdown\": \"...\"}.\n\n\"at_seconds\" is the mission's own clock. Use it to say when things happened.\n\"timeline\" is what the game reported, oldest first; \"ours\" is the commander's side. It is fact, an intent is not: use it to check what the commander believed and to say when a base changed hands. A base out of radio range can change hands unseen, so the time is when the commander learned of it. \"timeline_left_out\" counts older entries that are not shown. A log without \"timeline\" has no record of these things.\n\nReading the log:\n- An order's \"outcome\": \"completed\" was carried out; \"replaced\" means a newer order took its place (\"replaced_by\" says whose), which is neither a failure nor a success; \"open\" means the squad took the order and nothing more was reported before the log ended, so write that it was ordered, never that it was done; \"unanswered\" never got a reply; \"failed\" is a real failure, with its \"reason\".\n- An intent is what the commander wrote at that moment. It shows a belief, not that the belief was true. Call something a belief only when an intent states it; when you infer it from an order, say so.\n- \"final_state\" is the map at the end; a base with status \"unknown\" is out of radio range, and nobody can say who holds it. The timeline gives our squads and men at each entry; a squad that is no longer reported was destroyed, sent away or taken by a player, and it does not say which. The log has no record of enemy strength beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.\n- Sergeants' decisions are counts only; which squad and when is not recorded.",
           "input": {
             "mission": {
               "id": "conflict-arland",
@@ -2703,6 +2703,12 @@
               "groups": 3,
               "manpower": 48
             },
+            "timeline": [
+              {
+                "at_seconds": 0,
+                "text": "first report: ours HQ; the enemy's Town; 3 squads, 24 men"
+              }
+            ],
             "mode_changes": [
               {
                 "at_seconds": 0,
@@ -3061,7 +3067,7 @@
           "request_id": "60eabe85074d22c1:7:g4"
         }
       },
-      "19beb5ddfa6beb305b14794522120f536c6060c57fa2dcde4c9ce57a9dbe58dd": {
+      "ffa661ba9b795d12250a0c21a1b7ff71493cec5a60666f3a1a1b2ec6c0e8f47d": {
         "operation": "decide",
         "result": {
           "status": "failed",
@@ -3074,7 +3080,7 @@
   "expect": {
     "debrief": {
       "cause": "disconnected",
-      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 18 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): contested\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## Decisions\n\n- **general** (scheduled, applied): Push two squads onto the farm; the HQ squad stays.\n  - attack_group g-b — Assault the farm. → open\n  - attack_group g-c — Support the assault. → open\n  - defend_group g-a — Garrison the HQ. → open\n- **general** (sergeant:g-b, applied): The farm fight is critical: reinforce from the HQ.\n  - spawn_group — Raise a squad to relieve g-b. → unanswered\n\n## Sergeants\n\n7 sergeant decisions.\n- kept order: 3\n- press: 1\n- hold: 2\n- fall_back: 1\n- their orders open: 1\n- their orders unanswered: 3\n\n## Order outcomes\n\n- open: 3\n- unanswered: 1\n\n## Mode changes\n\n- llm mode: granted by the owner for 100 request(s)\n- disconnected: server_shutdown\n",
+      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 18 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): contested\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## What the game reported\n\n- 0 s: first report: ours HQ; the enemy's Town; 3 squads, 24 men\n\n## Decisions\n\n- **general** (scheduled, applied): Push two squads onto the farm; the HQ squad stays.\n  - attack_group g-b — Assault the farm. → open\n  - attack_group g-c — Support the assault. → open\n  - defend_group g-a — Garrison the HQ. → open\n- **general** (sergeant:g-b, applied): The farm fight is critical: reinforce from the HQ.\n  - spawn_group — Raise a squad to relieve g-b. → unanswered\n\n## Sergeants\n\n7 sergeant decisions.\n- kept order: 3\n- press: 1\n- hold: 2\n- fall_back: 1\n- their orders open: 1\n- their orders unanswered: 3\n\n## Order outcomes\n\n- open: 3\n- unanswered: 1\n\n## Mode changes\n\n- 0 s: llm mode: granted by the owner for 100 request(s)\n- 18 s: disconnected: server_shutdown\n",
       "model": null,
       "rewritable": false,
       "status": "failed",

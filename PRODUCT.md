@@ -618,7 +618,9 @@ general is the only decider. No rules, no sergeants and no squad orders run.
 the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
 The model and the export read "the owner"; who that is stays on the session
-page.
+page. Beside the log it gets a short timeline of what the game reported: bases
+that changed hands, squads and men left, and on the HQ seat how each task went.
+It holds at most 100 entries, and the text written without a model has it too.
 A squad session's log keeps apart orders carried out, replaced by a newer
 order, still open and failed, so the debrief does not call one the other.
 

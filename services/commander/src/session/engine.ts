@@ -94,6 +94,7 @@ import {
 } from "../brain/sergeant";
 import { stoodAt } from "../brain/standstill";
 import { raiseDefenders, rememberDefenders } from "../brain/strength";
+import { rememberFacts } from "../brain/timeline";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
@@ -2144,6 +2145,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const input: DebriefInput = {
         meta: state.meta,
         world: state.world,
+        ...(state.tactical.timeline === undefined ? {} : { timeline: state.tactical.timeline }),
         decisions: [...decisions].reverse(),
         commands,
         // A decider at its limit may have older entries the debrief did not read.
@@ -2748,6 +2750,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
 
       const before = state.meta.mode;
+      const worldBefore = state.world;
       const wasConnected = isConnected(state.meta, now);
       let requestFull = false;
       if (body.type === "full") {
@@ -2768,6 +2771,13 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.world = { ...state.world, mission };
       }
       const lost = requestFull ? [] : rememberGround(state);
+      if (!requestFull && !state.meta.mission_ended) {
+        const { timeline } = state.tactical;
+        state.tactical = {
+          ...state.tactical,
+          timeline: rememberFacts(timeline, worldBefore, state.world, now),
+        };
+      }
       state.meta = {
         ...state.meta,
         connected: true,
