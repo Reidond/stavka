@@ -27,6 +27,7 @@ const NONSENSE: ReadonlyArray<Call> = [
   run("turn", "north"),
   run("walk", "100"),
   run("board"),
+  run("watch", "soon"),
 ];
 
 /** Higher than the game lets anybody look. */

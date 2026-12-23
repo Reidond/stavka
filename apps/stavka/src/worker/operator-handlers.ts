@@ -130,6 +130,8 @@ const fromCommander = (error: unknown): Effect.Effect<never, SessionError> => {
       return Effect.fail(errorBody("SESSION_NOT_FOUND", known.message));
     case "DECISION_NOT_FOUND":
       return Effect.fail(errorBody("DECISION_NOT_FOUND", known.message));
+    case "MATCH_NOT_FOUND":
+      return Effect.fail(errorBody("MATCH_NOT_FOUND", known.message));
     case "STALE_EPOCH":
       return Effect.fail(errorBody("STALE_EPOCH", known.message));
     case "TICK_REPLAYED":
@@ -240,6 +242,12 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
       .handle("debrief", ({ params }) =>
         commander.operator.getDebrief({ params }).pipe(Effect.catch(failed)),
       )
+      .handle("matches", ({ params, query }) =>
+        commander.operator.listMatches({ params, query }).pipe(Effect.catch(failed)),
+      )
+      .handle("match", ({ params }) =>
+        commander.operator.getMatch({ params }).pipe(Effect.catch(failed)),
+      )
       .handle("rewriteDebrief", ({ params, payload }) =>
         Effect.gen(function* () {
           const owner = yield* Owner;
@@ -248,20 +256,25 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
             .pipe(Effect.catch(failed));
         }),
       )
-      .handle("exportDebrief", ({ params }) =>
+      .handle("exportDebrief", ({ params, query: { mission_epoch } }) =>
         Effect.gen(function* () {
-          const debrief = yield* commander.operator
-            .getDebrief({ params })
-            .pipe(Effect.catch(failed));
+          const debrief = yield* (
+            mission_epoch === undefined
+              ? commander.operator.getDebrief({ params })
+              : commander.operator
+                  .getMatch({ params: { ...params, mission_epoch } })
+                  .pipe(Effect.map((match) => match.debrief))
+          ).pipe(Effect.catch(failed));
           if (debrief.status !== "ready" || debrief.markdown === null) {
             return yield* Effect.fail(
               errorBody("DEBRIEF_NOT_READY", `The debrief is ${debrief.status}`),
             );
           }
-          const name = `stavka-debrief-${params.session_id}-${params.faction}`.replace(
-            /[^A-Za-z0-9._-]+/g,
-            "_",
-          );
+          const name =
+            `stavka-debrief-${params.session_id}-${params.faction}-epoch-${debrief.mission_epoch}`.replace(
+              /[^A-Za-z0-9._-]+/g,
+              "_",
+            );
           return HttpServerResponse.text(debrief.markdown, {
             contentType: "text/markdown; charset=utf-8",
             headers: {

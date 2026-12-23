@@ -4,7 +4,7 @@ import type { GameEvent, GroupState, Vector3 } from "@stavka/protocol";
 import type { CommanderSettings } from "../config";
 import type { GroupMemory, OrderDraft, SergeantAction, World } from "../session/model";
 import { distance, nearest, round, wirePosition } from "../session/world";
-import { shownStatus } from "./orders";
+import { type CurrentOrder, shownStatus } from "./orders";
 
 /** Casualties older than this no longer count as recent. */
 export const CASUALTY_WINDOW_MS = 120_000;
@@ -21,6 +21,7 @@ export interface GroupFacts {
   readonly strength_current: number;
   readonly strength_fraction: number;
   readonly status: string;
+  /** The kind of order the squad still has to carry out, or `none`: also once the game ended it. */
   readonly order: string;
   readonly objective_status: string | null;
   readonly distance_to_objective_m: number | null;
@@ -58,6 +59,7 @@ export interface SergeantCase {
 export const sergeantCase = (
   group: GroupState,
   memory: GroupMemory,
+  order: CurrentOrder | undefined,
   world: World,
   nowMs: number,
   settings: Pick<CommanderSettings, "contactRangeMeters">,
@@ -88,10 +90,8 @@ export const sergeantCase = (
       strength_fraction:
         group.strength.max === 0 ? 0 : round(group.strength.current / group.strength.max, 2),
       status: group.status,
-      order:
-        memory.assignment === null || !memory.assignment.active
-          ? "none"
-          : memory.assignment.command_type,
+      // Not the assignment: that one stays after an order was carried out.
+      order: order?.type ?? "none",
       objective_status: objective === undefined ? null : shownStatus(objective),
       distance_to_objective_m: anchor === null ? null : round(distance(group.position, anchor)),
       contacts_in_range: contacts.length,
