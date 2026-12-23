@@ -1,7 +1,9 @@
+import type { ReceiptEntry } from "@stavka/commander-api";
 import type { Effect } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BROKEN, type Failure, type OperatorClient, request, TIMED_OUT } from "./client";
+import { serverNow, serverTime } from "./format";
 
 export interface PollOptions {
   /**
@@ -198,10 +200,10 @@ export function usePolled<A>(
     data: current ? view.data : undefined,
     error: current ? view.error : undefined,
     loading: !current || (view.data === undefined && view.error === undefined),
-    updatedAt: current ? view.updatedAt : undefined,
+    updatedAt: current ? serverTime(view.updatedAt) : undefined,
     failures: current ? view.failures : 0,
     reading: current ? view.reading : false,
-    nextAt: current ? view.nextAt : undefined,
+    nextAt: current ? serverTime(view.nextAt) : undefined,
     refresh: useCallback(() => {
       memory.current.failures = 0;
       setGeneration((value) => value + 1);
@@ -226,6 +228,21 @@ export function useLatest<A>(
     seen.current.latest = seen.current.latest.map((row) => now.get(idOf(row)) ?? row);
   }
   return seen.current.latest;
+}
+
+/**
+ * Reads an open page of the log again once more commands have changed between
+ * two live reads than the live list holds, as when the tab comes back from the
+ * background: what became of the page's rows meanwhile is in neither.
+ */
+export function useCaughtUp(live: ReadonlyArray<ReceiptEntry>, refresh: () => void): void {
+  const newest = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const seen = newest.current;
+    newest.current = live[0]?.updated_at_ms;
+    const oldest = live.at(-1)?.updated_at_ms;
+    if (seen !== undefined && oldest !== undefined && oldest > seen) refresh();
+  }, [live, refresh]);
 }
 
 export interface Action<Input> {
@@ -278,9 +295,9 @@ export function useAction<Input, A>(
 
 /** Re-render on a fixed beat, so relative times ("12 s ago") stay true between reads. */
 export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), intervalMs);
+    const timer = setInterval(() => setNow(serverNow()), intervalMs);
     return () => clearInterval(timer);
   }, [intervalMs]);
   return now;
