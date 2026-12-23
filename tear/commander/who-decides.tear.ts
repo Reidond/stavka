@@ -7,7 +7,7 @@
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { type Detail, type Group, group } from "../support/wire.ts";
+import { type Detail, type Group, group, sequence } from "../support/wire.ts";
 import { full, newestOrder } from "./field.ts";
 import { acknowledged, type Game, newGame } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS, grantShown, type OpenCall } from "./llm.ts";
@@ -33,6 +33,8 @@ interface State {
   paid: boolean | null;
   /** The requests used when the owner switched the general on or off in this step; else 0. */
   used: number;
+  /** The newest model call when this step began. */
+  top: number;
 }
 
 const SHORT_MS = 400;
@@ -69,6 +71,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     off: false,
     paid: false,
     used: 0,
+    top: 0,
   }),
   choices(w): Choice<Act>[] {
     const { state } = w;
@@ -100,6 +103,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     };
     state.paid = pays(w);
     state.used = 0;
+    state.top = Math.max(state.top, ...w.calls.map((call) => sequence(call.id)));
     switch (action.op) {
       case "tick":
         state.squads = [group(`g-${state.born}`), group(`g-${state.born + 1}`, 1)];
@@ -173,6 +177,14 @@ export default test<Act, State, { stavka: typeof stack }>({
       shown === null || shown.requests_used >= state.used,
       "a-switch-gives-no-request-back",
       `the owner switched the general on or off and requests_used went from ${state.used} to ${shown?.requests_used}`,
+    );
+    const asked = w.calls.filter(
+      (call) => sequence(call.id) > state.top && tierOf(call) === "general",
+    );
+    assert(
+      paid || state.paid !== false || asked.length === 0,
+      "nobody-asks-a-general-no-grant-pays-for",
+      `${asked.map((call) => call.id).join(", ")} asked the general; the grant is ${state.grant}`,
     );
     if (decider === "llm") return;
     for (const squad of state.squads) {

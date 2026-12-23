@@ -29,10 +29,11 @@ export const report = (game: Game, says: Report, bases: Bases = {}): Call => {
   return { ...call, body: { ...call.body, snapshot } };
 };
 
-/** The newest order shown for each squad: the addon ends an older one as `superseded`. */
+/** The newest order of this epoch shown for each squad: the addon ends an older one as `superseded`. */
 export const standing = (detail: Detail): ReadonlyArray<Ordered & { readonly squad: string }> => {
   const newest = new Map<string, Ordered & { readonly squad: string }>();
   for (const row of ordered(detail)) {
+    if (!row.command_id.startsWith(`c${detail.summary.mission_epoch}-`)) continue;
     const squad = row.order.group_id;
     if (squad === null) continue;
     const other = newest.get(squad);

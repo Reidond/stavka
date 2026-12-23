@@ -85,7 +85,6 @@ export default test<Act, State, { stavka: typeof stack }>({
         w.hosts.stavka.send(grant(game.epoch, action.budget));
         return;
       case "restart":
-        state.epochAt = newest(state.seen);
         w.hosts.stavka.send(restart(game));
         return;
       case "end":
@@ -104,6 +103,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answer = reply as { status: number; body: unknown };
     acknowledged(state.game, call, answer);
+    // The general is asked after the epoch's first tick, never on the connect.
+    if (call.as === "game" && call.call === "connect") state.epochAt = newest(arrived(w));
     // `seen` still holds what had arrived before this step.
     if (isGrantCall(call) && answer.status === 200) state.grantedAt = newest(state.seen);
   },
@@ -111,13 +112,28 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     const detail = w.snapshots.stavka.detail as Detail | null;
     const shown = grantShown(detail);
-    if (detail === null || shown === null) return;
+    if (detail === null) return;
+    if (shown === null) {
+      const unpaid = after(arrived(w), state.epochAt).filter((tier) => tier === "general");
+      assert(
+        unpaid.length === 0,
+        "no-general-before-the-epochs-grant",
+        `${unpaid.length} call(s) of the general in epoch ${state.game.epoch}, which nobody granted`,
+      );
+      return;
+    }
     assert(
       shown.mission_epoch === state.game.epoch,
       "a-grant-ends-with-its-game",
       `epoch ${state.game.epoch} shows the grant of epoch ${shown.mission_epoch}`,
     );
-    const made = after(arrived(w), state.grantedAt).filter((tier) => tier !== "repair");
+    // A sergeant's call is given up after 2 s, so on a slow machine it can come and go
+    // within one step: a number nobody saw open is one of those.
+    const seen = arrived(w);
+    const made = Array.from(
+      { length: newest(seen) - state.grantedAt },
+      (_, index) => seen[String(state.grantedAt + index + 1)] ?? "sergeant",
+    ).filter((tier) => tier !== "repair");
     assert(
       shown.requests_used === made.length && made.length <= shown.request_budget,
       "requests-used-are-the-calls-made",
