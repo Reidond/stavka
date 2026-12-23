@@ -9,12 +9,14 @@
 // It is the squads' run with both seats (StavkaHqSquadsSmoke.c: its bridges,
 // policy, checks and result file) under the key, without the simulated
 // commander takeovers. Added here: which factions a player could join, a
-// scenario restart the way an administrator makes one, all else in the second
-// match; there a bridge of the closed side that stops for good and a new one;
-// and the end: the run waits for a base the closed side's squads took on foot, then gives that side
-// the control points it lacks by the game's own owner change, and moves its
-// victory clock, fifteen minutes in a match, to five seconds. Whether a real
-// client can join is not shown: the server has none.
+// scenario restart the way an administrator makes one, all else in the
+// second match; there a bridge of the closed side that stops for good and a
+// new one; and the end: the run waits for a base the closed side's squads
+// took on foot, then gives that side the control points it lacks by the
+// game's own owner change, with an HQ radio that reaches them all, as the
+// bases between do in a match, and moves its victory clock, fifteen minutes
+// in a match, to five seconds. Whether a real client can join is not shown:
+// the server has none.
 //
 // `-stavkaSmokePlayerFaction US|USSR` without this run gives the key to any
 // other run that starts bridges.
@@ -235,7 +237,8 @@ class StavkaOneSideSmoke : StavkaHqSquadsSmoke
     Finish("the match did not end");
   }
 
-  // The control points the side lacks to win.
+  // The control points the side lacks to win. The game counts one only while
+  // the side's HQ radio reaches it.
   int GivePoints(SCR_CampaignFaction side)
   {
     SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
@@ -253,6 +256,8 @@ class StavkaOneSideSmoke : StavkaHqSquadsSmoke
       base.SetFaction(side);
       given++;
     }
+    if (Home(closed)) StavkaHqRecruitSmoke.Widen(Home(closed), 20000);
+    campaign.GetBaseManager().RecalculateRadioCoverageForced(side);
     return given;
   }
 

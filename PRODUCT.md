@@ -1103,8 +1103,8 @@ in 11,200 Steam reviews of the game (2026-12-23). What it does not give is a
 strong enemy, and "too easy" is the known complaint about such servers:
 
 - the general completed no attack in the live match of 2026-12-15 (section 11, M2);
-- its best match, 48 minutes on 2026-12-23, had no players: four bases for one
-  side, three for the other;
+- in the 48 minutes on Everon on 2026-12-23 it played both sides and no player was
+  there, so that match says nothing about players;
 - a seat has at most 32 soldiers, in teams of four, on foot;
 - without a grant the closed side has no squads at all.
 

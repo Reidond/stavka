@@ -431,8 +431,9 @@ simulated takeovers. It checks besides that:
   that, and is `inconclusive` when it does not come in time or that side's start
   reaches no base;
 - the closed side wins: the run gives it the control points it lacks by the
-  game's owner change, the game starts its victory clock, and the run moves that
-  clock from fifteen minutes to five seconds.
+  game's owner change and an HQ radio that reaches them, the game starts its
+  victory clock, and the run moves that clock from fifteen minutes to five
+  seconds.
 
 `-stavkaSmokePlayerFaction US|USSR` alone gives the key to any other run that
 starts bridges. What a player sees and whether the server refuses a real request

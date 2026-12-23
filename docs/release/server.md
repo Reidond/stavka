@@ -168,7 +168,7 @@ Before the owner decides:
 ### Players on one side, against Stavka
 
 `"player_faction": "US"` (or `"USSR"`) in `stavka.json` lets players join that
-side only. It works with HQ Commander Everon (`hq_mode`) alone; use it with
+side only. It works only with `hq_mode`, so on HQ Commander Everon; use it with
 `hq_dual` and `hq_squads`. Without the key players join any side, as today.
 Whether the public server uses it is the owner's decision.
 
