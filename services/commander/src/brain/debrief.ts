@@ -89,6 +89,16 @@ const objectivesOf = (world: World) =>
     status: objective.status,
   }));
 
+/** The address by which Cloudflare Access knows a person, and the session's notes name the owner. */
+const ADDRESS = /[^\s@:;,()<>[\]"'`*|]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+
+/**
+ * A debrief's text or a line of its log without the owner's address: it goes
+ * to a model provider and into the exported file. The session page shows the
+ * notes as they are.
+ */
+export const withoutAddress = (text: string): string => text.replace(ADDRESS, "the owner");
+
 /** The log, condensed to what a writer needs. Sergeant decisions are counted, not listed. */
 export const buildDebriefInput = (input: DebriefInput) => {
   const byDecision = new Map<string, Array<CommandRecord>>();
@@ -174,9 +184,10 @@ export const buildDebriefInput = (input: DebriefInput) => {
           groups: input.world.groups.length,
           manpower: input.world.resources?.manpower ?? null,
         },
-    mode_changes: input.meta.notes.map((note) =>
-      hq ? note.text : { ...clock(note.at_ms), text: note.text },
-    ),
+    mode_changes: input.meta.notes.map((note) => {
+      const text = withoutAddress(note.text);
+      return hq ? text : { ...clock(note.at_ms), text };
+    }),
     decisions: input.decisions
       .filter((decision) => decision.actor !== "sergeant")
       .map((decision) => ({

@@ -602,7 +602,7 @@
               "execution": "not reported"
             },
             "mode_changes": [
-              "llm mode: granted by owner@example.com for 3 request(s)",
+              "llm mode: granted by the owner for 3 request(s)",
               "the game ended the mission (tick 5): won; winners USSR; FACTION_VICTORY_SCORE"
             ],
             "decisions": [
@@ -669,7 +669,7 @@
           "request_id": "60eabe85074d22c1:7:h1"
         }
       },
-      "0b7379736ea9a308aae573f6854c242176092f3b23734591914555b87c32961a": {
+      "0f963ae5e7f3c8049da50dd68b89aa30ed6d733956b050aa5e99cfa1ba4621fd": {
         "operation": "decide",
         "result": {
           "status": "ok",

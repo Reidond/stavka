@@ -52,6 +52,7 @@ import {
   DebriefOutput,
   HQ_DEBRIEF_INSTRUCTIONS,
   ruleDebrief,
+  withoutAddress,
 } from "../brain/debrief";
 import {
   buildSituation,
@@ -3205,7 +3206,8 @@ export const makeSessionEngine = Effect.gen(function* () {
       ? { status: "unavailable", markdown: null, model: null, written_at_ms: null }
       : {
           status: doc.status,
-          markdown: doc.markdown,
+          // One written before the log left the address out still holds it.
+          markdown: doc.markdown === null ? null : withoutAddress(doc.markdown),
           model: asText(doc.model),
           written_at_ms: doc.written_at_ms,
           ...(doc.cause === undefined ? {} : { cause: doc.cause }),
