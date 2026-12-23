@@ -7,21 +7,13 @@
 // - the-session-still-answers: every tick is answered 200 and the owner can
 //   read the session, whatever the squads are called, also after the
 //   Commander's object stopped and started again from its storage.
-//
-// Known bug (#298): a squad called `constructor` is taken for one the session
-// has a memory of. An event about it fails the tick (500), and a snapshot that
-// lists it stores a memory that cannot be read again: after the object stopped
-// and started, every tick and the owner's page answer 500 for good.
-import { assert, type Choice, choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { connect, deltaTick, fullTick, group } from "../support/wire.ts";
 
-const ISSUE = "https://github.com/Reidond/stavka/issues/298";
-
 /** Ids of squads: an ordinary one, and names that an object has without being given them. */
 const IDS = ["g-alpha", "constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"];
-const ORDINARY = "g-alpha";
 
 type Act =
   | { readonly op: "connect" }
@@ -37,8 +29,6 @@ interface State {
   next: number;
   acked: number | null;
   events: number;
-  /** An id other than the ordinary one was sent. */
-  named: boolean;
 }
 
 const EPOCH = 1;
@@ -49,7 +39,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-inherited-ids",
   maxSteps: 10,
   hosts: { stavka: stack },
-  state: () => ({ connected: false, next: 0, acked: null, events: 0, named: false }),
+  state: () => ({ connected: false, next: 0, acked: null, events: 0 }),
   choices(w): Choice<Act>[] {
     const { connected, acked } = w.state;
     if (!connected) return [choice<Act>({ op: "connect" })];
@@ -71,7 +61,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       return send({ as: "game", call: "connect", body: connect(EPOCH) });
     }
     if (action.op === "evict") return send({ as: "evict" });
-    if (action.id !== ORDINARY) state.named = true;
     const tickId = state.next;
     state.next += 1;
     if (action.op === "squad" || state.acked === null) {
@@ -105,9 +94,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const got = reply as { status: number; body: unknown };
     if (call.as !== "game") return;
-    if (got.status === 500 && state.named) {
-      knownBug("an-inherited-name-is-a-known-squad", { issue: ISSUE });
-    }
     assert(
       got.status === 200,
       "the-session-still-answers",
@@ -119,9 +105,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { state } = w;
     if (!state.connected) return;
     const shown = w.snapshots.stavka.status;
-    if (shown === 500 && state.named) {
-      knownBug("an-inherited-name-is-a-known-squad", { issue: ISSUE });
-    }
     assert(
       shown === 200,
       "the-session-still-answers",

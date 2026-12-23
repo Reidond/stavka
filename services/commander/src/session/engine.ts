@@ -1158,8 +1158,16 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* repo.saveMeta(state.meta);
     });
 
+  /**
+   * What is remembered of a squad, if anything. Its id is the game's text and
+   * may be a name every object has (`constructor`, `toString`): only a row
+   * the session put there counts.
+   */
+  const knownGroup = (state: State, groupId: string): GroupMemory | undefined =>
+    Object.hasOwn(state.tactical.groups, groupId) ? state.tactical.groups[groupId] : undefined;
+
   const memoryOf = (state: State, groupId: string): GroupMemory =>
-    state.tactical.groups[groupId] ?? newGroupMemory();
+    knownGroup(state, groupId) ?? newGroupMemory();
 
   const remember = (state: State, groupId: string, patch: Partial<GroupMemory>): void => {
     state.tactical = {
@@ -1179,7 +1187,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     Effect.gen(function* () {
       const groups: Record<string, GroupMemory> = {};
       for (const group of state.world.groups) {
-        const known = state.tactical.groups[group.id];
+        const known = knownGroup(state, group.id);
         const stood = stoodAt(known?.stood, group.position, state.now);
         if (known !== undefined) {
           groups[group.id] = { ...known, stood };
@@ -2798,7 +2806,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           });
           // Only a group the snapshot already shows has a memory row to mark;
           // one that appears later is recognised by `reconcileGroups`.
-          if (groupId !== null && state.tactical.groups[groupId] !== undefined) {
+          if (groupId !== null && knownGroup(state, groupId) !== undefined) {
             remember(state, groupId, { spawned: true });
           }
           continue;
@@ -2809,7 +2817,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
         if (receipt.status === "accepted" || command.group_id === null) continue;
-        const memory = state.tactical.groups[command.group_id];
+        const memory = knownGroup(state, command.group_id);
         if (memory === undefined) continue;
         // Whether the order got there, whichever order of the group it was:
         // the rules keep the group away from an objective it cannot reach.
@@ -2866,7 +2874,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       for (const event of events) {
         const fresh = yield* repo.recordEvent(state.meta.mission_epoch, event, state.now);
         if (!fresh) continue;
-        const known = state.tactical.groups[event.group_id] !== undefined;
+        const known = knownGroup(state, event.group_id) !== undefined;
         switch (event.type) {
           case "group_control_lost":
             if (known) remember(state, event.group_id, { uncontrollable: true });
@@ -2946,8 +2954,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
         recall(state);
-        const memory =
-          command.group_id === null ? undefined : state.tactical.groups[command.group_id];
+        const memory = command.group_id === null ? undefined : knownGroup(state, command.group_id);
         if (
           command.group_id !== null &&
           memory?.assignment != null &&
@@ -3054,7 +3061,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             });
             recall(state);
             const memory =
-              command.group_id === null ? undefined : state.tactical.groups[command.group_id];
+              command.group_id === null ? undefined : knownGroup(state, command.group_id);
             if (command.group_id !== null && memory?.assignment != null) {
               remember(state, command.group_id, {
                 assignment: { ...memory.assignment, active: false },

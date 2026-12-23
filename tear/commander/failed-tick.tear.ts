@@ -3,7 +3,9 @@
 // is retried with the same body"). So a tick that was not answered must have
 // changed nothing: what it reported is applied by the tick that is answered,
 // once and whole. Here a tick reports that an order of the rule commander
-// failed, and with it an event that makes the tick fail.
+// failed, sometimes with an event about a squad called `constructor`. That
+// event made the tick fail until #298 was fixed; no input is known since that
+// makes a tick fail, so the first invariant now holds without being tried.
 //
 // - a-refused-tick-changes-nothing: a command shows the game's answer only when
 //   a tick that was answered 200 reported it.
@@ -19,7 +21,7 @@ import { connect, deltaTick, type Detail, fullTick, group, tickReply } from "../
 type Act =
   | { readonly op: "connect" }
   | { readonly op: "tick" }
-  /** A tick reports that the squad's order failed; `breaks`: with the event the tick fails on. */
+  /** A tick reports that the squad's order failed; `breaks`: with the event a tick once failed on. */
   | { readonly op: "fail"; readonly breaks: boolean }
   /** The tick that got a 5xx, with the same body, as the addon sends it again. */
   | { readonly op: "again" };
@@ -46,8 +48,8 @@ const REISSUE_WITHIN_TICKS = 3;
 
 /**
  * An event about a squad the game never listed. Its id is a name every
- * JavaScript object has, which the Commander fails on after it has applied the
- * receipts of the tick (#298).
+ * JavaScript object has, which the Commander failed on after it had applied
+ * the receipts of the tick (#298).
  */
 const BREAKING_EVENT = {
   id: `tear:${EPOCH}:breaks`,
