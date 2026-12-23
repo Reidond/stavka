@@ -223,13 +223,11 @@ class StavkaHqDropsSmoke
     return StavkaHqSquads.NavPoint(squad.group, asked, "30 60 30", note);
   }
 
-  void SwitchOff(bool off)
+  void SwitchOff()
   {
-    int lod = -1;
-    if (off) lod = AIAgent.GetMaxLOD();
     array<AIAgent> agents = {};
     squad.group.GetAgents(agents);
-    foreach (AIAgent agent : agents) agent.SetPermanentLOD(lod);
+    foreach (AIAgent agent : agents) agent.SetPermanentLOD(AIAgent.GetMaxLOD());
   }
 
   // Dry ground on the way to the first base, and a place ahead of it in plain view
@@ -313,6 +311,31 @@ class StavkaHqDropsSmoke
       if (target && target.m_eCategory == EAITargetInfoCategory.IDENTIFIED) return true;
     }
     return false;
+  }
+
+  // How many targets a group knows, how many of them it sees, and for each of its
+  // soldiers the LOD, whether the AI is on, and the threat.
+  static string Eyes(SCR_AIGroup group)
+  {
+    int known;
+    int sees;
+    SCR_AIGroupUtilityComponent utility = SCR_AIGroupUtilityComponent.Cast(group.FindComponent(SCR_AIGroupUtilityComponent));
+    if (utility && utility.m_Perception)
+    {
+      known = utility.m_Perception.m_aTargets.Count();
+      foreach (SCR_AITargetInfo target : utility.m_Perception.m_aTargets) if (target && target.m_eCategory == EAITargetInfoCategory.IDENTIFIED) sees++;
+    }
+    string line = "knows " + known.ToString() + ", sees " + sees.ToString();
+    array<AIAgent> agents = {};
+    group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      float threat = -1;
+      SCR_AIUtilityComponent soldier = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
+      if (soldier && soldier.m_ThreatSystem) threat = Math.Round(soldier.m_ThreatSystem.GetThreatMeasureWithoutInjuryFactor() * 100) * 0.01;
+      line += " [" + agent.GetLOD().ToString() + " " + agent.IsAIActivated().ToString() + " " + threat.ToString() + "]";
+    }
+    return line;
   }
 
   // What the game does with a squad whose move on foot failed.
@@ -482,7 +505,7 @@ class StavkaHqDropsSmoke
       Put(place);
       executor.Seize(squad, firstTask, now, false);
       order = squad.waypoint;
-      SwitchOff(true);
+      SwitchOff();
       Enter("off", now);
       return;
     }
@@ -490,15 +513,18 @@ class StavkaHqDropsSmoke
     {
       if (waited < OFF_SECONDS) return;
       Check(squad.phase == "moving" && squad.taskId == firstTask && order && squad.waypoint == order, "off: a squad the engine has switched off keeps its order", "after " + Math.Round(waited).ToString() + " s;" + Say());
-      SwitchOff(false);
+      StavkaCoreSmoke.KeepAwake(squad.group);
       Put(place);
       executor.Seize(squad, firstTask, now, false);
       Pin();
       Enter("pinned", now);
       return;
     }
+    if (!enemy) { Check(false, "pinned: the enemy squad is there"); Finish("no enemy"); return; }
+    if (looks == 0) StavkaCoreSmoke.KeepAwake(enemy);
     Stay(squad.group, place);
     Stay(enemy, enemyPlace);
+    if (looks % 30 == 0) Print("[StavkaHqDropsSmoke] pinned: " + Eyes(squad.group) + "; the enemy: " + Eyes(enemy), LogLevel.NORMAL);
     looks++;
     if (EnemyInSight()) seen++;
     if (waited < PINNED_SECONDS && squad.taskId == firstTask) return;
