@@ -3,7 +3,8 @@
 // fixed by the epoch's first connect, and is shown to the owner. A grant on
 // such an epoch is accepted only when it acknowledges the squads, and a grant
 // that acknowledges squads an epoch does not run is refused, so no grant
-// made without seeing them lets squads act.
+// made without seeing them lets squads act. What the seat's squads are and
+// cost ("What the seat is told") is taken only in such an epoch.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -14,7 +15,8 @@ type Flags = "plain" | "hq" | "hq+squads" | "squads-only";
 type Act =
   | { readonly op: "connect"; readonly epoch: number; readonly flags: Flags }
   | { readonly op: "grant"; readonly acknowledges: boolean }
-  | { readonly op: "tick-with-reach" };
+  | { readonly op: "tick-with-reach" }
+  | { readonly op: "tick-with-means" };
 
 interface State {
   next: number;
@@ -48,6 +50,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "grant", acknowledges: true }, 2),
       choice<Act>({ op: "grant", acknowledges: false }, 2),
       choice<Act>({ op: "tick-with-reach" }, 1),
+      choice<Act>({ op: "tick-with-means" }, 1),
     ];
   },
   act(w, action) {
@@ -63,32 +66,32 @@ export default test<Act, State, { stavka: typeof stack }>({
       return;
     }
     if (w.state.epoch === null) return;
-    if (action.op === "tick-with-reach") {
-      // A full tick whose option says AI squads cannot take its base.
+    if (action.op === "tick-with-reach" || action.op === "tick-with-means") {
+      // A full tick whose option says AI squads cannot take its base, or
+      // whose seat says what squads it has and what pays for more.
       const tickId = w.state.next;
       w.state.next += 1;
       const full = fullTick({ epoch: w.state.epoch, tickId, groups: [] });
+      const option = {
+        option_id: "seize:saules",
+        kind: "seize",
+        target_id: "base-Farm",
+        label: "Saules",
+      };
+      const hq =
+        action.op === "tick-with-reach"
+          ? { options: [{ ...option, squads: "cannot_capture" }] }
+          : {
+              options: [option],
+              squads: { total: 1, free: 0 },
+              supplies: { available: 900, kept: 670, squad_price: 300 },
+            };
       send({
         as: "game",
         call: "tick",
         body: {
           ...full,
-          snapshot: {
-            ...full.snapshot,
-            hq: {
-              revision: 1,
-              seat: "vacant",
-              options: [
-                {
-                  option_id: "seize:saules",
-                  kind: "seize",
-                  target_id: "base-Farm",
-                  label: "Saules",
-                  squads: "cannot_capture",
-                },
-              ],
-            },
-          },
+          snapshot: { ...full.snapshot, hq: { revision: 1, seat: "vacant", ...hq } },
         },
       });
       return;
@@ -132,10 +135,12 @@ export default test<Act, State, { stavka: typeof stack }>({
         state.granted = null;
       }
     } else if (call.as === "game" && call.call === "tick") {
+      const said = (call.body["snapshot"] as { hq?: { supplies?: unknown } }).hq;
+      const means = said?.supplies !== undefined;
       assert(
         state.flags === "hq+squads" ? got.status === 200 : got.status === 400,
-        "squad-reach-only-in-a-squads-epoch",
-        `a tick with squads on an option in an epoch with ${String(state.flags)} was answered ${got.status}`,
+        means ? "squad-means-only-in-a-squads-epoch" : "squad-reach-only-in-a-squads-epoch",
+        `a tick with ${means ? "the seat's squads and supplies" : "squads on an option"} in an epoch with ${String(state.flags)} was answered ${got.status}`,
       );
     } else if (call.as === "operator") {
       const acknowledges = call.body?.["hq_squads"] === true;

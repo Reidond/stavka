@@ -43,6 +43,9 @@ class StavkaHqProvider
   // The `activity` object of a task of another kind (squads on a Seize
   // task), or empty.
   string Activity(SCR_CampaignFaction faction, string taskId) { return ""; }
+  // The seat's means as members of `hq`, each led by a comma
+  // (`,"squads":{...},"supplies":{...}`), or empty.
+  string Facts(SCR_CampaignFaction faction) { return ""; }
 }
 
 class StavkaHqOption
@@ -95,6 +98,9 @@ class StavkaHq
   // acknowledged. `endedSent` of them are in the tick in flight.
   static const int MAX_ENDED = 16;
   bool reportEnded;
+  // The win rule, and the seat's squads and supplies, only for a Commander
+  // that asked (`report_hq_facts`).
+  bool reportFacts;
   ref array<string> endedJson = {};
   int endedSent;
   // What ToJson made (StavkaSnapshot.message says why).
@@ -848,14 +854,53 @@ class StavkaHq
       + ",\"label\":" + StavkaWire.Quote(option.label) + SquadsJson(registry.bases.Get(option.targetId)) + "}";
   }
 
+  // `,"victory":{...}`: the game's win rule and where this faction stands in
+  // it now, read from the game each time. `held` is the game's own count (a
+  // control point the faction holds and its radio still reaches).
+  // `seconds_left`, in whole seconds, is there while the game's victory timer
+  // runs for the faction, and stands still while a point of it is being taken.
+  // Never moves the revision.
+  string VictoryJson()
+  {
+    SCR_GameModeCampaign campaign = SCR_GameModeCampaign.GetInstance();
+    SCR_CampaignFaction faction = OwnFaction();
+    ChimeraWorld world = GetGame().GetWorld();
+    if (!campaign || !campaign.GetBaseManager() || !faction || !world) return "";
+    array<SCR_CampaignMilitaryBaseComponent> bases = {};
+    campaign.GetBaseManager().GetBases(bases);
+    int total;
+    foreach (SCR_CampaignMilitaryBaseComponent base : bases)
+    {
+      if (base && base.IsControlPoint()) total++;
+    }
+    string json = ",\"victory\":{\"needed\":" + campaign.GetControlPointTreshold().ToString() + ",\"total\":" + total.ToString()
+      + ",\"hold_seconds\":" + StavkaWire.Number(campaign.GetVictoryTimer()) + ",\"held\":" + faction.GetControlPointsHeld().ToString();
+    WorldTimestamp wins = faction.GetVictoryTimestamp();
+    if (wins != 0)
+    {
+      WorldTimestamp from = world.GetServerTimestamp();
+      if (faction.GetPauseByBlockTimestamp() != 0) from = faction.GetPauseByBlockTimestamp();
+      json += ",\"seconds_left\":" + StavkaWire.Number(Math.Round(Math.Max(0, wins.DiffSeconds(from))));
+    }
+    return json + "}";
+  }
+
   string ToJson()
   {
     array<string> optionJson = {};
     foreach (StavkaHqOption option : options) optionJson.Insert(OptionJson(option));
     string ended;
     if (!endedJson.IsEmpty()) ended = ",\"ended_tasks\":" + StavkaSnapshot.Join(endedJson);
+    string facts;
+    if (reportFacts)
+    {
+      facts = VictoryJson();
+      StavkaHqProvider squads = Provider("seize");
+      SCR_CampaignFaction faction = OwnFaction();
+      if (squads && faction && !released && SquadsAccepted()) facts += squads.Facts(faction);
+    }
     message = "{\"revision\":" + revision.ToString() + ",\"seat\":" + StavkaWire.Quote(seat) + ",\"options\":" + StavkaSnapshot.Join(optionJson)
-      + ",\"tasks\":" + StavkaSnapshot.Join(taskJson) + ended + "}";
+      + ",\"tasks\":" + StavkaSnapshot.Join(taskJson) + ended + facts + "}";
     return message;
   }
 

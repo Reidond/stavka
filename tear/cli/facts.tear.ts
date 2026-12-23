@@ -186,6 +186,38 @@ const CASES: Readonly<Record<string, Case>> = {
     ],
     never: [],
   },
+  "a seat whose game says where the win stands": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: answer(N, {
+      hq: {
+        revision: 4,
+        seat: "vacant",
+        options: [],
+        victory: { needed: 5, total: 7, hold_seconds: 900, held: 3 },
+      },
+    }),
+    says: ["3 of the 5 control points a win needs are held (7 on the map)", "for 15 min 0 s"],
+    never: ["of that are left"],
+  },
+  "a seat whose win is counting down": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: answer(N, {
+      hq: {
+        revision: 4,
+        seat: "vacant",
+        options: [],
+        victory: { needed: 5, total: 7, hold_seconds: 900, held: 5, seconds_left: 125 },
+      },
+    }),
+    says: ["5 of the 5 control points a win needs are held", "2 min 5 s of that are left"],
+    never: [],
+  },
+  "a seat whose game does not say where the win stands": {
+    args: ["session", "show", NATIVE, FACTION],
+    told: answer(N, LENT),
+    says: ["Native commander seat"],
+    never: ["control points a win needs"],
+  },
   "an order nobody answered yet": {
     args: ["session", "decisions", ...ONE],
     told: answer(S, { decisions: [{ orders: [{ outcome: "queued" }] }] }),

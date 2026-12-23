@@ -143,7 +143,6 @@ const expected = (now: Extract<Act, { op: "tick" }>, tickId: number) => {
       return { target_id: id, name, status, capture_progress };
     }),
     bases_held: held.length,
-    bases_total: bases.length,
     bases_under_threat: [],
     players_online: now.players,
     pending_selections: [],

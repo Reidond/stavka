@@ -3259,6 +3259,15 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
       if (
         hq !== undefined &&
+        !hqSquads(state.meta) &&
+        (hq.supplies !== undefined || hq.squads !== undefined)
+      ) {
+        return yield* new BadRequest({
+          message: "hq supplies and squads are sent only in an epoch whose connect set hq_squads",
+        });
+      }
+      if (
+        hq !== undefined &&
         !hqConstruction(state.meta) &&
         [...hq.options, ...(hq.tasks ?? []), ...(hq.ended_tasks ?? [])].some(
           (item) => item.kind === "establish",
@@ -3438,7 +3447,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         tick_rate_hint: active ? settings.tickRateActiveMs : settings.tickRateIdleMs,
         request_full_snapshot: requestFull,
         config_updates: isHq(state.meta)
-          ? { report_outcome: true, report_ended_tasks: true }
+          ? { report_outcome: true, report_ended_tasks: true, report_hq_facts: true }
           : { report_capturable: true, report_player_control: true },
         commander_status: {
           mode: shownMode(state.meta),

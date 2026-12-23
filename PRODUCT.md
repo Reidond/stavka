@@ -887,7 +887,8 @@ The reference is the addon source (`StavkaWire.c`, `StavkaSnapshot.c`,
   `report_outcome: true`: `mission.outcome` on every tick after the end and
   `outcome` on the `mission_ended` disconnect (`packages/protocol/README.md`,
   "How the game ended"). In a native-seat epoch it also asks how each task
-  ended, with `report_ended_tasks: true`. Bodies are decoded closed, so the
+  ended, with `report_ended_tasks: true`, and for what the seat is told, with
+  `report_hq_facts: true`. Bodies are decoded closed, so the
   addon sends a key added after release only to a Commander that asked for it.
 - A group row carries `controllable: false` while a player has the squad
   (section 8); the key is absent otherwise.
@@ -906,6 +907,12 @@ and fixed for it. `packages/protocol/README.md` has the full contract.
   `cancelled`, `failed` or `deleted` as the game set it, and `reason` is what
   the game showed then, absent when it showed nothing. The general is shown the
   last eight, and the debrief tells each.
+- `victory`, `squads` and `supplies` (optional), and `control_point` and
+  `radio_range_meters` on an objective, say the game's win rule with the
+  faction's count, the seat's squads, what raises more, and which base a
+  capture opens (`packages/protocol/README.md`, "What the seat is told"). The
+  general is shown them, and the session page and the CLI say where the win
+  stands.
 - An option holds `option_id`, `kind`, `label` and optionally `target_id`,
   `position` and `squads`. A task holds `task_id`, `kind`, `state` (`created`
   or `assigned`) and optionally `target_id`, `squads` and `activity`.

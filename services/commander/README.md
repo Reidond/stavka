@@ -147,6 +147,12 @@ Models read that as a lost fight, so neither document says it:
 - The native seat's general is shown the last `ENDED_TASKS_LIMIT` (8) of those
   ends (`Tactical.ended_tasks`), with a paragraph of instructions about them.
   An addon that does not report them leaves both prompts as they were.
+- When the addon says them (`report_hq_facts`), the general is also shown
+  every control point with its reach, the win rule with the faction's count,
+  the seat's squads and supplies, and on a seize option and a live seize task
+  how far that base relays the radio and which control points out of reach its
+  capture opens, each with a paragraph of instructions. Nothing is worked out
+  for an addon that does not say them.
 
 ## What is kept of each match
 

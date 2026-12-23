@@ -140,7 +140,8 @@ Fail closed, both ways:
   reconnect therefore cannot turn squad commands back on.
 - In such an epoch the Commander runs no rule commander, no sergeant and no
   squad general, and replies with
-  `config_updates: { report_outcome: true, report_ended_tasks: true }`. It sends
+  `config_updates: { report_outcome: true, report_ended_tasks: true, report_hq_facts: true }`.
+  It sends
   `select_hq_task` only under a live grant in `llm` mode, one at a time, for an
   option the model was shown, at the revision it was shown, and only while the
   latest `hq` is still at that revision with the seat `vacant` and the option
@@ -310,6 +311,54 @@ sends the `hq` it always sent; an old addon ignores the request, and the
 Commander then says of a task's end what it said before, with no reason. The
 app's game ingress decodes the same schemas, so it must carry this version
 before a Commander that asks is deployed behind it.
+
+## What the seat is told
+
+Added 2026-12-23, protocol version unchanged.
+
+The seat's model chose without the game's win rule, without the radio ranges
+that decide which base a capture opens, and without what a squad costs. The
+addon says them when asked.
+
+| Where                                   | Key                                | Meaning                                                                                                                                                    |
+| --------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tick reply, `config_updates`            | `report_hq_facts: true` (optional) | The Commander reads the keys below; it asks in a native-seat (`hq_mode`) epoch. An addon that does not know the update ignores it                          |
+| An objective that is a base of the game | `control_point` (optional)         | Whether the game counts the base for the win                                                                                                               |
+| The same                                | `radio_range_meters` (optional)    | How far the base's own radio passes the faction's signal on. The game's 1 is a base that passes none on. Absent for a base the faction's map does not show |
+| `hq`, in `snapshot` and `changes`       | `victory` (optional)               | `{ needed, total, hold_seconds, held, seconds_left? }`, below                                                                                              |
+| The same, in an `hq_squads` epoch only  | `squads` (optional)                | `{ total, free }`: the seat's AI squads that live, and those of them that wait for a task                                                                  |
+| The same, in an `hq_squads` epoch only  | `supplies` (optional)              | `{ available, kept, squad_price }`, below                                                                                                                  |
+
+- `victory`: a side wins by holding `needed` of the `total` control points for
+  `hold_seconds`. `held` is the game's own count for the faction now: a control
+  point it holds and its radio still reaches. `seconds_left` is there only while
+  the game's victory timer runs for the faction, and stands still while one of
+  its points is being taken.
+- `supplies`: `available` is the stock of the bases that raise squads (the
+  headquarters and the held bases with a barracks), `kept` is what they keep of
+  it for the faction's players and, at the headquarters, for a build, and
+  `squad_price` is what one squad costs. One base pays a squad, so with several
+  bases the sums are an upper bound.
+
+None of them moves `hq.revision`. The Commander refuses (400) `squads` or
+`supplies` in an epoch whose connect did not set `hq_squads`.
+
+The Commander shows them to the seat's model only when they are there, each
+with a paragraph of instructions: `control_points` (every control point with
+what the map shows of it and whether it is held, offered or out of reach),
+`victory`, `squads` and `supplies`, and on a seize option and a live seize task
+`relays_meters` and `opens`, the control points out of reach that lie within
+that base's radio range (the game passes the signal on from every base that
+hears it). The session page and `stavka session show` say where the win stands.
+
+The game calls every base that was built in the match "Base". The addon names
+it by its map square, as the option that made it was ("Built base at grid 39
+61"), for every Commander: a name is any text.
+
+Every pairing of old and new works: an old Commander never asks, so a new addon
+sends what it always sent; an old addon ignores the request, and the model is
+shown what it was shown before. The app's game ingress decodes the same schemas,
+so it must carry this version before the addon that answers is installed.
 
 ## How the game ended
 
