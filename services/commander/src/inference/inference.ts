@@ -9,8 +9,8 @@ import {
   requestHash,
 } from "@stavka/inference-api";
 import { Context, Data, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/unstable/http";
-import { HttpApiClient } from "effect/unstable/httpapi";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 
 /**
  * The inference service as the Commander uses it. Neither call fails: a model

@@ -43,6 +43,12 @@ Bohemia's services. So the settings are accepted, and the rest waits for the upl
 
 RCON stays off. The Host page already covers start, stop and logs.
 
+`mods` lists the Stavka addon and nothing else. The server scripts of every mod
+run inside the game process and can read `stavka.json` there, the game's bearer and
+the Access service token with it. Add another mod only if you would hand its
+author both, and replace both when a mod you no longer trust has run on the
+server.
+
 Sources: Bohemia's
 [Server Config](https://community.bistudio.com/wiki/Arma_Reforger:Server_Config)
 (read from an archived copy of February 2025, as the site refuses automated

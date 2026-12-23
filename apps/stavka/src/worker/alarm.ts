@@ -1,7 +1,7 @@
 import type { SessionSummary } from "@stavka/commander-api";
 import { bridgeStopMessage, bridgeStops } from "@stavka/host-api";
 import { Clock, Duration, Effect } from "effect";
-import { HttpApiBuilder } from "effect/unstable/httpapi";
+import { HttpApiBuilder } from "effect/http-api";
 
 import { type Alarm, AppApi, type Trouble } from "../api";
 import { HostAgent } from "./host-agent";

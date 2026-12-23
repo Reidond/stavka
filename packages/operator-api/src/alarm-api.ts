@@ -1,6 +1,6 @@
 import { SessionParams } from "@stavka/commander-api";
 import { Schema } from "effect";
-import { HttpApiEndpoint, HttpApiGroup } from "effect/unstable/httpapi";
+import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
 import { OwnerGate, RefusedRequest } from "./operator-api";
 
