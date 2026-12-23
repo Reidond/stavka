@@ -47,6 +47,11 @@ export interface Invocation {
    * types `n` five seconds after the first words appear.
    */
   readonly stdout?: "closed" | "redirected";
+  /**
+   * The command runs on a terminal, where somebody types this once it has
+   * asked its question. All it printed is in `stdout`.
+   */
+  readonly typed?: string;
   /** What the origin answers this run instead of its fixed answers. */
   readonly told?: ReadonlyArray<Told>;
   /** Adds `--out` with a file of this run's own; the outcome has what was written. */
@@ -137,8 +142,36 @@ interface BunRuntime {
   };
 }
 
+const { Bun } = globalThis as unknown as { readonly Bun: BunRuntime };
+
+/** The end of a question that is answered with yes or no, whichever is its default. */
+const QUESTION = /\(y\/n\)/i;
+
+const onTerminal = async (
+  invocation: Invocation,
+  typed: string,
+  env: NodeJS.ProcessEnv,
+): Promise<Printed> => {
+  let shown = "";
+  let answered = false;
+  const child = Bun.spawn([...COMMAND, ...invocation.args], {
+    cwd: REPOSITORY,
+    env,
+    terminal: {
+      data: (_, chunk) => {
+        shown += Buffer.from(chunk).toString("utf8");
+        if (answered || !QUESTION.test(shown)) return;
+        answered = true;
+        child.terminal.write(typed);
+      },
+    },
+  });
+  const exit = await child.exited;
+  child.terminal.close();
+  return { exit, stdout: shown, stderr: "" };
+};
+
 const redirected = async (invocation: Invocation, env: NodeJS.ProcessEnv): Promise<Printed> => {
-  const { Bun } = globalThis as unknown as { readonly Bun: BunRuntime };
   const file = join(mkdtempSync(join(tmpdir(), "tear-cli-")), "stdout");
   let shown = "";
   // Typed only once the command has said something: the terminal echoes what is typed before it runs.
@@ -180,9 +213,11 @@ const execute = async (current: Bench, invocation: Invocation): Promise<Outcome>
     invocation.out === true
       ? { ...invocation, args: [...invocation.args, "--out", file] }
       : invocation;
-  const { exit, stdout, stderr } = await (run.stdout === "redirected"
-    ? redirected(run, env)
-    : piped(run, env));
+  const { exit, stdout, stderr } = await (run.typed !== undefined
+    ? onTerminal(run, run.typed, env)
+    : run.stdout === "redirected"
+      ? redirected(run, env)
+      : piped(run, env));
   return {
     args: invocation.args,
     exit,

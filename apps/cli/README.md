@@ -102,12 +102,14 @@ command names the one that reads it later.
 
 ## Confirmation
 
-Stop, restart, install, end mission, forget, revoke and rewrite ask for confirmation, and so does a switch to
-rules on a native seat, which gives the seat to the game's own AI commander. Without
-`--yes`, the CLI refuses the action unless stdin and stdout are both a terminal: it asks on stdout,
-and a question must not end up in a file. The web UI and the CLI share the dialogs of a grant, a
-revoke and a switch to rules. The CLI also asks before rewriting a debrief because that authorizes a
-model call outside any grant.
+Stop, restart, install, end mission, forget, revoke and rewrite ask for confirmation. So do a switch
+to rules on a native seat, which gives the seat to the game's own AI commander, and a grant on a
+native seat with squads, which lets them spend the bases' supplies. Without `--yes`, the CLI refuses
+the action unless stdin and stdout are both a terminal: it asks on stdout, and a question must not
+end up in a file. Only a `y` confirms: Enter alone means no. With `--yes` the CLI still prints what
+the action does. The web UI and the CLI share the dialogs of a grant, a revoke, a forget and a
+switch to rules. The CLI also asks before rewriting a debrief because that authorizes a model call
+outside any grant.
 
 ## Authentication
 
@@ -154,8 +156,9 @@ never part of `pnpm verify` or CI.
   token and exits 0, the token is never printed, an unconfirmed destructive command changes
   nothing, and without a login nothing is sent. A new command needs an entry in its table. Beside
   it, `output.tear.ts` holds what a failed command prints, `states.tear.ts` what the text says of a
-  grant, a cap, a decision and an earlier mission, and `follow-decisions.tear.ts` and
-  `follow-check.tear.ts` run the commands that follow against the built stack.
+  grant, a cap, a decision and an earlier mission, `asks-first.tear.ts` what is typed at a question
+  on a terminal, and `follow-decisions.tear.ts` and `follow-check.tear.ts` run the commands that
+  follow against the built stack.
 
 To add an operator feature: add the endpoint to `@stavka/operator-api`, implement it in the Worker,
 add the control to the web UI and the command to `src/table.ts`, in one change.

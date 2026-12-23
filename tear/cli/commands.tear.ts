@@ -2,7 +2,8 @@
 // (`apps/cli/README.md`): every command `stavka --help` lists reaches the
 // endpoint of the operator API it stands for, as the signed-in owner and
 // without printing the Access token; a destructive command that is not
-// confirmed changes nothing; and without a `cloudflared` login nothing is sent.
+// confirmed changes nothing, and one that `--yes` confirms still says what it
+// does; and without a `cloudflared` login nothing is sent.
 import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { BUILD, DECISION, FACTION, NATIVE, RUN, SESSION } from "../support/operator-origin.ts";
@@ -84,6 +85,7 @@ const DESTRUCTIVE = [
   "host stop",
   "host restart",
   "host install",
+  "host install-wait",
   "session end",
   "session forget",
   "session revoke",
@@ -198,6 +200,11 @@ export default test<Act, State, { cli: typeof cli }>({
         said(outcome),
       );
       assert(outcome.exit === 0, "run-succeeds", said(outcome));
+      // `session mode` ends nothing on the stand-in's session of squads.
+      const name = invocation.args.slice(0, 2).join(" ");
+      if (DESTRUCTIVE.includes(name) && name !== "session mode") {
+        assert(outcome.stderr.trim() !== "", "yes-still-says-what-it-does", said(outcome));
+      }
     });
   },
   check(w) {
