@@ -38,6 +38,8 @@ export interface CommandPatch {
 type Read<A> = Effect.Effect<A, StorageError>;
 
 export interface SessionRepositoryShape {
+  /** Empties every table: the session is as one that never connected. */
+  readonly forget: Read<void>;
   readonly loadMeta: Read<Meta | null>;
   readonly saveMeta: (meta: Meta) => Read<void>;
   readonly loadWorld: Read<World | null>;
@@ -295,6 +297,13 @@ export const makeSessionRepository = (
       JSON.parse(text(row, "record")) as DecisionRecord;
 
     return {
+      forget: Effect.gen(function* () {
+        for (const statement of SCHEMA) {
+          const table = /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1];
+          if (table !== undefined) yield* run("forget", `DELETE FROM ${table}`);
+        }
+        cache.clear();
+      }),
       loadMeta: meta.load,
       saveMeta: meta.save,
       loadWorld: world.load,

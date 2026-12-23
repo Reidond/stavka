@@ -2,6 +2,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 
 import {
   type CallError,
+  forgetting,
   runCall,
   type SessionAddress,
   type SessionCall,
@@ -73,6 +74,12 @@ export const makeLocalSessions = async (
         ),
       ),
     list: registry.list.pipe(Effect.mapError(() => internal("the registry failed"))),
+    forget: (address) =>
+      forgetting(
+        address,
+        service.call(address, { op: "forgetSession" }),
+        registry.remove(address).pipe(Effect.mapError(() => internal("the registry failed"))),
+      ),
   };
   return {
     clock,

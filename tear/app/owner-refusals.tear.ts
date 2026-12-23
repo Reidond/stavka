@@ -38,6 +38,7 @@ const ASKED = {
     body: { mission_epoch: OLD },
   },
   "model mode without a grant": { method: "PUT", path: "{session}/mode", body: { mode: "llm" } },
+  "forget while the game is connected": { method: "DELETE", path: "{session}" },
   "unknown session": { method: "GET", path: `/sessions/no-such-session/factions/${FACTION}` },
   "unknown decision": { method: "GET", path: "{session}/decisions/no-such-decision" },
 } as const satisfies Readonly<Record<string, Ask>>;
@@ -49,6 +50,7 @@ const REFUSED: Partial<Record<Asked, { readonly status: number; readonly code: s
   "end of an old epoch": STALE,
   "rewrite of an old epoch": STALE,
   "model mode without a grant": { status: 409, code: "GRANT_REQUIRED" },
+  "forget while the game is connected": { status: 409, code: "SESSION_CONNECTED" },
   "unknown session": { status: 404, code: "SESSION_NOT_FOUND" },
   "unknown decision": { status: 404, code: "DECISION_NOT_FOUND" },
 };

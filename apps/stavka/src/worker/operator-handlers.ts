@@ -7,6 +7,7 @@ import {
   AppApi,
   CurrentIdentity,
   errorBody,
+  type ForgetError,
   type ModelError,
   Owner,
   OwnerGate,
@@ -142,6 +143,23 @@ const fromCommander = (error: unknown): Effect.Effect<never, SessionError> => {
   }
 };
 
+/** The same for a forget, whose 409 is the connected game. */
+const fromForget = (error: unknown): Effect.Effect<never, ForgetError> => {
+  const known = codeOf(error);
+  switch (known?.code) {
+    case "BAD_REQUEST":
+      return Effect.fail(errorBody("BAD_REQUEST", known.message));
+    case "SESSION_NOT_FOUND":
+      return Effect.fail(errorBody("SESSION_NOT_FOUND", known.message));
+    case "SESSION_CONNECTED":
+      return Effect.fail(errorBody("SESSION_CONNECTED", known.message));
+    case "INTERNAL":
+      return Effect.fail(errorBody("INTERNAL", known.message));
+    default:
+      return unavailable("commander", error);
+  }
+};
+
 const ProbeRejectedUpstream = Schema.Struct({
   code: Schema.Literal("PROBE_REJECTED"),
   message: Schema.String,
@@ -184,6 +202,9 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
       .handle("list", () => commander.operator.listSessions().pipe(Effect.catch(failed)))
       .handle("get", ({ params }) =>
         commander.operator.getSession({ params }).pipe(Effect.catch(failed)),
+      )
+      .handle("forget", ({ params }) =>
+        commander.operator.forgetSession({ params }).pipe(Effect.catch(fromForget)),
       )
       .handle("grant", ({ params, payload }) =>
         Effect.gen(function* () {

@@ -9,18 +9,19 @@ implements it with `HttpApiBuilder` and `apps/stavka` calls it with
 import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api";
 ```
 
-| Group      | Id             | Endpoint                                                  | Payload             | Success           |
-| ---------- | -------------- | --------------------------------------------------------- | ------------------- | ----------------- |
-| `game`     | `connect`      | `POST /v1/game/connect`                                   | `ConnectRequest`    | `ConnectResponse` |
-| `game`     | `map`          | `POST /v1/game/map`                                       | `MapRequest`        | `Acknowledgement` |
-| `game`     | `tick`         | `POST /v1/game/tick`                                      | `TickRequest`       | `TickResponse`    |
-| `game`     | `disconnect`   | `POST /v1/game/disconnect`                                | `DisconnectRequest` | `Acknowledgement` |
-| `operator` | `listSessions` | `GET /v1/sessions`                                        | —                   | `SessionList`     |
-| `operator` | `getSession`   | `GET /v1/sessions/:session_id/factions/:faction`          | —                   | `SessionDetail`   |
-| `operator` | `grantAi`      | `PUT /v1/sessions/:session_id/factions/:faction/grant`    | `GrantRequest`      | `SessionSummary`  |
-| `operator` | `revokeAi`     | `DELETE /v1/sessions/:session_id/factions/:faction/grant` | —                   | `SessionSummary`  |
-| `operator` | `setMode`      | `PUT /v1/sessions/:session_id/factions/:faction/mode`     | `ModeRequest`       | `SessionSummary`  |
-| `operator` | `getDebrief`   | `GET /v1/sessions/:session_id/factions/:faction/debrief`  | —                   | `Debrief`         |
+| Group      | Id              | Endpoint                                                  | Payload             | Success            |
+| ---------- | --------------- | --------------------------------------------------------- | ------------------- | ------------------ |
+| `game`     | `connect`       | `POST /v1/game/connect`                                   | `ConnectRequest`    | `ConnectResponse`  |
+| `game`     | `map`           | `POST /v1/game/map`                                       | `MapRequest`        | `Acknowledgement`  |
+| `game`     | `tick`          | `POST /v1/game/tick`                                      | `TickRequest`       | `TickResponse`     |
+| `game`     | `disconnect`    | `POST /v1/game/disconnect`                                | `DisconnectRequest` | `Acknowledgement`  |
+| `operator` | `listSessions`  | `GET /v1/sessions`                                        | —                   | `SessionList`      |
+| `operator` | `getSession`    | `GET /v1/sessions/:session_id/factions/:faction`          | —                   | `SessionDetail`    |
+| `operator` | `forgetSession` | `DELETE /v1/sessions/:session_id/factions/:faction`       | —                   | `ForgottenSession` |
+| `operator` | `grantAi`       | `PUT /v1/sessions/:session_id/factions/:faction/grant`    | `GrantRequest`      | `SessionSummary`   |
+| `operator` | `revokeAi`      | `DELETE /v1/sessions/:session_id/factions/:faction/grant` | —                   | `SessionSummary`   |
+| `operator` | `setMode`       | `PUT /v1/sessions/:session_id/factions/:faction/mode`     | `ModeRequest`       | `SessionSummary`   |
+| `operator` | `getDebrief`    | `GET /v1/sessions/:session_id/factions/:faction/debrief`  | —                   | `Debrief`          |
 
 ## Decisions
 
@@ -52,6 +53,13 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   session keeps what it stored, answers under its own path and is listed
   again when its game comes back. A session that is not connected can still
   be past the 200: it is listed again when its game connects.
+- **`forgetSession` removes a session that is not connected**: everything its
+  object stored and its row in the list. While its game is connected (the
+  summary's `connected`) it is a 409 `SESSION_CONNECTED` and nothing is
+  touched. A session and faction that stored nothing is a 404, unless only a
+  row was left of it: that row goes and the answer is the 200. A model call
+  still out when a session is forgotten is dropped when it answers. A game
+  that connects under the same names afterwards starts a new session.
 - **A grant is one object per session and faction**: `mission_epoch`,
   `request_budget`, `expires_at_ms`, `granted_by`. `PUT` replaces it, `DELETE`
   removes it, and both return the `SessionSummary`. A grant for another epoch

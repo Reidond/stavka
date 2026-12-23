@@ -12,6 +12,7 @@ import {
   type DecisionPage,
   EARLIER_MATCH_LIMIT,
   type EndMissionRequest,
+  type ForgottenSession,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
   type GrantRequest,
@@ -150,6 +151,9 @@ export class DecisionNotFound extends Data.TaggedError("DecisionNotFound")<{
   readonly message: string;
 }> {}
 export class BadRequest extends Data.TaggedError("BadRequest")<{ readonly message: string }> {}
+export class SessionConnected extends Data.TaggedError("SessionConnected")<{
+  readonly message: string;
+}> {}
 
 export type EngineError =
   | StaleEpoch
@@ -158,6 +162,7 @@ export type EngineError =
   | SessionNotFound
   | DecisionNotFound
   | BadRequest
+  | SessionConnected
   | StorageError;
 
 /** A page asked for, as `listDecisions` of the contract takes it. */
@@ -193,6 +198,8 @@ export interface SessionEngineShape {
   readonly endMission: (request: EndMissionRequest) => Effect.Effect<SessionSummary, EngineError>;
   /** The owner authorizes one `stavka/heavy` call to replace a debrief written without a model. */
   readonly rewriteDebrief: (request: RewriteDebriefRequest) => Effect.Effect<Debrief, EngineError>;
+  /** The owner has the session forgotten: everything it stored goes. Not while its game is connected. */
+  readonly forget: Effect.Effect<ForgottenSession, EngineError>;
   /** The Durable Object alarm: housekeeping, rules, sergeants, the general. */
   readonly alarm: Effect.Effect<void, StorageError>;
 }
@@ -3788,6 +3795,24 @@ export const makeSessionEngine = Effect.gen(function* () {
       return { summary: summaryOf(state), job };
     });
 
+  const forget = Effect.gen(function* () {
+    const state = yield* requireState;
+    if (isConnected(state.meta, state.now)) {
+      return yield* new SessionConnected({
+        message:
+          "the game of this session is connected; a session is forgotten once its game has stopped or has sent no tick for a minute",
+      });
+    }
+    // A model call still out finds no session when it answers, and is dropped.
+    yield* repo.forget;
+    mapCache = undefined;
+    const forgotten: ForgottenSession = {
+      session_id: state.meta.session_id,
+      faction: state.meta.faction,
+    };
+    return forgotten;
+  });
+
   // --- the alarm --------------------------------------------------------------
 
   const housekeeping = Effect.gen(function* () {
@@ -3992,6 +4017,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         yield* writeDebrief(job);
         return debrief;
       }),
+    forget: locked(forget),
     alarm: onAlarm,
   };
   return shape;
