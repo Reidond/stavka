@@ -30,6 +30,9 @@
       "remote": true,
     },
   ],
+  // The alarm (README.md, "The alarm"): every two minutes the check behind
+  // `GET /api/operator/alarm`. A run that finds a trouble fails.
+  "triggers": { "crons": ["*/2 * * * *"] },
   "vars": {
     "ACCESS_TEAM_DOMAIN": "https://andriishafar.cloudflareaccess.com",
   },
