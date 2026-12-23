@@ -719,6 +719,7 @@
     "debrief": {
       "cause": "mission_ended",
       "markdown": "# Debrief\n\n## What the commander believed\nThe farm was the one base the game offered.\n\n## What it ordered and why\nOne seize task on the farm.\n\n## Where it was wrong\nNothing in the log shows a mistake.\n\n## How the fight turned\nThe farm turned friendly and the game reported the faction won.\n",
+      "mission_epoch": 7,
       "model": "scripted/heavy",
       "rewritable": false,
       "status": "ready",
