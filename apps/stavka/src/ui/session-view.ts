@@ -843,7 +843,7 @@ export const PLAYER_HELD: PlayerHold = {
   word: "player-held",
   short: "No orders until the player lets go",
   reason:
-    "A player has taken this squad: a player is in it, controls one of its soldiers, or recruited one. The Commander gives it no orders until the player lets it go.",
+    "A player has taken this squad: a player is in it or controls one of its soldiers. The Commander gives it no orders until the player lets it go.",
 };
 
 export const playerHold = (group: Pick<GroupState, "controllable">): PlayerHold | null =>

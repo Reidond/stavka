@@ -18,8 +18,8 @@ play against it, or on its side.
 - The commander plans in seconds, not instantly. Its soldiers are the game's own AI.
 - It knows only what its squads notice. If nobody notices you, it does not know you
   are there.
-- On its side you can recruit its soldiers. That squad stops taking its orders until
-  you let it go.
+- On its side you can recruit its soldiers. The rest of that squad keeps its
+  orders, and a soldier you let go returns to it.
 - Sometimes a simpler, rule-based commander plays. That is normal. The game does not
   say which one it is.
 - When a match ends, the server restarts and you are dropped. Rejoin after a
