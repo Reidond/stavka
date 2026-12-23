@@ -35,6 +35,8 @@ export interface OperatorCommand {
   readonly summary: string;
   /** More for the command's own help: what it confirms, how it exits. */
   readonly details: ReadonlyArray<string>;
+  /** Whether it prints its dialog and asks, or in which case it does. */
+  readonly confirms: boolean | string;
   /** The command with its handler, given its full help text. */
   readonly make: (description: string) => Command.Command.Any;
 }
@@ -45,6 +47,7 @@ export const define = <const Config extends Command.Command.Config>(spec: {
   readonly control: string;
   readonly summary: string;
   readonly details?: ReadonlyArray<string>;
+  readonly confirms?: true | string;
   readonly config: Config;
   readonly run: (
     input: Command.Command.Config.Infer<Config>,
@@ -55,6 +58,7 @@ export const define = <const Config extends Command.Command.Config>(spec: {
   control: spec.control,
   summary: spec.summary,
   details: spec.details ?? [],
+  confirms: spec.confirms ?? false,
   make: (description) =>
     Command.make(spec.path[spec.path.length - 1] ?? "", spec.config, (input) =>
       spec.run(input).pipe(Effect.tapError(reportFailure)),

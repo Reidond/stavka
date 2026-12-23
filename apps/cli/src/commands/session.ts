@@ -967,6 +967,7 @@ export const sessionForget = define({
     "Prints the dialog's text, which says what goes, then asks for confirmation unless --yes.",
     "Refused with SESSION_CONNECTED while the game is connected. It cannot be undone.",
   ],
+  confirms: true,
   config: session,
   run: (input) =>
     Effect.gen(function* () {
@@ -998,6 +999,7 @@ export const sessionRewrite = define({
     REWRITE_TEXT,
     "Asks for confirmation unless --yes: it authorizes a model call outside any grant.",
   ],
+  confirms: true,
   config: { ...session, epoch: epochFlag },
   run: (input) =>
     Effect.gen(function* () {
@@ -1120,6 +1122,7 @@ export const sessionGrant = define({
     "On a native seat with squads it prints what the squads do (and, with construction, what Establish tasks spend) and asks for confirmation unless --yes; the grant then acknowledges them.",
     "On an ended native seat a grant without --later-missions only pays for the debrief.",
   ],
+  confirms: "on a native seat with squads",
   config: grantConfig,
   run: (input) => grant(input, false),
 });
@@ -1132,6 +1135,7 @@ export const sessionRenew = define({
   details: [
     "The same request as `stavka session grant`, and like it for this mission only unless --later-missions is given; refused here when the session has no grant, as the button is absent then.",
   ],
+  confirms: "on a native seat with squads",
   config: grantConfig,
   run: (input) => grant(input, true),
 });
@@ -1142,6 +1146,7 @@ export const sessionRevoke = define({
   control: "the Revoke AI button (also on the Sessions page)",
   summary: "Revoke the AI grant",
   details: ["Asks for confirmation unless --yes."],
+  confirms: true,
   config: session,
   run: (input) =>
     Effect.gen(function* () {
@@ -1168,6 +1173,7 @@ export const sessionMode = define({
     "On a native HQ session whose mission has ended, llm is refused (BAD_REQUEST): the seat is back with the game, and a grant without --later-missions only pays for the debrief. The war room shows no mode switch then.",
     "Under a grant for later missions the choice also holds for the missions that start later.",
   ],
+  confirms: "to rules on a native seat",
   config: {
     ...session,
     mode: Argument.Literals("mode", ["rule", "llm"]).pipe(
@@ -1201,6 +1207,7 @@ export const sessionEnd = define({
     "Prints the dialog's text and whether the debrief will use a model, then asks for confirmation unless --yes.",
     "It cannot be undone for the mission epoch.",
   ],
+  confirms: true,
   config: { ...session, epoch: epochFlag },
   run: (input) =>
     Effect.gen(function* () {
