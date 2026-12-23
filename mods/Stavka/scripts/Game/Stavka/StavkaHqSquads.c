@@ -15,7 +15,8 @@
 //   (StavkaHq.InControl) and no player holds the commander role, and only for
 //   a task that is live at that moment. A player commander, a revoke or a
 //   release stops every order; the groups stay in the world as ordinary AI of
-//   their faction and nothing is refunded.
+//   their faction and nothing is refunded. The one order given then is the
+//   last: a squad in a vehicle gets out of it (Dismount).
 // - Each second it first observes (members, distances, waypoints the engine
 //   finished or dropped, owners, task states) and only then, if in control,
 //   issues orders from what it saw.
@@ -65,7 +66,8 @@ class StavkaHqSquad
   // (lost: no live soldier in its group; it takes no task, and becomes idle
   // again if the game puts a soldier back in the group)
   string phase = "idle";
-  float lastDistance = -1;
+  // Where its middle was when it last went on, and when; stuck: too long ago.
+  vector wentFrom;
   float lastProgressAt;
   bool stuck;
   bool reissued;
@@ -76,6 +78,8 @@ class StavkaHqSquad
   string dropReason;
   // Since when it holds its target.
   float heldSince;
+  // moving | holding: what a suspension interrupted, "" when nothing.
+  string interrupted;
   // A task this squad gave up on, and until when.
   string bannedTask;
   float bannedUntil;
@@ -191,6 +195,10 @@ class StavkaHqSquads
   // a squad from a base it holds.
   static const float UNMANNED_SECONDS = 60;
   static const float MOVE_PROGRESS_SECONDS = 30;
+  // A squad on its way stands still when it gets no further than this for that
+  // long. Not measured towards the base: the way there may lead round a bay. The
+  // middle of the squad, not one soldier: one may be left behind.
+  static const float STILL_METRES = 10;
   static const float STUCK_SECONDS = 120;
   // A squad that lost its way to a task leaves it alone this long.
   static const float BAN_SECONDS = 300;
@@ -237,6 +245,9 @@ class StavkaHqSquads
   ref map<string, ref StavkaHqTask> tasks = new map<string, ref StavkaHqTask>();
   bool suspended;
   float suspendedAt;
+  // Suspended for more than a loan, and the squads were told to leave their
+  // vehicles.
+  bool dismounted;
   bool stopped;
   int sequence;
   float nextRecruit;
@@ -547,6 +558,21 @@ class StavkaHqSquads
     return vector.Zero;
   }
 
+  // The middle of its live soldiers.
+  vector Middle(StavkaHqSquad squad)
+  {
+    vector sum;
+    int count;
+    foreach (IEntity member : squad.members)
+    {
+      if (!Alive(member)) continue;
+      sum += member.GetOrigin();
+      count++;
+    }
+    if (count == 0) return Position(squad);
+    return sum * (1.0 / count);
+  }
+
   // Why a player has the squad, in the engine's terms, or "".
   string PlayerHold(StavkaHqSquad squad)
   {
@@ -777,30 +803,26 @@ class StavkaHqSquads
       if (inControl) EndFlights(squad);
       if (squad.phase != "moving" || !squad.target) continue;
       float distance = vector.DistanceXZ(Position(squad), squad.target.GetOwner().GetOrigin());
-      if (squad.lastDistance < 0 || distance < squad.lastDistance - 5)
+      vector middle = Middle(squad);
+      if (vector.DistanceXZ(middle, squad.wentFrom) > STILL_METRES)
       {
-        squad.lastDistance = distance;
+        squad.wentFrom = middle;
         squad.lastProgressAt = now;
-        squad.stuck = false;
       }
-      else if (!squad.stuck && now - squad.lastProgressAt > STUCK_SECONDS)
-      {
-        squad.stuck = true;
-        Log(squad.id + " made no progress for " + STUCK_SECONDS.ToString() + " s, " + Math.Round(distance).ToString() + " m from " + BaseLabel(squad.target) + ".", LogLevel.WARNING);
-      }
-      if (HasOwnWaypoint(squad)) continue;
-      // The engine completed or dropped the waypoint.
-      squad.waypoint = null;
-      if (distance <= SeizeRadius(squad.target))
+      squad.stuck = now - squad.lastProgressAt > STUCK_SECONDS;
+      squad.dropDistance = distance;
+      // Without it, the engine completed or dropped it.
+      bool given = HasOwnWaypoint(squad);
+      if (!given) squad.waypoint = null;
+      if (distance <= SeizeRadius(squad.target) && (!given || squad.stuck))
       {
         squad.arrived = true;
         reached++;
         Log(squad.id + " is in " + BaseLabel(squad.target) + "'s seizing area (" + Math.Round(distance).ToString() + " m).");
       }
-      else
+      else if (!given)
       {
         squad.dropped = true;
-        squad.dropDistance = distance;
         squad.dropReason = MoveError(squad);
         wpDrop++;
       }
@@ -964,18 +986,22 @@ class StavkaHqSquads
         squad.taskId = taskId;
         continue;
       }
-      if (squad.phase == "moving" && squad.dropped)
+      if (squad.phase == "moving" && (squad.dropped || squad.stuck))
       {
+        string metres = Math.Round(squad.dropDistance).ToString() + " m";
         if (!squad.reissued)
         {
-          Log("the engine dropped " + squad.id + "'s waypoint " + Math.Round(squad.dropDistance).ToString() + " m from " + BaseLabel(squad.target) + " (" + squad.dropReason + "); given again once.");
+          if (squad.dropped) Log("the engine dropped " + squad.id + "'s waypoint " + metres + " from " + BaseLabel(squad.target) + " (" + squad.dropReason + "); given again once.");
+          else Log(squad.id + " stood still for " + STUCK_SECONDS.ToString() + " s, " + metres + " from " + BaseLabel(squad.target) + "; its waypoint is given again once.", LogLevel.WARNING);
           Seize(squad, squad.taskId, now, true);
         }
         else
         {
           squad.bannedTask = squad.taskId;
           squad.bannedUntil = now + BAN_SECONDS;
-          Idle(squad, "the engine dropped its waypoint twice, " + Math.Round(squad.dropDistance).ToString() + " m out (" + squad.dropReason + "); it leaves this task for " + BAN_SECONDS.ToString() + " s");
+          string again = "it stood still for " + STUCK_SECONDS.ToString() + " s after a second order, " + metres + " out";
+          if (squad.dropped) again = "the engine dropped its waypoint after a second order, " + metres + " out (" + squad.dropReason + ")";
+          Idle(squad, again + "; it leaves this task for " + BAN_SECONDS.ToString() + " s");
         }
         continue;
       }
@@ -1147,7 +1173,7 @@ class StavkaHqSquads
     squad.taskId = taskId;
     squad.target = base;
     squad.phase = "moving";
-    squad.lastDistance = -1;
+    squad.wentFrom = Middle(squad);
     squad.lastProgressAt = now;
     squad.stuck = false;
     squad.reissued = again;
@@ -1192,6 +1218,17 @@ class StavkaHqSquads
     if (!Give(squad, WP_GET_OUT, vehicle.GetOrigin(), 10)) return false;
     Log(squad.id + " gets out of its vehicle and leaves it (" + squad.getOuts.ToString() + "/" + GET_OUT_TRIES.ToString() + ").");
     return true;
+  }
+
+  // The last order of a squad in a vehicle when Stavka stops commanding: the
+  // side may have no other truck that can place an HQ. Never out of a vehicle a
+  // player is in, and not behind an order of somebody else.
+  void Dismount(StavkaHqSquad squad)
+  {
+    if (squad.phase != "suspended" || !PlayerHold(squad).IsEmpty() || OutsideOrder(squad)) return;
+    IEntity vehicle = Riding(squad.group);
+    if (!vehicle || StavkaHqConstruction.HasPlayer(vehicle)) return;
+    if (Give(squad, WP_GET_OUT, vehicle.GetOrigin(), 10)) Log(squad.id + " gets out of its vehicle and leaves it, as its last order.");
   }
 
   void Hold(StavkaHqSquad squad, SCR_CampaignMilitaryBaseComponent base, float now)
@@ -1760,6 +1797,8 @@ class StavkaHqSquads
     squad.lessee = "";
     squad.leaseTask = "";
     squad.phase = "idle";
+    // A loan that got too long: the lessee may see it before Suspend does.
+    if (suspended) squad.phase = "suspended";
     Log(squad.id + " is returned by " + lessee + "; it waits for a task.");
     return true;
   }
@@ -1854,7 +1893,8 @@ class StavkaHqSquads
   // ---------------------------------------------------------------- control
 
   // `lent`: leased squads stay with their lessee. The leases end when a player
-  // takes the role or the grant ends meanwhile, or after LENT_SECONDS.
+  // takes the role or the grant ends meanwhile, or after LENT_SECONDS; then
+  // every squad in a vehicle leaves it.
   void Suspend(string why, bool lent = false)
   {
     if (stopped) return;
@@ -1867,28 +1907,56 @@ class StavkaHqSquads
         leased.phase = "suspended";
       }
     }
-    if (suspended) return;
-    suspended = true;
-    suspendedAt = Now();
-    int cleared;
-    foreach (StavkaHqSquad squad : squads)
+    if (!suspended)
     {
-      if (squad.phase == "leased") continue;
-      if (squad.waypoint) cleared++;
-      ClearOwn(squad);
-      if (squad.phase != "player" && squad.phase != "lost" && squad.phase != "outside") squad.phase = "suspended";
+      suspended = true;
+      suspendedAt = Now();
+      dismounted = false;
+      int cleared;
+      foreach (StavkaHqSquad squad : squads)
+      {
+        if (squad.phase == "leased") continue;
+        if (squad.waypoint) cleared++;
+        ClearOwn(squad);
+        squad.interrupted = "";
+        if (squad.phase == "moving" || squad.phase == "holding") squad.interrupted = squad.phase;
+        if (squad.phase != "player" && squad.phase != "lost" && squad.phase != "outside") squad.phase = "suspended";
+      }
+      Log("suspended (" + why + "); " + cleared.ToString() + " Stavka waypoints removed, " + squads.Count().ToString() + " squads stay in the world.");
     }
-    Log("suspended (" + why + "); " + cleared.ToString() + " Stavka waypoints removed, " + squads.Count().ToString() + " squads stay in the world.");
+    if (lent || dismounted) return;
+    dismounted = true;
+    foreach (StavkaHqSquad rider : squads) Dismount(rider);
   }
 
   void Resume()
   {
     suspended = false;
+    Log("Stavka is in control again; squads go on with what they did, waiting ones take tasks.");
+    float now = Now();
+    // Recruitment gets its time again before a base gives up its squad.
+    foreach (string taskId, StavkaHqTask task : tasks) task.unmannedSince = -1;
     foreach (StavkaHqSquad squad : squads)
     {
-      if (squad.phase == "suspended") { squad.phase = "idle"; squad.taskId = ""; }
+      string interrupted = squad.interrupted;
+      squad.interrupted = "";
+      if (squad.phase != "suspended") continue;
+      squad.phase = "idle";
+      if (interrupted.IsEmpty() || squad.alive == 0 || !PlayerHold(squad).IsEmpty() || OutsideOrder(squad)) squad.taskId = "";
+      else GoOn(squad, interrupted, now);
     }
-    Log("Stavka is in control again; waiting squads take tasks.");
+  }
+
+  // A squad does what it did before the suspension: its task while that lives,
+  // or the base it held while that is still its side's. A task that ended
+  // meanwhile is settled by Issue, like any other.
+  void GoOn(StavkaHqSquad squad, string interrupted, float now)
+  {
+    if (LiveTask(squad.taskId)) { Seize(squad, squad.taskId, now, false); return; }
+    if (!squad.taskId.IsEmpty() || interrupted != "holding" || OwnerOf(squad.target) != faction || Holder(squad.target)) return;
+    float since = squad.heldSince;
+    Hold(squad, squad.target, now);
+    squad.heldSince = since;
   }
 
   void Stop(string why)
