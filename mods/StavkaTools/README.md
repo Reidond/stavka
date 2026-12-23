@@ -678,7 +678,7 @@ frames and one for Stavka's share of them, and each frame of 33 ms or more with
 the parts that ran in it. Compare runs with the same headquarters:
 
 ```
--stavkaSmoke 1 -stavkaSmokeFrames match -stavkaSmokeMinutes 30 -stavkaSmokeFramesUs 2539_7304 -stavkaSmokeFramesUssr 7536_6058
+-stavkaSmoke 1 -stavkaSmokeFrames match -stavkaSmokeMinutes 30 -stavkaReportStart US_2539_7304,USSR_7536_6058
 ```
 
 - `-stavkaSmokeFramesStorm 1`: ten times the usual ticks and orders.

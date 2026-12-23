@@ -3,7 +3,7 @@
 //   [-stavkaSmokeMinutes N]        (default 30)
 //   [-stavkaSmokeFramesStorm 1]    (match: ten times the usual ticks and orders)
 //   [-stavkaSmokeFramesFine 1]     (microseconds per call; frames not usable)
-//   [-stavkaSmokeFramesUs x_z -stavkaSmokeFramesUssr x_z]  (the headquarters)
+//   [-stavkaReportStart US_x_z,USSR_x_z]  (the headquarters; StavkaReporter.c)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -336,40 +336,5 @@ modded class StavkaHqConstruction
   {
     if (!s_Source) return 1;
     return s_Source.Way(engineFaction, position);
-  }
-}
-
-// The game draws both headquarters by chance; a run that is compared with
-// another one names them.
-modded class SCR_CampaignMilitaryBaseManager
-{
-  protected static SCR_CampaignMilitaryBaseComponent StavkaNearest(notnull array<SCR_CampaignMilitaryBaseComponent> from, string pin)
-  {
-    array<string> parts = {};
-    pin.Split("_", parts, true);
-    if (parts.Count() != 2) return null;
-    vector at = Vector(parts[0].ToFloat(), 0, parts[1].ToFloat());
-    SCR_CampaignMilitaryBaseComponent best;
-    foreach (SCR_CampaignMilitaryBaseComponent candidate : from)
-    {
-      if (!best || vector.DistanceXZ(candidate.GetOwner().GetOrigin(), at) < vector.DistanceXZ(best.GetOwner().GetOrigin(), at)) best = candidate;
-    }
-    return best;
-  }
-
-  override void SelectHQs(notnull array<SCR_CampaignMilitaryBaseComponent> candidates, notnull array<SCR_CampaignMilitaryBaseComponent> controlPoints, out notnull array<SCR_CampaignMilitaryBaseComponent> selectedHQs)
-  {
-    SCR_CampaignMilitaryBaseComponent us;
-    SCR_CampaignMilitaryBaseComponent ussr;
-    if (StavkaFramesRun.Requested())
-    {
-      us = StavkaNearest(candidates, StavkaFramesRun.Param("stavkaSmokeFramesUs"));
-      ussr = StavkaNearest(candidates, StavkaFramesRun.Param("stavkaSmokeFramesUssr"));
-    }
-    if (!us || !ussr || us == ussr) { super.SelectHQs(candidates, controlPoints, selectedHQs); return; }
-    selectedHQs.Clear();
-    selectedHQs.Insert(us);
-    selectedHQs.Insert(ussr);
-    Print("[Frames] headquarters as asked: US " + us.GetOwner().GetOrigin().ToString() + ", USSR " + ussr.GetOwner().GetOrigin().ToString() + ".", LogLevel.NORMAL);
   }
 }
