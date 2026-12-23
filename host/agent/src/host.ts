@@ -82,11 +82,11 @@ export interface HostShape {
   readonly installState: Effect.Effect<InstallProgress, Infra>;
   /** Newest first, at most `MAX_BUILDS`. */
   readonly listBuilds: Effect.Effect<BuildList, Infra>;
-  /** Apply the retention rule now; the ids of the builds removed. Never fails. */
-  readonly pruneBuilds: Effect.Effect<{
-    readonly removed: ReadonlyArray<string>;
-    readonly keep: number;
-  }>;
+  /** Apply the retention rule now, unless the server is being worked on; the ids of the builds removed. */
+  readonly pruneBuilds: Effect.Effect<
+    { readonly removed: ReadonlyArray<string>; readonly keep: number },
+    Infra | Busy
+  >;
   /** Returns as soon as the run is recorded; the run continues in the background. */
   readonly startCheck: (
     request: StartCheckRequest,
@@ -1015,10 +1015,11 @@ export const HostLive = Layer.effect(
       startInstall,
       installState,
       listBuilds,
-      pruneBuilds: Effect.map(pruneBuilds([]), (removed) => ({
-        removed,
-        keep: Math.max(0, settings.keepBuilds),
-      })),
+      // An install needs its build and the one it may go back to until it ends.
+      pruneBuilds: pruneBuilds([]).pipe(
+        Effect.map((removed) => ({ removed, keep: Math.max(0, settings.keepBuilds) })),
+        locked(SERVER_LOCK, "prune-builds", SERVER_LOCK_TTL_MS),
+      ),
       startCheck: (request) =>
         Effect.gen(function* () {
           const run = yield* admitCheck(request);

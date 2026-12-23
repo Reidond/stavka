@@ -53,6 +53,11 @@ export type Call =
       readonly path: string;
       readonly body?: unknown;
     }
+  /**
+   * An install is started, and while Podman has not answered its first look at
+   * the server, or its restart, an operator prunes all builds the rule lets go.
+   */
+  | { readonly as: "install-pruned"; readonly at: "json" | "restart"; readonly body: unknown }
   /** Lets wall-clock time pass: nothing is sent. */
   | { readonly as: "wait"; readonly ms: number };
 
@@ -199,6 +204,15 @@ const send = async (trial: Trial, call: Call): Promise<Reply> => {
     }
     const next = await agent.request("POST", call.path, { body: call.body ?? {} });
     return { status: next.status, body: stable(trial, next.body) };
+  }
+  if (call.as === "install-pruned") {
+    agent.podman.hold(call.at);
+    const asked = agent.request("POST", "/v1/server/addon/start", { body: call.body });
+    await until(() => agent.podman.waitingHeld > 0);
+    const pruned = await agent.cli(["prune-builds"], { STAVKA_KEEP_BUILDS: "0" });
+    agent.podman.release();
+    await asked;
+    return { status: pruned.code, body: stable(trial, pruned.stdout + pruned.stderr) };
   }
   if (call.as === "cli") {
     const result = await agent.cli(call.args);

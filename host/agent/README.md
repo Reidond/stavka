@@ -106,9 +106,11 @@ build a queued or running check is mounted from, and the newest
 upload is not seen by the agent, so nothing is pruned at upload itself;
 `mod:deploy` installs straight after uploading, which is when the rule runs.
 `prune-builds` applies the rule on demand and prints
-`{"removed":[…],"keep":N}`. `0` keeps only the protected builds. The installed
-addon in `addons/Stavka` is a copy and is never touched by pruning. Pruning
-never fails an install: an error is logged and the install's result stands.
+`{"removed":[…],"keep":N}`. `0` keeps only the protected builds. It takes the
+`server` lock, so it is refused during an install, which needs its build and the
+one it may go back to until it ends. The installed addon in `addons/Stavka` is
+a copy and is never touched by pruning. Pruning never fails an install: an error
+is logged and the install's result stands.
 
 To try another value once, without changing the unit:
 `podman exec -e STAVKA_KEEP_BUILDS=2 stavka-host-agent host-agent prune-builds`.

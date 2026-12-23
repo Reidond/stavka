@@ -308,10 +308,14 @@ export class Agent {
   }
 
   /** One CLI command, run beside the API as `podman exec stavka-host-agent host-agent …` does. */
-  cli(args: ReadonlyArray<string>): Promise<{ code: number; stdout: string; stderr: string }> {
+  /** `env`: variables for this command alone, as `podman exec -e` gives them. */
+  cli(
+    args: ReadonlyArray<string>,
+    env: Readonly<Record<string, string>> = {},
+  ): Promise<{ code: number; stdout: string; stderr: string }> {
     return new Promise((done, fail) => {
       const child = spawn("node", [PROGRAM, ...args], {
-        env: this.#variables(),
+        env: { ...this.#variables(), ...env },
         stdio: ["ignore", "pipe", "pipe"],
       });
       this.#commands.add(child);
