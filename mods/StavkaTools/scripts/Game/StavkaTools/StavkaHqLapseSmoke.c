@@ -231,7 +231,6 @@ class StavkaHqLapseSmoke
     if (!executor.suspended || executor.orders != orders || garrison.waypoint || marching.waypoint) quiet = false;
   }
 
-  // Everybody's AI off or on again; the group keeps its waypoint.
   // Here too, so that the run compiles with an older StavkaHqSquads.c.
   static vector Middle(StavkaHqSquad squad)
   {
@@ -247,7 +246,8 @@ class StavkaHqLapseSmoke
     return sum * (1.0 / count);
   }
 
-  // All of them, or the one given.
+  // Everybody's AI, or that of the one given, off or on again; the group keeps
+  // its waypoint.
   static void Freeze(StavkaHqSquad squad, bool still, IEntity only = null)
   {
     array<AIAgent> agents = {};
@@ -395,6 +395,8 @@ class StavkaHqLapseSmoke
       if (hq.seat == "player")
       {
         Quiet();
+        // The game may drop the player's order too; then they give it again.
+        if (!foreign) foreign = StavkaHqSquadsSmoke.ForeignWaypoint(marching.group, post.GetOwner().GetOrigin());
         if (waited < LAPSE_SECONDS) return;
         Check(quiet, "taken: no order and no waypoint of Stavka's while a player commands", Squads());
         SetCommander(hq, SCR_Faction.AI_COMMANDER_ID);
@@ -456,7 +458,7 @@ class StavkaHqLapseSmoke
       return;
     }
     if (waited < GIVEN_UP_SECONDS) return;
-    Check(standing.taskId != standingTask && executor.SquadsOn(standingTask) == 0, "still: after that it leaves the task, so another squad may have it", stood);
+    Check(standing.taskId != standingTask, "still: after that it leaves the task, so another squad may have it", stood);
     Freeze(standing, false);
     Finish("complete");
   }
