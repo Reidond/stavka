@@ -5,7 +5,8 @@
 // - refused-as-the-rule-says: each of these calls is refused, by the app or by
 //   the Commander, with the status the addon stops on.
 // - refusal-is-shown: after a refused call the session names that call and its
-//   status, also once the Durable Object has been evicted.
+//   status, also once the Durable Object has been evicted. A call of an earlier
+//   epoch changes nothing while the running one is connected.
 // - accepted-again-is-shown: after an accepted connect or tick it names none,
 //   also when that tick is an earlier one sent again.
 // - no-word-of-the-game: nothing the refused body said is in the session.
@@ -35,6 +36,8 @@ type Act =
   /** The last accepted tick once more, as after a lost reply. */
   | { readonly op: "again" }
   | { readonly op: "restart" }
+  /** The game goes away; what it was refused before stays. */
+  | { readonly op: "leave" }
   | { readonly op: "evict" }
   | { readonly op: "refused"; readonly call: GameCall; readonly why: Why };
 
@@ -69,6 +72,9 @@ const stoodOf = (snap: Snap | undefined): Stood | "no session" => {
   const { summary } = snap.detail as Detail;
   return { epoch: summary.mission_epoch, tick: summary.last_tick_id };
 };
+
+const connectedIn = (snap: Snap | undefined): boolean =>
+  snap?.status === 200 && (snap.detail as Detail).summary.connected;
 
 const bodyOf = (call: GameCall, epoch: number, tickId: number): Readonly<Record<string, unknown>> =>
   call === "connect"
@@ -105,16 +111,20 @@ export default test<Act, State, { stavka: typeof stack }>({
   choices(w): Choice<Act>[] {
     const { game, accepted, refused } = w.state;
     const known = w.snapshots.stavka?.status === 200;
+    const connected = connectedIn(w.snapshots.stavka);
     const refuse = (why: Why, calls: ReadonlyArray<GameCall>): Choice<Act>[] =>
       calls.map((call) => choice<Act>({ op: "refused", call, why }));
     return [
       choice<Act>({ op: "restart" }, known ? 1 : 8),
-      ...(known ? [choice<Act>({ op: "tick" }, 4), ...refuse("old epoch", CALLS)] : []),
+      ...(known ? refuse("old epoch", CALLS) : []),
+      ...(connected ? [choice<Act>({ op: "tick" }, 4), choice<Act>({ op: "leave" }, 2)] : []),
       ...(refused === null ? [] : [choice<Act>({ op: "evict" })]),
       ...refuse("unknown key", CALLS),
       ...refuse("epoch ahead", ["connect", "tick"]),
       ...(game.acked === null ? [] : refuse("used tick id", ["tick"])),
-      ...(accepted === null ? [] : [choice<Act>({ op: "again" }, refused === null ? 1 : 4)]),
+      ...(accepted === null || !connected
+        ? []
+        : [choice<Act>({ op: "again" }, refused === null ? 1 : 4)]),
     ];
   },
   act(w, action) {
@@ -122,6 +132,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     const { stavka } = w.hosts;
     state.stood = null;
     if (action.op === "evict") return void stavka.send({ as: "evict" });
+    if (action.op === "leave") {
+      state.status = 200;
+      const body = disconnect(state.game.epoch, "shutdown");
+      return void stavka.send({ as: "game", call: "disconnect", body });
+    }
     if (action.op !== "refused") {
       state.status = 200;
       state.refused = null;
@@ -137,7 +152,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.stood = stoodOf(w.snapshots.stavka);
     state.status = STATUS[why];
     // A session the Commander does not know has nowhere to say it.
-    if (state.stood !== "no session") state.refused = { call, status: STATUS[why] };
+    const straggler = why === "old epoch" && connectedIn(w.snapshots.stavka);
+    if (state.stood !== "no session" && !straggler) state.refused = { call, status: STATUS[why] };
     stavka.send(refusedCall(state.game, call, why));
   },
   reply(w, sent, reply) {

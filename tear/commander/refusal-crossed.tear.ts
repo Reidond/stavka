@@ -2,10 +2,9 @@
 // when an old game process is still up while the next one starts
 // (`packages/commander-api/README.md`, "`refusal`").
 //
-// - the-later-call-counts: the session names a refusal when the refused call was
-//   taken last, and none when the connect was. The refused connect is of the
-//   running epoch with another mode: its status says which of the two it was,
-//   400 while that epoch runs and 409 once the next one does.
+// - the-game-that-plays-is-not-refused: once the next mission has connected, the
+//   session names no refusal, whichever of the two calls was taken first.
+// - refusal-is-shown: without a next mission it does.
 import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Snap, stavkaHost } from "../support/host.ts";
@@ -17,44 +16,34 @@ type Act =
   /** The process of the running one connects with another mode. */
   | { readonly op: "refused" };
 
-interface State {
-  /** Whether a mission connected in this round. */
-  next: boolean;
-  /** How the refused calls of this round were answered. */
-  refused: number[];
-}
-
 const stack = stavkaHost();
 
 const epochOf = (snap: Snap | undefined): number =>
   snap?.status === 200 ? (snap.detail as Detail).summary.mission_epoch : 0;
 
-export default test<Act, State, { stavka: typeof stack }>({
+/** `before`: the epoch before this round. */
+export default test<Act, { before: number }, { stavka: typeof stack }>({
   id: "commander-refusal-crossed",
   maxSteps: 10,
   concurrency: 2,
   hosts: { stavka: stack },
-  state: () => ({ next: false, refused: [] }),
+  state: () => ({ before: 0 }),
   choices: (w): Choice<Act>[] => [
     choice<Act>({ op: "next" }),
-    ...(epochOf(w.snapshots.stavka) === 0 ? [] : [choice<Act>({ op: "refused" })]),
+    ...(epochOf(w.snapshots.stavka) === 0 ? [] : [choice<Act>({ op: "refused" }, 2)]),
   ],
   act(w, action) {
     const epoch = epochOf(w.snapshots.stavka);
+    w.state.before = epoch;
     const body = action.op === "next" ? connect(epoch + 1) : { ...connect(epoch), hq_mode: true };
     w.hosts.stavka.send({ as: "game", call: "connect", body });
   },
-  reply(w, _sent, reply) {
-    const { status } = reply as { readonly status: number };
-    if (status === 200) w.state.next = true;
-    else w.state.refused.push(status);
-  },
   check(w) {
-    const { next, refused } = w.state;
-    w.state.next = false;
-    w.state.refused = [];
-    const last = refused.includes(409) ? 409 : next ? null : 400;
-    const { summary } = w.snapshots.stavka.detail as Detail;
-    expect(summary.refusal?.status ?? null, "the-later-call-counts").toEqual(last);
+    const { mission_epoch: epoch, refusal } = (w.snapshots.stavka.detail as Detail).summary;
+    if (epoch > w.state.before) {
+      expect(refusal ?? null, "the-game-that-plays-is-not-refused").toEqual(null);
+    } else {
+      expect(refusal?.status, "refusal-is-shown").toEqual(400);
+    }
   },
 });
