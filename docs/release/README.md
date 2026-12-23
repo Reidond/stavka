@@ -38,14 +38,14 @@ Support for other operators is planned for after 0.1 (PRODUCT.md, section 11).
 
 ## Done
 
-| What                                                                                                                                 | Where                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Test code and development files are out of the playable addon                                                                        | [workshop.md](workshop.md), "What ships"                           |
-| The addon packs with Workbench in a container on the game host, and the pack loads. The newest pack is `36d5b0b`, before that change | [host/README.md](../../host/README.md), "Packing for the Workshop" |
-| A stock `-config` server with BattlEye registers, and one real client joins it                                                       | [server.md](server.md), "What is proven"                           |
-| The next match in the same server process gets a commander (#173). Shown offline only                                                | [server.md](server.md), "After a match"                            |
-| The Host page reaches the game host with no public hostname (question S13)                                                           | [server.md](server.md), "Question S13"                             |
-| Workshop rules, terms and publishing steps, with sources                                                                             | [workshop.md](workshop.md)                                         |
+| What                                                                                                                                                | Where                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Test code and development files are out of the playable addon                                                                                       | [workshop.md](workshop.md), "What ships"                           |
+| `pnpm mod:pack` packs the addon with Workbench in a container on the game host, and the pack loads. The newest pack is `f48a2eb`, without test code | [host/README.md](../../host/README.md), "Packing for the Workshop" |
+| A stock `-config` server with BattlEye registers, and one real client joins it                                                                      | [server.md](server.md), "What is proven"                           |
+| The next match in the same server process gets a commander (#173). Shown offline only                                                               | [server.md](server.md), "After a match"                            |
+| The Host page reaches the game host with no public hostname (question S13)                                                                          | [server.md](server.md), "Question S13"                             |
+| Workshop rules, terms and publishing steps, with sources                                                                                            | [workshop.md](workshop.md)                                         |
 
 ## Prepared
 
@@ -59,16 +59,19 @@ Support for other operators is planned for after 0.1 (PRODUCT.md, section 11).
 ## Next, without the owner
 
 Operator commands, run in a checkout on the game host, or on a machine that
-reaches it ([host/README.md](../../host/README.md), "Where the commands run").
+reaches it ([host/README.md](../../host/README.md), "Where the commands run"). A
+checkout is a clone in which `pnpm install --frozen-lockfile` has run
+([README.md](../../README.md), "Check a change").
 
 1. `host/bin/agent-update`. The agent on the host is 0.5.0 (`6c9e3fc`), from
    before #273.
 2. `pnpm mod:check`, then `pnpm mod:deploy`. The live server runs the addon of
    `6c9e3fc` (23 December). Its configuration does not change
    ([server.md](server.md), "The live server and the next deploy").
-3. Pack the release commit and run the packed checks
+3. Pack the release commit with `pnpm mod:pack` and run the packed checks
    ([host/README.md](../../host/README.md), "Packing for the Workshop"). The game
-   client's container must be running with Steam signed in.
+   client's container must be running with Steam signed in, so this cannot run in
+   CI.
 
 ## Needs the owner
 
@@ -91,7 +94,7 @@ In this order. 1 to 4 need no preparation.
    [server.md](server.md), "Install it", step 2.
 7. **Forward UDP 2001 and UDP 17777** on the router to the game host.
    [server.md](server.md), "Install it", step 3. An agent can do the rest of that
-   section.
+   section, but for its step 7.
 8. **Sign in for the operator commands:**
    `cloudflared access login https://stavka.sands.red`. Needed again whenever
    `pnpm stavka whoami` says so. Every AI grant needs it.

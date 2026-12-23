@@ -74,7 +74,10 @@ export interface Snap {
   readonly writes: ReadonlyArray<Write>;
   /** The running mission's epoch; 0 before the first. */
   readonly epoch: number;
-  /** The id of a command each time the game received it or answered it, in that order. */
+  /**
+   * The id of a command each time the game received it or answered it, in that
+   * order. All of one tick have one time, and stand by their number.
+   */
   readonly commands: ReadonlyArray<string>;
   /** The session as the Commander has it, or `null` before the first mission. */
   readonly summary: Detail["summary"] | null;
@@ -189,10 +192,12 @@ export const startMission = async (
   trial.epoch = epoch;
 };
 
-/** `c<epoch>-<n>`: the n-th command of the session. */
-const numberOf = (command: string): number => Number(command.split("-").at(-1));
+const numberOf = (id: string): number => Number(id.split("-").at(-1));
 
-/** Ticks once more, and keeps the commands it answers and those of the reply. */
+/**
+ * Ticks once more, and keeps the commands it answers and those of the reply;
+ * how many of the reply are new. An order without an answer for 15 s is sent again.
+ */
 const tick = async (
   trial: Trial,
   groups: ReadonlyArray<Group> | null,
@@ -221,13 +226,14 @@ const tick = async (
   const answer = tickReply(reply);
   if (answer === null) throw new Error(`tick ${tickId + 1} answered ${reply.status}`);
   trial.tickId += 1;
-  // All of one tick changed at the same time: the later command is the newer one.
+  const sent = answer.commands.map((command) => command.command_id);
+  const fresh = sent.filter((id) => !trial.commands.includes(id));
   trial.commands.push(
-    ...[...receipts, ...answer.commands]
-      .map((command) => command.command_id)
-      .sort((a, b) => numberOf(a) - numberOf(b)),
+    ...[...receipts.map((receipt) => receipt.command_id), ...sent].sort(
+      (a, b) => numberOf(a) - numberOf(b),
+    ),
   );
-  return answer.commands.length;
+  return fresh.length;
 };
 
 const receiptsOf = (commands: ReadonlyArray<string>): ReadonlyArray<Receipt> =>

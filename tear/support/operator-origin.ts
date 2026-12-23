@@ -321,6 +321,20 @@ const answers = (
     ["GET", "/api/operator/me", () => [200, { email: "owner@tear.test", role: "owner" }]],
     [
       "GET",
+      "/api/operator/alarm",
+      () => [
+        200,
+        {
+          checked_at_ms: now - 100,
+          watched: [{ session_id: SESSION, faction: FACTION }],
+          troubles: [
+            { name: "server", session: null, message: "The game server is gone.", since_ms: null },
+          ],
+        },
+      ],
+    ],
+    [
+      "GET",
       "/api/operator/revision",
       () => [
         200,

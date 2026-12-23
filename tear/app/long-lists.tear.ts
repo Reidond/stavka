@@ -26,8 +26,7 @@ type Act =
   | { readonly op: "turn"; readonly to: "Older" | "Newer" | "Newest" }
   /**
    * The game accepts the first or the last command of the open older page, or
-   * in two ticks as many as the newest list holds, which push all others out
-   * of it.
+   * as many as the newest list holds, which push all others out of it.
    */
   | { readonly op: "answer"; readonly which: "first" | "last" | "many" }
   /** The first command of the open older page and then as many others, while the owner is in another tab. */
@@ -56,6 +55,12 @@ interface State {
 
 /** How many commands the newest list holds (`packages/commander-api/README.md`). */
 const LISTED = 200;
+/**
+ * How many the game answers in one tick. On a slow machine the Commander sends
+ * up to 64 orders without an answer for 15 s again with the reply, and the
+ * newest list has to hold all that changed between two reads of the page.
+ */
+const AT_ONCE = 100;
 
 const page = ownerTabHost("{session}", 3, { RULE_INTERVAL_SECONDS: "0.1" });
 
@@ -152,14 +157,13 @@ export default test<Act, State, { page: typeof page }>({
         many: log(snap)
           .map(([id]) => id)
           .filter(waits)
-          .slice(0, LISTED)
-          .reverse(),
+          .slice(0, LISTED),
       }[action.which];
       if (commands.length === 0) return;
       state.kept = open;
       state.answered = [...state.answered, ...commands];
-      for (let at = 0; at < commands.length; at += LISTED / 2) {
-        tab.send({ as: "accept", commands: commands.slice(at, at + LISTED / 2) });
+      for (let at = 0; at < commands.length; at += AT_ONCE) {
+        tab.send({ as: "accept", commands: commands.slice(at, at + AT_ONCE) });
       }
       return;
     }
