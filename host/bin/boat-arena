@@ -204,7 +204,8 @@ rm -f "$out/back.tgz"
 
 read -r end took <"$out/end"
 result="$(find "$out/profile/profile" -name '*result.json' | head -n 1)"
-status="$([ -z "$result" ] || jq -r '.status // "none"' "$result" 2>/dev/null)"
+# Most runs write a `status`; the base smoke and the trials a boolean `passed`.
+status="$([ -z "$result" ] || jq -r '.status // (if .passed == true then "passed" elif .passed == false then "failed" else "none" end)' "$result" 2>/dev/null)"
 # The server's own statistics, every 5 s, without the first, which has the start
 # of the world in it: a machine too slow for the run shows here.
 fps="$(sed -n 's/.* FPS: \([0-9.]*\),.*/\1/p' "$out"/profile/logs/*/console.log | sed 1d | sort -n \
