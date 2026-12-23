@@ -627,8 +627,12 @@ change, the task's completion and the victory.
 - It walks the squad to open ground on the soldiers' navmesh at the task's base
   with a Move waypoint. On arrival it switches to a Defend waypoint, so the
   squad stays in the seizing area while the game's timer runs.
-- A squad whose task ended holds a base its faction took, or waits for the
-  next task.
+- When a base is taken, one squad holds it: one that stands there before one on
+  its way. The others wait for the next task.
+- A squad holds a base for at least 300 s, because the game sends the defenders
+  that are left to take it back. It goes on when the base is lost. It leaves a
+  base the faction still has, and nobody is taking, only for a task that no
+  squad has been on for 60 s while none waits.
 
 **Rules it keeps.**
 
@@ -657,10 +661,39 @@ change, the task's completion and the victory.
   HQ's supplies, at the HQ's player respawn point (`SCR_SpawnPoint`). An HQ
   without one recruits nothing. Once it holds a barracks, a shortfall there
   never falls back to the HQ.
+- **What stays for the players.** A recruitment leaves at the base that pays it
+  what the base charges a player (`StavkaHqSquads.SupplyReserve(base)`), in the
+  game's prices on 1.9.0.42, the same for both sides:
+  - 170 for a loadout, the dearest ready-made one (169). A base charges it to
+    respawn, half with barracks; at an HQ respawning is free, and its armory
+    charges for the gear;
+  - 300 for a group of four soldiers, where the base has barracks;
+  - 200 for a transport truck, where the base has a vehicle depot.
+
+  So an HQ keeps 170, since the game gives it no barracks and no depot, and
+  a control point with both 585. A squad for a Seize task also leaves the HQ
+  what the next build takes from it: a crew (300), and what the engineer truck
+  lacks of the 500 a build costs. With a crew on lease, or a free squad to be
+  one, only what the truck lacks; without construction, a site or a truck
+  nothing. A build's own crew does not have to leave that. An HQ starts with
+  1000 and a truck with 800: one squad, the crew of the first build and what a
+  player needs. After that build the truck has 300, and the HQ keeps 670.
+  With an empty truck it would keep 970, and an HQ that holds 1000 could never
+  pay a squad; so it keeps at most what a full store has left after one squad
+  (700 of 1000).
+- **Four squads per task.** A task gets its two squads and one replacement of
+  each. Then none is recruited for it for 900 s, the time a side has to hold its
+  control points to win. A squad that is free still goes there.
 - **AI cap.** Before every recruitment it checks the barracks' own AI
   limit (`SCR_SpawnerAIGroupManagerComponent.IsAtAILimit`, which is
-  `AIWorld.CanActivateGroup`), plus room for the fire team's four soldiers
-  under the active-AI limit (128).
+  `AIWorld.CanActivateGroup`), and that the squad's four soldiers fit below
+  90% of the active-AI limit (115 of 128). That is where the engine stops base
+  defenders (`SCR_EAISpawnImportance`); the rest is for the soldiers players
+  recruit.
+- **A seat's share.** The squads of one seat are at most a quarter of that limit
+  (32 soldiers, eight squads). The engine gives its lowest tier, ambient
+  patrols, half of the limit, so two seats leave that half alone. A build's crew
+  is not held back by this.
 - **Barracks gates.** At a barracks it applies every gate of the stock
   barracks request (`SCR_CatalogEntitySpawnerComponent.GetRequestState` and
   `PerformSpawn`) that does not need a requesting player:
@@ -677,7 +710,8 @@ change, the task's completion and the victory.
   - group leader (`REQUESTER_NOT_GROUPLEADER`);
   - `CanRequestAI`, the size of the requester's group.
   In their place: at most one recruitment per faction every 15 s (60 s after
-  a refusal), and at most two squads per task.
+  a refusal), and at most two squads per task. A refused squad for a Seize task
+  does not make a build's crew wait.
 - **Bases AI cannot take.** A base whose seizing component requires a player
   (`m_bCapturingRequiresPlayer`; on Everon HQC only Saules) gets no squad and
   no spending. Its options carry `"squads":"cannot_capture"`.
@@ -763,9 +797,10 @@ stopped one, with its counters.
   - `holding`: a soldier is in the area and no seizing timer runs at all;
   - `moving`: the squads are on the way;
   - `awaiting_supplies` or `awaiting_capacity`: the game refused this task's
-    last recruitment, within 120 s, because the payer could not pay or the
-    engine's active-AI budget was full. Other refusals, and lease attempts,
-    are not reported as a wait;
+    last recruitment, within 120 s, because the payer could not pay and keep
+    what stays for the players, or because the engine's active-AI budget or the
+    seat's share of it was full. Other refusals, and lease attempts, are not
+    reported as a wait;
   - `idle`: no squad and no such refusal.
 
   The stage is left out while Stavka is not in control, and when it cannot
@@ -781,7 +816,7 @@ stopped one, with its counters.
 [Stavka] HQ squads US: recruited sq-US-1 ({84E5BBAB25EA23E5}Prefabs/Groups/BLUFOR/Group_US_FireTeam.et) at its HQ #AR-Campaign_MapLocation_MOB (the faction holds no base with barracks) for task US_SeizeCampaignMilitaryBase_54; catalog price 300, supplies 1000 -> 700.
 [Stavka] HQ squads US: sq-US-1 moves on #AR-Campaign_MapLocation_Pier_Laruns for task US_SeizeCampaignMilitaryBase_54, 313 m away (from <...> to <...>, on navmesh).
 [Stavka] HQ squads US: sq-US-1 holds #AR-Campaign_MapLocation_Pier_Laruns.
-[Stavka] HQ squads USSR: no recruitment: the HQ, with no held barracks, has 100 supplies, below the price 300.
+[Stavka] HQ squads USSR: no recruitment: the HQ, with no held barracks, has 700 supplies, below the price 300 and the 470 it keeps.
 [Stavka] Capacity v1 f=US live=2 chars=8 tasks=1 assigned=2 moving=2 stuck=0 reached=0 captures=0 spawn_fail=0 refused_res=0 refused_cap=0 lost=0 wp_drop=0 orders=2 lag_ms=0
 ```
 
@@ -805,8 +840,8 @@ The acceptance run is in `mods/StavkaTools/README.md`, "AI squads".
 
 **What runs on 1.9.0.42 show** (offline `-server`, no network):
 
-- Both sides recruit at their HQ at 300 each until the HQ is below the price,
-  then stop.
+- Both sides recruit at their HQ at 300 each until the HQ is down to the price
+  and what it keeps, then stop.
 - Squads reach and take nearby Source bases (harbours, piers, docks). In one
   run US took Harbour Meaux and USSR took Pier Laruns and Fisherman's Bay; each
   owner change was the game's own.
