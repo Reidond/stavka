@@ -32,6 +32,8 @@ export type Call =
   | { readonly as: "grant" }
   /** The provider refuses the general's calls from now on, or answers them again. */
   | { readonly as: "model"; readonly refuses: boolean }
+  /** The model writes this as the debrief when the mission ends under a grant. */
+  | { readonly as: "debrief"; readonly markdown: string }
   /** A whole company of new squads joins the mission, and the game collects an order for each. */
   | { readonly as: "company" }
   /** The page has shown this text. */
@@ -68,6 +70,8 @@ export interface Trial {
   readonly commands: string[];
   /** The script entries that refuse the general. */
   refusals: ReadonlyArray<number>;
+  /** The script entry that writes the debrief. */
+  debriefs: ReadonlyArray<number>;
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -216,6 +220,7 @@ export const ownerTabHost = (
         tickId: 0,
         commands: [],
         refusals: [],
+        debriefs: [],
       };
       await until(trial, "the shell", (look) => look.text !== "");
       return trial;
@@ -257,6 +262,22 @@ export const ownerTabHost = (
                 },
               ])
             : [];
+          return true;
+        case "debrief":
+          await stack.clearScript(trial.debriefs);
+          trial.debriefs = await stack.scriptModelCalls([
+            {
+              model: TIERS["stavka/heavy"].model,
+              answer: {
+                status: 200,
+                json: {
+                  content: [{ type: "text", text: JSON.stringify({ markdown: call.markdown }) }],
+                  stop_reason: "end_turn",
+                  usage: { input_tokens: 10, output_tokens: 10 },
+                },
+              },
+            },
+          ]);
           return true;
         case "company":
           await company(trial);
@@ -311,7 +332,7 @@ export const ownerTabHost = (
     async close(trial) {
       await trial.tab.close();
       await trial.edge.close();
-      await trial.stack.clearScript(trial.refusals);
+      await trial.stack.clearScript([...trial.refusals, ...trial.debriefs]);
       if (trial.epoch === 0) return;
       await trial.stack.game("disconnect", {
         ...disconnect(trial.epoch, "trial_over"),

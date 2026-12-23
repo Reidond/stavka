@@ -38,12 +38,17 @@ to start, stop or restart the server, 75 s for a probe and 225 s for a save of t
 the controls can be used again. A write whose answer was lost, by the limit or by a broken
 connection, is never called failed: the page says that the change may still have been made.
 
-## Decisions and commands
+## Decisions, commands and the debrief
 
 The Decisions and Commands tabs show the lists of the live read. When the mission has more than they
 hold, the tab's count ends in `+`, the foot of the list says that it is cut, and `Older`, `Newer` and
 `Newest` turn the pages of the whole log. A page of the log is read once and does not change while it
 is open. The Decisions tab can show one decider at a time.
+
+A model writes the debrief from what the game and its players wrote, so it is not trusted.
+`src/ui/markdown.ts` reads headings, emphasis, lists, quotes, code and tables into plain values, and
+`src/ui/kit/markdown.tsx` shows them with the app's own elements. Links, images and raw HTML stay the
+text they are written as: nothing in a debrief can be followed, loaded or run.
 
 ## Command line
 

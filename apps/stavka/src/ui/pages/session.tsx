@@ -26,6 +26,7 @@ import { cn, label, type Tone } from "../kit/cn";
 import { Badge, Bar, Empty, FailureBanner, LoadingPane } from "../kit/feedback";
 import { segment, Segmented } from "../kit/form";
 import { PageHeader, Pane, Panel, Table } from "../kit/layout";
+import { Markdown } from "../kit/markdown";
 import { finalView, type LiveView, liveView } from "../live-view";
 import { RouteLink } from "../router";
 import {
@@ -398,9 +399,9 @@ function Debrief(props: {
             <FailureBanner title="The debrief was not rewritten" error={rewrite.error} />
           </div>
         )}
-        <pre className="m-0 min-h-0 flex-1 overflow-auto overscroll-contain p-3 font-sans text-sm/5 whitespace-pre-wrap text-fg">
-          {markdown}
-        </pre>
+        <div className="relative min-h-0 flex-1 overflow-auto overscroll-contain p-3">
+          <Markdown text={markdown} />
+        </div>
       </div>
     );
   }
