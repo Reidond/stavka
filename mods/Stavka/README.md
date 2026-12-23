@@ -1030,15 +1030,19 @@ A task is cancelled through the game only while the live seat is Stavka's.
 A stuck step ends after 240 s, and so does any build with 240 s of control
 (paused time excluded) and no real progress: a stage advance, a new closest
 approach or a build value gain, whatever the reasons or comings and goings in
-between. Before placement that gives the site up: the game cancels the task,
-and options come back after a 300 s back-off; 30 s when the truck source
-reported `unreachable`, since the truck and the squad are sound and free for
-another site. A site is barred for the match at once when it failed itself
-(no way to it, or nothing gained there for 240 s). A crew or a truck that
-failed on the way says nothing about the site, so that bars it only the
-second time. A delivery that ended because the seat was taken or lent counts as
-no failure at all: once the seat is back its task is cancelled, and options
-come back at once.
+between. Before placement that gives the site up: the game cancels the task, and
+options come back after a 300 s back-off; 30 s when the truck source reported
+`unreachable`, since the truck and the squad are sound and free for another
+site. A site is barred for the match at once when it failed itself (no way to
+it, or nothing gained there for 240 s). A crew or a truck that failed on the way
+says nothing about the site, so that bars it only the second time. A player who
+gets into the truck or takes the crew before the layout is placed is no failure
+at all: the task stays, and another truck and crew are asked for. When none can
+be had for 60 s the task is cancelled, and options come back as soon as a truck
+is free again; the third time at one task they come back after 300 s, so a
+player cannot make Stavka buy crews without end. A delivery that ended because
+the seat was taken or lent counts as no failure at all: once the seat is back
+its task is cancelled, and options come back at once.
 
 **A paid layout and its crews.** Once the layout is paid for, a crew that got
 nowhere, was lost or was taken by a player is not the end of the build. The
@@ -1048,7 +1052,8 @@ with nothing placed or charged again: another idle squad or one recruited
 through the usual gates, and the same squad only when neither can be had.
 Without any squad it is asked again; nothing else could be built without one
 either. While a player may be at work there (the signs below) no new crew is
-sent. Three crews in a row that add no build value give the layout up. The
+sent; a player who is only near it, or only sits in such a truck, holds the crew
+up for 240 s at most, since it works on the same layout. Three crews in a row that add no build value give the layout up. The
 server console then says what is lost: the supplies paid and the build value
 reached. The layout stays for a player to finish, the site is barred, and the
 game cancels the task, so another Establish can be chosen after the back-off.
@@ -1068,7 +1073,7 @@ the loss of the seat stopped, by what stands there:
 | State of the task                       | What Stavka does                                                                       |
 | --------------------------------------- | -------------------------------------------------------------------------------------- |
 | The game ended it during the hold       | Nothing                                                                                |
-| A player may be at work on it           | Leaves it alone and looks again every second                                           |
+| A player may be at work on it           | Leaves it alone and looks again every second (at a paid layout at most 240 s, above)   |
 | Nothing placed                          | Cancels it through the game; Establish options are listed again once the truck is free |
 | A paid layout stands                    | Leases a squad and builds the same layout on; nothing is placed or charged             |
 | The paid layout was given up            | Cancels the task; the layout stays                                                     |
@@ -1108,7 +1113,10 @@ Everything comes from the game:
   headquarters at match start (`SCR_CampaignMilitaryBaseComponent`
   `SpawnStartingVehicles`; `Ural4320_engineer_filled.et` or
   `M923A1_engineer_MERDC_filled.et`, 800 supplies in its box). It is used only
-  while it is intact, nobody is in it, no player owns it
+  while it is intact, nobody is in it, no living player stands within 15 m of
+  it when it is chosen, it stands within 150 m of its headquarters or within
+  50 m of where Stavka last stopped it (anywhere else somebody drove it, perhaps
+  with a load of their own), no player owns it
   (`SCR_VehicleSpawnProtectionComponent`) and the game's transport groups have
   not selected it (`SCR_SuppliesTransportSystem`). Nothing is bought: the depot
   (`SCR_CatalogEntitySpawnerComponent.GetRequestState`) refuses a requester that
@@ -1247,9 +1255,11 @@ A delivery that cannot happen is reported once per task
 `stuck` (jammed for good, or one new move after 120 s without 10 m of progress,
 renewed only by real progress toward the goal, then given up; three boarding
 tries of at most 180 s each, a recovery try after a stock `STUCK` ending
-early on 30 s of idle evidence, below) or `lost` (destroyed, gone, a player got in or owns it, or the game's
+early on 30 s of idle evidence, below), `lost` (destroyed, gone, or the game's
 transport groups selected it; checked every second and, through `Usable()`, by
-construction right before it places the HQ). Construction cancels
+construction right before it places the HQ) or `player` (a player got into the
+truck, owns it, or took the squad). After `player` construction keeps the task
+and asks once more (`Done("again")`, then `Want()`). Otherwise it cancels
 that task with the game's own cancel and lists no Establish option until
 `Ready()` is true again.
 
