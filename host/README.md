@@ -199,7 +199,7 @@ implementation of the run and one result document.
 | | `host/bin/mod-check` (`pnpm mod:check`) | The host agent (`host-agent check`, `POST /v1/checks`, the Host page) |
 |---|---|---|
 | Runs from | A developer machine, over SSH, or the host itself | The agent's container, or the app through the tunnel |
-| Playable addon | Synced from `mods/Stavka` to the run's own directory, and to `~/stavka/agent/sources`, first | `~/stavka/agent/sources` as synced last, or a named build |
+| Playable addon | Synced from `mods/Stavka`, or a pack (`--addon`), to the run's own directory, and to `~/stavka/agent/sources`, first | `~/stavka/agent/sources` as synced last, or a named build |
 | Development addon | Synced from `mods/StavkaTools` to the run's own directory, and to `~/stavka/agent/tools`, first | `~/stavka/agent/tools` as synced last, for a named build too |
 | Scenarios | Every scenario of the list below | Every scenario of the list below |
 | Time limit | The scenario's, unless `--timeout` is given | The scenario's |
@@ -330,6 +330,7 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--scenario stats --groups N --duration S` | Spawn N squads through the bridge and report the server's own `-logStats` figures |
 | `--timeout S` | Hard deadline. Through `pnpm mod:check` the default is the limit of the scenario (above); the script run directly defaults to 240 |
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |
+| `--addon DIR` | Check a pack of `pnpm mod:pack` in the place of `mods/Stavka`: `DIR` is the `Stavka` directory it made. `mods/StavkaTools` still comes from the checkout, as loose files. The agent's own checks keep the sources they had: a pack is not put into `~/stavka/agent/sources`. `source_hash` covers `.c`, `.gproj` and such files only, so for a pack it is the hash of `addon.gproj`; the pack's `manifest.json` is what tells one pack from another |
 | `--host NAME` | The game host's SSH name, or `local`, in the place of what `bin/game-host` finds |
 
 What a run does: rsync `mods/Stavka` and `mods/StavkaTools` to a fresh
