@@ -77,10 +77,6 @@ const log = (line) => appendFileSync(join(logs, "console.log"), line + "\\n");
 log("Initializing engine, version 193598");
 log("CLI Params: " + args.slice(2).join(" "));
 if (fault === "dies") process.exit(5);
-if (fault === "refuses") {
-  log("Packaging project failed");
-  process.exit(0);
-}
 const u32 = (value) => { const bytes = Buffer.alloc(4); bytes.writeUInt32LE(value); return bytes; };
 const chunk = (tag, bytes) => { const size = Buffer.alloc(4); size.writeUInt32BE(bytes.length); return Buffer.concat([Buffer.from(tag), size, bytes]); };
 const named = (kind, name) => Buffer.concat([Buffer.from([kind, name.length]), Buffer.from(name)]);
@@ -116,7 +112,7 @@ mkdirSync(to, { recursive: true });
 writeFileSync(join(to, "data.pak"), chunk("FORM", body));
 writeFileSync(join(to, "resourceDatabase.rdb"), fault === "loses-index" ? "" : listed.join("\\0"));
 cpSync(join(from, "addon.gproj"), join(to, "addon.gproj"));
-log("Packaging project successful");
+log("Packaging project " + (fault === "refuses" ? "failed" : "successful"));
 `;
 
 /** Copies to or from \`local:\`, a path in the operator's home, as rsync does with \`--archive\`. */
