@@ -38,14 +38,14 @@ Support for other operators is planned for after 0.1 (PRODUCT.md, section 11).
 
 ## Done
 
-| What                                                                                                                                 | Where                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Test code and development files are out of the playable addon                                                                        | [workshop.md](workshop.md), "What ships"                           |
-| The addon packs with Workbench in a container on the game host, and the pack loads. The newest pack is `36d5b0b`, before that change | [host/README.md](../../host/README.md), "Packing for the Workshop" |
-| A stock `-config` server with BattlEye registers, and one real client joins it                                                       | [server.md](server.md), "What is proven"                           |
-| The next match in the same server process gets a commander (#173). Shown offline only                                                | [server.md](server.md), "After a match"                            |
-| The Host page reaches the game host with no public hostname (question S13)                                                           | [server.md](server.md), "Question S13"                             |
-| Workshop rules, terms and publishing steps, with sources                                                                             | [workshop.md](workshop.md)                                         |
+| What                                                                                                                                                | Where                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Test code and development files are out of the playable addon                                                                                       | [workshop.md](workshop.md), "What ships"                           |
+| `pnpm mod:pack` packs the addon with Workbench in a container on the game host, and the pack loads. The newest pack is `f48a2eb`, without test code | [host/README.md](../../host/README.md), "Packing for the Workshop" |
+| A stock `-config` server with BattlEye registers, and one real client joins it                                                                      | [server.md](server.md), "What is proven"                           |
+| The next match in the same server process gets a commander (#173). Shown offline only                                                               | [server.md](server.md), "After a match"                            |
+| The Host page reaches the game host with no public hostname (question S13)                                                                          | [server.md](server.md), "Question S13"                             |
+| Workshop rules, terms and publishing steps, with sources                                                                                            | [workshop.md](workshop.md)                                         |
 
 ## Prepared
 
@@ -66,9 +66,10 @@ reaches it ([host/README.md](../../host/README.md), "Where the commands run").
 2. `pnpm mod:check`, then `pnpm mod:deploy`. The live server runs the addon of
    `6c9e3fc` (23 December). Its configuration does not change
    ([server.md](server.md), "The live server and the next deploy").
-3. Pack the release commit and run the packed checks
+3. Pack the release commit with `pnpm mod:pack` and run the packed checks
    ([host/README.md](../../host/README.md), "Packing for the Workshop"). The game
-   client's container must be running with Steam signed in.
+   client's container must be running with Steam signed in, so this cannot run in
+   CI.
 
 ## Needs the owner
 
