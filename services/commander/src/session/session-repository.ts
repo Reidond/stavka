@@ -4,6 +4,7 @@ import { Context, Data, Effect, Layer, Schema } from "effect";
 
 import type { SqlExecutor, SqlRow, SqlValue } from "../storage/sql";
 import {
+  type CommandCount,
   type CommandRecord,
   type CommandStatus,
   DebriefDoc,
@@ -97,8 +98,20 @@ export interface SessionRepositoryShape {
   readonly listCommandsOfDecisions: (
     decisionIds: ReadonlyArray<string>,
   ) => Read<ReadonlyArray<CommandRecord>>;
-  /** Every command of one epoch, oldest first. */
-  readonly listCommandsOfEpoch: (epoch: number) => Read<ReadonlyArray<CommandRecord>>;
+  /**
+   * What became of the epoch's commands that none of these decisions gave,
+   * counted: a long mission has more of them than an object can hold in memory.
+   * Only `reasons` are told apart, any other reads `null`: many name a task.
+   * `named` are those of `commandIds`.
+   */
+  readonly countOtherCommands: (
+    epoch: number,
+    decisionIds: ReadonlyArray<string>,
+    apart: {
+      readonly reasons: ReadonlyArray<string>;
+      readonly commandIds: ReadonlyArray<string>;
+    },
+  ) => Read<ReadonlyArray<CommandCount & { readonly named: boolean }>>;
 
   readonly saveDecision: (record: DecisionRecord) => Read<void>;
   readonly findDecision: (id: string) => Read<DecisionRecord | null>;
@@ -569,12 +582,31 @@ export const makeSessionRepository = (
               ),
           ),
         ),
-      listCommandsOfEpoch: (epoch) =>
+      countOtherCommands: (epoch, decisionIds, { reasons, commandIds }) =>
         run(
-          "list commands of epoch",
-          "SELECT * FROM commands WHERE mission_epoch = ? ORDER BY seq",
+          "count other commands",
+          `SELECT status, told, named, COUNT(*) AS times FROM (
+             SELECT seq, status,
+               CASE WHEN reason IN (SELECT value FROM json_each(?)) THEN reason END AS told,
+               command_id IN (SELECT value FROM json_each(?)) AS named
+             FROM commands
+             WHERE mission_epoch = ?
+               AND (decision_id IS NULL OR decision_id NOT IN (SELECT value FROM json_each(?)))
+           ) GROUP BY status, told, named ORDER BY MIN(seq)`,
+          JSON.stringify(reasons),
+          JSON.stringify(commandIds),
           epoch,
-        ).pipe(Effect.map((rows) => rows.map(toCommand))),
+          JSON.stringify(decisionIds),
+        ).pipe(
+          Effect.map((rows) =>
+            rows.map((row) => ({
+              status: text(row, "status") as CommandStatus,
+              reason: textOrNull(row, "told"),
+              named: Number(row["named"]) === 1,
+              times: Number(row["times"]),
+            })),
+          ),
+        ),
 
       saveDecision: (record) =>
         run(
