@@ -9,19 +9,27 @@ export type Base = (typeof OBJECTIVES)[number]["id"];
 
 /** What the game says of a base instead of its row in `OBJECTIVES`. */
 export type Bases = Partial<
-  Record<Base, { readonly status?: "friendly" | "enemy"; readonly capturable?: boolean }>
+  Record<
+    Base,
+    {
+      readonly status?: "friendly" | "enemy" | "neutral";
+      readonly capturable?: boolean;
+      readonly capture_progress?: number;
+    }
+  >
 >;
 
 /** The next full tick with these changes to the bases. */
 export const report = (game: Game, says: Report, bases: Bases = {}): Call => {
   const call = full(game, says) as Extract<Call, { as: "game" }>;
   const objectives = OBJECTIVES.map((base) => {
-    const { status, capturable } = { ...base, ...bases[base.id] } as {
+    const { status, capturable, capture_progress } = { ...base, ...bases[base.id] } as {
       readonly status: string;
       readonly capturable?: boolean;
+      readonly capture_progress: number;
     };
     // The addon says `capturable` only of a base the faction does not hold.
-    const { id, name, position, capture_progress } = base;
+    const { id, name, position } = base;
     const row = { id, name, position, status, capture_progress };
     return status === "friendly" || capturable === undefined ? row : { ...row, capturable };
   });
