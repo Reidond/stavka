@@ -92,6 +92,8 @@ export interface Snap {
   readonly scripted: ReadonlyArray<TakenCall>;
   /** Every match so far by its epoch, as the owner opens it, in a host made with `matches`. */
   readonly matches: Readonly<Record<number, HttpReply>>;
+  /** The epochs of the list of matches that are over, read two at a time to its end, in such a host. */
+  readonly listed: ReadonlyArray<number>;
   /** Every faction's view, by faction, in a host of several factions; the first is also above. */
   readonly sides: Readonly<Record<string, { readonly detail: unknown; readonly debrief: unknown }>>;
 }
@@ -198,6 +200,23 @@ const openMatches = async (trial: Trial, detail: unknown): Promise<Snap["matches
   );
 };
 
+const listMatches = async (trial: Trial, detail: unknown): Promise<ReadonlyArray<number>> => {
+  if (!trial.opensMatches || detail === null) return [];
+  const epochs: number[] = [];
+  for (let before: number | null = null; ;) {
+    const from: string = before === null ? "" : `&before=${before}`;
+    const page = await trial.stack.operator("GET", `${sessionPath(trial)}/matches?limit=2${from}`);
+    if (page.status !== 200) return epochs;
+    const { matches, next } = page.body as {
+      readonly matches: ReadonlyArray<{ readonly mission_epoch: number }>;
+      readonly next: number | null;
+    };
+    epochs.push(...matches.map((match) => match.mission_epoch));
+    if (next === null) return epochs;
+    before = next;
+  }
+};
+
 const observe = async (trial: Trial): Promise<Snap> => {
   const [views, scripted] = await Promise.all([
     Promise.all(trial.factions.map((faction) => observeSide(trial, faction))),
@@ -208,6 +227,7 @@ const observe = async (trial: Trial): Promise<Snap> => {
     ...first,
     scripted,
     matches: await openMatches(trial, first.detail),
+    listed: await listMatches(trial, first.detail),
     resendDue: trial.stack.now() - trial.openedAt >= RESEND_MS,
     sides: Object.fromEntries(
       trial.factions.map((faction, index) => [
@@ -235,7 +255,7 @@ const progress = async (trial: Trial): Promise<string> => {
  * variables for this test's stack. A test that declares the fake service
  * `llm` gets every model call of the trial as an open call on it. `moves`: a
  * test can move the clock of the stack forward. `matches`: every look opens
- * every match of the session, too.
+ * every match of the session and reads their list, too.
  */
 export const stavkaHost = (
   commanderVars: Readonly<Record<string, string>> = {},

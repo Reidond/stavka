@@ -21,6 +21,10 @@ import {
   EndMissionRequest,
   ForgottenSession,
   GrantRequest,
+  MatchDetail,
+  MatchListQuery,
+  MatchPage,
+  MatchParams,
   ModeRequest,
   RewriteDebriefRequest,
   SessionDetail,
@@ -45,6 +49,12 @@ export const SessionNotFound = Schema.Struct({
 /** HTTP 404 of `getDecision`: no such session and faction, or no such decision in its log. */
 export const DecisionNotFound = Schema.Struct({
   code: Schema.Literals(["SESSION_NOT_FOUND", "DECISION_NOT_FOUND"]),
+  message: Schema.String,
+}).pipe(HttpApiSchema.status(404));
+
+/** HTTP 404 of `getMatch`: no such session and faction, or it keeps no match of that epoch. */
+export const MatchNotFound = Schema.Struct({
+  code: Schema.Literals(["SESSION_NOT_FOUND", "MATCH_NOT_FOUND"]),
   message: Schema.String,
 }).pipe(HttpApiSchema.status(404));
 
@@ -164,6 +174,17 @@ export const OperatorGroup = HttpApiGroup.make("operator").add(
     params: DecisionParams,
     success: DecisionDetail,
     error: [BadRequest, DecisionNotFound, Conflict, InternalError],
+  }),
+  HttpApiEndpoint.get("listMatches", `${session}/matches`, {
+    params: SessionParams,
+    query: MatchListQuery,
+    success: MatchPage,
+    error: operatorErrors,
+  }),
+  HttpApiEndpoint.get("getMatch", `${session}/matches/:mission_epoch`, {
+    params: MatchParams,
+    success: MatchDetail,
+    error: [BadRequest, MatchNotFound, Conflict, InternalError],
   }),
   HttpApiEndpoint.post("endMission", `${session}/end`, {
     params: SessionParams,

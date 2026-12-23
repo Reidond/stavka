@@ -6,6 +6,8 @@ import type {
   EndMissionRequest,
   ForgottenSession,
   GrantRequest,
+  MatchDetail,
+  MatchPage,
   RewriteDebriefRequest,
   SessionDetail,
   SessionList,
@@ -27,6 +29,7 @@ import type {
   CommandPageRequest,
   DecisionPageRequest,
   EngineError,
+  MatchPageRequest,
   SessionEngineShape,
 } from "../session/engine";
 
@@ -45,6 +48,8 @@ export type SessionCall =
   | { readonly op: "listDecisions"; readonly page: DecisionPageRequest }
   | { readonly op: "listCommands"; readonly page: CommandPageRequest }
   | { readonly op: "getDecision"; readonly decision_id: string }
+  | { readonly op: "listMatches"; readonly page: MatchPageRequest }
+  | { readonly op: "getMatch"; readonly mission_epoch: number }
   | { readonly op: "endMission"; readonly body: EndMissionRequest }
   | { readonly op: "rewriteDebrief"; readonly body: RewriteDebriefRequest }
   | { readonly op: "forgetSession" };
@@ -63,6 +68,8 @@ export interface SessionReplies {
   readonly listDecisions: DecisionPage;
   readonly listCommands: CommandPage;
   readonly getDecision: DecisionDetail;
+  readonly listMatches: MatchPage;
+  readonly getMatch: MatchDetail;
   readonly endMission: SessionSummary;
   readonly rewriteDebrief: Debrief;
   readonly forgetSession: ForgottenSession;
@@ -73,6 +80,7 @@ export type CallError =
   | { readonly code: "BAD_REQUEST"; readonly message: string }
   | { readonly code: "SESSION_NOT_FOUND"; readonly message: string }
   | { readonly code: "DECISION_NOT_FOUND"; readonly message: string }
+  | { readonly code: "MATCH_NOT_FOUND"; readonly message: string }
   | { readonly code: "SESSION_CONNECTED"; readonly message: string }
   | { readonly code: "STALE_EPOCH" | "TICK_REPLAYED" | "GRANT_REQUIRED"; readonly message: string }
   | { readonly code: "INTERNAL"; readonly message: string };
@@ -93,6 +101,8 @@ export const toCallError = (error: EngineError): CallError => {
       return { code: "SESSION_NOT_FOUND", message: error.message };
     case "DecisionNotFound":
       return { code: "DECISION_NOT_FOUND", message: error.message };
+    case "MatchNotFound":
+      return { code: "MATCH_NOT_FOUND", message: error.message };
     case "SessionConnected":
       return { code: "SESSION_CONNECTED", message: error.message };
     case "BadRequest":
@@ -136,6 +146,10 @@ export const runCall = (
         return engine.listCommands(call.page);
       case "getDecision":
         return engine.getDecision(call.decision_id);
+      case "listMatches":
+        return engine.listMatches(call.page);
+      case "getMatch":
+        return engine.getMatch(call.mission_epoch);
       case "endMission":
         return engine.endMission(call.body);
       case "rewriteDebrief":

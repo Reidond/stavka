@@ -4,9 +4,10 @@ import {
   DECISION_LIST_LIMITS,
   type DecisionEntry,
   type DecisionOrderDetail,
-  type EarlierMatch,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
+  type Match,
+  type MatchDetail,
   type ModelPause,
   type ReceiptEntry,
   type SessionDetail,
@@ -371,9 +372,15 @@ export const outcomeText = (
     : `${result} · winner ${outcome.winner_factions.join(", ")} · ${outcome.end_reason}`;
 };
 
-/** Over the log of an earlier match: which one it was, and how it ended. */
-export const earlierMatchText = (match: EarlierMatch): string =>
-  `Epoch ${match.mission_epoch} · ${match.map_name} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
+/**
+ * A match that is over, in one line: which one it was, and how it ended. Of a
+ * match without a map an older Commander kept only the debrief, so nothing is
+ * said of what the game reported.
+ */
+export const matchText = (match: Match): string =>
+  match.map_name === null
+    ? `Epoch ${match.mission_epoch} · only its debrief was kept`
+    : `Epoch ${match.mission_epoch} · ${match.map_name} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
 
 /** Above the native task table: a created task is not evidence that anyone carried it out. */
 export const HQ_EXECUTION_NOT_REPORTED =
@@ -1105,6 +1112,22 @@ export const refusalNotice = (summary: Pick<SessionSummary, "refusal">) => {
   };
 };
 
+/** Under the title of a match's timeline: what of it is not there; `null` when all of it is. */
+export const timelineGapText = ({ timeline }: Pick<MatchDetail, "timeline">): string | null =>
+  timeline === undefined
+    ? "Not kept for this match."
+    : timeline.facts.length === 0
+      ? "The game reported nothing."
+      : timeline.left_out === 0
+        ? null
+        : `${timeline.left_out} older ${timeline.left_out === 1 ? "entry is" : "entries are"} left out.`;
+
+/** Of a match without a debrief: why, and whether the model can still write one. */
+export const noDebriefText = ({ rewritable }: Pick<Debrief, "rewritable">): string =>
+  rewritable === true
+    ? "No debrief: the game never ended this match, and it went away without an AI grant or a decision. The model can write one from the log."
+    : "No debrief: the match is still being played, or what one is written from was not kept.";
+
 const DEBRIEF_CAUSES = {
   mission_ended: "Written when the game reported the end of the mission.",
   operator: "Written when the owner ended the mission.",
@@ -1112,9 +1135,13 @@ const DEBRIEF_CAUSES = {
   timed_out: "Interim: written when ticks stopped arriving.",
 } as const;
 
-/** Which mission a debrief is of, why it was written, and whether a later one will replace it. */
+/**
+ * Which mission a debrief is of, why it was written, and whether a later one
+ * will replace it. `opened`: it is shown with the match it is of.
+ */
 export const debriefCauseText = (
   debrief: Pick<Debrief, "cause" | "earlier_mission_epoch">,
+  opened = false,
 ): string | null => {
   const { cause, earlier_mission_epoch: earlier } = debrief;
   const interim = cause === "disconnected" || cause === "timed_out";
@@ -1123,7 +1150,9 @@ export const debriefCauseText = (
       ? null
       : `Of an earlier mission, epoch ${earlier}: the current one has no debrief yet.`,
     cause === undefined ? null : DEBRIEF_CAUSES[cause],
-    interim && earlier === undefined ? "Ending the mission writes the final debrief." : null,
+    interim && earlier === undefined && !opened
+      ? "Ending the mission writes the final debrief."
+      : null,
   ].filter((part) => part !== null);
   return parts.length === 0 ? null : parts.join(" ");
 };
@@ -1185,7 +1214,7 @@ export const debriefWriterText = (
   }
 };
 
-/** What the owner authorizes by having the model rewrite a debrief. */
+/** What the owner authorizes by having the model write or rewrite a debrief. */
 export const REWRITE_TEXT =
   "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
 

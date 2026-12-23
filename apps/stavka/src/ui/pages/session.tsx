@@ -1,4 +1,5 @@
 import type {
+  Debrief as DebriefRead,
   DecisionEntry,
   ReceiptEntry,
   SessionDetail,
@@ -47,7 +48,6 @@ import {
   decisionsCutText,
   decisionsTabLabel,
   earlierEpoch,
-  earlierMatchText,
   HQ_OPTION_COLUMNS,
   HQ_TASK_COLUMNS,
   hqOptionRows,
@@ -57,9 +57,11 @@ import {
   grantGoesOn,
   hqControl,
   hqTaskRows,
+  matchText,
   modeWord,
   HQ_EXECUTION_NOT_REPORTED,
   nativeHqOf,
+  noDebriefText,
   olderDecisions,
   orderOutcomeText,
   playerHeldCount,
@@ -67,10 +69,11 @@ import {
   playersText,
   REWRITE_TEXT,
   squadControl,
+  timelineGapText,
   triggerText,
 } from "../session-view";
 
-type Tab = "decisions" | "receipts" | "debrief" | "log";
+type Tab = "decisions" | "receipts" | "debrief" | "log" | "matches";
 
 const outcomeTone: Record<DecisionEntry["orders"][number]["outcome"], Tone> = {
   rejected: "red",
@@ -358,10 +361,82 @@ function DecisionList(props: {
   );
 }
 
+/**
+ * Who or what wrote a debrief that has text, and what the owner can do with
+ * it: have the model rewrite it once, and export it. Both name the match the
+ * debrief is of, which need not be the one the session is in by now.
+ */
+function DebriefBar(props: {
+  readonly sessionId: string;
+  readonly faction: string;
+  readonly debrief: DebriefRead;
+  /** The mission epoch of the match it is shown with; absent on the Debrief tab. */
+  readonly match?: number;
+  readonly onRewritten: () => void;
+}) {
+  const { debrief } = props;
+  const { mission_epoch: epoch = props.match, model } = debrief;
+  const none = debrief.status === "unavailable";
+  // The owner's own authorization of one stavka/heavy call, outside any grant.
+  const rewrite = useAction(
+    (api, mission_epoch: number) =>
+      api.sessions.rewriteDebrief({
+        params: { session_id: props.sessionId, faction: props.faction },
+        payload: { mission_epoch },
+      }),
+    props.onRewritten,
+  );
+  const cause = debriefCauseText(debrief, props.match !== undefined);
+  const rewritable = epoch !== undefined && model === null && debrief.rewritable === true;
+  const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export${epoch === undefined ? "" : `?mission_epoch=${epoch}`}`;
+  return (
+    <>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-2 text-xs text-fg-muted">
+        <span>
+          {none
+            ? noDebriefText(debrief)
+            : `${debriefWriterText(debrief)} Written ${dateTime(debrief.written_at_ms)}`}
+          {cause === null ? "" : `. ${cause}`}
+          {rewritable ? (
+            <span className="mt-1 block">
+              {none ? "" : "The model can rewrite it. "}
+              {REWRITE_TEXT}
+            </span>
+          ) : null}
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          {rewritable ? (
+            <Button
+              size="sm"
+              loading={rewrite.pending}
+              disabled={rewrite.pending}
+              onClick={() => void rewrite.run(epoch)}
+            >
+              {none ? "Write" : "Rewrite"} the debrief with the model
+            </Button>
+          ) : null}
+          {debrief.status === "ready" ? (
+            <Button size="sm" render={<a href={href} download />}>
+              Export Markdown
+            </Button>
+          ) : null}
+        </span>
+      </div>
+      {rewrite.error === undefined ? null : (
+        <div className="shrink-0 px-3 pt-2">
+          <FailureBanner
+            title={`The debrief was not ${none ? "written" : "rewritten"}`}
+            error={rewrite.error}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
 function Debrief(props: {
   readonly sessionId: string;
   readonly faction: string;
-  readonly epoch: number;
   readonly ended: boolean;
 }) {
   const params = { session_id: props.sessionId, faction: props.faction };
@@ -371,12 +446,6 @@ function Debrief(props: {
     `debrief/${props.sessionId}/${props.faction}/${String(props.ended)}`,
     (api) => api.sessions.debrief({ params }),
     10_000,
-  );
-  // The owner's own authorization of one stavka/heavy call, outside any grant.
-  const rewrite = useAction(
-    (api, _input: null) =>
-      api.sessions.rewriteDebrief({ params, payload: { mission_epoch: props.epoch } }),
-    debrief.refresh,
   );
   if (debrief.loading) return <LoadingPane />;
   if (debrief.data === undefined) {
@@ -388,45 +457,17 @@ function Debrief(props: {
       </div>
     );
   }
-  const { status, markdown, model, written_at_ms: writtenAt } = debrief.data;
-  const cause = debriefCauseText(debrief.data);
-  const rewritable = model === null && debrief.data.rewritable === true;
+  const { status, markdown } = debrief.data;
   // A failed debrief still has text: the decision log, laid out without a model.
   if ((status === "ready" || status === "failed") && markdown !== null) {
-    const href = `/api/operator/sessions/${encodeURIComponent(props.sessionId)}/factions/${encodeURIComponent(props.faction)}/debrief/export`;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-3 py-2 text-xs text-fg-muted">
-          <span>
-            {debriefWriterText(debrief.data)} Written {dateTime(writtenAt)}
-            {cause === null ? "" : `. ${cause}`}
-            {rewritable ? (
-              <span className="mt-1 block">The model can rewrite it. {REWRITE_TEXT}</span>
-            ) : null}
-          </span>
-          <span className="flex shrink-0 items-center gap-2">
-            {rewritable ? (
-              <Button
-                size="sm"
-                loading={rewrite.pending}
-                disabled={rewrite.pending}
-                onClick={() => void rewrite.run(null)}
-              >
-                Rewrite the debrief with the model
-              </Button>
-            ) : null}
-            {status === "ready" ? (
-              <Button size="sm" render={<a href={href} download />}>
-                Export Markdown
-              </Button>
-            ) : null}
-          </span>
-        </div>
-        {rewrite.error === undefined ? null : (
-          <div className="shrink-0 px-3 pt-2">
-            <FailureBanner title="The debrief was not rewritten" error={rewrite.error} />
-          </div>
-        )}
+        <DebriefBar
+          sessionId={props.sessionId}
+          faction={props.faction}
+          debrief={debrief.data}
+          onRewritten={debrief.refresh}
+        />
         <div className="relative min-h-0 flex-1 overflow-auto overscroll-contain p-3">
           <Markdown text={markdown} />
         </div>
@@ -475,13 +516,10 @@ function Notes(props: { readonly notes: ReadonlyArray<SessionNote> }) {
   );
 }
 
-/**
- * The session's own notes: mode changes with their cause, grants, disconnects.
- * Below this match's, each earlier match with its result and its notes.
- */
-function SessionLog(props: { readonly detail: Pick<SessionDetail, "notes" | "earlier_matches"> }) {
-  const { notes = [], earlier_matches: earlier = [] } = props.detail;
-  if (notes.length === 0 && earlier.length === 0) {
+/** The session's own notes on this match: mode changes with their cause, grants, disconnects. */
+function SessionLog(props: { readonly notes: ReadonlyArray<SessionNote> }) {
+  const { notes } = props;
+  if (notes.length === 0) {
     return (
       <Empty
         title="Nothing logged yet"
@@ -492,14 +530,167 @@ function SessionLog(props: { readonly detail: Pick<SessionDetail, "notes" | "ear
   return (
     <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
       <Notes notes={notes} />
-      {earlier.map((match) => (
-        <section key={match.mission_epoch}>
-          <div className="border-y border-line px-3 py-2">
-            <SectionLabel>{earlierMatchText(match)}</SectionLabel>
+    </div>
+  );
+}
+
+/** Where the operator is in the session's matches. */
+interface MatchPlace {
+  /** The pages gone back from the newest, each by the `before` it was read with. */
+  readonly trail: ReadonlyArray<number>;
+  /** The mission epoch of the match that is open. */
+  readonly open: number | null;
+  /** The match last opened: the keyboard goes back to its row. */
+  readonly last: number | null;
+}
+
+/** One match that is over: its debrief, what the game reported of it, and its log. */
+function MatchView(props: {
+  readonly sessionId: string;
+  readonly faction: string;
+  readonly epoch: number;
+  readonly onClose: () => void;
+}) {
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => back.current?.focus(), []);
+  // Its debrief can still be with the model, so the view keeps checking.
+  const match = usePolled(
+    `match/${props.sessionId}/${props.faction}/${props.epoch}`,
+    (api) =>
+      api.sessions.match({
+        params: {
+          session_id: props.sessionId,
+          faction: props.faction,
+          mission_epoch: props.epoch,
+        },
+      }),
+    10_000,
+  );
+  const { data } = match;
+  const gap = data === undefined ? null : timelineGapText(data);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-3 py-1.5">
+        <Button ref={back} size="sm" onClick={props.onClose}>
+          All matches
+        </Button>
+        <SectionLabel>{data === undefined ? `Epoch ${props.epoch}` : matchText(data)}</SectionLabel>
+      </div>
+      {data === undefined ? (
+        match.error === undefined ? (
+          <LoadingPane />
+        ) : (
+          <div className="p-3">
+            <ReadFailure title="This match could not be read" read={match} />
           </div>
-          <Notes notes={match.notes} />
-        </section>
-      ))}
+        )
+      ) : (
+        <div className="relative min-h-0 flex-1 overflow-auto overscroll-contain">
+          <section aria-label="Debrief">
+            <DebriefBar
+              sessionId={props.sessionId}
+              faction={props.faction}
+              debrief={data.debrief}
+              match={data.mission_epoch}
+              onRewritten={match.refresh}
+            />
+            {data.debrief.markdown === null ? null : (
+              <div className="border-b border-line p-3">
+                <Markdown text={data.debrief.markdown} />
+              </div>
+            )}
+          </section>
+          <section aria-label="What the game reported">
+            <div className="border-b border-line px-3 py-2">
+              <SectionLabel>What the game reported</SectionLabel>
+              {gap === null ? null : <p className="mx-0 mt-1 mb-0 text-xs text-fg-muted">{gap}</p>}
+            </div>
+            <Notes notes={data.timeline?.facts ?? []} />
+          </section>
+          <section aria-label="Log">
+            <div className="border-y border-line px-3 py-2">
+              <SectionLabel>Log</SectionLabel>
+            </div>
+            <Notes notes={data.notes} />
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The matches of the session that are over, newest first, a page at a time. */
+function Matches(props: {
+  readonly sessionId: string;
+  readonly faction: string;
+  readonly epoch: number;
+  readonly ended: boolean;
+  readonly place: MatchPlace;
+  readonly onPlace: (change: Partial<MatchPlace>) => void;
+}) {
+  const { place, onPlace } = props;
+  const { trail, last } = place;
+  const before = trail.at(-1);
+  // Read again when a match ends or the next one begins.
+  const page = usePolled(
+    `matches/${props.sessionId}/${props.faction}/${before ?? ""}/${props.epoch}/${String(props.ended)}`,
+    (api) =>
+      api.sessions.matches({
+        params: { session_id: props.sessionId, faction: props.faction },
+        query: before === undefined ? {} : { before },
+      }),
+  );
+  const row = useRef<HTMLButtonElement>(null);
+  const listed = page.data !== undefined;
+  useEffect(() => {
+    if (listed) row.current?.focus();
+  }, [listed]);
+  if (page.data === undefined) {
+    return page.error === undefined ? (
+      <LoadingPane />
+    ) : (
+      <div className="p-3">
+        <ReadFailure title="The matches could not be read" read={page} />
+      </div>
+    );
+  }
+  const { matches, next } = page.data;
+  if (matches.length === 0 && before === undefined) {
+    return (
+      <Empty
+        title="No match is over yet"
+        description="Each match of this session stays here once it is over: how it ended, its debrief, what the game reported and its log."
+      />
+    );
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative min-h-0 flex-1 overflow-auto overscroll-contain">
+        <Rows label="Matches">
+          <ol className="m-0 list-none p-0">
+            {matches.map((match) => (
+              <li key={match.mission_epoch} className="border-b border-line last:border-b-0">
+                <RowButton
+                  ref={match.mission_epoch === last ? row : undefined}
+                  onClick={() => onPlace({ open: match.mission_epoch, last: match.mission_epoch })}
+                  className="flex w-full cursor-pointer border-0 bg-transparent px-3 py-2 text-left font-sans text-sm text-fg -outline-offset-2 hover:bg-hover"
+                >
+                  {matchText(match)}
+                </RowButton>
+              </li>
+            ))}
+          </ol>
+        </Rows>
+      </div>
+      {before === undefined && next === null ? null : (
+        <Pager
+          of="matches"
+          text={next === null ? "Nothing older is kept." : "Older matches are on the next page."}
+          onNewest={before === undefined ? null : () => onPlace({ trail: [] })}
+          onNewer={before === undefined ? null : () => onPlace({ trail: trail.slice(0, -1) })}
+          onOlder={next === null ? null : () => onPlace({ trail: [...trail, next] })}
+        />
+      )}
     </div>
   );
 }
@@ -822,6 +1013,7 @@ const Workspace = memo(function Workspace(props: {
     show: null,
   });
   const [commandTrail, setCommandTrail] = useState<ReadonlyArray<string>>([]);
+  const [matchPlace, setMatchPlace] = useState<MatchPlace>({ trail: [], open: null, last: null });
   const [selection, setSelection] = useState<MapSelection | null>(null);
   const heldCount = playerHeldCount(detail.groups);
   const tabs: ReadonlyArray<{ readonly value: Tab; readonly label: string }> = [
@@ -829,6 +1021,7 @@ const Workspace = memo(function Workspace(props: {
     { value: "receipts", label: commandsTabLabel(detail) },
     { value: "debrief", label: "Debrief" },
     { value: "log", label: "Log" },
+    { value: "matches", label: "Matches" },
   ];
   const panel = "flex min-h-0 flex-1 flex-col";
 
@@ -912,12 +1105,30 @@ const Workspace = memo(function Workspace(props: {
           <Debrief
             sessionId={props.sessionId}
             faction={props.faction}
-            epoch={summary.mission_epoch}
             ended={summary.mission_ended}
           />
         </TabsPanel>
         <TabsPanel value="log" className={panel}>
-          <SessionLog detail={detail} />
+          <SessionLog notes={detail.notes ?? []} />
+        </TabsPanel>
+        <TabsPanel value="matches" className={panel}>
+          {matchPlace.open === null ? (
+            <Matches
+              sessionId={props.sessionId}
+              faction={props.faction}
+              epoch={summary.mission_epoch}
+              ended={summary.mission_ended}
+              place={matchPlace}
+              onPlace={(change) => setMatchPlace((now) => ({ ...now, ...change }))}
+            />
+          ) : (
+            <MatchView
+              sessionId={props.sessionId}
+              faction={props.faction}
+              epoch={matchPlace.open}
+              onClose={() => setMatchPlace((now) => ({ ...now, open: null }))}
+            />
+          )}
         </TabsPanel>
       </Tabs>
     </div>

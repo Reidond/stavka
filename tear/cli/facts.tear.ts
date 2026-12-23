@@ -54,7 +54,7 @@ const REFUSED = "tier stavka/heavy reached its daily spend cap of 5 USD";
 /** As many commands as a session lists, newest first; the place of the last is told apart from them. */
 const FULL = Array.from({ length: 200 }, (_, at) => ({ command_id: `c3-${240 - at}` }));
 
-/** Two matches played before the one that runs; the game reported no end of the first. */
+/** Two matches played before the one that runs; of the first an older Commander kept only the debrief. */
 const NIGHT = [
   {
     mission_epoch: 2,
@@ -66,9 +66,8 @@ const NIGHT = [
       own_result: "won",
       reported_at_ms: 1_700_000_000_000,
     },
-    notes: [{ at_ms: 1_699_999_000_000, text: "granted at ten" }],
   },
-  { mission_epoch: 1, map_name: "Everon", last_tick_at_ms: null, notes: [] },
+  { mission_epoch: 1, map_name: null, last_tick_at_ms: null, outcome: undefined },
 ];
 
 const OLDEST = "1700000000000-41";
@@ -198,27 +197,54 @@ const CASES: Readonly<Record<string, Case>> = {
   },
   "the matches before this one": {
     args: ["session", "matches", ...ONE],
-    told: answer(S, { earlier_matches: NIGHT }),
-    says: [
-      "Epoch 2 · Arland",
-      "Won · winner OPFOR · SCORE",
-      "granted at ten",
-      "Epoch 1",
-      "Not reported",
-    ],
-    never: ["AI granted by"],
+    told: answer(`${S}/matches`, { matches: NIGHT }),
+    says: ["Epoch 2 · Arland", "Won · winner OPFOR · SCORE", "Epoch 1 · only its debrief was kept"],
+    never: ["null", "--before", "Not reported"],
   },
-  "a session with matches before this one": {
-    args: ["session", "show", ...ONE],
-    told: answer(S, { earlier_matches: NIGHT }),
-    says: ["Earlier matches: 2", "stavka session matches"],
-    never: [],
+  "a page of matches": {
+    args: ["session", "matches", ...ONE, "--limit", "1"],
+    told: answer(`${S}/matches`, { matches: NIGHT.slice(0, 1), next: 2 }),
+    says: ["Epoch 2", "--before 2"],
+    never: ["Epoch 1"],
   },
   "the first match": {
     args: ["session", "matches", ...ONE],
+    told: answer(`${S}/matches`, { matches: [] }),
+    says: ["No match is over yet"],
+    never: ["Epoch"],
+  },
+  "one match": {
+    args: ["session", "match", ...ONE, "2"],
     told: [],
-    says: ["No earlier matches"],
+    says: [
+      "Epoch 2",
+      "Held the ridge",
+      "rewrite --epoch 2",
+      "Town: ours to enemy",
+      "granted at ten",
+    ],
     never: ["AI granted by"],
+  },
+  "a match that nothing ended": {
+    args: ["session", "match", ...ONE, "2"],
+    told: answer(`${S}/matches/2`, {
+      outcome: undefined,
+      debrief: {
+        status: "unavailable",
+        markdown: null,
+        model: null,
+        written_at_ms: null,
+        rewritable: true,
+      },
+    }),
+    says: ["Not reported", "never ended", "rewrite --epoch 2", "Town: ours to enemy"],
+    never: ["Written", "null", "undefined"],
+  },
+  "a match nothing but the debrief is left of": {
+    args: ["session", "match", ...ONE, "2"],
+    told: answer(`${S}/matches/2`, { ...NIGHT[1], timeline: undefined, notes: [] }),
+    says: ["Epoch 1", "Held the ridge", "Not kept"],
+    never: ["null", "undefined"],
   },
   "a cut list of the rules": {
     args: ["session", "decisions", ...ONE, "--actor", "rule"],

@@ -32,11 +32,17 @@ const ASKED = {
   revoke: { method: "DELETE", path: "{session}/grant" },
   "grant of an old epoch": grant(OLD),
   "end of an old epoch": { method: "POST", path: "{session}/end", body: { mission_epoch: OLD } },
-  "rewrite of an old epoch": {
+  "rewrite of an epoch that is not on record": {
     method: "POST",
     path: "{session}/debrief/rewrite",
     body: { mission_epoch: OLD },
   },
+  "rewrite of an epoch to come": {
+    method: "POST",
+    path: "{session}/debrief/rewrite",
+    body: { mission_epoch: EPOCH + 1 },
+  },
+  "unknown match": { method: "GET", path: `{session}/matches/${OLD}` },
   "model mode without a grant": { method: "PUT", path: "{session}/mode", body: { mode: "llm" } },
   "forget while the game is connected": { method: "DELETE", path: "{session}" },
   "unknown session": { method: "GET", path: `/sessions/no-such-session/factions/${FACTION}` },
@@ -48,7 +54,9 @@ const STALE = { status: 409, code: "STALE_EPOCH" };
 const REFUSED: Partial<Record<Asked, { readonly status: number; readonly code: string }>> = {
   "grant of an old epoch": STALE,
   "end of an old epoch": STALE,
-  "rewrite of an old epoch": STALE,
+  "rewrite of an epoch that is not on record": { status: 400, code: "BAD_REQUEST" },
+  "rewrite of an epoch to come": STALE,
+  "unknown match": { status: 404, code: "MATCH_NOT_FOUND" },
   "model mode without a grant": { status: 409, code: "GRANT_REQUIRED" },
   "forget while the game is connected": { status: 409, code: "SESSION_CONNECTED" },
   "unknown session": { status: 404, code: "SESSION_NOT_FOUND" },
