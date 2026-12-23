@@ -1,16 +1,33 @@
 // Pass 1. The production task (`AGENTS.md`, "Production deployment") in a
 // repository of its own, with a stand-in for `cf`. Whatever the operator did
 // to the checkout: only a clean commit of `main` is uploaded, to the three
-// services in order; a Build Output `cf` refuses stops the run before any
+// services in order, and only with credentials of the Cloudflare account that
+// serves production, wherever `cf` takes them from; a Build Output `cf` refuses stops the run before any
 // upload; and a run that stops part way says what each service runs then.
-import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
-import { type Call, deployment, type Fault, type Outcome, WORKERS } from "./support/deployment.ts";
+import {
+  ACCOUNT_ID,
+  type Call,
+  deployment,
+  DIRECTORIES,
+  DOMAIN,
+  type Elsewhere,
+  type Fault,
+  OTHER_PROFILE,
+  type Outcome,
+  WORKERS,
+} from "./support/deployment.ts";
 
 const FAULTS: ReadonlyArray<Fault> = WORKERS.flatMap((worker) => [
   { at: "output" as const, worker },
   { at: "upload" as const, worker },
 ]);
+
+const elsewhere = g.object({
+  in: g.element(WORKERS.map((worker) => DIRECTORIES[worker])),
+  is: g.element<Elsewhere["is"]>(["without-it", "namesake", "refused", "signed-out"]),
+});
 
 /** The checkout, as this trial's own steps left it. */
 interface State {
@@ -30,9 +47,19 @@ export default test<Call, State, { task: typeof task }>({
     choice<Call>({ as: "commit" }),
     choice<Call>({ as: "merge" }),
     choice<Call>({ as: "edit" }),
-    choice<Call>({ as: "deploy", dryRun: true, fault: null }),
-    choice<Call>({ as: "deploy", dryRun: false, fault: null }, 2),
-    ...FAULTS.map((fault) => choice<Call>({ as: "deploy", dryRun: false, fault })),
+    choice<Call>({ as: "deploy", dryRun: true, fault: null, elsewhere: null }),
+    choice<Call>({ as: "deploy", dryRun: false, fault: null, elsewhere: null }, 2),
+    ...FAULTS.map((fault) => choice<Call>({ as: "deploy", dryRun: false, fault, elsewhere: null })),
+    generated<Call>(
+      "deploy elsewhere",
+      g.object({
+        as: "deploy" as const,
+        dryRun: g.element([true, false] as const),
+        fault: g.constant(null),
+        elsewhere,
+      }) as never,
+      4,
+    ),
   ],
   act(w, call) {
     if (call.as === "commit") Object.assign(w.state, { merged: false, clean: true });
@@ -46,13 +73,21 @@ export default test<Call, State, { task: typeof task }>({
     const { exit, printed, uploads, head } = reply as Outcome;
     const said = `it exited ${String(exit)} and said: ${printed.trim().slice(-600)}`;
     const { merged, clean } = w.state;
+    const right = call.elsewhere === null;
+    assert(
+      right || uploads.length === 0,
+      "nothing-goes-to-another-account",
+      `uploaded ${uploads.map((upload) => upload.worker).join(", ")} although cf had ${JSON.stringify(call.elsewhere)}`,
+    );
+    assert(!printed.includes(ACCOUNT_ID), "no-account-id-is-printed", said);
     assert(
       uploads.length === 0 || (merged && clean),
       "only-a-clean-commit-of-main",
       `uploaded ${uploads.map((upload) => upload.worker).join(", ")} from a checkout that is ${merged ? "merged" : "not merged"} and ${clean ? "clean" : "dirty"}`,
     );
     // A dry run is allowed on any branch; it shows what a deployment of it would be.
-    const ready = clean && (merged || call.dryRun);
+    const committed = clean && (merged || call.dryRun);
+    const ready = committed && right;
     const failsAt = call.fault === null ? WORKERS.length : WORKERS.indexOf(call.fault.worker);
     const reached = !ready || call.dryRun || call.fault?.at === "output" ? 0 : failsAt;
     expect(uploads, "uploads-in-order-up-to-the-failure").toEqual(
@@ -63,6 +98,13 @@ export default test<Call, State, { task: typeof task }>({
       "exit-code-says-whether-it-deployed",
       said,
     );
+    if (committed && !right) {
+      assert(
+        printed.includes(DOMAIN) && printed.includes(OTHER_PROFILE),
+        "says-which-account-and-which-login",
+        said,
+      );
+    }
     if (!ready || call.fault?.at !== "upload") return;
     WORKERS.forEach((worker, index) => {
       const runs =

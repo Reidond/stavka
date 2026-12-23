@@ -2,8 +2,8 @@
 // command stays pending until the addon reports a terminal receipt", the
 // first terminal receipt is the order's end, with its reason, and an order
 // "sent without a receipt is resent" while its squad is still there. The
-// Commander waits 15 s (`commandResendMs`) for a receipt, and so does this
-// model, in the few trials that get to it.
+// Commander waits 15 s (`commandResendMs`) for a receipt; the model moves the
+// clock past them.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -16,7 +16,7 @@ type Act =
   | { readonly op: "full"; readonly set: number }
   /** A receipt for a command the game holds or has already answered. */
   | { readonly op: "receipt"; readonly id: string; readonly status: Receipt["status"] }
-  /** No reply gets through: twice, half of the 15 s passes without a tick. */
+  /** No reply gets through: the 15 s pass without a tick. */
   | { readonly op: "silence" };
 
 const SETS = [squads("g-alpha", "g-bravo", "g-charlie"), squads("g-alpha", "g-bravo")];
@@ -28,7 +28,7 @@ interface State {
   sent: { id: string; squad: string | null }[];
   /** What the game said of each: its last word, or its first terminal one. */
   said: Record<string, Receipt>;
-  silent: number;
+  silent: boolean;
 }
 
 /** The Commander closed the order itself: its squad is gone, and the game had not ended it. */
@@ -43,17 +43,16 @@ const closed = (
   !state.alive.includes(squad) &&
   !["completed", "failed"].includes(state.said[id]?.status ?? "");
 
-const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" });
+const stack = stavkaHost({ RULE_INTERVAL_SECONDS: "0.1" }, undefined, true);
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-order-receipts",
   maxSteps: 8,
   hosts: { stavka: stack },
-  state: () => ({ game: newGame(), alive: [], sent: [], said: {}, silent: 0 }),
+  state: () => ({ game: newGame(), alive: [], sent: [], said: {}, silent: false }),
   choices(w): Choice<Act>[] {
     const { state } = w;
-    if (state.silent === 1) return [choice<Act>({ op: "silence" })];
-    if (state.silent === 2) return SETS.map((_, set) => choice<Act>({ op: "full", set }));
+    if (state.silent) return SETS.map((_, set) => choice<Act>({ op: "full", set }));
     if (state.sent.length === 0) return [choice<Act>({ op: "full", set: 0 })];
     const open = state.sent.filter((one) => !closed(state, one));
     const out: Choice<Act>[] = open.slice(0, 3).flatMap(({ id }) => {
@@ -68,8 +67,8 @@ export default test<Act, State, { stavka: typeof stack }>({
   act(w, action) {
     const { state } = w;
     if (action.op === "silence") {
-      state.silent += 1;
-      w.hosts.stavka.send({ as: "wait", ms: 7_550 });
+      state.silent = true;
+      w.hosts.stavka.send({ as: "clock", seconds: 16 });
     } else if (action.op === "receipt") {
       // Each failure has its own reason, so the war room can be asked whose it shows.
       const reason = action.status === "failed" ? { reason: `engine_error_${w.step}` } : {};
@@ -91,8 +90,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       if (before === undefined || before === "accepted") state.said[receipt.command_id] = receipt;
     }
     const got = answered.commands.map((command) => command.command_id);
-    if (state.silent === 2) {
-      state.silent = 0;
+    if (state.silent) {
+      state.silent = false;
       for (const { id, squad } of state.sent) {
         const due = state.said[id] === undefined && (squad === null || state.alive.includes(squad));
         assert(
@@ -120,9 +119,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       if (said === undefined || closed(w.state, one)) continue;
       const row = ordered(detail).find((one) => one.command_id === id);
       assert(
-        row?.status === said.status && (row.reason ?? undefined) === said.reason,
+        row?.status === said.status &&
+          row.order.state === said.status &&
+          (row.reason ?? undefined) === said.reason,
         "the-first-end-of-an-order-stands",
-        `${id} shows ${String(row?.status)} (${String(row?.reason)}); the game said ${said.status} (${String(said.reason)})`,
+        `${id} shows ${String(row?.status)}, ${String(row?.order.state)} (${String(row?.reason)}); the game said ${said.status} (${String(said.reason)})`,
       );
     }
   },

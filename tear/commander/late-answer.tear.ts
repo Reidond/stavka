@@ -45,7 +45,7 @@ const stack = stavkaHost(GENERAL_ALWAYS_CALLS);
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-late-answer",
-  maxSteps: 10,
+  maxSteps: 8,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({ game: newGame(), seen: {}, epochAt: 0, late: null }),

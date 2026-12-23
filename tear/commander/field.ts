@@ -31,7 +31,7 @@ export const contact = (id: string, reportedBy: string, position: Vector3): Cont
 
 export interface GameEvent {
   readonly id: string;
-  readonly type: "group_control_lost" | "group_control_returned" | "group_destroyed";
+  readonly type: "casualty" | "group_control_lost" | "group_control_returned" | "group_destroyed";
   readonly timestamp: number;
   readonly significance: "notable" | "urgent";
   readonly group_id: string;

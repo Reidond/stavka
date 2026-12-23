@@ -1,7 +1,14 @@
 import { REVISION_VARIABLES, SHORT_COMMIT_LENGTH } from "@stavka/inference-api";
-import { Clock, Config, Console, Data, Effect, FileSystem, Option, Path } from "effect";
+import { Clock, Config, Console, Data, Effect, FileSystem, Option, Path, Schema } from "effect";
 
-import { captureOutput, type ProcessCommand, runCommand, runSequentially } from "./run";
+import {
+  type Answer,
+  captureAnswer,
+  captureOutput,
+  type ProcessCommand,
+  runCommand,
+  runSequentially,
+} from "./run";
 import { bundleWorker, writeBuildOutput } from "./worker-build";
 
 /** One Cloudflare service of the production deployment. */
@@ -209,6 +216,85 @@ export const credentialProblems = (present: {
       ];
 
 /**
+ * The origin production is reached at, and the Worker that serves it. A domain
+ * belongs to one Cloudflare account, so this also says which account the three
+ * services are meant for, without its id.
+ */
+const PRODUCTION_DOMAIN = "stavka.sands.red";
+const PRODUCTION_WORKER = "stavka-app";
+
+const FoundWorker = Schema.fromJsonString(
+  Schema.Struct({
+    references: Schema.Struct({
+      domains: Schema.Array(Schema.Struct({ hostname: Schema.String })),
+    }),
+  }),
+);
+const CfError = Schema.fromJsonString(
+  Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }),
+);
+const CfLogin = Schema.fromJsonString(
+  Schema.Struct({ profile: Schema.Struct({ name: Schema.String }) }),
+);
+
+/** The first line of what `cf` said went wrong, without an account's id. */
+const cfReason = (answer: Answer): string =>
+  Option.match(Schema.decodeUnknownOption(CfError)(answer.stderr.trim()), {
+    onNone: () => `cf exited ${answer.exitCode}`,
+    onSome: ({ error }) => (error.message.split("\n")[0] ?? "").replace(/[0-9a-f]{32}/gi, "<id>"),
+  });
+
+/** Why the account `cf` asked is not production's; `undefined` when it is. */
+export const accountProblem = (answer: Answer): string | undefined => {
+  if (answer.exitCode !== 0) return cfReason(answer);
+  const found = Schema.decodeUnknownOption(FoundWorker)(answer.stdout);
+  if (Option.isNone(found)) return `cf did not describe the Worker ${PRODUCTION_WORKER}`;
+  return found.value.references.domains.some(({ hostname }) => hostname === PRODUCTION_DOMAIN)
+    ? undefined
+    : `its Worker ${PRODUCTION_WORKER} does not serve that domain`;
+};
+
+/**
+ * Ask `cf`, in the directory each service is uploaded from, for the Worker that
+ * serves the production domain. `cf` picks its login and its account by that
+ * directory (an active profile, a `.env` file), so the answer is about the
+ * account the upload would go to.
+ */
+const accountProblems = (repositoryRoot: string, cf: string, withToken: boolean) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const problems: Array<string> = [];
+    for (const target of productionTargets) {
+      const ask = (label: string, ...args: ReadonlyArray<string>) =>
+        captureAnswer(path.join(repositoryRoot, target.directory), {
+          label,
+          executable: cf,
+          arguments: args,
+        });
+      const problem = accountProblem(
+        yield* ask("Ask for the production Worker", "workers", "get", PRODUCTION_WORKER),
+      );
+      if (problem === undefined) continue;
+      const login = withToken
+        ? "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID"
+        : yield* ask("Ask for the login", "auth", "whoami", "--json").pipe(
+            Effect.flatMap(({ stdout }) => Schema.decodeUnknownEffect(CfLogin)(stdout)),
+            Effect.match({
+              onFailure: () => "the cf login",
+              onSuccess: ({ profile }) => `the cf profile "${profile.name}"`,
+            }),
+          );
+      problems.push(`${target.directory}: cf uses ${login}, and there: ${problem}`);
+    }
+    return problems.length === 0
+      ? problems
+      : [
+          `production is the Cloudflare account that serves ${PRODUCTION_DOMAIN}, and cf would not upload every service to it`,
+          ...problems,
+        ];
+  });
+
+/**
  * Everything a deployed Worker is built from: the workspaces and the root
  * files that decide their dependencies and compilation. The addon, the game
  * host's files and an operator's own untracked files are not part of a Worker
@@ -305,8 +391,8 @@ export const parseDeployArguments = (
 
 /**
  * `pnpm run deploy:production`: check all three services are present and
- * configured as the contract requires and that the tree is a clean commit of
- * `main`; build, bundle and write each service's Build Output stamped with that
+ * configured as the contract requires, that the tree is a clean commit of
+ * `main`, and that `cf` would upload to the account that serves production; build, bundle and write each service's Build Output stamped with that
  * commit; have `cf` validate all three; then `cf deploy --prebuilt` them in
  * order. With `--dry-run` it ends after the validation, nothing is uploaded and
  * the commit may be of any branch. An explicit operator action; nothing else in
@@ -360,6 +446,9 @@ export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<str
     if (problems.length > 0 || commit === undefined || changes === undefined) {
       return yield* new DeployNotReady({ problems });
     }
+    const cf = path.join(repositoryRoot, "tools/tasks/node_modules/.bin/cf");
+    const elsewhere = yield* accountProblems(repositoryRoot, cf, Option.isSome(found.token));
+    if (elsewhere.length > 0) return yield* new DeployNotReady({ problems: elsewhere });
     const stamp = deployStamp(commit, changes !== "", yield* Clock.currentTimeMillis);
     if (stamp.dirty) {
       yield* Console.error(
@@ -369,7 +458,6 @@ export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<str
     if (merged === undefined) {
       yield* Console.error(`\nWARNING: commit ${stamp.commitShort} is not on origin/main.\n`);
     }
-    const cf = path.join(repositoryRoot, "tools/tasks/node_modules/.bin/cf");
     yield* Console.error(
       `${dryRun ? "Dry run of" : "Deploying"} ${productionTargets
         .map((target) => target.worker)
@@ -406,6 +494,6 @@ export const deployProduction = (repositoryRoot: string, args: ReadonlyArray<str
       );
     }
     yield* Console.error(
-      `\nUploaded ${stamp.commitShort}. This proves upload and configuration only: probe https://stavka.sands.red and the private service path before calling the deployment healthy. The shell shows which commit each service reports.`,
+      `\nUploaded ${stamp.commitShort}. This proves upload and configuration only: probe https://${PRODUCTION_DOMAIN} and the private service path before calling the deployment healthy. The shell shows which commit each service reports.`,
     );
   });

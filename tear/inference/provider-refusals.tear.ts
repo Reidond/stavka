@@ -10,7 +10,7 @@
 //   provider quoted, in whatever form it quoted it.
 // - last-answer-kept: the page says when a provider last answered, also after
 //   it refused.
-import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+import { type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
 
 import { type Call, inferenceHost, type Reply, TRIAL } from "../support/inference.ts";
 
@@ -33,9 +33,12 @@ const QUOTED = {
   "service token": `CF-Access-Client-Secret: ${SECRET}`,
   password: `password=${SECRET}`,
   "in an address": `https://gateway:${SECRET}@example.test/v1`,
+  "in a sentence": `the token ${SECRET} is invalid`,
+  "sk with underscores": `sk_live_${SECRET}`,
 } as const;
 type Quote = keyof typeof QUOTED;
 const QUOTES = Object.keys(QUOTED) as ReadonlyArray<Quote>;
+const UNNAMED: ReadonlyArray<Quote> = ["in a sentence", "sk with underscores"];
 
 /** The gateway's error; `{key}` in a text is where a provider quotes the credential. */
 const gateway = (code: number, said: string) => (quote: Quote) => ({
@@ -58,6 +61,20 @@ const ANSWERS = {
     status: 402,
     said: gateway(2021, "Insufficient credits"),
     named: ["limited", null, "limited"],
+  },
+  // 2049 has several causes, told apart by the text (Cloudflare's troubleshooting page).
+  "balance empty": {
+    status: 403,
+    said: gateway(2049, "Insufficient balance; add money to your gateway or use BYOK"),
+    named: ["limited", null, "limited"],
+  },
+  "no key and no billing": {
+    status: 403,
+    said: gateway(
+      2049,
+      "Unified billing is not enabled for this gateway. Provide your own API key (BYOK) or contact Cloudflare support.",
+    ),
+    named: ["unauthenticated", null, "unauthenticated"],
   },
   "region refused": {
     status: 451,
@@ -158,12 +175,16 @@ export default test<Act, State, { inference: typeof inference }>({
     const act = w.state.act as Act;
     const reply = raw as Reply;
     const text = JSON.stringify(reply.body);
-    expect(
-      [KEY, SECRET].filter((secret) => text.includes(secret)),
-      "no-credential",
-    ).toEqual([]);
+    const leaked = [KEY, SECRET].filter((secret) => text.includes(secret));
+    if (act.op === "call" && UNNAMED.includes(act.quote) && leaked.length > 0) {
+      knownBug("no-credential", { issue: "https://github.com/Reidond/stavka/issues/238" });
+    }
+    expect(leaked, "no-credential").toEqual([]);
     if (act.op === "call") {
       const { status, failure } = reply.body as { status: string; failure?: string };
+      if (act.kind === "balance empty" && status === "unauthenticated") {
+        knownBug("outcome-named", { issue: "https://github.com/Reidond/stavka/issues/237" });
+      }
       expect([status, failure ?? null], "outcome-named").toEqual(
         ANSWERS[act.kind].named.slice(0, 2),
       );

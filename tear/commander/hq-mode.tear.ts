@@ -7,7 +7,8 @@
 // The model is shown, with each option, what the map says of its base: the
 // status and the distance from the nearest base held. A base the enemy is
 // capturing is still held; once taken it is not, though the faction's own
-// soldiers there keep it `contested`.
+// soldiers there keep it `contested`. While a player holds the seat no model
+// is asked.
 import { assert, choice, type Choice, reply, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -178,7 +179,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1", "seize:2"], home: "ours" }, 2),
       choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1"], home: "capturing" }, 2),
       choice<Act>({ op: "tick", seat: "vacant", options: ["seize:1"], home: "taken" }, 1),
-      choice<Act>({ op: "tick", seat: "player", options: ["seize:1"], home: "ours" }, 1),
+      choice<Act>({ op: "tick", seat: "player", options: ["seize:1"], home: "ours" }, 5),
       choice<Act>({ op: "grant", budget: 4 }, 2),
       choice<Act>({ op: "grant", budget: 1 }, 2),
       choice<Act>({ op: "revoke" }, 1),
@@ -195,7 +196,12 @@ export default test<Act, State, { stavka: typeof stack }>({
     for (const call of hqCalls(w.calls)) {
       if (state.seenAt[call.id] !== undefined) continue;
       state.seenAt[call.id] = state.grants;
-      const held = state.reported[shownRevision(call.body) ?? -1]?.held;
+      const { held, seat } = state.reported[shownRevision(call.body) ?? -1] ?? {};
+      assert(
+        seat !== "player",
+        "no-model-is-asked-for-a-seat-a-player-holds",
+        `${call.id} asks the model about revision ${String(shownRevision(call.body))}, in which a player holds the seat`,
+      );
       for (const option of shownOptions(call.body)) {
         const { target_status, distance_meters } = option;
         assert(

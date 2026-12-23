@@ -180,12 +180,13 @@ const answerText = (option: string | null) =>
   });
 
 // The general looks often, but an unchanged situation is not asked about
-// again before the default five minutes of silence.
-const stack = stavkaHost({ GENERAL_INTERVAL_SECONDS: "0.1" });
+// again before the default five minutes of silence. The seat's own pause before
+// it is asked is in `hq-settle`.
+const stack = stavkaHost({ GENERAL_INTERVAL_SECONDS: "0.1", HQ_QUIET_SECONDS: "0" });
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-hq-establish",
-  maxSteps: 14,
+  maxSteps: 9,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({

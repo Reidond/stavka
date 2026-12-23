@@ -18,20 +18,56 @@ import { taskPackage, write } from "./repository.ts";
 /** The three services in the order production is deployed (`AGENTS.md`). */
 export const WORKERS = ["stavka-inference-v2", "stavka-commander-v2", "stavka-app"] as const;
 export type Worker = (typeof WORKERS)[number];
-const DIRECTORIES: Readonly<Record<Worker, string>> = {
+export const DIRECTORIES: Readonly<Record<Worker, string>> = {
   "stavka-inference-v2": "services/inference",
   "stavka-commander-v2": "services/commander",
   "stavka-app": "apps/stavka",
 };
 
+/** The one public origin of production (`AGENTS.md`); a Cloudflare account that serves it is the right one. */
+export const DOMAIN = "stavka.sands.red";
+/** Names what must never be printed: an account's id. */
+export const ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
+/** The `cf` login profile that is active where the credentials are another account's. */
+export const OTHER_PROFILE = "another-login";
+
 /**
- * `cf deploy --prebuilt [--dry-run]`: reads the Build Output of the directory
- * it runs in and, unless it is a dry run, makes it what the Worker runs.
- * `CF_FAILS` names a `Fault`.
+ * `cf` as the task uses it, with the answers and errors of 1.2.0.
+ *
+ * - `cf deploy --prebuilt [--dry-run]`: reads the Build Output of the directory
+ *   it runs in and, unless it is a dry run, makes it what the Worker runs.
+ *   `CF_FAILS` names a `Fault`.
+ * - `cf workers get <worker>`: the Worker in the account of the login that is
+ *   active in this directory. `CF_ELSEWHERE` holds an `Elsewhere`.
+ * - `cf auth whoami --json`: that login's profile.
  */
 const CF = `#!/usr/bin/env node
 const { readFileSync, writeFileSync } = require("node:fs");
+const { basename } = require("node:path");
 const args = process.argv.slice(2);
+const elsewhere = JSON.parse(process.env.CF_ELSEWHERE);
+const here = elsewhere !== null && elsewhere.in.endsWith(basename(process.cwd())) ? elsewhere.is : "production";
+const refuse = (error) => {
+  console.error(JSON.stringify({ error }));
+  process.exit(1);
+};
+if (args[0] === "auth") {
+  const name = here === "production" ? "default" : "${OTHER_PROFILE}";
+  console.log(JSON.stringify({ authenticated: here !== "signed-out", email: "owner@tear.test", profile: { name, source: "directory" } }));
+  process.exit(0);
+}
+if (args[0] === "workers") {
+  if (here === "signed-out") refuse({ kind: "command", message: "No authentication token found." });
+  if (here === "refused") {
+    refuse({ kind: "api", message: "GET /accounts/${ACCOUNT_ID}/workers: Authentication error", status: 403 });
+  }
+  if (here === "without-it" || args[2] !== "stavka-app") {
+    refuse({ kind: "api", message: "This Worker does not exist on your account.", status: 404 });
+  }
+  const hostname = here === "production" ? "${DOMAIN}" : "app.tear.test";
+  console.log(JSON.stringify({ name: args[2], references: { domains: [{ hostname }], workers: [] } }));
+  process.exit(0);
+}
 const config = JSON.parse(
   readFileSync(".cloudflare/output/v1/workers/default/worker.config.json", "utf8"),
 );
@@ -60,6 +96,16 @@ export interface Fault {
   readonly worker: Worker;
 }
 
+/** Credentials that are not production's, for the directory of one service or all of them. */
+export interface Elsewhere {
+  readonly in: string;
+  /**
+   * What `cf` finds there: an account without the app, one with a Worker of
+   * the same name, a login that may not read it, or no login.
+   */
+  readonly is: "without-it" | "namesake" | "refused" | "signed-out";
+}
+
 export type Call =
   /** A commit that changes a deployed source; it is not on `origin/main` yet. */
   | { readonly as: "commit" }
@@ -67,7 +113,12 @@ export type Call =
   | { readonly as: "merge" }
   /** A deployed source changes without a commit. */
   | { readonly as: "edit" }
-  | { readonly as: "deploy"; readonly dryRun: boolean; readonly fault: Fault | null };
+  | {
+      readonly as: "deploy";
+      readonly dryRun: boolean;
+      readonly fault: Fault | null;
+      readonly elsewhere: Elsewhere | null;
+    };
 
 /** One Worker that `cf` made live, with the revision its Build Output carried. */
 export interface Upload {
@@ -151,7 +202,10 @@ const edit = (trial: Trial): void => {
   write(trial.root, "services/commander/src/edit.ts", `export const edit = ${trial.edits};\n`);
 };
 
-const deploy = (trial: Trial, dryRun: boolean, fault: Fault | null): Promise<Outcome> =>
+const deploy = (
+  trial: Trial,
+  { dryRun, fault, elsewhere }: Extract<Call, { readonly as: "deploy" }>,
+): Promise<Outcome> =>
   new Promise((done, failed) => {
     writeFileSync(trial.uploads, "[]");
     // The operator's own Cloudflare settings and login must not reach the task from here.
@@ -169,6 +223,7 @@ const deploy = (trial: Trial, dryRun: boolean, fault: Fault | null): Promise<Out
           HOME: trial.root,
           XDG_CONFIG_HOME: join(trial.root, ".config"),
           CF_UPLOADS: trial.uploads,
+          CF_ELSEWHERE: JSON.stringify(elsewhere),
           CF_FAILS: fault === null ? "" : `${fault.at} ${fault.worker}`,
         },
       },
@@ -191,7 +246,7 @@ export const deployment = () =>
   host<Trial, Call, Outcome | null, { readonly head: string }>({
     open,
     async act(trial, call) {
-      if (call.as === "deploy") return deploy(trial, call.dryRun, call.fault);
+      if (call.as === "deploy") return deploy(trial, call);
       if (call.as === "merge") git(trial.root, "update-ref", "refs/remotes/origin/main", "HEAD");
       else edit(trial);
       if (call.as === "commit") commitAll(trial, `edit ${trial.edits}`);
