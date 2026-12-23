@@ -27,10 +27,11 @@ Added 2026-12-23, protocol version unchanged, no new key.
 - A session starts only under a `session_id` and a `faction` that a path of
   the operator API can name: each at most 100 characters
   (`MAX_ADDRESS_LENGTH`), not `.` or `..`, and with no half of a surrogate
-  pair. A connect that would start a session under any other is refused (400):
-  the owner could not open it, grant it AI command or end it. Every other text
-  keeps the 128 characters of `StavkaWire.IsText`. A session that exists keeps
-  its id and faction, whatever they are.
+  pair. A connect that would start a session under any other is refused (400),
+  and so is a tick that no connect went before: the owner could not open the
+  session, grant it AI command or end it. Every other text keeps the 128
+  characters of `StavkaWire.IsText`. A session that exists keeps its id and
+  faction, whatever they are.
 
 ## Whether an objective can be taken now
 

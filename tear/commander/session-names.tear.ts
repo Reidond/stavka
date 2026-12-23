@@ -8,16 +8,13 @@
 //   accepted or refused (400) as the rule says.
 // - started-means-openable: the owner can open every session a connect or a
 //   tick started.
-// - existing-kept: a session that exists under another name keeps working.
 //
-// Known bug (#392): a tick starts a session under any name. The owner sees it
-// on the list and can neither open nor forget it.
-import { type Choice, choice, expect, host, knownBug, test } from "@anomaly/tear/mbt";
+// Not here: a session that exists under another name keeps it. Nothing starts
+// one since #392 was fixed; only the storage of an older Commander holds any.
+import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { FACTION, type Stack, stavka } from "../support/stack.ts";
 import { connect, errorCode, fullTick, group } from "../support/wire.ts";
-
-const ISSUE = "https://github.com/Reidond/stavka/issues/392";
 
 /** A name, made from the trial's own so that trials stay apart where the name allows it. */
 const NAMES = {
@@ -36,18 +33,15 @@ const NAMES = {
 type Name = keyof typeof NAMES;
 const ALL = Object.keys(NAMES) as ReadonlyArray<Name>;
 
-type Send =
-  /**
-   * A connect, or a tick that no connect went before, that would start a
-   * session with this name as its id or as its faction.
-   */
-  | {
-      readonly op: "connect" | "tick";
-      readonly name: Name;
-      readonly where: "session" | "faction";
-    }
-  /** A tick starts a session of 101 characters, as before the rule; then its game connects. */
-  | { readonly op: "existing" };
+/**
+ * A connect, or a tick that no connect went before, that would start a session
+ * with this name as its id or as its faction.
+ */
+interface Send {
+  readonly op: "connect" | "tick";
+  readonly name: Name;
+  readonly where: "session" | "faction";
+}
 
 interface Answer {
   readonly status: number;
@@ -76,15 +70,6 @@ const game = host<Trial, Send, Answer, Record<string, never>>({
   },
   async act(trial, sent) {
     const { stack, own } = trial;
-    if (sent.op === "existing") {
-      const session = `${own}-kept`.padEnd(101, "k");
-      await stack.game("tick", {
-        ...fullTick({ epoch: 1, tickId: 0, groups: [group("g-alpha")] }),
-        session_id: session,
-      });
-      const reply = await stack.game("connect", { ...connect(1), session_id: session });
-      return { status: reply.status, code: errorCode(reply), read: null };
-    }
     const name = NAMES[sent.name].of(sent.where === "session" ? own : `${own}-f`);
     // The tick's session is another than the connect's of the same name, also
     // where the name is the same in every trial: each of them starts one.
@@ -125,14 +110,12 @@ export default test<Send, { done: string[] }, { game: typeof game }>({
   hosts: { game },
   state: () => ({ done: [] }),
   choices: (w): Choice<Send>[] =>
-    [
-      ...(["connect", "tick"] as const).flatMap((op) =>
+    (["connect", "tick"] as const)
+      .flatMap((op) =>
         ALL.flatMap((name) =>
           (["session", "faction"] as const).map((where): Send => ({ op, name, where })),
         ),
-      ),
-      { op: "existing" } as const,
-    ]
+      )
       .filter((send) => !w.state.done.includes(JSON.stringify(send)))
       .map((send) => choice<Send>(send)),
   act(w, action) {
@@ -142,16 +125,6 @@ export default test<Send, { done: string[] }, { game: typeof game }>({
   reply(_w, sent, raw) {
     const action = sent.action as Send;
     const answer = raw as Answer;
-    if (action.op === "existing") {
-      expect({ status: answer.status, code: answer.code }, "existing-kept").toEqual({
-        status: 200,
-        code: null,
-      });
-      return;
-    }
-    if (action.op === "tick" && !NAMES[action.name].ok && answer.status === 200) {
-      knownBug("a-tick-starts-a-session-a-connect-refuses", { issue: ISSUE });
-    }
     expect({ status: answer.status, code: answer.code }, "named-as-the-rule-says").toEqual(
       NAMES[action.name].ok ? { status: 200, code: null } : { status: 400, code: "BAD_REQUEST" },
     );
