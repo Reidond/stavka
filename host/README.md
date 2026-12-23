@@ -1044,6 +1044,22 @@ initialize Steam platform." with an OK button, and ended with 255 and no
 write `data.pak` itself: the file's header holds a scrambled checksum, and a
 pack that only looks like Workbench's is no use for the Workshop.
 
+**Measured on 2026-12-23: the pack of `bad9559`.** Started with the client's
+stored Steam session, the task took 16 s: `data.pak` of 158,664 bytes with the 18
+files of the commit, and no test code. Then the packed addon ran beside
+`mods/StavkaTools` as loose files on throwaway servers with no network
+(`"loaded_from": "packed"`, `pak count: 1`):
+
+- `host/bin/mod-check --addon out/pack/<commit>/Stavka --scenario compile` passed
+  on the host;
+- the notice smoke on Everon passed all 46 assertions at 60 FPS, as the loose
+  sources did;
+- the smoke on the Arland world passed all 144 assertions, so the world in the pack
+  resolves by its GUID.
+
+Against the loose run the pack's log differs in the index, below, and in nothing
+else that is not chance, such as where the headquarters starts.
+
 **A pack has an index, loose files do not.** The engine finds a resource that
 only its GUID names through the addon's `resourceDatabase.rdb`. `mods/Stavka` in
 Git has none, so a server that loads it as loose files logs `could not open the

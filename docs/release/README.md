@@ -35,14 +35,14 @@ Support for other operators is planned for after 0.1 (PRODUCT.md, section 11).
 
 ## Done
 
-| What                                                                                                                                 | Where                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Test code and development files are out of the playable addon                                                                        | [workshop.md](workshop.md), "What ships"                           |
-| The addon packs with Workbench in a container on the game host, and the pack loads. The newest pack is `36d5b0b`, before that change | [host/README.md](../../host/README.md), "Packing for the Workshop" |
-| A stock `-config` server with BattlEye registers, and one real client joins it                                                       | [server.md](server.md), "What is proven"                           |
-| The next match in the same server process gets a commander (#173). Shown offline only                                                | [server.md](server.md), "After a match"                            |
-| The Host page reaches the game host with no public hostname (question S13)                                                           | [server.md](server.md), "Question S13"                             |
-| Workshop rules, terms and publishing steps, with sources                                                                             | [workshop.md](workshop.md)                                         |
+| What                                                                                                                                                | Where                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Test code and development files are out of the playable addon                                                                                       | [workshop.md](workshop.md), "What ships"                           |
+| `pnpm mod:pack` packs the addon with Workbench in a container on the game host, and the pack loads. The newest pack is `bad9559`, without test code | [host/README.md](../../host/README.md), "Packing for the Workshop" |
+| A stock `-config` server with BattlEye registers, and one real client joins it                                                                      | [server.md](server.md), "What is proven"                           |
+| The next match in the same server process gets a commander (#173). Shown offline only                                                               | [server.md](server.md), "After a match"                            |
+| The Host page reaches the game host with no public hostname (question S13)                                                                          | [server.md](server.md), "Question S13"                             |
+| Workshop rules, terms and publishing steps, with sources                                                                                            | [workshop.md](workshop.md)                                         |
 
 ## Prepared
 

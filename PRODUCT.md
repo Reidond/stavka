@@ -1355,7 +1355,7 @@ recorded a walk through the war room in a browser during a live match.
 |---|---|---|
 | Several simultaneous clients | One retail client on the live server: 59.9–60 FPS with 69–87 AI characters | Two or more. There is one game licence |
 | BattlEye on | A stock server without Stavka, with BattlEye on and one retail client joined by a Direct Join code, 60 FPS (2026-12-16) | BattlEye with Stavka. It needs `-config`, and `-config` loads only Workshop addons |
-| Installed from the Workshop | The addon packs under Proton (one `data.pak` of 52,021 bytes at `f2c24c0`), and the packed build passes `compile` and `smoke` | Publishing, which only the owner can do, and an installed run |
+| Installed from the Workshop | `pnpm mod:pack` packs the addon (2026-12-23, `bad9559`: 18 files in a `data.pak` of 158,664 bytes, no test code), and the pack passes `compile` and the smokes on an offline server | Publishing, which only the owner can do, and an installed run |
 | Controlled from the Host page through the tunnel | Status is read through it | Any start, stop, restart, install or check through it |
 | Live group ceiling on the Workshop page | 128 AI characters is the engine's limit; the live match peaked at 10 groups | A measured ceiling with players and combat, and the page |
 
@@ -1403,7 +1403,7 @@ the HQ seat on Everon, which has no sergeants.
 
 | | Question | State | Blocks |
 |---|---|---|---|
-| S1 | Do Workbench's validate and pack run under Proton in a container on silverblue? | **Partly answered 2026-12-15.** Packing runs offline in the game client's container, started through Steam, and needs that container's display and one Steam sign-in. The packed build passes `compile` and `smoke`. Open: a command-line validate, and packing without a manual start | M4 |
+| S1 | Do Workbench's validate and pack run under Proton in a container on silverblue? | **Answered for the pack 2026-12-23.** `pnpm mod:pack` packs in the game client's container with nobody at the screen. Workbench has to be started by a Steam that is signed in there; without Steam it stops before it packs. The pack passes `compile` and the smokes on an offline server. Open: a command-line validate | M4 |
 | S2 | Can the Claude runtime's login be driven headless in a container with the URL relayed out and the code relayed in? Which files hold its credentials, and how does refresh behave? | **Open** | After release |
 | S3 | `codex app-server` in a Cloudflare Container: memory, cold start, several homes side by side | **Open** | After release |
 | S4 | Does the Linux server load the addon without a Workbench pack? | **Answered** for loose and for packed files, with `-addonsDir <parent> -addons 6A4B4D6187F605E0`. The script directory must be spelled `scripts/`. `-config` cannot be combined with `-addons`, so a server with a local addon is started with `-server <world>`, and the game's server browser does not list it. A client joins it by address when the world is named by path without its GUID. **Open:** `-config` with the Workshop-installed addon, which is also the way to a listed server | M4 |

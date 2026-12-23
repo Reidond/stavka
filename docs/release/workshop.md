@@ -55,15 +55,16 @@ container has to be signed in, so it does not run in CI
 
 - The publish dialog in that container was never opened. If it does not work
   there, use a Windows PC with Arma Reforger Tools.
-- Nothing newer than `36d5b0b` has been packed. That pack still holds the test
-  code and the two development files. Its compile check passed; its Everon squad
-  check was inconclusive.
+- The release commit itself is not packed yet. The newest pack is `bad9559` of
+  23 December: 18 files, no test code, and it passes the compile check and the
+  smokes on an offline server. No real client has loaded a pack that new.
 
 ## What ships
 
 Only `mods/Stavka`. Workbench writes three files: `addon.gproj`, `data.pak` and
-`resourceDatabase.rdb`, its index. `data.pak` holds the 18 files below. The older
-packs show that the `README.md` and the `.meta` files stay out of it.
+`resourceDatabase.rdb`, its index. `data.pak` holds the other 18 files below. The
+`README.md` and the `.meta` files stay out of it; `pnpm mod:pack` checks that, and
+its `manifest.json` lists every file with its SHA-256.
 
 | File in `mods/Stavka`                                                                                                                                | Why it ships                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
