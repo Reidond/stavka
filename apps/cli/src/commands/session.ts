@@ -479,6 +479,7 @@ export const sessionDecisions = define({
     before: beforeFlag("decisions", DecisionCursor),
     follow: Flag.Boolean("follow").pipe(
       Flag.withDescription("Keep reading and print decisions as they are made and as they change"),
+      Flag.withDefault(false),
     ),
   },
   run: (input) =>
@@ -954,6 +955,7 @@ const grantConfig = {
   budget: positive("budget", "Request budget: how many model requests the grant covers", 500),
   minutes: positive("minutes", "Expires after this many minutes", 120),
   laterMissions: Flag.Boolean("later-missions").pipe(
+    Flag.withDefault(false),
     Flag.withDescription(
       "Cover the missions that start later too, on the same budget and until the same expiry; without it, this mission only",
     ),

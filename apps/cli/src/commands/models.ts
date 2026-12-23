@@ -215,6 +215,7 @@ const tierFlags = (short: Short) => ({
   ),
   unmap: Flag.Boolean(`unmap-${short}`).pipe(
     Flag.withDescription(`Leave stavka/${short} unmapped (the field left empty)`),
+    Flag.withDefault(false),
   ),
 });
 
@@ -234,6 +235,7 @@ export const modelsSave = define({
     heavy: tierFlags("heavy"),
     dryRun: Flag.Boolean("dry-run").pipe(
       Flag.withDescription("Print what the save would do and send nothing"),
+      Flag.withDefault(false),
     ),
   },
   run: (input) =>

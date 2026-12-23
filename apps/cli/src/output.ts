@@ -7,6 +7,7 @@ import { type CliFailure, failure } from "./failure";
 export const Json = GlobalFlag.Setting("json")({
   flag: Flag.Boolean("json").pipe(
     Flag.withDescription("Print the operator API's answer as JSON instead of text"),
+    Flag.withDefault(false),
   ),
 });
 
@@ -14,6 +15,7 @@ export const Json = GlobalFlag.Setting("json")({
 export const Yes = GlobalFlag.Setting("yes")({
   flag: Flag.Boolean("yes").pipe(
     Flag.withDescription("Confirm a destructive action without being asked"),
+    Flag.withDefault(false),
   ),
 });
 

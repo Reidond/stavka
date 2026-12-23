@@ -299,6 +299,7 @@ export const hostInstall = define({
       Flag.withDescription(
         "Do not wait for the install to end; read it with `stavka host install-status`",
       ),
+      Flag.withDefault(false),
     ),
   },
   run: (input) =>
@@ -482,6 +483,7 @@ export const hostCheck = define({
     ),
     noWait: Flag.Boolean("no-wait").pipe(
       Flag.withDescription("Do not wait for the result; read it with `stavka host check-result`"),
+      Flag.withDefault(false),
     ),
   },
   run: (input) =>
