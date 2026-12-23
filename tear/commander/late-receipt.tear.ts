@@ -19,7 +19,6 @@ type Act =
       readonly op: "receipt";
       readonly id: string;
       readonly status: Receipt["status"];
-      /** Only a failure has one here, and it may come without. */
       readonly reason?: string;
     };
 
@@ -32,11 +31,13 @@ interface State {
   said: Record<string, Receipt>;
 }
 
+/** The protocol lets a failure come without its reason. */
+const BARE_FAILURE = { status: "failed" } as const;
 const ANSWERS = [
   { status: "accepted" },
   { status: "completed" },
   { status: "failed", reason: "order_timeout" },
-  { status: "failed" },
+  BARE_FAILURE,
 ] as const;
 
 const stack = stavkaHost();
@@ -46,7 +47,7 @@ const shown = (detail: Detail | null, id: string) =>
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-late-receipt",
-  maxSteps: 14,
+  maxSteps: 16,
   hosts: { stavka: stack },
   state: () => ({ game: newGame(), sent: [], silent: 0, gaveUp: false, said: {} }),
   choices(w): Choice<Act>[] {
@@ -58,10 +59,14 @@ export default test<Act, State, { stavka: typeof stack }>({
       .filter((id) => !ended(id))
       .flatMap((id) =>
         ANSWERS.filter(({ status }) => status !== state.said[id]?.status).map((answer) =>
-          choice<Act>({ op: "receipt", id, ...answer }),
+          // Few steps are left after the wait, and only there a failure could show the Commander's reason.
+          choice<Act>(
+            { op: "receipt", id, ...answer },
+            state.gaveUp && answer === BARE_FAILURE ? 6 : 1,
+          ),
         ),
       );
-    const silence = choice<Act>({ op: "silence" }, 3);
+    const silence = choice<Act>({ op: "silence" }, 4);
     if (state.gaveUp) return [...answers, choice<Act>({ op: "tick" })];
     const waited = shown(w.snapshots.stavka.detail as Detail, state.sent[0]!)?.order;
     // Once a wait has begun it goes on to the end, unless something was said.
