@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { Clock, Effect, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -50,10 +50,13 @@ const Accounts = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.S
 
 const failed = (message: string) => new EyeFailed({ message });
 
+/** The `cf` this repository pins, as the deployment uses it; none has to be installed on the machine. */
+const CF = resolve(import.meta.dirname, "../../tasks/node_modules/.bin/cf");
+
 const account = Effect.gen(function* () {
   const named = process.env.CLOUDFLARE_ACCOUNT_ID ?? "";
   if (named !== "") return named;
-  const all = yield* captureOutput("bash", ["-c", "cf accounts list 2>/dev/null"]).pipe(
+  const all = yield* captureOutput("bash", ["-c", '"$0" accounts list 2>/dev/null', CF]).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Accounts)),
     Effect.mapError(() => failed("`cf accounts list` names no account; CLOUDFLARE_ACCOUNT_ID may")),
   );
