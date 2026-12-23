@@ -58,8 +58,10 @@ This is for the owner's own server. Nobody else can run the commander with this 
 **Each match**
 
 1. Session page, **Grant AI**: a request budget and a time limit. A grant covers one
-   match only. Without it the rule commander plays. On HQ Commander Everon the
-   game's own AI acts from 5 minutes after the start of the match until you grant.
+   match only, unless you choose **Later missions too**: then its budget and its time
+   are for all matches of the evening, and you do this step once. Without a grant the
+   rule commander plays. On HQ Commander Everon the game's own AI acts from 5 minutes
+   after the start of the match until you grant.
 2. Watch the decisions, their reasons and the results on the same page.
 3. After the end, read or export the debrief.
 
@@ -82,7 +84,8 @@ says why ([server.md](server.md), "What the host agent needs").
 **Admin commands in the game chat:** `#login <password>`, then `#players`,
 `#kick <id>`, `#ban create <id> <seconds>`, `#shutdown`. To restart, use the Host page.
 `#restart` reloads the match in the same process. Since #173 the commander should come
-back after it, as a new match that needs a new grant, but that was only shown offline.
+back after it, as a new match (which needs a new grant unless the last one covers later
+missions), but that was only shown offline.
 
 **Problems**
 
@@ -92,7 +95,7 @@ back after it, as a new match that needs a new grant, but that was only shown of
 | `There are errors in server config!` | A mistake in `server.json`. The log names the setting                    |
 | The bridge is `stopped`              | The log line after `[Stavka]` gives the reason. Restart the server once  |
 | `Profile refused: <field> …`         | That field in `stavka.json` is missing or wrong. A restart does not help |
-| No model in the next match           | Every match needs its own grant                                          |
+| No model in the next match           | The grant was for one match, or ended. The session page says which       |
 | No orders at all in the next match   | Look for a new `Mission epoch` line in the log. If none, restart         |
 | Players cannot find the server       | `visible` is `false`, or the router does not forward the ports           |
 
