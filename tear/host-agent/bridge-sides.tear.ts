@@ -16,9 +16,9 @@
 // - doctor-tells-each: `doctor` has one finding for each bridge, a warning for
 //   one that stopped, and never calls that one connected.
 // - Text a player put into the log is never taken for a line of the addon: it
-//   changes none of these. Neither does an update of the agent from a version
-//   that knew no sides, whose record of the log has none.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+//   changes none of these. Neither does an update of the agent from 0.5.0,
+//   which knew no sides and left a wrong state in its record of the log.
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Choice, choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
@@ -55,7 +55,7 @@ type Act =
   | { readonly op: "says"; readonly side: Side; readonly said: Said }
   /** A player's name or chat gets into a line of the game's own. */
   | { readonly op: "player"; readonly side: Side; readonly said: Said }
-  /** The agent is updated from a version that knew no sides. */
+  /** The agent is updated from 0.5.0: it finds the data directory as that one left it. */
   | { readonly op: "update" };
 
 interface Bridge {
@@ -81,7 +81,10 @@ const factsOf = (bridge: unknown): unknown => {
   return { state, mission_epoch, stopped_http_status };
 };
 
-const agent = host<Agent, ReadonlyArray<string> | "update", null, Told>({
+/** `bridge` in the record of agent 0.5.0, but for the time of the last line. */
+type Left050 = Bridge & { readonly stopped_reason: string | null };
+
+const agent = host<Agent, ReadonlyArray<string> | Left050, null, Told>({
   async open(ctx) {
     const opened = await Agent.start(ctx.seed);
     opened.podman.game = "no-addon";
@@ -89,18 +92,28 @@ const agent = host<Agent, ReadonlyArray<string> | "update", null, Told>({
     return opened;
   },
   async act(trial, lines) {
-    if (lines === "update") {
+    const server = trial.podman.container(SERVER);
+    if ("state" in lines) {
       await trial.kill();
-      const record = join(trial.data, "agent", "bridge.json");
-      if (existsSync(record)) {
-        const { bridges: _, ...older } = JSON.parse(readFileSync(record, "utf8")) as Told;
-        writeFileSync(record, JSON.stringify(older));
-      }
+      const last = server?.log.at(-1)?.atMs ?? null;
+      // The whole record as agent 0.5.0 wrote it: `BridgeScan` of
+      // `host/agent/src/bridge.ts` at 426a286c, saved after each read of the log.
+      const record = {
+        started_at_ms: server?.startedAtMs,
+        scanned_to_ms: last,
+        bridge: {
+          state: lines.state,
+          mission_epoch: lines.mission_epoch,
+          stopped_http_status: lines.stopped_http_status,
+          stopped_reason: lines.stopped_reason,
+          last_line_at_ms: last,
+        },
+      };
+      writeFileSync(join(trial.data, "agent", "bridge.json"), JSON.stringify(record));
       await trial.restart();
       return null;
     }
-    const log = trial.podman.container(SERVER)?.log;
-    for (const text of lines) log?.push({ atMs: Date.now(), text });
+    for (const text of lines) server?.log.push({ atMs: Date.now(), text });
     return null;
   },
   async observe(trial) {
@@ -150,6 +163,19 @@ const after = (bridge: Bridge, said: Said): Bridge =>
         stopped_http_status: said === "refused" ? 403 : null,
       };
 
+/**
+ * The wrong states 0.5.0 left: of two bridges it understood only the line that
+ * names no side, and of one that stopped it lost the HTTP status to the line
+ * about the seat. `null`: it read this mission right.
+ */
+const left050 = ({ both, epoch, bridges }: Mission): Left050 | null => {
+  const none = { mission_epoch: null, stopped_http_status: null, stopped_reason: null };
+  if (both) return { ...none, state: "connected" };
+  if (bridges.US.stopped_http_status === null) return null;
+  const stopped_reason = seatBack("US").slice("[Stavka] ".length);
+  return { ...none, state: "stopped", mission_epoch: epoch, stopped_reason };
+};
+
 const WORST = ["stopped", "connecting", "connected"] as const;
 
 export default test<Act, { mission: Mission | null }, { agent: typeof agent }>({
@@ -171,7 +197,7 @@ export default test<Act, { mission: Mission | null }, { agent: typeof agent }>({
     );
     return [
       ...missions,
-      choice<Act>({ op: "update" }),
+      ...(left050(mission) === null ? [] : [choice<Act>({ op: "update" }, 2)]),
       ...(up.length === 0
         ? []
         : [
@@ -188,11 +214,12 @@ export default test<Act, { mission: Mission | null }, { agent: typeof agent }>({
     ];
   },
   act(w, action) {
+    const { mission } = w.state;
     if (action.op === "update") {
-      w.hosts.agent.send("update");
+      const left = mission === null ? null : left050(mission);
+      if (left !== null) w.hosts.agent.send(left);
       return;
     }
-    const { mission } = w.state;
     const line = (side: Side, text: string, both = mission?.both === true) =>
       `[Stavka] ${both ? `${side}: ` : ""}${text}`;
     const script = (text: string) => `SCRIPT       : ${text}`;
