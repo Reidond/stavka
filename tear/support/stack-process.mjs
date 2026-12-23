@@ -40,8 +40,9 @@
 //
 // Protocol with the parent: one JSON line on stdout once everything listens,
 // then the process runs until its stdin closes.
+import { spawn } from "node:child_process";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -381,7 +382,13 @@ if (verbose) console.log = console.error;
 // storage in the system's temporary directory.
 const memory = "/dev/shm";
 const storage = mkdtempSync(join(existsSync(memory) ? memory : tmpdir(), "stavka-stack-"));
-process.once("exit", () => rmSync(storage, { recursive: true, force: true }));
+// Tear kills a model's processes a few milliseconds after its last trial, and
+// what is left in memory then stays there. So a process of its own group
+// removes the storage: its stdin closes when this process ends, however it does.
+spawn("sh", ["-c", 'cat; sleep 1; rm -rf "$0"', storage], {
+  detached: true,
+  stdio: ["pipe", "ignore", "ignore"],
+});
 process.env.TMPDIR = storage;
 
 const options = {

@@ -2,7 +2,9 @@
 // section 5.3), whoever gave it and whatever has changed by the time it
 // leaves. Every decision of this general holds one sound order and one of
 // each kind the game could not carry out; the game's supplies, its map and
-// who has which squad change between ticks.
+// who has which squad change between ticks. The page of a decision says which
+// of its orders the planner refused or took back (`packages/commander-api/README.md`,
+// "`getDecision` is one decision end to end").
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -75,7 +77,9 @@ type Act =
   | { readonly op: "tick"; readonly supply: Supply; readonly soundTaken: boolean }
   | { readonly op: "map" }
   | { readonly op: "grant" }
-  | { readonly op: "decide"; readonly call: string; readonly swapped: boolean };
+  | { readonly op: "decide"; readonly call: string; readonly swapped: boolean }
+  /** The owner opens a decision that had an order taken back as it left. */
+  | { readonly op: "open"; readonly decision: string };
 
 interface State {
   game: Game;
@@ -136,6 +140,18 @@ const wrong = (
   return null;
 };
 
+type ListedOrder = Detail["decisions"][number]["orders"][number];
+interface OpenedOrder extends ListedOrder {
+  readonly verdict: "accepted" | "rejected" | "dropped";
+  readonly verdict_reason: string | null;
+}
+
+/** An order the planner refused has no command: the log numbers it within its decision. */
+const REFUSED = /-r\d+$/;
+/** Queued, and refused as it was to leave. */
+const takenBack = ({ command_id, outcome }: ListedOrder): boolean =>
+  outcome === "rejected" && !REFUSED.test(command_id ?? "");
+
 const whatItSays = ({ type, params }: Command): string => JSON.stringify([type, params]);
 
 /**
@@ -176,11 +192,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     ]);
     if (state.game.acked === null) return ticks;
     const asked = w.calls.filter((call) => tierOf(call) === "general");
-    const { grant: shown } = (w.snapshots.stavka.detail as Detail).summary;
+    const { decisions, summary } = w.snapshots.stavka.detail as Detail;
+    const tookBack = decisions.find((entry) => entry.orders.some(takenBack));
+    const { grant: shown } = summary;
     return [
       ...ticks,
       ...(state.mapped ? [] : [choice<Act>({ op: "map" }, 8)]),
       ...(shown === null ? [choice<Act>({ op: "grant" }, 40)] : []),
+      ...(tookBack === undefined ? [] : [choice<Act>({ op: "open", decision: tookBack.id }, 6)]),
       ...asked.flatMap((call) =>
         [false, true].map((swapped) =>
           choice<Act>({ op: "decide", call: call.id, swapped }, state.settled ? 5 : 15),
@@ -219,6 +238,13 @@ export default test<Act, State, { stavka: typeof stack }>({
       case "grant":
         w.hosts.stavka.send(grant(state.game.epoch, 5));
         return;
+      case "open":
+        w.hosts.stavka.send({
+          as: "operator",
+          method: "GET",
+          path: `{session}/decisions/${action.decision}`,
+        });
+        return;
       case "decide":
         state.decided += 1;
         state.settled = true;
@@ -231,6 +257,18 @@ export default test<Act, State, { stavka: typeof stack }>({
     const call = sent.action as Call;
     const answer = reply as { status: number; body: unknown };
     assert(answer.status === 200, "accepted", `${call.as} was answered ${JSON.stringify(answer)}`);
+    for (const order of (answer.body as { orders?: ReadonlyArray<OpenedOrder> }).orders ?? []) {
+      const due = REFUSED.test(order.command_id ?? "")
+        ? "rejected"
+        : takenBack(order)
+          ? "dropped"
+          : "accepted";
+      assert(
+        order.verdict === due && (order.verdict_reason === null) === (due === "accepted"),
+        "a-decision-says-what-became-of-its-orders",
+        `${order.command_id} is ${due}, and the decision's page says ${order.verdict} (${String(order.verdict_reason)})`,
+      );
+    }
     // An order may have waited while the game changed: it is judged again as it leaves.
     for (const command of acknowledged(state.game, call, answer)?.commands ?? []) {
       if (state.sent.includes(command.command_id)) continue;

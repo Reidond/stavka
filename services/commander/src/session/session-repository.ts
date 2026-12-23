@@ -39,8 +39,8 @@ export interface CommandPatch {
 type Read<A> = Effect.Effect<A, StorageError>;
 
 export interface SessionRepositoryShape {
-  /** Empties every table, then keeps `numbers`: all that stays of the session. */
-  readonly forget: (numbers: Forgotten) => Read<void>;
+  /** Empties every table, then keeps `kept`: all that stays of the session. */
+  readonly forget: (kept: Forgotten) => Read<void>;
   /** What the last forget kept; `null` for a session that never was forgotten. */
   readonly loadForgotten: Read<Forgotten | null>;
   readonly loadMeta: Read<Meta | null>;
@@ -301,14 +301,14 @@ export const makeSessionRepository = (
       JSON.parse(text(row, "record")) as DecisionRecord;
 
     return {
-      forget: (numbers) =>
+      forget: (kept) =>
         Effect.gen(function* () {
           for (const statement of SCHEMA) {
             const table = /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1];
             if (table !== undefined) yield* run("forget", `DELETE FROM ${table}`);
           }
           cache.clear();
-          yield* forgotten.save(numbers);
+          yield* forgotten.save(kept);
         }),
       loadForgotten: forgotten.load,
       loadMeta: meta.load,
