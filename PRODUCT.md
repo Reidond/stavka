@@ -752,12 +752,15 @@ covering the same endpoints.
 
 | Page | Shows | Actions |
 |---|---|---|
-| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend | Open a session |
+| Sessions | Live sessions, and a searchable history of disconnected and ended ones: faction, mode and why it is degraded, tick age, group count; the game server and today's spend; the alarm: what keeps the models from commanding a granted session | Open a session |
 | Session | The war room: map of groups, objectives and contacts; live decisions with intent and outcome; command receipts; the session's log, and the log and result of its earlier matches; how current the view is; for an HQ session the seat, its options and tasks; the game's result; the debrief | Grant or revoke AI, switch mode, inspect a decision end to end, end the mission, export or rewrite the debrief |
 | Models | Tier mapping, each provider's last observed state, last probe, usage and spend | Probe, edit tiers, set spend caps |
 | Host | Game server status, version, addon build, players, bridge state, builds, check runs, doctor, logs | Start, stop, restart, install a build, run a check |
 
-The shell shows the deployed commit and warns when the three services differ.
+The shell shows the deployed commit and warns when the three services differ, and while the
+alarm has something to say. The app makes the alarm's check every two minutes on its own; a
+monitor in the Cloudflare account can send the owner an e-mail when it fails
+(`apps/stavka/README.md`, "The alarm").
 
 There is one origin. Test sessions are separated by `session_id` and by AI
 being off until granted, not by a staging hostname: the addon refuses any

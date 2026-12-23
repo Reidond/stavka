@@ -1,3 +1,4 @@
+export * from "./alarm-api";
 export * from "./api";
 export * from "./endpoints";
 export * from "./errors";
