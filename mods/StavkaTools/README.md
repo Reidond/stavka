@@ -51,6 +51,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHq 1` | HQ seat | `stavka-hq-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
+| `-stavkaSmokeHqNotice 1` | What players are told about who commands | `stavka-hq-notice-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
@@ -389,6 +390,35 @@ made on the base nearest that point. The seat's own code recruits. It checks tha
   nearer to the HQ;
 - the game's own barracks sells no squad;
 - a refusal for supplies names every base that was asked.
+
+## What players are told about who commands
+
+`-stavkaSmoke 1 -stavkaSmokeHqNotice 1` runs `StavkaHqNoticeSmoke.c` on
+Conflict HQ Commander, under four minutes, with no player. A server has no
+screen, so it asks the rule every client asks (`StavkaHqSeatNotice`) and keeps
+the answers: first for a table of holders and times, among them lapses under
+30 s, a player who joins late and a seat that changes hands every 40 s for an
+hour; then for a real US seat that is granted, lapses for 20 s, is taken and
+given back by a simulated player commander, and lapses for good. The rule's
+clock runs ten times faster than the match. The USSR side must hear nothing.
+
+**The popup itself** takes a client. Start the server with
+`-stavkaSmokeHqNoticeSpeed 1` as well, which makes the run 27 minutes long, and
+join the US side in the first minute. The server's log names each notice as it
+is due; the client must show the same four popups, each within a few seconds of
+its line, and log `[Stavka] HQ notice to this player (US): …`:
+
+1. about 5½ minutes into the world, "Stavka's AI commands your side";
+2. nothing during the lapse about 9 minutes in;
+3. about 14 minutes in, "Stavka's AI has handed over command";
+4. about 18½ minutes in, "Stavka's AI commands your side again";
+5. about 23 minutes in, "The game's AI commands your side for now".
+
+Look at whether the two lines fit the popup, and whether one lands on the
+popup of a new objective. A client on the USSR side must show none of them. For
+the takeover by a real player use the run below: the same popup comes 5 s after
+the vote, and "again" 30 s after the withdraw, but not before 3 minutes have
+passed since the last notice.
 
 ## Construction after a takeover
 
