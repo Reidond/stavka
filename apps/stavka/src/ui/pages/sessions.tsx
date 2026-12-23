@@ -9,7 +9,7 @@ import {
   MapTrifoldIcon,
 } from "@phosphor-icons/react";
 import type { SessionSummary } from "@stavka/commander-api";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import {
   ConnectionBadge,
@@ -237,21 +237,28 @@ function Mission({ summary }: { readonly summary: SessionSummary }) {
 
 function LiveSession(props: SessionProps) {
   const { summary, now } = props;
+  const id = useId();
   return (
-    <article className="overflow-hidden rounded-lg border border-line bg-panel">
+    <article
+      // Two sides of one match have the same controls: each is read out with its side's name.
+      aria-labelledby={`${id}-side ${id}-session`}
+      className="overflow-hidden rounded-lg border border-line bg-panel"
+    >
       <div className="relative isolate flex flex-wrap items-center justify-between gap-4 overflow-hidden bg-accent/5 p-4 sm:p-5">
         <Contours />
         <div className="pointer-events-none absolute inset-0 bg-linear-to-r from-panel from-35% via-panel/65 via-55% to-transparent" />
         <div className="relative flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <MapTrifoldIcon size={21} aria-hidden className="text-accent" />
-            <h3 className="m-0 text-xl font-semibold wrap-anywhere">
+            <h3 id={`${id}-side`} className="m-0 text-xl font-semibold wrap-anywhere">
               {summary.map_name} · {summary.faction}
             </h3>
             <ConnectionBadge summary={summary} />
             <OutcomeBadge summary={summary} />
           </div>
-          <span className="font-mono text-sm wrap-anywhere">{summary.session_id}</span>
+          <span id={`${id}-session`} className="font-mono text-sm wrap-anywhere">
+            {summary.session_id}
+          </span>
           <Mission summary={summary} />
         </div>
         <RouteLink
@@ -294,7 +301,13 @@ function HistoryRow(props: SessionProps) {
         <div className="text-xs text-fg-muted sm:w-32">
           Last tick {ago(summary.last_tick_at_ms, now)}
         </div>
-        <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`Details of ${summary.session_id}, ${summary.faction}`}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
           Details <CaretDownIcon aria-hidden className={open ? "rotate-180" : undefined} />
         </Button>
       </div>

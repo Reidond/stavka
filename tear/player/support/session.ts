@@ -1,7 +1,8 @@
 // `pnpm player up` and `down` as a Tear host: the real command line and the
 // real `host/bin/test-slot`, on a host that is never quiet enough for a test
 // server (`STAVKA_SLOT_QUIET`), so an `up` waits for its slot for as long as it
-// is left. Podman is a stand-in that knows no container.
+// is left. Podman is a stand-in that knows no container, and `setsid` one that
+// takes a moment to start, as on a busy host.
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,6 +90,8 @@ export const session = () =>
       mkdirSync(join(root, "bin"));
       mkdirSync(join(root, "stavka/client/run"), { recursive: true });
       writeFileSync(join(root, "bin/podman"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      const setsid = '#!/bin/sh\nsleep 0.3\nexec /usr/bin/setsid "$@"\n';
+      writeFileSync(join(root, "bin/setsid"), setsid, { mode: 0o755 });
       const slot = join(REPOSITORY, "host/bin/test-slot");
       const other = spawn("bash", [slot, "--wait", "600", "true", "other"], {
         env: environment(root),

@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -39,9 +39,10 @@
 // Then, with ROUND_SECONDS of the wall left, round 2: the same starter
 // truck (300 left after the first HQ) on a live Establish option is loaded
 // at a friendly base with the game's load waypoint; its load receipt must
-// show the base losing exactly what the same truck gained, and the round
-// repeats the checks above. A load that gives more than its base lost
-// invalidates the run. New control points in HQ radio reach are logged as
+// show the base losing exactly what the same truck gained, less what the
+// game's regular supplies brought to that base meanwhile, and the round
+// repeats the checks above. A load that gives more than that fails the run.
+// New control points in HQ radio reach are logged as
 // expansion, not captures.
 // Not run in this pass and reported UNPROVEN, in the plan for the next ones
 // (no override; each through the game's own paths): the reload trip, a
@@ -88,6 +89,13 @@
 //   far      FORCED: the leased squad stands at the site, about 900 m from its
 //            truck (StavkaHqFar.c). It must walk back, board and drive off
 //            before the task is given up. The run ends there.
+//   income   FORCED: the first delivery has to load at the headquarters, and
+//            the game's regular supplies arrive there during that load
+//            (StavkaHqIncome.c). The receipt must be ok and the truck drive
+//            on to the site. The run ends there.
+//   gift     FORCED: the same, but the supplies that arrive are nobody's. That
+//            delivery must end and the run be marked as no evidence, and then
+//            another Establish be offered. The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -237,7 +245,8 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift")) caseName = named;
+    if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
     StavkaHqSquads.GetOnLeaseEnded().Insert(OnLeaseEnded);
@@ -336,12 +345,18 @@ class StavkaHqLogisticsSmoke
     if (now - lastStep < 1) return;
     lastStep = now;
     HqSupplies();
+    if (!caseTriggered && StavkaHqLogistics.s_StavkaBrought.Contains(engine))
+    {
+      caseTriggered = true;
+      caseAt = now;
+    }
     // A triggered case watches its own evidence until it closes.
     if (caseTriggered && caseName != "stays" && caseName != "far")
     {
       if (caseName == "cancel") CancelStep(now);
       else if (caseName == "killed") KilledStep(now);
       else if (caseName == "tools") ToolsStep(now);
+      else if (caseName == "income" || caseName == "gift") LoadStep(now);
       else ReleaseStep(now);
       return;
     }
@@ -889,6 +904,75 @@ class StavkaHqLogisticsSmoke
     return true;
   }
 
+  static const float LOAD_CASE_SECONDS = 120;
+
+  // income and gift: supplies arrived at the headquarters during its load.
+  void LoadStep(float now)
+  {
+    StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+    if (!build || !bridge || !bridge.hq) { CaseCheck(false, "construction keeps the build " + taskId); caseClosed = true; Finish("case " + caseName + ": build gone"); return; }
+    bool late = now - caseAt > LOAD_CASE_SECONDS;
+    if (caseNext.IsEmpty())
+    {
+      string baseName, verdict;
+      float baseBefore, baseAfter, boxBefore, boxAfter, regular;
+      RplId loadTruck;
+      if (!StavkaHqLogistics.LoadReceipt(engine, taskId, baseName, baseBefore, baseAfter, boxBefore, boxAfter, verdict, loadTruck, regular))
+      {
+        if (!late) return;
+        caseClosed = true;
+        CaseCheck(false, "the load ends with a receipt", "none within " + LOAD_CASE_SECONDS.ToString() + " s");
+        Finish("case " + caseName);
+        return;
+      }
+      float gained = boxAfter - boxBefore;
+      float debited = baseBefore - baseAfter;
+      string detail = string.Format("box %1 -> %2, base %3 -> %4, regular supplies %5, receipt %6", boxBefore, boxAfter, baseBefore, baseAfter, regular, verdict);
+      if (caseName == "income")
+      {
+        CaseCheck(gained > 0 && regular > 0 && Math.AbsFloat(gained - debited - regular) < 0.5, "the regular supplies hid their size of the base's loss", detail);
+        CaseCheck(verdict == "ok", "the receipt allows for them", detail);
+      }
+      else
+      {
+        CaseCheck(gained - debited >= 0.5 && regular == 0, "the truck gained more than the base lost", detail);
+        CaseCheck(verdict == "invalid", "the receipt refuses it", detail);
+      }
+      caseNext = "after";
+      caseAt = now;
+      return;
+    }
+    if (caseName == "income")
+    {
+      string stage;
+      IEntity vehicle;
+      SCR_AIGroup group;
+      AIWaypoint current;
+      bool crewed, offered;
+      array<AIWaypoint> held = {};
+      StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held);
+      if (vehicle && !caseNextSeen) { caseNextSeen = true; caseNextFrom = vehicle.GetOrigin(); }
+      bool drives = vehicle && crewed && stage == "to_site" && vector.DistanceXZ(caseNextFrom, vehicle.GetOrigin()) >= 20;
+      if (!drives && !build.done && !late) return;
+      caseClosed = true;
+      CaseCheck(drives, "the truck drives on to the site", stage + ", " + build.doneWhy + " (" + build.doneDetail + ")");
+      Finish("case income");
+      return;
+    }
+    if (caseEndedAt < 0)
+    {
+      if (!build.done && !late) return;
+      CaseCheck(build.done, "that delivery ends", build.doneWhy + " (" + build.doneDetail + ")");
+      caseEndedAt = now;
+      return;
+    }
+    StavkaHqOption option = Establish(bridge.hq);
+    if (!option && now - caseEndedAt <= BLOCKED_SECONDS) return;
+    caseClosed = true;
+    CaseCheck(option != null, "another Establish is offered after it", Math.Round(now - caseEndedAt).ToString() + " s");
+    Finish("case gift");
+  }
+
   // One charge of the catalog price, the one it had when the case began.
   void CaseCharge(StavkaHqBuild build)
   {
@@ -1135,7 +1219,8 @@ class StavkaHqLogisticsSmoke
     string baseName, verdict;
     float baseBefore, baseAfter, boxBefore, boxAfter;
     RplId loadTruck;
-    CaseCheck(!StavkaHqLogistics.LoadReceipt(engine, taskId, baseName, baseBefore, baseAfter, boxBefore, boxAfter, verdict, loadTruck), "at 30 s: no load followed");
+    float regular;
+    CaseCheck(!StavkaHqLogistics.LoadReceipt(engine, taskId, baseName, baseBefore, baseAfter, boxBefore, boxAfter, verdict, loadTruck, regular), "at 30 s: no load followed");
     string stage;
     IEntity truck;
     SCR_AIGroup group;
@@ -1274,7 +1359,8 @@ class StavkaHqLogisticsSmoke
     float baseBefore, baseAfter, boxBefore, boxAfter;
     string verdict;
     RplId loadTruck;
-    if (!StavkaHqLogistics.LoadReceipt(engine, taskId, baseName, baseBefore, baseAfter, boxBefore, boxAfter, verdict, loadTruck))
+    float regular;
+    if (!StavkaHqLogistics.LoadReceipt(engine, taskId, baseName, baseBefore, baseAfter, boxBefore, boxAfter, verdict, loadTruck, regular))
     {
       if (!atEnd) Check(false, engine + ": the second delivery reloaded the short truck at a friendly base", "no load receipt");
       return;
@@ -1286,14 +1372,14 @@ class StavkaHqLogisticsSmoke
     if (known) Check(same, engine + ": the load filled the same starter truck as the first delivery");
     float gained = boxAfter - boxBefore;
     float debited = baseBefore - baseAfter;
-    string detail = baseName + " " + Math.Round(baseBefore).ToString() + " -> " + Math.Round(baseAfter).ToString() + ", box " + Math.Round(boxBefore).ToString() + " -> " + Math.Round(boxAfter).ToString() + ", receipt " + verdict;
+    string detail = baseName + " " + Math.Round(baseBefore).ToString() + " -> " + Math.Round(baseAfter).ToString() + ", regular supplies " + Math.Round(regular).ToString() + ", box " + Math.Round(boxBefore).ToString() + " -> " + Math.Round(boxAfter).ToString() + ", receipt " + verdict;
     // Every amount read (-1 is unreadable) and the receipt ok, or no proof.
     bool readable = baseBefore >= 0 && baseAfter >= 0 && boxBefore >= 0 && boxAfter >= 0;
     bool receiptOk = Check(verdict == "ok" && readable, engine + ": the load receipt is verified (truck and base read before and after)", detail);
     bool covered = Check(readable && boxBefore < CATALOG && gained > 0 && boxAfter >= CATALOG, engine + ": the short truck was loaded to cover the price", detail);
-    // The receipt's own rule: a positive base loss, and gain and loss apart
-    // by less than half a unit.
-    bool equal = Check(readable && debited > 0 && Math.AbsFloat(gained - debited) < 0.5, engine + ": the base lost exactly what the same truck gained", detail);
+    // The receipt's own rule, with what the regular supplies really brought:
+    // a positive loss, and gain and loss apart by less than half a unit.
+    bool equal = Check(readable && debited + regular > 0 && Math.AbsFloat(gained - debited - regular) < 0.5, engine + ": the base lost exactly what the same truck gained", detail);
     reloadProven = receiptOk && covered && equal && same;
   }
 
@@ -1393,6 +1479,7 @@ class StavkaHqLogisticsSmoke
     {
       if (!base || !base.IsHQ() || !base.GetFaction() || base.GetFaction().GetFactionKey() != engine) continue;
       base.StavkaStartingVehicles(starters);
+      if (!StavkaHqLogistics.s_StavkaBrings.IsEmpty()) StavkaHqLogistics.StavkaShorten(base);
     }
     foreach (IEntity vehicle : starters)
     {
@@ -1493,8 +1580,12 @@ class StavkaHqLogisticsSmoke
     Charges();
     // The marker appears only on a failure, so the guards never match a pass.
     string invalid = StavkaHqLogistics.Invalid();
-    if (!invalid.IsEmpty()) invalid = StavkaHqLogistics.INVALID_MARKER + ": " + invalid;
-    Check(invalid.IsEmpty(), "no load gave a truck more than its base lost", invalid);
+    if (caseName == "gift") Check(!invalid.IsEmpty() || !caseTriggered, "the run is marked as no evidence");
+    else
+    {
+      if (!invalid.IsEmpty()) invalid = StavkaHqLogistics.INVALID_MARKER + ": " + invalid;
+      Check(invalid.IsEmpty(), "no load gave a truck more than its base lost", invalid);
+    }
     // The planned cases this run did not run; a case run's own case is
     // reported by its "case" assertions (or its own UNPROVEN) instead.
     foreach (string planned : {
