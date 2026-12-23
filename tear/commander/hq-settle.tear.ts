@@ -49,7 +49,7 @@ interface State {
  * than RUN_MS are no longer one run.
  */
 const [QUIET_MS, RUN_MS, ASKED_BY_MS] = [2_000, 2_600, 5_000];
-const [BOUND_MS, BOUND_BY_MS] = [8_000, 11_000];
+const [BOUND_MS, BOUND_BY_MS] = [8_000, 13_000];
 const PASS_MS = 1_000;
 /** Whole seconds: the stack's clock moves by no less. */
 const CHANGE_SECONDS = 1;
