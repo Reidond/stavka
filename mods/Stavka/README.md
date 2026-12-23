@@ -1251,16 +1251,19 @@ Everything comes from the game:
   changes hands or vanishes, and ends when 30 s pass with nothing loaded. Its
   receipt logs the truck's box and the base's supplies before and after; a
   truck that gained anything without a readable, positive loss of its base,
-  or half a unit or more beyond that loss, marks the match invalid (so a box
+  or half a unit or more beyond that loss, is an unexplained refill (so a box
   499 -> 500 with the base 1 -> 1 is invalid, 300 -> 800 against 1000 -> 500
-  is ok), refuses every later delivery
-  (`no_supplies`, checked again right before a truck or squad is taken) and is
-  never counted as delivered. Only a positive truck gain needs a payer: a base
+  is ok). It ends that one delivery (`no_supplies`) and marks the match as no
+  evidence in the log (`RUN INVALID FOR VICTORY PROOF`); the next delivery is
+  offered as ever, for both sides. Only a positive truck gain needs a payer: a base
   that rose during the load with no truck gain is no refill. The game credits
-  an HQ a regular supply package on its own schedule, capped to its free
+  an HQ a regular supply package on its own schedule, every five minutes in
+  the runs (200 to 250 supplies), capped to its free
   storage (`SCR_CampaignMilitaryBaseComponent.AddRegularSupplyPackage`), even
-  with base regeneration off; such a package landing in the base during a
-  load lowers its measured loss and can only make the check stricter. Between
+  with base regeneration off. Such a package landing in the base during a
+  load hides that much of its loss, so the check allows for its size, and the
+  log says so: `the game's regular supplies, up to <n>, reached <base> during
+  the load`. Between
   two receipts it is a possible explanation of an HQ that rose (seen in two
   offline runs: 700 to 1000 at a 1000-storage MOB), not an observed deposit; the smoke logs
   every HQ supply change with the game's income figures to tell.
