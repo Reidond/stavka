@@ -643,10 +643,11 @@ walked. It checks that:
 - Seize tasks take all three at once, two of them on their way, and the general is
   told of no other squad on a task; without the tasks the two set out again;
 - at the pier they wait with no further order, also when the control point is taken
-  and is 85 m nearer to the next one;
-- once the side has a harbour far nearer to the next one, the next build's crew, the
-  last squad in the control point and a squad players recruited from stay; the
-  last of these goes when that is over;
+  and the next one is almost 3 km away;
+- once the side has a second pier within 2 km of the next one, the next build's
+  crew, the last squad in the control point and a squad players recruited from
+  stay; the last of these goes when that is over, and does not turn to a harbour
+  that is 250 m nearer;
 - of two squads in the control point none leaves while an enemy squad is in it, and
   one leaves when the enemy is gone;
 - a squad whose moves fail waits where it stands.

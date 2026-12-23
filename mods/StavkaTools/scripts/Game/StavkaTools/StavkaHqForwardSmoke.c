@@ -16,12 +16,14 @@
 //            there, and the one nearest to the truck stays for the next build;
 //   task     Seize tasks take all three at once, two of them on their way;
 //   there    the two are at the pier: they wait, with no further order;
-//   near     that control point is taken. It is as near to the next one as the pier,
-//            within 100 m: nobody goes back and forth;
-//   keep     a harbour much nearer to the next one is the side's too. The next
+//   far      that control point is taken, and the next one is almost 3 km from every
+//            base of the side: nobody goes anywhere;
+//   keep     a second pier, within 2 km of the next one, is the side's too. The next
 //            crew, the last squad in the control point and one that players
 //            recruited from stay;
 //   go       the last of these goes once no player has its soldiers;
+//   near     a harbour 250 m nearer to the next one is the side's as well: the squad
+//            keeps its way;
 //   enemy    two squads are in the control point and an enemy squad too: both stay;
 //   gone     the enemy is gone: one of them goes, the other stays;
 //   fail     a squad whose moves fail on the way waits where it stands.
@@ -57,6 +59,7 @@ class StavkaHqForwardSmoke
   SCR_CampaignMilitaryBaseComponent home;
   SCR_CampaignMilitaryBaseComponent pier;
   SCR_CampaignMilitaryBaseComponent point;
+  SCR_CampaignMilitaryBaseComponent second;
   SCR_CampaignMilitaryBaseComponent harbour;
   SCR_CampaignMilitaryBaseComponent next;
   ref array<SCR_CampaignMilitaryBaseComponent> sides = {};
@@ -182,11 +185,13 @@ class StavkaHqForwardSmoke
     pier = BaseAt(6277, 9635);
     point = BaseAt(5777, 9771);
     next = BaseAt(4825, 7078);
+    second = BaseAt(3375, 7211);
     harbour = BaseAt(3810, 7729);
     sides.Insert(BaseAt(4394, 11068));
     sides.Insert(BaseAt(4950, 11797));
-    return home.IsHQ() && StavkaHqSquads.OwnerOf(home) == engine && point.IsControlPoint() && next.IsControlPoint() && !pier.IsControlPoint() && !harbour.IsControlPoint()
-      && Between(home, point) - Between(pier, point) > 600 && Math.AbsFloat(Between(pier, next) - Between(point, next)) < 200 && Between(pier, next) - Between(harbour, next) > 1000;
+    return home.IsHQ() && StavkaHqSquads.OwnerOf(home) == engine && point.IsControlPoint() && next.IsControlPoint() && !pier.IsControlPoint() && !second.IsControlPoint() && !harbour.IsControlPoint()
+      && Between(home, point) - Between(pier, point) > 600 && Between(pier, next) > 2500 && Between(point, next) > 2500
+      && Between(second, next) < 1700 && Between(second, next) - Between(harbour, next) > 200 && Between(second, next) - Between(harbour, next) < 290;
   }
 
   // Seize tasks of the side on the two bases near its main base, by the game's
@@ -457,17 +462,17 @@ class StavkaHqForwardSmoke
       if (waited < SET_OUT_SECONDS) return;
       Check(went.IsEmpty(), "there: they have no further order", Went());
       Take(hq, point);
-      Enter("near", now);
+      Enter("far", now);
       return;
     }
-    if (phase == "near")
+    if (phase == "far")
     {
       if (waited < SET_OUT_SECONDS) return;
-      Check(went.IsEmpty(), "near: nobody goes to a base that is only as near to the next control point", Math.Round(Between(pier, next)).ToString() + " m and " + Math.Round(Between(point, next)).ToString() + " m; " + Went());
+      Check(went.IsEmpty(), "far: nobody goes anywhere while the next control point is far from every base", Math.Round(Between(pier, next)).ToString() + " m and " + Math.Round(Between(point, next)).ToString() + " m; " + Went());
       vector inside = StavkaHqSquads.OpenGround(At(point), 25, 4);
       Put(last, inside);
       robbed.recruitedAway = 1;
-      Take(hq, harbour);
+      Take(hq, second);
       Enter("keep", now);
       return;
     }
@@ -484,8 +489,16 @@ class StavkaHqForwardSmoke
     }
     if (phase == "go")
     {
-      if (!Goes(robbed, harbour) && waited < SET_OUT_SECONDS) return;
-      if (!Check(Goes(robbed, harbour), "go: a squad that nothing keeps goes to the new front", Squads())) { Finish("not set up"); return; }
+      if (!Goes(robbed, second) && waited < SET_OUT_SECONDS) return;
+      if (!Check(Goes(robbed, second), "go: a squad that nothing keeps goes to the new front", Squads())) { Finish("not set up"); return; }
+      Take(hq, harbour);
+      Enter("near", now);
+      return;
+    }
+    if (phase == "near")
+    {
+      if (waited < SET_OUT_SECONDS) return;
+      Check(Goes(robbed, second), "near: a base that is only a little nearer to the next control point changes nothing", Math.Round(Between(second, next)).ToString() + " m and " + Math.Round(Between(harbour, next)).ToString() + " m;" + Squads());
       if (!Check(Pin(), "there is room for an enemy squad in the control point")) { Finish("no room"); return; }
       Enter("enemy", now);
       return;
@@ -535,7 +548,7 @@ class StavkaHqForwardSmoke
     if (phase == "fail")
     {
       // Beside the place where it failed it only steps aside.
-      if (Goes(robbed, harbour) && now - droppedAt >= ANSWER_SECONDS)
+      if (Goes(robbed, second) && now - droppedAt >= ANSWER_SECONDS)
       {
         Put(robbed, failPlace);
         SCR_AIGroupUtilityComponent utility = SCR_AIGroupUtilityComponent.Cast(robbed.group.FindComponent(SCR_AIGroupUtilityComponent));

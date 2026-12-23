@@ -1044,6 +1044,9 @@ change, the task's completion and the victory.
   one nearest to any base the side holds, and never one only players can take.
   - The squad goes only if that saves it at least 300 m of the way to the control
     point, and after 30 s without a task, a vehicle or an enemy in sight.
+  - Nobody goes while the front is more than 2 km from the control point. The side
+    still has bases to build then, and may turn to another control point: in a run
+    without this rule two squads crossed the island and came back, 3 km each way.
   - At a base where players respawn it waits beside that place, like a squad that
     is recruited there ("Where it recruits").
   - It goes once for each front, so not back and forth. The front stays where it

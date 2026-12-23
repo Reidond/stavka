@@ -39,8 +39,8 @@
 // - A base its faction took keeps one squad until it is lost, or until a task
 //   finds no squad anywhere else.
 // - A squad without a task goes to wait at the base its side holds nearest to
-//   the next control point, once for each such base, and stays free on the way
-//   (Forward).
+//   the next control point, if that is near, once for each such base, and stays
+//   free on the way (Forward).
 // - A base AI alone cannot seize (its seizing component requires a player)
 //   gets no squad and no spending: only players can take it.
 // - A control point comes before any other base, for an idle squad and for the
@@ -242,6 +242,9 @@ class StavkaHqSquads
   // front moves to another base for the same control point only for as much.
   static const float FORWARD_METRES = 300;
   static const float FORWARD_SECONDS = 30;
+  // Farther from the control point than this the side may well turn to another one
+  // before it is in reach.
+  static const float FORWARD_REACH = 2000;
   // It is there when one of it is this near to its place.
   static const float WAIT_METRES = 25;
   // A refused recruitment is reported as the task's wait this long.
@@ -1210,6 +1213,7 @@ class StavkaHqSquads
     if (!front || !Safe(front)) return;
     vector goal = nextPoint.GetOwner().GetOrigin();
     float left = Between(front, nextPoint);
+    if (left > FORWARD_REACH) return;
     StavkaHqSquad crew = NextCrew();
     foreach (StavkaHqSquad free : squads)
     {
