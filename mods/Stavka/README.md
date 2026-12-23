@@ -1111,16 +1111,34 @@ file is the disclosed adaptation, and the only one:
    point (clear of the finished HQ's objects) and at least 0.5 m inside
    the reach in 3D, so 6.5 to 7.0 m. The spot is chosen before anything is spent, from the
    prefab's stock radius (no spot: no placement), and checked again against
-   the live context before any order or labour. Past half built, the stock
-   layout sends nearby AI away after each action (its unsafe-area danger
-   event); construction keeps that. Before half, if nobody is working,
+   the live context before any order or labour.
+
+   The whole crew works. The game ends the walk as the leader stands on the
+   spot, and the others used to stop 9 to 18 m out, beyond the 7.5 m reach,
+   so that mostly one soldier built. Now each other soldier within 40 m of the
+   HQ point and out of reach walks on to a place of his own (`Join`): chosen
+   by the same rules as the spot, 2 m or more from it and from the others'
+   places, only if no vehicle stands in his way, with the game's move for one soldier
+   (`SCR_AIMoveIndividuallyBehavior`), at most three times each, and leaves
+   the formation. Logged:
+   `m<n> of the crew for <task> walks to a place of his own at the layout`.
+   Whoever is within reach stands still with the game's wait
+   (`SCR_AIWaitBehavior`) until the work or the walk ends: an idle soldier
+   goes back to the formation or into cover after 10 to 15 s.
+
+   Past half built, the stock layout sends nearby AI away after each action
+   (its unsafe-area danger event), so that nobody stands where the finished
+   HQ appears. A soldier of the crew at work on that layout who stands 6.5 m or
+   more from the point is clear of it and goes on working
+   (`SCR_AIDangerReaction_UnsafeArea`); one closer in, and everybody else, still
+   runs. If nobody is working,
    construction's own orders are done and there was no progress for 20 s,
    the crew gets one Move back. If nobody ever worked from the spot it was
    sent to, the Move goes to another spot: every side of the HQ point is
    tried, the one nearest the crew first, and none again before all were.
-   Past half, a Move back follows only real progress since the last one,
-   and only once nobody is still running from the danger. Both share a cap
-   of 8 and 20 s spacing; a Move is never progress.
+   Past half, a Move back also follows real progress since the last one at
+   once, and never while somebody is still running from the danger. Both
+   share a cap of 8 and 20 s spacing; a Move is never progress.
    The game ends such a run after 10 s, but sometimes one never ends: the
    soldier stands still in it, takes no order, and the crew would never go
    back. After 20 s in one and the same run construction ends it with the
