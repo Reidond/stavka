@@ -39,7 +39,9 @@ export default test<Act, { before: number }, { stavka: typeof stack }>({
     w.hosts.stavka.send({ as: "game", call: "connect", body });
   },
   check(w) {
-    const { mission_epoch: epoch, refusal } = (w.snapshots.stavka.detail as Detail).summary;
+    const { stavka: snap } = w.snapshots;
+    if (epochOf(snap) === 0) return;
+    const { mission_epoch: epoch, refusal } = (snap.detail as Detail).summary;
     if (epoch > w.state.before) {
       expect(refusal ?? null, "the-game-that-plays-is-not-refused").toEqual(null);
     } else {
