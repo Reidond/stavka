@@ -190,7 +190,7 @@ host/bin/test-slot [--wait SECONDS] ./my-game-test.sh   # or ~/stavka/bin/test-s
 ```
 
 It waits, saying on stderr for what, until a slot is free and the host is
-quiet (30 GiB of memory available, load at most 8, no memory stalls), and
+quiet (30 GiB of memory available, load at most 16, no memory stalls), and
 holds the slot until the command ends. The command has to remove its container
 before it ends, and gives it a name, a profile and a copy of the addon of its
 own: a `:Z` mount of a directory that another container has mounted takes it
@@ -229,7 +229,8 @@ One server takes 0.3–0.5 of a core and 2.5–4 GiB. Three is the number becaus
 of the memory, and because of the live server: beside other work of more than 12
 threads its worst frame in 10 s was over 33 ms in 4 of 48 samples with no
 test, 7 of 28 with three and 10 of 31 with four (107 ms at most). With less
-other work, tests made no difference to it.
+other work, tests made no difference to it. A load of 16, the most a test starts
+at, is about 8 busy threads there.
 
 ### The scenarios and their limits
 
