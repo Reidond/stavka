@@ -23,7 +23,7 @@ class StavkaHqSiteWay
   static const float RING_MAX = 28;
   // The least share of the ring's navmesh cells that must join a road.
   static const float RING_SHARE = 0.1;
-  // The survey takes some 50 ms: this much of it in one frame.
+  // The survey takes 12 to 57 ms: this much of it in one frame.
   static const int FRAME_MS = 2;
 
   vector at;
