@@ -1145,9 +1145,10 @@ else that is not chance, such as where the headquarters starts.
 **A pack has an index, loose files do not.** The engine finds a resource that
 only its GUID names through the addon's `resourceDatabase.rdb`. `mods/Stavka` in
 Git has none, so a server that loads it as loose files logs `could not open the
-cache file '/addons/Stavka/resourceDatabase.rdb'`, and for a prefab of our own
-`Wrong GUID/name for resource` and `Attempting to insert an entity with invalid
-prefab resource GUID`: the server spawns it, a client does not find it (#278).
+cache file '/addons/Stavka/resourceDatabase.rdb'`. For the prefab the addon had
+until #289 it also logged `Wrong GUID/name for resource` and `Attempting to insert an
+entity with invalid prefab resource GUID`: the server spawned it, a client did not
+find it (#278). Today the addon has no prefab of its own.
 **A new prefab or other resource of our own would meet the same wall wherever the
 addon runs as loose files**, on the live server too. Two offline runs of the
 notice smoke on 2026-12-23, which differed only in that file beside

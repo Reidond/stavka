@@ -56,13 +56,14 @@ container has to be signed in, so it does not run in CI
 - The publish dialog in that container was never opened. If it does not work
   there, use a Windows PC with Arma Reforger Tools.
 - The release commit itself is not packed yet. The newest pack is `bad9559` of
-  23 December: 18 files, no test code, and it passes the compile check and the
-  smokes on an offline server. No real client has loaded a pack that new.
+  23 December: 18 files, one of them the prefab that #289 has since removed, and no
+  test code. It passes the compile check and the smokes on an offline server. No real
+  client has loaded a pack that new.
 
 ## What ships
 
 Only `mods/Stavka`. Workbench writes three files: `addon.gproj`, `data.pak` and
-`resourceDatabase.rdb`, its index. `data.pak` holds the other 18 files below. The
+`resourceDatabase.rdb`, its index. `data.pak` holds the other 17 files below. The
 `README.md` and the `.meta` files stay out of it; `pnpm mod:pack` checks that, and
 its `manifest.json` lists every file with its SHA-256.
 
@@ -72,7 +73,6 @@ its `manifest.json` lists every file with its SHA-256.
 | `scripts/Game/Stavka/`: `StavkaRuntime.c`, `StavkaConfig.c`, `StavkaWire.c`, `StavkaSnapshot.c`                                                      | The connection to the commander: start and stop, the profile, the messages, the report of the battlefield                                                                                                                    |
 | `StavkaGroups.c`, `StavkaSeizing.c`, `StavkaOpposition.c`, `StavkaTerrain.c`                                                                         | Direct squads (Arland): squads and orders, capture without a player, the FIA patrols, the map                                                                                                                                |
 | `StavkaHq.c`, `StavkaHqSeat.c`, `StavkaHqSquads.c`, `StavkaHqStockHeader.c`, `StavkaHqConstruction.c`, `StavkaHqLogistics.c`, `StavkaHqTruckRoute.c` | HQ Commander (Everon): the commander's seat, its squads, building and supply trucks. Off unless the profile turns it on. Needed even for Arland, because `StavkaRuntime.c` uses these classes and the scripts compile as one |
-| `Prefabs/Stavka/StavkaHqSeat.et`                                                                                                                     | Shows "AI (Stavka)" on every client's map. `StavkaHqSeat.c` spawns it                                                                                                                                                        |
 | `Worlds/StavkaConflict_Arland.ent`, `Worlds/StavkaConflict_Arland_Layers/default.layer`                                                              | The world the live server starts by path. The public server does not need it. The layer is an empty file that belongs to the world                                                                                           |
 
 The `.meta` files stay in the repository: Workbench and a server with loose files

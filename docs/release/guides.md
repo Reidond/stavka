@@ -96,6 +96,7 @@ missions), but that was only shown offline.
 | `There are errors in server config!` | A mistake in `server.json`. The log names the setting                    |
 | The bridge is `stopped`              | The log line after `[Stavka]` gives the reason. Restart the server once  |
 | `Profile refused: <field> …`         | That field in `stavka.json` is missing or wrong. A restart does not help |
+| `Waiting: …`                         | The service does not answer or refuses the keys. The bridge keeps asking |
 | No model in the next match           | The grant was for one match, or ended. The session page says which       |
 | No orders at all in the next match   | Look for a new `Mission epoch` line in the log. If none, restart         |
 | Players cannot find the server       | `visible` is `false`, or the router does not forward the ports           |
