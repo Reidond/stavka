@@ -283,7 +283,7 @@ used and latency.
 |---|---|---|
 | `ok` | Answer is well-formed | Use it |
 | `invalid` | Output failed the schema after one repair attempt | Log, stay on rules this cycle |
-| `limited` | Rate-limited, out of subscription usage, or over the spend cap | Switch to `degraded` until the reported reset; over the spend cap, which the owner can raise at any time, try again on the usual backoff (section 5.3) |
+| `limited` | Rate-limited, out of subscription usage, or over the spend cap | Switch to `degraded` until the reported reset; over the spend cap, which the owner can raise at any time, try again on the usual backoff (section 5.3). When only the calls being made now hold the rest of the cap, stay on rules this cycle |
 | `unauthenticated` | Key rejected, or a subscription login expired | Switch to `degraded`, flag it |
 | `timeout` | Deadline passed; the call was cancelled | Stay on rules this cycle |
 | `failed` | Provider or platform error, including a provider's refusal by region or caller location and a call the service's timer did not start; the message says which | Stay on rules this cycle |

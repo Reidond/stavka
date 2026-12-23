@@ -551,7 +551,7 @@ export type DebriefCause = typeof DebriefCause.Type;
  * grant (none was given, or the owner revoked it). `budget_spent`: the grant's
  * request budget was used up. `grant_expired`: an interim debrief was due
  * after the grant's expiry (a final one may still use the model). `model_failed`:
- * `stavka/heavy` was asked and did not return a debrief.
+ * `stavka/heavy` did not write one, or was refused; `model_error` says why.
  */
 export const DebriefWithoutModel = Schema.Literals([
   "no_grant",
@@ -571,6 +571,8 @@ export const Debrief = Schema.Struct({
   cause: Schema.optionalKey(DebriefCause),
   /** Present when the text was written from the decision log without a model. */
   without_model: Schema.optionalKey(DebriefWithoutModel),
+  /** With `model_failed`: what inference answered. Absent from a Commander that predates the key. */
+  model_error: Schema.optionalKey(Schema.String),
   /** True when `rewriteDebrief` would be accepted: a final, model-less debrief not yet rewritten. */
   rewritable: Schema.optionalKey(Schema.Boolean),
   /**
