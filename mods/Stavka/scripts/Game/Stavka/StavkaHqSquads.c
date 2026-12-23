@@ -1051,7 +1051,8 @@ class StavkaHqSquads
   // The game stands a group up in a wedge, the last ones 8.5 m behind the first
   // (SCR_AIGroup.SpawnGroupMember; to the south, as the group is not turned), and
   // puts each on the nearest navmesh. Beside something low that can be the top of
-  // it, and the soldier never gets down.
+  // it, and the soldier never gets down. Room for five: the squads of both sides
+  // (SquadEntry) have four.
   static bool RoomForAll(vector place)
   {
     array<vector> wedge = {"3 0 -3", "-3 0 -3", "6 0 -6", "-6 0 -6"};
