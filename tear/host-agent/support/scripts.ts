@@ -8,6 +8,7 @@
 import { spawn } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -42,8 +43,12 @@ export type Desk = "away" | "on-the-host" | "new-host" | "nowhere";
  */
 export type Link = "holds" | "drops" | "is-gone" | "none" | "nowhere";
 
-/** A container of somebody else that is running when the script starts. */
-export type Other = "none" | "server" | "agent-check" | "mod-check";
+/**
+ * What somebody else has on the host when the script starts: a container that
+ * runs, or a `mod-check` that holds the host lock and whose container is not
+ * there yet.
+ */
+export type Other = "none" | "server" | "agent-check" | "mod-check" | "mod-check-begins";
 
 export type Script =
   | {
@@ -68,6 +73,8 @@ export interface Ran {
   readonly removed: ReadonlyArray<string>;
   /** The containers that used the game volume while the game was installed; `null` when it was not. */
   readonly installedUnder: ReadonlyArray<string> | null;
+  /** What the script asked of the host's units, one `systemctl` command a line. */
+  readonly units: ReadonlyArray<string>;
   /** The run directories on the host after the script. */
   readonly runs: ReadonlyArray<string>;
   /**
@@ -173,7 +180,12 @@ if (first === "run" && args.at(-1) === "install") {
 }
 `;
 
-const OTHERS: Record<Exclude<Other, "none">, { name: string; run: string }> = {
+/** Writes down what it was asked and does nothing. */
+const SYSTEMCTL = `#!/usr/bin/env node
+require("node:fs").appendFileSync(process.env.TEAR_UNITS, process.argv.slice(2).join(" ") + "\\n");
+`;
+
+const OTHERS: Partial<Record<Other, { name: string; run: string }>> = {
   server: { name: "reforger-server", run: "" },
   "agent-check": { name: "reforger-test-r-1796000000-0000aa", run: "r-1796000000-0000aa" },
   "mod-check": { name: "reforger-test", run: "20261201T100000Z-1" },
@@ -247,10 +259,34 @@ const seedRun = (dir: string, name: string, hoursOld: number, finished: boolean)
 
 const DESKS = { none: "on-the-host", nowhere: "nowhere" } as const;
 
-const run = (bench: Bench, script: Script): Promise<Ran> => {
+/** Holds the host lock as a `mod-check` does, until it is told to let go. */
+const holdHost = async (bench: Bench): Promise<() => void> => {
+  const lock = join(bench.dir, "home", "stavka", "lock");
+  const child = spawn("flock", [lock, "bash", "-c", "echo held; read -r _"], {
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  await new Promise<void>((held, fail) => {
+    child.stdout.once("data", () => held());
+    child.once("error", fail);
+  });
+  return () => child.stdin.end("\n");
+};
+
+const run = async (bench: Bench, script: Script): Promise<Ran> => {
+  const letGo = script.other === "mod-check-begins" ? await holdHost(bench) : () => {};
+  try {
+    return await runScript(bench, script);
+  } finally {
+    letGo();
+  }
+};
+
+const runScript = (bench: Bench, script: Script): Promise<Ran> => {
   const state = join(bench.dir, "podman.json");
-  const others =
-    script.other === "none" ? [] : [{ ...OTHERS[script.other], volume: "stavka-reforger-server" }];
+  const units = join(bench.dir, "units");
+  rmSync(units, { force: true });
+  const other = OTHERS[script.other];
+  const others = other === undefined ? [] : [{ ...other, volume: "stavka-reforger-server" }];
   writeFileSync(state, JSON.stringify({ containers: others, installedUnder: null, addons: null }));
   const agent = join(bench.dir, AGENT);
   // A mount follows the directory, not its name.
@@ -273,6 +309,7 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
         // A test slot is given out on a quiet host only, which this one need not be.
         STAVKA_SLOT_QUIET: "0 100000 101",
         TEAR_PODMAN: state,
+        TEAR_UNITS: units,
         TEAR_LINK: script.link,
         TEAR_VERDICT: script.script === "mod-check" ? script.verdict : "",
       },
@@ -303,6 +340,7 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
           .map((entry) => entry.name)
           .filter((name) => !left.containers.some((entry) => entry.name === name)),
         installedUnder: left.installedUnder,
+        units: existsSync(units) ? readFileSync(units, "utf8").trim().split("\n") : [],
         runs: readdirSync(join(bench.dir, RUNS)),
         mountedStay: readdirSync(agent).some(
           (name) =>
@@ -332,7 +370,12 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
 export const hostScripts = () =>
   host<Bench, Script, Ran, null>({
     async open() {
-      const { dir } = makeBench("tear-scripts-", { ssh: SSH, rsync: RSYNC, podman: PODMAN });
+      const { dir } = makeBench("tear-scripts-", {
+        ssh: SSH,
+        rsync: RSYNC,
+        podman: PODMAN,
+        systemctl: SYSTEMCTL,
+      });
       for (const tree of ["sources", "tools"]) {
         mkdirSync(join(dir, AGENT, tree), { recursive: true });
         writeFileSync(join(dir, AGENT, tree, "addon.gproj"), YESTERDAY);

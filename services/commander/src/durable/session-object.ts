@@ -1,12 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
-import { ConfigProvider, Effect, Layer, ManagedRuntime } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, ManagedRuntime } from "effect";
 
 import { publishToRegistry } from "../api/sessions-live";
 import { runCall, type SessionCall } from "../api/sessions";
 import { CommanderConfigLive } from "../config";
 import { type Env, variablesOf } from "../env";
 import { layerBinding } from "../inference/inference";
-import { Alarm, Background, RegistrySink, TimeLive } from "../services";
+import { Alarm, Background, RegistrySink, TimeLive, Transaction } from "../services";
 import { SessionEngine, SessionEngineLive } from "../session/engine";
 import { layerSessionRepository } from "../session/session-repository";
 import type { SqlValue } from "../storage/sql";
@@ -31,6 +31,18 @@ export class CommanderSession extends DurableObject<Env> {
       TimeLive,
       Layer.succeed(Alarm, {
         set: (atMs) => Effect.promise(() => ctx.storage.setAlarm(atMs)),
+      }),
+      Layer.succeed(Transaction, {
+        // The engine's awaits and Effect's own yields end the implicit
+        // transaction of a request, so an operation needs an explicit one.
+        run: (work) =>
+          Effect.promise(() =>
+            ctx.storage.transaction(async (transaction) => {
+              const exit = await Effect.runPromiseExit(work);
+              if (Exit.isFailure(exit)) transaction.rollback();
+              return exit;
+            }),
+          ).pipe(Effect.flatten),
       }),
       Layer.succeed(Background, {
         // The object stays alive while this work has I/O pending.

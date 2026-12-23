@@ -233,6 +233,28 @@ const reinforcementsLeft = (input: SituationInput, onTheWay: number): number => 
 };
 
 /**
+ * How many contacts the general is shown one by one. The addon reports up to
+ * 256, each about 50 tokens of the request; the budget counts requests.
+ */
+export const CONTACTS_SHOWN = 64;
+
+/**
+ * The contacts the general is shown: all of them up to `CONTACTS_SHOWN`,
+ * else the nearest to any of its groups, in the order the game reported them.
+ * Every count and distance of the document is still taken from all of them.
+ */
+const shownContacts = (world: World): World["contacts"] => {
+  if (world.contacts.length <= CONTACTS_SHOWN) return world.contacts;
+  const range = (contact: World["contacts"][number]): number =>
+    Math.min(...world.groups.map((group) => distance(group.position, contact.last_known_position)));
+  const nearestFirst = world.contacts
+    .map((contact, index) => ({ index, range: range(contact) }))
+    .sort((left, right) => left.range - right.range || left.index - right.index);
+  const shown = new Set(nearestFirst.slice(0, CONTACTS_SHOWN).map(({ index }) => index));
+  return world.contacts.filter((_, index) => shown.has(index));
+};
+
+/**
  * Working and short-term memory as one compact document. Positions are
  * `[x, z]` in whole metres; every count and distance is computed here.
  */
@@ -259,6 +281,7 @@ export const buildSituation = (input: SituationInput) => {
   const recent = input.recent.filter(
     ({ decision }) => epoch === undefined || decision.mission_epoch === epoch,
   );
+  const contacts = shownContacts(world);
   return {
     trigger: shownTrigger(input.trigger),
     mission: {
@@ -365,7 +388,7 @@ export const buildSituation = (input: SituationInput) => {
         ).length,
       };
     }),
-    contacts: world.contacts.map((contact) => ({
+    contacts: contacts.map((contact) => ({
       id: contact.id,
       position: flat(contact.last_known_position),
       type: contact.type,
@@ -374,6 +397,10 @@ export const buildSituation = (input: SituationInput) => {
       age_seconds: round(contact.age_seconds),
       reported_by: contact.reported_by,
     })),
+    // Named so that it reads without a line of the instructions.
+    ...(contacts.length === world.contacts.length
+      ? {}
+      : { more_contacts_farther_away: world.contacts.length - contacts.length }),
     recent_decisions: recent.map(({ decision, commands }) => ({
       seconds_ago: secondsSince(decision.started_at_ms),
       intent: decision.intent,

@@ -17,10 +17,13 @@
 //   `score` → the nearest level, its confidence and one probability per
 //   level; numbers clamped to 0..1.
 // - Every response is charged with the tokens it reports, usable or not.
+// - jev-no-credential: a key that a failed run quotes is not in the result.
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import { type Call, calledAs, inferenceHost, type Reply } from "../support/inference.ts";
 
+/** A key in the shape Anthropic gives them; made up. */
+const KEY = "sk-ant-api03-tearTearTearTearTearTear0123456789";
 const LABELS = ["hold", "push", "withdraw"] as const;
 const LEVELS = ["calm", "tense", "critical"] as const;
 
@@ -143,7 +146,8 @@ const upstreamAnswer = (draw: Draw) => {
     return { status: 451, text: "AiGatewayError: 7003: Typesafe is not available in your region" };
   }
   if (draw.kind === "not-completed") {
-    return { status: 200, json: { state: "Failed", error: { message: "the run was cancelled" } } };
+    const message = `the run was cancelled: x-api-key: ${KEY}`;
+    return { status: 200, json: { state: "Failed", error: { message } } };
   }
   if (draw.kind === "garbage") return { status: 200, json: { result: "no answers here" } };
   const answers: Record<string, unknown> = {};
@@ -290,6 +294,11 @@ export default test<Act, State, { inference: typeof inference }>({
     if (draw.kind === "refused") {
       expect(body.failure, "jev-region-refused").toEqual("region_refused");
     }
+    assert(
+      !JSON.stringify(body).includes(KEY),
+      "jev-no-credential",
+      `the result quotes the key: ${JSON.stringify(body)}`,
+    );
     if (body.status === "ok") {
       expect(
         { model: body.model, usage: body.usage, answers: body.answers },
