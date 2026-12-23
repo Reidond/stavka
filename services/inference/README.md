@@ -84,8 +84,11 @@ half its deadline (at least 0.5 and at most 5 seconds) fails as `failed` with
 `failure: "not_started"` and the message `the call was not started within <n>
 ms: the service's timer was set <k> times and did not run, so nothing was sent
 to the provider`. It is never started from the request instead, because that
-call would carry the caller's location. Each such failure is counted in
-storage and reported as `detached_calls.not_started` by `GET /v1/tiers`.
+call would carry the caller's location. A deadline can pass first, when it is
+under a second or when the call is a repair: the result is then `timeout`, and
+its message ends `before it was sent` or `before its repair was sent`. Both are
+counted in storage and reported as `detached_calls.not_started` by
+`GET /v1/tiers`.
 
 ## Models
 
@@ -276,7 +279,9 @@ every `classify` and `decide` answers `failed`.
   (`invalid`) counts as `ok`: the provider took the call with the stored key.
   A deadline that passed counts as `failed`. A call that was not sent (an
   unmapped tier, the spend cap, an id the backend does not call, a call the
-  alarm did not start) is not an observation.
+  alarm did not start before its wait or its deadline ended) is not an
+  observation, and one whose repair was not sent counts as `ok`: the provider
+  answered it.
 - **Deadline.** `deadline_ms` covers the whole request, including a repair
   and, for a concurrent repeat, the wait for the call it shares
   (Idempotency, below). It counts from the request's arrival, and the request

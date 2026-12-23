@@ -121,8 +121,6 @@ type Outcome<A> =
       readonly message: string;
       /** On some `failed` outcomes: which of the known causes it was. */
       readonly failure?: FailureKind;
-      /** `false` when no request left the service. */
-      readonly sent?: false;
     };
 
 const NOTHING: Usage = { input_tokens: 0, output_tokens: 0 };
@@ -138,6 +136,8 @@ interface Meter {
    * call ends before the attempt does: the provider may still charge for it.
    */
   open: Usage;
+  /** What waits to be sent: the call itself, the repair after its first reply, or nothing. */
+  unsent: "call" | "repair" | null;
 }
 
 const meter = (): Meter => ({
@@ -145,6 +145,7 @@ const meter = (): Meter => ({
   cache_read_tokens: 0,
   cache_write_tokens: 0,
   open: NOTHING,
+  unsent: "call",
 });
 const charge = (target: Meter, usage: Billed): void => {
   target.input_tokens += usage.input_tokens;
@@ -174,7 +175,6 @@ const outcomeOfError = (error: Exclude<BackendError, ReplayMiss>): Outcome<never
         status: "failed",
         message: error.message,
         ...(error.failure === undefined ? {} : { failure: error.failure }),
-        ...(error.sent === undefined ? {} : { sent: error.sent }),
       };
   }
 };
@@ -186,12 +186,21 @@ const providerOf = (model: string): string | undefined =>
 /**
  * What an outcome says about the provider, or `undefined` when it says
  * nothing because no request was sent. A reply that was unusable still means
- * the provider took the call with the stored key, so it counts as `ok`; a
- * deadline that passed without an answer counts as `failed`.
+ * the provider took the call with the stored key, so it counts as `ok`, also
+ * when the repair was not sent; a deadline that passed without an answer
+ * counts as `failed`.
  */
 const observationOf = (
   outcome: Outcome<unknown>,
+  unsent: Meter["unsent"],
 ): { readonly outcome: ProviderOutcome; readonly message: string } | undefined => {
+  if (unsent === "call") return undefined;
+  if (unsent === "repair") {
+    return {
+      outcome: "ok",
+      message: "answered; the reply was not usable, and its repair was not sent",
+    };
+  }
   switch (outcome.status) {
     case "ok":
       return { outcome: "ok", message: "ok" };
@@ -200,13 +209,10 @@ const observationOf = (
     case "unauthenticated":
       return { outcome: "unauthenticated", message: outcome.message };
     case "limited":
-      return outcome.reason === "spend_cap"
-        ? undefined
-        : { outcome: "limited", message: outcome.message };
+      return { outcome: "limited", message: outcome.message };
     case "timeout":
       return { outcome: "failed", message: outcome.message };
     case "failed":
-      if (outcome.sent === false) return undefined;
       return {
         outcome:
           outcome.failure === "region_refused" || outcome.failure === "location_refused"
@@ -229,17 +235,24 @@ const attempted = <A>(
   usage: Meter,
   ceiling: Usage,
   attempt: (started: () => void) => Effect.Effect<A, BackendError>,
-): Effect.Effect<A, BackendError> => {
-  const answered = Effect.sync(() => {
-    usage.open = NOTHING;
+): Effect.Effect<A, BackendError> =>
+  Effect.suspend(() => {
+    usage.unsent ??= "repair";
+    const answered = Effect.sync(() => {
+      usage.open = NOTHING;
+    });
+    return attempt(() => {
+      usage.unsent = null;
+      usage.open = ceiling;
+    }).pipe(
+      Effect.tap(() => answered),
+      Effect.tapError((error) => (unanswered(error) ? Effect.void : answered)),
+    );
   });
-  return attempt(() => {
-    usage.open = ceiling;
-  }).pipe(
-    Effect.tap(() => answered),
-    Effect.tapError((error) => (unanswered(error) ? Effect.void : answered)),
-  );
-};
+
+/** The end of a timeout's message, when the deadline passed before all of the call was sent. */
+const beforeSent = ({ unsent }: Meter): string =>
+  unsent === null ? "" : ` before ${unsent === "call" ? "it" : "its repair"} was sent`;
 
 const settle = <A>(
   effect: Effect.Effect<Outcome<A>, BackendError>,
@@ -345,13 +358,13 @@ export const InferenceServiceLive = Layer.effect(
           passed(deadline).pipe(
             Effect.map((ms): Outcome<A> => ({
               status: "timeout",
-              message: `no answer within ${ms} ms; the call was cancelled`,
+              message: `no answer within ${ms} ms; the call was cancelled${beforeSent(measured)}`,
             })),
           ),
         );
         const finished = yield* Clock.currentTimeMillis;
-        const { open, ...usage } = measured;
-        return { outcome, usage, open, latency_ms: Math.max(0, finished - started) };
+        const { open, unsent, ...usage } = measured;
+        return { outcome, usage, open, unsent, latency_ms: Math.max(0, finished - started) };
       });
 
     const classifyWith = (model: string, request: ClassifyRequest) => (usage: Meter) =>
@@ -437,14 +450,17 @@ export const InferenceServiceLive = Layer.effect(
       source: "call" | "probe",
       model: string,
       outcome: Outcome<unknown>,
+      unsent: Meter["unsent"],
       atMs: number,
     ) =>
       Effect.gen(function* () {
-        if (outcome.status === "failed" && outcome.failure === "not_started") {
-          yield* observations.countNotStarted(atMs);
-        }
+        const notStarted =
+          outcome.status === "timeout"
+            ? unsent !== null
+            : outcome.status === "failed" && outcome.failure === "not_started";
+        if (notStarted) yield* observations.countNotStarted(atMs);
         const provider = providerOf(model);
-        const seen = observationOf(outcome);
+        const seen = observationOf(outcome, unsent);
         if (provider === undefined || seen === undefined) return;
         yield* observations.observe({
           provider,
@@ -594,7 +610,7 @@ export const InferenceServiceLive = Layer.effect(
             });
           }
           const call = Effect.fnUntraced(function* (held: number) {
-            const { outcome, usage, open, latency_ms } = yield* timed(
+            const { outcome, usage, open, unsent, latency_ms } = yield* timed(
               deadline,
               options.call(saved.model),
             );
@@ -604,7 +620,7 @@ export const InferenceServiceLive = Layer.effect(
               model: saved.model,
               ...(yield* counted(held, saved.model, usage, open)),
             });
-            yield* observe("call", saved.model, outcome, now + latency_ms);
+            yield* observe("call", saved.model, outcome, unsent, now + latency_ms);
             // Metadata only: never the state, the input or the model's output.
             yield* Effect.logInfo("inference call").pipe(
               Effect.annotateLogs({
@@ -854,22 +870,22 @@ export const InferenceServiceLive = Layer.effect(
       const ms = PROBE_DEADLINE_MS[operation];
       const deadline: Deadline = { at: now + ms, ms };
       const call = Effect.fnUntraced(function* (held: number) {
-        const { outcome, usage, open, latency_ms } = yield* timed(() => deadline, run);
+        const { outcome, usage, open, unsent, latency_ms } = yield* timed(() => deadline, run);
         yield* usageRepository.addProbe({
           day,
           model,
           ...(yield* counted(held, model, usage, open)),
         });
-        return { outcome, latency_ms };
+        return { outcome, unsent, latency_ms };
       });
-      const { outcome, latency_ms } = yield* underCap(
+      const { outcome, unsent, latency_ms } = yield* underCap(
         { day, capped: "probes", model, ceiling_nano_usd: ceiling },
         PROBE_DAILY_SPEND_CAP_USD,
         call,
-        (refused) => ({ outcome: refused, latency_ms: 0 }),
+        (refused) => ({ outcome: refused, unsent: "call" as const, latency_ms: 0 }),
       );
       const probed_at_ms = yield* Clock.currentTimeMillis;
-      yield* observe("probe", model, outcome, probed_at_ms);
+      yield* observe("probe", model, outcome, unsent, probed_at_ms);
       return {
         status: outcome.status,
         operation,
