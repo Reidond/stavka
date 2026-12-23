@@ -18,13 +18,37 @@ export const Yes = GlobalFlag.setting("yes")({
 });
 
 /**
+ * What is printed holds text the CLI did not write: lines of the game server's
+ * log, ids and names from the game, what a model answered. A terminal obeys
+ * the control characters in it (an escape sequence retitles the window, clears
+ * the screen, writes the clipboard, or writes over lines already shown), so
+ * each one but the line feed and the tab is printed as its escape instead.
+ */
+const escaped = (text: string, escape: (code: number) => string): string =>
+  text.replaceAll(/\p{Cc}/gu, (character) =>
+    character === "\n" || character === "\t" ? character : escape(character.charCodeAt(0)),
+  );
+
+/** Text for a person: `\x1b` where an escape character was. */
+const shown = (text: string): string =>
+  escaped(text, (code) => `\\x${code.toString(16).padStart(2, "0")}`);
+
+/**
+ * A JSON document: `JSON.stringify` leaves the delete character and U+0080 to
+ * U+009F as they are. They are only ever inside its strings, where `\u009b`
+ * reads back as the same character.
+ */
+const asJson = (value: unknown, space?: number): string =>
+  escaped(JSON.stringify(value, null, space), (code) => `\\u${code.toString(16).padStart(4, "0")}`);
+
+/**
  * The answer of a command, on stdout: as text, or with `--json` the value the
  * operator API returned.
  */
 export const emit = <A>(value: A, text: (value: A) => string) =>
   Effect.gen(function* () {
     const json = yield* Json;
-    yield* Console.log(json ? JSON.stringify(value, null, 2) : text(value));
+    yield* Console.log(json ? asJson(value, 2) : shown(text(value)));
   });
 
 /**
@@ -34,7 +58,7 @@ export const emit = <A>(value: A, text: (value: A) => string) =>
 export const emitNext = <A>(value: A, text: (value: A) => string) =>
   Effect.gen(function* () {
     const json = yield* Json;
-    yield* Console.log(json ? JSON.stringify(value) : text(value));
+    yield* Console.log(json ? asJson(value) : shown(text(value)));
   });
 
 let readerGone = false;
@@ -64,7 +88,7 @@ export const explain = (...lines: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const json = yield* Json;
     const note = lines.join("\n");
-    yield* Console.error(json ? JSON.stringify({ note }) : note);
+    yield* Console.error(json ? asJson({ note }) : shown(note));
   });
 
 /**
@@ -75,7 +99,7 @@ export const explain = (...lines: ReadonlyArray<string>) =>
 export const printFailure = (error: CliFailure, json: boolean) =>
   Console.error(
     json
-      ? JSON.stringify({
+      ? asJson({
           error: {
             code: error.code,
             message: error.message,
@@ -84,11 +108,13 @@ export const printFailure = (error: CliFailure, json: boolean) =>
             ...(error.detail === undefined ? {} : { detail: error.detail }),
           },
         })
-      : [
-          `${error.message} (${error.code})`,
-          ...(error.detail === undefined ? [] : [JSON.stringify(error.detail, null, 2)]),
-          ...(error.hint === undefined ? [] : [error.hint]),
-        ].join("\n"),
+      : shown(
+          [
+            `${error.message} (${error.code})`,
+            ...(error.detail === undefined ? [] : [JSON.stringify(error.detail, null, 2)]),
+            ...(error.hint === undefined ? [] : [error.hint]),
+          ].join("\n"),
+        ),
   );
 
 export const reportFailure = (error: CliFailure) =>
