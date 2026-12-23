@@ -5,8 +5,8 @@
 // the last call: a squad destroyed and a held objective lost". When nothing
 // happened it is not asked again: every call is the owner's money.
 //
-// Those 10 s are waited out once a trial, by both kinds of session together:
-// one side of the game has the native seat, the other squads.
+// Those 10 s pass once a trial, on a clock the model moves, for both kinds of
+// session together: one side of the game has the native seat, the other squads.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -34,8 +34,8 @@ type Act =
   | { readonly op: "report" | "grant" }
   /** The general decides on both sides, and then this happens. */
   | { readonly op: "decide"; readonly news: News }
-  /** Half of the 10 s. */
-  | { readonly op: "wait" };
+  /** The 10 s pass, and the game reports once more. */
+  | { readonly op: "later" };
 
 interface State {
   games: Record<Side, Game>;
@@ -45,10 +45,11 @@ interface State {
   told: boolean;
   /** The newest call when the general had decided. */
   decided: number;
-  waits: number;
+  later: boolean;
 }
 
-const HALF_MS = 5_300;
+/** Past the 10 s, well before the 45 s. */
+const LATER_SECONDS = 20;
 
 const FIRST: Seat = {
   revision: 1,
@@ -99,11 +100,11 @@ const asked = (calls: ReadonlyArray<OpenCall>, since = 0): Record<Side, OpenCall
 };
 
 // The seat's own pause before it is asked is in `hq-settle`.
-const stack = stavkaHost({ HQ_QUIET_SECONDS: "0" }, SIDES);
+const stack = stavkaHost({ HQ_QUIET_SECONDS: "0" }, SIDES, true);
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-wakes",
-  maxSteps: 8,
+  maxSteps: 7,
   hosts: { stavka: stack },
   services: ["llm"],
   state: () => ({
@@ -112,7 +113,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     news: null,
     told: false,
     decided: 0,
-    waits: 0,
+    later: false,
   }),
   choices(w): Choice<Act>[] {
     const { state } = w;
@@ -131,20 +132,21 @@ export default test<Act, State, { stavka: typeof stack }>({
       );
     }
     if (!state.told) return [choice<Act>({ op: "report" })];
-    return state.waits < 2 ? [choice<Act>({ op: "wait" })] : [];
+    return state.later ? [] : [choice<Act>({ op: "later" })];
   },
   act(w, action) {
     const { state } = w;
     const { games } = state;
     const send = (side: Side, call: Call): void => {
-      w.hosts.stavka.send(
-        call.as === "wait" || call.as === "evict" ? call : { ...call, faction: side },
-      );
+      if (call.as === "game" || call.as === "operator") {
+        w.hosts.stavka.send({ ...call, faction: side });
+      }
     };
-    if (action.op === "wait") {
-      state.waits += 1;
-      w.hosts.stavka.send({ as: "wait", ms: HALF_MS });
-    } else if (action.op === "grant") {
+    if (action.op === "later") {
+      state.later = true;
+      w.hosts.stavka.send({ as: "clock", seconds: LATER_SECONDS });
+    }
+    if (action.op === "grant") {
       for (const side of SIDES) send(side, grant(games[side].epoch, 20));
     } else if (action.op === "decide") {
       state.news = action.news;
@@ -168,7 +170,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   reply(w, sent, reply) {
     const got = reply as { status: number; body: unknown };
     const call = sent.action as Call;
-    if (call.as === "wait") return;
+    if (call.as !== "game" && call.as !== "operator") return;
     assert(got.status === 200, "accepted", `answered ${JSON.stringify(got)}`);
     acknowledged(w.state.games[call.faction as Side], call, got);
   },
@@ -178,11 +180,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     const again = asked(w.calls, state.decided);
     for (const side of SIDES) {
       const news = state.news[side];
-      if (news !== "nothing" && state.waits < 2) continue;
+      if (news !== "nothing" && !state.later) continue;
       assert(
         again[side].length > 0 === (news !== "nothing"),
         "asked-again-soon-only-after-news",
-        `${(state.waits * HALF_MS) / 1000} s after the general decided, with "${news}" since, it was ${again[side].length > 0 ? "" : "not "}asked again for ${side === "BLUFOR" ? "the native seat" : "the squads"}`,
+        `${state.later ? LATER_SECONDS : 0} s after the general decided, with "${news}" since, it was ${again[side].length > 0 ? "" : "not "}asked again for ${side === "BLUFOR" ? "the native seat" : "the squads"}`,
       );
     }
   },
