@@ -299,5 +299,11 @@ export const UsageReport = Schema.Struct({
   rows: Schema.Array(UsageRow),
   /** Absent from a service that does not count probes. */
   probes: Schema.optionalKey(Schema.Array(ProbeUsageRow)),
+  /**
+   * Of `rows` and `probes`, the calls that were open when the service restarted.
+   * What they cost was never learned: they count as the most it can be, with no
+   * tokens. Absent from a service that does not know of them.
+   */
+  lost: Schema.optionalKey(Schema.Struct({ calls: Natural, spend_usd: NonNegative })),
 });
 export type UsageReport = typeof UsageReport.Type;

@@ -1,9 +1,9 @@
 // Pass 1. What the text of `stavka` says of a state that the bare numbers do
 // not (`apps/cli/README.md`, "Output and exit codes"), in the words of the war
 // room and the Models page: where a grant stands, that a tier refuses calls,
-// what the day's probes cost of their cap, that there was no usage, why a
-// decision has no intent, what is from an earlier mission, and that a full
-// list has left the older decisions out.
+// what the day's probes cost of their cap, that there was no usage, that the
+// cost of a call was never learned, why a decision has no intent, what is from
+// an earlier mission, and that a full list has left the older decisions out.
 //
 // - state-said: each thing shown carries the marks of its state, and no other.
 // - cut-said: the text says that older decisions are not listed when the
@@ -36,6 +36,9 @@ const MARKS = [
   "No usage",
   "2 calls, $0.42 of the $1.00",
   "2 calls, $1.00 of the $1.00",
+  "1 call was",
+  "2 calls were",
+  "$0.39",
 ] as const;
 type Mark = (typeof MARKS)[number];
 const CUT = "Older decisions are not listed";
@@ -46,7 +49,7 @@ interface Case {
   /** The text is read by the line, or by the paragraph. */
   readonly by: "\n" | "\n\n";
   /** The marks of each thing shown, by a text only its first line or paragraph has. */
-  readonly marks: Readonly<Record<string, ReadonlyArray<Mark>>>;
+  readonly marks: Readonly<Record<string, ReadonlyArray<Mark> | "not shown">>;
   /** For a list of decisions: whether it says that older ones are left out, and the ids `--json` prints. */
   readonly list?: { readonly cut: boolean; readonly ids: string[] };
 }
@@ -104,8 +107,16 @@ const tier = (cap: number, spent: number, marks: ReadonlyArray<Mark>): Case => (
   marks: { "stavka/sergeant ·": [], "stavka/commander ·": marks, "stavka/heavy ·": [] },
 });
 
-/** A day on which only probes called a model: two of one model, for this many dollars. */
-const probed = (command: "tiers" | "usage", spent: number, shown: Case["marks"]): Case => ({
+/**
+ * A day on which only probes called a model: two of one model, for this many
+ * dollars; so many of the calls were open when the inference service restarted.
+ */
+const probed = (
+  command: "tiers" | "usage",
+  spent: number,
+  shown: Case["marks"],
+  lost?: number,
+): Case => ({
   args: ["models", command],
   told: [
     {
@@ -121,6 +132,7 @@ const probed = (command: "tiers" | "usage", spent: number, shown: Case["marks"])
               output_tokens: 5,
               spend_usd: spent,
             })),
+            ...(lost === undefined ? {} : { lost: { calls: lost, spend_usd: 0.39 } }),
           },
         },
       ],
@@ -185,6 +197,14 @@ const CASES: Readonly<Record<string, Case>> = {
     "Probes today": ["Cap reached", "2 calls, $1.00 of the $1.00"],
     "stavka/commander ·": [],
   }),
+  "a call lost at a restart": probed(
+    "tiers",
+    0.42,
+    { "never learned": ["1 call was", "$0.39"] },
+    1,
+  ),
+  "usage with lost calls": probed("usage", 0.42, { "never learned": ["2 calls were", "$0.39"] }, 2),
+  "usage without lost calls": probed("usage", 0.42, { "never learned": "not shown" }, 0),
   "usage of probes alone": probed("usage", 0.42, { "Usage, ": [], "Probes ": [] }),
   /** The stand-in's own report has no `probes`, as one of a service that does not count them. */
   "no usage": {

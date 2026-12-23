@@ -30,6 +30,13 @@ export interface CommanderSettings {
   readonly generalDeadlineMs: number;
   /** Consecutive `invalid`, `timeout` or `failed` results before `degraded`. */
   readonly generalFailureLimit: number;
+  /**
+   * A native seat is asked once its options have stood still this long: a
+   * little more than an idle tick, so a change seen on every tick is one run.
+   */
+  readonly hqQuietMs: number;
+  /** Options that keep changing are asked about after this long all the same. */
+  readonly hqQuietMaxMs: number;
   readonly ruleIntervalMs: number;
   /** A group is asked again on its heartbeat only while a contact is this close. */
   readonly sergeantHeartbeatMs: number;
@@ -80,6 +87,8 @@ export const defaultSettings: CommanderSettings = {
   generalMaxSilenceMs: 300_000,
   generalDeadlineMs: 60_000,
   generalFailureLimit: 3,
+  hqQuietMs: 2_250,
+  hqQuietMaxMs: 8_000,
   ruleIntervalMs: 45_000,
   sergeantHeartbeatMs: 60_000,
   sergeantMinSpacingMs: 10_000,
@@ -119,6 +128,7 @@ const settings = Config.all({
   generalMaxSilenceMs: seconds("GENERAL_MAX_SILENCE_SECONDS", defaultSettings.generalMaxSilenceMs),
   // 0 restores the pace before these two existed: triage and the interval alone.
   generalUnderFireMs: seconds("GENERAL_UNDER_FIRE_SECONDS", defaultSettings.generalUnderFireMs, 0),
+  hqQuietMs: seconds("HQ_QUIET_SECONDS", defaultSettings.hqQuietMs, 0),
   ruleIntervalMs: seconds("RULE_INTERVAL_SECONDS", defaultSettings.ruleIntervalMs),
   sergeantHeartbeatMs: seconds("SERGEANT_HEARTBEAT_SECONDS", defaultSettings.sergeantHeartbeatMs),
   sergeantRoundMs: seconds("SERGEANT_ROUND_SECONDS", defaultSettings.sergeantRoundMs, 0),

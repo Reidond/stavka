@@ -4,7 +4,7 @@
 // it after that: it does carry the order out, so its word is what the war room
 // shows, from then on like that of any other order. The wait is 45 s of a
 // trial, so only some trials let it pass; the others answer in time.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import type { Detail, Receipt } from "../support/wire.ts";
@@ -15,7 +15,13 @@ type Act =
   | { readonly op: "tick" }
   /** Half of the 15 s after which an unanswered order is sent again. */
   | { readonly op: "silence" }
-  | { readonly op: "receipt"; readonly id: string; readonly status: Receipt["status"] };
+  | {
+      readonly op: "receipt";
+      readonly id: string;
+      readonly status: Receipt["status"];
+      /** Only a failure has one here, and it may come without. */
+      readonly reason?: string;
+    };
 
 interface State {
   game: Game;
@@ -25,6 +31,13 @@ interface State {
   gaveUp: boolean;
   said: Record<string, Receipt>;
 }
+
+const ANSWERS = [
+  { status: "accepted" },
+  { status: "completed" },
+  { status: "failed", reason: "order_timeout" },
+  { status: "failed" },
+] as const;
 
 const stack = stavkaHost();
 
@@ -44,9 +57,9 @@ export default test<Act, State, { stavka: typeof stack }>({
     const answers = state.sent
       .filter((id) => !ended(id))
       .flatMap((id) =>
-        (["accepted", "completed", "failed"] as const)
-          .filter((status) => status !== state.said[id]?.status)
-          .map((status) => choice<Act>({ op: "receipt", id, status })),
+        ANSWERS.filter(({ status }) => status !== state.said[id]?.status).map((answer) =>
+          choice<Act>({ op: "receipt", id, ...answer }),
+        ),
       );
     const silence = choice<Act>({ op: "silence" }, 3);
     if (state.gaveUp) return [...answers, choice<Act>({ op: "tick" })];
@@ -67,7 +80,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
     state.silent = 0;
     if (action.op === "tick") return void w.hosts.stavka.send(tick(state.game, {}));
-    const reason = action.status === "failed" ? { reason: "order_timeout" } : {};
+    const reason = action.reason === undefined ? {} : { reason: action.reason };
     const receipts = [{ command_id: action.id, status: action.status, ...reason }];
     w.hosts.stavka.send(tick(state.game, { receipts }));
   },
@@ -98,10 +111,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       const row = shown(detail, id);
       if (said === undefined) continue;
       if (row?.status === said.status && (row.reason ?? undefined) === said.reason) continue;
-      if (state.gaveUp)
-        knownBug("a-late-answer-is-dropped", {
-          issue: "https://github.com/Reidond/stavka/issues/181",
-        });
       assert(
         false,
         "the-word-of-the-game-is-shown",

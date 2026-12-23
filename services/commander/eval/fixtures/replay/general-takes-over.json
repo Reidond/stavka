@@ -2020,7 +2020,7 @@
         "request": {
           "request_id": "60eabe85074d22c1:7:h3",
           "tier": "stavka/heavy",
-          "instructions": "You are writing the after-action debrief of an AI commander for the operator who ran the mission.\nYou receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, and how its mode changed.\n\nWrite Markdown with these sections: \"What the commander believed\", \"What it ordered and why\", \"Where it was wrong\", \"How the fight turned\".\nBe specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {\"markdown\": \"...\"}.\n\nReading the log:\n- \"at_seconds\" is the mission's own clock. Use it to say when things happened.\n- An order's \"outcome\": \"completed\" was carried out; \"replaced\" means a newer order took its place (\"replaced_by\" says whose), which is neither a failure nor a success; \"open\" means the squad took the order and nothing more was reported before the log ended, so write that it was ordered, never that it was done; \"unanswered\" never got a reply; \"failed\" is a real failure, with its \"reason\".\n- An intent is what the commander wrote at that moment. It shows a belief, not that the belief was true. Call something a belief only when an intent states it; when you infer it from an order, say so.\n- \"final_state\" is the map at the end; a base with status \"unknown\" is out of radio range, and nobody can say who holds it. The log has no record of when a base changed hands, of enemy strength or of losses beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.\n- Sergeants' decisions are counts only; which squad and when is not recorded.",
+          "instructions": "You are writing the after-action debrief of an AI commander for the operator who ran the mission.\nYou receive the commander's own log: what it believed, every decision with its stated intent, the orders it issued and what became of them, orders its planner rejected, how its mode changed, and in \"timeline\" what the game reported meanwhile.\n\nWrite Markdown with these sections: \"What the commander believed\", \"What it ordered and why\", \"Where it was wrong\", \"How the fight turned\".\nBe specific and honest: quote intents, name groups and objectives, and say plainly when an order failed or a belief was mistaken. Use only what is in the log; do not invent events. Answer with one JSON object: {\"markdown\": \"...\"}.\n\n\"at_seconds\" is the mission's own clock. Use it to say when things happened.\n\"timeline\" is what the game reported, oldest first; \"ours\" is the commander's side. It is fact, an intent is not: use it to check what the commander believed and to say when a base changed hands. A base out of radio range can change hands unseen, so the time is when the commander learned of it. \"timeline_left_out\" counts older entries that are not shown. A log without \"timeline\" has no record of these things.\n\nReading the log:\n- An order's \"outcome\": \"completed\" was carried out; \"replaced\" means a newer order took its place (\"replaced_by\" says whose), which is neither a failure nor a success; \"open\" means the squad took the order and nothing more was reported before the log ended, so write that it was ordered, never that it was done; \"unanswered\" never got a reply; \"failed\" is a real failure, with its \"reason\".\n- An intent is what the commander wrote at that moment. It shows a belief, not that the belief was true. Call something a belief only when an intent states it; when you infer it from an order, say so.\n- \"final_state\" is the map at the end; a base with status \"unknown\" is out of radio range, and nobody can say who holds it. The timeline gives our squads and men at each entry; a squad that is no longer reported was destroyed, sent away or taken by a player, and it does not say which. The log has no record of enemy strength beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.\n- Sergeants' decisions are counts only; which squad and when is not recorded.",
           "input": {
             "mission": {
               "id": "conflict-arland",
@@ -2050,6 +2050,20 @@
               "groups": 4,
               "manpower": 42
             },
+            "timeline": [
+              {
+                "at_seconds": 0,
+                "text": "first report: ours HQ; the enemy's Town; 3 squads, 24 men"
+              },
+              {
+                "at_seconds": 0,
+                "text": "squad g-c7-4 joined; 4 squads, 24 men"
+              },
+              {
+                "at_seconds": 0,
+                "text": "Farm (obj-farm) is ours, before: holder unknown; 4 squads, 32 men"
+              }
+            ],
             "mode_changes": [
               {
                 "at_seconds": 0,
@@ -2296,7 +2310,7 @@
           "request_id": "60eabe85074d22c1:7:g2"
         }
       },
-      "0b3406d5a6453acefa3a3ed91d296047cd171195b72d00e1b876f62db931d901": {
+      "c44808c6211359d0840f9fb349fcd617c25dfcdd39b66c81b1e22a2611ddc79c": {
         "operation": "decide",
         "result": {
           "status": "ok",
@@ -2434,8 +2448,8 @@
               "command_id": "c7-7",
               "group_id": "g-b",
               "intent": "Advance on the town from the farm.",
-              "outcome": "queued",
-              "reason": null,
+              "outcome": "failed",
+              "reason": "mission_ended",
               "type": "attack_group"
             }
           ],
@@ -2491,8 +2505,8 @@
         {
           "command_id": "c7-7",
           "decision_id": "d7-3",
-          "reason": null,
-          "status": "pending",
+          "reason": "mission_ended",
+          "status": "failed",
           "type": "attack_group"
         }
       ],

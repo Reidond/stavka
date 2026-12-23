@@ -12,12 +12,13 @@ playable one needs no hook:
 
 | File in `scripts/Game/StavkaTools/` | What it is |
 |---|---|
-| `StavkaAcceptance.c` | Starts, updates and finishes the run the start parameters ask for, on `SCR_BaseGameMode`. With `-stavkaSmoke 1` no bridge starts from the profile; without it the bridges start as they do alone, and one built on the fixture is refused |
+| `StavkaAcceptance.c` | Starts, updates and finishes the run the start parameters ask for, on `SCR_BaseGameMode`. With `-stavkaSmoke 1` no bridge starts from the profile, but for the two matches; without it the bridges start as they do alone, and one built on the fixture is refused |
 | `StavkaEvidence.c` | What the runs read or switch inside Stavka's own classes: dropped waypoints, spawns and waypoints on the exact point asked for, a parked truck, receipts |
 | `StavkaFixtureTransport.c` | Stands where the network would be and answers as the Commander would |
 | `StavkaSmoke.c`, `StavkaOppositionSmoke.c` | The base smoke |
 | `StavkaTrials.c` | The first-order trials |
 | `StavkaCoreSmoke.c` | The run of the bridge's own rules |
+| `StavkaMatchesSmoke.c` | Two matches in one server process |
 | `StavkaHq*Smoke.c`, `StavkaHqConstructionChecks.c` | The HQ runs below |
 
 Two development files that used to ship with the playable addon are here too,
@@ -45,10 +46,12 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeChain 1`, same world | Base smoke, then two more bases | `stavka-smoke-result.json` |
 | `-stavkaSmokeFirstOrder <trials>`, same world | First-order trials | `stavka-smoke-result.json` |
 | `-stavkaSmokeCore 1`, same world | The bridge's own rules | `stavka-core-smoke-result.json` |
+| `-stavkaSmokeMatches none` or `grant` | Two matches in one process | `stavka-matches-smoke-result.json` |
 | `-stavkaSmokeHq 1` | HQ seat | `stavka-hq-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
+| `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
 | `-stavkaSmokeHqPlayer 1` | A real player takes the role | `stavka-hq-player-smoke-result.json` |
@@ -59,14 +62,34 @@ and `-stavkaSourceHash` are copied into its result.
 
 ## The bridge's own rules
 
-`-stavkaSmoke 1 -stavkaSmokeCore 1` runs `StavkaCoreSmoke.c`, about three
+`-stavkaSmoke 1 -stavkaSmokeCore 1` runs `StavkaCoreSmoke.c`, about six
 minutes. A direct-squad bridge talks to `StavkaFixtureTransport.c`. The run
-checks the receipt limit, what a base out of radio range says with and without
-a squad at it, that a squad at its first objective reads `idle`, and that an
-enemy killed 700 m from every squad stays a contact. Last, a 409 stops the
-bridge while two squads capture a base: the capture ends, the base asks for a
-player again and is not taken in the next 45 s. No client is connected, so an
+checks which of a mission's groups are adopted, 8193 orders in one epoch with
+old ones asked again, the manpower of a spawn whose squad is destroyed, ordered
+or despawned while it forms up, what a base out of radio range says with and
+without a squad at it, that a squad at its first objective reads `idle`, and
+that an enemy killed 700 m from every squad stays a contact. Last, a 409 stops
+the bridge while two squads capture a base: the capture ends, the base asks for
+a player again and is not taken in the next 45 s. Then a registry of its own
+places antennas: at a base where the engine finds no clear ground for ten
+seconds, and at one whose antenna is deleted. No client is connected, so an
 enemy player's absence from `player_count` is not shown.
+
+## Two matches in one process
+
+`-stavkaSmoke 1 -stavkaSmokeMatches none` (or `grant`), about seven minutes on
+the HQ world, needs a placeholder `stavka.json` in the scratch profile with
+`hq_mode`, `hq_squads`, `hq_construction`, `"engine_faction": "US"` and no
+credentials. The bridge starts from it in each match as on a server, but talks
+to `StavkaFixtureTransport.c`. The first match gets a grant, a selection and a
+squad, and is then restarted with `GameStateTransitions.RequestScenarioRestart`,
+the way an administrator restarts one: the game mode never ends. The second
+must start in the next epoch with nothing of the first. With `grant` it gets a
+grant after a minute. With `none` it gets none until after the 300 s window
+(the run moves the window's start, not the clock): the game's AI commander acts
+and a player can take the role meanwhile, the bridge ticks about every 30 s, and
+the late grant takes the seat. A random start may offer the US no base; such a
+run is `inconclusive`.
 
 ## First-order trials
 
@@ -268,6 +291,32 @@ native HQ seat" with these arguments:
 
 The player takeover in this run is simulated. A real client takeover is a
 separate test.
+
+## What squads may take and hold
+
+`-stavkaSmoke 1 -stavkaSmokeHqLimits 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHqLimitsSmoke.c` on Conflict HQ Commander, about thirteen minutes, with
+no player. The seat is a real bridge with `hq_squads` and `hq_construction` on.
+The run makes Seize tasks with the game's own call on the three bases nearest
+the HQ, and the seat's own code recruits, sends and holds. What takes a match
+hours is made: supplies are filled or emptied, the engine's AI limit is lowered,
+squads are deleted, a squad is moved to its target, and a base changes hands by
+the game's owner change. It checks that:
+
+- the squads leave the HQ a player's loadout and the crew of the next build, and
+  that crew can still be recruited;
+- with an empty engineer truck the HQ keeps a load for it, a full HQ still pays
+  a squad then, and with a full truck the supplies kept before pay one;
+- with the truck half empty, as after a build, the squads leave the HQ a crew and
+  what the truck lacks, and the next build is still offered;
+- in the last tenth of the AI limit Stavka recruits none while the game's own
+  test for a player's barracks still passes;
+- a seat's soldiers stay within a quarter of the limit;
+- one squad stays at a base the side took, the one that stood there; it does not
+  leave in the first five minutes, leaves later for a task no other squad can be
+  had for, and does not go on holding a base the side lost;
+- squads that die at one task are replaced twice, the other task gets its squads
+  too, and after the wait the first gets squads again.
 
 ## Construction after a takeover
 

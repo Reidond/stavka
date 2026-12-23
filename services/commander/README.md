@@ -73,10 +73,10 @@ nothing in the engine: a queued command is still sent. It is kept in the
 
 ## Tuning
 
-Defaults are in `src/config.ts`. Eight are Worker variables: `GENERAL_INTERVAL_SECONDS`,
-`GENERAL_MAX_SILENCE_SECONDS`, `GENERAL_UNDER_FIRE_SECONDS`, `RULE_INTERVAL_SECONDS`,
-`SERGEANT_HEARTBEAT_SECONDS`, `SERGEANT_ROUND_SECONDS`, `SERGEANT_CONFIDENCE`,
-`TRIAGE_THRESHOLD`.
+Defaults are in `src/config.ts`. Nine are Worker variables: `GENERAL_INTERVAL_SECONDS`,
+`GENERAL_MAX_SILENCE_SECONDS`, `GENERAL_UNDER_FIRE_SECONDS`, `HQ_QUIET_SECONDS`,
+`RULE_INTERVAL_SECONDS`, `SERGEANT_HEARTBEAT_SECONDS`, `SERGEANT_ROUND_SECONDS`,
+`SERGEANT_CONFIDENCE`, `TRIAGE_THRESHOLD`.
 
 ## A squad a player has
 
@@ -132,7 +132,16 @@ Models read that as a lost fight, so neither document says it:
   place, only when the log settles it: an order the game may have refused can
   have replaced nothing. Sergeants' orders are counted apart, and so are those
   of decisions beyond the number read (`older_order_outcomes`). The native
-  seat's log is as it was.
+  seat's log gives an order's status as stored.
+- Both debriefs, with or without a model, also get a `timeline` of what the game
+  reported (`Tactical.timeline`, `src/brain/timeline.ts`): who held which base at
+  the first report, each base known to change hands or new on the map, squads
+  that joined or are no longer reported with the squads and men then alive, and
+  on the native seat each task's start, every new step and its end with the
+  squads, men, supplies and build last reported. It keeps the newest
+  `TIMELINE_LIMIT` (100) facts and counts the rest. The addon gives no reason for
+  a task's end, so the timeline has none; it says who holds the task's base in
+  that tick, and an earlier holder only as "last known".
 
 ## When the general is called
 
@@ -156,6 +165,11 @@ the look finds something new (`PRODUCT.md` section 5.3).
   and so do a new revision (`hq:revision:…`) and a live task that is gone
   (`hq:task_ended:…`). They wait `generalMinSpacingMs` (10 s) from the last
   call, and the grant's pace still applies.
+- The game changes the seat's options in steps, a second or two apart, and
+  refuses a choice made from an older step. So the seat is asked only once the
+  revision has stood still for `HQ_QUIET_SECONDS` (2.25), or has kept changing
+  for 8 s (`hqSettledAt`). In an `hq_construction` epoch the first tick after a
+  grant counts as a change: the game lists the sites to build on after it.
 - `GENERAL_MAX_SILENCE_SECONDS` (300) after the last decision the general is
   called whatever the digest says. At or below the interval, every look is a
   call, which is the behaviour before the digest existed.

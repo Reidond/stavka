@@ -94,6 +94,7 @@ import {
 } from "../brain/sergeant";
 import { stoodAt } from "../brain/standstill";
 import { raiseDefenders, rememberDefenders } from "../brain/strength";
+import { rememberFacts } from "../brain/timeline";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
@@ -196,7 +197,10 @@ const COMMANDER_CLOSED: ReadonlySet<string> = new Set([
   GROUP_GONE,
   GROUP_LOST,
   ATTACK_STALLED,
+  MISSION_ENDED,
 ]);
+/** Closed only for want of an answer: one that comes after all is the truth (`applyReceipts`). */
+const UNANSWERED: ReadonlySet<string | null> = new Set([RECEIPT_TIMEOUT, MISSION_ENDED]);
 /**
  * Before the last request of a grant's even pace, this many may be spent at
  * once: the first decisions of a grant, and a burst of fighting.
@@ -589,6 +593,30 @@ export const makeSessionEngine = Effect.gen(function* () {
       ? settings.generalMinSpacingMs
       : Math.max(settings.generalMinSpacingMs, settings.generalUnderFireMs);
 
+  /**
+   * The game does not know of the grant yet. It lists the sites of Establish
+   * tasks only once it does, so its options are about to change.
+   */
+  const hqGrantUntold = (meta: Meta): boolean =>
+    settings.hqQuietMs > 0 &&
+    hqConstruction(meta) &&
+    meta.grant !== null &&
+    (meta.last_tick_at_ms ?? 0) <= meta.grant.granted_at_ms;
+
+  /**
+   * When the native seat's options have settled. They change in steps: a base
+   * falls, its task ends, and the sites it opens follow over the next seconds.
+   * A choice made at the first step comes back `hq_revision_stale` and is asked
+   * for again, so the seat waits for the last one, `hqQuietMaxMs` at most.
+   */
+  const hqSettledAt = (meta: Meta): number => {
+    if (hqGrantUntold(meta)) return Number.POSITIVE_INFINITY;
+    const run = meta.hq_changing;
+    return run === undefined
+      ? 0
+      : Math.min(run.last_at_ms + settings.hqQuietMs, run.since_ms + settings.hqQuietMaxMs);
+  };
+
   const pauseOf = (pause: Degraded | null | undefined): ModelPause | null =>
     pause == null
       ? null
@@ -651,11 +679,24 @@ export const makeSessionEngine = Effect.gen(function* () {
     );
   };
 
+  /** Nothing goes out after the mission's end, and an order the game has not answered waits no more. */
+  const closeOrders = (state: State) =>
+    Effect.gen(function* () {
+      const open = yield* repo.listCommands(state.meta.mission_epoch, ["queued", "sent"]);
+      for (const command of open) {
+        yield* repo.updateCommand(command.command_id, {
+          status: command.status === "queued" ? "rejected" : "failed",
+          reason: MISSION_ENDED,
+          updated_at_ms: state.now,
+        });
+      }
+    });
+
   /**
    * The game's own end, reported on a tick (`mission.outcome`): the first one
    * ends the mission for the Commander in that very tick, as a `mission_ended`
    * disconnect would, so a lost disconnect cannot leave the seat deciding
-   * after the end. Orders not yet sent are dropped, the native seat reads
+   * after the end. Open orders are closed (`closeOrders`), the native seat reads
    * `rule`, and the final debrief is started once (a later disconnect or end
    * finds it written).
    */
@@ -665,13 +706,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       adoptOutcome(state, outcome, from);
       if (!first) return null;
       if (!state.meta.mission_ended) {
-        for (const command of yield* repo.listCommands(state.meta.mission_epoch, ["queued"])) {
-          yield* repo.updateCommand(command.command_id, {
-            status: "rejected",
-            reason: MISSION_ENDED,
-            updated_at_ms: state.now,
-          });
-        }
+        yield* closeOrders(state);
         state.meta = {
           ...state.meta,
           mission_ended: true,
@@ -756,12 +791,13 @@ export const makeSessionEngine = Effect.gen(function* () {
           selectableOptions(state.world.hq).length === 0 ||
           !grantLive(meta, now));
       if (meta.mode === "llm") {
+        const settledAt = isHq(meta) ? hqSettledAt(meta) : 0;
         if (meta.general_inflight_since_ms !== null) {
           candidates.push(meta.general_inflight_since_ms + settings.generalDeadlineMs + 30_000);
         } else if (hqIdle) {
           // Nothing to ask the model now.
         } else if (meta.general_last_at_ms === null) {
-          candidates.push(now);
+          candidates.push(Math.max(now, settledAt));
         } else {
           const hard = earlyIsHard(meta);
           const at =
@@ -775,7 +811,7 @@ export const makeSessionEngine = Effect.gen(function* () {
                 );
           // A call the pace holds back is due when the pace lets one out.
           const used = meta.grant?.requests_used ?? 0;
-          candidates.push(hard ? at : Math.max(at, pacedBy(meta, used + 1)));
+          candidates.push(Math.max(settledAt, hard ? at : Math.max(at, pacedBy(meta, used + 1))));
         }
         if (isHq(meta)) {
           // No sergeants on a native seat.
@@ -886,11 +922,13 @@ export const makeSessionEngine = Effect.gen(function* () {
   /**
    * Folds the new world into what is remembered of the ground: the known
    * defenders of each objective not held (`rememberDefenders`) and which
-   * objectives the faction holds. Returns the ids of held objectives the
-   * enemy has taken since the last tick. `contested` is not taken yet, unless
+   * objectives the faction holds. Returns the ids of held objectives known to
+   * be lost since the last tick. `contested` is not taken yet, unless
    * its progress is 0: that is 1 on a base the faction holds and stays above 0
    * while the enemy captures it, so 0 is another owner's base, contested by
-   * the faction's own soldiers.
+   * the faction's own soldiers. `neutral` is also how a base out of radio range
+   * reads, the faction's own included: only one that can be taken now is in
+   * range and nobody's, and any other keeps what was known of it.
    */
   const rememberGround = (state: State): ReadonlyArray<string> => {
     const held = new Set(state.tactical.held ?? []);
@@ -898,6 +936,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     for (const objective of state.world.objectives) {
       const { id, status, capture_progress: progress } = objective;
       if (status === "friendly" || progress === 1) held.add(id);
+      else if (status === "neutral" && objective.capturable !== true) continue;
       else if ((status !== "contested" || progress === 0) && held.delete(id)) lost.push(id);
     }
     // One the snapshot no longer lists is not held, and was not lost in a fight.
@@ -1239,6 +1278,14 @@ export const makeSessionEngine = Effect.gen(function* () {
     );
   };
 
+  /**
+   * When a limit is over, if anyone can say. The owner can raise the spend cap
+   * at any time, so its reset at midnight is not waited for: the tier is tried
+   * on the usual backoff, and a request over the cap reaches no provider.
+   */
+  const retryAt = (result: Extract<DecideResult, { readonly status: "limited" }>): number | null =>
+    result.reason === "spend_cap" ? null : result.reset_at_ms;
+
   /** What an inference result that is not `ok` does to the mode. */
   const onModelFailure = (
     state: State,
@@ -1248,7 +1295,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     if (state.meta.mode !== "llm") return;
     if (path === "sergeant") {
       if (result.status === "limited") {
-        suspendSergeants(state, `limited (${result.reason})`, { untilMs: result.reset_at_ms });
+        suspendSergeants(state, `limited (${result.reason})`, { untilMs: retryAt(result) });
       } else if (result.status === "unauthenticated") {
         suspendSergeants(state, "unauthenticated", { flagged: true });
       } else if (state.meta.sergeants_suspended != null) {
@@ -1264,7 +1311,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       return;
     }
     if (result.status === "limited") {
-      enterDegraded(state, `limited (${result.reason})`, { untilMs: result.reset_at_ms });
+      enterDegraded(state, `limited (${result.reason})`, { untilMs: retryAt(result) });
       return;
     }
     if (result.status === "unauthenticated") {
@@ -1308,8 +1355,8 @@ export const makeSessionEngine = Effect.gen(function* () {
    * the sergeants', stays in `llm` until it is answered: the request is paid,
    * and a decision that comes back to another mode is discarded. A native-seat
    * session also stays while its selection is not answered yet: the addon
-   * releases the seat and refuses selections on any reply in another mode.
-   * Only a spent budget waits; a revoke or an expiry does not.
+   * releases the seat and refuses selections on a reply in `rule`. Only a spent
+   * budget waits; a revoke or an expiry does not.
    */
   const spentBudgetHolds = (state: State) =>
     Effect.gen(function* () {
@@ -1509,7 +1556,8 @@ export const makeSessionEngine = Effect.gen(function* () {
         !grantLive(meta, now) ||
         hq === undefined ||
         hq.seat !== "vacant" ||
-        selectableOptions(hq).length === 0
+        selectableOptions(hq).length === 0 ||
+        now < hqSettledAt(meta)
       ) {
         return null;
       }
@@ -1552,7 +1600,12 @@ export const makeSessionEngine = Effect.gen(function* () {
         world: state.world,
         hq,
         trigger: shownTrigger(trigger),
-        held: state.tactical.held ?? [],
+        // What the map shows as the faction's now: `held` also remembers a base out of sight.
+        held: (state.tactical.held ?? []).filter((id) =>
+          state.world.objectives.some(
+            ({ id: base, status }) => base === id && status !== "neutral",
+          ),
+        ),
         pending: open,
         recent: decisions.map((decision) => ({
           decision,
@@ -2141,10 +2194,16 @@ export const makeSessionEngine = Effect.gen(function* () {
       const decisions = (yield* listDecisionsByActor(DEBRIEF_DECISIONS)).filter(
         (decision) => decision.mission_epoch === epoch,
       );
-      const commands = yield* repo.listCommandsOfEpoch(epoch);
+      // An order the end closed is one the game never answered, not one that failed.
+      const commands = (yield* repo.listCommandsOfEpoch(epoch)).map((command) =>
+        command.status === "failed" && command.reason === MISSION_ENDED
+          ? { ...command, status: "sent" as const, reason: null }
+          : command,
+      );
       const input: DebriefInput = {
         meta: state.meta,
         world: state.world,
+        ...(state.tactical.timeline === undefined ? {} : { timeline: state.tactical.timeline }),
         decisions: [...decisions].reverse(),
         commands,
         // A decider at its limit may have older entries the debrief did not read.
@@ -2323,9 +2382,16 @@ export const makeSessionEngine = Effect.gen(function* () {
           continue;
         }
         // A terminal receipt is final; `accepted` never overwrites anything later.
-        if (command.status === "completed" || command.status === "failed") continue;
+        if (
+          command.status === "completed" ||
+          (command.status === "failed" && !UNANSWERED.has(command.reason))
+        ) {
+          continue;
+        }
         if (receipt.status === "accepted" && command.status === "accepted") continue;
         if (receipt.status === "failed") recall(state);
+        // Under a late answer the Commander's own reason goes, also when the answer gives none.
+        const reason = receipt.reason ?? (UNANSWERED.has(command.reason) ? null : undefined);
         if (command.command.type === "spawn_group") {
           // A spawn is answered `accepted (<group>)`, then a bare `accepted`
           // for the squad's first order, then `completed (<group>)`
@@ -2337,7 +2403,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           const groupId = failed ? null : (receipt.reason ?? earlier ?? `g-${command.command_id}`);
           yield* repo.updateCommand(command.command_id, {
             status: receipt.status,
-            reason: failed ? (receipt.reason ?? null) : groupId,
+            reason: failed ? reason : groupId,
             updated_at_ms: state.now,
           });
           // Only a group the snapshot already shows has a memory row to mark;
@@ -2349,7 +2415,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         }
         yield* repo.updateCommand(command.command_id, {
           status: receipt.status,
-          reason: receipt.reason ?? null,
+          reason,
           updated_at_ms: state.now,
         });
         if (receipt.status === "accepted" || command.group_id === null) continue;
@@ -2751,7 +2817,9 @@ export const makeSessionEngine = Effect.gen(function* () {
       }
 
       const before = state.meta.mode;
+      const worldBefore = state.world;
       const wasConnected = isConnected(state.meta, now);
+      const grantUntold = hqGrantUntold(state.meta);
       let requestFull = false;
       if (body.type === "full") {
         state.world = fromSnapshot(body.snapshot);
@@ -2771,6 +2839,13 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.world = { ...state.world, mission };
       }
       const lost = requestFull ? [] : rememberGround(state);
+      if (!requestFull && !state.meta.mission_ended) {
+        const { timeline } = state.tactical;
+        state.tactical = {
+          ...state.tactical,
+          timeline: rememberFacts(timeline, worldBefore, state.world, now),
+        };
+      }
       state.meta = {
         ...state.meta,
         connected: true,
@@ -2813,6 +2888,18 @@ export const makeSessionEngine = Effect.gen(function* () {
         previousHq?.revision !== hq.revision
       ) {
         wakeGeneral(state, `hq:revision:${hq.revision}`, false);
+      }
+      if (
+        hq !== undefined &&
+        !requestFull &&
+        (previousHq?.revision !== hq.revision || grantUntold)
+      ) {
+        const run = state.meta.hq_changing;
+        const goesOn = run !== undefined && now < run.last_at_ms + settings.hqQuietMs;
+        state.meta = {
+          ...state.meta,
+          hq_changing: { since_ms: goesOn ? run.since_ms : now, last_at_ms: now },
+        };
       }
       // A base taken leaves the options as they were, so the revision does not
       // say that the task on it is over and the seat has room for another.
@@ -2975,7 +3062,10 @@ export const makeSessionEngine = Effect.gen(function* () {
       };
       note(state, `disconnected: ${body.reason}`);
       // The schema admits an outcome only on a `mission_ended` disconnect.
-      if (ended) adoptOutcome(state, body.outcome, "disconnect");
+      if (ended) {
+        adoptOutcome(state, body.outcome, "disconnect");
+        yield* closeOrders(state);
+      }
       const job = yield* startDebrief(state, ended ? "mission_ended" : "disconnected");
       yield* publish(state);
       yield* commit(state);
@@ -3343,14 +3433,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
       }
       if (!state.meta.mission_ended) {
-        // Orders that have not left yet never will; sent ones keep their receipts.
-        for (const command of yield* repo.listCommands(epoch, ["queued"])) {
-          yield* repo.updateCommand(command.command_id, {
-            status: "rejected",
-            reason: MISSION_ENDED,
-            updated_at_ms: state.now,
-          });
-        }
+        yield* closeOrders(state);
         state.meta = {
           ...state.meta,
           mission_ended: true,

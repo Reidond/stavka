@@ -127,6 +127,8 @@ export const newGroupMemory = (): GroupMemory => ({
   casualties_at_ms: [],
 });
 
+export const Note = Schema.Struct({ at_ms: Nat, text: Schema.String });
+
 /** Working memory that is not in a snapshot. */
 export const Tactical = Schema.Struct({
   groups: Schema.Record(Schema.String, GroupMemory),
@@ -143,9 +145,10 @@ export const Tactical = Schema.Struct({
     Schema.Record(Schema.String, Schema.Struct({ count: Nat, at_ms: Nat })),
   ),
   /**
-   * The objectives the faction holds, by id: `friendly` adds one, `enemy` or
-   * `neutral` takes it out (it was lost), `contested` changes nothing. Optional
-   * for the same reason.
+   * The objectives the faction holds, by id: `friendly` adds one, `enemy` or a
+   * `neutral` that can be taken now takes it out (it was lost), `contested` and
+   * any other `neutral` (out of radio range) change nothing. Optional for the
+   * same reason.
    */
   held: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
@@ -154,6 +157,26 @@ export const Tactical = Schema.Struct({
    * for the same reason.
    */
   held_up: Schema.optionalKey(Schema.Record(Schema.String, Nat)),
+  /**
+   * What the game reported since the mission began, for the debrief
+   * (`brain/timeline.ts`): the facts, how many older ones were left out, who
+   * held each base when last known, and the native tasks still live. Optional
+   * for the same reason.
+   */
+  timeline: Schema.optionalKey(
+    Schema.Struct({
+      facts: Schema.Array(Note),
+      left_out: Nat,
+      holders: Schema.Record(
+        Schema.String,
+        Schema.Literals(["friendly", "enemy", "neutral", "unknown"]),
+      ),
+      tasks: Schema.Record(
+        Schema.String,
+        Schema.Struct({ since_ms: Nat, most_men: Nat, stages: Schema.Array(Schema.String) }),
+      ),
+    }),
+  ),
 });
 export type Tactical = typeof Tactical.Type;
 
@@ -171,8 +194,6 @@ export const Degraded = Schema.Struct({
   flagged: Schema.Boolean,
 });
 export type Degraded = typeof Degraded.Type;
-
-export const Note = Schema.Struct({ at_ms: Nat, text: Schema.String });
 
 /** The session row: identity, fencing, mode, grant and scheduling. */
 export const Meta = Schema.Struct({
@@ -207,6 +228,11 @@ export const Meta = Schema.Struct({
    * under fire. Optional: a session stored before the key existed has none.
    */
   general_early_hard: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The native seat's options changed last at `last_at_ms`, the latest of a
+   * run of changes that began at `since_ms` (`hqSettledAt`). Optional, as above.
+   */
+  hq_changing: Schema.optionalKey(Schema.Struct({ since_ms: Nat, last_at_ms: Nat })),
   /**
    * When the session's last classify round was sent; the next waits
    * `sergeantRoundMs`. Optional, as above.

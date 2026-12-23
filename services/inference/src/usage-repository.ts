@@ -19,18 +19,44 @@ export interface UsageDelta {
 /** What probes used. A probe is of a model, not of a tier. */
 export type ProbeUsageDelta = Omit<UsageDelta, "tier">;
 
+/** What a daily cap bounds: the calls of one tier, or all probes. */
+export type Capped = Tier | "probes";
+
+/** A call about to be made, with the most it can cost. */
+export interface OpenCall {
+  readonly day: string;
+  readonly capped: Capped;
+  readonly model: string;
+  readonly ceiling_nano_usd: number;
+}
+
 export interface UsageRepositoryShape {
   readonly add: (delta: UsageDelta) => Effect.Effect<void, RepositoryError>;
-  /** Spend of one tier on one UTC day, over every model it was mapped to. */
-  readonly spendNanoUsd: (tier: Tier, day: string) => Effect.Effect<number, RepositoryError>;
+  /**
+   * Holds the most a call can cost until it is released, unless the day's spend
+   * and what is held for other calls reach the cap: `held` is then `null`. What
+   * is still held when the object starts belongs to calls that were open when
+   * it stopped, and is added to the usage as what they cost.
+   */
+  readonly hold: (
+    call: OpenCall,
+    capNanoUsd: number,
+  ) => Effect.Effect<
+    { readonly held: number | null; readonly spent_nano_usd: number },
+    RepositoryError
+  >;
+  readonly release: (held: number) => Effect.Effect<void, RepositoryError>;
+  /** Of the usage, the calls that were open when the object stopped. */
+  readonly lost: (range: {
+    readonly from: string | undefined;
+    readonly to: string | undefined;
+  }) => Effect.Effect<{ readonly calls: number; readonly spend_nano_usd: number }, RepositoryError>;
   /** Rows ordered by day, tier and model. Either bound may be left open. */
   readonly report: (range: {
     readonly from: string | undefined;
     readonly to: string | undefined;
   }) => Effect.Effect<ReadonlyArray<UsageDelta>, RepositoryError>;
   readonly addProbe: (delta: ProbeUsageDelta) => Effect.Effect<void, RepositoryError>;
-  /** Spend of every probe on one UTC day. */
-  readonly probeSpendNanoUsd: (day: string) => Effect.Effect<number, RepositoryError>;
   /** Rows ordered by day and model. Either bound may be left open. */
   readonly reportProbes: (range: {
     readonly from: string | undefined;
@@ -56,13 +82,82 @@ interface UsageRow extends ProbeUsageRow {
 }
 
 interface SpendRow extends Record<string, string | number | null> {
+  readonly calls: number;
   readonly spend: number;
+}
+
+interface OpenCallRow extends Record<string, string | number | null> {
+  readonly id: number;
+  readonly day: string;
+  readonly capped: string;
+  readonly model: string;
+  readonly ceiling_nano_usd: number;
 }
 
 export const UsageRepositoryLive = Layer.effect(
   UsageRepository,
   Effect.gen(function* () {
     const sql = yield* SqlClient;
+
+    const add = (delta: UsageDelta): void => {
+      sql.exec(
+        `INSERT INTO usage_daily
+           (day, tier, model, calls, input_tokens, output_tokens, spend_nano_usd)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(day, tier, model) DO UPDATE SET
+           calls = calls + excluded.calls,
+           input_tokens = input_tokens + excluded.input_tokens,
+           output_tokens = output_tokens + excluded.output_tokens,
+           spend_nano_usd = spend_nano_usd + excluded.spend_nano_usd`,
+        delta.day,
+        delta.tier,
+        delta.model,
+        delta.calls,
+        delta.input_tokens,
+        delta.output_tokens,
+        delta.spend_nano_usd,
+      );
+    };
+    const addProbe = (delta: ProbeUsageDelta): void => {
+      sql.exec(
+        `INSERT INTO probe_usage_daily
+           (day, model, calls, input_tokens, output_tokens, spend_nano_usd)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(day, model) DO UPDATE SET
+           calls = calls + excluded.calls,
+           input_tokens = input_tokens + excluded.input_tokens,
+           output_tokens = output_tokens + excluded.output_tokens,
+           spend_nano_usd = spend_nano_usd + excluded.spend_nano_usd`,
+        delta.day,
+        delta.model,
+        delta.calls,
+        delta.input_tokens,
+        delta.output_tokens,
+        delta.spend_nano_usd,
+      );
+    };
+    const total = (query: string, ...bindings: ReadonlyArray<string>): number =>
+      sql.exec<SpendRow>(query, ...bindings)[0]?.spend ?? 0;
+    /** A tier's spend on one UTC day over every model it was mapped to, or that of all probes. */
+    const spend = (day: string, capped: Capped): number =>
+      capped === "probes"
+        ? total(
+            `SELECT COALESCE(SUM(spend_nano_usd), 0) AS spend FROM probe_usage_daily WHERE day = ?`,
+            day,
+          )
+        : total(
+            `SELECT COALESCE(SUM(spend_nano_usd), 0) AS spend FROM usage_daily
+             WHERE day = ? AND tier = ?`,
+            day,
+            capped,
+          );
+    const openCeilings = (day: string, capped: Capped): number =>
+      total(
+        `SELECT COALESCE(SUM(ceiling_nano_usd), 0) AS spend FROM open_call
+         WHERE lost = 0 AND day = ? AND capped = ?`,
+        day,
+        capped,
+      );
 
     yield* repositoryEffect("usage.initialize", () => {
       sql.exec(`CREATE TABLE IF NOT EXISTS usage_daily (
@@ -86,38 +181,66 @@ export const UsageRepositoryLive = Layer.effect(
         spend_nano_usd INTEGER NOT NULL,
         PRIMARY KEY (day, model)
       )`);
+      sql.exec(`CREATE TABLE IF NOT EXISTS open_call (
+        id INTEGER PRIMARY KEY,
+        day TEXT NOT NULL,
+        capped TEXT NOT NULL,
+        model TEXT NOT NULL,
+        ceiling_nano_usd INTEGER NOT NULL,
+        lost INTEGER NOT NULL
+      )`);
+      // Nobody waits for the calls that were open when the object stopped. What
+      // they cost is not known, so they count as the most it can be.
+      const left = sql.exec<OpenCallRow>(
+        `UPDATE open_call SET lost = 1 WHERE lost = 0 RETURNING *`,
+      );
+      for (const { day, capped, model, ceiling_nano_usd } of left) {
+        const usage = {
+          day,
+          model,
+          calls: 1,
+          input_tokens: 0,
+          output_tokens: 0,
+          spend_nano_usd: ceiling_nano_usd,
+        };
+        if (capped === "probes") addProbe(usage);
+        else add({ ...usage, tier: capped as Tier });
+      }
     });
 
     return {
-      add: (delta) =>
-        repositoryEffect("usage.add", () => {
-          sql.exec(
-            `INSERT INTO usage_daily
-               (day, tier, model, calls, input_tokens, output_tokens, spend_nano_usd)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(day, tier, model) DO UPDATE SET
-               calls = calls + excluded.calls,
-               input_tokens = input_tokens + excluded.input_tokens,
-               output_tokens = output_tokens + excluded.output_tokens,
-               spend_nano_usd = spend_nano_usd + excluded.spend_nano_usd`,
-            delta.day,
-            delta.tier,
-            delta.model,
-            delta.calls,
-            delta.input_tokens,
-            delta.output_tokens,
-            delta.spend_nano_usd,
-          );
-        }),
-      spendNanoUsd: (tier, day) =>
-        repositoryEffect("usage.spend", () => {
-          const row = sql.exec<SpendRow>(
-            `SELECT COALESCE(SUM(spend_nano_usd), 0) AS spend FROM usage_daily
-             WHERE tier = ? AND day = ?`,
-            tier,
+      add: (delta) => repositoryEffect("usage.add", () => add(delta)),
+      hold: ({ day, capped, model, ceiling_nano_usd }, capNanoUsd) =>
+        repositoryEffect("usage.hold", () => {
+          const spent_nano_usd = spend(day, capped);
+          if (spent_nano_usd + openCeilings(day, capped) >= capNanoUsd) {
+            return { held: null, spent_nano_usd };
+          }
+          const row = sql.exec<OpenCallRow>(
+            `INSERT INTO open_call (day, capped, model, ceiling_nano_usd, lost)
+             VALUES (?, ?, ?, ?, 0) RETURNING *`,
             day,
+            capped,
+            model,
+            ceiling_nano_usd,
           )[0];
-          return row?.spend ?? 0;
+          return { held: row?.id ?? null, spent_nano_usd };
+        }),
+      release: (held) =>
+        repositoryEffect("usage.release", () => {
+          sql.exec(`DELETE FROM open_call WHERE id = ?`, held);
+        }),
+      lost: ({ from, to }) =>
+        repositoryEffect("usage.lost", () => {
+          const row = sql.exec<SpendRow>(
+            `SELECT COUNT(*) AS calls, COALESCE(SUM(ceiling_nano_usd), 0) AS spend FROM open_call
+             WHERE lost = 1 AND (? IS NULL OR day >= ?) AND (? IS NULL OR day <= ?)`,
+            from ?? null,
+            from ?? null,
+            to ?? null,
+            to ?? null,
+          )[0];
+          return { calls: row?.calls ?? 0, spend_nano_usd: row?.spend ?? 0 };
         }),
       report: ({ from, to }) =>
         repositoryEffect("usage.report", () =>
@@ -134,34 +257,7 @@ export const UsageRepositoryLive = Layer.effect(
             )
             .map((row) => ({ ...row, tier: row.tier as Tier })),
         ),
-      addProbe: (delta) =>
-        repositoryEffect("usage.addProbe", () => {
-          sql.exec(
-            `INSERT INTO probe_usage_daily
-               (day, model, calls, input_tokens, output_tokens, spend_nano_usd)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(day, model) DO UPDATE SET
-               calls = calls + excluded.calls,
-               input_tokens = input_tokens + excluded.input_tokens,
-               output_tokens = output_tokens + excluded.output_tokens,
-               spend_nano_usd = spend_nano_usd + excluded.spend_nano_usd`,
-            delta.day,
-            delta.model,
-            delta.calls,
-            delta.input_tokens,
-            delta.output_tokens,
-            delta.spend_nano_usd,
-          );
-        }),
-      probeSpendNanoUsd: (day) =>
-        repositoryEffect("usage.probeSpend", () => {
-          const row = sql.exec<SpendRow>(
-            `SELECT COALESCE(SUM(spend_nano_usd), 0) AS spend FROM probe_usage_daily
-             WHERE day = ?`,
-            day,
-          )[0];
-          return row?.spend ?? 0;
-        }),
+      addProbe: (delta) => repositoryEffect("usage.addProbe", () => addProbe(delta)),
       reportProbes: ({ from, to }) =>
         repositoryEffect("usage.reportProbes", () =>
           sql.exec<ProbeUsageRow>(

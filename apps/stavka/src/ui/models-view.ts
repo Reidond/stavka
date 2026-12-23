@@ -149,6 +149,17 @@ export const probesTodayText = (usage: UsageReport, today: string): string | nul
   );
 };
 
+/** The line about calls whose cost was never learned, or `null` when there were none. */
+export const lostCallsText = ({ lost }: UsageReport): string | null => {
+  if (lost === undefined || lost.calls === 0) return null;
+  const [were, they] =
+    lost.calls === 1 ? ["1 call was", "it"] : [`${count(lost.calls)} calls were`, "they"];
+  return (
+    `${were} open when the service restarted. What ${they} cost was never learned, ` +
+    `so the most it can be is counted: ${usd(lost.spend_usd)}.`
+  );
+};
+
 // --- providers ------------------------------------------------------------------
 
 export interface ProviderState {

@@ -61,6 +61,8 @@ class StavkaGroups
   // (EnsureAntenna), and the radio range each base last had, logged on change.
   ref map<string, IEntity> antennas = new map<string, IEntity>();
   ref map<string, int> antennaTries = new map<string, int>();
+  // When a base that had no clear ground for its antenna is looked at again.
+  ref map<string, float> antennaRetry = new map<string, float>();
   ref map<string, float> baseRanges = new map<string, float>();
   // The antenna the campaign's own building mode puts in a base's antenna
   // composition (Prefabs/Compositions/Slotted/SlotFlatSmall/Antenna_S_*_01.et):
@@ -68,6 +70,7 @@ class StavkaGroups
   // a RelayTransceiver of 2000 m (Antenna_01_base.et).
   static const ResourceName ANTENNA_USSR = "{5BA978B9D36641DD}Prefabs/Props/Military/Compositions/USSR/Antenna_01_USSR.et";
   static const ResourceName ANTENNA_US = "{CF4F7AEE0BFA7B25}Prefabs/Props/Military/Compositions/US/Antenna_01_US.et";
+  static const float ANTENNA_RETRY_SECONDS = 30;
   // Set by the bridge: lift Conflict's player requirement for seizing once
   // the campaign exists.
   bool allowAISeizing;
@@ -85,10 +88,14 @@ class StavkaGroups
   ref array<string> events = {};
   int eventSequence;
   int adoptedSequence;
-  // Orders remembered in one mission epoch, and whether the log has said that
-  // no more are taken.
+  // The mission's groups without a soldier when the bridge looked (Adopt).
+  ref array<SCR_AIGroup> unfilled = {};
+  // Receipts kept in one mission epoch. Past that the oldest are forgotten
+  // (Forget): the numbers of the Commander's orders in the order they were
+  // first answered, and the highest number forgotten.
   static const int MAX_RECEIPTS = 8192;
-  bool receiptsFull;
+  ref array<int> answered = {};
+  int forgotten;
   static const int SPAWN_COST = 6;
   // Metres beyond an order's radius within which the leader still counts as
   // arrived: the engine completes a waypoint when any member is inside it.
@@ -134,8 +141,11 @@ class StavkaGroups
     receipt.id = id;
     receipt.status = status;
     receipt.reason = reason;
+    int number = Number(id);
+    if (number > 0 && !receipts.Contains(id)) answered.Insert(number);
     receipts.Set(id, receipt);
     dirtyReceipts.Set(id, receipt.ToJson());
+    Forget();
     // The server log is the operator's record of what the commander ordered
     // and how it ended. Ids, statuses and reasons only.
     // In HQ mode both seats may hold the same command id: name the seat.
@@ -143,6 +153,36 @@ class StavkaGroups
     if (hq) who = config.engineFaction + " ";
     if (reason.IsEmpty()) Print("[Stavka] Receipt " + who + id + ": " + status + ".", LogLevel.NORMAL);
     else Print("[Stavka] Receipt " + who + id + ": " + status + " (" + reason + ").", LogLevel.NORMAL);
+  }
+
+  // The Commander numbers an epoch's orders upwards from 1 and gives them in
+  // that order: `c<epoch>-<number>`. 0 for any other id.
+  int Number(string id)
+  {
+    string prefix = "c" + config.epoch.ToString() + "-";
+    int digits = id.Length() - prefix.Length();
+    if (!id.StartsWith(prefix) || digits < 1 || digits > 9) return 0;
+    for (int i = prefix.Length(); i < id.Length(); i++)
+    {
+      int code = id.ToAscii(i);
+      if (code < 48 || code > 57) return 0;
+    }
+    return id.Substring(prefix.Length(), digits).ToInt();
+  }
+
+  // Past MAX_RECEIPTS the oldest receipt goes that is final and has reached
+  // the Commander. Execute knows its order by its number from then on.
+  void Forget()
+  {
+    int i;
+    while (receipts.Count() > MAX_RECEIPTS && i < answered.Count())
+    {
+      string id = "c" + config.epoch.ToString() + "-" + answered[i].ToString();
+      if (receipts.Get(id).status == "accepted" || dirtyReceipts.Contains(id)) { i++; continue; }
+      receipts.Remove(id);
+      forgotten = Math.Max(forgotten, answered[i]);
+      answered.RemoveOrdered(i);
+    }
   }
 
   void Event(string kind, string groupId, vector position, string significance = "notable")
@@ -279,13 +319,28 @@ class StavkaGroups
     Print("[Stavka] Group " + managed.state.id + ": no player has it any more (was " + was + "); " + rejoined.ToString() + " soldiers rejoined, the Commander controls it again.", LogLevel.NORMAL);
   }
 
-  bool Adopt(IEntity entity)
+  // Living soldiers of a group, awake or put to sleep by the engine.
+  static int Strength(SCR_AIGroup group)
   {
-    SCR_AIGroup group = SCR_AIGroup.Cast(entity);
-    if (!SafeGroup(group) || groups.Count() >= config.maxGroups) return true;
+    int count = group.GetAgentsCount();
+    if (group.IsDormant()) count = Math.Max(count, group.GetDormantAliveCount());
+    return count;
+  }
+
+  // The world fills a group over many frames, and some never get a soldier:
+  // one without any waits, and is adopted when its first is there (Refresh).
+  void Adopt(SCR_AIGroup group)
+  {
+    if (!SafeGroup(group)) return;
+    if (Strength(group) == 0)
+    {
+      if (unfilled.Find(group) < 0) unfilled.Insert(group);
+      return;
+    }
+    if (groups.Count() >= config.maxGroups) return;
     foreach (string id, StavkaManagedGroup managed : groups)
     {
-      if (managed.entity == group) return true;
+      if (managed.entity == group) return;
     }
     adoptedSequence++;
     StavkaManagedGroup adopted = new StavkaManagedGroup();
@@ -294,13 +349,19 @@ class StavkaGroups
     adopted.state.templateName = "mission_group";
     adopted.state.faction = config.faction;
     groups.Insert(adopted.state.id, adopted);
-    return true;
   }
 
+  // From the AI world: a query of the world's entities returns no AI group.
   void ScanExisting()
   {
-    if (config.adoptExistingGroups)
-      GetGame().GetWorld().QueryEntitiesBySphere(vector.Zero, 50000, Adopt, null, EQueryEntitiesFlags.ALL);
+    if (!config.adoptExistingGroups || !GetGame().GetAIWorld()) return;
+    array<AIAgent> agents = {};
+    GetGame().GetAIWorld().GetAIAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      SCR_AIGroup group = SCR_AIGroup.Cast(agent);
+      if (group) Adopt(group);
+    }
   }
 
   bool GroundPosition(vector requested, out vector grounded)
@@ -324,18 +385,12 @@ class StavkaGroups
       dirtyReceipts.Set(command.id, receipts.Get(command.id).ToJson());
       return;
     }
-    // Never evict an id and risk executing it twice in the same mission epoch.
-    // Past the limit an order is refused, not remembered: asked again, it is
-    // refused again.
-    if (receipts.Count() >= MAX_RECEIPTS)
+    // An order whose receipt was forgotten had its answer long ago. It is not
+    // carried out twice, and not answered twice differently.
+    int number = Number(command.id);
+    if (number > 0 && number <= forgotten)
     {
-      if (!receiptsFull) Print("[Stavka] " + MAX_RECEIPTS.ToString() + " orders in this mission epoch; every further order fails with receipt_limit.", LogLevel.ERROR);
-      receiptsFull = true;
-      StavkaCommandReceipt refused = new StavkaCommandReceipt();
-      refused.id = command.id;
-      refused.status = "failed";
-      refused.reason = "receipt_limit";
-      dirtyReceipts.Set(command.id, refused.ToJson());
+      Print("[Stavka] Order " + command.id + ": older than the receipts kept; ignored.", LogLevel.WARNING);
       return;
     }
     string order = "[Stavka] Order " + command.id + ": " + command.kind;
@@ -457,7 +512,12 @@ class StavkaGroups
     if (!reason.IsEmpty()) Cancel(managed, reason);
     managed.pendingCommand = "";
     DeleteGroup(managed);
-    config.manpower += managed.unsettledCost;
+    Refund(managed);
+  }
+
+  void Refund(StavkaManagedGroup managed)
+  {
+    config.manpower = Math.Min(config.manpower + managed.unsettledCost, manpowerCap);
     managed.unsettledCost = 0;
   }
 
@@ -471,7 +531,12 @@ class StavkaGroups
 
   void Cancel(StavkaManagedGroup managed, string reason)
   {
-    if (!managed.pendingCommand.IsEmpty()) Result(managed.pendingCommand, "failed", reason);
+    if (!managed.pendingCommand.IsEmpty())
+    {
+      Result(managed.pendingCommand, "failed", reason);
+      // Still unsettled, the order that failed is the squad's own spawn.
+      Refund(managed);
+    }
     managed.pendingCommand = "";
     managed.firstOrder = false;
     ClearWaypoint(managed);
@@ -559,6 +624,8 @@ class StavkaGroups
   // shares the spawn's command id, whose receipt is already `accepted`.
   void Assign(StavkaManagedGroup managed, StavkaCommand command, bool announce = true)
   {
+    // Still forming up: an order now would fail the squad's own spawn.
+    if (managed.pendingKind == "spawn_group" && !managed.pendingCommand.IsEmpty()) { Result(command.id, "failed", "group_initializing"); return; }
     vector position;
     if (!GroundPosition(command.position, position)) { Result(command.id, "failed", "invalid_position"); return; }
     // The waypoint goes on open ground too: an order aimed at a base names its
@@ -663,6 +730,13 @@ class StavkaGroups
     {
       if (incomeAt >= 0) Income(now - incomeAt);
       incomeAt = now;
+    }
+    for (int i = unfilled.Count() - 1; i >= 0; i--)
+    {
+      SCR_AIGroup late = unfilled[i];
+      if (late && Strength(late) == 0) continue;
+      unfilled.Remove(i);
+      if (late) Adopt(late);
     }
     array<string> removed = {};
     foreach (string id, StavkaManagedGroup managed : groups)
@@ -944,7 +1018,8 @@ class StavkaGroups
       }
       return false;
     }
-    if (antennas.Get(id)) return false;
+    // One that is gone was destroyed: it is not built up again for ever.
+    if (antennas.Contains(id) || Now() < antennaRetry.Get(id)) return false;
     ResourceName prefab;
     if (owner.GetFactionKey() == "USSR") prefab = ANTENNA_USSR;
     else if (owner.GetFactionKey() == "US") prefab = ANTENNA_US;
@@ -953,7 +1028,12 @@ class StavkaGroups
     if (!resource || !resource.IsValid()) return false;
     vector origin = base.GetOwner().GetOrigin();
     vector position;
-    if (!SCR_WorldTools.FindEmptyTerrainPosition(position, origin, 40, 3, 12)) position = origin + Vector(15, 0, 15);
+    if (!SCR_WorldTools.FindEmptyTerrainPosition(position, origin, 40, 3, 12) && !SCR_WorldTools.FindEmptyTerrainPosition(position, origin, 40, 1.5, 12))
+    {
+      if (!antennaRetry.Contains(id)) Print("[Stavka] Base " + id + ": no clear ground for a radio antenna within 40 m; looked for again every " + ANTENNA_RETRY_SECONDS.ToString() + " s.", LogLevel.WARNING);
+      antennaRetry.Set(id, Now() + ANTENNA_RETRY_SECONDS);
+      return false;
+    }
     position[1] = GetGame().GetWorld().GetSurfaceY(position[0], position[2]);
     EntitySpawnParams parameters = new EntitySpawnParams();
     parameters.TransformMode = ETransformMode.WORLD;

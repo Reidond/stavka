@@ -14,6 +14,8 @@
 //   cost of the 1 dollar they may cost together, and says that there was no
 //   usage only when there were no probes either. Every trial begins with a
 //   probe, so the first one sees a day on which nothing else was called.
+// - lost-calls-are-told: the page says how many calls were open when the service
+//   restarted and what is counted for them, and nothing while there were none.
 // - install-as-recorded: once the host has recorded how an install ended, the
 //   page that started it says so and no longer says it is running.
 // - a-crash-is-no-bridge-stop: a server that crashed on the build is not told
@@ -27,7 +29,7 @@ const TIERS: ReadonlyArray<Tier> = ["stavka/sergeant", "stavka/commander", "stav
 
 type Act =
   | { readonly op: "spend"; readonly tier: Tier; readonly tokens: number }
-  | { readonly op: "probe"; readonly tokens: number }
+  | { readonly op: "probe"; readonly tokens: number; readonly restart: boolean }
   /** The page is opened this many days after a call of the Commander's. */
   | { readonly op: "days"; readonly days: number }
   /** An install that waits for no bridge that is not there at once. */
@@ -54,7 +56,11 @@ const page = ownerPages({ speed: 3, noon: true });
 
 const PROBE = generated<Act>(
   "probe",
-  g.object({ op: "probe" as const, tokens: g.element([100_000, 300_000]) }) as never,
+  g.object({
+    op: "probe" as const,
+    tokens: g.element([100_000, 300_000]),
+    restart: g.bool(),
+  }) as never,
 );
 
 const OTHERS: ReadonlyArray<Choice<Act>> = [
@@ -100,7 +106,9 @@ export default test<Act, { probed: boolean }, { page: typeof page }>({
         : action.op === "probe"
           ? [
               { as: "open", page: "models" },
-              { as: "probe", tokens: action.tokens },
+              { as: "probe", tokens: action.tokens, restart: action.restart },
+              // Its probe failed, and the page reads the usage after an answer.
+              ...(action.restart ? [{ as: "open", page: "models" } as const] : []),
             ]
           : [
               ...(action.op === "spend"
@@ -114,7 +122,7 @@ export default test<Act, { probed: boolean }, { page: typeof page }>({
     for (const call of calls) w.hosts.page.send(call);
   },
   check(w) {
-    const { look, today, usage, probes, tiers, install } = w.snapshots.page;
+    const { look, today, usage, probes, lost, tiers, install } = w.snapshots.page;
     if (look.path === "/models") {
       const spent = (rows: ReadonlyArray<{ readonly spend_usd: number }>) =>
         Math.round(rows.reduce((sum, row) => sum + row.spend_usd, 0) * 10_000);
@@ -151,6 +159,14 @@ export default test<Act, { probed: boolean }, { page: typeof page }>({
         spent: spent(probed),
         noUsage: usage.length + probes.length === 0,
       });
+      const said = `${lost.calls} ${lost.calls === 1 ? "call was" : "calls were"} open when`;
+      const counted = /open when the service restarted\..*?: \$([\d,.]*\d)/.exec(look.text);
+      expect(
+        { said: look.text.includes(said), spent: units(counted?.[1]) },
+        "lost-calls-are-told",
+      ).toEqual(
+        lost.calls === 0 ? { said: false, spent: undefined } : { said: true, spent: spent([lost]) },
+      );
     }
     if (look.path !== "/host" || install === null) return;
     const running = look.text.includes("Installing");
