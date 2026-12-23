@@ -9,7 +9,7 @@ import { ago, bytes, dateTime, span } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
 import {
   addonText,
-  type BridgeView,
+  type BridgeLine,
   bridgeView,
   buildSource,
   defaultLogFilter,
@@ -42,7 +42,7 @@ const INSTALL_IDLE_INTERVAL_MS = 15_000;
 
 const unknown = <span className="text-fg-subtle">Unknown</span>;
 
-const bridgeText: Record<BridgeView["tone"], string> = {
+const bridgeText: Record<BridgeLine["tone"], string> = {
   green: "",
   neutral: "text-fg-muted",
   orange: "text-warn",
@@ -94,13 +94,9 @@ function ServerPanel(props: {
             description="The host agent starts and stops the container but never creates it; the host's own unit does. Start, stop, restart and install need it."
           />
         ) : null}
-        {bridge.stopped === null ? null : (
-          <Banner
-            tone="error"
-            title={bridge.stopped.title}
-            description={bridge.stopped.explanation}
-          />
-        )}
+        {bridge.stops.map(({ title, explanation }) => (
+          <Banner key={title + explanation} tone="error" title={title} description={explanation} />
+        ))}
         <dl className="m-0 grid grid-cols-2 gap-x-5 gap-y-3">
           <Fact label="State">{server.state}</Fact>
           <Fact label="Game version">{server.game_version ?? unknown}</Fact>
@@ -115,18 +111,20 @@ function ServerPanel(props: {
             )}
           </Fact>
           <Fact label="Players">{server.player_count ?? unknown}</Fact>
-          <Fact label="Stavka bridge">
-            <span
-              className={bridgeText[bridge.tone]}
-              title={
-                bridge.lastLineAtMs === null
-                  ? undefined
-                  : `Last bridge line in the server log ${dateTime(bridge.lastLineAtMs)}`
-              }
-            >
-              {bridge.label}
-            </span>
-          </Fact>
+          {bridge.lines.map(({ name, tone, label, lastLineAtMs }) => (
+            <Fact key={name} label={name}>
+              <span
+                className={bridgeText[tone]}
+                title={
+                  lastLineAtMs === null
+                    ? undefined
+                    : `Last bridge line in the server log ${dateTime(lastLineAtMs)}`
+                }
+              >
+                {label}
+              </span>
+            </Fact>
+          ))}
           <Fact label="Mission epoch">{bridge.epoch ?? unknown}</Fact>
           <Fact label="Container">{server.container}</Fact>
           <Fact label="Image">{server.image ?? unknown}</Fact>
