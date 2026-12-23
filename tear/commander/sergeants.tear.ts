@@ -20,6 +20,8 @@ const [HQ] = OBJECTIVES;
 const POST: Vector3 = [1507, 1.2, 3270];
 const NEAR: Vector3 = [1607, 1.2, 3270];
 const FAR: Vector3 = [2700, 1.2, 3270];
+/** How far to the side of the enemy a flank leads. */
+const FLANK_METERS = 120;
 /** A second squad of the Commander's, out of range of every enemy. */
 const REAR: Vector3 = [500, 1.2, 3270];
 
@@ -32,7 +34,7 @@ const STANDING = {
 type Orders = keyof typeof STANDING;
 
 type Label = "hold" | "fall_back" | "press" | "flank";
-const LABELS: ReadonlyArray<Label> = ["hold", "fall_back", "press", "flank"];
+const LABELS: ReadonlyArray<Label> = ["flank", "fall_back", "press", "hold"];
 
 /** The choice of a sergeant that becomes each command. */
 const CHOICE: Readonly<Record<string, Label>> = {
@@ -42,13 +44,21 @@ const CHOICE: Readonly<Record<string, Label>> = {
   sweep_group: "flank",
 };
 
-/** Where each choice leads, in metres; a flank goes round the enemy. */
-const LEADS: Readonly<Record<Label, { readonly to: Vector3; readonly within: number }>> = {
-  hold: { to: POST, within: 1 },
-  fall_back: { to: HQ.position, within: 1 },
-  press: { to: NEAR, within: 1 },
-  flank: { to: NEAR, within: 200 },
+/**
+ * Where each choice leads, in metres. A flank goes to a point beside the
+ * enemy: the squad and the enemy stand on a line of the same `z`, and a place
+ * on that line, before the enemy or behind it, is no flank.
+ */
+const LEADS: Readonly<Record<Label, ReadonlyArray<Vector3>>> = {
+  hold: [POST],
+  fall_back: [HQ.position],
+  press: [NEAR],
+  flank: [
+    [NEAR[0], NEAR[1], NEAR[2] - FLANK_METERS],
+    [NEAR[0], NEAR[1], NEAR[2] + FLANK_METERS],
+  ],
 };
+const WITHIN: Readonly<Record<Label, number>> = { hold: 1, fall_back: 1, press: 1, flank: 60 };
 
 /**
  * What each standing order lets the sergeant do with the enemy near. The leash
@@ -172,7 +182,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       choice<Act>({ op: "owner", does: "revoke" }, late ? 12 : 1),
       ...general.flatMap(({ id: call }) =>
         (Object.keys(STANDING) as Orders[]).map((orders) =>
-          choice<Act>({ op: "general", call, orders }, 7),
+          choice<Act>({ op: "general", call, orders }, orders === "free" ? 13 : 4),
         ),
       ),
     ];
@@ -260,9 +270,8 @@ export default test<Act, State, { stavka: typeof stack }>({
       if (label === undefined || !theirs.includes(id)) continue;
       const { params } = order.command;
       const [x, , z] = (params["destination"] ?? params["position"]) as Vector3;
-      const { to, within } = LEADS[label];
       assert(
-        Math.hypot(x - to[0], z - to[2]) <= within,
+        LEADS[label].some((to) => Math.hypot(x - to[0], z - to[2]) <= WITHIN[label]),
         "a-squad-is-sent-where-its-sergeant-said",
         `${id} (${label}) sends the squad to ${x}, ${z}`,
       );

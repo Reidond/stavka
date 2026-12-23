@@ -1,5 +1,5 @@
 import * as Undici from "@effect/platform-node/Undici";
-import { ago, bytes, clock, dateTime, latency, span } from "@stavka/app/view/format";
+import { ago, bytes, clock, dateTime, latency, serverNow, span } from "@stavka/app/view/format";
 import {
   addonText,
   bridgeView,
@@ -88,7 +88,7 @@ const serverText = (server: ServerStatus, now: number): string => {
 
 const statusText = (status: HostStatus): string =>
   status.reachable
-    ? serverText(status.server, Date.now())
+    ? serverText(status.server, serverNow())
     : `${unreachableTitle[status.reason]}. ${status.message} (${status.reason})\n${unreachableAdvice[status.reason]}`;
 
 export const hostStatus = define({
@@ -129,7 +129,7 @@ export const hostStart = define({
     Effect.gen(function* () {
       const operator = yield* Operator;
       const server = yield* operator.call((api) => api.host.start());
-      yield* emit(server, (value) => serverText(value, Date.now()));
+      yield* emit(server, (value) => serverText(value, serverNow()));
     }),
 });
 
@@ -161,7 +161,7 @@ export const hostRestart = define({
         action: "Restart server",
       });
       const server = yield* operator.call((api) => api.host.restart());
-      yield* emit(server, (value) => serverText(value, Date.now()));
+      yield* emit(server, (value) => serverText(value, serverNow()));
     }),
 });
 
@@ -184,7 +184,7 @@ export const hostStop = define({
         action: "Stop server",
       });
       const server = yield* operator.call((api) => api.host.stop());
-      yield* emit(server, (value) => serverText(value, Date.now()));
+      yield* emit(server, (value) => serverText(value, serverNow()));
     }),
 });
 
@@ -201,7 +201,7 @@ export const hostBuilds = define({
       const operator = yield* Operator;
       const list = yield* operator.call((api) => api.host.listBuilds());
       yield* emit(list, (value) => {
-        const now = Date.now();
+        const now = serverNow();
         if (value.builds.length === 0) {
           return "No builds on the host. Run pnpm mod:deploy in a checkout to upload the addon as a build. It appears here to install.";
         }
@@ -315,10 +315,10 @@ export const hostInstall = define({
         }),
       );
       if (input.noFollow) {
-        return yield* emit(started, (value) => installText(value, Date.now()));
+        return yield* emit(started, (value) => installText(value, serverNow()));
       }
       yield* explain(
-        installText(started, Date.now()),
+        installText(started, serverNow()),
         "Stopping this command does not stop the install.",
         INSTALL_GOES_ON,
       );
@@ -334,7 +334,7 @@ export const hostInstall = define({
         if (recorded !== null && recorded.started_at_ms >= started.started_at_ms)
           install = recorded;
       }
-      yield* emit(install, (value) => installText(value, Date.now()));
+      yield* emit(install, (value) => installText(value, serverNow()));
       yield* installOutcome(install.status, install.build);
     }),
 });
@@ -349,7 +349,7 @@ export const hostInstallStatus = define({
     Effect.gen(function* () {
       const operator = yield* Operator;
       const progress = yield* operator.call((api) => api.host.installState());
-      yield* emit(progress, (value) => installText(value.install, Date.now()));
+      yield* emit(progress, (value) => installText(value.install, serverNow()));
     }),
 });
 
@@ -387,7 +387,7 @@ export const hostInstallWait = define({
           .pipe(Effect.provideService(FetchHttpClient.Fetch, fetchWithoutLimit)),
       );
       yield* emit(result, (value) =>
-        blocks(endingText(value), serverText(value.server, Date.now())),
+        blocks(endingText(value), serverText(value.server, serverNow())),
       );
       yield* installOutcome(result.status, result.build);
     }),
@@ -519,7 +519,7 @@ export const hostCheck = define({
         yield* Effect.sleep(CHECK_POLL);
         run = yield* read;
       }
-      yield* emit(run, (value) => runText(value, Date.now()));
+      yield* emit(run, (value) => runText(value, serverNow()));
       yield* runOutcome(run);
     }),
 });
@@ -535,7 +535,7 @@ export const hostChecks = define({
       const operator = yield* Operator;
       const list = yield* operator.call((api) => api.host.listChecks());
       yield* emit(list, ({ runs }) => {
-        const now = Date.now();
+        const now = serverNow();
         return runs.length === 0
           ? "No check runs. Runs appear here with their result: passed, failed, blocked or timeout."
           : table(
@@ -566,7 +566,7 @@ export const hostCheckResult = define({
       const run = yield* operator.call((api) =>
         api.host.getCheck({ params: { run_id: input.run } }),
       );
-      yield* emit(run, (value) => runText(value, Date.now()));
+      yield* emit(run, (value) => runText(value, serverNow()));
       yield* runOutcome(run);
     }),
 });
@@ -638,7 +638,7 @@ export const hostLogs = define({
 });
 
 const doctorText = (report: DoctorReport): string => {
-  const now = Date.now();
+  const now = serverNow();
   return blocks(
     section(
       `Doctor: ${report.ok ? "ok" : "a finding failed"} (checked ${ago(report.checked_at_ms, now)})`,
