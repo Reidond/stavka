@@ -11,6 +11,8 @@
 // - its-log-is-kept: a run that has ended has its container's log, also when
 //   it ended as `timeout`.
 // - container-removed: no check container is left once its run has ended.
+// - holds-the-slot-to-its-end: another check is still refused (409) when this
+//   one has run for a while.
 import { type Choice, choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
 
 import {
@@ -84,27 +86,34 @@ const agent = host<Trial, Act, Reply, Snap>({
       const reply = await trial.agent.request("POST", "/v1/server/restart");
       return { status: reply.status, body: null };
     }
-    const reply = await trial.agent.request("POST", "/v1/checks", {
-      body: {
-        kind: SCENARIOS[action.scenario].kind,
-        scenario: action.scenario,
-        ...(action.build === null ? {} : { build: action.build }),
-      },
-    });
+    const ask = () =>
+      trial.agent.request("POST", "/v1/checks", {
+        body: {
+          kind: SCENARIOS[action.scenario].kind,
+          scenario: action.scenario,
+          ...(action.build === null ? {} : { build: action.build }),
+        },
+      });
+    const reply = await ask();
     const runId = (reply.body as { run_id?: string }).run_id;
     if (runId === undefined) return { status: reply.status, body: null };
     trial.asked.set(runId, { asked: action.build, scenario: action.scenario });
     const name = `${CHECK_PREFIX}${runId}`;
-    const giveUp = Date.now() + SETTLE_MS;
-    while (Date.now() < giveUp) {
+    const began = Date.now();
+    let second: number | null = null;
+    while (Date.now() < began + SETTLE_MS) {
       if (action.ends !== "never" && trial.agent.podman.runningChecks().includes(name)) {
         trial.agent.podman.exitCheck(name, action.ends);
       }
       const { status } = await statusOf(trial.agent, runId);
       if (status !== "queued" && status !== "running") break;
+      // The agent waits a second for a container that does not end.
+      if (action.ends === "never" && second === null && Date.now() > began + 400) {
+        second = (await ask()).status;
+      }
       await sleep(30);
     }
-    return { status: reply.status, body: null };
+    return { status: reply.status, body: second };
   },
   async observe(trial) {
     const view = trial.agent.podman.view();
@@ -159,6 +168,10 @@ export default test<Act, undefined, { agent: typeof agent }>({
   ],
   act(w, action) {
     w.hosts.agent.send(action);
+  },
+  reply(_w, _sent, raw) {
+    const { body: second } = raw as Reply;
+    expect(second ?? 409, "holds-the-slot-to-its-end").toEqual(409);
   },
   check(w) {
     const { runs, left } = w.snapshots.agent;
