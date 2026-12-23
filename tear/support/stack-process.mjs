@@ -46,6 +46,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import miniflarePackage from "miniflare";
@@ -359,9 +360,7 @@ const control = createServer((request, response) => {
     });
   }
   if (url.pathname === "/__control/evict" && request.method === "POST") {
-    return void miniflare
-      .unsafeGetDirectURL("evict")
-      .then((url) => fetch(url))
+    return void evict()
       .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
       .catch((cause) => json(response, 500, { error: String(cause) }));
   }
@@ -382,6 +381,21 @@ const control = createServer((request, response) => {
   return json(response, 404, { error: "no such stand-in route" });
 });
 
+// An eviction can meet an alarm that is due. workerd then runs the alarm again
+// only after 2 to 2.5 s, as Cloudflare does, and says so nowhere but in its
+// log. Until then the Commander does nothing by itself, which a model would
+// take for a step that is over. So such an eviction is over with that alarm.
+const ALARM_RETRY_MS = 2_700;
+const LOG_ARRIVES_MS = 100;
+let interruptedAt = 0;
+const evict = async () => {
+  const startedAt = Date.now();
+  const done = await fetch(await miniflare.unsafeGetDirectURL("evict"));
+  await sleep(LOG_ARRIVES_MS);
+  if (interruptedAt >= startedAt) await sleep(ALARM_RETRY_MS);
+  return done;
+};
+
 await new Promise((done) => control.listen(0, "127.0.0.1", done));
 const controlUrl = `http://127.0.0.1:${control.address().port}`;
 
@@ -391,9 +405,11 @@ const verbose = process.env.STACK_VERBOSE === "1";
 if (verbose) console.log = console.error;
 /** What the Workers logged last, one entry a line: `/__control/logs` searches it. */
 const logged = [];
-const keepLog = ({ message }) => {
-  if (verbose) console.error(message);
-  logged.push(String(message));
+/** Every line workerd or a Worker logs: errors and warnings are always printed. */
+const hear = ({ level, message }) => {
+  if (message.includes("abortAllDurableObjects")) interruptedAt = Date.now();
+  if (verbose || level === "error" || level === "warn") console.error(message);
+  logged.push(message);
   if (logged.length > 5000) logged.splice(0, logged.length - 5000);
 };
 
@@ -417,7 +433,7 @@ const options = {
   host: "127.0.0.1",
   port: 0,
   ...(verbose ? { log: new Log(LogLevel.DEBUG) } : {}),
-  handleStructuredLogs: keepLog,
+  handleStructuredLogs: hear,
   workers: [
     {
       ...app.worker,
