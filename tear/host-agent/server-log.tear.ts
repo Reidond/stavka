@@ -5,10 +5,20 @@
 // - newest-matching-lines: a read returns the newest `limit` lines that match
 //   the level and the text, oldest first. `error` is error lines, `warning`
 //   warnings and errors, `all` everything; `contains` ignores case.
-// - truncated-when-dropped: `truncated` says whether older matching lines
-//   were left out, and only that.
+// - truncated-when-dropped: `truncated` says that older matching lines were
+//   left out, or that the log is longer than what the agent searches.
 // - newest-player-count: the status shows the count of the newest statistics line.
-import { type Choice, expect, g, generated, host, test } from "@anomaly/tear/mbt";
+import {
+  assert,
+  choice,
+  type Choice,
+  expect,
+  g,
+  generated,
+  host,
+  knownBug,
+  test,
+} from "@anomaly/tear/mbt";
 
 import { Agent, type Reply } from "./support/agent.ts";
 import { SERVER } from "./support/fake-podman.ts";
@@ -24,8 +34,15 @@ const LINES = {
 type Line = keyof typeof LINES;
 const NAMES = Object.keys(LINES) as ReadonlyArray<Line>;
 
+/** A line that matters to nobody, of which a busy server writes thousands an hour. */
+const NOISE = "SCRIPT       : [Stavka] Order: spawn_group";
+/** The least the agent searches. */
+const SEARCHED = 5000;
+
 type Act =
   | { readonly op: "write"; readonly lines: ReadonlyArray<Line> }
+  /** The server goes on for half an hour, or for some hours. */
+  | { readonly op: "go-on"; readonly lines: 6000 | 41_000 }
   | {
       readonly op: "read";
       readonly level: "error" | "warning" | "all";
@@ -34,8 +51,10 @@ type Act =
     };
 
 interface Snap {
-  /** The whole log of the server process, as the stand-in for Podman holds it. */
+  /** The log of the server process, as the stand-in for Podman holds it, without the noise. */
   readonly log: ReadonlyArray<string>;
+  /** How many lines it has with the noise. */
+  readonly length: number;
   readonly players: unknown;
 }
 
@@ -51,6 +70,12 @@ const agent = host<Agent, Act, Reply, Snap>({
       for (const line of action.lines) log?.push({ atMs: Date.now(), text: LINES[line] });
       return { status: 0, body: null };
     }
+    if (action.op === "go-on") {
+      const log = trial.podman.container(SERVER)?.log;
+      for (let line = 0; line < action.lines; line++) log?.push({ atMs: Date.now(), text: NOISE });
+      log?.push({ atMs: Date.now(), text: LINES["players 0"] });
+      return { status: 0, body: null };
+    }
     const query = new URLSearchParams({ level: action.level, limit: String(action.limit) });
     if (action.contains !== null) query.set("contains", action.contains);
     const reply = await trial.request("GET", `/v1/logs?${query}`);
@@ -62,8 +87,10 @@ const agent = host<Agent, Act, Reply, Snap>({
   },
   async observe(trial) {
     const status = await trial.request("GET", "/v1/server");
+    const log = trial.podman.container(SERVER)?.log ?? [];
     return {
-      log: (trial.podman.container(SERVER)?.log ?? []).map((line) => line.text),
+      log: log.map((line) => line.text).filter((text) => text !== NOISE),
+      length: log.length,
       players: (status.body as { player_count?: unknown }).player_count,
     };
   },
@@ -81,7 +108,10 @@ export default test<Act, undefined, { agent: typeof agent }>({
   id: "host-agent-server-log",
   maxSteps: 8,
   hosts: { agent },
-  choices: (): Choice<Act>[] => [
+  choices: (w): Choice<Act>[] => [
+    ...(w.snapshots.agent.length < SEARCHED
+      ? ([6000, 41_000] as const).map((lines) => choice<Act>({ op: "go-on", lines }))
+      : []),
     generated<Act>(
       "write",
       g.object({
@@ -95,7 +125,12 @@ export default test<Act, undefined, { agent: typeof agent }>({
         op: "read" as const,
         level: g.element(["error", "warning", "all"] as const),
         limit: g.element([1, 2, 3, 100]),
-        contains: g.element([null, "depot", "ALPHA"]),
+        // The model does not keep the noise, so it asks for none.
+        contains: g.element(
+          w.snapshots.agent.length > w.snapshots.agent.log.length
+            ? ["depot", "ALPHA"]
+            : [null, "depot", "ALPHA"],
+        ),
       }) as never,
       2,
     ),
@@ -107,10 +142,25 @@ export default test<Act, undefined, { agent: typeof agent }>({
     const read = sent.action as Act;
     if (read.op !== "read") return;
     const reply = raw as Reply;
-    const { lines, truncated } = reply.body as { lines: unknown; truncated: unknown };
-    const matching = w.snapshots.agent.log.filter((text) => matches(text, read));
-    expect(lines, "newest-matching-lines").toEqual(matching.slice(-read.limit));
-    expect(truncated, "truncated-when-dropped").toEqual(matching.length > read.limit);
+    const { lines, truncated } = reply.body as {
+      lines: ReadonlyArray<string>;
+      truncated: unknown;
+    };
+    const { log, length } = w.snapshots.agent;
+    const matching = log.filter((text) => matches(text, read));
+    if (length > SEARCHED && lines.length < matching.length && truncated === false) {
+      knownBug("a-cut-search-says-so", { issue: "https://github.com/Reidond/stavka/issues/194" });
+      return;
+    }
+    const all = Math.min(read.limit, matching.length);
+    // Only of a long log may the agent have found less than there is.
+    const found = length > SEARCHED ? Math.min(all, lines.length) : all;
+    expect(lines, "newest-matching-lines").toEqual(found === 0 ? [] : matching.slice(-found));
+    assert(
+      truncated === matching.length > found || (truncated === true && length > SEARCHED),
+      "truncated-when-dropped",
+      `${found} of ${matching.length} matching lines came back, truncated: ${String(truncated)}`,
+    );
   },
   check(w) {
     const { log, players } = w.snapshots.agent;

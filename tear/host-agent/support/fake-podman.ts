@@ -68,6 +68,8 @@ export interface Container {
   readonly image: string;
   state: "created" | "running" | "exited";
   exitCode: number | null;
+  /** The kernel ended it because its memory ran out. */
+  oomKilled?: boolean;
   startedAtMs: number | null;
   readonly createdAtMs: number;
   readonly labels: Readonly<Record<string, string>>;
@@ -256,6 +258,14 @@ export class FakePodman {
     return (this.#busy.get(name) ?? 0) > 0;
   }
 
+  /** The game server's process ends by itself; Podman has given up restarting it. */
+  endServer(exitCode: number, oomKilled = false): void {
+    const entry = this.#containers.get(SERVER);
+    if (entry === undefined) return;
+    this.#endServer(entry, exitCode);
+    entry.oomKilled = oomKilled;
+  }
+
   /** Podman answers again, the requests it kept waiting included. */
   release(): void {
     this.#held.clear();
@@ -428,6 +438,7 @@ export class FakePodman {
     this.#epoch += 1;
     entry.state = "running";
     entry.exitCode = null;
+    entry.oomKilled = false;
     entry.startedAtMs = now;
     entry.log.push({
       atMs: now,
@@ -549,6 +560,7 @@ export class FakePodman {
         State: {
           Status: entry.state,
           ExitCode: entry.exitCode ?? 0,
+          OOMKilled: entry.oomKilled ?? false,
           StartedAt:
             entry.startedAtMs === null
               ? "0001-01-01T00:00:00Z"

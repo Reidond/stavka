@@ -67,6 +67,8 @@ export interface AgentOptions {
   readonly tools?: boolean;
   /** The bearer the agent expects, when a caller such as the app already has one. */
   readonly bearer?: string;
+  /** How many files each uploaded build has beside its project file; the real addon has some hundred. */
+  readonly buildFiles?: number;
   /** Check runs that ended before the trial, with their result directories. */
   readonly oldRuns?: number;
   /** The container of the oldest of them is still there, and Podman refuses to remove it. */
@@ -112,7 +114,7 @@ export class Agent {
     const bearer =
       options.bearer ?? createHash("sha256").update(`tear-agent-${seed}`).digest("hex");
     const agent = new Agent(dir, bearer, options.env ?? {}, options.server ?? true);
-    agent.#layout(options.oldRuns ?? 0);
+    agent.#layout(options.oldRuns ?? 0, options.buildFiles ?? 0);
     if (options.leftover === true) {
       agent.podman.leave(`${CHECK_PREFIX}${oldRun(0).id}`);
       agent.podman.failRemove = true;
@@ -127,13 +129,16 @@ export class Agent {
   }
 
   /** The data directory as `pnpm mod:deploy` leaves it: three uploaded builds and synced sources. */
-  #layout(oldRuns: number): void {
+  #layout(oldRuns: number, buildFiles: number): void {
     mkdirSync(join(this.data, "sources", "scripts"), { recursive: true });
     writeFileSync(join(this.data, "sources", "addon.gproj"), "sources\n");
     mkdirSync(join(this.data, "builds", ".meta"), { recursive: true });
     BUILDS.forEach((build, index) => {
       mkdirSync(join(this.data, "builds", build, "scripts"), { recursive: true });
       writeFileSync(join(this.data, "builds", build, "addon.gproj"), `${build}\n`);
+      for (let file = 0; file < buildFiles; file++) {
+        writeFileSync(join(this.data, "builds", build, "scripts", `${file}.c`), "");
+      }
       writeFileSync(
         join(this.data, "builds", ".meta", `${build}.json`),
         JSON.stringify({

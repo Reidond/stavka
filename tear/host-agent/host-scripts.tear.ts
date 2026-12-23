@@ -1,10 +1,11 @@
 // Pass 1. The scripts an operator runs against the host (`host/README.md`
 // "mod-check", "Setup"): `mod-check` prints the result of a check that
 // finished on the host, also when the link dropped before it was printed;
-// it removes no container of anybody else; it keeps the newest 20 runs and any
-// that has no result yet; and `host-setup --install-game` never changes the game
+// it removes no container of anybody else; it gives the host agent the new
+// sources and leaves the ones a check of the agent has mounted as they are; it
+// keeps the newest 20 runs and any that has no result yet; and `host-setup --install-game` never changes the game
 // volume while a container uses it.
-import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
+import { assert, type Choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
 
 import {
   ABANDONED,
@@ -77,6 +78,10 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
         ? { status: "blocked", exit: 2 }
         : { status: script.verdict, exit: script.verdict === "passed" ? 0 : 1 },
     );
+    assert(ran.synced, "the-agent-gets-the-sources", "sources/ or tools/ is not this checkout's");
+    if (!ran.mountedStay) {
+      knownBug("mounted-sources-stay", { issue: "https://github.com/Reidond/stavka/issues/197" });
+    }
     // Over a dropped link the result is there before the host has cleaned up.
     if (script.link === "holds") {
       const kept = ran.runs.filter((run) => run !== WAITING);

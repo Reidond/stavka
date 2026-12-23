@@ -11,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -51,6 +52,13 @@ export interface Ran {
   readonly installedUnder: ReadonlyArray<string> | null;
   /** The run directories on the host after the script. */
   readonly runs: ReadonlyArray<string>;
+  /**
+   * Whether the sources the host agent had when the script began are still as
+   * they were, under whatever name: a check of the agent has them mounted.
+   */
+  readonly mountedStay: boolean;
+  /** Whether the agent's `sources` and `tools` are now this checkout's addons. */
+  readonly synced: boolean;
 }
 
 /** The runs on the host before the first script: this many finished ones, newer than two others. */
@@ -61,7 +69,7 @@ export const WAITING = "waiting";
 export const ABANDONED = "abandoned";
 
 /** Runs the remote command line, or loses the link to it (`TEAR_LINK`). */
-const SSH = `#!/usr/bin/env node
+export const SSH = `#!/usr/bin/env node
 const { spawn } = require("node:child_process");
 const args = process.argv.slice(2);
 while (args[0]?.startsWith("-")) args.splice(0, args[0] === "-o" || args[0] === "-O" ? 2 : 1);
@@ -133,6 +141,39 @@ export interface Bench {
 }
 
 const RUNS = join("home", "stavka", "runs");
+const AGENT = join("home", "stavka", "agent");
+
+/** Puts the stand-ins on the trial's own `PATH` and makes the operator's home. */
+export const makeBench = (prefix: string, commands: Readonly<Record<string, string>>): Bench => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  mkdirSync(join(dir, "bin"));
+  mkdirSync(join(dir, "home"));
+  for (const [name, text] of Object.entries(commands)) {
+    writeFileSync(join(dir, "bin", name), text);
+    chmodSync(join(dir, "bin", name), 0o755);
+  }
+  return { dir };
+};
+
+/** What a script finds in its environment: the stand-ins first, and the trial's home. */
+export const benchVariables = (bench: Bench): Record<string, string> => ({
+  PATH: `${join(bench.dir, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
+  HOME: join(bench.dir, "home"),
+  TMPDIR: bench.dir,
+  STAVKA_HOST: "host",
+});
+
+/** Every file below a directory with what it holds. */
+export const treeOf = (directory: string): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    readdirSync(directory, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .sort()
+      .map((path) => [path.slice(directory.length + 1), readFileSync(path, "base64")]),
+  );
+export const sameTree = (one: string, other: string): boolean =>
+  JSON.stringify(treeOf(one)) === JSON.stringify(treeOf(other));
 
 const seedRun = (dir: string, name: string, hoursOld: number, finished: boolean): void => {
   const path = join(dir, RUNS, name);
@@ -147,6 +188,10 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
   const others =
     script.other === "none" ? [] : [{ ...OTHERS[script.other], volume: "stavka-reforger-server" }];
   writeFileSync(state, JSON.stringify({ containers: others, installedUnder: null }));
+  const agent = join(bench.dir, AGENT);
+  // A mount follows the directory, not its name.
+  const mounted = statSync(join(agent, "sources")).ino;
+  const before = JSON.stringify(treeOf(join(agent, "sources")));
   const [program, args] =
     script.script === "mod-check"
       ? ["mod-check", ["--scenario", "compile"]]
@@ -154,10 +199,7 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
   return new Promise((done, fail) => {
     const child = spawn(join(HOST, "bin", program), args, {
       env: {
-        PATH: `${join(bench.dir, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
-        HOME: join(bench.dir, "home"),
-        TMPDIR: bench.dir,
-        STAVKA_HOST: "host",
+        ...benchVariables(bench),
         // A test slot is given out on a quiet host only, which this one need not be.
         STAVKA_SLOT_QUIET: "0 100000 101",
         TEAR_PODMAN: state,
@@ -189,6 +231,14 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
           .filter((name) => !left.containers.some((entry) => entry.name === name)),
         installedUnder: left.installedUnder,
         runs: readdirSync(join(bench.dir, RUNS)),
+        mountedStay: readdirSync(agent).some(
+          (name) =>
+            statSync(join(agent, name)).ino === mounted &&
+            JSON.stringify(treeOf(join(agent, name))) === before,
+        ),
+        synced:
+          sameTree(join(agent, "sources"), join(HOST, "..", "mods", "Stavka")) &&
+          sameTree(join(agent, "tools"), join(HOST, "..", "mods", "StavkaTools")),
       });
     });
   });
@@ -197,12 +247,10 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
 export const hostScripts = () =>
   host<Bench, Script, Ran, null>({
     async open() {
-      const dir = mkdtempSync(join(tmpdir(), "tear-scripts-"));
-      mkdirSync(join(dir, "bin"));
-      mkdirSync(join(dir, "home"));
-      for (const [name, text] of Object.entries({ ssh: SSH, rsync: RSYNC, podman: PODMAN })) {
-        writeFileSync(join(dir, "bin", name), text);
-        chmodSync(join(dir, "bin", name), 0o755);
+      const { dir } = makeBench("tear-scripts-", { ssh: SSH, rsync: RSYNC, podman: PODMAN });
+      for (const tree of ["sources", "tools"]) {
+        mkdirSync(join(dir, AGENT, tree), { recursive: true });
+        writeFileSync(join(dir, AGENT, tree, "addon.gproj"), "synced yesterday\n");
       }
       for (let run = 0; run < FINISHED; run++) seedRun(dir, `finished-${run}`, 1, true);
       seedRun(dir, WAITING, 2, false);
