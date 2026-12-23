@@ -1630,8 +1630,9 @@ no road in that square nothing is known, and construction lists the site only
 when it has no other: such drives go cross-country, and in the lab runs trucks
 from the headquarters never reached two of five such sites. This can refuse a
 site a truck could reach by a longer way round (one of 14 sites with a road in
-the lab runs). It costs one frame of about 40 ms per site, one site a second.
-The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
+the lab runs). The reading takes 12 to 57 ms per site and is spread over frames,
+2 ms in each (all of it in one frame was the longest regular frame of a match);
+one site at a time, one a second at most. The verdict is logged: `a truck can get to`, `no way for a truck to` or `no
 road near to tell if a truck can get to` `the site at grid <grid>: <n> of <m>
 parking cells on the vehicle navmesh join a road ...`.
 
