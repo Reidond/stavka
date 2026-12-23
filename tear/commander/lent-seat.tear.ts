@@ -3,8 +3,9 @@
 // seat to its own AI commander, and one that says `llm` has it take the seat
 // back, which cancels the Seize tasks the AI made and nobody took. So once a
 // key is rejected the replies say `degraded` until the general has answered
-// again. It is tried again after 120 s, then after twice as long, although a
-// game that has lent the seat lists no option. The model moves the clock.
+// again. It is tried again after 120 s, then after twice as long each time, 15
+// minutes at most (section 5.3), although a game that has lent the seat lists
+// no option. The model moves the clock.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -18,6 +19,8 @@ type Act =
   | { readonly op: "connect" | "grant" | "tick" }
   /** Time passes, and the game reports again. */
   | { readonly op: "later" }
+  /** The rest of the pause passes, and the game goes on reporting. */
+  | { readonly op: "pause over" }
   | { readonly op: "general"; readonly call: string; readonly how: "well" | "refused" }
   /** An earlier trial's session still asks for its debrief. */
   | { readonly op: "debrief"; readonly call: string };
@@ -27,6 +30,8 @@ interface State {
   connected: boolean;
   /** Seconds since the general's last answer was a refusal; `null` when it was not. */
   refused: number | null;
+  /** The refusals since the general last answered. */
+  refusals: number;
   /** The game has lent the seat: the last reply said `degraded`. */
   lent: boolean;
   revision: number;
@@ -34,6 +39,9 @@ interface State {
 
 /** Less than the minute of silence after which the game counts as gone. */
 const STEP_SECONDS = 50;
+
+/** "120 s, doubling to 900 s". */
+const pauseSeconds = (refusals: number): number => Math.min(120 * 2 ** (refusals - 1), 900);
 
 const stack = stavkaHost(GENERAL_ALWAYS_CALLS, undefined, true);
 
@@ -48,7 +56,14 @@ export default test<Act, State, { stavka: typeof stack }>({
   maxSteps: 14,
   hosts: { stavka: stack },
   services: ["llm"],
-  state: () => ({ game: newGame(), connected: false, refused: null, lent: false, revision: 1 }),
+  state: () => ({
+    game: newGame(),
+    connected: false,
+    refused: null,
+    refusals: 0,
+    lent: false,
+    revision: 1,
+  }),
   choices(w): Choice<Act>[] {
     const { state } = w;
     const seats = seatCalls(w.calls).map(({ call }) => call.id);
@@ -62,9 +77,12 @@ export default test<Act, State, { stavka: typeof stack }>({
     return [
       choice<Act>({ op: "tick" }),
       ...(asked === undefined
-        ? [choice<Act>({ op: "later" }, 5)]
+        ? [
+            choice<Act>({ op: "later" }, 4),
+            ...(state.refused === null ? [] : [choice<Act>({ op: "pause over" }, 8)]),
+          ]
         : [
-            choice<Act>({ op: "general", call: asked, how: "refused" }, 6),
+            choice<Act>({ op: "general", call: asked, how: "refused" }, 12),
             choice<Act>({ op: "general", call: asked, how: "well" }, 3),
           ]),
     ];
@@ -86,17 +104,25 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
     if (action.op === "general") {
       state.refused = action.how === "refused" ? 0 : null;
+      state.refusals = action.how === "refused" ? state.refusals + 1 : 0;
       const answer = action.how === "refused" ? refusal() : seatDecision("Wait.", null);
       w.services["llm"]?.reply(action.call, answer);
       return;
     }
-    if (action.op === "later") {
+    const left = pauseSeconds(state.refusals) - (state.refused ?? 0);
+    const steps = { tick: 0, later: 1, "pause over": Math.ceil(left / STEP_SECONDS) }[action.op];
+    // Whole reports: each leaves before the reply to the one before is here.
+    const report = () => {
+      w.hosts.stavka.send(seatTick(state.game, seat(state), { whole: steps > 1 }));
+    };
+    for (let step = 1; step <= steps; step += 1) {
       if (state.refused !== null) state.refused += STEP_SECONDS;
       w.hosts.stavka.send({ as: "clock", seconds: STEP_SECONDS });
-      // The Commander looks a quarter second after the report, and nothing shows before.
-      w.hosts.stavka.send({ as: "wait", ms: 500 });
+      if (step < steps) report();
     }
-    w.hosts.stavka.send(seatTick(state.game, seat(state)));
+    // The Commander looks a quarter second after the report, and nothing shows before.
+    if (steps > 0) w.hosts.stavka.send({ as: "wait", ms: 500 });
+    report();
   },
   reply(w, sent, reply) {
     const { state } = w;
@@ -117,9 +143,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
   },
   check(w) {
-    const { refused } = w.state;
+    const { refused, refusals } = w.state;
     const { degradedForMs } = w.snapshots.stavka;
     if (refused === null || degradedForMs === null) return;
+    assert(
+      degradedForMs === pauseSeconds(refusals) * 1000,
+      "the-pause-doubles-up-to-fifteen-minutes",
+      `after ${refusals} refusal(s) in a row the general is to be tried again in ${degradedForMs / 1000} s`,
+    );
     const asked = seatCalls(w.calls).length > 0;
     assert(
       asked === refused * 1000 >= degradedForMs,

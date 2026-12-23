@@ -5,7 +5,8 @@
 // s when they do not (`PRODUCT.md` section 5.3, "The HQ seat's decisions").
 // With construction the game lists the sites to build on only after a reply
 // said the seat is granted, so no question comes before that. The model counts
-// real time from its own ticks: it reads the clock before it sends one.
+// time from its own ticks: it reads the clock before it sends one. Options
+// that do not stand still move the stack's clock instead of waiting.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -18,7 +19,7 @@ import { type Seat, seatCalls, seatTick, SEIZE_AIRPORT, SEIZE_FARM } from "./sea
 type Act =
   | { readonly op: "connect"; readonly building: boolean; readonly restless: boolean }
   | { readonly op: "grant" }
-  /** A tick whose options are not those of the last one. */
+  /** A tick whose options are not those of the last one; a restless game's come `CHANGE_SECONDS` apart. */
   | { readonly op: "change" }
   | { readonly op: "same" }
   | { readonly op: "pass" };
@@ -30,7 +31,8 @@ interface State {
   granted: boolean;
   /** The options change every 2 s or sooner, without an end. */
   restless: boolean;
-  last: Act["op"] | null;
+  /** How far this trial moved the clock, in ms. */
+  moved: number;
   /** Clock readings, in ms: the last change, and the first of the run it belongs to. */
   changedAt: number | null;
   since: number;
@@ -49,8 +51,14 @@ interface State {
 const [QUIET_MS, RUN_MS, ASKED_BY_MS] = [2_000, 2_600, 5_000];
 const [BOUND_MS, BOUND_BY_MS] = [8_000, 11_000];
 const PASS_MS = 1_000;
+/** Whole seconds: the stack's clock moves by no less. */
+const CHANGE_SECONDS = 1;
 
-const stack = stavkaHost({ GENERAL_INTERVAL_SECONDS: "0.1", GENERAL_MAX_SILENCE_SECONDS: "0.1" });
+const stack = stavkaHost(
+  { GENERAL_INTERVAL_SECONDS: "0.1", GENERAL_MAX_SILENCE_SECONDS: "0.1" },
+  undefined,
+  true,
+);
 
 const seat = (revision: number): Seat => ({
   revision,
@@ -73,7 +81,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     revision: 0,
     granted: false,
     restless: false,
-    last: null,
+    moved: 0,
     changedAt: null,
     since: 0,
     due: false,
@@ -85,13 +93,13 @@ export default test<Act, State, { stavka: typeof stack }>({
       return [
         choice<Act>({ op: "connect", building: false, restless: false }, 2),
         choice<Act>({ op: "connect", building: true, restless: false }, 2),
-        choice<Act>({ op: "connect", building: false, restless: true }),
+        choice<Act>({ op: "connect", building: false, restless: true }, 2),
       ];
     }
     if (asked(w.calls, state.newest)) return [];
     if (state.revision === 0) return [choice<Act>({ op: "change" })];
     if (!state.granted) return [choice<Act>({ op: "grant" })];
-    if (state.restless) return [choice<Act>({ op: state.last === "pass" ? "change" : "pass" })];
+    if (state.restless) return [choice<Act>({ op: "change" })];
     return [
       choice<Act>({ op: "pass" }, 3),
       choice<Act>({ op: "change" }),
@@ -101,8 +109,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   act(w, action) {
     const { state } = w;
     const send = (call: Call) => w.hosts.stavka.send(call);
-    const now = Date.now();
-    state.last = action.op;
+    let now = Date.now() + state.moved;
     state.due =
       (state.newest !== null && asked(w.calls, state.newest)) ||
       (state.changedAt !== null &&
@@ -129,6 +136,11 @@ export default test<Act, State, { stavka: typeof stack }>({
       return;
     }
     if (action.op === "pass") return void send({ as: "wait", ms: PASS_MS });
+    if (action.op === "change" && state.restless && state.changedAt !== null) {
+      state.moved += CHANGE_SECONDS * 1_000;
+      now += CHANGE_SECONDS * 1_000;
+      send({ as: "clock", seconds: CHANGE_SECONDS });
+    }
     if (action.op === "change") state.revision += 1;
     if (action.op === "change" || state.changedAt === null) {
       if (state.changedAt === null || now - state.changedAt > RUN_MS) state.since = now;
@@ -138,14 +150,18 @@ export default test<Act, State, { stavka: typeof stack }>({
   },
   reply(w, sent, reply) {
     const answer = reply as { status: number; body: unknown };
-    const wait = (sent.action as Call).as === "wait";
-    assert(wait || answer.status === 200, "accepted", `answered ${JSON.stringify(answer)}`);
+    const { as } = sent.action as Call;
+    assert(
+      as === "wait" || as === "clock" || answer.status === 200,
+      "accepted",
+      `answered ${JSON.stringify(answer)}`,
+    );
     acknowledged(w.state.game, sent.action as Call, answer);
   },
   check(w) {
     const { state } = w;
     if (!state.granted) return;
-    const now = Date.now();
+    const now = Date.now() + state.moved;
     const was = asked(w.calls, state.newest ?? 0);
     assert(
       !was || state.changedAt !== null,
