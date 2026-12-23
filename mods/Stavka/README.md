@@ -198,6 +198,16 @@ An order to a squad that is still forming up fails with `group_initializing`,
 and its spawn goes on. A spawn that fails for any reason, also because its
 squad was destroyed or despawned meanwhile, returns its manpower.
 
+The engine's active-AI limit (128) is shared with the soldiers players hire at a
+barracks, which the game refuses once it is reached
+(`SCR_SpawnerAIGroupManagerComponent.IsAtAILimit`). `StavkaGroups.AIRoom` keeps
+the rule of the HQ seat's squads ("AI cap" below): no squad of six appears that
+would take the active AI above 90% of the limit (115), or the commander's own
+soldiers above half of it (64), which is what both seats may have. A squad still
+forming up counts whole. Such a spawn fails with `ai_limit` and costs nothing.
+`resources.max_active_units` is the profile's `max_groups`, or fewer while there
+is no room for that many: then the squads there are and those that still fit.
+
 With `adopt_existing_groups` the mission's own groups of the faction are
 adopted at the bridge's start. One that has no soldier yet is adopted when its
 first is there, and one that never gets any is not.
