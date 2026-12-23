@@ -798,8 +798,8 @@ Players are written by their session number, never by name.
 `<profile>/profile/stavka-report.jsonl` for `pnpm player` (`host/README.md`,
 "Playing it"). A `player` line ten times a second gives a player's side, group,
 place, view, health and vehicle; a `world` line every second gives who has the
-commander role, the live tasks, Stavka's squads, and the soldiers, vehicles and
-command post signs within 60 m of a player. It names players by their session
+commander role, who holds which base, the live tasks, Stavka's squads, and the
+soldiers, vehicles and command post signs within 60 m of a player. It names players by their session
 number, reads only, and is written by the server, so it says what is, not what
 the player sees. The client prints to its console log what the map's commander
 line reads each time that changes.
