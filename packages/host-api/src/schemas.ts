@@ -333,7 +333,10 @@ export const LogPage = Schema.Struct({
   source: LogSource,
   level: LogLevel,
   lines: Schema.Array(LogLine),
-  /** True when more matching lines existed than `limit`; the oldest were dropped. */
+  /**
+   * True when more matching lines existed than `limit` and the oldest were
+   * dropped, or when the log is longer than what the agent searched.
+   */
   truncated: Schema.Boolean,
 });
 export type LogPage = typeof LogPage.Type;

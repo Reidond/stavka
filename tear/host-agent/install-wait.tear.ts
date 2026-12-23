@@ -70,8 +70,6 @@ const install = async (trial: Agent, build: string, seconds: number): Promise<En
       install: { status: string; message: string | null; waited_ms: number | null };
     };
     if (record.status !== "running" || Date.now() > giveUp) {
-      // The record ends before the install has removed old builds and let the server go.
-      while ((await trial.serverHeld()) && Date.now() < giveUp) await sleep(20);
       const waited = record.waited_ms ?? Number.POSITIVE_INFINITY;
       return {
         status: record.status,

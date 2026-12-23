@@ -9,7 +9,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { assert, choice, type Choice, expect, host, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, expect, host, test } from "@anomaly/tear/mbt";
 
 import { type Bench, benchVariables, makeBench, SSH } from "./support/scripts.ts";
 
@@ -132,10 +132,7 @@ export default test<Act, { back: string | null; rolledBack: boolean }, { desk: t
   check(w) {
     if (!w.state.rolledBack) return;
     const { runs, answers } = w.snapshots.desk;
-    if (!answers)
-      knownBug("rollback-to-one-that-answers", {
-        issue: "https://github.com/Reidond/stavka/issues/198",
-      });
+    assert(answers, "rollback-to-one-that-answers", `${runs} does not answer`);
     assert(
       runs === w.state.back,
       "rollback-to-one-that-answers",

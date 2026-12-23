@@ -13,8 +13,10 @@
 # every run with exactly the files of that commit the image needs (git archive:
 # uncommitted changes are never built). Images are tagged
 # localhost/stavka/host-agent:<first 12 characters of the commit>; an update
-# keeps the image it replaces as :previous. Only the stavka-host-agent unit is
-# restarted: the game server and the tunnel are not touched.
+# keeps the image it replaces as :previous when its agent answered, so
+# --rollback goes back to one that works however many updates failed. Only the
+# stavka-host-agent unit is restarted: the game server and the tunnel are not
+# touched.
 set -eu
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -66,8 +68,12 @@ echo "agent-update: built $image:$tag on $host" >&2
 
 on_host "set -eu
 new=\$(podman image inspect $image:$tag --format '{{.Id}}')
-old=\$(podman image inspect $image:latest --format '{{.Id}}' 2>/dev/null || true)
-# Building the same commit twice must not make :previous the same image.
-if [ -n \"\$old\" ] && [ \"\$old\" != \"\$new\" ]; then podman tag $image:latest $image:previous; fi
+# Worth going back to is what answers now: after an update that failed it is not
+# this image but the :previous there is. Building the same commit twice must not
+# make :previous the same image.
+if podman exec $container host-agent doctor >/dev/null 2>&1; then
+  old=\$(podman inspect $container --format '{{.Image}}')
+  if [ \"\$old\" != \"\$new\" ]; then podman tag \$old $image:previous; fi
+fi
 podman tag $image:$tag $image:latest
 $restart"

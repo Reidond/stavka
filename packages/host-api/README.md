@@ -122,7 +122,8 @@ import { HostApi, HostAgentAuth, ServerStatus, CheckRun, LogPage } from "@stavka
   `level=error`, `limit=100`; the limit is at most 500 and a line at most
   2,000 characters. `contains` is a case-insensitive substring, not a
   pattern. `source=check` needs `run_id`. `truncated` says older matching
-  lines were dropped. Query values arrive as strings and are decoded by
+  lines were dropped, or that the log is longer than what the agent searched.
+  Query values arrive as strings and are decoded by
   `LogQuery`.
 - **Doctor never fails for a sick host**: it returns 200 with `ok: false` and
   one finding per problem. 503 is only for "the agent cannot reach Podman at

@@ -235,9 +235,7 @@ export const settle = async (trial: Trial): Promise<void> => {
       "running";
     if (
       !installing &&
-      runs.every((run) => !LIVE.has(run.status) || running.has(`${CHECK_PREFIX}${run.run_id}`)) &&
-      // An install's record ends before it has removed old builds and let the server go.
-      !(await agent.serverHeld())
+      runs.every((run) => !LIVE.has(run.status) || running.has(`${CHECK_PREFIX}${run.run_id}`))
     ) {
       return;
     }

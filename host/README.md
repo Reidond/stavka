@@ -302,9 +302,10 @@ Prints exactly one JSON document. Exit code 0 `passed`, 1 `failed`,
 | `--fail` | Make the smoke runner fail on purpose, to test the failure path |
 | `--host ALIAS` | SSH alias, default `silverblue` (or `STAVKA_HOST`) |
 
-What a run does: rsync `mods/Stavka` to `~/stavka/agent/sources` and
-`mods/StavkaTools` to `~/stavka/agent/tools`, and both to a fresh
-`~/stavka/runs/<run-id>`, take a test slot or, for a scenario with network,
+What a run does: rsync `mods/Stavka` and `mods/StavkaTools` to a fresh
+`~/stavka/runs/<run-id>`, put a copy of them in the place of
+`~/stavka/agent/sources` and `~/stavka/agent/tools` (a check of the host agent
+that has the old ones mounted keeps them), take a test slot or, for a scenario with network,
 the host-wide lock `~/stavka/lock`, start the container with
 `check <scenario>`, wait for it, remove it whatever happened, and print the
 document it built, which it also keeps as `result.json` in the run directory:
@@ -701,8 +702,8 @@ What the base smoke covers of these is in `mods/StavkaTools/README.md`.
 ## Builds
 
 `pnpm mod:deploy [-- --wait <0-300>] [--label <text>]` copies `mods/Stavka`,
-and nothing of `mods/StavkaTools`, to
-`~/stavka/agent/builds/<build>/`, records the commit, whether the addon
+and nothing of `mods/StavkaTools`, to the host, where it becomes
+`~/stavka/agent/builds/<build>/` once all of it is there, records the commit, whether the addon
 sources were dirty, the label and the upload time in
 `~/stavka/agent/builds/.meta/<build>.json`, and asks the agent to install the
 build. It prints one JSON document: the agent's install result with `build`,

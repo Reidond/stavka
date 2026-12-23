@@ -101,6 +101,7 @@ const Inspect = Schema.Struct({
   State: Schema.Struct({
     Status: Schema.String,
     ExitCode: Schema.optionalKey(Schema.Number),
+    OOMKilled: Schema.optionalKey(Schema.Boolean),
     StartedAt: Schema.optionalKey(Schema.String),
   }),
   Config: Schema.optionalKey(
@@ -222,6 +223,7 @@ export const makePodman = (socketPath: string): Effect.Effect<PodmanShape> =>
                   image: raw.ImageName ?? "",
                   state: raw.State.Status,
                   exitCode: raw.State.ExitCode ?? null,
+                  oomKilled: raw.State.OOMKilled ?? null,
                   startedAtMs: time(raw.State.StartedAt),
                   createdAtMs: time(raw.Created),
                   labels: raw.Config?.Labels ?? {},
@@ -240,6 +242,7 @@ export const makePodman = (socketPath: string): Effect.Effect<PodmanShape> =>
             image: row.Image ?? "",
             state: row.State,
             exitCode: row.ExitCode ?? null,
+            oomKilled: null,
             startedAtMs: time(row.StartedAt),
             createdAtMs: time(row.Created),
             labels: row.Labels ?? {},
