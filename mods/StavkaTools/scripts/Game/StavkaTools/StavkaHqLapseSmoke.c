@@ -3,7 +3,7 @@
 // authority's start parameters
 //   -stavkaSmoke 1 -stavkaSmokeHqLapse 1 [-stavkaSmokeHqFaction US|USSR]
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
-// credentials, model or players; about nine minutes.
+// credentials, model or players; about eleven minutes.
 //
 // The seat is a real bridge (StavkaRuntime) that declares hq_squads; only its
 // transport is the acceptance fixture. The run makes its Seize tasks with the
@@ -16,6 +16,9 @@
 //   taken   a player takes the role (SIMULATED: an id no player has), orders the
 //           second squad about, and the garrison's base is lost: the garrison
 //           must not go back to it, and the ordered squad stays the player's;
+//   leave   the former garrison walks out of the base: when somebody takes a base,
+//           the game deletes the soldiers in it whose AI is switched off
+//           (SCR_CampaignSeizingComponent.EvaluatePrevailingFaction);
 //   behind  the first soldier of a squad on its way is left behind (SIMULATED:
 //           their AI is switched off, and the others are moved on after a while):
 //           no new order;
@@ -42,6 +45,8 @@ class StavkaHqLapseSmoke
   // for too long.
   static const float ON_AFTER_SECONDS = 100;
   static const float ON_METRES = 40;
+  static const float LEAVE_SECONDS = 240;
+  static const float LEFT_METRES = 30;
 
   ref StavkaRuntime bridge;
   ref StavkaFixtureTransport wire;
@@ -54,8 +59,8 @@ class StavkaHqLapseSmoke
   bool done;
   float startedAt = -1;
   float lastStep;
-  // settle | control | squads | arrive | posted | lent | taken | behind | still |
-  // again
+  // settle | control | squads | arrive | posted | lent | taken | leave | behind |
+  // still | again
   string phase = "settle";
   float phaseAt;
   // The base the garrison takes, a base that is no control point, and an open
@@ -236,6 +241,7 @@ class StavkaHqLapseSmoke
   // Everybody's AI off or on again; the group keeps its waypoint.
   static void Freeze(StavkaHqSquad squad, bool still)
   {
+    if (!squad.group) return;
     array<AIAgent> agents = {};
     squad.group.GetAgents(agents);
     foreach (AIAgent agent : agents)
@@ -417,6 +423,16 @@ class StavkaHqLapseSmoke
       standing = garrison;
       if (standing.phase != "moving") { Unproven("still: a squad that stands still gets one new order", "no squad on its way;" + Squads()); Finish("complete"); return; }
       standingTask = standing.taskId;
+      Enter("leave", now);
+      return;
+    }
+    if (standing.alive == 0 || !standing.group) { Check(false, "the squad lives through the run", "phase " + phase + ";" + Say(standing)); Finish("squad lost"); return; }
+    if (phase == "leave")
+    {
+      bool inside;
+      foreach (IEntity member : standing.members) if (StavkaHqSquads.Alive(member) && vector.DistanceXZ(member.GetOrigin(), post.GetOwner().GetOrigin()) <= StavkaHqSquads.SeizeRadius(post) + LEFT_METRES) inside = true;
+      if (inside && waited < LEAVE_SECONDS) return;
+      if (!Check(!inside && standing.phase == "moving" && standing.taskId == standingTask, "leave: the squad leaves the base for its task", "after " + Math.Round(waited).ToString() + " s;" + Say(standing))) { Finish("not on its way"); return; }
       standingOrder = standing.waypoint;
       standingAt = executor.Position(standing);
       Freeze(standing, true);
