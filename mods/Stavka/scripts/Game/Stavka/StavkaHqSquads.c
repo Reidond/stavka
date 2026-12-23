@@ -198,7 +198,7 @@ class StavkaHqSquads
   // defends the base, where the engine's seizing counts it. A search and
   // destroy waypoint completes on its own timer (m_holdingTime 600).
   static const ResourceName WP_SEIZE = "{FFF9518F73279473}PrefabsEditable/Auto/AI/Waypoints/E_AIWaypoint_Move.et";
-  static const ResourceName WP_GET_OUT = "{C40316EE26846CAB}Prefabs/AI/Waypoints/AIWaypoint_GetOut.et";
+  static const ResourceName WP_GET_OUT = "{E5002E8CD9D1F4AF}Prefabs/AI/Waypoints/AIWaypoint_GetOutInstant.et";
   static const ResourceName WP_HOLD = "{93291E72AC23930F}Prefabs/AI/Waypoints/AIWaypoint_Defend.et";
 
   protected static ref map<string, ref StavkaHqSquads> s_Executors;

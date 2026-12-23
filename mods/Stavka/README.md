@@ -1030,15 +1030,19 @@ A task is cancelled through the game only while the live seat is Stavka's.
 A stuck step ends after 240 s, and so does any build with 240 s of control
 (paused time excluded) and no real progress: a stage advance, a new closest
 approach or a build value gain, whatever the reasons or comings and goings in
-between. Before placement that gives the site up: the game cancels the task,
-and options come back after a 300 s back-off; 30 s when the truck source
-reported `unreachable`, since the truck and the squad are sound and free for
-another site. A site is barred for the match at once when it failed itself
-(no way to it, or nothing gained there for 240 s). A crew or a truck that
-failed on the way says nothing about the site, so that bars it only the
-second time. A delivery that ended because the seat was taken or lent counts as
-no failure at all: once the seat is back its task is cancelled, and options
-come back at once.
+between. Before placement that gives the site up: the game cancels the task, and
+options come back after a 300 s back-off; 30 s when the truck source reported
+`unreachable`, since the truck and the squad are sound and free for another
+site. A site is barred for the match at once when it failed itself (no way to
+it, or nothing gained there for 240 s). A crew or a truck that failed on the way
+says nothing about the site, so that bars it only the second time. A player who
+gets into the truck or takes the crew before the layout is placed is no failure
+at all: the task stays, and another truck and crew are asked for. When none can
+be had for 60 s the task is cancelled, and options come back as soon as a truck
+is free again; the third time at one task they come back after 300 s, so a
+player cannot make Stavka buy crews without end. A delivery that ended because
+the seat was taken or lent counts as no failure at all: once the seat is back
+its task is cancelled, and options come back at once.
 
 **A paid layout and its crews.** Once the layout is paid for, a crew that got
 nowhere, was lost or was taken by a player is not the end of the build. The
@@ -1048,7 +1052,8 @@ with nothing placed or charged again: another idle squad or one recruited
 through the usual gates, and the same squad only when neither can be had.
 Without any squad it is asked again; nothing else could be built without one
 either. While a player may be at work there (the signs below) no new crew is
-sent. Three crews in a row that add no build value give the layout up. The
+sent; a player who is only near it, or only sits in such a truck, holds the crew
+up for 240 s at most, since it works on the same layout. Three crews in a row that add no build value give the layout up. The
 server console then says what is lost: the supplies paid and the build value
 reached. The layout stays for a player to finish, the site is barred, and the
 game cancels the task, so another Establish can be chosen after the back-off.
@@ -1068,7 +1073,7 @@ the loss of the seat stopped, by what stands there:
 | State of the task                       | What Stavka does                                                                       |
 | --------------------------------------- | -------------------------------------------------------------------------------------- |
 | The game ended it during the hold       | Nothing                                                                                |
-| A player may be at work on it           | Leaves it alone and looks again every second                                           |
+| A player may be at work on it           | Leaves it alone and looks again every second (at a paid layout at most 240 s, above)   |
 | Nothing placed                          | Cancels it through the game; Establish options are listed again once the truck is free |
 | A paid layout stands                    | Leases a squad and builds the same layout on; nothing is placed or charged             |
 | The paid layout was given up            | Cancels the task; the layout stays                                                     |
@@ -1086,9 +1091,10 @@ squads' usual gates, the nearest idle squad first; without a squad it is asked
 again. The release of the seat settles nothing: the task stays with the game.
 
 The former crew may still sit in the truck, which is then not free. An idle
-squad in a vehicle is therefore told to get out (the game's GetOut waypoint,
-up to three times, 30 s apart) before it takes another task, never out of a
-vehicle a player is in.
+squad in a vehicle is therefore told to get out (the game's GetOutInstant
+waypoint, up to three times, 30 s apart) before it takes another task, never
+out of a vehicle a player is in. The plain GetOut waypoint first gathers the
+whole group, so one soldier the truck left behind kept the others in it.
 
 The acceptance run of both cases, and what a native construction run must show,
 are in `mods/StavkaTools/README.md`, "Construction after a takeover".
@@ -1108,7 +1114,11 @@ Everything comes from the game:
   headquarters at match start (`SCR_CampaignMilitaryBaseComponent`
   `SpawnStartingVehicles`; `Ural4320_engineer_filled.et` or
   `M923A1_engineer_MERDC_filled.et`, 800 supplies in its box). It is used only
-  while it is intact, nobody is in it, no player owns it
+  while it is intact, nobody is in it, no living player stands within 15 m of
+  it when it is chosen, it stands within 150 m of its headquarters or within
+  50 m of where Stavka last stopped it, or where a squad that had not got out
+  yet then took it (anywhere else somebody drove it, perhaps with a load of
+  their own), no player owns it
   (`SCR_VehicleSpawnProtectionComponent`) and the game's transport groups have
   not selected it (`SCR_SuppliesTransportSystem`). Nothing is bought: the depot
   (`SCR_CatalogEntitySpawnerComponent.GetRequestState`) refuses a requester that
@@ -1124,10 +1134,13 @@ Everything comes from the game:
   reported `no_supplies` before any squad is leased. A truck short of what construction
   asks for is driven to the nearest friendly base that can cover the rest and
   loaded with the game's AI load waypoint (`SCR_LoadSuppliesWaypoint`), which
-  takes the supplies from that base and fills the truck up to its capacity,
-  not just the shortfall. The base is checked again before the drive, every
+  takes the supplies from that base. It fills the truck, not just the
+  shortfall, but leaves the base what its players need
+  (`StavkaHqSquads.SupplyReserve(base)`, "What stays for the players"): only a
+  base that can spare the shortfall beyond that is a load base, and the one
+  transfer takes no more than it can spare. The base is checked again before the drive, every
   second on the way and before loading (it still exists, is initialized, is
-  the faction's and holds what the truck lacks); a base that fails is replaced
+  the faction's and can spare what the truck lacks); a base that fails is replaced
   once by another. A load starts only with the group leader in this truck
   (the game fills the leader's vehicle), the truck inside the base's radius
   and the base's default consumer consuming, and only when the game's load
@@ -1164,7 +1177,9 @@ Everything comes from the game:
   order, spanning 3 s of game time from the first one (which earns
   nothing). A bad or missing sample, a new order, a stage change or a lapse
   of control starts it again. A truck that stops closer than
-  12 m to the point is moved clear of it up to twice. A stall within 60 m of
+  12 m to the point is moved clear of it up to twice, to within 4 m of the spot
+  20 m off (within the usual 8 m it would already stand there); it stands still
+  only once the move had its time to start (below). A stall within 60 m of
   the point spends its one new move (below) on another parking approach
   instead of the same target, at most once per delivery. Candidates lie
   20 m from the point, 45 to 180 degrees round from the failed approach; a
@@ -1236,7 +1251,8 @@ parts, each vehicle's crew and those on foot, and only the last end the order,
 so from then on he follows as one of the truck's crew
 (`AIGroupMovementComponent.MoveAgentToHandler`, as the game does when a soldier
 gets in) until the drive is over. The 120 s without progress below still bound
-this.
+this. Nearer than that, a truck that stands 6 s without an order and without
+having arrived is stalled at once, not after 120 s.
 
 A delivery that cannot happen is reported once per task
 (`StavkaHqConstruction.TruckUnavailable`) with one of `no_truck`, `no_squad`,
@@ -1244,9 +1260,11 @@ A delivery that cannot happen is reported once per task
 `stuck` (jammed for good, or one new move after 120 s without 10 m of progress,
 renewed only by real progress toward the goal, then given up; three boarding
 tries of at most 180 s each, a recovery try after a stock `STUCK` ending
-early on 30 s of idle evidence, below) or `lost` (destroyed, gone, a player got in or owns it, or the game's
+early on 30 s of idle evidence, below), `lost` (destroyed, gone, or the game's
 transport groups selected it; checked every second and, through `Usable()`, by
-construction right before it places the HQ). Construction cancels
+construction right before it places the HQ) or `player` (a player got into the
+truck, owns it, or took the squad). After `player` construction keeps the task
+and asks once more (`Done("again")`, then `Want()`). Otherwise it cancels
 that task with the game's own cancel and lists no Establish option until
 `Ready()` is true again.
 
@@ -1282,7 +1300,10 @@ waypoint asks for the wheel only, so one member boards; the others keep their
 stock orders. A failed try waits, uncounted and for at most 45 s, while a
 non-leader member runs the game's unsafe-area reaction
 (`SCR_AIMoveFromUnsafeAreaBehavior`, which `SCR_CampaignBuildingLayoutComponent`
-broadcasts around a layout being built). The first try uses the prefab's `All`
+broadcasts around a layout being built). A soldier who hangs in such a run
+from danger can hold up the whole group: with one of them the truck stood
+still, its driver at the wheel, until the delivery was given up. So a delivery,
+like construction, ends a run after 20 s. The first try uses the prefab's `All`
 gate. A disclosed adaptation: a retry after `All` failed or a try after a walk
 that not everybody ended, with
 the real leader within 20 m of the truck and a non-leader member held by that
