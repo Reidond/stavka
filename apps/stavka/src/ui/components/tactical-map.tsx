@@ -1,13 +1,103 @@
 import type { SessionDetail } from "@stavka/commander-api";
-import { type KeyboardEvent, type ReactNode, useMemo } from "react";
+import type { ObjectiveStatus } from "@stavka/protocol";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { cn, label } from "../kit/cn";
 import { Panel } from "../kit/layout";
 import { type Box, fitMap, placeLabels, type WorldPosition } from "../map-projection";
 import { hqTargetIds, PLAYER_HELD, playerHold } from "../session-view";
 
-const WIDTH = 960;
-const HEIGHT = 640;
+/** The drawing's size until its pane is measured, and where nothing is laid out. */
+const UNMEASURED = { width: 960, height: 640 } as const;
+
+/**
+ * The map pane's size in CSS pixels. The drawing takes it as its own, so one
+ * unit is one pixel and a name is as large on a phone as on a wide screen.
+ */
+function usePaneSize() {
+  const pane = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ readonly width: number; readonly height: number }>(UNMEASURED);
+  useLayoutEffect(() => {
+    const element = pane.current;
+    if (element === null) return;
+    const measure = () => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      if (width === 0 || height === 0) return;
+      setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [pane, size] as const;
+}
+
+/**
+ * How much smaller a small pane draws the marks and the margin around the
+ * ground, so the ground keeps its room there: full size from 400 px up.
+ */
+const fitOf = (width: number, height: number) =>
+  Math.max(0.6, Math.min(1, Math.min(width, height) / 400));
+
+/** Who holds an objective, in the order and the words of the map's key. */
+const STATUSES: ReadonlyArray<readonly [ObjectiveStatus, string]> = [
+  ["friendly", "Friendly"],
+  ["enemy", "Enemy"],
+  ["contested", "Contested"],
+  ["neutral", "Neutral"],
+];
+
+const statusFill = {
+  friendly: "fill-info",
+  enemy: "fill-bad",
+  contested: "fill-none",
+  neutral: "fill-sunken",
+} as const;
+
+const statusEdge = {
+  friendly: "stroke-info",
+  enemy: "stroke-bad",
+  contested: "stroke-warn",
+  neutral: "stroke-fg-subtle",
+} as const;
+
+/**
+ * An objective's diamond. Its fill says who holds it as well as its colour
+ * does: full for a side, both sides' halves when contested, empty when neutral.
+ */
+function ObjectiveMark(props: { readonly status: ObjectiveStatus; readonly active?: boolean }) {
+  return (
+    <g transform="rotate(45)">
+      {props.status === "contested" ? (
+        <>
+          <path d="M-9 -9 L9 9 L-9 9 Z" className="fill-info" />
+          <path d="M-9 -9 L9 -9 L9 9 Z" className="fill-bad" />
+        </>
+      ) : null}
+      <rect
+        x={-9}
+        y={-9}
+        width={18}
+        height={18}
+        className={cn(
+          statusFill[props.status],
+          props.active === true ? "stroke-fg" : statusEdge[props.status],
+        )}
+        strokeWidth={props.active === true ? 3 : 2}
+      />
+    </g>
+  );
+}
 
 /** What the operator picked on the map or in the roster under it. */
 export type MapSelection =
@@ -50,10 +140,12 @@ function Inspector(props: {
 /**
  * The battlefield as this faction knows it: its own groups, the objectives,
  * and the contacts its groups perceive. Nothing here is ground truth about
- * the enemy. Friendly groups are blue rectangles, objectives amber diamonds,
- * contacts orange triangles: shape and colour both tell them apart. A squad
- * a player has taken is a hollow, dashed rectangle in the warning colour with
- * a P, labelled `player-held`; the Commander gives it no orders.
+ * the enemy. Friendly groups are blue rectangles, objectives diamonds,
+ * contacts orange triangles: shape and colour both tell them apart. A diamond
+ * shows who holds the objective (`ObjectiveMark`), and the key counts them by
+ * holder. A squad a player has taken is a hollow, dashed rectangle in the
+ * warning colour with a P, labelled `player-held`; the Commander gives it no
+ * orders.
  *
  * Objective names never overlap: the selected objective and the targets of
  * live native HQ tasks are labelled first, then held bases, then the rest,
@@ -61,6 +153,9 @@ function Inspector(props: {
  * its accessible name and its tooltip. A native task's target is ringed. The
  * key to the shapes, with their counts, is in the panel's header, where it
  * covers no marker.
+ *
+ * The drawing is as large as its pane (`usePaneSize`), not a fixed sheet
+ * scaled to fit: text keeps its size and the whole pane is used.
  */
 export function TacticalMap(props: {
   readonly detail: SessionDetail;
@@ -70,6 +165,9 @@ export function TacticalMap(props: {
 }) {
   const { groups, objectives, contacts } = props.detail;
   const { selection, onSelect } = props;
+  const [pane, { width, height }] = usePaneSize();
+  const fit = fitOf(width, height);
+  const marks = `scale(${fit})`;
   const view = useMemo(
     () =>
       fitMap(
@@ -78,10 +176,11 @@ export function TacticalMap(props: {
           ...objectives.map((objective) => objective.position),
           ...contacts.map((contact) => contact.last_known_position),
         ],
-        WIDTH,
-        HEIGHT,
+        width,
+        height,
+        Math.round(48 * fit),
       ),
-    [groups, objectives, contacts],
+    [groups, objectives, contacts, width, height, fit],
   );
   const select = (next: MapSelection, chosen: boolean) => ({
     tabIndex: 0,
@@ -142,9 +241,22 @@ export function TacticalMap(props: {
           { x: at.x - w / 2, y: at.y + 12, w, h: 13 },
         ];
       }),
+      // The scale's numbers, along the bottom and up the left edge.
+      ...view.gridX.map((line): Box => ({
+        x: line.at,
+        y: height - 14,
+        w: 4 + String(line.label).length * 6.2,
+        h: 14,
+      })),
+      ...view.gridY.map((line): Box => ({
+        x: 0,
+        y: line.at - 14,
+        w: 6 + String(line.label).length * 6.2,
+        h: 14,
+      })),
     ],
-    WIDTH,
-    HEIGHT,
+    width,
+    height,
   );
 
   const legend = (
@@ -164,14 +276,22 @@ export function TacticalMap(props: {
           Player-held {heldCount}
         </span>
       )}
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden className="inline-block size-2 rotate-45 border border-warn" />
-        Objectives {objectives.length}
-      </span>
+      {objectives.length === 0 ? <span>Objectives 0</span> : null}
+      {STATUSES.map(([status, word]) => {
+        const count = objectives.filter((objective) => objective.status === status).length;
+        return count === 0 ? null : (
+          <span key={status} className="flex items-center gap-1.5">
+            <svg aria-hidden viewBox="-15 -15 30 30" className="size-3">
+              <ObjectiveMark status={status} />
+            </svg>
+            {word} {count}
+          </span>
+        );
+      })}
       {targets.size === 0 ? null : (
         <span className="flex items-center gap-1.5 text-accent">
           <span aria-hidden className="inline-block size-2.5 rounded-full border-2 border-accent" />
-          Native task {targets.size}
+          Task target {targets.size}
         </span>
       )}
       <span className="flex items-center gap-1.5">
@@ -186,25 +306,26 @@ export function TacticalMap(props: {
 
   return (
     <Panel title="Map" className={props.className} aside={legend}>
-      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-sunken">
+      <div ref={pane} className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-sunken">
         <svg
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="xMidYMid meet"
-          className="block size-full"
+          // Out of the flow: the pane's size decides the drawing's, never the other way.
+          className="absolute inset-0 block size-full"
           role="group"
           aria-label={`Map with ${hqMode && groups.length === 0 ? "" : `${groups.length} groups, `}${objectives.length} objectives and ${contacts.length} contacts`}
         >
           <g className="stroke-line" strokeWidth={1}>
             {view.gridX.map((line) => (
-              <line key={`x${line.label}`} x1={line.at} y1={0} x2={line.at} y2={HEIGHT} />
+              <line key={`x${line.label}`} x1={line.at} y1={0} x2={line.at} y2={height} />
             ))}
             {view.gridY.map((line) => (
-              <line key={`y${line.label}`} x1={0} y1={line.at} x2={WIDTH} y2={line.at} />
+              <line key={`y${line.label}`} x1={0} y1={line.at} x2={width} y2={line.at} />
             ))}
           </g>
           <g className="fill-fg-subtle font-mono" fontSize={10}>
             {view.gridX.map((line) => (
-              <text key={`lx${line.label}`} x={line.at + 3} y={HEIGHT - 4}>
+              <text key={`lx${line.label}`} x={line.at + 3} y={height - 4}>
                 {line.label}
               </text>
             ))}
@@ -219,7 +340,7 @@ export function TacticalMap(props: {
             const active = chosenObjective?.id === objective.id;
             const target = targets.has(objective.id);
             const spot = labels.get(objective.id) ?? null;
-            const name = target ? `${objective.name}, native task target` : objective.name;
+            const name = `${objective.name}, ${objective.status}${target ? ", native task target" : ""}`;
             return (
               <g
                 key={objective.id}
@@ -229,18 +350,12 @@ export function TacticalMap(props: {
                 {...select({ kind: "objective", id: objective.id }, active)}
               >
                 <title>{name}</title>
-                {target ? (
-                  <circle r={17} className="fill-none stroke-accent" strokeWidth={2} />
-                ) : null}
-                <rect
-                  x={-9}
-                  y={-9}
-                  width={18}
-                  height={18}
-                  transform="rotate(45)"
-                  className={active ? "fill-warn stroke-fg" : "fill-sunken stroke-warn"}
-                  strokeWidth={2}
-                />
+                <g transform={marks}>
+                  {target ? (
+                    <circle r={17} className="fill-none stroke-accent" strokeWidth={2} />
+                  ) : null}
+                  <ObjectiveMark status={objective.status} active={active} />
+                </g>
                 {spot === null ? null : (
                   <text
                     aria-hidden
@@ -248,7 +363,13 @@ export function TacticalMap(props: {
                     y={spot.dy}
                     textAnchor={spot.anchor}
                     fontSize={11}
-                    className={target ? "fill-accent font-semibold" : "fill-fg"}
+                    className={
+                      target
+                        ? "fill-accent font-semibold"
+                        : objective.status === "neutral"
+                          ? "fill-fg-muted"
+                          : "fill-fg"
+                    }
                   >
                     {objective.name}
                   </text>
@@ -269,6 +390,7 @@ export function TacticalMap(props: {
                 {...select({ kind: "contact", id: contact.id }, active)}
               >
                 <path
+                  transform={marks}
                   d="M0 -10 L9 7 L-9 7 Z"
                   className={active ? "fill-contact stroke-fg" : "fill-contact stroke-sunken"}
                   strokeWidth={2}
@@ -289,6 +411,7 @@ export function TacticalMap(props: {
               >
                 {held === null ? (
                   <rect
+                    transform={marks}
                     x={-11}
                     y={-8}
                     width={22}
@@ -303,6 +426,7 @@ export function TacticalMap(props: {
                   <>
                     <title>{`${group.id}: ${held.word}. ${held.reason}`}</title>
                     <rect
+                      transform={marks}
                       x={-11}
                       y={-8}
                       width={22}
@@ -313,6 +437,7 @@ export function TacticalMap(props: {
                       strokeDasharray="4 2"
                     />
                     <text
+                      transform={marks}
                       y={4}
                       textAnchor="middle"
                       fontSize={11}
