@@ -1,7 +1,7 @@
 // Pass 1. The map the addon uploads is the map of the world it runs. A server
 // can load another map next, and its operator can have the addon's
 // `upload_terrain` off: then the Commander has no map, and does not know
-// where the ground ends.
+// where the ground ends, also after it stopped and started again.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -18,7 +18,8 @@ type Act =
   | { readonly op: "load"; readonly world: World }
   /** The addon uploads Arland's map; it cannot say anything of Everon here. */
   | { readonly op: "map" }
-  | { readonly op: "tick" };
+  | { readonly op: "tick" }
+  | { readonly op: "evict" };
 
 interface State {
   game: Game;
@@ -43,7 +44,10 @@ export default test<Act, State, { stavka: typeof stack }>({
   state: () => ({ game: newGame(), world: "arland", mapped: false, seen: false }),
   choices(w): Choice<Act>[] {
     const { state } = w;
-    if (!state.seen) return [choice<Act>({ op: "tick" })];
+    if (!state.seen) {
+      const evict = state.world === "everon" ? [choice<Act>({ op: "evict" })] : [];
+      return [choice<Act>({ op: "tick" }), ...evict];
+    }
     return [
       choice<Act>({ op: "tick" }),
       ...(state.world === "arland" && !state.mapped ? [choice<Act>({ op: "map" }, 3)] : []),
@@ -56,6 +60,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const send = (call: Call): void => {
       w.hosts.stavka.send(call);
     };
+    if (action.op === "evict") return send({ as: "evict" });
     if (action.op === "map") {
       state.mapped = true;
       return send({ as: "game", call: "map", body: arenaMap(state.game.epoch) });
@@ -80,6 +85,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   reply(w, sent, reply) {
     const { state } = w;
     const call = sent.action as Call;
+    if (call.as === "evict") return;
     const answer = reply as { status: number; body: unknown };
     assert(answer.status === 200, "accepted", `answered ${JSON.stringify(answer)}`);
     if (acknowledged(state.game, call, answer) !== null) state.seen = true;

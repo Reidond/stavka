@@ -27,7 +27,11 @@ class StavkaHqChoicesSmoke
   static const float OPTION_SECONDS = 120;
   static const float TASK_SECONDS = 30;
   static const float WALL_SECONDS = 10 * 60;
-  // The two notes a site's label may carry, at their longest.
+  // What a site's label adds when a base there has its control point in the
+  // 1000 m a new base's radio reaches, wherever the game puts the base: up to
+  // 7 m from the site.
+  static const string NOTE_REACH = "; brings it into radio reach";
+  // The two other notes a site's label may carry, at their longest.
   static const string NOTE_PLAYERS = "; only players can take it";
 
   ref StavkaRuntime bridge;
@@ -348,12 +352,18 @@ class StavkaHqChoicesSmoke
     Check(Option(hq, id) != null, "a base AI squads can take is offered with no player in the game", id);
   }
 
-  // The notes of a site's label: none at first, the player's mark while the
+  // The notes of a site's label: at first only whether a base there brings its
+  // control point into radio reach, the player's mark while the
   // base it leads to needs a player, and both whole after a name too long.
   void Marks(StavkaHqConstruction construction, StavkaHqSite site)
   {
     string label = Label(construction, site);
-    Check(!label.IsEmpty() && !label.Contains(";"), "a site's label has no note before a build toward its base failed", label);
+    SCR_CampaignMilitaryBaseComponent target = bridge.registry.bases.Get(site.targetId);
+    if (!Check(target != null, "the site leads to a base the registry knows", site.targetId)) return;
+    float gap = vector.DistanceXZ(site.position, target.GetOwner().GetOrigin());
+    string note = " m)";
+    if (gap <= 993) note += NOTE_REACH;
+    Check(label.EndsWith(note), "before a build toward its base failed, a site's label only says whether a base there brings it into radio reach", Math.Round(gap).ToString() + " m: " + label);
     SCR_CampaignSeizingComponent seizing = StavkaGroups.Seizing(bridge.registry.bases.Get(site.targetId));
     if (!Check(seizing != null, "the site leads to a base that can be seized", site.targetId)) return;
     bool required = seizing.StavkaRequiresPlayer();

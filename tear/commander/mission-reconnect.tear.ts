@@ -1,11 +1,12 @@
 // Pass 1. The owner's end holds for the whole epoch (`PRODUCT.md` section 5.4:
 // "the owner's end also stops the Commander deciding for the rest of that
-// epoch"), also when the game connects again in that epoch, as the addon does
-// after a lost connection. A restart into the next epoch starts afresh.
+// epoch"), also when the game says goodbye after it, or connects again in that
+// epoch, as the addon does after a lost connection. A restart into the next
+// epoch starts afresh.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
-import { connect, type Detail } from "../support/wire.ts";
+import { connect, type Detail, disconnect } from "../support/wire.ts";
 import { acknowledged, type Game, newGame, restart, squads, tick } from "./game.ts";
 import { end, isEnd, lastDecision } from "./mission.ts";
 
@@ -14,6 +15,8 @@ type Act =
   | { readonly op: "full"; readonly set: number }
   /** The owner's "End mission". */
   | { readonly op: "end" }
+  /** The game goes away and does not say that the mission is over. */
+  | { readonly op: "leave" }
   /** `connect` again in the same epoch. */
   | { readonly op: "reconnect" }
   /** `connect` with the next epoch. */
@@ -41,6 +44,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   choices: (): Choice<Act>[] => [
     ...SETS.map((_, set) => choice<Act>({ op: "full", set }, 2)),
     choice<Act>({ op: "end" }, 2),
+    choice<Act>({ op: "leave" }),
     choice<Act>({ op: "reconnect" }, 2),
     choice<Act>({ op: "restart" }),
   ],
@@ -53,6 +57,13 @@ export default test<Act, State, { stavka: typeof stack }>({
         return;
       case "end":
         w.hosts.stavka.send(end(game.epoch));
+        return;
+      case "leave":
+        w.hosts.stavka.send({
+          as: "game",
+          call: "disconnect",
+          body: disconnect(game.epoch, "server_closed"),
+        });
         return;
       case "reconnect":
         state.reconnectStep = w.step;
@@ -82,6 +93,11 @@ export default test<Act, State, { stavka: typeof stack }>({
     const ended = state.ended;
     if (detail === null || ended === null) return;
     if (detail.summary.mission_epoch !== ended.epoch || w.step <= ended.step) return;
+    assert(
+      detail.summary.mission_ended,
+      "an-ended-mission-stays-ended",
+      `the owner ended epoch ${ended.epoch}, and the war room shows its mission as going on`,
+    );
     const last = lastDecision(detail, ended.epoch);
     // A connect in the ended epoch does not let the Commander decide again (issue 57).
     assert(
