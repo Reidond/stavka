@@ -641,12 +641,13 @@ decision, 2026-12-23.* What was decided:
 - **A grant made in the same second.** Each session takes the owner's calls one
   by one. A grant it took before the stop is ended by it; one it takes after the
   stop stands, because it is a newer decision of the owner.
-- **A session that does not answer.** Every session is asked on its own and at
-  the same time, and has 5 seconds. One that fails or stays silent keeps no
-  other from stopping. The answer names it with its grant as the list of
-  sessions last had it, and the owner presses again. When that does not help, or
-  the Commander does not answer at all, daily spend caps of 0 on the Models page
-  close the tiers without it.
+- **A session that does not answer.** Every session the Commander still lists is
+  asked, whatever the list says of its grant: the list can be older than the
+  grant. Each is asked on its own, at the same time, and has 5 seconds. One that
+  fails or stays silent keeps no other from stopping. The answer names it with
+  its grant as the list of sessions last had it, and the owner presses again.
+  When that does not help, or the Commander does not answer at all, daily spend
+  caps of 0 on the Models page close the tiers without it.
 - **An answer already paid for.** A call the session has charged is not taken
   back: one on its way to a model, or the last ones of a large round of
   sergeants, which goes out two at a time. It stays charged, its orders are not

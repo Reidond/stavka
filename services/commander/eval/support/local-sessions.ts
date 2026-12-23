@@ -76,7 +76,7 @@ export const makeLocalSessions = async (
       ),
     list: registry.list.pipe(Effect.mapError(() => internal("the registry failed"))),
     stopAll: stopping(
-      registry.grantHolders.pipe(Effect.mapError(() => internal("the registry failed"))),
+      registry.known.pipe(Effect.mapError(() => internal("the registry failed"))),
       (address) => service.call(address, { op: "stopAi" }),
     ),
     forget: (address) =>

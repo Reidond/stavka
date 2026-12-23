@@ -6,7 +6,9 @@
 //
 // - every-live-grant-is-named: the answer lists as stopped each side that had a
 //   live grant, and as not stopped the side whose session failed or was silent,
-//   with its grant. One broken side keeps the other from nothing.
+//   with its grant. One broken side keeps the other from nothing. A side whose
+//   game has left can be granted while its row in the list of sessions cannot be
+//   written: the list then shows neither, and the side is named all the same.
 // - silence-is-not-waited-for: a session that is silent for 7 s is given up
 //   before it says anything.
 // - stopped-is-stopped: a side that stopped has no grant and is in `rule`, and so
@@ -22,7 +24,7 @@ import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
 import { type Call, STOP_ALL, stavkaHost } from "../support/host.ts";
 import type { Fault } from "../support/stack.ts";
-import { connect, type Detail, sequence } from "../support/wire.ts";
+import { connect, type Detail, disconnect, sequence } from "../support/wire.ts";
 import { acknowledged, type Game, newGame, restart, tick } from "./game.ts";
 import { GENERAL_ALWAYS_CALLS, grantShown, type OpenCall } from "./llm.ts";
 import { decision, seatDecision, tierOf } from "./provider.ts";
@@ -43,7 +45,10 @@ const from = (side: Side, call: Call): Call => ({
 type Act =
   | { readonly op: "start" }
   | { readonly op: "tick"; readonly side: Side }
-  | { readonly op: "grant"; readonly side: Side }
+  /** `unlisted`: the session cannot write its row in the list of sessions meanwhile. */
+  | { readonly op: "grant"; readonly side: Side; readonly unlisted?: true }
+  /** The game process stops and says so; its next tick or connect brings it back. */
+  | { readonly op: "leave"; readonly side: Side }
   /** The next mission of the running game; its connect again when the last one met a broken session. */
   | { readonly op: "restart"; readonly side: Side }
   | { readonly op: "stop"; readonly broken: Side | null; readonly how: Fault }
@@ -53,6 +58,10 @@ interface SideState {
   game: Game;
   /** The connect of the running mission did not reach the session: until it does, the game sends nothing else. */
   refused: boolean;
+  /** The game has left. */
+  left: boolean;
+  /** The row of the side in the list of sessions may lack its grant. */
+  unlisted: boolean;
   /** The budget of the grant that stands, as far as the answers so far tell. */
   budget: number | null;
   /** A grant the last round took while it also stopped everything: what the session shows says which came first. */
@@ -102,6 +111,8 @@ const SEAT = { revision: 1, seat: "vacant", options: [SEIZE_AIRPORT] } as const;
 const newSide = (): SideState => ({
   game: newGame(),
   refused: false,
+  left: false,
+  unlisted: false,
   budget: null,
   raced: null,
   since: null,
@@ -157,17 +168,32 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (!state.started) return [choice<Act>({ op: "start" })];
     const live = SIDES.filter((side) => state.sides[side].budget !== null);
     const out: Choice<Act>[] = SIDES.flatMap((side) => {
-      const { game, budget, refused } = state.sides[side];
+      const { game, budget, refused, left } = state.sides[side];
       const stop = choice<Act>({ op: "stop", broken: side, how: "fails" }, 1 + live.length);
       if (refused) return [choice<Act>({ op: "restart", side }, 6), stop];
+      if (left) {
+        return [
+          choice<Act>({ op: "tick", side }),
+          choice<Act>({ op: "restart", side }),
+          choice<Act>({ op: "grant", side, unlisted: true }, budget === null ? 8 : 1),
+          stop,
+        ];
+      }
       return [
         choice<Act>({ op: "tick", side }, game.acked === null ? 6 : 2),
         choice<Act>({ op: "grant", side }, budget === null ? 5 : 1),
         choice<Act>({ op: "restart", side }),
+        choice<Act>({ op: "leave", side }, budget === null ? 3 : 1),
         stop,
       ];
     });
-    out.push(choice<Act>({ op: "stop", broken: null, how: "fails" }, 1 + 2 * live.length));
+    const unlisted = SIDES.some((side) => state.sides[side].unlisted);
+    out.push(
+      choice<Act>(
+        { op: "stop", broken: null, how: "fails" },
+        1 + 2 * live.length + (unlisted ? 8 : 0),
+      ),
+    );
     // Five seconds each time.
     out.push(choice<Act>({ op: "stop", broken: "OPFOR", how: "hangs" }));
     for (const call of generals(w.calls)) out.push(choice<Act>({ op: "answer", call: call.id }, 2));
@@ -197,7 +223,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     }
     // Tear cannot put a request and an answer to a model call in one round.
     if (state.round.answers !== answers) return;
-    if (action.op === "tick" || action.op === "restart") {
+    if (action.op === "tick" || action.op === "restart" || action.op === "leave") {
       if (state.round.played.includes(action.side)) return;
       state.round.played.push(action.side);
     }
@@ -243,6 +269,11 @@ export default test<Act, State, { stavka: typeof stack }>({
           ),
         );
       }
+      case "leave": {
+        const { epoch } = state.sides[action.side].game;
+        const body = disconnect(epoch, "shutdown");
+        return send(from(action.side, { as: "game", call: "disconnect", body }));
+      }
       case "grant":
         if (state.round.granted.includes(action.side)) return;
         state.round.granted.push(action.side);
@@ -252,6 +283,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           method: "PUT",
           path: "{session}/grant",
           faction: action.side,
+          ...(action.unlisted === undefined ? {} : { unlisted: true }),
           body: {
             mission_epoch: state.sides[action.side].game.epoch,
             request_budget: 100 + state.budgets,
@@ -292,7 +324,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           "silence-is-not-waited-for",
           `${faction} was silent, and the answer says: ${message}`,
         );
-        if (state.round.granted.includes(faction)) continue;
+        if (state.round.granted.includes(faction) || state.sides[faction].unlisted) continue;
         assert(
           (grant?.request_budget ?? null) === budget,
           "every-live-grant-is-named",
@@ -301,6 +333,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       }
       for (const { summary, grant } of stopped) {
         const own = state.sides[summary.faction];
+        if (!state.round.granted.includes(summary.faction)) own.unlisted = false;
         state.round.named[summary.faction] = grant.request_budget;
         if (own.since !== null && !state.round.granted.includes(summary.faction)) {
           const made = state.round.before[summary.faction] - own.since;
@@ -324,7 +357,7 @@ export default test<Act, State, { stavka: typeof stack }>({
           assert(
             names === (own.budget === null || side === broken ? 0 : 1),
             "every-live-grant-is-named",
-            `${side} had ${own.budget === null ? "no grant" : `a grant of ${own.budget}`}${side === broken ? " and was broken" : ""}, and is named ${names} time(s)`,
+            `${side} had ${own.budget === null ? "no grant" : `a grant of ${own.budget}`}${own.unlisted ? " that its row does not show" : ""}${side === broken ? " and was broken" : ""}, and is named ${names} time(s)`,
           );
         }
         if (side !== broken && !state.round.granted.includes(side)) own.budget = null;
@@ -341,6 +374,7 @@ export default test<Act, State, { stavka: typeof stack }>({
       own.since = own.budget === null && !state.round.stops ? state.round.before[side] : null;
       own.most = null;
       own.budget = budget;
+      own.unlisted = call.unlisted === true;
       if (state.round.stops) own.raced = budget;
       return;
     }
@@ -348,6 +382,7 @@ export default test<Act, State, { stavka: typeof stack }>({
     const met = got.status === 500 && state.round.stops;
     if (call.call === "connect") own.refused = met;
     if (met) return;
+    own.left = call.call === "disconnect";
     assert(got.status === 200, "the-game-goes-on", `${side}'s ${call.call} answered ${got.status}`);
     const told = acknowledged(own.game, call, got);
     if (told === null || own.budget !== null) return;

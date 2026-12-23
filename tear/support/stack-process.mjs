@@ -33,7 +33,8 @@
 //   Broken sessions     A Durable Object can fail each call or answer none, as one
 //                       that cannot start or is stuck does. On request the
 //                       Commander's calls to the objects a test names by their
-//                       session and faction, or to its list of sessions, end so.
+//                       session and faction, or to its list of sessions, end so;
+//                       or only what a named session writes into that list.
 //   Eviction            On request every Durable Object stops as it is and
 //                       starts again from its storage with the next request.
 //   Assets              The built UI (`pnpm build`), served as the app's
@@ -176,29 +177,38 @@ const inferenceWorker = (() => {
 /**
  * The Commander's bundle as it is, over Durable Objects of which some do not
  * work. `tear-broken`, on the Worker's own socket, says which: a list of
- * `{ named, how }`, where `named` are lines of the object's name, and `fails`
- * rejects each call at once and `hangs` after 7 s.
+ * `{ named, how }`, where `named` are the lines of the object's name, and
+ * `fails` rejects each call at once and `hangs` after 7 s. A session and its
+ * faction with `row` after them are its own calls to the list of sessions.
  */
 const commanderWorker = (() => {
   const { scriptPath, ...worker } = commander.worker;
+  const session = commander.config.durable_objects.bindings.find(({ name }) => name === "SESSION");
   const contents = `
-    import worker from "./index.js";
+    import worker, { ${session.class_name} as Session } from "./index.js";
     export * from "./index.js";
     let broken = [];
-    const over = (namespace) => ({
+    const over = (namespace, namesOf = (name) => name.split("\\n")) => ({
       idFromName: (name) => ({ name, id: namespace.idFromName(name) }),
-      get({ name, id }) {
-        const parts = name.split("\\n");
-        const fault = broken.find(({ named }) => named.every((part) => parts.includes(part)));
-        if (fault === undefined) return namespace.get(id);
-        return {
-          async invoke() {
-            if (fault.how === "hangs") await scheduler.wait(7000);
-            throw new Error("stand-in: the object is broken");
-          },
-        };
-      },
+      get: ({ name, id }) => ({
+        async invoke(call) {
+          const names = JSON.stringify(namesOf(name, call));
+          const fault = broken.find(({ named }) => JSON.stringify(named) === names);
+          if (fault === undefined) return namespace.get(id).invoke(call);
+          if (fault.how === "hangs") await scheduler.wait(7000);
+          throw new Error("stand-in: the object is broken");
+        },
+      }),
     });
+    const rowOf = (_, call) => {
+      const { session_id, faction } = JSON.parse(call).summary;
+      return [session_id, faction, "row"];
+    };
+    export class ${session.class_name} extends Session {
+      constructor(ctx, env) {
+        super(ctx, { ...env, REGISTRY: over(env.REGISTRY, rowOf) });
+      }
+    }
     export default {
       fetch(request, env, context) {
         const said = request.headers.get("tear-broken");

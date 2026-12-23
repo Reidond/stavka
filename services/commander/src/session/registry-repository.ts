@@ -9,12 +9,10 @@ export interface RegistryEntry {
   readonly updated_at_ms: number;
 }
 
-/** What a row says of the grant of its session. */
-export interface GrantRow {
+/** A session that has a row, and the grant the row shows. */
+export interface KnownSession {
   readonly session_id: string;
   readonly faction: string;
-  readonly connected: boolean;
-  readonly mission_ended: boolean;
   /** `null` when the row has none, or one this Commander cannot read. */
   readonly grant: AiGrant | null;
 }
@@ -30,17 +28,20 @@ export interface RegistryRepositoryShape {
     limit: number,
     liveSinceMs: number,
   ) => Effect.Effect<ReadonlyArray<RegistryEntry>, StorageError>;
-  /** Every row that is connected or has a grant; of the rest of a summary nothing is read. */
-  readonly listGrants: Effect.Effect<ReadonlyArray<GrantRow>, StorageError>;
+  /** Every row, without a limit; of a summary only the grant is read. */
+  readonly known: Effect.Effect<ReadonlyArray<KnownSession>, StorageError>;
   /** Whether there was a row. */
   readonly remove: (sessionId: string, faction: string) => Effect.Effect<boolean, StorageError>;
   /**
    * Drops the rows last updated before `deadBeforeMs`, and those of sessions
-   * that never sent a tick last updated before `unusedBeforeMs`.
+   * that never sent a tick last updated before `unusedBeforeMs`. A row whose
+   * grant has not expired by `now` stays: without it nobody would find the
+   * grant to end it.
    */
   readonly prune: (
     deadBeforeMs: number,
     unusedBeforeMs: number,
+    now: number,
   ) => Effect.Effect<void, StorageError>;
 }
 
@@ -89,23 +90,15 @@ export const makeRegistryRepository = (
             atMs,
           ),
         ).pipe(Effect.asVoid),
-      listGrants: attempt("list grants", () =>
+      known: attempt("list every session", () =>
         sql
           .run(
-            `SELECT session_id, faction,
-               json_extract(summary, '$.connected') AS connected,
-               json_extract(summary, '$.mission_ended') AS mission_ended,
-               json_extract(summary, '$.grant') AS ai_grant
-             FROM sessions
-             WHERE json_extract(summary, '$.connected')
-               OR json_extract(summary, '$.grant') IS NOT NULL
-             ORDER BY session_id, faction`,
+            `SELECT session_id, faction, json_extract(summary, '$.grant') AS ai_grant
+             FROM sessions ORDER BY session_id, faction`,
           )
           .map((row) => ({
             session_id: String(row["session_id"]),
             faction: String(row["faction"]),
-            connected: Number(row["connected"]) === 1,
-            mission_ended: Number(row["mission_ended"]) === 1,
             grant: Option.getOrNull(decodeGrant(row["ai_grant"])),
           })),
       ),
@@ -117,13 +110,15 @@ export const makeRegistryRepository = (
             faction,
           ),
         ).pipe(Effect.map((rows) => rows.length > 0)),
-      prune: (deadBeforeMs, unusedBeforeMs) =>
+      prune: (deadBeforeMs, unusedBeforeMs, now) =>
         attempt("prune sessions", () =>
           sql.run(
             `DELETE FROM sessions WHERE updated_at_ms < ?
-               AND (updated_at_ms < ? OR json_extract(summary, '$.last_tick_at_ms') IS NULL)`,
+               AND (updated_at_ms < ? OR json_extract(summary, '$.last_tick_at_ms') IS NULL)
+               AND COALESCE(json_extract(summary, '$.grant.expires_at_ms'), 0) <= ?`,
             unusedBeforeMs,
             deadBeforeMs,
+            now,
           ),
         ).pipe(Effect.asVoid),
       list: (limit, liveSinceMs) =>

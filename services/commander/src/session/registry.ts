@@ -1,10 +1,9 @@
-import type { AiGrant, SessionList, SessionSummary } from "@stavka/commander-api";
+import type { SessionList, SessionSummary } from "@stavka/commander-api";
 import { Context, Effect, Layer } from "effect";
 
 import { CommanderConfig } from "../config";
 import { Time } from "../services";
-import { grantCanPay } from "./model";
-import { RegistryRepository } from "./registry-repository";
+import { type KnownSession, RegistryRepository } from "./registry-repository";
 import type { StorageError } from "./session-repository";
 
 /**
@@ -13,29 +12,22 @@ import type { StorageError } from "./session-repository";
  * however many others there are.
  */
 export const REGISTRY_LIMIT = 200;
-/** A row is dropped after this long without a change: 60 days. */
+/** A row is dropped after this long without a change, unless its grant lasts longer: 60 days. */
 export const REGISTRY_DEAD_MS = 60 * 86_400_000;
 /** The row of a session that never sent a tick has nothing to show: a day. */
 export const REGISTRY_UNUSED_MS = 86_400_000;
 /** How often the old rows are looked for: an hour, and at the object's first call. */
 const PRUNE_EVERY_MS = 3_600_000;
 
-/** A session "Stop all AI" asks, and the grant its row shows. */
-export interface GrantHolder {
-  readonly session_id: string;
-  readonly faction: string;
-  readonly grant: AiGrant | null;
-}
-
 export interface RegistryShape {
   readonly upsert: (summary: SessionSummary) => Effect.Effect<void, StorageError>;
   readonly list: Effect.Effect<SessionList, StorageError>;
   /**
-   * The sessions that may have a grant a model can still be called under. A
-   * session publishes its row after it has changed, so a connected one is
-   * among them whatever its row says.
+   * Every session with a row, whatever the row says: a session publishes it
+   * after it has changed, and a publication that failed is not repeated. So
+   * only the session itself knows whether it has a grant.
    */
-  readonly grantHolders: Effect.Effect<ReadonlyArray<GrantHolder>, StorageError>;
+  readonly known: Effect.Effect<ReadonlyArray<KnownSession>, StorageError>;
   /** Takes a session's row off the list; answers whether there was one. */
   readonly remove: (address: {
     readonly session_id: string;
@@ -59,7 +51,7 @@ export const RegistryLive = Layer.effect(
     const pruned = (now: number) =>
       Effect.gen(function* () {
         if (prunedAt !== null && now - prunedAt < PRUNE_EVERY_MS) return;
-        yield* repo.prune(now - REGISTRY_DEAD_MS, now - REGISTRY_UNUSED_MS);
+        yield* repo.prune(now - REGISTRY_DEAD_MS, now - REGISTRY_UNUSED_MS, now);
         prunedAt = now;
       });
     return {
@@ -69,16 +61,7 @@ export const RegistryLive = Layer.effect(
           yield* pruned(now);
           yield* repo.upsert(summary, now);
         }),
-      grantHolders: Effect.gen(function* () {
-        const now = yield* time.now;
-        const rows = yield* repo.listGrants;
-        return rows
-          .filter(
-            ({ connected, grant, mission_ended }) =>
-              connected || grant === null || grantCanPay(grant, mission_ended, now),
-          )
-          .map(({ session_id, faction, grant }) => ({ session_id, faction, grant }));
-      }),
+      known: repo.known,
       remove: (address) => repo.remove(address.session_id, address.faction),
       list: Effect.gen(function* () {
         const now = yield* time.now;

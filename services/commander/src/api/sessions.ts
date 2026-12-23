@@ -33,7 +33,7 @@ import type {
   MatchPageRequest,
   SessionEngineShape,
 } from "../session/engine";
-import type { GrantHolder } from "../session/registry";
+import type { KnownSession } from "../session/registry-repository";
 
 /** One call to a session, as it crosses into its Durable Object. */
 export type SessionCall =
@@ -237,21 +237,22 @@ const answered = <A>(call: Effect.Effect<A, CallError>): Effect.Effect<A, CallEr
 const decodeStopped = Schema.decodeUnknownEffect(Schema.NullOr(StoppedSession));
 
 /**
- * "Stop all AI" asks every session that may have a grant, all at once and each
- * for itself. One that fails, does not answer in time or answers nonsense is
- * named in the result, and the others have stopped. Each session orders the
- * owner's calls itself: a grant it took before the stop has ended, one it takes
- * after it stands.
+ * "Stop all AI" asks every known session, all at once and each for itself. One
+ * that fails, does not answer in time or answers nonsense is named in the
+ * result, and the others have stopped. Each session orders the owner's calls
+ * itself: a grant it took before the stop has ended, one it takes after it
+ * stands. No limit on how many are asked together: behind one, the time of each
+ * silent session would add up, past what the owner's client waits.
  */
 export const stopping = (
-  holders: Effect.Effect<ReadonlyArray<GrantHolder>, CallError>,
+  known: Effect.Effect<ReadonlyArray<KnownSession>, CallError>,
   stop: (address: SessionAddress) => Effect.Effect<unknown, CallError>,
 ): Effect.Effect<StoppedAi, CallError> =>
   Effect.gen(function* () {
     const results = yield* Effect.forEach(
-      yield* answered(holders),
-      (holder) =>
-        answered(stop(holder)).pipe(
+      yield* answered(known),
+      (session) =>
+        answered(stop(session)).pipe(
           Effect.flatMap((answer) =>
             decodeStopped(answer).pipe(
               Effect.mapError((): CallError => ({
@@ -266,7 +267,7 @@ export const stopping = (
               stopped: null,
               // A row whose session stored nothing has nothing to stop.
               failed:
-                error.code === "SESSION_NOT_FOUND" ? null : { ...holder, message: error.message },
+                error.code === "SESSION_NOT_FOUND" ? null : { ...session, message: error.message },
             }),
           ),
         ),

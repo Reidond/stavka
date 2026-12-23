@@ -78,6 +78,8 @@ export interface Broken {
 
 /** The one object behind the list of sessions. */
 export const LIST_OF_SESSIONS = "registry";
+/** After a session's id and faction: its own calls to that list, which write its row. */
+export const ITS_ROW = "row";
 
 /** An HTTP answer of the app: the status and the body, parsed when it is JSON. */
 export interface HttpReply {
@@ -446,7 +448,8 @@ export class Stack {
 
   /**
    * The Durable Objects of the Commander that do not work from now on, instead
-   * of those named before: a session by its id and faction, or `LIST_OF_SESSIONS`.
+   * of those named before: a session by its id and faction, what it writes into the
+   * list by those and `ITS_ROW`, or `LIST_OF_SESSIONS`.
    */
   async broken(objects: ReadonlyArray<Broken>): Promise<void> {
     const response = await fetch(`${this.info.controlUrl}/__control/broken`, {

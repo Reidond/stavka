@@ -52,11 +52,12 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   one the connect, is under a minute old. A session publishes its row when
   something changes and every 10 s while it ticks. A row is dropped 60 days
   after its last change, and after one day when its session never sent a
-  tick; the registry looks for such rows at most once an hour, before a
-  publish or a list, whichever comes first. That drops the row only: the
-  session keeps what it stored, answers under its own path and is listed
-  again when its game comes back. A session that is not connected can still
-  be past the 200: it is listed again when its game connects.
+  tick, but not before the grant it shows has expired; the registry looks for
+  such rows at most once an hour, before a publish or a list, whichever comes
+  first. That drops the row only: the session keeps what it stored, answers
+  under its own path and is listed again when its game comes back. A session
+  that is not connected can still be past the 200: it is listed again when its
+  game connects.
 - **`forgetSession` removes a session that is not connected**: everything its
   object stored, its earlier matches included, and its row in the list. While
   its game is connected (the summary's `connected`) it is a 409
@@ -78,16 +79,17 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `l
   removes it, and both return the `SessionSummary`. A grant for another epoch
   than the session's is a 409 `STALE_EPOCH`.
 - **`stopAllAi` ends the grant of every session** as `DELETE` on that one grant
-  does. It asks each session whose row is connected or shows a grant that can
-  still have a model called, all at the same time and each for at most 5
-  seconds. The answer is a 200 also when some fail: `stopped` has each session
-  that had a live grant, as it is now and with that grant as it ended
-  (`requests_used` counts the calls still out); `not_stopped` has each session
-  that failed, was silent or answered outside its contract, with the grant its
-  row last showed and why. An expired grant that could still pay for a debrief
-  is ended and not listed. A second call finds nothing more to stop. It is a 500
-  only when the list of sessions itself cannot be read within 5 seconds: then no
-  session was asked.
+  does. It asks every session with a row in the list, also one `listSessions`
+  leaves out and whatever the row says, because the row can be older than the
+  session's last grant: all at the same time, and each for at most 5 seconds.
+  The answer is a 200 also when some fail: `stopped` has each session that had a
+  live grant, as it is now and with that grant as it ended (`requests_used`
+  counts the calls still out); `not_stopped` has each session that failed, was
+  silent or answered outside its contract, with the grant its row last showed
+  and why. An expired grant that could still pay for a debrief is ended and not
+  listed. A second call finds nothing more to stop. It is a 500 only when the
+  list of sessions itself cannot be read within 5 seconds: then no session was
+  asked.
 - **`GrantRequest.later_missions` lets a grant go on to the next epochs.**
   Absent, the grant ends with its epoch. `true`, its `mission_epoch` moves to
   each epoch that starts while it has time and budget, `requests_used` counts
