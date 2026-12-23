@@ -13,6 +13,9 @@ class StavkaHqDualSmoke
   static const float SETTLE_SECONDS = 60;
   static const float STEP_SECONDS = 1.5;
   static const int FAKE_PLAYER_ID = 4243;
+  // What each general wants, told by each Commander in every reply.
+  static const string US_WANTS = "Take Laruns, then the relay on the hill.";
+  static const string USSR_WANTS = "Hold Levie and build toward the coast.";
 
   ref StavkaConfig shared;
   ref StavkaRuntime us;
@@ -99,6 +102,15 @@ class StavkaHqDualSmoke
     if (condition) Print("[StavkaHqDualSmoke] PASS " + line, LogLevel.NORMAL);
     else { failed = true; Print("[StavkaHqDualSmoke] FAIL " + line, LogLevel.ERROR); }
     results.Insert("{\"name\":" + StavkaWire.Quote(label) + ",\"ok\":" + condition.ToString() + ",\"detail\":" + StavkaWire.Quote(detail) + "}");
+  }
+
+  // What the server would send to a player of each side (StavkaHqSeat.c).
+  void CheckWants(string label, string usLine, string ussrLine)
+  {
+    FactionManager sides = GetGame().GetFactionManager();
+    string usRead = StavkaHqSeatComponent.IntentFor(sides.GetFactionByKey("US"));
+    string ussrRead = StavkaHqSeatComponent.IntentFor(sides.GetFactionByKey("USSR"));
+    Check(usRead == usLine && ussrRead == ussrLine, label + ": each side's players read what their own general wants, and only while it commands", usRead + " | " + ussrRead);
   }
 
   void Unproven(string label, string detail)
@@ -201,6 +213,8 @@ class StavkaHqDualSmoke
         ussrRevision = ussrHq.revision;
         ussrWire.Queue("dual-ussr-1", ussrOption, ussrRevision);
       }
+      usWire.intentJson = StavkaWire.Quote(US_WANTS);
+      ussrWire.intentJson = StavkaWire.Quote(USSR_WANTS);
       usWire.mode = "llm";
       usWire.reportOutcome = true;
       return;
@@ -209,6 +223,7 @@ class StavkaHqDualSmoke
     {
       Check(usHq.InControl() && !ussrHq.InControl(), "a US grant by tick reply: only the US seat is in control");
       Check(StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "a US grant: only the US header reads AI (Stavka)");
+      CheckWants("a US grant", US_WANTS, "");
       if (!ussrOption.IsEmpty())
         Check(ussrWire.Saw("/api/tick", Receipt("dual-ussr-1", "failed", "hq_option_unavailable")) && SeizeTasks("USSR") == 0, "a US grant does not let OPFOR select", Head(ussrWire.Last("/api/tick"), 200));
       if (!usHq.options.IsEmpty())
@@ -224,6 +239,7 @@ class StavkaHqDualSmoke
     if (phase == 2)
     {
       Check(usHq.InControl() && ussrHq.InControl() && StavkaHqSeatComponent.Controls(usFaction) && StavkaHqSeatComponent.Controls(ussrFaction), "both grants: both seats in control, both headers AI (Stavka)");
+      CheckWants("both grants", US_WANTS, USSR_WANTS);
       if (!usTask.IsEmpty())
       {
         Check(usWire.Saw("/api/tick", Receipt("c1-1", "completed", usTask)) && SeizeTasks("US") == 1, "BLUFOR's select makes the game's own Seize task; the receipt is on BLUFOR's wire", usTask);
@@ -277,6 +293,7 @@ class StavkaHqDualSmoke
     {
       Check(ussrHq.seat == "player" && usHq.seat == "vacant" && usHq.InControl(), "a USSR player commander: only the USSR seat is the player's");
       Check(StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "a USSR player commander: only the US header still reads AI (Stavka)");
+      CheckWants("a USSR player commander", US_WANTS, "");
       Check(ussrWire.Last("/api/tick").Contains("\"seat\":\"player\""), "a USSR player commander: OPFOR's wire says seat player");
       ussrWire.Queue("dual-ussr-2", "seize:1", ussrHq.revision);
       return;

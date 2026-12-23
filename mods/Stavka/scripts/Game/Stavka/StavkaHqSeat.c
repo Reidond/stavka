@@ -3,7 +3,9 @@
 // StavkaHqSeat entity in HQ mode and sets a faction's bit only while the seat
 // is held, a grant is live, it is not released and no player holds the role;
 // replication carries it to every client, joiners included. Nothing else is
-// replicated, and nothing here changes a role or a player's name.
+// replicated, and nothing here changes a role or a player's name. What the
+// general wants is no property: it goes to the players of its side one by one
+// (SendIntents), so no other machine ever holds it.
 class StavkaHqSeatComponentClass : ScriptComponentClass
 {
 }
@@ -91,6 +93,33 @@ class StavkaHqSeatComponent : ScriptComponent
     Print("[Stavka] HQ notice to this player (" + faction.GetFactionKey() + "): " + title + ". " + detail, LogLevel.NORMAL);
   }
 
+  // What the players of a side may read of what its general wants, or empty.
+  static string IntentFor(Faction faction)
+  {
+    if (!faction) return "";
+    StavkaHq hq = StavkaHq.ForFaction(faction.GetFactionKey());
+    if (!hq) return "";
+    return hq.PlayersIntent();
+  }
+
+  // The server, once a second: every player has the line of the side they are
+  // on, or none. So somebody who joins or changes sides has the right one a
+  // second later, and one message goes out when it changes.
+  protected void SendIntents()
+  {
+    PlayerManager manager = GetGame().GetPlayerManager();
+    array<int> players = {};
+    manager.GetPlayers(players);
+    foreach (int playerId : players)
+    {
+      PlayerController controller = manager.GetPlayerController(playerId);
+      if (!controller) continue;
+      SCR_CampaignFactionCommanderPlayerComponent player = SCR_CampaignFactionCommanderPlayerComponent.Cast(controller.FindComponent(SCR_CampaignFactionCommanderPlayerComponent));
+      Faction side = SCR_FactionManager.SGetPlayerFaction(playerId);
+      if (player) player.StavkaSendIntent(side, IntentFor(side));
+    }
+  }
+
   // Server only.
   void SetControl(Faction faction, bool control)
   {
@@ -115,11 +144,13 @@ class StavkaHqSeatComponent : ScriptComponent
     super.OnPostInit(owner);
     s_Instance = this;
     OnControlChanged();
+    if (Replication.IsServer()) GetGame().GetCallqueue().CallLater(SendIntents, 1000, true);
     if (!System.IsConsoleApp()) GetGame().GetCallqueue().CallLater(TellPlayer, 1000, true);
   }
 
   override void OnDelete(IEntity owner)
   {
+    GetGame().GetCallqueue().Remove(SendIntents);
     GetGame().GetCallqueue().Remove(TellPlayer);
     if (s_Instance == this)
     {
@@ -192,10 +223,48 @@ class StavkaHqSeatNotice
   }
 }
 
+// One player's own line of what their side's general wants: on the server what
+// was last sent to them, on their machine what came. The message goes to the
+// player's own machine only (RplRcver.Owner).
+modded class SCR_CampaignFactionCommanderPlayerComponent
+{
+  protected string m_sStavkaIntent;
+  protected string m_sStavkaIntentSide;
+
+  // Server only.
+  void StavkaSendIntent(Faction side, string line)
+  {
+    if (line.IsEmpty() && m_sStavkaIntent.IsEmpty()) return;
+    string key;
+    if (side) key = side.GetFactionKey();
+    if (line == m_sStavkaIntent && key == m_sStavkaIntentSide) return;
+    m_sStavkaIntent = line;
+    m_sStavkaIntentSide = key;
+    Rpc(StavkaRpcDo_Intent, key, line);
+  }
+
+  [RplRpc(RplChannel.Reliable, RplRcver.Owner)]
+  protected void StavkaRpcDo_Intent(string side, string line)
+  {
+    if (!StavkaWire.IsPlayersLine(line)) line = "";
+    m_sStavkaIntent = line;
+    m_sStavkaIntentSide = side;
+    Print("[Stavka] HQ intent for this player (" + side + "): " + line, LogLevel.NORMAL);
+    StavkaHqSeatComponent.GetOnChanged().Invoke();
+  }
+
+  // Empty for a side the line was not sent for.
+  string StavkaIntent(notnull Faction side)
+  {
+    if (side.GetFactionKey() != m_sStavkaIntentSide) return "";
+    return m_sStavkaIntent;
+  }
+}
+
 // The faction map's commander header says "AI (Stavka)" while Stavka acts in
-// the AI seat of the local player's faction. A player commander's name, a
-// vacant seat Stavka does not hold, and every other map are left as the game
-// draws them.
+// the AI seat of the local player's faction, and under it what its general
+// wants. A player commander's name, a vacant seat Stavka does not hold, and
+// every other map are left as the game draws them.
 modded class SCR_CampaignMapInfoDisplay
 {
   override bool DisplayStartDrawInit(IEntity owner)
@@ -217,12 +286,67 @@ modded class SCR_CampaignMapInfoDisplay
     UpdateHUDValues();
   }
 
+  // In the header's own frame (UI/layouts/Campaign/CampaignMenuScoreUI.layout),
+  // under the commander's name: 50 for the score and 32 for the name, and 70
+  // more while the countdown to the end runs between them.
+  protected static const float STAVKA_INTENT_TOP = 84;
+  protected static const float STAVKA_COUNTDOWN = 70;
+  protected static const float STAVKA_HEADER_HEIGHT = 260;
+  protected static const float STAVKA_INTENT_WIDTH = 340;
+  protected static const ResourceName STAVKA_INTENT_FONT = "{3E7733BAC8C831F6}UI/Fonts/RobotoCondensed/RobotoCondensed_Regular.fnt";
+  protected Widget m_wStavkaIntentBox;
+  protected TextWidget m_wStavkaIntent;
+
+  // A plain text widget that looks up no string table, so the line is shown as
+  // it is written.
+  protected bool StavkaMakeIntent()
+  {
+    if (m_wStavkaIntent) return true;
+    Widget header = m_wRoot.FindAnyWidget("Overlay0");
+    WorkspaceWidget workspace = GetGame().GetWorkspace();
+    if (!header || !workspace) return false;
+    FrameSlot.SetSizeY(header, STAVKA_HEADER_HEIGHT);
+    WidgetFlags flags = WidgetFlags.VISIBLE | WidgetFlags.IGNORE_CURSOR | WidgetFlags.NOFOCUS;
+    SizeLayoutWidget box = SizeLayoutWidget.Cast(workspace.CreateWidget(WidgetType.SizeLayoutWidgetTypeID, flags, Color.White, 0, header));
+    if (!box) return false;
+    box.EnableWidthOverride(true);
+    box.SetWidthOverride(STAVKA_INTENT_WIDTH);
+    OverlaySlot.SetHorizontalAlign(box, LayoutHorizontalAlign.Right);
+    OverlaySlot.SetVerticalAlign(box, LayoutVerticalAlign.Top);
+    m_wStavkaIntentBox = box;
+    m_wStavkaIntent = TextWidget.Cast(workspace.CreateWidget(WidgetType.TextWidgetTypeID, flags | WidgetFlags.BLEND | WidgetFlags.RALIGN | WidgetFlags.WRAP_TEXT | WidgetFlags.NO_LOCALIZATION, Color.White, 0, box));
+    if (!m_wStavkaIntent) return false;
+    m_wStavkaIntent.SetFont(STAVKA_INTENT_FONT);
+    m_wStavkaIntent.SetExactFontSize(15);
+    m_wStavkaIntent.SetTextWrapping(true);
+    m_wStavkaIntent.SetShadow(5);
+    return true;
+  }
+
+  protected void StavkaDrawIntent(string line)
+  {
+    if (line.IsEmpty())
+    {
+      if (m_wStavkaIntentBox) m_wStavkaIntentBox.SetVisible(false);
+      return;
+    }
+    if (!StavkaMakeIntent()) return;
+    float top = STAVKA_INTENT_TOP;
+    if (m_wCountdownOverlay && m_wCountdownOverlay.IsVisible()) top += STAVKA_COUNTDOWN;
+    OverlaySlot.SetPadding(m_wStavkaIntentBox, 0, top, 8, 0);
+    m_wStavkaIntent.SetText(line);
+    m_wStavkaIntentBox.SetVisible(true);
+  }
+
   override void UpdateHUDValues()
   {
     super.UpdateHUDValues();
+    StavkaDrawIntent("");
     if (!m_wCommanderNameWrapper || !m_wCommanderName || !m_wCommanderNameWrapper.IsVisible()) return;
     SCR_Faction faction = SCR_Faction.Cast(SCR_FactionManager.SGetLocalPlayerFaction());
     if (!faction || !faction.IsAICommander() || !StavkaHqSeatComponent.Controls(faction)) return;
+    SCR_CampaignFactionCommanderPlayerComponent player = SCR_CampaignFactionCommanderPlayerComponent.GetLocalCampaignCommanderComponent();
+    if (player) StavkaDrawIntent(player.StavkaIntent(faction));
     m_wCommanderName.SetTextFormat(CURRENT_COMMANDER_PLAYER_TEXT, WidgetManager.Translate(CURRENT_COMMANDER_AI_TEXT) + " (Stavka)");
   }
 }

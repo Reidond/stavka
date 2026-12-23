@@ -113,8 +113,8 @@ Replace these parts:
   the model on for each match. When it is off or does not answer, the game's own AI
   commander plays. A player can also take the commander role at any time."
 - "It does not talk to players or read chat or voice" becomes "It does not read
-  chat or voice. The only thing it tells players is, on its own side, who commands:
-  the AI, the game's own AI or a player."
+  chat or voice. It tells the players of its own side who commands (the AI, the
+  game's own AI or a player) and, on the map, in one line what the AI wants."
 - "It does not use vehicles" becomes "It uses trucks only to carry supplies and
   build bases", if construction is on.
 - Under PRIVACY, "the shape of the terrain" becomes "supplies, buildings and who

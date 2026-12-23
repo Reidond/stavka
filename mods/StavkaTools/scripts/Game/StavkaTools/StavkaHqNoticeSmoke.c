@@ -1,5 +1,5 @@
 // What a player is told about who commands their side (StavkaHqSeatNotice,
-// StavkaHqSeat.c), enabled only by the authority's start parameters
+// StavkaHqSeat.c) and what that general wants (`commander_status.intent`), enabled only by the authority's start parameters
 // `-stavkaSmoke 1 -stavkaSmokeHqNotice 1` on a Conflict world with the
 // commander role. No network, credentials, model or players.
 //
@@ -11,8 +11,11 @@
 // commander-role entry point, and the holder is read as a client reads it. The
 // rule's clock runs ten times faster there, so its 30 s and 180 s do not take
 // minutes; `-stavkaSmokeHqNoticeSpeed 1` is for a client that watches, whose
-// clock is the real one. The USSR seat is the game's own all along. The result
-// is $profile:stavka-hq-notice-smoke-result.json.
+// clock is the real one. The Commander says what it wants in every reply from
+// the grant on, also while the seat is not Stavka's: the line the server would
+// send to each side's players is read then too. The USSR seat is the game's own
+// all along. The result is
+// $profile:stavka-hq-notice-smoke-result.json.
 class StavkaHqNoticeSmoke
 {
   static const float SETTLE_SECONDS = 60;
@@ -21,6 +24,8 @@ class StavkaHqNoticeSmoke
   static const string BACK = "Stavka's AI commands your side again";
   static const string GAME_AI = "The game's AI commands your side for now";
   static const string HANDED = "Stavka's AI has handed over command";
+  static const string WANTS = "Take Laruns, then the relay on the hill.";
+  static const string WANTS_NEXT = "Hold what we have; build a base toward Levie (north).";
 
   float speed = 10;
   ref StavkaRuntime us;
@@ -32,6 +37,9 @@ class StavkaHqNoticeSmoke
   // What was said in the step at hand, with the rule's seconds since it began.
   ref array<string> said = {};
   string otherSaid;
+  // The line each side's players may read now, and whether the USSR's had any.
+  string wants;
+  string otherWants;
   StavkaHqHolder holder;
   int changes;
   float stepAt;
@@ -52,6 +60,7 @@ class StavkaHqNoticeSmoke
     string value;
     if (System.GetCLIParam("stavkaSmokeHqNoticeSpeed", value) && value.ToFloat() > 0) speed = value.ToFloat();
     Table();
+    Lines();
     StavkaConfig shared = new StavkaConfig();
     shared.enabled = true;
     shared.hqMode = true;
@@ -138,6 +147,34 @@ class StavkaHqNoticeSmoke
     Check(notices.Count() > 1 && notices.Count() <= 20, "a seat that changes hands every 40 s for an hour: at most one notice in 180 s", notices.Count().ToString() + " notices");
   }
 
+  // What a tick reply that carries this after `"intent":` leaves for the
+  // players, or "refused" for a reply the bridge would not take.
+  static string Line(string intentJson)
+  {
+    string status = "{\"mode\":\"llm\",\"connected\":true,\"decision_pending\":false,\"active_groups\":0,\"doctrine\":\"balanced\"";
+    if (!intentJson.IsEmpty()) status += ",\"intent\":" + intentJson;
+    StavkaTickReply reply = StavkaWire.DecodeTick("{\"protocol_version\":1,\"tick_id\":3,\"tick_rate_hint\":250,\"request_full_snapshot\":false,\"config_updates\":{},\"commander_status\":" + status + "},\"commands\":[]}", 3);
+    if (!reply) return "refused";
+    return reply.intent;
+  }
+
+  void Lines()
+  {
+    string longest;
+    for (int i = 0; i < 160; i++) longest += "a";
+    Check(Line("").IsEmpty(), "a Commander that says no intent: none");
+    Check(Line(StavkaWire.Quote(WANTS_NEXT)) == WANTS_NEXT, "a plain line is taken as it is", Line(StavkaWire.Quote(WANTS_NEXT)));
+    Check(Line(StavkaWire.Quote("It's \"ours\" - 50/50, why not?")) == "It's \"ours\" - 50/50, why not?", "quotes and marks are text");
+    Check(Line(StavkaWire.Quote(longest)) == longest, "160 characters are taken");
+    foreach (string bad : {longest + "a", "Take <b>Laruns</b>", "Take %1", "#AR-Yes", "Take\nLaruns", " Take Laruns", "Prendre Régina", "a\\b", "a{b}", ""})
+    {
+      string left = Line(StavkaWire.Quote(bad));
+      Check(left.IsEmpty(), "not shown, and the reply is taken: " + StavkaHqDualSmoke.Head(bad, 24), left);
+    }
+    string number = Line("17");
+    Check(number.IsEmpty() || StavkaWire.IsPlayersLine(number), "an intent that is no string: the reply is taken", number);
+  }
+
   // -------------------------------------------------------------- the seat
 
   void Update(float timeSlice)
@@ -175,6 +212,8 @@ class StavkaHqNoticeSmoke
       said.Insert(title);
       Print("[StavkaHqNoticeSmoke] step " + step.ToString() + ", " + Math.Round((now - stepAt) * speed).ToString() + " s of the rule's clock: " + title + ". " + detail, LogLevel.NORMAL);
     }
+    wants = StavkaHqSeatComponent.IntentFor(own);
+    otherWants += StavkaHqSeatComponent.IntentFor(other);
     otherSaid += otherNotice.Next(StavkaHqSeatComponent.Holder(other), now * speed, detail);
   }
 
@@ -187,9 +226,17 @@ class StavkaHqNoticeSmoke
 
   void Begin()
   {
-    if (step == 1) wire.mode = "llm";
+    if (step == 1)
+    {
+      wire.mode = "llm";
+      wire.intentJson = StavkaWire.Quote(WANTS);
+    }
     else if (step == 2) wire.mode = "degraded";
-    else if (step == 3) wire.mode = "llm";
+    else if (step == 3)
+    {
+      wire.mode = "llm";
+      wire.intentJson = StavkaWire.Quote(WANTS_NEXT);
+    }
     else if (step == 4) StavkaHq.Handler().SetFactionCommander(own, FAKE_PLAYER_ID);
     else if (step == 5) StavkaHq.Handler().SetFactionCommander(own, SCR_Faction.AI_COMMANDER_ID);
     else if (step == 6) wire.mode = "degraded";
@@ -198,25 +245,27 @@ class StavkaHqNoticeSmoke
 
   void Judge()
   {
-    if (step == 0) Expect("before a grant: nothing", StavkaHqHolder.GAME, "");
-    else if (step == 1) Expect("a grant: Stavka commands", StavkaHqHolder.STAVKA, TAKEN);
-    else if (step == 2) Expect("the model is away: the seat is the game's AI's, nothing is said yet", StavkaHqHolder.GAME, "");
-    else if (step == 3) Expect("and back at once: nothing", StavkaHqHolder.STAVKA, "");
-    else if (step == 4) Expect("a player takes the role: Stavka has handed over", StavkaHqHolder.PLAYER, HANDED);
-    else if (step == 5) Expect("the player gives it back: Stavka again", StavkaHqHolder.STAVKA, BACK);
+    if (step == 0) Expect("before a grant: nothing", StavkaHqHolder.GAME, "", "");
+    else if (step == 1) Expect("a grant: Stavka commands", StavkaHqHolder.STAVKA, TAKEN, WANTS);
+    else if (step == 2) Expect("the model is away: the seat is the game's AI's, nothing is said yet", StavkaHqHolder.GAME, "", "");
+    else if (step == 3) Expect("and back at once: nothing, and the general wants something else", StavkaHqHolder.STAVKA, "", WANTS_NEXT);
+    else if (step == 4) Expect("a player takes the role: Stavka has handed over", StavkaHqHolder.PLAYER, HANDED, "");
+    else if (step == 5) Expect("the player gives it back: Stavka again", StavkaHqHolder.STAVKA, BACK, WANTS_NEXT);
     else if (step == 6)
     {
-      Expect("the model stays away: the game's AI commands", StavkaHqHolder.GAME, GAME_AI);
+      Expect("the model stays away: the game's AI commands", StavkaHqHolder.GAME, GAME_AI, "");
       Check(otherSaid.IsEmpty(), "the USSR side, which Stavka never commanded, heard nothing", otherSaid);
+      Check(otherWants.IsEmpty() && StavkaHqSeatComponent.IntentFor(null).IsEmpty(), "and had nothing to read of what the US general wants, nor had a player of no side", otherWants);
     }
   }
 
-  void Expect(string label, StavkaHqHolder expected, string notice)
+  void Expect(string label, StavkaHqHolder expected, string notice, string line)
   {
     string heard;
     foreach (string title : said) heard += title + ";";
     if (!notice.IsEmpty()) notice += ";";
     Check(holder == expected && heard == notice, label, "holder " + typename.EnumToString(StavkaHqHolder, holder) + " after " + changes.ToString() + " change(s), said: " + heard);
+    Check(wants == line, label + ": what its players may read", wants);
   }
 
   void Finish()

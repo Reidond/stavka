@@ -199,6 +199,29 @@ no option, so the revision does not say so.
   reads 0 again, and the engine credits the time already run when it resumes.
   A base takes about 30 to 100 s of running capture.
 
+## What the seat wants
+
+Added 2026-12-23, protocol version unchanged. `commander_status.intent`
+(optional) in a tick's answer is what the model in the seat wants the faction to
+do now, in its own words, for the faction's own players.
+
+- It comes only in an `hq_mode` epoch, in mode `llm`, to a tick whose `hq.seat`
+  is `vacant`, and only when it was decided under the grant in force. In every
+  other answer the key is missing, and the addon shows nothing.
+- It is the intent of the model's last decision in this epoch, and stands until
+  the next one.
+  A decision whose option was refused does not count.
+- `PlayersLine`: 1–160 characters out of ASCII letters, digits, spaces and
+  `.,;:!?'"()/+-`, with no space at either end. So nothing in it is markup, a
+  format parameter or a string-table key to the game's text widgets. The
+  Commander writes accents, curly quotes and dashes as ASCII, puts a space for
+  anything else, and cuts a longer line at a word with `...`. The addon checks it
+  again and shows none of a line that breaks the rule; the answer still counts.
+- An older addon ignores the key; an older Commander never sends it.
+
+It is for one side only. The answer goes to the session's own game process, and
+the addon passes the line on to the players of that side and to nobody else.
+
 ## Two commanders in one game
 
 Added 2026-12-16, protocol version unchanged, no new key.

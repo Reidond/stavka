@@ -32,7 +32,12 @@ export interface Command {
 export interface TickReply {
   readonly tick_id: number;
   readonly request_full_snapshot: boolean;
-  readonly commander_status: { readonly mode: string; readonly decision_pending: boolean };
+  readonly commander_status: {
+    readonly mode: string;
+    readonly decision_pending: boolean;
+    /** What the native seat's model wants, for the side's players. */
+    readonly intent?: string;
+  };
   readonly commands: ReadonlyArray<Command>;
 }
 

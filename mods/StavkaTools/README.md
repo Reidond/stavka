@@ -150,7 +150,8 @@ it and got a 200, off where it was not declared; a grant by tick reply for
 one side only; selections and receipts per side with the same command id; one
 side's Commander silent for three ticks (the game's AI gets that seat and its
 own task, the retries are the same bytes) and answering again (the seat is
-Stavka's, the game's unclaimed task is gone); a player in one role; one side's
+Stavka's, the game's unclaimed task is gone); a player in one role; that each
+side's players read what their own general wants and never the other's; one side's
 Commander in mode `degraded` (the seat is lent, offers nothing, and comes back
 no sooner than a minute after its last return); one side's grant ending (the seat
 is lent, the bridge asks about every 30 s, and a new grant in the same match
@@ -402,6 +403,11 @@ hour; then for a real US seat that is granted, lapses for 20 s, is taken and
 given back by a simulated player commander, and lapses for good. The rule's
 clock runs ten times faster than the match. The USSR side must hear nothing.
 
+The same run checks the general's line (`commander_status.intent`): which lines
+the tick decoder takes, with markup, format parameters, string-table keys, a line
+break and 161 characters among those it must not, and in each step above what
+the server would send to a US player, to a USSR player and to one of no side.
+
 **The popup itself** takes a client. Start the server with
 `-stavkaSmokeHqNoticeSpeed 1` as well, which makes the run 27 minutes long, and
 join the US side in the first minute. The server's log names each notice as it
@@ -419,6 +425,23 @@ popup of a new objective. A client on the USSR side must show none of them. For
 the takeover by a real player use the run below: the same popup comes 5 s after
 the vote, and "again" 30 s after the withdraw, but not before 3 minutes have
 passed since the last notice.
+
+**The line under the commander's name** takes a client too, in the same slow
+run. Open the map on the US side and look at the header at the top right:
+
+1. from about 5¼ minutes, under "AI (Stavka)": "Take Laruns, then the relay on
+   the hill.";
+2. from about 9¾ minutes: "Hold what we have; build a base toward Levie
+   (north).", also when the map was open all the time;
+3. from about 14 minutes, while the simulated player commands: no line; from
+   about 18 minutes the second line again; from about 22 minutes none.
+
+The client logs each change as `[Stavka] HQ intent for this player (US): …`, and
+an empty line when it is taken back. Look at whether the line stays inside the
+header's width, wraps, and covers nothing. Then change to the USSR side: within
+two seconds the log has an empty line for USSR, the header shows none, and
+nothing more is logged. A client that is on the USSR side from the start must
+log no such line at all.
 
 ## Construction after a takeover
 
