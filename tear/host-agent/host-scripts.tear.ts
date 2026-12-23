@@ -6,9 +6,10 @@
 // keeps the newest 20 runs and any that has no result yet; and `host-setup
 // --install-game` never changes the game volume while a container uses it or
 // another caller's check has the host; and neither of them starts, stops or
-// restarts a unit, which would end the match that is played. All of it from a developer machine and on the host itself, which they find out by
-// themselves ("Where the commands run"); where nothing says which machine the
-// host is they say so and do nothing.
+// restarts a unit, which would end the match that is played. All of it from a
+// developer machine and on the host itself, which they find out by themselves
+// ("Where the commands run"); where nothing says which machine the host is they
+// say so and do nothing.
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import {
