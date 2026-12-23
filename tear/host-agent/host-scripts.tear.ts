@@ -1,11 +1,20 @@
 // Pass 1. The scripts an operator runs against the host (`host/README.md`
 // "mod-check", "Setup"): `mod-check` prints the result of a check that
 // finished on the host, also when the link dropped before it was printed;
-// it removes no container of anybody else; and `host-setup --install-game`
-// never changes the game volume while a container uses it.
+// it removes no container of anybody else; it keeps the newest 20 runs and any
+// that has no result yet; and `host-setup --install-game` never changes the game
+// volume while a container uses it.
 import { assert, type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
-import { hostScripts, type Link, type Other, type Ran, type Script } from "./support/scripts.ts";
+import {
+  ABANDONED,
+  hostScripts,
+  type Link,
+  type Other,
+  type Ran,
+  type Script,
+  WAITING,
+} from "./support/scripts.ts";
 
 const scripts = hostScripts();
 
@@ -53,6 +62,7 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
       "others-containers-stay",
       `${script.script} removed ${ran.removed.join(", ")}`,
     );
+    assert(ran.runs.includes(WAITING), "a-waiting-run-stays", ran.runs.join(", "));
     if (script.script === "install-game") {
       expect(ran.installedUnder, "game-volume-is-free").toEqual(
         script.other === "none" ? [] : null,
@@ -67,5 +77,10 @@ export default test<Script, undefined, { scripts: typeof scripts }>({
         ? { status: "blocked", exit: 2 }
         : { status: script.verdict, exit: script.verdict === "passed" ? 0 : 1 },
     );
+    // Over a dropped link the result is there before the host has cleaned up.
+    if (script.link === "holds") {
+      const kept = ran.runs.filter((run) => run !== WAITING);
+      assert(kept.length <= 20 && !kept.includes(ABANDONED), "old-runs-go", kept.join(", "));
+    }
   },
 });

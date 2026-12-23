@@ -296,7 +296,8 @@ document it built, which it also keeps as `result.json` in the run directory:
 when the link drops before the document is printed, `mod-check` fetches that.
 A run waits up to 30 minutes for a slot, outside its time limit, and says on
 stderr what it waits for; a held lock is `blocked` (`lock_held`) at once, and
-so is a slot that does not come free. The newest 20 run directories are kept.
+so is a slot that does not come free. The newest 20 run directories are kept, and
+any other that has no result yet, for a day.
 
 The document's top level carries the host agent's result fields (`status`,
 `message`, `source_hash`, `game_version`, `diagnostics`, `assertions`,

@@ -150,9 +150,12 @@ report="${report//__TOTAL_MS__/$(( t_end - t0 + sync_ms ))}"
 report="${report//__CONTAINER_REMOVED__/$removed}"
 printf '%s\n' "$report" >"$run_dir/result.json"
 
-# Keep the newest runs only so the host stays far below its disk budget.
+# Keep the newest runs only so the host stays far below its disk budget. An
+# older one without a result still waits or runs, unless it is a day old.
 # shellcheck disable=SC2012
-ls -1dt "$ROOT"/runs/*/ 2>/dev/null | tail -n +"$((KEEP_RUNS + 1))" | xargs -r rm -rf
+ls -1dt "$ROOT"/runs/*/ 2>/dev/null | tail -n +"$((KEEP_RUNS + 1))" | while read -r old; do
+  if [ -e "$old/result.json" ] || [ -n "$(find "$old" -maxdepth 0 -mtime +0)" ]; then rm -rf "$old"; fi
+done
 # Last: when the link to the caller has dropped, printing ends this script, and
 # mod-check then looks for the file.
 printf '%s\n' "$report"

@@ -4,7 +4,16 @@
 // whose `podman` is a stand-in that keeps its containers in a file. The link
 // `ssh` stands for can drop. Nothing is imported from the repository.
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,7 +49,16 @@ export interface Ran {
   readonly removed: ReadonlyArray<string>;
   /** The containers that used the game volume while the game was installed; `null` when it was not. */
   readonly installedUnder: ReadonlyArray<string> | null;
+  /** The run directories on the host after the script. */
+  readonly runs: ReadonlyArray<string>;
 }
+
+/** The runs on the host before the first script: this many finished ones, newer than two others. */
+const FINISHED = 21;
+/** A run of another caller that has no result yet: it waits for its turn. */
+export const WAITING = "waiting";
+/** A run that ended two days ago without a result. */
+export const ABANDONED = "abandoned";
 
 /** Runs the remote command line, or loses the link to it (`TEAR_LINK`). */
 const SSH = `#!/usr/bin/env node
@@ -114,6 +132,16 @@ export interface Bench {
   readonly dir: string;
 }
 
+const RUNS = join("home", "stavka", "runs");
+
+const seedRun = (dir: string, name: string, hoursOld: number, finished: boolean): void => {
+  const path = join(dir, RUNS, name);
+  mkdirSync(path, { recursive: true });
+  if (finished) writeFileSync(join(path, "result.json"), "{}");
+  const at = Date.now() / 1000 - hoursOld * 3600;
+  utimesSync(path, at, at);
+};
+
 const run = (bench: Bench, script: Script): Promise<Ran> => {
   const state = join(bench.dir, "podman.json");
   const others =
@@ -160,6 +188,7 @@ const run = (bench: Bench, script: Script): Promise<Ran> => {
           .map((entry) => entry.name)
           .filter((name) => !left.containers.some((entry) => entry.name === name)),
         installedUnder: left.installedUnder,
+        runs: readdirSync(join(bench.dir, RUNS)),
       });
     });
   });
@@ -175,6 +204,9 @@ export const hostScripts = () =>
         writeFileSync(join(dir, "bin", name), text);
         chmodSync(join(dir, "bin", name), 0o755);
       }
+      for (let run = 0; run < FINISHED; run++) seedRun(dir, `finished-${run}`, 1, true);
+      seedRun(dir, WAITING, 2, false);
+      seedRun(dir, ABANDONED, 48, false);
       return { dir };
     },
     act: run,
