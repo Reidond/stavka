@@ -442,8 +442,15 @@ class StavkaGroups
     Print(order + ".", LogLevel.NORMAL);
     if (hq)
     {
-      if (command.kind == "select_hq_task" && command.valid) hq.Select(command);
-      else Result(command.id, "failed", "hq_mode_legacy_disabled");
+      if (command.kind != "select_hq_task" || !command.valid) { Result(command.id, "failed", "hq_mode_legacy_disabled"); return; }
+      hq.Select(command);
+      // A script error left Select before its answer. Without one the
+      // Commander sends the order again, and it would be carried out again.
+      if (!receipts.Contains(command.id))
+      {
+        Print("[Stavka] Order " + config.engineFaction + " " + command.id + " ended in a script error (above); answered as failed.", LogLevel.ERROR);
+        Result(command.id, "failed", "hq_native_refused");
+      }
       return;
     }
     if (command.kind == "select_hq_task") { Result(command.id, "failed", "invalid_or_unsupported_command"); return; }
