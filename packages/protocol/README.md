@@ -75,11 +75,12 @@ Added 2026-12-11, protocol version unchanged.
 | Event `type`                                                       | `group_control_returned`                 | The player let the squad go; it takes orders again                                                                                                                      |
 
 "Has" is decided by the addon (`StavkaGroups.PlayerHold`, `mods/Stavka/README.md`):
-a player in the group, a player controlling one of its characters, or a
-soldier of it recruited into a player's group. While it lasts the squad's
-order has failed with `control_lost`, every order to it fails with
-`group_not_controllable`, and `strength.current` counts its living soldiers
-wherever the player took them.
+a player in the group, or a player controlling one of its characters. While it
+lasts the squad's order has failed with `control_lost` and every order to it
+fails with `group_not_controllable`. A player who recruits a soldier does not
+have the squad: the squad keeps its order, and `strength.current` leaves that
+soldier out, with no `casualty` event, until the soldier comes back. An addon
+from before 2026-12-23 said `controllable: false` for that too.
 
 - An addon that was asked sends the row with `controllable: false` in the tick
   the takeover is seen, with a `group_control_lost` event, and resends the row
