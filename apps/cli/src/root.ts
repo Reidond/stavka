@@ -3,7 +3,7 @@ import {
   type OperatorEndpointKey,
   operatorEndpoints,
 } from "@stavka/operator-api";
-import { Command } from "effect/unstable/cli";
+import { Command } from "effect/cli";
 
 import { invocation, type OperatorCommand, type Page, PAGE_TITLES, PAGES } from "./command";
 import { EXIT_CODES } from "./failure";

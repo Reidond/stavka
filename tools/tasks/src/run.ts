@@ -1,5 +1,5 @@
 import { Console, Data, Effect, Stream } from "effect";
-import { ChildProcess } from "effect/unstable/process";
+import { ChildProcess } from "effect/process";
 
 /** One child process of a task: what to run, with which arguments, and where. */
 export interface ProcessCommand {

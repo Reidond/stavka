@@ -11,6 +11,11 @@ allowBuilds:
   msgpackr-extract: true
   workerd: true
 
+minimumReleaseAgeExclude:
+  - "@effect/platform-node-shared@4.2.2"
+  - "@effect/platform-node@4.2.2"
+  - effect@4.2.2
+
 overrides:
-  "@effect/platform-node-shared": 4.0.0-beta.107
+  "@effect/platform-node-shared": 4.2.2
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001

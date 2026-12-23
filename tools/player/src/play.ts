@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { Clock, Effect, Schema, type Scope } from "effect";
-import { ChildProcessSpawner } from "effect/unstable/process";
+import { ChildProcessSpawner } from "effect/process";
 
 import { NotReady, SkillFailed } from "./failure";
 import { type DoneStep, type Hand, type HandFailedOrNotReady, openHand } from "./hand";

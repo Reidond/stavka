@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { HttpApi, type HttpApiClient } from "effect/unstable/httpapi";
+import { HttpApi, type HttpApiClient } from "effect/http-api";
 
 import { OperatorApi } from "./api";
 
