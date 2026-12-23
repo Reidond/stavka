@@ -4,7 +4,7 @@
 // room. A model provider is never sent the address, and the debrief, which is
 // exported as Markdown, does not hold it, whoever wrote it; both say "the
 // owner". The same on the native commander seat, whose log is laid out apart.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { connect, sequence } from "../support/wire.ts";
@@ -16,7 +16,6 @@ import { seatConnect, seatTick } from "./seat.ts";
 
 /** Who the test's Access says the owner is (`support/stack-process.mjs`). */
 const ADDRESS = "owner@tear.test";
-const ISSUE = "https://github.com/Reidond/stavka/issues/210";
 
 type Act =
   | { readonly op: "connect"; readonly seat: boolean }
@@ -126,7 +125,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     for (const call of w.calls) {
       const sent = JSON.stringify(call.body);
       const at = sent.indexOf(ADDRESS);
-      if (at !== -1) knownBug("address-sent-to-the-model", { issue: ISSUE });
       assert(
         at === -1,
         "no-model-is-sent-the-owners-address",
@@ -144,7 +142,6 @@ export default test<Act, State, { stavka: typeof stack }>({
     const debrief = w.snapshots.stavka.debrief as { markdown?: unknown } | null;
     if (typeof debrief?.markdown !== "string") return;
     const named = debrief.markdown.split("\n").find((line) => line.includes(ADDRESS));
-    if (named !== undefined) knownBug("address-in-the-debrief", { issue: ISSUE });
     assert(
       named === undefined,
       "the-debrief-does-not-hold-the-owners-address",

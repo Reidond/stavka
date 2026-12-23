@@ -598,6 +598,8 @@ general is the only decider. No rules, no sergeants and no squad orders run.
 **The debrief** is written at mission end by `stavka/heavy` from the log: what
 the commander believed, what it ordered and why, where it was wrong, and how
 the fight turned. It is stored with the session and exported as Markdown.
+The model and the export read "the owner"; who that is stays on the session
+page.
 A squad session's log keeps apart orders carried out, replaced by a newer
 order, still open and failed, so the debrief does not call one the other.
 

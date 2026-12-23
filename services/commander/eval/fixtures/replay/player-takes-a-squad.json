@@ -2267,7 +2267,7 @@
               },
               {
                 "at_seconds": 0,
-                "text": "llm mode: granted by owner@example.com for 100 request(s)"
+                "text": "llm mode: granted by the owner for 100 request(s)"
               },
               {
                 "at_seconds": 18,
@@ -2474,7 +2474,7 @@
           "request_id": "60eabe85074d22c1:7:g2"
         }
       },
-      "b0ac01fe3b62594596ea19fadf42072c18592eb719b8b38f423e949318bbc990": {
+      "7f28ee6885d0577dc2688a4ab265b8c8437b855b273f500eff41e63aedd7de57": {
         "operation": "decide",
         "result": {
           "status": "failed",
@@ -2487,7 +2487,7 @@
   "expect": {
     "debrief": {
       "cause": "disconnected",
-      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 20 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): neutral\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## Decisions\n\n- **rule** (scheduled, applied): Rule commander (balanced): 4 order(s).\n  - defend_group g-a — Hold HQ with g-a. → open\n  - attack_group g-b — Take Farm with g-b. → failed (control_lost)\n  - attack_group g-c — Take Farm with g-c. → open\n  - spawn_group — Reinforce at HQ. → failed (reinforcement_limit)\n- **rule** (scheduled, applied): Rule commander (balanced): 1 order(s).\n  - spawn_group — Reinforce at HQ. → failed (reinforcement_limit)\n- **general** (scheduled, applied): Keep the farm attack going and clear its approach.\n  - sweep_group g-a — Clear the south approach to the farm. → unanswered\n  - rejected attack_group: group_not_controllable\n- **general** (scheduled, applied): g-b is back under command: send it to the town.\n  - attack_group g-b — Probe the town. → unanswered\n\n## Sergeants\n\n0 sergeant decisions.\n\n## Order outcomes\n\n- open: 2\n- failed: 3\n- unanswered: 2\n\n## Mode changes\n\n- g-b: a player took the squad; no orders to it until the player lets go\n- llm mode: granted by owner@example.com for 100 request(s)\n- g-b: the player let the squad go; the Commander orders it again\n- disconnected: server_shutdown\n",
+      "markdown": "# Debrief — conflict-arland (USSR)\n\nMap Arland, doctrine balanced, 20 s elapsed. Written from the decision log without a model.\n\n## Final state\n\n- HQ (obj-hq): friendly\n- Farm (obj-farm): neutral\n- Town (obj-town): enemy\n- Groups alive: 3; manpower left: 48\n\n## Decisions\n\n- **rule** (scheduled, applied): Rule commander (balanced): 4 order(s).\n  - defend_group g-a — Hold HQ with g-a. → open\n  - attack_group g-b — Take Farm with g-b. → failed (control_lost)\n  - attack_group g-c — Take Farm with g-c. → open\n  - spawn_group — Reinforce at HQ. → failed (reinforcement_limit)\n- **rule** (scheduled, applied): Rule commander (balanced): 1 order(s).\n  - spawn_group — Reinforce at HQ. → failed (reinforcement_limit)\n- **general** (scheduled, applied): Keep the farm attack going and clear its approach.\n  - sweep_group g-a — Clear the south approach to the farm. → unanswered\n  - rejected attack_group: group_not_controllable\n- **general** (scheduled, applied): g-b is back under command: send it to the town.\n  - attack_group g-b — Probe the town. → unanswered\n\n## Sergeants\n\n0 sergeant decisions.\n\n## Order outcomes\n\n- open: 2\n- failed: 3\n- unanswered: 2\n\n## Mode changes\n\n- g-b: a player took the squad; no orders to it until the player lets go\n- llm mode: granted by the owner for 100 request(s)\n- g-b: the player let the squad go; the Commander orders it again\n- disconnected: server_shutdown\n",
       "model": null,
       "rewritable": false,
       "status": "failed",
