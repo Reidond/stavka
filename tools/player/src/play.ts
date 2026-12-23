@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { Clock, Console, Effect, Schema, type Scope } from "effect";
-import { ChildProcessSpawner } from "effect/unstable/process";
+import { ChildProcessSpawner } from "effect/process";
 
 import { EYE_LOOKS, openEye } from "./eye";
 import { EyeFailed, NotReady, SkillFailed } from "./failure";

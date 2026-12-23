@@ -1,5 +1,5 @@
 import { Console, Effect, type FileSystem, type Path, type Scope } from "effect";
-import type { ChildProcessSpawner } from "effect/unstable/process";
+import type { ChildProcessSpawner } from "effect/process";
 
 import { measure } from "./eye";
 import { type Failure, SkillFailed, Usage } from "./failure";

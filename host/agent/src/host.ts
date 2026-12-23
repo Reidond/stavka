@@ -996,6 +996,15 @@ export const HostLive = Layer.effect(
         note("stale-containers", "warning", `stale: ${stale.map((c) => c.name).join(", ")}`);
       } else note("stale-containers", "ok", "none");
 
+      // The label `agent-update` builds the image with: two builds of one version differ in it.
+      const commit = managed.find((container) => container.name === settings.agentContainer)
+        ?.labels["stavka.commit"];
+      note(
+        "agent",
+        "ok",
+        `version ${AGENT_VERSION}, ${commit === undefined ? "commit not known" : `commit ${commit.slice(0, 12)}`}`,
+      );
+
       const serverInfo = managed.find((container) => container.name === server);
       if (version._tag === "Success") {
         if (serverInfo === undefined) {
