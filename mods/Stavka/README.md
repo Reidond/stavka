@@ -1610,9 +1610,23 @@ as a `STUCK` is, below), the delivery ends at that second: `unreachable` on
 the way to the site, `stuck` on the way to a load. The game orders the crew out
 as it reports it, so another try from there would cost a whole boarding first.
 
-**A jammed truck.** The game spawns every starting vehicle facing north,
-wherever its place is, so at some headquarters the truck starts nose against a
-house or a wall. The driver AI backs off a few metres, drives into it again,
+**The way out.** The game spawns every starting vehicle facing north, wherever
+its place is, and a truck that delivered stands as it parked. Turning round
+there takes the driver AI most of a minute, and at some headquarters, nose
+against a house or a wall, it never got away. So once per delivery, before the
+crew walks to the truck or boards, an empty truck that faces more than about 45
+degrees away from its way is turned on the spot (`Face`). The way is the
+cheapest one over the same grid, read around the truck, towards the site or the
+load base, with open ground three times as dear as road, as the driver AI goes;
+the truck faces the farthest point of it within 24 m in a clear line. It is not
+turned while anybody is in it, when it lies on its side, while a player is within 300 m who could see it,
+or when it would not stand clear of everything by half a metre. The grid takes
+one frame of 30 to 80 ms per delivery. Logged: `the empty truck at <pos> is
+turned from <n> to <m> degrees, its way out`, or `the truck at <pos> starts as
+it stands: <why>`.
+
+**A jammed truck.** Elsewhere too a truck can stand nose against something. The
+driver AI backs off a few metres, drives into it again,
 and soon the stock `STUCK` orders the crew out. A crewed truck on its way, more
 than 60 m from its goal, that stands still for 8 s or stays within 8 m of one
 place for 45 s therefore gets a Move to a point 15 m behind it (11 m, or up to
@@ -1620,9 +1634,13 @@ place for 45 s therefore gets a Move to a point 15 m behind it (11 m, or up to
 to, and then the same drive order again. From the second try on it drives to a
 road in between (the nearest road point at least 20 m off, 40 and 60 m on
 later tries), since its own way to the goal may lead back into the same place.
-These are the game's Move waypoints; nothing else moves the truck. Six tries,
+These are the game's Move waypoints; but for the turn above nothing else moves
+the truck. Six tries,
 12 s apart at least, counted afresh once it is 60 m clear; then the delivery
-ends `stuck`. Each is logged: `the truck is jammed at <pos>, ...; backing off
+ends `stuck`. The game does not call a truck on its side, in water or without
+wheels destroyed. So one that ended `stuck` twice within 20 m of one place, for
+any reason, is left alone (`no_truck`: no Establish is offered) until it stands
+more than 20 m from there. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
 A parked truck needs about 10 s to start: the driver plans its way, releases

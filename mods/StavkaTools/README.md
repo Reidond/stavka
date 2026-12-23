@@ -757,7 +757,9 @@ case; the head of `StavkaHqLogisticsSmoke.c` lists them. With `income` the game'
 regular supplies arrive during the load at the headquarters: its receipt must be
 ok and the truck drive on. With `gift` the supplies that arrive are nobody's: that
 delivery must end, the marker be logged and another Establish be offered (about
-eight minutes).
+eight minutes). With `flipped` the truck lies on its roof: after two stuck
+deliveries nothing may be offered until it stands somewhere else (about half an
+hour; give it `-stavkaSmokeMinutes 45`).
 
 ## Seize tasks a player commander leaves
 

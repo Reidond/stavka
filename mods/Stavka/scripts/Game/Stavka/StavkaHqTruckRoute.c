@@ -10,7 +10,8 @@
 // cell outwards, neighbours join when both lie on the mesh and a navmesh ray
 // between them is clear. A truck parks on the ring around the HQ point, so a
 // ring (almost) none of which joins a road has no way in, and it parks only
-// where the ring joins one.
+// where the ring joins one. Read around a place a truck stands on, the same
+// grid gives its way out of there (Out).
 class StavkaHqSiteWay
 {
   static const string NAVMESH = "BTRlike";
@@ -24,6 +25,12 @@ class StavkaHqSiteWay
   static const float RING_MAX = 28;
   // The least share of the ring's navmesh cells that must join a road.
   static const float RING_SHARE = 0.1;
+  // Off the road a metre costs the driver AI this much more, and the rest of
+  // the way beyond the grid is this much longer than a straight line. With both
+  // the way out was the driver's own at 8 of 8 headquarters.
+  static const float ROUGH = 3;
+  static const float REST = 1.3;
+  static const float OUT_METRES = 24;
 
   vector at;
   // 1: a way in; 2: no road near enough to tell; 0: not judged yet; -1: none.
@@ -61,13 +68,12 @@ class StavkaHqSiteWay
     return all;
   }
 
-  void Judge(notnull AIPathfindingComponent paths)
+  // The grid's cells and their marks, 0: off the mesh, 1: on it, 2: a road's.
+  // The road cells are listed too.
+  protected void Read(notnull AIPathfindingComponent paths, notnull array<vector> spots, notnull array<int> marks, notnull array<int> roads)
   {
     BaseWorld world = GetGame().GetWorld();
     int side = HALF * 2 + 1;
-    array<vector> spots = {};
-    // 0: off the mesh, 1: on it, 2: on it and joined to a road.
-    array<int> marks = {};
     for (int a = 0; a < side; a++)
     {
       for (int b = 0; b < side; b++)
@@ -81,8 +87,17 @@ class StavkaHqSiteWay
         spots.Insert(snapped);
       }
     }
+    RoadCells(side, marks, roads);
+  }
+
+  void Judge(notnull AIPathfindingComponent paths)
+  {
+    int side = HALF * 2 + 1;
+    array<vector> spots = {};
+    // From here on 2 is: joined to a road.
+    array<int> marks = {};
     array<int> open = {};
-    RoadCells(side, marks, open);
+    Read(paths, spots, marks, open);
     int starts = open.Count();
     array<int> stepA = {1, -1, 0, 0, 1, 1, -1, -1};
     array<int> stepB = {0, 0, 1, -1, 1, -1, 1, -1};
@@ -138,6 +153,95 @@ class StavkaHqSiteWay
       best = park;
     }
     return best;
+  }
+
+  // The point to face for the drive from here to the goal: the farthest one
+  // within OUT_METRES in a clear line on the cheapest way there over the grid.
+  // Zero: no way.
+  vector Out(notnull AIPathfindingComponent paths, vector goal)
+  {
+    int side = HALF * 2 + 1;
+    array<vector> spots = {};
+    array<int> marks = {};
+    array<int> roads = {};
+    Read(paths, spots, marks, roads);
+    int start = -1;
+    float nearest = CELL * 3;
+    array<float> costs = {};
+    array<int> back = {};
+    array<bool> queued = {};
+    foreach (int index, vector spot : spots)
+    {
+      costs.Insert(float.MAX);
+      back.Insert(-1);
+      queued.Insert(false);
+      if (marks[index] == 0 || vector.DistanceXZ(spot, at) >= nearest) continue;
+      nearest = vector.DistanceXZ(spot, at);
+      start = index;
+    }
+    if (start < 0) return vector.Zero;
+    costs[start] = 0;
+    array<int> open = {};
+    open.Insert(start);
+    array<int> stepA = {1, -1, 0, 0, 1, 1, -1, -1};
+    array<int> stepB = {0, 0, 1, -1, 1, -1, 1, -1};
+    vector hit;
+    for (int next = 0; next < open.Count(); next++)
+    {
+      int cell = open[next];
+      queued[cell] = false;
+      for (int m = 0; m < 8; m++)
+      {
+        int besideA = cell / side + stepA[m];
+        int besideB = cell % side + stepB[m];
+        if (besideA < 0 || besideB < 0 || besideA >= side || besideB >= side) continue;
+        int beside = besideA * side + besideB;
+        if (marks[beside] == 0) continue;
+        float cost = vector.Distance(spots[cell], spots[beside]);
+        if (marks[cell] != 2 || marks[beside] != 2) cost *= ROUGH;
+        cost += costs[cell];
+        if (cost >= costs[beside] || !paths.RayTrace(spots[cell], spots[beside], hit)) continue;
+        costs[beside] = cost;
+        back[beside] = cell;
+        if (queued[beside]) continue;
+        queued[beside] = true;
+        open.Insert(beside);
+      }
+    }
+    // Out over the edge that is best for a goal beyond it, else to the goal.
+    float reach = CELL * HALF;
+    bool beyond = Math.AbsFloat(goal[0] - at[0]) > reach || Math.AbsFloat(goal[2] - at[2]) > reach;
+    int last = -1;
+    float least = float.MAX;
+    foreach (int i, vector end : spots)
+    {
+      if (costs[i] == float.MAX) continue;
+      float total = vector.DistanceXZ(end, goal);
+      if (beyond)
+      {
+        int endA = i / side;
+        int endB = i % side;
+        if (endA > 0 && endB > 0 && endA < side - 1 && endB < side - 1) continue;
+        total = total * REST + costs[i];
+      }
+      if (total >= least) continue;
+      least = total;
+      last = i;
+    }
+    array<int> line = {};
+    while (last >= 0 && last != start)
+    {
+      line.Insert(last);
+      last = back[last];
+    }
+    vector exit = vector.Zero;
+    for (int j = line.Count() - 1; j >= 0; j--)
+    {
+      vector ahead = spots[line[j]];
+      if (vector.DistanceXZ(ahead, at) > OUT_METRES || !paths.RayTrace(spots[start], ahead, hit)) break;
+      exit = ahead;
+    }
+    return exit;
   }
 
   // The cells roads run through, on the mesh: marked joined and queued.

@@ -4,7 +4,7 @@
 //   -stavkaSmoke 1 -stavkaSmokeHqLogistics 1
 //   [-stavkaSmokeHqFaction US|USSR]   (default USSR)
 //   [-stavkaSmokeMinutes N]           (default 45; the wall on world time)
-//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift]   (one case run, below)
+//   [-stavkaSmokeHqLogisticsCase cancel|release|killed|tools|stays|far|income|gift|flipped]   (one case run, below)
 // on Conflict HQ Commander (worlds/MP/CTI_Campaign_HQC_Eden.ent). No network,
 // credentials, model or players.
 //
@@ -96,6 +96,10 @@
 //   gift     FORCED: the same, but the supplies that arrive are nobody's. That
 //            delivery must end and the run be marked as no evidence, and then
 //            another Establish be offered. The run ends there.
+//   flipped  FORCED: the truck is put on its roof before its crew boards it.
+//            At most two deliveries may end stuck with it; then no Establish
+//            may be offered until the truck stands on its wheels somewhere
+//            else, and one must be offered after that. The run ends there.
 //
 // The result is $profile:stavka-hq-logistics-smoke-result.json.
 class StavkaHqLogisticsSmoke
@@ -245,7 +249,7 @@ class StavkaHqLogisticsSmoke
     string minutes;
     if (System.GetCLIParam("stavkaSmokeMinutes", minutes) && minutes.ToInt() > 0) wall = minutes.ToInt() * 60;
     string named;
-    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift")) caseName = named;
+    if (System.GetCLIParam("stavkaSmokeHqLogisticsCase", named) && (named == "cancel" || named == "release" || named == "killed" || named == "tools" || named == "stays" || named == "far" || named == "income" || named == "gift" || named == "flipped")) caseName = named;
     if (caseName == "income" || caseName == "gift") StavkaHqLogistics.s_StavkaBrings = caseName;
     StavkaHqLogistics.s_StavkaFar = caseName == "far";
     // Observers only: the game's own events, read for the case's evidence.
@@ -357,6 +361,7 @@ class StavkaHqLogisticsSmoke
       else if (caseName == "killed") KilledStep(now);
       else if (caseName == "tools") ToolsStep(now);
       else if (caseName == "income" || caseName == "gift") LoadStep(now);
+      else if (caseName == "flipped") FlippedStep(now);
       else ReleaseStep(now);
       return;
     }
@@ -491,6 +496,7 @@ class StavkaHqLogisticsSmoke
       WireCheck(now);
       if (caseName == "release" && !build.truck && ReleaseTrigger(build, now)) return;
       if (caseName == "far" && FarStep(build, now)) return;
+      if (caseName == "flipped" && FlippedTrigger(now)) return;
       if (!build.truck)
       {
         Late(now, MOVING_SECONDS, engine + ": the truck reaches the site and construction takes it");
@@ -971,6 +977,97 @@ class StavkaHqLogisticsSmoke
     caseClosed = true;
     CaseCheck(option != null, "another Establish is offered after it", Math.Round(now - caseEndedAt).ToString() + " s");
     Finish("case gift");
+  }
+
+  // Longer than construction waits after a failed task before it offers again.
+  static const float QUIET_SECONDS = 390;
+  static const float OFFERED_SECONDS = 90;
+  int flippedEnds;
+  bool flippedRighted;
+
+  bool FlippedTrigger(float now)
+  {
+    string stage;
+    IEntity vehicle;
+    SCR_AIGroup group;
+    AIWaypoint current;
+    bool crewed, offered;
+    array<AIWaypoint> held = {};
+    if (!StavkaHqLogistics.Drive(engine, taskId, stage, vehicle, group, current, crewed, offered, held) || !vehicle || crewed) return false;
+    caseTriggered = true;
+    caseAt = now;
+    caseTruck = vehicle;
+    FlippedPut(vehicle.GetOrigin(), 180);
+    return true;
+  }
+
+  // The truck there, at that roll: 0 on its wheels, 180 on its roof.
+  void FlippedPut(vector place, float roll)
+  {
+    vector put[4];
+    Math3D.AnglesToMatrix(Vector(caseTruck.GetYawPitchRoll()[0], 0, roll), put);
+    put[3] = place + vector.Up * 0.5;
+    if (roll != 0) put[3] = place + vector.Up * 3;
+    BaseGameEntity.Cast(caseTruck).Teleport(put);
+    caseTruck.GetPhysics().SetVelocity("0 -0.1 0");
+    Print("[StavkaHqLogisticsSmoke] case flipped: FORCED: the truck is put at " + place.ToString() + " with roll " + roll.ToString() + ".", LogLevel.WARNING);
+  }
+
+  void FlippedStep(float now)
+  {
+    if (!caseTruck || !bridge || !bridge.hq) { caseClosed = true; CaseCheck(false, "the truck and the seat stay"); Finish("case flipped"); return; }
+    if (Open())
+    {
+      taskId = Open().taskId;
+      caseEndedAt = -1;
+      if (flippedRighted || flippedEnds >= 2 || now - caseAt > MOVING_SECONDS)
+      {
+        caseClosed = true;
+        CaseCheck(false, "at most two deliveries are tried with a truck on its roof", flippedEnds.ToString() + " ended, " + taskId + " is open");
+        Finish("case flipped");
+      }
+      return;
+    }
+    if (caseEndedAt < 0)
+    {
+      caseEndedAt = now;
+      caseAt = now;
+      flippedEnds++;
+      StavkaHqBuild build = StavkaHqConstructionChecks.Build(engine, taskId);
+      string how = "gone";
+      if (build) how = build.doneWhy + " (" + build.doneDetail + ")";
+      Print("[StavkaHqLogisticsSmoke] case flipped: " + taskId + " ended " + how + ", number " + flippedEnds.ToString() + ", the truck's roll is " + Math.Round(caseTruck.GetYawPitchRoll()[2]).ToString() + ".", LogLevel.NORMAL);
+      return;
+    }
+    StavkaHqOption option = Establish(bridge.hq);
+    if (flippedRighted)
+    {
+      if (!option && now - caseAt <= OFFERED_SECONDS) return;
+      caseClosed = true;
+      CaseCheck(option != null, "back on its wheels somewhere else, the truck is used again", Math.Round(now - caseAt).ToString() + " s");
+      Finish("case flipped");
+      return;
+    }
+    if (option && flippedEnds < 2 && caseNext != option.id + taskId)
+    {
+      caseNext = option.id + taskId;
+      wire.Queue("hq-logistics-smoke-" + engine + "-flipped-" + flippedEnds.ToString(), option.id, bridge.hq.revision);
+      return;
+    }
+    if (option && flippedEnds >= 2)
+    {
+      caseClosed = true;
+      CaseCheck(false, "after two stuck ends no Establish is offered for a truck on its roof", option.id + " after " + Math.Round(now - caseEndedAt).ToString() + " s");
+      Finish("case flipped");
+      return;
+    }
+    if (now - caseEndedAt <= QUIET_SECONDS) return;
+    CaseCheck(flippedEnds == 2, "after two stuck ends no Establish is offered for a truck on its roof", flippedEnds.ToString() + " ends, none offered for " + Math.Round(now - caseEndedAt).ToString() + " s");
+    vector place;
+    SCR_WorldTools.FindEmptyTerrainPosition(place, caseTruck.GetOrigin() + Vector(40, 0, 0), 15, 6);
+    FlippedPut(place, 0);
+    flippedRighted = true;
+    caseAt = now;
   }
 
   // One charge of the catalog price, the one it had when the case began.
