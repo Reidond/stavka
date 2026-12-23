@@ -867,7 +867,7 @@ longer keeps.
 
 **Receipts.** `command_results` entries carry `command_id`, a `status` of
 `accepted`, `completed` or `failed`, and a `reason` on failure such as
-`invalid_position`, `reinforcement_limit`, `group_not_controllable`,
+`invalid_position`, `reinforcement_limit`, `ai_limit`, `group_not_controllable`,
 `destination_not_reached`, `native_capture_is_engine_owned` or `control_lost`
 (a player took the squad). A `select_hq_task` fails with `hq_revision_stale`,
 `hq_option_unavailable`, `hq_seat_held_by_player`, `hq_native_refused` or
@@ -937,11 +937,16 @@ owner, 2026-12-22: the published addon holds only the product.*
 ### Direct squads: what the backend can rely on
 
 - **Squads and manpower.** Squads are spawned from an allowlist of native
-  prefabs. Each costs six manpower, under a group cap (default 12, maximum 20:
-  the server stops at 128 AI characters, and 20 squads of six leave eight for
-  the mission's own). A spawn that ends in a failed receipt deletes its squad
-  and returns the six. A squad that is still forming up takes no order: it fails
-  with `group_initializing`.
+  prefabs. Each costs six manpower, under a group cap (default 12, maximum 20).
+  A spawn that ends in a failed receipt deletes its squad and returns the six. A
+  squad that is still forming up takes no order: it fails with
+  `group_initializing`.
+- **Room for players' soldiers.** The engine stops at 128 active AI, and then
+  refuses the soldiers a player asks for at a barracks. No squad appears that
+  would take the commander's soldiers above half of that limit (ten whole squads
+  of six) or all active AI above 90% of it, the rule of the native seat's squads
+  below. Such a spawn fails with `ai_limit`, and the group cap on the wire is
+  then the number of squads there are, so the Commander does not ask for more.
 - **Income.** Every campaign base the faction holds, its headquarters
   included, returns one manpower a minute, never above the manpower the mission
   started with (48 by default). With the Commander's reserve of 12 that is six
