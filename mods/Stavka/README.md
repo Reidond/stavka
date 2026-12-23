@@ -1135,6 +1135,27 @@ These are the game's Move waypoints; nothing else moves the truck. Six tries,
 ends `stuck`. Each is logged: `the truck is jammed at <pos>, ...; backing off
 <n> m, then on [by the road at <pos>] (try <n> of 6)`.
 
+A parked truck needs about 10 s to start: the driver plans its way, releases
+the handbrake and starts the engine first. So after every drive order, the ones
+of a back-off too, standing still is no jam until the truck has moved 1 m or
+20 s have passed. A truck that has still not moved by then gets the same order
+once more, and only after that a back-off. Before this rule the 8 s ran out as
+the truck pulled away, and nearly every delivery began with a needless back-off:
+a turn on the spot that at some headquarters was a jam of its own.
+
+When a boarding ended on the leader alone (below), a soldier left behind on foot
+follows the same order on his own. When he gets stuck, the game ends the order
+for the whole squad, and the truck stops wherever it is. More than 60 m from
+the goal it therefore gets the same order again at once: `the game ended the
+drive order <n> m from the goal; the same drive order again`. A soldier who is
+stuck for good would end that one too, some 9 s later. The game moves a group in
+parts, each vehicle's crew and those on foot, and only the last end the order,
+so from then on he follows as one of the truck's crew
+(`AIGroupMovementComponent.MoveAgentToHandler`, as the game does when a soldier
+gets in) until the drive is over. The 120 s without progress below still bound
+this. Nearer than that, a truck that stands 6 s
+without an order and without having arrived is stalled at once, not after 120 s.
+
 A delivery that cannot happen is reported once per task
 (`StavkaHqConstruction.TruckUnavailable`) with one of `no_truck`, `no_squad`,
 `no_supplies`, `unreachable` (the game's path finding has no way to the site),
