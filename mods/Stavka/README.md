@@ -1322,7 +1322,8 @@ The same reading says where on the ring the truck may park. The spot 20 m from
 the point on the truck's own side can lie on a ledge although the rest of the
 ring joins a road: every drive to one such site ended `UNREACHABLE`, at the
 foot of the ledge or hundreds of metres before it. The truck then makes for
-the nearest place that joins a road, 16 to 24 m from the point, and the log
+the nearest place that joins a road, 16 to 24 m from the point, to within 4 m
+as with a second parking approach, and the log
 says so: `no way for the truck to <spot>, 20 m from the HQ point on its own
 side; it parks at <place>`.
 

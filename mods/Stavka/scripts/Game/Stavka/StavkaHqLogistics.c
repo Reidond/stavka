@@ -856,7 +856,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       else
       {
         delivery.loadBase = null;
-        DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+        DriveToPark(delivery);
       }
       return;
     }
@@ -952,7 +952,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       delivery.retries = 0;
       // The load is over: the reason ends with it (progressAt untouched).
       if (delivery.why == "loading") delivery.why = "-";
-      DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+      DriveToPark(delivery);
       return;
     }
 
@@ -1061,7 +1061,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     delivery.loadBase = null;
-    DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+    DriveToPark(delivery);
   }
 
   // Why the squad may not be given an order now, or "": the lease is still
@@ -1954,8 +1954,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
   }
 
   // Where the truck parks: PARK_OFFSET from the HQ point, toward the truck, or
-  // the nearest place to that which it can get to (StavkaHqSiteWay.Park).
-  protected vector ParkPoint(StavkaHqDelivery delivery)
+  // the nearest place to that which it can get to (StavkaHqSiteWay.Park). Such
+  // a place may lie nearer to the edges of the parking band than PARK_TOLERANCE,
+  // so the truck goes exactly there.
+  protected void DriveToPark(StavkaHqDelivery delivery, bool exact = false)
   {
     vector away = delivery.truck.GetOrigin() - delivery.placePos;
     away[1] = 0;
@@ -1964,10 +1966,16 @@ class StavkaHqLogistics : StavkaHqTruckSource
     vector point = delivery.placePos + away * PARK_OFFSET;
     point[1] = GetGame().GetWorld().GetSurfaceY(point[0], point[2]);
     StavkaHqSiteWay way = SiteWay(delivery.placePos);
-    if (!way) return point;
-    vector park = way.Park(point);
-    if (park != point) Print(string.Format("[Stavka] Logistics: %1 task %2: no way for the truck to %3, %4 m from the HQ point on its own side; it parks at %5.", delivery.faction, delivery.taskId, point, PARK_OFFSET, park), LogLevel.NORMAL);
-    return park;
+    vector park = point;
+    if (way) park = way.Park(point);
+    if (park != point)
+    {
+      exact = true;
+      Print(string.Format("[Stavka] Logistics: %1 task %2: no way for the truck to %3, %4 m from the HQ point on its own side; it parks at %5.", delivery.faction, delivery.taskId, point, PARK_OFFSET, park), LogLevel.NORMAL);
+    }
+    float radius = PARK_TOLERANCE;
+    if (exact) radius = ALT_COMPLETION;
+    DriveTo(delivery, "to_site", park, radius, exact);
   }
 
   // Stopped on top of the HQ point: up to two moves clear of it, then given
@@ -1984,7 +1992,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + string.Format(": the truck stopped %1 m from the HQ point; move %2 of 2 clear of it.", fromPoint, delivery.reparks), LogLevel.WARNING);
     // Exactly to the point: within PARK_TOLERANCE of it the truck already
     // stands, and the move would end where it began.
-    DriveTo(delivery, "to_site", ParkPoint(delivery), ALT_COMPLETION, true);
+    DriveToPark(delivery, true);
   }
 
   // The parking standstill starts again from nothing.
