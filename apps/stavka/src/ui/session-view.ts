@@ -10,6 +10,7 @@ import {
   type MatchDetail,
   type ModelPause,
   type ReceiptEntry,
+  type Refusal,
   type SessionDetail,
   type SessionSummary,
   type UnmatchedReceipt,
@@ -44,6 +45,10 @@ const HQ_GRANT_WINDOW =
 /** While no model answers, the bridge lends the seat and keeps asking (the same section of `mods/Stavka/README.md`). */
 const HQ_LENT =
   "The seat is lent to the game's AI commander: Stavka takes it back under the same grant once a model answers.";
+
+/** What the addon does with a native seat when the Commander gives it nothing usable (the same section). */
+const HQ_LENT_BY_ADDON =
+  "The addon lends the seat to the game's AI commander after three failed requests, and takes it back under the same grant once the Commander answers it again.";
 
 /**
  * A game that ticks every second or two and has been silent for this long has
@@ -438,7 +443,13 @@ export const hqControl = (
   detail: {
     readonly summary: Pick<
       SessionSummary,
-      "mode" | "grant" | "mission_ended" | "connected" | "mission_epoch" | "last_tick_at_ms"
+      | "mode"
+      | "grant"
+      | "mission_ended"
+      | "refusal"
+      | "connected"
+      | "mission_epoch"
+      | "last_tick_at_ms"
     >;
     readonly hq?: HqState | undefined;
     readonly decisions: ReadonlyArray<Pick<DecisionEntry, "id">>;
@@ -460,6 +471,10 @@ export const hqControl = (
       detail: null,
       tone: "muted",
     };
+  if (summary.refusal !== undefined)
+    return isBuiltAgain(summary.refusal)
+      ? { ...TICK_REFUSED_CONTROL, detail: HQ_LENT_BY_ADDON }
+      : REFUSED_CONTROL;
   if (!summary.connected)
     return {
       word: "LAST KNOWN",
@@ -480,8 +495,7 @@ export const hqControl = (
     return {
       word: "SILENT",
       text: "The game sends no ticks: its own AI commander may have the seat.",
-      detail:
-        "The addon lends the seat to the game's AI commander after three failed requests, and takes it back under the same grant once the Commander answers it again.",
+      detail: HQ_LENT_BY_ADDON,
       tone: "warn",
     };
   if (summary.mode === "llm")
@@ -530,12 +544,31 @@ export const hqControl = (
   };
 };
 
+/** A tick the app could not read is the one refusal the addon does not stop on: it builds the tick again. */
+const isBuiltAgain = (refusal: Refusal): boolean => refusal.undecoded && refusal.call === "tick";
+
+/** Who commands a game that was refused: nobody, its addon has stopped. */
+const REFUSED_CONTROL = {
+  word: "REFUSED",
+  text: "The game was refused and its addon has stopped.",
+  detail: null,
+  tone: "warn",
+} as const;
+
+/** The same while the addon still tries: nobody until a tick is accepted. */
+const TICK_REFUSED_CONTROL = {
+  word: "TICK REFUSED",
+  text: "The game's last tick was refused; it gets no new orders until one is accepted.",
+  detail: null,
+  tone: "warn",
+} as const;
+
 /**
- * Who holds control of a squad session: the mode while it is live. An ended
- * or disconnected session never claims live control, as in `hqControl`.
+ * Who holds control of a squad session: the mode while it is live. An ended,
+ * refused or disconnected session never claims live control, as in `hqControl`.
  */
 export const squadControl = (
-  summary: Pick<SessionSummary, "mode" | "mission_ended" | "connected">,
+  summary: Pick<SessionSummary, "mode" | "mission_ended" | "refusal" | "connected">,
 ): {
   readonly word: string;
   readonly text: string;
@@ -544,6 +577,8 @@ export const squadControl = (
 } => {
   if (summary.mission_ended)
     return { word: "ENDED", text: "Mission ended.", detail: null, tone: "muted" };
+  if (summary.refusal !== undefined)
+    return isBuiltAgain(summary.refusal) ? TICK_REFUSED_CONTROL : REFUSED_CONTROL;
   if (!summary.connected)
     return { word: "LAST KNOWN", text: "Disconnected; not live.", detail: null, tone: "muted" };
   switch (summary.mode) {
@@ -991,8 +1026,8 @@ export const UNMATCHED_EXPLANATION =
 
 /** One thing the owner should know about why no model, or not every model, is playing. */
 export interface PauseNotice {
-  readonly kind: "disconnected" | "grant" | "degraded" | "sergeants";
-  /** `error` when a key was rejected: nothing recovers until the operator acts. */
+  readonly kind: "refused" | "disconnected" | "grant" | "degraded" | "sergeants";
+  /** `error` when a key was rejected, or the game: nothing recovers until the operator acts. */
   readonly tone: "alert" | "error";
   readonly title: string;
   /** The Commander's own word for the cause, where the title says it in other words. */
@@ -1036,12 +1071,11 @@ const UNAUTHENTICATED = "unauthenticated";
  * Why no model plays a running mission although a grant was given, for the
  * war room and `stavka session show`: the grant ran out, or does not cover
  * this mission. `null` while a model may decide, without a grant (the strip's
- * own state), and for a session that is not live.
+ * own state), and for a session that is not live or was refused.
  */
 export const grantNotice = (summary: SessionSummary, now: number): PauseNotice | null => {
   const { grant } = summary;
-  if (grant === null || summary.mode !== "rule" || summary.mission_ended || !summary.connected)
-    return null;
+  if (grant === null || summary.mode !== "rule" || !modeIsNow(summary)) return null;
   const standing = grantStanding(grant, now);
   if (standing === "live" || standing === "ending") return null;
   const lasting =
@@ -1068,12 +1102,42 @@ export const grantNotice = (summary: SessionSummary, now: number): PauseNotice |
 };
 
 /**
+ * That the last call of the game was refused, and what the owner does about it,
+ * by whether the addon has stopped on it. `null` while the game is accepted.
+ */
+export const refusalNotice = (summary: Pick<SessionSummary, "refusal">): PauseNotice | null => {
+  const { refusal } = summary;
+  if (refusal === undefined) return null;
+  const lasting = `The Commander answered its ${refusal.call} with HTTP ${refusal.status}: ${refusal.message}. ${
+    isBuiltAgain(refusal)
+      ? "The addon builds the tick again by itself, at least once a minute. A refusal that stays means a script error on the game server, or a build of the addon that does not fit this deployment: look at the server's log first. If nothing changes within a few minutes, restart the game server; that ends the running match."
+      : `The addon stops on that and does not connect again by itself. Restart the game server; that ends the running match. ${
+          refusal.status === 409
+            ? "If it is refused again, another server plays under this session id, or the clock of the host went back."
+            : "If it is refused again, install the build of the addon that fits this deployment."
+        }`
+  }`;
+  return {
+    kind: "refused",
+    tone: "error",
+    title: `The game was refused at ${dateTime(refusal.refused_at_ms)}`,
+    reason: null,
+    text: lasting,
+    lasting,
+    retry: "",
+    until_ms: null,
+    action: { label: "Open Host", opens: "host" },
+  };
+};
+
+/**
  * That the game server of a running mission stopped reporting, for the war
  * room and `stavka session show`: everything they show is then its last
- * report. `null` for a live session and for an ended mission.
+ * report. `null` for a live session, for an ended mission, and for a game that
+ * was refused: that server did report.
  */
 export const disconnectedNotice = (summary: SessionSummary, now: number): PauseNotice | null => {
-  if (summary.connected || summary.mission_ended) return null;
+  if (summary.connected || summary.mission_ended || summary.refusal !== undefined) return null;
   const lasting = "This is the last state it reported. The Host page says whether the server runs.";
   const since =
     summary.last_tick_at_ms === null
@@ -1162,6 +1226,14 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
   }
   return notices;
 };
+
+/** The link of a session whose last game call was refused, whatever else is known of it. */
+export const REFUSED = "Refused";
+
+/** Whether the mode is who commands now, and not who did last. */
+export const modeIsNow = (
+  summary: Pick<SessionSummary, "mission_ended" | "connected" | "refusal">,
+): boolean => summary.connected && !summary.mission_ended && summary.refusal === undefined;
 
 /** Under the title of a match's timeline: what of it is not there; `null` when all of it is. */
 export const timelineGapText = ({ timeline }: Pick<MatchDetail, "timeline">): string | null =>

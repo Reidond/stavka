@@ -12,6 +12,7 @@ import {
   type DecisionPage,
   type EndMissionRequest,
   type ForgottenSession,
+  type GameCall,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
   type GrantRequest,
@@ -23,10 +24,13 @@ import {
   type ModelPause,
   type ReceiptEntry,
   type ReceiptOrder,
+  type Refusal,
   type RewriteDebriefRequest,
   type SessionDetail,
   type SessionNote,
   type SessionSummary,
+  type StoppedSession,
+  type UndecodedCall,
   UNMATCHED_RECEIPT_LIMIT,
   type UnmatchedReceipt,
 } from "@stavka/commander-api";
@@ -116,7 +120,7 @@ import {
 } from "../brain/timeline";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
-import { Alarm, Background, RegistrySink, Time } from "../services";
+import { Alarm, Background, RegistrySink, Time, Transaction } from "../services";
 import { epochAhead, unaddressable } from "./guard";
 import {
   type Assignment,
@@ -128,6 +132,7 @@ import {
   emptyTactical,
   emptyWorld,
   type Forgotten,
+  grantCanPay,
   groupIdOf,
   type GroupMemory,
   type KeptMatch,
@@ -200,9 +205,13 @@ export interface SessionEngineShape {
   readonly map: (body: MapRequest) => Effect.Effect<Acknowledgement, EngineError>;
   readonly tick: (body: TickRequest) => Effect.Effect<TickResponse, EngineError>;
   readonly disconnect: (body: DisconnectRequest) => Effect.Effect<Acknowledgement, EngineError>;
+  /** The app refused this call of the game: it is not a message of protocol v1. */
+  readonly undecoded: (call: UndecodedCall) => Effect.Effect<Acknowledgement, EngineError>;
   readonly getSession: Effect.Effect<SessionDetail, EngineError>;
   readonly grantAi: (request: GrantRequest) => Effect.Effect<SessionSummary, EngineError>;
   readonly revokeAi: Effect.Effect<SessionSummary, EngineError>;
+  /** "Stop all AI" for this session: a revoke, and `null` when there was no live grant to end. */
+  readonly stopAi: Effect.Effect<StoppedSession | null, EngineError>;
   readonly setMode: (mode: "rule" | "llm") => Effect.Effect<SessionSummary, EngineError>;
   readonly getDebrief: Effect.Effect<Debrief, EngineError>;
   /** A page of the whole log of decisions, or of commands: `getSession` holds only the newest. */
@@ -230,6 +239,8 @@ export class SessionEngine extends Context.Service<SessionEngine, SessionEngineS
 ) {}
 
 const ACK: Acknowledgement = { protocol_version: 1, accepted: true };
+const undecodedMessage = (call: GameCall): string =>
+  `the ${call} is not a protocol v1 message this deployment knows`;
 const OPEN: ReadonlyArray<CommandRecord["status"]> = ["queued", "sent", "accepted"];
 const MISSION_ENDED = "mission_ended";
 /** A debrief written because the session went away, not because the mission ended. */
@@ -460,14 +471,42 @@ export const makeSessionEngine = Effect.gen(function* () {
   const alarm = yield* Alarm;
   const background = yield* Background;
   const registry = yield* RegistrySink;
+  const transaction = yield* Transaction;
   const settings = yield* CommanderConfig;
   const lock = yield* Semaphore.make(1);
 
-  /** State changes are serialized; model calls happen outside the lock. */
-  const locked = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-    Semaphore.withPermit(lock)(effect);
-
   let mapCache: MapIndex | null | undefined;
+  /** The summary the operation that holds the lock wants in the registry. */
+  let toPublish: SessionSummary | null = null;
+
+  /**
+   * One storage transaction, for the holder of the lock: an operation that
+   * fails leaves storage, the alarm and what is held in memory of them as they
+   * were. Nothing leaves the object from inside one: model calls happen outside
+   * the lock, and the registry hears of an operation only once it is stored.
+   */
+  const stored = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Effect.suspend(() => {
+      toPublish = null;
+      return transaction.run(effect);
+    }).pipe(
+      Effect.onError(() =>
+        Effect.andThen(
+          repo.reread,
+          Effect.sync(() => {
+            mapCache = undefined;
+          }),
+        ),
+      ),
+      Effect.tap(() =>
+        toPublish === null ? Effect.void : background.run(registry.publish(toPublish)),
+      ),
+    );
+
+  /** State changes are serialized, and each is one transaction. */
+  const locked = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    Semaphore.withPermit(lock)(stored(effect));
+
   /**
    * How many times this object forgot its session. A model call is awaited in
    * memory, so its answer finds the count it was made under changed: it is not
@@ -839,6 +878,7 @@ export const makeSessionEngine = Effect.gen(function* () {
     ...(hqSquads(state.meta) ? { hq_squads: true as const } : {}),
     ...(hqConstruction(state.meta) ? { hq_construction: true as const } : {}),
     ...(state.meta.outcome == null ? {} : { outcome: state.meta.outcome }),
+    ...(state.meta.refusal == null ? {} : { refusal: state.meta.refusal }),
   });
 
   /**
@@ -907,10 +947,11 @@ export const makeSessionEngine = Effect.gen(function* () {
       return yield* startDebrief(state, "mission_ended");
     });
 
+  /** Sent by `stored`, once the operation is. */
   const publish = (state: State) =>
-    Effect.gen(function* () {
+    Effect.sync(() => {
       state.meta = { ...state.meta, published_at_ms: state.now };
-      yield* background.run(registry.publish(summaryOf(state)));
+      toPublish = summaryOf(state);
     });
 
   /** Lines of a log in the contract's terms. */
@@ -1159,8 +1200,16 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* repo.saveMeta(state.meta);
     });
 
+  /**
+   * What is remembered of a squad, if anything. Its id is the game's text and
+   * may be a name every object has (`constructor`, `toString`): only a row
+   * the session put there counts.
+   */
+  const knownGroup = (state: State, groupId: string): GroupMemory | undefined =>
+    Object.hasOwn(state.tactical.groups, groupId) ? state.tactical.groups[groupId] : undefined;
+
   const memoryOf = (state: State, groupId: string): GroupMemory =>
-    state.tactical.groups[groupId] ?? newGroupMemory();
+    knownGroup(state, groupId) ?? newGroupMemory();
 
   const remember = (state: State, groupId: string, patch: Partial<GroupMemory>): void => {
     state.tactical = {
@@ -1180,21 +1229,23 @@ export const makeSessionEngine = Effect.gen(function* () {
     Effect.gen(function* () {
       const groups: Record<string, GroupMemory> = {};
       for (const group of state.world.groups) {
-        const known = state.tactical.groups[group.id];
+        const known = knownGroup(state, group.id);
         const stood = stoodAt(known?.stood, group.position, state.now);
         if (known !== undefined) {
           groups[group.id] = { ...known, stood };
           continue;
         }
         const spawn = group.id.startsWith("g-") ? yield* repo.findCommand(group.id.slice(2)) : null;
-        groups[group.id] = {
-          ...newGroupMemory(),
-          stood,
-          spawned:
-            spawn !== null &&
-            spawn.mission_epoch === state.meta.mission_epoch &&
-            spawn.command.type === "spawn_group",
-        };
+        const spawned =
+          spawn !== null &&
+          spawn.mission_epoch === state.meta.mission_epoch &&
+          spawn.command.type === "spawn_group";
+        groups[group.id] = { ...newGroupMemory(), stood, spawned };
+        if (spawned) {
+          // It has the place of the squad retired last: the next may go.
+          const { retired_at_ms: _retired, ...tactical } = state.tactical;
+          state.tactical = tactical;
+        }
       }
       state.tactical = { ...state.tactical, groups };
       reconcilePlayerControl(state);
@@ -1453,6 +1504,9 @@ export const makeSessionEngine = Effect.gen(function* () {
         threatRangeMeters: THREAT_RANGE_METERS,
         contactRangeMeters: settings.contactRangeMeters,
         ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
+        ...(state.tactical.retired_at_ms === undefined
+          ? {}
+          : { retiredAtMs: state.tactical.retired_at_ms }),
       };
       for (const { group_id, objective_id, setbacks } of stuckSetbacks(input)) {
         remember(state, group_id, { setbacks });
@@ -2805,7 +2859,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           });
           // Only a group the snapshot already shows has a memory row to mark;
           // one that appears later is recognised by `reconcileGroups`.
-          if (groupId !== null && state.tactical.groups[groupId] !== undefined) {
+          if (groupId !== null && knownGroup(state, groupId) !== undefined) {
             remember(state, groupId, { spawned: true });
           }
           continue;
@@ -2815,8 +2869,11 @@ export const makeSessionEngine = Effect.gen(function* () {
           reason,
           updated_at_ms: state.now,
         });
+        if (receipt.status === "completed" && command.command.type === "despawn_group") {
+          state.tactical = { ...state.tactical, retired_at_ms: state.now };
+        }
         if (receipt.status === "accepted" || command.group_id === null) continue;
-        const memory = state.tactical.groups[command.group_id];
+        const memory = knownGroup(state, command.group_id);
         if (memory === undefined) continue;
         // Whether the order got there, whichever order of the group it was:
         // the rules keep the group away from an objective it cannot reach.
@@ -2844,6 +2901,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         const last = memory.assignment;
         remember(state, command.group_id, {
           ...(lost ? { uncontrollable: true } : {}),
+          ...(command.command.type === "despawn_group" ? { despawn_refused_at_ms: state.now } : {}),
           ...(receipt.reason !== "superseded" &&
           last !== null &&
           last.at_ms === command.created_at_ms
@@ -2873,7 +2931,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       for (const event of events) {
         const fresh = yield* repo.recordEvent(state.meta.mission_epoch, event, state.now);
         if (!fresh) continue;
-        const known = state.tactical.groups[event.group_id] !== undefined;
+        const known = knownGroup(state, event.group_id) !== undefined;
         switch (event.type) {
           case "group_control_lost":
             if (known) remember(state, event.group_id, { uncontrollable: true });
@@ -2953,8 +3011,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           updated_at_ms: state.now,
         });
         recall(state);
-        const memory =
-          command.group_id === null ? undefined : state.tactical.groups[command.group_id];
+        const memory = command.group_id === null ? undefined : knownGroup(state, command.group_id);
         if (
           command.group_id !== null &&
           memory?.assignment != null &&
@@ -3061,7 +3118,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             });
             recall(state);
             const memory =
-              command.group_id === null ? undefined : state.tactical.groups[command.group_id];
+              command.group_id === null ? undefined : knownGroup(state, command.group_id);
             if (command.group_id !== null && memory?.assignment != null) {
               remember(state, command.group_id, {
                 assignment: { ...memory.assignment, active: false },
@@ -3156,7 +3213,15 @@ export const makeSessionEngine = Effect.gen(function* () {
       const epoch = state.meta.mission_epoch;
       const replay = yield* repo.findTickReply(epoch, body.tick_id);
       if (replay !== null) {
-        if (replay.body_hash === bodyHash) return { reply: replay.reply, job: null };
+        if (replay.body_hash === bodyHash) {
+          // The game that was refused goes on after all.
+          if (state.meta.refusal != null) {
+            state.meta = { ...state.meta, refusal: null };
+            yield* publish(state);
+            yield* commit(state);
+          }
+          return { reply: replay.reply, job: null };
+        }
         return yield* new TickReplayed({
           message: `tick ${body.tick_id} was already answered for a different body in epoch ${epoch}`,
         });
@@ -3240,6 +3305,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       const before = state.meta.mode;
       const worldBefore = state.world;
       const wasConnected = isConnected(state.meta, now);
+      const wasRefused = state.meta.refusal != null;
       const firstTick = state.meta.last_tick_at_ms === null;
       const grantUntold = hqGrantUntold(state.meta);
       let requestFull = false;
@@ -3295,6 +3361,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         connected: true,
         last_tick_id: body.tick_id,
         last_tick_at_ms: now,
+        refusal: null,
       };
       // Ticks are back after a silence: the general looks at the world anew.
       if (!wasConnected) {
@@ -3395,7 +3462,14 @@ export const makeSessionEngine = Effect.gen(function* () {
         state.meta.published_at_ms === null ||
         now - state.meta.published_at_ms >= settings.registryPublishMs;
       // The connect published the epoch without a tick and without groups.
-      if (stale || firstTick || !wasConnected || state.meta.mode !== before || endedNow) {
+      if (
+        stale ||
+        firstTick ||
+        !wasConnected ||
+        wasRefused ||
+        state.meta.mode !== before ||
+        endedNow
+      ) {
         yield* publish(state);
       }
       yield* commit(state);
@@ -3463,6 +3537,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         // it (`PRODUCT.md` section 5.4). A new epoch has started afresh above.
         // Whatever the addon had acknowledged, it starts again from a full snapshot.
         baseline: false,
+        refusal: null,
       };
       recall(state);
       yield* publish(state);
@@ -3521,6 +3596,46 @@ export const makeSessionEngine = Effect.gen(function* () {
       yield* commit(state);
       return { ack: ACK, job };
     });
+
+  /** `epoch` is that of the refused call; `null` when it had none that could be read. */
+  const keepRefusal = (refusal: Omit<Refusal, "refused_at_ms">, epoch: number | null) =>
+    Effect.gen(function* () {
+      const state = yield* load;
+      if (state === null) return;
+      // Nothing says that it was the game that plays now: a straggler, as far as is known.
+      const straggler = epoch === null || epoch < state.meta.mission_epoch;
+      if (straggler && isConnected(state.meta, state.now)) return;
+      state.meta = { ...state.meta, refusal: { ...refusal, refused_at_ms: state.now } };
+      yield* publish(state);
+      yield* commit(state);
+    });
+
+  /**
+   * One call of the game. The addon stops its bridge for good on a refusal from
+   * here, so the owner has to learn of it: it is kept in a transaction of its
+   * own, since the refused operation leaves nothing behind, and in the same turn
+   * of the lock, so that a call accepted later is not shown as refused.
+   */
+  const game = <A>(call: GameCall, epoch: number, operation: Effect.Effect<A, EngineError>) =>
+    Semaphore.withPermit(lock)(
+      stored(operation).pipe(
+        Effect.tapError((error) => {
+          const status =
+            error._tag === "BadRequest"
+              ? 400
+              : error._tag === "StaleEpoch" || error._tag === "TickReplayed"
+                ? 409
+                : null;
+          return status === null
+            ? Effect.void
+            : quiet(
+                stored(
+                  keepRefusal({ call, status, undecoded: false, message: error.message }, epoch),
+                ),
+              );
+        }),
+      ),
+    );
 
   // --- operator ---------------------------------------------------------------
 
@@ -3797,23 +3912,47 @@ export const makeSessionEngine = Effect.gen(function* () {
       return summaryOf(state);
     });
 
+  const endGrant = (state: State) =>
+    Effect.gen(function* () {
+      yield* voidSelections(state);
+      state.meta = {
+        ...state.meta,
+        grant: null,
+        mode: "rule",
+        degraded: null,
+        sergeants_suspended: null,
+        general_early: null,
+        alarm_at_ms: null,
+      };
+    });
+
   const revokeAi = Effect.gen(function* () {
     const state = yield* requireState;
     const had = state.meta.grant !== null;
-    yield* voidSelections(state);
-    state.meta = {
-      ...state.meta,
-      grant: null,
-      mode: "rule",
-      degraded: null,
-      sergeants_suspended: null,
-      general_early: null,
-      alarm_at_ms: null,
-    };
+    yield* endGrant(state);
     if (had) note(state, "rule mode: the grant was revoked");
     yield* publish(state);
     yield* commit(state);
     return summaryOf(state);
+  });
+
+  const stopAi = Effect.gen(function* () {
+    const state = yield* requireState;
+    const { grant, mission_ended } = state.meta;
+    if (grant === null || !grantCanPay(grant, mission_ended, state.now)) return null;
+    yield* endGrant(state);
+    note(
+      state,
+      `rule mode: all AI was stopped; the grant had used ${grant.requests_used} of ${grant.request_budget} request(s)`,
+    );
+    // An expired grant could still pay for a debrief, so it ends too. The owner
+    // saw no AI at work under it: it is not in the answer, and a session of
+    // days ago does not go to the top of the list for it.
+    const live = grant.expires_at_ms > state.now;
+    if (live) yield* publish(state);
+    yield* commit(state);
+    const stopped: StoppedSession = { summary: summaryOf(state), grant };
+    return live ? stopped : null;
   });
 
   const setMode = (mode: "rule" | "llm") =>
@@ -4253,26 +4392,34 @@ export const makeSessionEngine = Effect.gen(function* () {
       general_inflight_id: null,
     });
   });
-  yield* quiet(closeLostCalls);
+  yield* quiet(locked(closeLostCalls));
 
   const shape: SessionEngineShape = {
-    connect: (body) => locked(connect(body)),
-    map: (body) => locked(map(body)),
+    connect: (body) => game("connect", body.mission_epoch, connect(body)),
+    map: (body) => game("map", body.mission_epoch, map(body)),
     tick: (body) =>
       Effect.gen(function* () {
-        const { reply, job } = yield* locked(tick(body));
+        const { reply, job } = yield* game("tick", body.mission_epoch, tick(body));
         yield* writeDebrief(job);
         return reply;
       }),
     disconnect: (body) =>
       Effect.gen(function* () {
-        const { ack, job } = yield* locked(disconnect(body));
+        const { ack, job } = yield* game("disconnect", body.mission_epoch, disconnect(body));
         yield* writeDebrief(job);
         return ack;
       }),
+    undecoded: ({ call, mission_epoch }) =>
+      locked(
+        keepRefusal(
+          { call, status: 400, undecoded: true, message: undecodedMessage(call) },
+          mission_epoch ?? null,
+        ),
+      ).pipe(Effect.as(ACK)),
     getSession: locked(getSession),
     grantAi: (request) => locked(grantAi(request)),
     revokeAi: locked(revokeAi),
+    stopAi: locked(stopAi),
     setMode: (mode) => locked(setMode(mode)),
     getDebrief: locked(getDebrief),
     listMatches: (page) => locked(listMatches(page)),

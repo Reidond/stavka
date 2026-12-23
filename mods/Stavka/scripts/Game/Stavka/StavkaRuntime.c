@@ -411,6 +411,7 @@ class StavkaRuntime
         hq.Yield("grant ended, Commander mode " + reply.mode);
       }
       if (hq) hq.Tell(reply.intent);
+      else registry.Say(true, reply.mode == "llm");
       forceFull = reply.full;
       if (tick == 0) Print(Tag() + "First snapshot acknowledged.", LogLevel.NORMAL);
       else if (tick % 60 == 0) Print(Tag() + "Snapshot acknowledged: tick=" + tick.ToString(), LogLevel.NORMAL);
@@ -472,6 +473,8 @@ class StavkaRuntime
     float delay = Math.Min(60, Math.Pow(2, Math.Min(failures, 6)));
     nextRequest = registry.Now() + delay;
     Print(Tag() + "Request failed; retry in " + delay.ToString() + " seconds.", LogLevel.WARNING);
+    // The rules run in the service too: without it nobody gives an order.
+    if (failures >= HQ_FAILURES) registry.Say(false, false);
     // The end of the mission has its own deadline (endDeadline).
     if (!hq || ended || failures < HQ_FAILURES) return;
     if (hq.released)

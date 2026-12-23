@@ -42,6 +42,7 @@
 
 - Keep every root `package.json` script as a short single-command alias. Do not embed file lists, configuration matrices, or shell control operators such as `&&` and `||` in package scripts.
 - Put multi-step repository orchestration in the Effect-first `@stavka/tasks` package. Execute child processes with Effect's scoped process APIs, inherited stdio, and typed nonzero-exit failures.
+- `--help` never acts. Every task of `@stavka/tasks` and every script in `host/bin` answers it before anything else, wherever it stands among the command's own words, with its purpose, its options and, for a task, whether it changes anything live, and exits 0; a flag the command does not have is refused. A task's help and the options it accepts are its entry in `tools/tasks/src/help.ts`; a script's help is its header comment.
 
 ## Production deployment
 
@@ -53,6 +54,8 @@
 - A successful deployment proves upload and Worker configuration only (`cf deploy --prebuilt`, from each service's `wrangler.jsonc`). Do not claim post-deploy health until the Access-protected custom domain and private service path are probed. Worker secrets and provider credentials stay out of band.
 - The production task refuses a commit that is not on `origin/main` unless `DEPLOY_ALLOW_UNMERGED=true`, and deployed sources with uncommitted changes unless `DEPLOY_ALLOW_DIRTY=true`. Both are the operator's own decision. It also refuses, with no override, when `cf` cannot show that the account it would upload to serves `stavka.sands.red`. `--dry-run` works on any branch and makes the same account check, so it needs a login as well.
 - Roll back per service in reverse dependency order (unified app, Commander, inference) with the pinned `cf`, from the repository root: `pnpm --filter @stavka/tasks exec cf workers versions list --worker <service>` shows the versions, tagged with their commit, and `cf workers deployments create --worker <service> --strategy percentage --versions '[{"version_id":"<id>","percentage":100}]'` makes one live. Cloudflare refuses a version from before a Durable Object class was added, renamed or deleted; deploy a fix instead. The repository no longer has Wrangler.
+- With a game running, or before any rollback, read `docs/release/rollback.md`: what a deployment and a rollback cost a running match, and what each part loses.
+- Roll the app back only between matches while the game server runs a newer addon.
 
 ## Warbench studies
 

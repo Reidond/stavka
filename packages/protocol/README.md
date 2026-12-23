@@ -171,9 +171,12 @@ a mission the key is left out, never sent as 0. No enemy positions or counts.
 
 The label of a `seize` option says `Seize control point <name>` when the base
 is one of the control points that win the game, as the faction's map marks
-them, and `Seize <name>` for any other. It is part of the option, so the
-revision covers it. A label without the mark, from an older addon, only leaves
-the model to choose by distance.
+them, and `Seize <name>` for any other. A note may follow with the base's own
+radio range, as the game has it: `; relays radio <n> m around it`, so taking the
+base brings the bases within that distance into reach, or `; relays no radio`
+(harbours, piers and the airport). It is part of the option, so the
+revision covers it. A label without the mark or the note, from an older addon,
+only leaves the model to choose by distance.
 
 The label of an `establish` option names the site and the base it leads to:
 `Establish base at grid <grid> toward <name> (<distance> m)`. Three facts may
@@ -430,4 +433,6 @@ on a `failed` receipt. `destination_not_reached`: the engine gave up a move,
 attack, sweep or defend while the squad was still more than the order's radius
 plus 50 m from its destination, a defend only while its squad had not yet
 reached its post, and the one repeat of the order the addon makes by itself
-ended the same way.
+ended the same way. `cannot_despawn_now`: a living player is near the squad a
+`despawn_group` names. The Commander leaves that squad alone for five minutes
+and tries another.

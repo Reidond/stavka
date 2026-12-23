@@ -1,4 +1,4 @@
-import { AiGrant, DebriefCause, DebriefWithoutModel, Match } from "@stavka/commander-api";
+import { AiGrant, DebriefCause, DebriefWithoutModel, Match, Refusal } from "@stavka/commander-api";
 import {
   type Command,
   CommanderMode,
@@ -18,6 +18,14 @@ import {
   Resources,
 } from "@stavka/protocol";
 import { Schema } from "effect";
+
+/**
+ * Whether a grant can still have a model called: until it expires, and after
+ * that while the mission goes on whose debrief it pays for (`PRODUCT.md`
+ * section 5.3). One that ended before the running mission never can.
+ */
+export const grantCanPay = (grant: AiGrant, missionEnded: boolean, now: number): boolean =>
+  grant.ended === undefined && (grant.expires_at_ms > now || !missionEnded);
 
 const Nat = Schema.Number;
 const NullableNumber = Schema.NullOr(Schema.Number);
@@ -114,6 +122,8 @@ export const GroupMemory = Schema.Struct({
       since_ms: Nat,
     }),
   ),
+  /** When the game last refused to remove the group (`brain/rules.ts` `RETIRE_AGAIN_MS`). */
+  despawn_refused_at_ms: Schema.optionalKey(Nat),
 });
 export type GroupMemory = typeof GroupMemory.Type;
 
@@ -159,6 +169,11 @@ export const Tactical = Schema.Struct({
    * for the same reason.
    */
   held_up: Schema.optionalKey(Schema.Record(Schema.String, Nat)),
+  /**
+   * When the rules' last retired squad left, until a new squad has appeared
+   * (`brain/rules.ts` `RETIRE_AGAIN_MS`).
+   */
+  retired_at_ms: Schema.optionalKey(Nat),
   /**
    * What the game reported since the mission began, for the debrief
    * (`brain/timeline.ts`): the facts, how many older ones were left out, who
@@ -332,6 +347,8 @@ export const Meta = Schema.Struct({
   outcome: Schema.optionalKey(
     Schema.NullOr(Schema.Struct({ ...MissionOutcome.fields, reported_at_ms: Nat })),
   ),
+  /** The last refused game call, until a connect or a tick is accepted again. Optional, as above. */
+  refusal: Schema.optionalKey(Schema.NullOr(Refusal)),
 });
 export type Meta = typeof Meta.Type;
 

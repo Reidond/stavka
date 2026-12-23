@@ -41,6 +41,8 @@ interface RequestCall {
   readonly upstream?: ReadonlyArray<ScriptEntry>;
   /** A text only this request's model calls contain; the reply lists those calls. */
   readonly marker?: string;
+  /** Texts that have no place in a Worker's log; the reply says which of them are in one. */
+  readonly secrets?: ReadonlyArray<string>;
   /**
    * The reply is `late` when it arrives after this many milliseconds, and the
    * time the machine kept the Worker from running (`Stack.lostTime`).
@@ -89,8 +91,10 @@ export interface Reply {
   /** The body without wall-clock fields and with the trial's prefix as `{trial}`. */
   readonly body: unknown;
   /** The model calls the stand-in received for this request's marker, or while it ran. */
-  readonly upstream: ReadonlyArray<Pick<ModelCall, "model" | "length" | "closed">>;
+  readonly upstream: ReadonlyArray<Pick<ModelCall, "model" | "length" | "limits" | "closed">>;
   readonly late: boolean;
+  /** The `secrets` of the call that a Worker has logged. */
+  readonly logged?: ReadonlyArray<string>;
   /** What a `reset_at_ms` in the body names; `null` when there is none. */
   readonly opens: "next midnight" | "another time" | null;
 }
@@ -152,6 +156,8 @@ export interface Trial {
 }
 
 const NANO = 1_000_000_000;
+/** How long the end of a cancelled call may take to reach the provider. */
+const CANCELLED_WITHIN_MS = 200;
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const DAY_MS = 86_400_000;
 const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -368,19 +374,36 @@ const fire = async (trial: Trial, call: Call): Promise<Reply> => {
   const elapsed = Date.now() - started;
   const lost = machine === null ? 0 : await machine.stop();
   if (call.lateAlarmMs !== undefined) await sleep(call.lateAlarmMs - elapsed);
-  const seen = await trial.stack.modelCallsWith(marker, before);
+  let seen = await trial.stack.modelCallsWith(marker, before);
+  // The end of a call that was cancelled takes a moment to reach the provider.
+  if (
+    (reply.body as { status?: string } | null)?.status === "timeout" &&
+    seen.calls.some((made) => made.closed === null)
+  ) {
+    await sleep(CANCELLED_WITHIN_MS);
+    seen = await trial.stack.modelCallsWith(marker, before);
+  }
   return {
     status: reply.status,
     body: withoutClock(unfill(reply.body, trial.prefix)),
     // Whether a call that a restart cut off has closed by now is a race.
-    upstream: seen.calls.map(({ model, length, closed }) => ({
+    upstream: seen.calls.map(({ model, length, limits, closed }) => ({
       model,
       length,
+      limits,
       closed: call.restart === true ? null : closed,
     })),
     late: call.withinMs !== undefined && elapsed > call.withinMs + lost,
     opens: opensAt(reply.body),
+    ...(call.secrets === undefined ? {} : { logged: await loggedOf(trial, call.secrets) }),
   };
+};
+
+const loggedOf = async (trial: Trial, secrets: ReadonlyArray<string>) => {
+  const seen = await Promise.all(
+    secrets.map((secret) => trial.stack.logged(fill(secret, trial.prefix))),
+  );
+  return secrets.filter((_, index) => (seen[index] ?? []).length > 0);
 };
 
 const observe = async (trial: Trial, caps: boolean): Promise<Snap> => {

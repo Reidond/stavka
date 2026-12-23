@@ -19,6 +19,7 @@ import {
   SessionList,
   SessionParams,
   SessionSummary,
+  StoppedAi,
 } from "@stavka/commander-api";
 import {
   Day,
@@ -145,6 +146,14 @@ export const MeGroup = HttpApiGroup.make("me")
 export const SessionsGroup = HttpApiGroup.make("sessions")
   .add(
     HttpApiEndpoint.get("list", "/sessions", { success: SessionList, error: sessionErrors }),
+    /**
+     * "Stop all AI": revokes every live grant of every session at once. The
+     * answer names each session that stopped, and each that did not.
+     */
+    HttpApiEndpoint.delete("stopAll", "/sessions/grants", {
+      success: StoppedAi,
+      error: sessionErrors,
+    }),
     HttpApiEndpoint.get("get", session, {
       params: SessionParams,
       success: SessionDetail,

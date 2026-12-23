@@ -49,7 +49,7 @@ export const taskPackage = (root: string): void => {
   linkModules(join(REPOSITORY, "tools/tasks/node_modules"), join(root, "tools/tasks/node_modules"));
   // `tsx`, which the task's script names, is the root's.
   linkModules(join(REPOSITORY, "node_modules"), join(root, "node_modules"));
-  symlinkSync(join(REPOSITORY, "packages"), join(root, "packages"));
+  linkModules(join(REPOSITORY, "packages"), join(root, "packages"));
   write(root, "package.json", '{ "name": "trial", "private": true }\n');
   write(
     root,

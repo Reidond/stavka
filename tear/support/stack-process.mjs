@@ -30,6 +30,11 @@
 //                       request to the inference Worker with the header
 //                       `tear-late-alarm` holds that Worker's alarms back for so
 //                       many milliseconds.
+//   Broken sessions     A Durable Object can fail each call or answer none, as one
+//                       that cannot start or is stuck does. On request the
+//                       Commander's calls to the objects a test names by their
+//                       session and faction, or to its list of sessions, end so;
+//                       or only what a named session writes into that list.
 //   Eviction            On request every Durable Object stops as it is and
 //                       starts again from its storage with the next request.
 //   Assets              The built UI (`pnpm build`), served as the app's
@@ -164,6 +169,61 @@ const inferenceWorker = (() => {
     ...worker,
     modules: [
       { type: "ESModule", path: join(worker.modulesRoot, "late-alarm.mjs"), contents },
+      { type: "ESModule", path: scriptPath },
+    ],
+  };
+})();
+
+/**
+ * The Commander's bundle as it is, over Durable Objects of which some do not
+ * work. `tear-broken`, on the Worker's own socket, says which: a list of
+ * `{ named, how }`, where `named` are the lines of the object's name, and
+ * `fails` rejects each call at once and `hangs` after 7 s. A session and its
+ * faction with `row` after them are its own calls to the list of sessions.
+ */
+const commanderWorker = (() => {
+  const { scriptPath, ...worker } = commander.worker;
+  const session = commander.config.durable_objects.bindings.find(({ name }) => name === "SESSION");
+  const contents = `
+    import worker, { ${session.class_name} as Session } from "./index.js";
+    export * from "./index.js";
+    let broken = [];
+    const over = (namespace, namesOf = (name) => name.split("\\n")) => ({
+      idFromName: (name) => ({ name, id: namespace.idFromName(name) }),
+      get: ({ name, id }) => ({
+        async invoke(call) {
+          const names = JSON.stringify(namesOf(name, call));
+          const fault = broken.find(({ named }) => JSON.stringify(named) === names);
+          if (fault === undefined) return namespace.get(id).invoke(call);
+          if (fault.how === "hangs") await scheduler.wait(7000);
+          throw new Error("stand-in: the object is broken");
+        },
+      }),
+    });
+    const rowOf = (_, call) => {
+      const { session_id, faction } = JSON.parse(call).summary;
+      return [session_id, faction, "row"];
+    };
+    export class ${session.class_name} extends Session {
+      constructor(ctx, env) {
+        super(ctx, { ...env, REGISTRY: over(env.REGISTRY, rowOf) });
+      }
+    }
+    export default {
+      fetch(request, env, context) {
+        const said = request.headers.get("tear-broken");
+        if (said !== null) {
+          broken = JSON.parse(said);
+          return new Response(null, { status: 204 });
+        }
+        const objects = { SESSION: over(env.SESSION), REGISTRY: over(env.REGISTRY) };
+        return worker.fetch(request, { ...env, ...objects }, context);
+      },
+    };`;
+  return {
+    ...worker,
+    modules: [
+      { type: "ESModule", path: join(worker.modulesRoot, "broken-sessions.mjs"), contents },
       { type: "ESModule", path: scriptPath },
     ],
   };
@@ -359,10 +419,23 @@ const control = createServer((request, response) => {
       json(response, 200, { ok: true });
     });
   }
+  if (url.pathname === "/__control/broken" && request.method === "POST") {
+    return void Promise.all([
+      readBody(request),
+      miniflare.unsafeGetDirectURL(commander.config.name),
+    ])
+      .then(([broken, url]) => fetch(url, { headers: { "tear-broken": broken } }))
+      .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
+      .catch((cause) => json(response, 500, { error: String(cause) }));
+  }
   if (url.pathname === "/__control/evict" && request.method === "POST") {
     return void evict()
       .then((done) => json(response, done.ok ? 200 : 500, { ok: done.ok }))
       .catch((cause) => json(response, 500, { error: String(cause) }));
+  }
+  if (url.pathname === "/__control/logs" && request.method === "GET") {
+    const contains = url.searchParams.get("contains") ?? "";
+    return json(response, 200, { lines: logged.filter((line) => line.includes(contains)) });
   }
   // One run of the app's schedule, as the platform starts it.
   if (url.pathname === "/__control/schedule" && request.method === "POST") {
@@ -399,6 +472,15 @@ const controlUrl = `http://127.0.0.1:${control.address().port}`;
 // carries the one line the parent reads, so the log goes to stderr.
 const verbose = process.env.STACK_VERBOSE === "1";
 if (verbose) console.log = console.error;
+/** What the Workers logged last, one entry a line: `/__control/logs` searches it. */
+const logged = [];
+/** Every line workerd or a Worker logs: errors and warnings are always printed. */
+const hear = ({ level, message }) => {
+  if (message.includes("abortAllDurableObjects")) interruptedAt = Date.now();
+  if (verbose || level === "error" || level === "warn") console.error(message);
+  logged.push(message);
+  if (logged.length > 5000) logged.splice(0, logged.length - 5000);
+};
 
 // workerd flushes each write of a Durable Object to the disk and does nothing
 // else meanwhile. Setting the alarm that starts a model call is such a write,
@@ -420,10 +502,7 @@ const options = {
   host: "127.0.0.1",
   port: 0,
   ...(verbose ? { log: new Log(LogLevel.DEBUG) } : {}),
-  handleStructuredLogs: ({ level, message }) => {
-    if (message.includes("abortAllDurableObjects")) interruptedAt = Date.now();
-    (level === "error" || level === "warn" ? console.error : console.log)(message);
-  },
+  handleStructuredLogs: hear,
   workers: [
     {
       ...app.worker,
@@ -441,10 +520,11 @@ const options = {
       ...appAssets,
     },
     {
-      ...commander.worker,
+      ...commanderWorker,
       // COMMANDER_VARS: the Commander's documented tuning variables
       // (services/commander/README.md), chosen by the test.
       bindings: { ...commander.vars, ...JSON.parse(process.env.COMMANDER_VARS ?? "{}") },
+      unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }],
     },
     {
       ...inferenceWorker,

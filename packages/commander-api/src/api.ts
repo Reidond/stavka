@@ -31,6 +31,8 @@ import {
   SessionList,
   SessionParams,
   SessionSummary,
+  StoppedAi,
+  UndecodedCall,
 } from "./schemas";
 
 /** HTTP 400: the body is not the contract's message. */
@@ -108,6 +110,12 @@ export const GameGroup = HttpApiGroup.make("game").add(
     success: Acknowledgement,
     error: gameErrors,
   }),
+  /** The app refused a call it could not decode, and tells the session it names. */
+  HttpApiEndpoint.post("undecoded", "/v1/game/undecoded", {
+    payload: UndecodedCall,
+    success: Acknowledgement,
+    error: [InternalError],
+  }),
 );
 
 const session = "/v1/sessions/:session_id/factions/:faction" as const;
@@ -116,6 +124,11 @@ const session = "/v1/sessions/:session_id/factions/:faction" as const;
 export const OperatorGroup = HttpApiGroup.make("operator").add(
   HttpApiEndpoint.get("listSessions", "/v1/sessions", {
     success: SessionList,
+    error: [InternalError],
+  }),
+  /** Ends every grant that can still have a model called, in every session, and says which did not answer. */
+  HttpApiEndpoint.delete("stopAllAi", "/v1/sessions/grants", {
+    success: StoppedAi,
     error: [InternalError],
   }),
   HttpApiEndpoint.get("getSession", session, {

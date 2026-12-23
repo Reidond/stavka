@@ -42,7 +42,8 @@ pnpm eval -- --replay   # scripted and captured sessions, without calling a mode
 ```
 
 [CI](.github/workflows/ci.yml) runs both. Neither starts the game. After a change to the addon run
-`pnpm mod:check`, which needs SSH access to the game host.
+`pnpm mod:check`, on the game host itself or with SSH access to it. `--help` after any of
+these commands explains it and does nothing else.
 
 ## Operate it
 
@@ -60,6 +61,7 @@ These change a live match:
 ```sh
 pnpm stavka session grant <session> <faction> --budget 60 --minutes 30   # let the model command
 pnpm stavka session revoke <session> <faction>                           # take that back
+pnpm stavka sessions stop-ai                                             # take back every grant at once
 pnpm stavka session end <session> <faction>                              # end it, write the debrief
 ```
 

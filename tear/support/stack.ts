@@ -58,6 +58,12 @@ export interface ModelCall {
   readonly path: string;
   /** The characters of its body. */
   readonly length: number;
+  /** What the request allows an Anthropic model; each `null` where it does not say. */
+  readonly limits: {
+    readonly max_tokens: number | null;
+    readonly effort: string | null;
+    readonly thinking: string | null;
+  };
   readonly entry: number | null;
   readonly closed: "answered" | "aborted" | null;
 }
@@ -67,6 +73,19 @@ export interface TakenCall {
   readonly model: string;
   readonly body: unknown;
 }
+
+/** `fails`: rejects each call at once. `hangs`: answers none within 7 s. */
+export type Fault = "fails" | "hangs";
+
+export interface Broken {
+  readonly named: ReadonlyArray<string>;
+  readonly how: Fault;
+}
+
+/** The one object behind the list of sessions. */
+export const LIST_OF_SESSIONS = "registry";
+/** After a session's id and faction: its own calls to that list, which write its row. */
+export const ITS_ROW = "row";
 
 /** An HTTP answer of the app: the status and the body, parsed when it is JSON. */
 export interface HttpReply {
@@ -388,6 +407,13 @@ export class Stack {
     };
   }
 
+  /** The lines of the Workers' logs that contain this text. */
+  async logged(contains: string): Promise<ReadonlyArray<string>> {
+    const query = new URLSearchParams({ contains });
+    const response = await fetch(`${this.info.controlUrl}/__control/logs?${query}`);
+    return ((await response.json()) as { lines: ReadonlyArray<string> }).lines;
+  }
+
   /** The model calls these script entries took, in arrival order, answered or not. */
   async callsTakenBy(ids: ReadonlyArray<number>): Promise<ReadonlyArray<TakenCall>> {
     if (ids.length === 0) return [];
@@ -431,6 +457,19 @@ export class Stack {
     const response = await fetch(`${this.info.controlUrl}/__control/schedule`, { method: "POST" });
     if (!response.ok) throw new Error(`the scheduled run failed: ${await response.text()}`);
     return ((await response.json()) as { outcome: string }).outcome;
+  }
+
+  /**
+   * The Durable Objects of the Commander that do not work from now on, instead
+   * of those named before: a session by its id and faction, what it writes into the
+   * list by those and `ITS_ROW`, or `LIST_OF_SESSIONS`.
+   */
+  async broken(objects: ReadonlyArray<Broken>): Promise<void> {
+    const response = await fetch(`${this.info.controlUrl}/__control/broken`, {
+      method: "POST",
+      body: JSON.stringify(objects),
+    });
+    if (!response.ok) throw new Error(`breaking a session failed: ${await response.text()}`);
   }
 
   /** Where the app's `HOST_AGENT` binding leads: a host agent's origin, or nowhere (a tunnel that is down). */

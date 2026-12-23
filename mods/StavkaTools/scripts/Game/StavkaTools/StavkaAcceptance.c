@@ -45,6 +45,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaCoreSmoke m_StavkaCoreSmoke;
   protected ref StavkaOffSmoke m_StavkaOffSmoke;
   protected ref StavkaCaptureTime m_StavkaCaptureTime;
+  protected ref StavkaNoticeSmoke m_StavkaNoticeSmoke;
   protected ref StavkaMatchesSmoke m_StavkaMatchesSmoke;
   protected ref StavkaEvening m_StavkaEvening;
   protected ref StavkaHqSmoke m_StavkaHqSmoke;
@@ -64,6 +65,8 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqAsideSmoke m_StavkaHqAsideSmoke;
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
   protected ref StavkaHqAfterEndSmoke m_StavkaHqAfterEndSmoke;
+  protected ref StavkaHqAwakeSmoke m_StavkaHqAwakeSmoke;
+  protected ref StavkaEye m_StavkaEye;
   protected ref StavkaReporter m_StavkaReporter;
   protected ref StavkaWireSmoke m_StavkaWireSmoke;
   protected ref StavkaHqErrorsSmoke m_StavkaHqErrorsSmoke;
@@ -86,6 +89,9 @@ modded class SCR_BaseGameMode
     // `-stavkaReport 1`: what the player tool needs to know (StavkaReporter.c),
     // beside any run or none.
     if (StavkaReporter.Requested()) m_StavkaReporter = new StavkaReporter();
+    // `-stavkaSmokeEye 1`, beside a run of the HQ seat: an observer 4 km away
+    // (StavkaEye.c).
+    if (StavkaSmokeRequested() && StavkaEye.Requested()) m_StavkaEye = new StavkaEye();
     // `-stavkaSmoke 1 -stavkaSmokeMatches none|grant`: two matches in this
     // process (StavkaMatchesSmoke.c); super has started the bridge.
     if (StavkaSmokeRequested() && StavkaMatchesSmoke.Requested()) { m_StavkaMatchesSmoke = new StavkaMatchesSmoke(m_aStavkaRuntimes); m_StavkaSmokeChecked = true; return; }
@@ -138,6 +144,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqAfterEnd 1`: what every player may read
     // once the game has ended (StavkaHqAfterEndSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqAfterEndSmoke.Requested()) { m_StavkaHqAfterEndSmoke = new StavkaHqAfterEndSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqAwake 1`: the seat's squads with the only
+    // player far away (StavkaHqAwakeSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqAwakeSmoke.Requested()) { m_StavkaHqAwakeSmoke = new StavkaHqAwakeSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHqOff 1`: what refused keys and a silent
     // service do to the seat (StavkaOffSmoke.c).
     if (StavkaSmokeRequested() && StavkaOffSmoke.SeatRequested()) { m_StavkaOffSmoke = new StavkaOffSmoke(true); m_StavkaSmokeChecked = true; return; }
@@ -170,6 +179,9 @@ modded class SCR_BaseGameMode
       else if (StavkaSmokeRequested() && StavkaOffSmoke.Requested()) m_StavkaOffSmoke = new StavkaOffSmoke(false);
       // `-stavkaSmokeCaptureTime 1`: what an antenna costs a capture (StavkaCaptureTime.c).
       else if (StavkaSmokeRequested() && StavkaCaptureTime.Requested()) m_StavkaCaptureTime = new StavkaCaptureTime();
+      // `-stavkaSmokeNotice 1`: what the players of both sides are told where
+      // the squads are ordered directly (StavkaNoticeSmoke.c).
+      else if (StavkaSmokeRequested() && StavkaNoticeSmoke.Requested()) m_StavkaNoticeSmoke = new StavkaNoticeSmoke();
       else if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
     }
     if (m_StavkaReporter) m_StavkaReporter.Update();
@@ -193,12 +205,15 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqAsideSmoke) m_StavkaHqAsideSmoke.Update(timeSlice);
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
     if (m_StavkaHqAfterEndSmoke) m_StavkaHqAfterEndSmoke.Update(timeSlice);
+    if (m_StavkaHqAwakeSmoke) m_StavkaHqAwakeSmoke.Update(timeSlice);
+    if (m_StavkaEye) m_StavkaEye.Update();
     if (m_StavkaWireSmoke) m_StavkaWireSmoke.Update(timeSlice);
     if (m_StavkaHqErrorsSmoke) m_StavkaHqErrorsSmoke.Update();
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
     if (m_StavkaOffSmoke) m_StavkaOffSmoke.Update(timeSlice);
     if (m_StavkaCaptureTime) m_StavkaCaptureTime.Update(timeSlice);
+    if (m_StavkaNoticeSmoke) m_StavkaNoticeSmoke.Update(timeSlice);
   }
 
   override protected void OnGameModeEnd(SCR_GameModeEndData endData)

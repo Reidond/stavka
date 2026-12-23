@@ -3,9 +3,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Config, Console, Data, Effect, FileSystem, Option, Schema } from "effect";
+import { Config, Console, Data, Effect, FileSystem, Option } from "effect";
 
 import { bundleWorkers, deployProduction } from "./deploy";
+import { asksForHelp, isTask, misfit, overview, taskHelp } from "./help";
 import { modCheck, modDeploy, modDoctor, modLogs } from "./mod";
 import { modPack } from "./mod-pack";
 import { operatorParity } from "./parity";
@@ -21,22 +22,6 @@ import {
   verificationTask,
   workspaceReplayTask,
 } from "./task-plan";
-
-const TaskName = Schema.Literals([
-  "verify",
-  "eval",
-  "lint-tailwind",
-  "parity",
-  "deploy-production",
-  "bundle-workers",
-  "mod-check",
-  "mod-deploy",
-  "mod-logs",
-  "mod-doctor",
-  "mod-pack",
-  "session-replay",
-  "test-tear",
-]);
 
 class TaskUsageError extends Data.TaggedError("TaskUsageError")<{
   readonly message: string;
@@ -92,12 +77,19 @@ const evaluate = (args: ReadonlyArray<string>) =>
   });
 
 const program = Effect.gen(function* () {
-  const task = yield* Schema.decodeUnknownEffect(TaskName)(process.argv[2]).pipe(
-    Effect.mapError(
-      () => new TaskUsageError({ message: `unknown task: ${String(process.argv[2])}` }),
-    ),
-  );
-  const args = process.argv.slice(3);
+  const [task, ...args] = process.argv.slice(2);
+  // Before anything else, so that whoever asks what a task does never starts it.
+  if (!isTask(task)) {
+    if (task === undefined || asksForHelp([task])) return yield* Console.log(overview());
+    return yield* new TaskUsageError({ message: `unknown task: ${task}\n${overview()}` });
+  }
+  if (asksForHelp(args)) return yield* Console.log(taskHelp(task));
+  // The replay refuses for itself: with its one JSON document, and without
+  // repeating the word, which may be a credential.
+  const wrong = task === "session-replay" ? null : misfit(task, args);
+  if (wrong !== null) {
+    return yield* new TaskUsageError({ message: `${task}: ${wrong}\n\n${taskHelp(task)}` });
+  }
   switch (task) {
     case "verify":
       return yield* runAll(verificationTask(yield* modelFiles));
