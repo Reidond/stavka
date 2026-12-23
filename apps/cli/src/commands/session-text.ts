@@ -1,5 +1,7 @@
 import { ago, dateTime } from "@stavka/app/view/format";
 import {
+  grantGoesOn,
+  grantReachText,
   grantStanding,
   groupCountText,
   modeWord,
@@ -34,15 +36,21 @@ export const grantText = (summary: SessionSummary, now: number): string => {
   if (grant === null) return "Not granted";
   const used = `${grant.requests_used} / ${grant.request_budget} requests`;
   const standing = grantStanding(grant, now);
+  if (grant.ended !== undefined) return `${used}, does not cover this mission`;
   if (standing === "expired") return `${used}, expired`;
+  const later = grantGoesOn(grant, now);
   const word =
     standing === "spent"
       ? ", spent"
-      : standing === "ending" && !summary.mission_ended
+      : standing === "ending" && (later || !summary.mission_ended)
         ? ", about to end"
         : "";
-  return `${used}${word}, ${timeLeft(grant.expires_at_ms - now)} left, until ${dateTime(grant.expires_at_ms)}`;
+  return `${used}${word}, ${timeLeft(grant.expires_at_ms - now)} left, until ${dateTime(grant.expires_at_ms)}${later ? ", later missions too" : ""}`;
 };
+
+/** Which missions the grant covers, as under the grant on the pages. */
+export const grantCovers = (summary: SessionSummary, now: number): string | null =>
+  summary.grant === null ? null : grantReachText(summary.grant, now);
 
 /** Why the session is degraded or its sergeants suspended: a title and a text per notice. */
 export const noticeLines = (summary: SessionSummary, now: number): ReadonlyArray<string> =>

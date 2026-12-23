@@ -3,7 +3,8 @@
 // requests the owner sees used are the calls that were made, the general's,
 // the sergeants' and the debrief's; and a general with budget left is asked,
 // in every epoch and whatever its last call came to. Every look is a call here
-// (`GENERAL_MAX_SILENCE_SECONDS`).
+// (`GENERAL_MAX_SILENCE_SECONDS`). Every grant here is for one mission only;
+// `evening-budget` has the ones for later missions too.
 import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
@@ -42,6 +43,8 @@ interface State {
   /** The newest call when the grant shown was given, and when the epoch began. */
   grantedAt: number;
   epochAt: number;
+  /** A grant was given in the epoch that runs. */
+  granted: boolean;
 }
 
 const stack = stavkaHost({ ...GENERAL_ALWAYS_CALLS, GENERAL_UNDER_FIRE_SECONDS: "0" });
@@ -51,7 +54,7 @@ export default test<Act, State, { stavka: typeof stack }>({
   maxSteps: 10,
   hosts: { stavka: stack },
   services: ["llm"],
-  state: () => ({ game: newGame(), seen: {}, grantedAt: 0, epochAt: 0 }),
+  state: () => ({ game: newGame(), seen: {}, grantedAt: 0, epochAt: 0, granted: false }),
   choices(w): Choice<Act>[] {
     const { state } = w;
     if (state.game.acked === null) return [choice<Act>({ op: "tick", contact: false })];
@@ -104,9 +107,15 @@ export default test<Act, State, { stavka: typeof stack }>({
     const answer = reply as { status: number; body: unknown };
     acknowledged(state.game, call, answer);
     // The general is asked after the epoch's first tick, never on the connect.
-    if (call.as === "game" && call.call === "connect") state.epochAt = newest(arrived(w));
-    // `seen` still holds what had arrived before this step.
-    if (isGrantCall(call) && answer.status === 200) state.grantedAt = newest(state.seen);
+    if (call.as === "game" && call.call === "connect") {
+      state.epochAt = newest(arrived(w));
+      state.granted = false;
+    }
+    if (isGrantCall(call) && answer.status === 200) {
+      // `seen` still holds what had arrived before this step.
+      state.grantedAt = newest(state.seen);
+      state.granted = true;
+    }
   },
   check(w) {
     const { state } = w;
@@ -123,9 +132,9 @@ export default test<Act, State, { stavka: typeof stack }>({
       return;
     }
     assert(
-      shown.mission_epoch === state.game.epoch,
+      state.granted && shown.mission_epoch === state.game.epoch,
       "a-grant-ends-with-its-game",
-      `epoch ${state.game.epoch} shows the grant of epoch ${shown.mission_epoch}`,
+      `epoch ${state.game.epoch} was ${state.granted ? "" : "not "}granted, and shows a grant of epoch ${shown.mission_epoch}`,
     );
     const seen = arrived(w);
     const calls = after(seen, state.grantedAt);

@@ -29,8 +29,8 @@ export type Requests = "all" | "writes" | "usage";
 export type Call =
   /** A mission starts: the first one, or the next epoch over the running one. The tab shows it on return. */
   | { readonly as: "mission"; readonly seat: Seat }
-  /** The owner grants AI for the running mission, from elsewhere. */
-  | { readonly as: "grant" }
+  /** The owner grants AI for the running mission, or the later ones too, from elsewhere. */
+  | { readonly as: "grant"; readonly later?: true; readonly lastsMs?: number }
   /** The provider refuses the general's calls from now on, or answers them again. */
   | { readonly as: "model"; readonly refuses: boolean }
   /** The model writes this as the debrief when the mission ends under a grant. */
@@ -258,7 +258,8 @@ export const ownerTabHost = (
             stack.operator("PUT", `/sessions/${session}/factions/${FACTION}/grant`, {
               mission_epoch: trial.epoch,
               request_budget: 100,
-              expires_at_ms: Date.now() + 3_600_000,
+              expires_at_ms: Date.now() + (call.lastsMs ?? 3_600_000),
+              ...(call.later === true ? { later_missions: true } : {}),
             }),
           );
           await until(trial, "the grant", (look) => look.text.includes("/ 100 requests"));

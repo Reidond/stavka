@@ -5,7 +5,7 @@ import { ago, clock, dateTime } from "../format";
 import { useAction } from "../hooks";
 import { Button } from "../kit/button";
 import { Badge, Banner, Bar, FailureBanner } from "../kit/feedback";
-import { TextField } from "../kit/form";
+import { Segmented, TextField } from "../kit/form";
 import { ConfirmAction, Modal } from "../kit/overlay";
 import { RouteLink } from "../router";
 import {
@@ -14,6 +14,9 @@ import {
   grantAcknowledgesSquads,
   grantActionLabel,
   grantDialog,
+  GRANT_REACH,
+  type GrantReach,
+  grantReachText,
   grantStanding,
   hqEnded,
   hqConstructionGrant,
@@ -121,16 +124,17 @@ export function ConnectionBadge(props: { readonly summary: SessionSummary }) {
 }
 
 /**
- * The AI grant: requests used of the budget, as numbers and a bar, and the
- * time it has left. A grant that is spent, expired or about to end is in the
- * warning colour, and says which.
+ * The AI grant: requests used of the budget, as numbers and a bar, the time it
+ * has left, and the missions it covers. A grant that is spent, expired or about
+ * to end is in the warning colour, and says which.
  */
 export function GrantSummary(props: { readonly summary: SessionSummary; readonly now: number }) {
   const grant = props.summary.grant;
   if (grant === null) return <span className="text-fg-subtle">Not granted</span>;
   const standing = grantStanding(grant, props.now);
-  // Once the mission has ended nothing runs on the grant: its end is no news.
-  const warn = standing !== "live" && !props.summary.mission_ended;
+  // Once the mission has ended nothing runs on a grant for it alone: its end is no news.
+  const warn =
+    standing !== "live" && (!props.summary.mission_ended || grant.later_missions === true);
   return (
     <span
       className={warn ? "flex min-w-36 flex-col gap-1 text-warn" : "flex min-w-36 flex-col gap-1"}
@@ -143,7 +147,7 @@ export function GrantSummary(props: { readonly summary: SessionSummary; readonly
       <Bar
         share={grant.request_budget > 0 ? grant.requests_used / grant.request_budget : 0}
         tone={
-          standing === "expired"
+          standing === "expired" || standing === "other_kind"
             ? "neutral"
             : standing === "spent"
               ? "red"
@@ -152,13 +156,16 @@ export function GrantSummary(props: { readonly summary: SessionSummary; readonly
                 : "accent"
         }
       />
-      {standing === "expired" ? null : (
+      {standing === "expired" || grant.ended !== undefined ? null : (
         <span
           className={warn ? "text-xs whitespace-nowrap" : "text-xs whitespace-nowrap text-fg-muted"}
         >
           {timeLeft(grant.expires_at_ms - props.now)} left, until {clock(grant.expires_at_ms)}
         </span>
       )}
+      <span className={warn ? "max-w-72 text-xs" : "max-w-72 text-xs text-fg-muted"}>
+        {grantReachText(grant, props.now)}
+      </span>
     </span>
   );
 }
@@ -181,7 +188,8 @@ const useAsked = (summary: SessionSummary): readonly [SessionSummary, () => void
 
 /**
  * Grant or revoke AI and switch mode for one session and faction. A grant is
- * bounded: this mission epoch, a request budget, and an expiry.
+ * bounded: this mission epoch, or the later ones too when the owner says so in
+ * the dialog, a request budget, and an expiry.
  */
 export function SessionControls(props: {
   readonly summary: SessionSummary;
@@ -191,8 +199,10 @@ export function SessionControls(props: {
   const { summary, onChanged } = props;
   const params = { session_id: summary.session_id, faction: summary.faction };
   const [asked, ask] = useAsked(summary);
-  const squads = hqSquadsGrant(asked);
-  const construction = hqConstructionGrant(asked);
+  const [reach, setReach] = useState<GrantReach>("this");
+  const later = reach === "later";
+  const squads = hqSquadsGrant(asked, later);
+  const construction = hqConstructionGrant(asked, later);
   const [open, setOpen] = useState(false);
   const [budget, setBudget] = useState("500");
   const [minutes, setMinutes] = useState("120");
@@ -204,6 +214,7 @@ export function SessionControls(props: {
           mission_epoch: asked.mission_epoch,
           request_budget: input.budget,
           expires_at_ms: Date.now() + input.minutes * 60_000,
+          ...(later ? { later_missions: true as const } : {}),
           ...grantAcknowledgesSquads(asked),
         },
       }),
@@ -220,10 +231,17 @@ export function SessionControls(props: {
   const parsedBudget = positiveInteger(budget);
   const parsedMinutes = positiveInteger(minutes);
   const failure = revoke.error ?? setMode.error;
-  const dialog = revokeDialog(summary.session_id, summary.faction, summary);
-  const rules = rulesDialog(summary.session_id, summary.faction, summary);
+  const dialog = revokeDialog(summary.session_id, summary.faction, summary, props.now);
+  const rules = rulesDialog(summary.session_id, summary.faction, summary, props.now);
   const blocked = llmBlocked(summary, props.now);
-  const granting = grantDialog(asked.session_id, asked.faction, asked.mission_epoch, asked);
+  const granting = grantDialog(
+    asked.session_id,
+    asked.faction,
+    asked.mission_epoch,
+    asked,
+    later,
+    props.now,
+  );
   const busy = grant.pending || revoke.pending || setMode.pending;
 
   return (
@@ -236,6 +254,8 @@ export function SessionControls(props: {
           onClick={() => {
             grant.clear();
             ask();
+            // Later missions are the owner's choice each time, never a remembered one.
+            setReach("this");
             setOpen(true);
           }}
         >
@@ -326,11 +346,12 @@ export function SessionControls(props: {
                 }
               }}
             >
-              {grantActionLabel(asked)}
+              {grantActionLabel(asked, later)}
             </Button>
           </>
         }
       >
+        <Segmented label="Covers" value={reach} options={GRANT_REACH} onChange={setReach} />
         <TextField
           label="Request budget"
           inputMode="numeric"
@@ -365,7 +386,8 @@ export function EndMission(props: {
   const { summary, onChanged } = props;
   const [open, setOpen] = useState(false);
   const [asked, ask] = useAsked(summary);
-  const plan = debriefPlan(asked, Date.now());
+  const now = Date.now();
+  const plan = debriefPlan(asked, now);
   const end = useAction(
     (api, _input: null) =>
       api.sessions.endMission({
@@ -396,7 +418,13 @@ export function EndMission(props: {
         open={open}
         onOpenChange={setOpen}
         title="End mission"
-        description={endMissionText(asked.session_id, asked.faction, asked.mission_epoch, asked)}
+        description={endMissionText(
+          asked.session_id,
+          asked.faction,
+          asked.mission_epoch,
+          asked,
+          now,
+        )}
         actions={
           <>
             <Button onClick={() => setOpen(false)}>Cancel</Button>

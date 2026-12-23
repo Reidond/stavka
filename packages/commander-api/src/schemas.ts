@@ -25,14 +25,21 @@ export const SessionParams = { session_id: Text, faction: Text };
 
 /**
  * The owner's bounded authorization for model use: this session, this faction,
- * this mission epoch, a request budget and an expiry. `granted_by` is the
- * Access identity the app verified; the Commander trusts the app for it.
+ * this mission epoch or also the later ones, a request budget and an expiry.
+ * `granted_by` is the Access identity the app verified; the Commander trusts
+ * the app for it.
  */
 export const GrantRequest = Schema.Struct({
   mission_epoch: Natural,
   request_budget: PositiveInteger,
   expires_at_ms: EpochMs,
   granted_by: Text,
+  /**
+   * The grant also covers the missions that start after this one, with the same
+   * expiry and one request budget over all of them. Absent, it ends with this
+   * mission epoch.
+   */
+  later_missions: Schema.optionalKey(Schema.Literal(true)),
   /**
    * The owner acknowledges that the game's AI squads carry out the native
    * tasks the model creates. Required, and only allowed, on a session whose
@@ -48,10 +55,43 @@ export const GrantRequest = Schema.Struct({
 });
 export type GrantRequest = typeof GrantRequest.Type;
 
+/** How many missions a grant lists; the oldest leave the list first. */
+export const GRANT_MISSION_LIMIT = 50;
+
+/** One mission a grant for later missions covered, or covers now. */
+export const GrantMission = Schema.Struct({
+  mission_epoch: Natural,
+  /** When the grant began to cover it: when it was given, or when the mission started. */
+  since_ms: EpochMs,
+  /** The requests charged for this mission, its debrief's included. */
+  requests_used: Natural,
+});
+export type GrantMission = typeof GrantMission.Type;
+
+/**
+ * Why a grant for later missions did not go on to the next one: its time or its
+ * budget had run out when that mission started, or the mission plays another
+ * kind of session (squads or the native seat), or squads or construction the
+ * grant does not acknowledge.
+ */
+export const GrantEnded = Schema.Literals(["expired", "spent", "other_kind"]);
+export type GrantEnded = typeof GrantEnded.Type;
+
+/**
+ * The grant as it stands. `mission_epoch` is the mission it covers now: a
+ * grant with `later_missions` moves on with every mission that starts while it
+ * has time and budget. `requests_used` counts over all of them.
+ */
 export const AiGrant = Schema.Struct({
   ...GrantRequest.fields,
   granted_at_ms: EpochMs,
   requests_used: Natural,
+  /** Only with `later_missions`: the missions covered so far, oldest first, at most `GRANT_MISSION_LIMIT`. */
+  missions: Schema.optionalKey(Schema.Array(GrantMission)),
+  /** The owner switched to the rules under this grant: later missions start with them, until a switch back to `llm`. */
+  rules: Schema.optionalKey(Schema.Literal(true)),
+  /** Set once a mission started that the grant does not cover: `mission_epoch` is the last one it did. */
+  ended: Schema.optionalKey(GrantEnded),
 });
 export type AiGrant = typeof AiGrant.Type;
 

@@ -25,6 +25,12 @@ const MARKS = [
   "about to end",
   "spent",
   "expired",
+  "later missions too",
+  "does not cover this mission",
+  "This mission only",
+  "they start with rules",
+  "This mission is not covered",
+  "Covered: from",
   "The cap is $0",
   "Cap reached",
   "Deciding…",
@@ -75,7 +81,39 @@ const grant = (used: number, minutes: number, marks: ReadonlyArray<Mark>, ended 
     },
   ],
   by: "\n",
-  marks: { "AI grant:": marks },
+  marks: { "AI grant:": marks, "Grant covers:": ["This mission only"] },
+});
+
+/** A grant for later missions too, given in epoch 2: 5 requests there and 7 in the next one. */
+const evening = (
+  extra: Record<string, unknown>,
+  standing: ReadonlyArray<Mark>,
+  covers: ReadonlyArray<Mark>,
+): Case => ({
+  args: ["session", "show", ...ONE],
+  told: [
+    {
+      route: S,
+      answers: [
+        {
+          but: {
+            summary: {
+              grant: {
+                later_missions: true,
+                missions: [
+                  { mission_epoch: 2, since_ms: NOW - 90 * MINUTE, requests_used: 5 },
+                  { mission_epoch: 3, since_ms: NOW - 30 * MINUTE, requests_used: 7 },
+                ],
+                ...extra,
+              },
+            },
+          },
+        },
+      ],
+    },
+  ],
+  by: "\n",
+  marks: { "AI grant:": standing, "Grant covers:": covers },
 });
 
 const tier = (cap: number, spent: number, marks: ReadonlyArray<Mark>): Case => ({
@@ -208,6 +246,22 @@ const CASES: Readonly<Record<string, Case>> = {
   "a spent grant": grant(500, 60, ["spent"]),
   "an expired grant": grant(12, -5, ["expired"]),
   "the grant of an ended mission": grant(12, 5, [], true),
+  "a grant for the evening": evening({}, ["later missions too"], ["Covered: from"]),
+  "an evening that starts with rules": evening(
+    { rules: true },
+    ["later missions too"],
+    ["they start with rules", "Covered: from"],
+  ),
+  "an evening whose time ran out before the mission": evening(
+    { mission_epoch: 2, ended: "expired", expires_at_ms: NOW - 45 * MINUTE },
+    ["does not cover this mission"],
+    ["expired", "This mission is not covered", "Covered: from"],
+  ),
+  "an evening whose budget ran out before the mission": evening(
+    { mission_epoch: 2, ended: "spent", requests_used: 500 },
+    ["does not cover this mission"],
+    ["spent", "This mission is not covered", "Covered: from"],
+  ),
   "a tier under its cap": tier(10, 9.5, []),
   "a tier at its cap": tier(10, 10, ["Cap reached"]),
   "a closed tier": tier(0, 0, ["The cap is $0"]),

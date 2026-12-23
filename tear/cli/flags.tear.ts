@@ -121,6 +121,18 @@ const CASES: Readonly<Record<string, Case>> = {
       holds: { mission_epoch: EPOCH, request_budget: 40, expires_in_minutes: 120 },
     },
   },
+  "grant for later missions": {
+    args: ["session", "grant", ...ONE, "--budget", "40", "--later-missions"],
+    sent: {
+      route: `PUT ${S}/grant`,
+      holds: {
+        mission_epoch: EPOCH,
+        request_budget: 40,
+        expires_in_minutes: 120,
+        later_missions: true,
+      },
+    },
+  },
   "renew for an epoch": {
     args: ["session", "renew", ...ONE, "--budget", "7", "--minutes", "5", "--epoch", "9"],
     sent: {
