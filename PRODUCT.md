@@ -1066,7 +1066,7 @@ only the seat.
 | Option | What it adds |
 |---|---|
 | `hq_squads` | AI squads work the Seize tasks the model chose, at most two per task. Each is the faction's catalog fire team, bought for its real price (300 supplies) from the stock of the headquarters or a held base with a barracks, whichever is nearest to the task and can pay. At most one recruitment every 15 s and four squads per task, then none for it for 15 minutes. What a player needs stays at the base that pays (at the headquarters 170, and the crew and load of the next build, as long as a full store still pays a squad). A seat's squads are at most 32 soldiers, and the last tenth of the engine's 128 AI limit is left to the soldiers players recruit. A squad stands up beside the players' respawn point, at least 25 m from every place they spawn at. One squad holds a base that was taken, until it is lost or a task finds no other squad |
-| `hq_construction` | A second kind of task, Establish. The faction's starter engineer truck (800 supplies) is driven to a site by an AI crew, the game's own HQ composition is placed for 500 supplies from the truck, and the crew builds it. That extends the radio network, which harbours never do. A short truck is loaded at a held base first. One live Establish task per side. Once a player of the side has deployed, the starter truck is left to the players for the first five minutes of the match, or two when the side has no base in reach. |
+| `hq_construction` | A second kind of task, Establish. The faction's starter engineer truck (800 supplies) is driven to a site by an AI crew, the game's own HQ composition is placed for 500 supplies from the truck, and the crew builds it. That extends the radio network, which harbours never do. Where the game's rules allow it, the site is one from which the new base's own radio reaches a control point, and the option says so. A short truck is loaded at a held base first. One live Establish task per side. Once a player of the side has deployed, the starter truck is left to the players for the first five minutes of the match, or two when the side has no base in reach. |
 | `hq_dual` | Two commanders in one game process: the US seat as `BLUFOR` and the USSR seat as `OPFOR`, each with its own grant, state and stop |
 
 **A player always comes first.** A player who takes the commander role through
@@ -1101,6 +1101,10 @@ goes on when the seat is back.
   extends the network. At the start no control point is in range. Without
   Establish a side can stay stuck there.
 - The start is random. In about one start in four a side has no base in reach.
+- A base built more than 1000 m from the one it hangs on has one-way radio.
+  Bases in its range can be taken and count for the win, but players cannot
+  respawn there and no squad is recruited there until a nearer base closes the
+  gap.
 - Saules needs a player to capture it; its option says `cannot_capture`.
 - Losing the starter truck ends Establish for that side: the game sells a truck
   only to a player.
