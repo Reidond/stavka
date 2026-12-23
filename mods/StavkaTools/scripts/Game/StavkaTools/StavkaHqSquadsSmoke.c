@@ -744,8 +744,8 @@ class StavkaHqSquadsSmoke
   // 13. if the engine deleted the emptied group (SCR_AIGroup deletes empty
   //     groups) the squad stays lost; if the group is still there, one put
   //     back makes the squad work again.
-  // A player's group cannot be made without a client; the player cases are
-  // the takeover checks above and a real client test.
+  // The player cases are the takeover checks above, a player who recruits a
+  // soldier (StavkaHqLimitsSmoke.c) and a real client test.
   void Membership()
   {
     if (endStep == 10)
