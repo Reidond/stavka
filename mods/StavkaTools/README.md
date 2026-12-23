@@ -283,8 +283,10 @@ the game's owner change. It checks that:
 
 - the squads leave the HQ a player's loadout and the crew of the next build, and
   that crew can still be recruited;
-- with an empty engineer truck the HQ keeps a load for it, and with a full one
-  the same supplies pay a squad;
+- with an empty engineer truck the HQ keeps a load for it, a full HQ still pays
+  a squad then, and with a full truck the supplies kept before pay one;
+- with the truck half empty, as after a build, the squads leave the HQ a crew and
+  what the truck lacks, and the next build is still offered;
 - in the last tenth of the AI limit Stavka recruits none while the game's own
   test for a player's barracks still passes;
 - a seat's soldiers stay within a quarter of the limit;

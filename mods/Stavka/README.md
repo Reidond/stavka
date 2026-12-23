@@ -624,12 +624,15 @@ at most two squads:
 
   So an HQ keeps 170, since the game gives it no barracks and no depot, and
   a control point with both 585. A squad for a Seize task also leaves the HQ
-  what the next build takes from it. While a site can be ordered that is a crew
-  (300), or what the engineer truck lacks of the 500 a build costs, whichever is
-  more; while a build is under way only what its truck lacks; without
-  construction, a site or a truck nothing. A build's own crew does not have to
-  leave that. An HQ starts with 1000 and a truck with 800: one squad, the crew
-  of the first build and what a player needs.
+  what the next build takes from it: a crew (300), and what the engineer truck
+  lacks of the 500 a build costs. With a crew on lease, or a free squad to be
+  one, only what the truck lacks; without construction, a site or a truck
+  nothing. A build's own crew does not have to leave that. An HQ starts with
+  1000 and a truck with 800: one squad, the crew of the first build and what a
+  player needs. After that build the truck has 300, and the HQ keeps 670.
+  With an empty truck it would keep 970, and an HQ that holds 1000 could never
+  pay a squad; so it keeps at most what a full store has left after one squad
+  (700 of 1000).
 - **Four squads per task.** A task gets its two squads and one replacement of
   each. Then none is recruited for it for 900 s, the time a side has to hold its
   control points to win. A squad that is free still goes there.
@@ -659,7 +662,8 @@ at most two squads:
   - group leader (`REQUESTER_NOT_GROUPLEADER`);
   - `CanRequestAI`, the size of the requester's group.
   In their place: at most one recruitment per faction every 15 s (60 s after
-  a refusal), and at most two squads per task.
+  a refusal), and at most two squads per task. A refused squad for a Seize task
+  does not make a build's crew wait.
 - **Bases AI cannot take.** A base whose seizing component requires a player
   (`m_bCapturingRequiresPlayer`; on Everon HQC only Saules) gets no squad and
   no spending. Its options carry `"squads":"cannot_capture"`.

@@ -31,7 +31,8 @@
 //   SCR_CatalogEntitySpawnerComponent.PerformSpawn charges. No supplies are
 //   made and none are refunded.
 // - What a player of the side needs at a base stays there (SupplyReserve), and
-//   the HQ also keeps what the next build takes from it (BuildNeeds).
+//   the HQ also keeps what the next build takes from it (BuildNeeds), as far as
+//   a full HQ still pays a squad.
 // - A seat's squads are at most a quarter of the engine's active-AI limit, and
 //   the last tenth of that limit is left to the soldiers players recruit.
 // - One task gets four recruitments, then none for a while.
@@ -214,6 +215,9 @@ class StavkaHqSquads
   bool stopped;
   int sequence;
   float nextRecruit;
+  // After a refused recruitment for a Seize task, the next try for one. A
+  // build's crew does not wait for it.
+  float nextSeize;
   string lastRefusal;
   float lastCapacity;
   float lastTick;
@@ -1075,33 +1079,36 @@ class StavkaHqSquads
   }
 
   // What the faction's next build takes from this HQ: what its truck lacks of
-  // the price, and at least a crew (`price`) while none is ordered yet. 0 while
-  // construction is off, has no site or has no truck.
+  // the price, and a crew (`price`) unless one is on lease or a free squad can
+  // be it. 0 while construction is off, has no site or has no truck.
   int BuildNeeds(SCR_CampaignMilitaryBaseComponent home, int price)
   {
     StavkaHq hq = StavkaHq.ForFaction(faction);
     if (!hq || !hq.ConstructionAccepted()) return 0;
     StavkaHqConstruction construction = StavkaHqConstruction.ForFaction(faction);
     if (construction.stopped || construction.placementDisabled) return 0;
-    bool open = construction.HasOpenBuild();
-    if (!open && (construction.sites.IsEmpty() || construction.lastReady == "no_truck")) return 0;
+    if (!construction.HasOpenBuild() && (construction.sites.IsEmpty() || construction.lastReady == "no_truck")) return 0;
     array<IEntity> vehicles = {};
     home.StavkaStartingVehicles(vehicles);
     float aboard = -1;
     foreach (IEntity vehicle : vehicles) aboard = Math.Max(aboard, StavkaHqConstruction.Supplies(vehicle));
     if (aboard < 0) return 0;
-    int lacks = Math.Max(0, BUILD_SUPPLIES - aboard);
-    if (open) return lacks;
-    return Math.Max(lacks, price);
+    int needs = Math.Max(0, BUILD_SUPPLIES - aboard);
+    bool crewed = IdleNear(home.GetOwner().GetOrigin()) != null;
+    foreach (StavkaHqSquad squad : squads) if (squad.phase == "leased") crewed = true;
+    if (!crewed) needs += price;
+    return needs;
   }
 
   // What a recruitment at this price leaves at the base that pays it. A
-  // build's own crew does not have to leave what the build needs.
+  // build's own crew does not have to leave what the build needs. A full HQ
+  // always pays one squad: with an empty truck the sum is 970, and an HQ that
+  // holds 1000 would never have 300 beyond it.
   int Keep(SCR_CampaignMilitaryBaseComponent base, bool crew, int price)
   {
     int keep = SupplyReserve(base);
-    if (!crew && base.IsHQ()) keep += BuildNeeds(base, price);
-    return keep;
+    if (crew || !base.IsHQ()) return keep;
+    return Math.Max(keep, Math.Min(keep + BuildNeeds(base, price), base.GetSuppliesMax() - price));
   }
 
   // Where this faction recruits now, with the stock barracks gates that do
@@ -1165,13 +1172,12 @@ class StavkaHqSquads
     return home;
   }
 
-  // A refusal is counted every time, logged when its reason changes, and
-  // the next try waits REFUSED_SECONDS.
-  void Refuse(string why, bool capacity, float now)
+  // A refusal is counted every time and logged when its reason changes. The
+  // caller waits REFUSED_SECONDS with the next try.
+  void Refuse(string why, bool capacity)
   {
     if (capacity) refusedCap++;
     else refusedRes++;
-    nextRecruit = now + REFUSED_SECONDS;
     if (why == lastRefusal) return;
     lastRefusal = why;
     Log("no recruitment: " + why + ".");
@@ -1202,7 +1208,7 @@ class StavkaHqSquads
 
   void Recruit(StavkaHq hq, float now)
   {
-    if (recruitHalted || now < nextRecruit) return;
+    if (recruitHalted || now < nextRecruit || now < nextSeize) return;
     StavkaHqTask wanted;
     int waiting = Waiting();
     foreach (string id, StavkaHqTask task : tasks)
@@ -1213,7 +1219,7 @@ class StavkaHqSquads
       break;
     }
     if (!wanted) return;
-    nextRecruit = now + RECRUIT_SECONDS;
+    nextSeize = now + RECRUIT_SECONDS;
     // The flag, the seat and the task, again, at the moment of recruitment.
     if (!InControl(hq) || !LiveTask(wanted.id)) return;
     SCR_Task nativeTask = SCR_TaskSystem.GetTaskFromTaskID(wanted.id, false);
@@ -1230,7 +1236,8 @@ class StavkaHqSquads
     {
       wanted.waiting = kind;
       wanted.waitingAt = now;
-      Refuse(why, kind == "capacity", now);
+      Refuse(why, kind == "capacity");
+      nextSeize = now + REFUSED_SECONDS;
       return;
     }
     wanted.waiting = "";
@@ -1478,7 +1485,7 @@ class StavkaHqSquads
       bool bootstrap;
       vector at;
       SCR_ResourceConsumer consumer;
-      if (!Recruitable(near, true, why, kind, entry, cost, source, bootstrap, at, consumer)) { Refuse(why, kind == "capacity", now); return ""; }
+      if (!Recruitable(near, true, why, kind, entry, cost, source, bootstrap, at, consumer)) { Refuse(why, kind == "capacity"); nextRecruit = now + REFUSED_SECONDS; return ""; }
       squad = Hire(establishTaskId, entry, cost, source, bootstrap, at, consumer, now);
       if (!squad) { why = "the squad could not be recruited"; return ""; }
     }

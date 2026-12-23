@@ -37,6 +37,11 @@ class StavkaHqLimitsSmoke
   static const int LOADOUT = 169;
   static const int TRUCK_FULL = 800;
   static const int SHORT = 900;
+  // What the truck has after a build, and an HQ stock that pays a squad and
+  // then a crew, but not also the 200 the truck lacks.
+  static const int TRUCK_HALF = 300;
+  static const int BUILD = 500;
+  static const int HALF_SHORT = 780;
   static const int LOW_LIMIT = 40;
 
   ref StavkaRuntime bridge;
@@ -50,8 +55,8 @@ class StavkaHqLimitsSmoke
   bool done;
   float startedAt = -1;
   float lastStep;
-  // settle | control | sites | supplies | empty | full | seat | arrive | taken |
-  // hold | lost | losses | rested
+  // settle | control | sites | supplies | empty | store | full | half | seat |
+  // arrive | taken | hold | lost | losses | rested
   string phase = "settle";
   float phaseAt;
   ref array<SCR_CampaignMilitaryBaseComponent> targets = {};
@@ -67,6 +72,7 @@ class StavkaHqLimitsSmoke
   bool stayed;
   int paid;
   bool sites;
+  bool offered;
 
   static bool Requested()
   {
@@ -336,10 +342,18 @@ class StavkaHqLimitsSmoke
       string emptied = "the truck has " + Aboard().ToString() + "; " + (executor.recruits - paid).ToString() + " squads recruited from " + SHORT.ToString();
       if (sites && Aboard() == 0) Check(executor.recruits == paid, "while the engineer truck is empty the HQ keeps a load for it", emptied);
       else Unproven("while the engineer truck is empty the HQ keeps a load for it", emptied + "; a site for a build " + sites.ToString());
+      home.SetSupplies(home.GetSuppliesMax());
+      Again();
+      Enter("store", now);
+      return;
+    }
+    if (phase == "store")
+    {
+      if (waited < LOAD_SECONDS) return;
+      Check(executor.recruits > paid, "with the truck still empty a full HQ pays a squad", "the truck has " + Aboard().ToString() + "; " + (executor.recruits - paid).ToString() + " squads recruited from " + Math.Round(home.GetSuppliesMax()).ToString());
       Fill(TRUCK_FULL);
       home.SetSupplies(SHORT);
-      paid = executor.recruits;
-      executor.nextRecruit = 0;
+      Again();
       Enter("full", now);
       return;
     }
@@ -347,9 +361,32 @@ class StavkaHqLimitsSmoke
     {
       if (waited < LOAD_SECONDS) return;
       Check(executor.recruits > paid, "with the truck full the same supplies pay a squad", "the truck has " + Aboard().ToString() + "; " + (executor.recruits - paid).ToString() + " squads recruited from " + SHORT.ToString());
+      Fill(TRUCK_HALF);
+      home.SetSupplies(HALF_SHORT);
+      least = HALF_SHORT;
+      Again();
+      Enter("half", now);
+      return;
+    }
+    if (phase == "half")
+    {
+      StavkaHqConstruction construction = StavkaHqConstruction.ForFaction(engine);
+      least = Math.Min(least, home.GetSupplies());
+      if (waited > 5 && !construction.listed.IsEmpty()) offered = true;
+      if (waited < LOAD_SECONDS) return;
+      string half = (executor.recruits - paid).ToString() + " squads recruited from " + HALF_SHORT.ToString() + ", " + Math.Round(least).ToString() + " left; the truck has " + Aboard().ToString() + "; the truck source says " + construction.lastReady;
+      if (sites && Aboard() == TRUCK_HALF)
+      {
+        Check(least >= CREW + BUILD - TRUCK_HALF, "with the truck half empty the squads leave the HQ a crew and what the truck lacks", half);
+        Check(offered, "so the next build is still offered", half);
+      }
+      else Unproven("with the truck half empty the next build is still offered", half + "; a site for a build " + sites.ToString());
       Headroom(aiWorld);
       limit = aiWorld.GetLimitOfActiveAIs();
       aiWorld.SetLimitOfActiveAIs(LOW_LIMIT);
+      // The seat starts anew, under the lower limit.
+      foreach (StavkaHqSquad earlier : executor.squads) Delete(earlier);
+      Again();
       Enter("seat", now);
       return;
     }
@@ -449,6 +486,14 @@ class StavkaHqLimitsSmoke
     }
   }
 
+  // The seat may recruit at once, whatever it was refused before.
+  void Again()
+  {
+    paid = executor.recruits;
+    executor.nextRecruit = 0;
+    executor.nextSeize = 0;
+  }
+
   // Put the squad at the base it held, with no task, as a capture leaves it.
   void Put(float now)
   {
@@ -493,6 +538,7 @@ class StavkaHqLimitsSmoke
     foreach (string taskId, StavkaHqTask task : executor.tasks) { task.recruits = 0; task.restUntil = 0; }
     paid = executor.ledger.Count();
     executor.nextRecruit = 0;
+    executor.nextSeize = 0;
     Enter("losses", now);
   }
 
