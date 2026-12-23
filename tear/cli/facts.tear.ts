@@ -89,7 +89,13 @@ const CASES: Readonly<Record<string, Case>> = {
         degraded: { reason: "limited (spend_cap)", since_ms: 0, until_ms: 0, flagged: false },
       },
     }),
-    says: ["daily spend cap", "higher cap", "renew the grant", "00:00 UTC"],
+    says: [
+      "out of money for today",
+      "daily spend cap",
+      "higher cap",
+      "renew the grant",
+      "00:00 UTC",
+    ],
     never: ["spend_cap"],
   },
   "a debrief the cap refused": {
@@ -97,6 +103,18 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(`${S}/debrief`, { without_model: "model_failed", model_error: REFUSED }),
     says: [REFUSED],
     never: ["was asked"],
+  },
+  "a grant that ran out": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { mode: "rule", grant: { requests_used: 500 } } }),
+    says: ["The AI is not playing: the grant's 500 requests are spent", "Renew the grant"],
+    never: [],
+  },
+  "a game server that stopped reporting": {
+    args: ["session", "show", ...ONE],
+    told: answer(S, { summary: { connected: false } }),
+    says: ["The game server stopped sending ticks", "the last state it reported"],
+    never: [],
   },
   "a seat that ticks": {
     args: ["session", "show", NATIVE, FACTION],
