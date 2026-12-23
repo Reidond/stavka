@@ -71,6 +71,8 @@ class StavkaGroups
   static const ResourceName ANTENNA_USSR = "{5BA978B9D36641DD}Prefabs/Props/Military/Compositions/USSR/Antenna_01_USSR.et";
   static const ResourceName ANTENNA_US = "{CF4F7AEE0BFA7B25}Prefabs/Props/Military/Compositions/US/Antenna_01_US.et";
   static const float ANTENNA_RETRY_SECONDS = 30;
+  // No squad is despawned with a living player this near, in metres.
+  static const float DESPAWN_SIGHT = 300;
   // Set by the bridge: lift Conflict's player requirement for seizing once
   // the campaign exists.
   bool allowAISeizing;
@@ -418,6 +420,7 @@ class StavkaGroups
     if (command.kind == "despawn_group")
     {
       if (!managed.spawnedByStavka) { Result(command.id, "failed", "mission_group_cannot_be_deleted"); return; }
+      if (PlayerSees(managed)) { Result(command.id, "failed", "cannot_despawn_now"); return; }
       Cancel(managed, "despawned");
       DeleteGroup(managed);
       groups.Remove(command.groupId);
@@ -1087,6 +1090,36 @@ class StavkaGroups
       if (vector.DistanceXZ(base.GetOwner().GetOrigin(), position) <= radius) return id;
     }
     return "";
+  }
+
+  // The characters players control now, of either side.
+  void PlayerBodies(notnull array<IEntity> bodies)
+  {
+    PlayerManager players = GetGame().GetPlayerManager();
+    array<int> ids = {};
+    players.GetPlayers(ids);
+    foreach (int id : ids)
+    {
+      IEntity body = players.GetPlayerControlledEntity(id);
+      if (body) bodies.Insert(body);
+    }
+  }
+
+  // Whether a living player is near enough to a soldier of the squad to see
+  // them vanish.
+  bool PlayerSees(StavkaManagedGroup managed)
+  {
+    array<IEntity> bodies = {};
+    PlayerBodies(bodies);
+    foreach (IEntity body : bodies)
+    {
+      if (!Alive(body)) continue;
+      foreach (IEntity member : managed.members)
+      {
+        if (member && Alive(member) && vector.Distance(body.GetOrigin(), member.GetOrigin()) <= DESPAWN_SIGHT) return true;
+      }
+    }
+    return false;
   }
 
   // Whether one of the commander's squads stands at the base: within the
