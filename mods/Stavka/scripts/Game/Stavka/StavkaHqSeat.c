@@ -2,10 +2,11 @@
 // AI commander seat Stavka is acting in right now. The server spawns one
 // StavkaHqSeat entity in HQ mode and sets a faction's bit only while the seat
 // is held, a grant is live, it is not released and no player holds the role;
-// replication carries it to every client, joiners included. Nothing else is
-// replicated, and nothing here changes a role or a player's name. What the
-// general wants is no property: it goes to the players of its side one by one
-// (SendIntents), so no other machine ever holds it.
+// replication carries it to every client, joiners included. Nothing here
+// changes a role or a player's name. What the general wants is no property:
+// it goes to the players of its side one by one (SendIntents), so no other
+// machine ever holds it. What a seat's model wanted is a property, for every
+// machine, and stays empty until the game has ended (SetAfterEnd).
 class StavkaHqSeatComponentClass : ScriptComponentClass
 {
 }
@@ -18,8 +19,15 @@ class StavkaHqSeatComponent : ScriptComponent
   [RplProp(onRplName: "OnControlChanged")]
   protected int m_iControlled;
 
+  // For the end screen: one record for each seat whose Commander sent lines
+  // with its answer to the game's result, "KEY|line|line|line", one record a
+  // text line. Empty while the match runs.
+  [RplProp(onRplName: "OnAfterEndChanged")]
+  protected string m_sAfterEnd;
+
   protected static StavkaHqSeatComponent s_Instance;
   protected static ref ScriptInvoker s_OnChanged;
+  protected static ref ScriptInvoker s_OnAfterEnd;
 
   // This machine's own player: what they have been told, and of which side.
   static const float NOTICE_SECONDS = 8;
@@ -35,6 +43,12 @@ class StavkaHqSeatComponent : ScriptComponent
   {
     if (!s_OnChanged) s_OnChanged = new ScriptInvoker();
     return s_OnChanged;
+  }
+
+  static ScriptInvoker GetOnAfterEnd()
+  {
+    if (!s_OnAfterEnd) s_OnAfterEnd = new ScriptInvoker();
+    return s_OnAfterEnd;
   }
 
   // The server's entity, spawned once.
@@ -139,11 +153,71 @@ class StavkaHqSeatComponent : ScriptComponent
     if (s_OnChanged) s_OnChanged.Invoke();
   }
 
+  // Server only, and only from a bridge whose game has ended (StavkaRuntime):
+  // what the model in this faction's seat wanted, for every player. Once for a
+  // seat; a second bridge of the same faction replaces it.
+  bool SetAfterEnd(string factionKey, notnull array<string> lines)
+  {
+    if (!Replication.IsServer() || !StavkaWire.IsPlayersDebrief(lines)) return false;
+    if (factionKey.IsEmpty() || factionKey.Contains("|") || factionKey.Contains("\n")) return false;
+    array<ref StavkaAfterEnd> told = {};
+    ReadAfterEnd(m_sAfterEnd, told);
+    string next;
+    foreach (StavkaAfterEnd seat : told)
+    {
+      if (seat.faction != factionKey) next += seat.Record() + "\n";
+    }
+    StavkaAfterEnd own = new StavkaAfterEnd();
+    own.faction = factionKey;
+    own.lines.Copy(lines);
+    next += own.Record();
+    if (next == m_sAfterEnd) return true;
+    m_sAfterEnd = next;
+    Replication.BumpMe();
+    OnAfterEndChanged();
+    return true;
+  }
+
+  protected void OnAfterEndChanged()
+  {
+    if (s_OnAfterEnd) s_OnAfterEnd.Invoke();
+  }
+
+  // The records of a replicated text that hold: a faction of this world and one
+  // to three plain lines, the wire's own check again. Any other is left out, so
+  // a screen shows no text this addon would not have taken from the Commander.
+  static void ReadAfterEnd(string text, notnull array<ref StavkaAfterEnd> seats)
+  {
+    seats.Clear();
+    FactionManager factions = GetGame().GetFactionManager();
+    if (!factions) return;
+    array<string> records = {};
+    text.Split("\n", records, true);
+    foreach (string record : records)
+    {
+      array<string> parts = {};
+      record.Split("|", parts, false);
+      if (parts.Count() < 2 || !factions.GetFactionByKey(parts[0])) continue;
+      StavkaAfterEnd seat = new StavkaAfterEnd();
+      seat.faction = parts[0];
+      for (int i = 1; i < parts.Count(); i++) seat.lines.Insert(parts[i]);
+      if (StavkaWire.IsPlayersDebrief(seat.lines)) seats.Insert(seat);
+    }
+  }
+
+  // On any machine: what may be read now that the game has ended, a seat each.
+  static void AfterEnd(notnull array<ref StavkaAfterEnd> seats)
+  {
+    seats.Clear();
+    if (s_Instance) ReadAfterEnd(s_Instance.m_sAfterEnd, seats);
+  }
+
   override void OnPostInit(IEntity owner)
   {
     super.OnPostInit(owner);
     s_Instance = this;
     OnControlChanged();
+    OnAfterEndChanged();
     if (Replication.IsServer()) GetGame().GetCallqueue().CallLater(SendIntents, 1000, true);
     if (!System.IsConsoleApp()) GetGame().GetCallqueue().CallLater(TellPlayer, 1000, true);
   }
@@ -156,8 +230,24 @@ class StavkaHqSeatComponent : ScriptComponent
     {
       s_Instance = null;
       OnControlChanged();
+      OnAfterEndChanged();
     }
     super.OnDelete(owner);
+  }
+}
+
+// What one seat's model wanted, for the end screen: its faction's key and one
+// to three plain lines.
+class StavkaAfterEnd
+{
+  string faction;
+  ref array<string> lines = {};
+
+  string Record()
+  {
+    string record = faction;
+    foreach (string line : lines) record += "|" + line;
+    return record;
   }
 }
 

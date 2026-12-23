@@ -24,6 +24,9 @@ class StavkaFixtureTransport : StavkaRestTransport
   bool requestFull;
   // `commander_status.intent` as JSON, or empty for a Commander without it.
   string intentJson;
+  // `commander_status.players_debrief` as JSON, sent with every reply, or
+  // empty for a Commander without it.
+  string playersDebriefJson;
   // Commands for the next tick reply, as the Commander writes them.
   ref array<string> queued = {};
   // The last HISTORY requests, in order, and how many went to each path.
@@ -75,6 +78,7 @@ class StavkaFixtureTransport : StavkaRestTransport
       if (reportFields) updates = "{\"report_capturable\":true,\"report_player_control\":true}";
       string intent;
       if (!intentJson.IsEmpty()) intent = ",\"intent\":" + intentJson;
+      if (!playersDebriefJson.IsEmpty()) intent += ",\"players_debrief\":" + playersDebriefJson;
       string reply = "{\"protocol_version\":1,\"tick_id\":" + tickId.ToString() + ",\"tick_rate_hint\":250,\"request_full_snapshot\":" + requestFull.ToString()
         + ",\"config_updates\":" + updates + ",\"commander_status\":{\"mode\":" + StavkaWire.Quote(mode)
         + ",\"connected\":true,\"decision_pending\":false,\"active_groups\":0,\"doctrine\":\"balanced\"" + intent + "},\"commands\":" + StavkaSnapshot.Join(queued) + "}";

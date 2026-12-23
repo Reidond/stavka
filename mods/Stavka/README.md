@@ -508,6 +508,43 @@ server's log and the client's:
 [Stavka] HQ intent for this player (US): Take Laruns, then the relay on the hill.
 ```
 
+**What the players read after the match.** On the game's own end screen, under
+its sentence about who won, the players of every side read what the model in
+each seat Stavka held wanted: its first plan, the game's result with the bases
+it held, and its last plan.
+
+```text
+ENEMY COMMANDER (STAVKA AI)
+Opening plan: Take Morton first, then the relay on Signal Hill.
+It won. It grew from 2 bases to 9 and was never stronger than at the end.
+Last plan: Hold the three control points and cut the road at Levie.
+```
+
+A player of the seat's own side reads "YOUR COMMANDER (STAVKA AI)", somebody of
+no side the faction's key. With both seats there are two blocks, the viewer's
+own side first.
+
+The lines come with the Commander's answer to the tick that carried the game's
+result (`commander_status.players_debrief`, "What the players read after the
+match" in `packages/protocol/README.md`). The bridge reads them from that one
+answer and from no other, so nothing can be shown while a match runs, whatever
+a Commander sends. `StavkaWire.IsPlayersDebrief` lets through one to three
+plain lines. `StavkaHqSeatComponent` then replicates them to every machine in
+one text (`m_sAfterEnd`), each machine checks them again, and
+`StavkaHqAfterEnd.c` draws them into the end screen's text column in widgets
+that look up no string table, and only while the game mode says it is over. A
+Commander that sends none, a match the model decided nothing in, a bridge that
+was not asked for the result (Arland) and an end screen of another layout leave
+the screen as the game draws it. The server's log and the client's:
+
+```text
+[Stavka] HQ: the players read after the end, of US: Opening plan: Take Morton first, then the relay on Signal Hill. It won. ...
+[Stavka] End screen: the debrief of US (3 lines) is shown to this player (USSR).
+```
+
+The block has not been seen on a client yet; `mods/StavkaTools/README.md`,
+"The players' debrief", has the steps.
+
 **What the players of the side are told.** A player whose side Stavka commands
 sees the game's own popup (`SCR_PopUpNotification`, the one of a new
 objective), for 8 s:

@@ -49,6 +49,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaHqChoicesSmoke m_StavkaHqChoicesSmoke;
   protected ref StavkaHqRecruitSmoke m_StavkaHqRecruitSmoke;
   protected ref StavkaHqEndsSmoke m_StavkaHqEndsSmoke;
+  protected ref StavkaHqAfterEndSmoke m_StavkaHqAfterEndSmoke;
   protected ref StavkaReporter m_StavkaReporter;
   protected bool m_StavkaSmokeChecked;
 
@@ -103,6 +104,9 @@ modded class SCR_BaseGameMode
     // `-stavkaSmoke 1 -stavkaSmokeHqEnds 1`: how the seat's tasks end and what
     // the Commander hears of it (StavkaHqEndsSmoke.c).
     if (StavkaSmokeRequested() && StavkaHqEndsSmoke.Requested()) { m_StavkaHqEndsSmoke = new StavkaHqEndsSmoke(); m_StavkaSmokeChecked = true; return; }
+    // `-stavkaSmoke 1 -stavkaSmokeHqAfterEnd 1`: what every player may read
+    // once the game has ended (StavkaHqAfterEndSmoke.c).
+    if (StavkaSmokeRequested() && StavkaHqAfterEndSmoke.Requested()) { m_StavkaHqAfterEndSmoke = new StavkaHqAfterEndSmoke(); m_StavkaSmokeChecked = true; return; }
     // `-stavkaSmoke 1 -stavkaSmokeHq 1`: the HQ seat's acceptance run. It holds
     // the seat here, before the game's first seize-task fill.
     if (StavkaSmokeRequested() && StavkaHqSmoke.Requested() && StavkaHqProviderSmoke.Requested()) { m_StavkaHqProviderSmoke = new StavkaHqProviderSmoke(); m_StavkaSmokeChecked = true; return; }
@@ -139,6 +143,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaHqChoicesSmoke) m_StavkaHqChoicesSmoke.Update(timeSlice);
     if (m_StavkaHqRecruitSmoke) m_StavkaHqRecruitSmoke.Update(timeSlice);
     if (m_StavkaHqEndsSmoke) m_StavkaHqEndsSmoke.Update(timeSlice);
+    if (m_StavkaHqAfterEndSmoke) m_StavkaHqAfterEndSmoke.Update(timeSlice);
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
   }

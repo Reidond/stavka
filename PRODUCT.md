@@ -37,10 +37,11 @@ model key or a local model. Stavka differs where a player can check it: nobody
 but the operator sets up, hosts or pays for anything; on the HQ path the model
 sits in the game's own commander seat, changes none of the mode's rules and
 tasks players through the game's own task list; and the commander's debrief
-says what it saw, what it intended and what failed. **Not built:** a debrief
-that a player can read. Today the war room and the debrief are shown to the
-operator only; on the HQ path the side's players read the model's intent on
-their map (section 8).
+says what it saw, what it intended and what failed. On the HQ path the side's
+players read the model's intent on their map (section 8), and after the match
+the players of both sides read on the game's end screen what the model wanted
+(5.4; not yet seen on a client). **Not built:** the full debrief for players.
+The war room and the debrief are shown to the operator only.
 
 **Release 0.1 ships three things and nothing else.**
 
@@ -697,8 +698,14 @@ stated, the game's result with the bases it held at its high point and at the
 end, and its last plan. They are built from the decision log without a model, so
 they cost nothing and need no grant at that moment. Nothing of it is sent while
 a match runs, also not after the owner's "End mission". A match the model
-decided nothing in has none. **Not built:** the addon does not show it yet, and
-a squad session (Arland) is not asked for the result, so it gets none.
+decided nothing in has none. The addon draws the lines on the game's own end
+screen, under the game's sentence about who won, as "Your commander (Stavka
+AI)" for the seat's side and "Enemy commander (Stavka AI)" for the other; the
+screen stays for 60 s on the release server. The addon reads the lines from the
+one answer that took the game's result, so a Commander cannot make it show them
+earlier. **Not proven:** nobody has seen the block on a client; an offline run
+with two seats proves what is published and when. **Not built:** a squad
+session (Arland) is not asked for the result, so it gets none.
 
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of

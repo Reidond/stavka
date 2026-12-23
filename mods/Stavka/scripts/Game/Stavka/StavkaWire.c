@@ -51,6 +51,19 @@ class StavkaWire
     return true;
   }
 
+  // What every player may read once the game has ended, as the protocol's
+  // `commander_status.players_debrief`: one to three such lines.
+  static const int MAX_PLAYERS_DEBRIEF_LINES = 3;
+  static bool IsPlayersDebrief(notnull array<string> lines)
+  {
+    if (lines.IsEmpty() || lines.Count() > MAX_PLAYERS_DEBRIEF_LINES) return false;
+    foreach (string line : lines)
+    {
+      if (!IsPlayersLine(line)) return false;
+    }
+    return true;
+  }
+
   // The start of a text that is too long for the wire. Strings are UTF-8 and
   // counted in bytes, so the cut steps back out of a character it would split
   // (its later bytes read -128 to -65), and leaves no space at the end: the
@@ -197,6 +210,15 @@ class StavkaWire
       reply.intent = "";
       Print("[Stavka] The Commander's intent is not a plain line of text; the players see none.", LogLevel.WARNING);
     }
+    // Only for the end screen, and the same rule: lines that are not one to
+    // three plain lines are not shown, and the reply is good.
+    if (context.DoesKeyExist("players_debrief"))
+    {
+      // A JSON null reads as no array at all.
+      array<string> lines = {};
+      if (context.ReadValue("players_debrief", lines) && lines && IsPlayersDebrief(lines)) reply.playersDebrief = lines;
+      else Print("[Stavka] The Commander's lines for after the match are not one to three plain lines of text; the players see none.", LogLevel.WARNING);
+    }
     if (!context.EndObject()) return null;
     int count;
     if (!context.StartArray("commands", count) || count < 0 || count > MAX_COMMANDS) return null;
@@ -242,6 +264,10 @@ class StavkaTickReply
   string mode;
   // What the general wants now, for its own side's players, or empty.
   string intent;
+  // What the seat's model wanted, for every player once the game has ended
+  // (`commander_status.players_debrief`), or none. The Commander sends it only
+  // in answer to a tick that carried the game's own result.
+  ref array<string> playersDebrief = {};
   ref array<ref StavkaCommand> commands = {};
 }
 

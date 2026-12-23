@@ -53,6 +53,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHq 1 -stavkaSmokeHqDual 1` | Both seats | `stavka-hq-dual-smoke-result.json` |
 | `-stavkaSmokeHq 1 -stavkaSmokeHqProvider 1` | Construction provider seam | `stavka-hq-provider-smoke-result.json` |
 | `-stavkaSmokeHqNotice 1` | What players are told about who commands | `stavka-hq-notice-smoke-result.json` |
+| `-stavkaSmokeHqAfterEnd 1` | What players read after the match | `stavka-hq-after-end-smoke-result.json` |
 | `-stavkaSmokeHqSquads 1` | AI squads | `stavka-hq-squads-smoke-result.json` |
 | `-stavkaSmokeHqLimits 1` | What squads may take and hold | `stavka-hq-limits-smoke-result.json` |
 | `-stavkaSmokeHqChoices 1` | What the seat is offered and which task squads take | `stavka-hq-choices-smoke-result.json` |
@@ -447,6 +448,53 @@ header's width, wraps, and covers nothing. Then change to the USSR side: within
 two seconds the log has an empty line for USSR, the header shows none, and
 nothing more is logged. A client that is on the USSR side from the start must
 log no such line at all.
+
+## The players' debrief
+
+`-stavkaSmoke 1 -stavkaSmokeHqAfterEnd 1` runs `StavkaHqAfterEndSmoke.c` on
+Conflict HQ Commander, in under two minutes, with no player. A server has no
+screen, so it reads what a client's end screen reads
+(`StavkaHqSeatComponent.AfterEnd`) and asks for the heading it would draw.
+
+- **The tick decoder:** one and three plain lines are taken; four lines, none,
+  and a list with one line of markup, a format parameter, a string-table key, a
+  line break, a `|` or 161 characters leave nothing to show, and the reply is
+  still good. So is one whose `players_debrief` is no list of strings.
+- **The replicated text:** a record with a faction this world does not have,
+  with four lines or with markup is left out, and the next record is shown.
+- **The heading:** "YOUR COMMANDER", "ENEMY COMMANDER", or the faction's key for
+  somebody of no side.
+- **Two real seats:** the US and the USSR bridge are granted, and their fixture
+  Commanders send lines with every reply. Nothing is published while the match
+  runs. The game ends for the US bridge: its lines are published when its
+  Commander has taken the result, and the USSR's are not. The game ends for the
+  USSR bridge while its Commander asks for a full snapshot: nothing is
+  published until an answer takes the result.
+
+**The screen itself** takes a client and a real Commander, so both parts must
+be deployed and the server must run the addon of that commit:
+
+1. Conflict HQ Commander on Everon with `hq_mode` on, and a grant. Let the model
+   decide at least twice with some minutes between (two different lines under
+   the commander's name on the map).
+2. Before the end, look at the map and the task list on both sides: nothing of
+   the block's text is anywhere, and the client's log has no line
+   `[Stavka] End screen`.
+3. Let the game end the match by its own rules, or end it as Game Master with a
+   faction victory. Not with "End mission" in the war room.
+4. Record the end screen from the fade to the restart, at 1920x1080. Expected:
+   under the game's sentence, within about 3 s, "YOUR COMMANDER (STAVKA AI)" on
+   the seat's side with two or three lines, each wrapped inside the column,
+   nothing cut off, nothing over the image, the countdown or the buttons.
+5. The same match from a second client on the other side: the same lines under
+   "ENEMY COMMANDER (STAVKA AI)". With `hq_dual`, two blocks, the viewer's own
+   side first.
+6. The server's log has `[Stavka] HQ: the players read after the end, of <side>:`
+   once for each seat, after `Mission outcome acknowledged.` Each client's log
+   has `[Stavka] End screen: the debrief of <side> (<n> lines) is shown to this
+   player (<its side>).`
+7. Once more with "End mission" in the war room while the game runs, then the
+   game's own end: no block, and neither log line.
 
 ## Construction after a takeover
 

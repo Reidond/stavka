@@ -402,6 +402,22 @@ class StavkaHq
     if (!intent.IsEmpty()) Print("[Stavka] HQ: the players of " + config.engineFaction + " read: " + intent, LogLevel.NORMAL);
   }
 
+  // What this seat's model wanted, for every player of every side, and only
+  // once the game has ended: the bridge hands it over from the answer to the
+  // tick that carried the game's own result, and from no other.
+  void TellAfterEnd(notnull array<string> lines)
+  {
+    if (lines.IsEmpty()) return;
+    if (!seatView || !seatView.SetAfterEnd(config.engineFaction, lines))
+    {
+      Print("[Stavka] HQ: the end screen shows nothing of " + config.engineFaction + ": its lines could not be published.", LogLevel.WARNING);
+      return;
+    }
+    string text;
+    foreach (string line : lines) text += " " + line;
+    Print("[Stavka] HQ: the players read after the end, of " + config.engineFaction + ":" + text, LogLevel.NORMAL);
+  }
+
   // What this side's players may read now: nothing while Stavka is not in
   // control, whatever it wanted last.
   string PlayersIntent()
