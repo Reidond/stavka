@@ -1,4 +1,4 @@
-import { AiGrant, DebriefCause, DebriefWithoutModel } from "@stavka/commander-api";
+import { AiGrant, DebriefCause, DebriefWithoutModel, Match } from "@stavka/commander-api";
 import {
   type Command,
   CommanderMode,
@@ -320,12 +320,24 @@ export const Meta = Schema.Struct({
 export type Meta = typeof Meta.Type;
 
 /**
- * What stays of a forgotten session: the numbers its commands and its model
- * requests had reached. The game keeps a receipt for every command id and the
+ * What stays of a forgotten session. The numbers its commands and its model
+ * requests had reached: the game keeps a receipt for every command id and the
  * inference service an answer for every request id, so the session that
- * begins afterwards goes on from them.
+ * begins afterwards goes on from them. And what its game connected with in
+ * its mission epoch: a game that was only silent connects no second time, so
+ * the session that its next tick begins is the one it connected as.
  */
-export const Forgotten = Schema.Struct({ next_command: Nat, next_request: Nat });
+export const Forgotten = Schema.Struct({
+  next_command: Nat,
+  next_request: Nat,
+  connect: Schema.Struct({
+    mission_epoch: Nat,
+    doctrine: Doctrine,
+    hq_mode: Schema.Boolean,
+    hq_squads: Schema.Boolean,
+    hq_construction: Schema.Boolean,
+  }),
+});
 export type Forgotten = typeof Forgotten.Type;
 
 export const World = Schema.Struct({
@@ -350,6 +362,45 @@ export const emptyWorld: World = {
 export const StoredMap = MapBriefing;
 export type StoredMap = typeof StoredMap.Type;
 
+/**
+ * What a session keeps of a match once the next one has begun. The decisions
+ * and commands stay in the log beside it for as long.
+ */
+export const KeptMatch = Schema.Struct({
+  ...Match.fields,
+  /** `Meta.notes` as the match left them: oldest first. */
+  notes: Schema.Array(Note),
+  /** `Tactical.timeline` without what only goes on being added to. */
+  timeline: Schema.optionalKey(Schema.Struct({ facts: Schema.Array(Note), left_out: Nat })),
+  /**
+   * What else a debrief is written from, so that the owner can have the model
+   * write one afterwards. Absent from a match stored before the key existed.
+   */
+  source: Schema.optionalKey(
+    Schema.Struct({
+      mission_id: Meta.fields.mission_id,
+      map_name: Meta.fields.map_name,
+      faction: Meta.fields.faction,
+      doctrine: Meta.fields.doctrine,
+      hq_mode: Meta.fields.hq_mode,
+      /** The match's decisions are below this one. */
+      next_decision: Meta.fields.next_decision,
+      /** The last one, without the contacts: no debrief reads them. */
+      world: World,
+      /** The addon said how native tasks ended (`Tactical.ended_tasks`). */
+      ends_reported: Schema.Boolean,
+      /**
+       * The commands sent and not answered when the next match began. The log
+       * closes them like those the addon had accepted.
+       */
+      unanswered: Schema.Array(Schema.String),
+    }),
+  ),
+});
+export type KeptMatch = typeof KeptMatch.Type;
+/** One a debrief can be written of. */
+export type MatchOnRecord = KeptMatch & Required<Pick<KeptMatch, "source">>;
+
 export const DebriefDoc = Schema.Struct({
   mission_epoch: Nat,
   status: Schema.Literals(["writing", "ready", "failed"]),
@@ -363,6 +414,8 @@ export const DebriefDoc = Schema.Struct({
   request_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Why the text has no model's words; absent when a model wrote it or is writing it. */
   without_model: Schema.optionalKey(DebriefWithoutModel),
+  /** What inference answered when the model did not write it. */
+  model_error: Schema.optionalKey(Schema.String),
   /** The owner's one authorization to have the model write a model-less debrief again. */
   rewrite: Schema.optionalKey(Schema.Struct({ requested_by: Schema.String, at_ms: Nat })),
 });

@@ -1,4 +1,13 @@
-import { ago, clock, count, dateTime, duration, latency, span } from "@stavka/app/view/format";
+import {
+  ago,
+  clock,
+  count,
+  dateTime,
+  duration,
+  latency,
+  serverNow,
+  span,
+} from "@stavka/app/view/format";
 import {
   answerText,
   commandsCutText,
@@ -10,7 +19,6 @@ import {
   decisionsCutText,
   decisionsTabLabel,
   earlierEpoch,
-  earlierMatchText,
   endMissionText,
   forgetDialog,
   HQ_OPTION_COLUMNS,
@@ -27,9 +35,11 @@ import {
   hqSeatText,
   hqControl,
   hqTaskRows,
+  matchText,
   modeWord,
   nativeHqOf,
   noAnswerText,
+  noDebriefText,
   olderDecisions,
   orderOutcomeText,
   outcomeText,
@@ -42,6 +52,7 @@ import {
   REWRITE_TEXT,
   rulesDialog,
   squadControl,
+  timelineGapText,
   triggerText,
   UNMATCHED_EXPLANATION,
   UNMATCHED_TITLE,
@@ -57,6 +68,8 @@ import {
   DecisionParams,
   LIST_PAGE_LIMIT,
   type LoggedJson,
+  type MatchDetail,
+  MatchParams,
   type ReceiptEntry,
   type SessionDetail,
   type SessionNote,
@@ -176,7 +189,7 @@ const stripText = (detail: SessionDetail, now: number): string => {
 };
 
 const showText = (detail: SessionDetail): string => {
-  const now = Date.now();
+  const now = serverNow();
   const { summary, groups, objectives, contacts } = detail;
   const notices = noticeLines(summary, now);
   const held = playerHeldCount(groups);
@@ -281,10 +294,7 @@ const showText = (detail: SessionDetail): string => {
             ]),
           ),
     ),
-    `Tabs: ${decisionsTabLabel(detail)}, ${commandsTabLabel(detail)}, Log ${detail.notes?.length ?? 0}. Read them with \`stavka session decisions\`, \`commands\`, \`log\` and \`debrief\`.`,
-    detail.earlier_matches === undefined || detail.earlier_matches.length === 0
-      ? null
-      : `Earlier matches: ${detail.earlier_matches.length}. Read them with \`stavka session matches\`.`,
+    `Tabs: ${decisionsTabLabel(detail)}, ${commandsTabLabel(detail)}, Log ${detail.notes?.length ?? 0}. Read them with \`stavka session decisions\`, \`commands\`, \`log\` and \`debrief\`, and the matches that are over with \`stavka session matches\`.`,
   );
 };
 
@@ -330,13 +340,14 @@ const beforeFlag = <A extends string>(rows: string, cursor: Schema.Codec<A, stri
 
 /** The newest rows from a place on, read page by page until there are as many as asked for. */
 const readPages = <
-  Page extends { readonly next: string | null; readonly mission_epoch: number },
+  Cursor extends string | number,
+  Page extends { readonly next: Cursor | null; readonly mission_epoch: number },
   Row,
   E,
   R,
 >(
-  input: { readonly limit: Option.Option<number>; readonly before: Option.Option<string> },
-  read: (query: { readonly before?: string; readonly limit: number }) => Effect.Effect<Page, E, R>,
+  input: { readonly limit: Option.Option<number>; readonly before: Option.Option<Cursor> },
+  read: (query: { readonly before?: Cursor; readonly limit: number }) => Effect.Effect<Page, E, R>,
   rowsOf: (page: Page) => ReadonlyArray<Row>,
 ) =>
   Effect.gen(function* () {
@@ -358,9 +369,9 @@ const readPages = <
 
 /** The last lines of a list that goes on: that it is cut, and the command that reads on. */
 const goesOn = (
-  what: "decisions" | "commands",
+  what: "decisions" | "commands" | "matches",
   input: { readonly session: string; readonly faction: string },
-  next: string | null,
+  next: string | number | null,
   cut: string | null = null,
   filter = "",
 ): string | null =>
@@ -438,11 +449,11 @@ const followDecisions = (
         );
       }
       const { summary } = detail;
-      const control = controlOf(detail, Date.now());
+      const control = controlOf(detail, serverNow());
       const stands = `${control.word} ${control.text} ${linkText(summary)}`;
       if (stands !== standing) {
         yield* explain(
-          summaryLine(summary, Date.now(), control.word),
+          summaryLine(summary, serverNow(), control.word),
           // The word of a native seat does not say what it means for Stavka.
           ...(summary.hq_mode === true ? [control.text] : []),
         );
@@ -696,7 +707,7 @@ export const sessionCommands = define({
               ? "No older commands."
               : NO_COMMANDS
             : blocks(
-                commandsTable(value.receipts, epoch, Date.now()),
+                commandsTable(value.receipts, epoch, serverNow()),
                 goesOn("commands", input, value.next),
               ),
         );
@@ -708,7 +719,7 @@ export const sessionCommands = define({
         next: detail.older?.receipts ?? null,
       };
       yield* emit(answer, (value) => {
-        const now = Date.now();
+        const now = serverNow();
         return blocks(
           value.receipts.length === 0
             ? NO_COMMANDS
@@ -739,7 +750,7 @@ export const sessionUnmatched = define({
       yield* emit(detail.unmatched_receipts ?? [], (receipts) =>
         receipts.length === 0
           ? "No unmatched receipts: the addon reported only on commands this Commander sent."
-          : unmatchedBlock(receipts, Date.now()),
+          : unmatchedBlock(receipts, serverNow()),
       );
     }),
 });
@@ -767,18 +778,36 @@ export const sessionLog = define({
 export const sessionMatches = define({
   path: ["session", "matches"],
   page: "Session",
-  control: "the earlier matches under the Log tab",
-  summary: "The matches played before the current one: how each ended, and its notes",
-  config: session,
+  control: "the Matches tab",
+  summary: "The matches of the session that are over, and how each ended",
+  details: [
+    "The newest is on top. `stavka session match` opens one by its epoch.",
+    "Where the list is cut, the text says so and prints the command that reads on from there. With --json, `next` is that place, or null at the end.",
+  ],
+  config: {
+    ...session,
+    limit: limitFlag("matches"),
+    before: Flag.Int("before").pipe(
+      Flag.withDescription(
+        `Only matches before this mission epoch; ${LIST_PAGE_LIMIT} without --limit`,
+      ),
+      Flag.optional,
+    ),
+  },
   run: (input) =>
     Effect.gen(function* () {
-      const detail = yield* readDetail(input);
-      yield* emit(detail.earlier_matches ?? [], (matches) =>
-        matches.length === 0
-          ? "No earlier matches. One is kept here when the game starts the next mission epoch, newest first."
-          : blocks(
-              ...matches.map((match) => section(earlierMatchText(match), noteLines(match.notes))),
-            ),
+      const operator = yield* Operator;
+      const { rows, next } = yield* readPages(
+        input,
+        (query) => operator.call((api) => api.sessions.matches({ params: paramsOf(input), query })),
+        (page) => page.matches,
+      );
+      yield* emit({ matches: rows, next }, (value) =>
+        value.matches.length === 0
+          ? Option.isSome(input.before)
+            ? "No older matches."
+            : "No match is over yet. Each one stays here once it is over, newest first."
+          : blocks(value.matches.map(matchText).join("\n"), goesOn("matches", input, value.next)),
       );
     }),
 });
@@ -801,17 +830,23 @@ const debriefEmpty: Record<Debrief["status"], readonly [string, string]> = {
   ready: ["No debrief text", "The debrief is marked ready but has no text."],
 };
 
-const debriefText = (debrief: Debrief): string => {
-  const { status, markdown } = debrief;
+/** `match`: the mission epoch of the match it is shown with. */
+const debriefText = (debrief: Debrief, match?: number): string => {
+  const { status, markdown, mission_epoch: epoch = match } = debrief;
+  const rewrite = (word: "write" | "rewrite"): string | null =>
+    debrief.model === null && debrief.rewritable === true
+      ? `The model can ${word} it once: \`stavka session rewrite${epoch === undefined ? "" : ` --epoch ${epoch}`}\`. ${REWRITE_TEXT}`
+      : null;
   if ((status === "ready" || status === "failed") && markdown !== null) {
-    const cause = debriefCauseText(debrief);
+    const cause = debriefCauseText(debrief, match !== undefined);
     return blocks(
       `${debriefWriterText(debrief)} Written ${dateTime(debrief.written_at_ms)}${cause === null ? "" : `. ${cause}`}`,
-      debrief.model === null && debrief.rewritable === true
-        ? `The model can rewrite it once: \`stavka session rewrite\`. ${REWRITE_TEXT}`
-        : null,
+      rewrite("rewrite"),
       markdown,
     );
+  }
+  if (status === "unavailable" && match !== undefined) {
+    return blocks(noDebriefText(debrief), rewrite("write"));
   }
   const [title, text] = debriefEmpty[status];
   return `${title}. ${text}`;
@@ -829,20 +864,61 @@ export const sessionDebrief = define({
       const debrief = yield* operator.call((api) =>
         api.sessions.debrief({ params: paramsOf(input) }),
       );
-      yield* emit(debrief, debriefText);
+      yield* emit(debrief, (value) => debriefText(value));
+    }),
+});
+
+const matchDetailText = (match: MatchDetail): string =>
+  blocks(
+    matchText(match),
+    section("Debrief", debriefText(match.debrief, match.mission_epoch)),
+    section(
+      "What the game reported",
+      [timelineGapText(match), noteLines(match.timeline?.facts ?? [])]
+        .filter((part) => part !== null && part !== "")
+        .join("\n"),
+    ),
+    section("Log", match.notes.length === 0 ? "None." : noteLines(match.notes)),
+  );
+
+export const sessionMatch = define({
+  path: ["session", "match"],
+  page: "Session",
+  control: "a match opened in the Matches tab",
+  summary: "One match that is over: its result, its debrief, what the game reported and its log",
+  config: {
+    ...session,
+    epoch: Argument.String("epoch").pipe(
+      Argument.withSchema(MatchParams.mission_epoch),
+      Argument.withDescription("The match's mission epoch, as `stavka session matches` prints it"),
+    ),
+  },
+  run: (input) =>
+    Effect.gen(function* () {
+      const operator = yield* Operator;
+      const match = yield* operator.call((api) =>
+        api.sessions.match({ params: { ...paramsOf(input), mission_epoch: input.epoch } }),
+      );
+      yield* emit(match, matchDetailText);
     }),
 });
 
 export const sessionExport = define({
   path: ["session", "export"],
   page: "Session",
-  control: "the Export Markdown button of the Debrief tab",
+  control: "the Export Markdown button of the Debrief tab and of a match",
   summary: "The debrief as Markdown, on stdout or into a file",
   details: [
     "Refused with DEBRIEF_NOT_READY until the debrief is ready, as the button is absent until then.",
   ],
   config: {
     ...session,
+    epoch: Flag.Int("epoch").pipe(
+      Flag.withDescription(
+        "The mission epoch whose debrief to export. Default: the one `stavka session debrief` prints",
+      ),
+      Flag.optional,
+    ),
     out: Flag.String("out").pipe(
       Flag.withDescription("Write the Markdown to this file instead of stdout"),
       Flag.optional,
@@ -852,7 +928,13 @@ export const sessionExport = define({
     Effect.gen(function* () {
       const operator = yield* Operator;
       const markdown = yield* operator.call((api) =>
-        api.sessions.exportDebrief({ params: paramsOf(input) }),
+        api.sessions.exportDebrief({
+          params: paramsOf(input),
+          query: Option.match(input.epoch, {
+            onNone: () => ({}),
+            onSome: (mission_epoch) => ({ mission_epoch }),
+          }),
+        }),
       );
       const out = Option.getOrUndefined(input.out);
       if (out === undefined) {
@@ -909,8 +991,9 @@ const epochOf = (flag: Option.Option<number>, summary: SessionSummary): number =
 export const sessionRewrite = define({
   path: ["session", "rewrite"],
   page: "Session",
-  control: "the Rewrite the debrief with the model button of the Debrief tab",
-  summary: "Have the model (stavka/heavy) rewrite a debrief that was written without one",
+  control: "the Rewrite the debrief with the model button of the Debrief tab and of a match",
+  summary:
+    "Have the model (stavka/heavy) write the debrief of a match that has none, or rewrite one written without a model",
   details: [
     REWRITE_TEXT,
     "Asks for confirmation unless --yes: it authorizes a model call outside any grant.",
@@ -932,7 +1015,7 @@ export const sessionRewrite = define({
           payload: { mission_epoch: epoch },
         }),
       );
-      yield* emit(debrief, debriefText);
+      yield* emit(debrief, (value) => debriefText(value));
     }),
 });
 
@@ -985,7 +1068,7 @@ const grant = (
     }
     const epoch = epochOf(input.epoch, summary);
     const later = input.laterMissions;
-    const dialog = grantDialog(input.session, input.faction, epoch, summary, later, Date.now());
+    const dialog = grantDialog(input.session, input.faction, epoch, summary, later, serverNow());
     const description = [
       dialog.description,
       `Request budget ${input.budget}; expires after ${input.minutes} minutes.`,
@@ -1016,13 +1099,13 @@ const grant = (
         payload: {
           mission_epoch: epoch,
           request_budget: input.budget,
-          expires_at_ms: Date.now() + input.minutes * 60_000,
+          expires_at_ms: serverNow() + input.minutes * 60_000,
           ...(later ? { later_missions: true as const } : {}),
           ...squads,
         },
       }),
     );
-    yield* emit(granted, (value) => summaryLine(value, Date.now()));
+    yield* emit(granted, (value) => summaryLine(value, serverNow()));
   });
 
 export const sessionGrant = define({
@@ -1064,12 +1147,12 @@ export const sessionRevoke = define({
     Effect.gen(function* () {
       const operator = yield* Operator;
       const current = yield* readDetail(input);
-      const dialog = revokeDialog(input.session, input.faction, current.summary, Date.now());
+      const dialog = revokeDialog(input.session, input.faction, current.summary, serverNow());
       yield* confirm({ ...dialog, description: [dialog.description] });
       const summary = yield* operator.call((api) =>
         api.sessions.revoke({ params: paramsOf(input) }),
       );
-      yield* emit(summary, (value) => summaryLine(value, Date.now()));
+      yield* emit(summary, (value) => summaryLine(value, serverNow()));
     }),
 });
 
@@ -1096,7 +1179,7 @@ export const sessionMode = define({
       const operator = yield* Operator;
       if (input.mode === "rule") {
         const { summary: current } = yield* readDetail(input);
-        const dialog = rulesDialog(input.session, input.faction, current, Date.now());
+        const dialog = rulesDialog(input.session, input.faction, current, serverNow());
         // The page has no such button once the seat is back with the game.
         if (dialog !== null && current.mode !== "rule" && !current.mission_ended) {
           yield* confirm({ ...dialog, description: [dialog.description] });
@@ -1105,7 +1188,7 @@ export const sessionMode = define({
       const summary = yield* operator.call((api) =>
         api.sessions.setMode({ params: paramsOf(input), payload: { mode: input.mode } }),
       );
-      yield* emit(summary, (value) => summaryLine(value, Date.now()));
+      yield* emit(summary, (value) => summaryLine(value, serverNow()));
     }),
 });
 
@@ -1132,11 +1215,11 @@ export const sessionEnd = define({
         );
       }
       const epoch = epochOf(input.epoch, summary);
-      const plan = debriefPlan(summary, Date.now());
+      const plan = debriefPlan(summary, serverNow());
       yield* confirm({
         title: "End mission",
         description: [
-          endMissionText(input.session, input.faction, epoch, summary, Date.now()),
+          endMissionText(input.session, input.faction, epoch, summary, serverNow()),
           `${plan.model ? "Debrief by the model" : "Debrief without a model"}. ${plan.text.replace(
             "from the Debrief tab",
             "with `stavka session rewrite`",
@@ -1147,6 +1230,6 @@ export const sessionEnd = define({
       const ended = yield* operator.call((api) =>
         api.sessions.endMission({ params: paramsOf(input), payload: { mission_epoch: epoch } }),
       );
-      yield* emit(ended, (value) => summaryLine(value, Date.now()));
+      yield* emit(ended, (value) => summaryLine(value, serverNow()));
     }),
 });

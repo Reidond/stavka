@@ -68,7 +68,7 @@ owner", step 8). Without it, on the game host,
    rule commander plays. On HQ Commander Everon the game's own AI acts from 5 minutes
    after the start of the match until you grant.
 2. Watch the decisions, their reasons and the results on the same page.
-3. After the end, read or export the debrief.
+3. After the end, read or export the debrief. The Matches tab has that of every match of the evening.
 
 **Stop the model at once:** **Revoke AI** on the session page. The rule commander
 takes over, or on Everon the game's own AI. To stop everything, use **Stop** on the

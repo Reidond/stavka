@@ -4,9 +4,10 @@ import {
   DECISION_LIST_LIMITS,
   type DecisionEntry,
   type DecisionOrderDetail,
-  type EarlierMatch,
   GRANT_MISSION_LIMIT,
   type GrantEnded,
+  type Match,
+  type MatchDetail,
   type ModelPause,
   type ReceiptEntry,
   type SessionDetail,
@@ -371,9 +372,15 @@ export const outcomeText = (
     : `${result} · winner ${outcome.winner_factions.join(", ")} · ${outcome.end_reason}`;
 };
 
-/** Over the log of an earlier match: which one it was, and how it ended. */
-export const earlierMatchText = (match: EarlierMatch): string =>
-  `Epoch ${match.mission_epoch} · ${match.map_name} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
+/**
+ * A match that is over, in one line: which one it was, and how it ended. Of a
+ * match without a map an older Commander kept only the debrief, so nothing is
+ * said of what the game reported.
+ */
+export const matchText = (match: Match): string =>
+  match.map_name === null
+    ? `Epoch ${match.mission_epoch} · only its debrief was kept`
+    : `Epoch ${match.mission_epoch} · ${match.map_name} · last tick ${dateTime(match.last_tick_at_ms)} · ${outcomeText({ ...match, mission_ended: true })}`;
 
 /** Above the native task table: a created task is not evidence that anyone carried it out. */
 export const HQ_EXECUTION_NOT_REPORTED =
@@ -1001,6 +1008,18 @@ export interface PauseNotice {
 const KEY_REJECTED =
   "Inference rejected the key for this tier. Retries will keep failing until the credential is fixed: check the tier on the Models page.";
 
+/** The Commander's reason for a tier whose daily spend cap is reached. */
+const SPEND_CAP = "limited (spend_cap)";
+const CAP_REACHED =
+  "Calls to this tier are refused until 00:00 UTC or until a higher cap is saved on the Models page. After saving one, renew the grant to go on at once.";
+
+const causeOf = (pause: ModelPause): string =>
+  pause.reason === SPEND_CAP ? "daily spend cap reached" : pause.reason;
+
+/** What the operator can do about it; `null` when only time helps. */
+const adviceOf = (pause: ModelPause): string | null =>
+  pause.flagged ? KEY_REJECTED : pause.reason === SPEND_CAP ? CAP_REACHED : null;
+
 const retry = (pause: ModelPause, now: number, what: string): string =>
   pause.until_ms > now
     ? `${what} is tried again in ${duration(pause.until_ms - now)}.`
@@ -1014,9 +1033,9 @@ const retry = (pause: ModelPause, now: number, what: string): string =>
 export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArray<PauseNotice> => {
   const notices: Array<PauseNotice> = [];
   const { degraded, sergeants_suspended: sergeants } = summary;
-  const words = (lasting: string, again: string, flagged: boolean) => ({
-    text: [lasting, again, ...(flagged ? [KEY_REJECTED] : [])].join(" "),
-    lasting: flagged ? `${lasting} ${KEY_REJECTED}` : lasting,
+  const words = (lasting: string, again: string, advice: string | null) => ({
+    text: [lasting, again, ...(advice === null ? [] : [advice])].join(" "),
+    lasting: advice === null ? lasting : `${lasting} ${advice}`,
     retry: again,
   });
   if (degraded != null) {
@@ -1025,8 +1044,8 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
       kind: "degraded",
       tone: degraded.flagged ? "error" : "alert",
       title: waiting
-        ? `Degraded: ${degraded.reason}`
-        : `Retrying after degraded: ${degraded.reason}`,
+        ? `Degraded: ${causeOf(degraded)}`
+        : `Retrying after degraded: ${causeOf(degraded)}`,
       ...words(
         waiting
           ? summary.hq_mode === true
@@ -1034,7 +1053,7 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
             : "The rule commander has the session."
           : "The session is back in LLM mode on probation.",
         retry(degraded, now, "The general's tier"),
-        degraded.flagged,
+        adviceOf(degraded),
       ),
       until_ms: degraded.until_ms,
     });
@@ -1043,17 +1062,33 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
     notices.push({
       kind: "sergeants",
       tone: sergeants.flagged ? "error" : "alert",
-      title: `Sergeants suspended: ${sergeants.reason}`,
+      title: `Sergeants suspended: ${causeOf(sergeants)}`,
       ...words(
         "The general keeps deciding and urgent events go to it directly.",
         retry(sergeants, now, "The sergeant tier"),
-        sergeants.flagged,
+        adviceOf(sergeants),
       ),
       until_ms: sergeants.until_ms,
     });
   }
   return notices;
 };
+
+/** Under the title of a match's timeline: what of it is not there; `null` when all of it is. */
+export const timelineGapText = ({ timeline }: Pick<MatchDetail, "timeline">): string | null =>
+  timeline === undefined
+    ? "Not kept for this match."
+    : timeline.facts.length === 0
+      ? "The game reported nothing."
+      : timeline.left_out === 0
+        ? null
+        : `${timeline.left_out} older ${timeline.left_out === 1 ? "entry is" : "entries are"} left out.`;
+
+/** Of a match without a debrief: why, and whether the model can still write one. */
+export const noDebriefText = ({ rewritable }: Pick<Debrief, "rewritable">): string =>
+  rewritable === true
+    ? "No debrief: the game never ended this match, and it went away without an AI grant or a decision. The model can write one from the log."
+    : "No debrief: the match is still being played, or what one is written from was not kept.";
 
 const DEBRIEF_CAUSES = {
   mission_ended: "Written when the game reported the end of the mission.",
@@ -1062,9 +1097,13 @@ const DEBRIEF_CAUSES = {
   timed_out: "Interim: written when ticks stopped arriving.",
 } as const;
 
-/** Which mission a debrief is of, why it was written, and whether a later one will replace it. */
+/**
+ * Which mission a debrief is of, why it was written, and whether a later one
+ * will replace it. `opened`: it is shown with the match it is of.
+ */
 export const debriefCauseText = (
   debrief: Pick<Debrief, "cause" | "earlier_mission_epoch">,
+  opened = false,
 ): string | null => {
   const { cause, earlier_mission_epoch: earlier } = debrief;
   const interim = cause === "disconnected" || cause === "timed_out";
@@ -1073,7 +1112,9 @@ export const debriefCauseText = (
       ? null
       : `Of an earlier mission, epoch ${earlier}: the current one has no debrief yet.`,
     cause === undefined ? null : DEBRIEF_CAUSES[cause],
-    interim && earlier === undefined ? "Ending the mission writes the final debrief." : null,
+    interim && earlier === undefined && !opened
+      ? "Ending the mission writes the final debrief."
+      : null,
   ].filter((part) => part !== null);
   return parts.length === 0 ? null : parts.join(" ");
 };
@@ -1117,7 +1158,7 @@ export const debriefPlan = (
 
 /** Whether a model wrote the debrief, and when none did, why not. */
 export const debriefWriterText = (
-  debrief: Pick<Debrief, "model" | "without_model" | "status">,
+  debrief: Pick<Debrief, "model" | "without_model" | "model_error" | "status">,
 ): string => {
   if (debrief.status === "writing") return "The model (stavka/heavy) is writing it.";
   if (debrief.model !== null) return `Written by the model ${debrief.model}.`;
@@ -1129,13 +1170,13 @@ export const debriefWriterText = (
     case "grant_expired":
       return "No model was used: the AI grant had expired when the session went away. This is the decision log.";
     case "model_failed":
-      return "The model (stavka/heavy) was asked and did not return a debrief. This is the decision log.";
+      return `The model (stavka/heavy) did not write it${debrief.model_error === undefined ? "" : `: ${debrief.model_error}`}. This is the decision log.`;
     default:
       return "No model was used. This is the decision log.";
   }
 };
 
-/** What the owner authorizes by having the model rewrite a debrief. */
+/** What the owner authorizes by having the model write or rewrite a debrief. */
 export const REWRITE_TEXT =
   "Authorizes one stavka/heavy call for this debrief, outside any AI grant. It can be done once.";
 

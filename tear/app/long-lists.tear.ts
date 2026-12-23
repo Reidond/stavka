@@ -9,7 +9,9 @@
 //   before ended, and at the end every command of the mission has been shown.
 // - answer-is-shown: a command the game has answered says so, also on an older
 //   page that was open when the answer came, and still when the newest list
-//   has gone on without it. The page keeps its commands in their places.
+//   has gone on without it, or the owner was in another tab meanwhile. The
+//   page keeps its commands in their places, unless more were answered unseen
+//   than the newest list holds.
 // - cut-is-said: when commands of the mission are missing from the newest
 //   page, it says so, and there is a way to older ones; the last page has none.
 // - opens-what-it-names: a command's decision opens in the Decisions tab, with
@@ -27,6 +29,8 @@ type Act =
    * as many as the newest list holds, which push all others out of it.
    */
   | { readonly op: "answer"; readonly which: "first" | "last" | "many" }
+  /** The first command of the open older page and then as many others, while the owner is in another tab. */
+  | { readonly op: "unseen" }
   /** The decision behind the last command of the page. */
   | { readonly op: "decision" };
 
@@ -109,9 +113,12 @@ export default test<Act, State, { page: typeof page }>({
     return [
       ...(w.state.before.length === 0
         ? []
-        : (["first", "last", "many"] as const).map((which) =>
-            choice<Act>({ op: "answer", which }, 2),
-          )),
+        : [
+            ...(["first", "last", "many"] as const).map((which) =>
+              choice<Act>({ op: "answer", which }, 2),
+            ),
+            choice<Act>({ op: "unseen" }, 2),
+          ]),
       ...(["Older", "Newer", "Newest"] as const)
         .filter((to) => controls.includes(`${to} commands`))
         .map((to) => choice<Act>({ op: "turn", to }, to === "Older" ? 6 : 1)),
@@ -130,9 +137,20 @@ export default test<Act, State, { page: typeof page }>({
       return;
     }
     const open = pageOf(snap, state);
+    const waits = (id: string): boolean => !state.answered.includes(id);
+    const left = open.ids.filter(waits);
+    if (action.op === "unseen") {
+      const [first] = left;
+      const others = log(snap)
+        .map(([id]) => id)
+        .filter((id) => waits(id) && id !== first)
+        .slice(0, LISTED);
+      if (first === undefined || others.length < LISTED) return;
+      state.kept = null;
+      state.answered = [...state.answered, first, ...others];
+      return void tab.send({ as: "accept-unseen", ticks: [[first], others.reverse()] });
+    }
     if (action.op === "answer") {
-      const waits = (id: string): boolean => !state.answered.includes(id);
-      const left = open.ids.filter(waits);
       const commands = {
         first: left.slice(0, 1),
         last: left.slice(-1),

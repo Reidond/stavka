@@ -9,6 +9,10 @@ import {
   EndMissionRequest,
   ForgottenSession,
   GrantRequest,
+  MatchDetail,
+  MatchListQuery,
+  MatchPage,
+  MatchParams,
   ModeRequest,
   RewriteDebriefRequest,
   SessionDetail,
@@ -32,7 +36,11 @@ import { AccessRequired, AppUnavailable, errorEnvelope } from "./errors";
 export const OperatorBadRequest = errorEnvelope(400, ["BAD_REQUEST"]);
 /** A verified Access identity that is not on the owner allow-list, or a cross-site write. */
 export const OperatorForbidden = errorEnvelope(403, ["OWNER_REQUIRED", "CROSS_ORIGIN"]);
-export const OperatorNotFound = errorEnvelope(404, ["SESSION_NOT_FOUND", "DECISION_NOT_FOUND"]);
+export const OperatorNotFound = errorEnvelope(404, [
+  "SESSION_NOT_FOUND",
+  "DECISION_NOT_FOUND",
+  "MATCH_NOT_FOUND",
+]);
 export const OperatorConflict = errorEnvelope(409, [
   "STALE_EPOCH",
   "TICK_REPLAYED",
@@ -117,8 +125,8 @@ export const OperatorEndMission = Schema.Struct({
 export type OperatorEndMission = typeof OperatorEndMission.Type;
 
 /**
- * "Rewrite the debrief with the model" as the UI sends it: the epoch the owner
- * was looking at. The app adds `requested_by` from the verified Access identity.
+ * "Rewrite the debrief with the model" as the UI sends it: the epoch the
+ * debrief is of. The app adds `requested_by` from the verified Access identity.
  */
 export const OperatorRewriteDebrief = Schema.Struct({
   mission_epoch: RewriteDebriefRequest.fields.mission_epoch,
@@ -186,6 +194,18 @@ export const SessionsGroup = HttpApiGroup.make("sessions")
       success: DecisionDetail,
       error: sessionErrors,
     }),
+    /** The matches that are over, a page at a time, and one of them: result, timeline, log and debrief. */
+    HttpApiEndpoint.get("matches", `${session}/matches`, {
+      params: SessionParams,
+      query: MatchListQuery,
+      success: MatchPage,
+      error: sessionErrors,
+    }),
+    HttpApiEndpoint.get("match", `${session}/matches/:mission_epoch`, {
+      params: MatchParams,
+      success: MatchDetail,
+      error: sessionErrors,
+    }),
     HttpApiEndpoint.post("endMission", `${session}/end`, {
       params: SessionParams,
       payload: OperatorEndMission,
@@ -203,8 +223,10 @@ export const SessionsGroup = HttpApiGroup.make("sessions")
       success: Debrief,
       error: sessionErrors,
     }),
+    /** Of the match of `mission_epoch`; without one, the debrief `debrief` answers. */
     HttpApiEndpoint.get("exportDebrief", `${session}/debrief/export`, {
       params: SessionParams,
+      query: { mission_epoch: Schema.optionalKey(MatchParams.mission_epoch) },
       success: Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/markdown" })),
       error: sessionErrors,
     }),

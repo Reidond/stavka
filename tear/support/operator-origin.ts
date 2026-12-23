@@ -30,7 +30,8 @@ export interface Told {
   /** `<method> <path>`. */
   readonly route: string;
   readonly answers: ReadonlyArray<
-    | { readonly but: unknown }
+    /** `aheadMs`: how far its clock is ahead of the owner's computer (`Date`, as Cloudflare adds it). */
+    | { readonly but: unknown; readonly aheadMs?: number }
     | { readonly status: number; readonly code: string; readonly probes?: true }
     | { readonly redirect: string }
   >;
@@ -229,6 +230,24 @@ const answers = (
     cause: "operator",
     without_model: "no_grant",
     rewritable: true,
+    mission_epoch: 3,
+  };
+  const match = {
+    mission_epoch: 2,
+    map_name: "Arland",
+    last_tick_at_ms: now - 900_000,
+    outcome: {
+      winner_factions: [FACTION],
+      end_reason: "SCORE",
+      own_result: "won",
+      reported_at_ms: now - 900_000,
+    },
+  };
+  const matchDetail = {
+    ...match,
+    notes: [{ at_ms: now - 1_000_000, text: "granted at ten" }],
+    timeline: { facts: [{ at_ms: now - 950_000, text: "Town: ours to enemy" }], left_out: 0 },
+    debrief: { ...debrief, mission_epoch: 2 },
   };
   const probe = (model: string, operation: string) => ({
     status: "ok",
@@ -398,6 +417,8 @@ const answers = (
       () => [200, { mission_epoch: 3, receipts: [receipt], next: null }],
     ],
     ["GET", `${session}/decisions/${DECISION}`, () => [200, decisionDetail]],
+    ["GET", `${session}/matches`, () => [200, { mission_epoch: 3, matches: [match], next: null }]],
+    ["GET", `${session}/matches/2`, () => [200, matchDetail]],
     ["POST", `${session}/end`, () => [200, summary({ mission_ended: true })]],
     ["GET", `${session}/debrief`, () => [200, debrief]],
     [
@@ -515,6 +536,9 @@ export const operatorOrigin = (): Promise<OperatorOrigin> =>
                 },
               }
             : changed(body, next.but);
+          const aheadMs = "but" in next ? (next.aheadMs ?? 0) : 0;
+          // Not in `writeHead`: Bun would send its own `Date` as well.
+          response.setHeader("date", new Date(Date.now() + aheadMs).toUTCString());
           response.writeHead(refused ? next.status : status, {
             "content-type": "application/json",
           });

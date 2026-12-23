@@ -23,8 +23,8 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
 | `operator` | `setMode`       | `PUT /v1/sessions/:session_id/factions/:faction/mode`     | `ModeRequest`       | `SessionSummary`   |
 | `operator` | `getDebrief`    | `GET /v1/sessions/:session_id/factions/:faction/debrief`  | —                   | `Debrief`          |
 
-The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `endMission` and
-`rewriteDebrief`, each described below.
+The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `listMatches`,
+`getMatch`, `endMission` and `rewriteDebrief`, each described below.
 
 ## Decisions
 
@@ -62,10 +62,13 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `e
   `SESSION_CONNECTED` and nothing is touched. A session and faction that
   stored nothing is a 404, unless only a row was left of it: that row goes and
   the answer is the 200. A game that connects under the same names afterwards
-  starts a new session, also in the same mission epoch. All the object keeps
-  is the numbers the session's commands and model requests had reached. The
-  new session goes on from them, because the game holds a receipt for every
-  command id and the inference service an answer for every request id: no
+  starts a new session, also in the same mission epoch. A game that was only
+  silent connects no second time: its next tick starts the new session, as
+  what the game connected as in that epoch, with its native seat (`hq_mode`,
+  `hq_squads`, `hq_construction`) and its doctrine. All the object keeps is
+  that, and the numbers the session's commands and model requests had reached.
+  The new session goes on from those numbers, because the game holds a receipt
+  for every command id and the inference service an answer for every request id: no
   `c<epoch>-<seq>` and no request id of these names comes twice. The answer
   to a model call that was still out when the session was forgotten is
   dropped, whether or not a new session has begun by then.
@@ -94,13 +97,18 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `e
   `flagged` (a key was rejected; the operator has to act). `SessionDetail.notes`
   is the session's own log of mode changes, newest first, at most 50. All three
   keys are optional on the wire: a Commander from before them sends none.
-- **`SessionDetail.earlier_matches` is what is left of the matches before.** A
-  restart of the game starts a new mission epoch, and `notes` and
-  `summary.outcome` start empty with it. The ended one is kept as an
-  `EarlierMatch`: epoch, map, last tick, outcome and its notes; newest first,
-  at most `EARLIER_MATCH_LIMIT` (20). An epoch with no tick and no outcome
-  is not kept, also under a grant, so a game that dies at every start pushes no
-  match out. Matches from before a Commander that keeps them are not in it.
+- **`listMatches` and `getMatch` are the matches that are over.** A restart of
+  the game starts a new mission epoch, and `notes` and `summary.outcome` start
+  empty with it. `GET …/matches` lists the matches before it, newest first, and
+  the current one once it has ended: epoch, map, last tick and outcome, at most
+  `LIST_PAGE_LIMIT` at a time; `before` is the `next` of the page before.
+  `GET …/matches/:mission_epoch` is one `MatchDetail`: the same, its notes, its
+  timeline of what the game reported and its `Debrief`. The current epoch can be
+  read too, as it is now. An epoch with no tick, no outcome and no debrief is
+  not kept, also under a grant, so a game that dies at every start pushes no
+  match out; it is a 404 `MATCH_NOT_FOUND`. A match from an older Commander has
+  what that one kept: no `timeline`, and a debrief only if it was the last one.
+  Its `map_name` is `null` when nothing but that debrief was kept.
 - **`endMission` is the owner's end of a mission**: `POST …/end` with the
   `mission_epoch` (another epoch is a 409 `STALE_EPOCH`) and `ended_by`, the
   Access identity the app verified. The Commander marks the mission ended,
@@ -115,20 +123,23 @@ The `operator` group also has `listDecisions`, `listCommands`, `getDecision`, `e
 - **`Debrief.without_model` says why no model wrote it**: `no_grant` (none for
   the epoch, or revoked), `budget_spent`, `grant_expired` (interim debriefs
   only: a final one may make its one `stavka/heavy` call after the grant's
-  expiry) or `model_failed`. `Debrief.rewritable` is true for a final,
-  model-less debrief that has not been rewritten. Both keys are optional on
-  the wire. While the model writes, `markdown` is the text without a model: it
-  is what stays if the model fails.
+  expiry) or `model_failed`, with what inference answered in
+  `Debrief.model_error`. `Debrief.rewritable` is true for a match that is over
+  when no model wrote its debrief and the owner has not asked for it yet, also
+  for an earlier match that is `unavailable`. All three keys are optional on the
+  wire. While the model writes, `markdown` is the text without a model: it is
+  what stays if the model fails.
 - **`getDebrief` answers the last debrief there is.** The game starts the next
   mission epoch about a minute after a mission ends. Until that epoch has a
   debrief of its own the last one stays, with `Debrief.earlier_mission_epoch`
   saying which epoch it is of. It is `unavailable` only in a session that never
-  had one. A debrief of an earlier epoch cannot be rewritten.
+  had one. `getMatch` answers that of any match.
 - **`rewriteDebrief` is the owner's one heavy call for such a debrief**:
-  `POST …/debrief/rewrite` with the `mission_epoch` (another epoch is a 409
-  `STALE_EPOCH`) and `requested_by`, the Access identity the app verified. It
-  needs no grant and is charged to none; it answers the `Debrief` as it now
-  stands (`writing`, with the old text) and a 400 when there is nothing to
+  `POST …/debrief/rewrite` with the `mission_epoch` of the match, the current one
+  or an earlier one (a later epoch is a 409 `STALE_EPOCH`), and `requested_by`,
+  the Access identity the app verified. It needs no grant and is charged to
+  none; it answers the `Debrief` as it now stands (`writing`, with the text
+  without a model, which an earlier match that had none gets here) and a 400 when there is nothing to
   rewrite. A call inference refused before any provider may be asked again.
 - **`SessionDetail.decisions` is bounded per decider** (`DECISION_LIST_LIMITS`:
   200 for the general, 100 each for the rule commander and the sergeants),

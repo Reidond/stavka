@@ -309,6 +309,7 @@ const act = async (trial: Trial, call: Call): Promise<Pressed | Answered | null>
       return null;
     case "days":
       trial.noon += call.days * DAY_MS;
+      trial.edge.aheadMs += call.days * DAY_MS;
       await tab.later(call.days * DAY_MS);
       return null;
     case "mission":

@@ -148,6 +148,25 @@ Models read that as a lost fight, so neither document says it:
   ends (`Tactical.ended_tasks`), with a paragraph of instructions about them.
   An addon that does not report them leaves both prompts as they were.
 
+## What is kept of each match
+
+When the next mission epoch starts, `startEpoch` keeps the match before it as
+one row of the table `matches` (`KeptMatch` in `src/session/model.ts`): result,
+notes, timeline, and what a debrief is written from, so that one can still be
+asked for. Its debrief is in the same row, stored by its own epoch, so an answer
+that comes late cannot land on another match. A match without a debrief stays
+without one until the owner asks for it (`rewriteDebrief`).
+
+Measured on the built Worker, record and debrief together: 12 KB for a short
+match of 8 squads, 48 KB for one of 128. SQLite allows a row 2 MB, so a text laid
+out from the log is cut at 400,000 characters. `pruneLog` drops a match with its
+log, after 60 days, and keeps at most `MATCHES_KEPT` (1000), some 50 MB of the
+10 GB an object has.
+
+A session stored before this table had two documents instead: `debrief`, the
+last one of whichever match, and `earlier_matches`. The first start of the
+object moves both into the table.
+
 ## What the players are told
 
 On the native seat the intent of the last applied decision goes back in the

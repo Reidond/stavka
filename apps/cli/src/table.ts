@@ -34,6 +34,7 @@ import {
   sessionForget,
   sessionGrant,
   sessionLog,
+  sessionMatch,
   sessionMatches,
   sessionMode,
   sessionRenew,
@@ -62,10 +63,12 @@ type Commands = readonly [OperatorCommand, ...Array<OperatorCommand>];
  */
 export const operatorCommands = {
   "sessions.list": [sessionsList],
-  "sessions.get": [sessionShow, sessionUnmatched, sessionLog, sessionMatches],
+  "sessions.get": [sessionShow, sessionUnmatched, sessionLog],
   "sessions.decisions": [sessionDecisions],
   "sessions.commands": [sessionCommands],
   "sessions.decision": [sessionDecision],
+  "sessions.matches": [sessionMatches],
+  "sessions.match": [sessionMatch],
   "sessions.debrief": [sessionDebrief],
   "sessions.exportDebrief": [sessionExport],
   "sessions.rewriteDebrief": [sessionRewrite],

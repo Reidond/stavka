@@ -1,4 +1,4 @@
-import { EarlierMatch } from "@stavka/commander-api";
+import { Match, SessionNote } from "@stavka/commander-api";
 import type { Command, GameEvent, ReceiptStatus, TickResponse } from "@stavka/protocol";
 import { Context, Data, Effect, Layer, Schema } from "effect";
 
@@ -10,6 +10,7 @@ import {
   DebriefDoc,
   type DecisionRecord,
   Forgotten,
+  KeptMatch,
   Meta,
   StoredMap,
   Tactical,
@@ -40,8 +41,8 @@ export interface CommandPatch {
 type Read<A> = Effect.Effect<A, StorageError>;
 
 export interface SessionRepositoryShape {
-  /** Empties every table, then keeps `numbers`: all that stays of the session. */
-  readonly forget: (numbers: Forgotten) => Read<void>;
+  /** Empties every table, then keeps `kept`: all that stays of the session. */
+  readonly forget: (kept: Forgotten) => Read<void>;
   /** What the last forget kept; `null` for a session that never was forgotten. */
   readonly loadForgotten: Read<Forgotten | null>;
   readonly loadMeta: Read<Meta | null>;
@@ -53,11 +54,20 @@ export interface SessionRepositoryShape {
   readonly loadMap: Read<StoredMap | null>;
   readonly saveMap: (map: StoredMap) => Read<void>;
   readonly clearMap: Read<void>;
-  readonly loadDebrief: Read<DebriefDoc | null>;
+
+  /** The debrief of one mission epoch. */
+  readonly loadDebrief: (epoch: number) => Read<DebriefDoc | null>;
+  /** The debrief of the last epoch that got one. */
+  readonly loadLastDebrief: Read<DebriefDoc | null>;
+  /** Those a model is writing, of whatever epoch. */
+  readonly listWritingDebriefs: Read<ReadonlyArray<DebriefDoc>>;
+  /** Stores it with its own epoch, whichever the session is in. */
   readonly saveDebrief: (debrief: DebriefDoc) => Read<void>;
-  /** Newest first. */
-  readonly loadEarlierMatches: Read<ReadonlyArray<EarlierMatch>>;
-  readonly saveEarlierMatches: (matches: ReadonlyArray<EarlierMatch>) => Read<void>;
+  /** Keeps a match when the next one begins; `endedAtMs` is what `pruneLog` goes by. */
+  readonly keepMatch: (match: KeptMatch, endedAtMs: number) => Read<void>;
+  readonly findMatch: (epoch: number) => Read<KeptMatch | null>;
+  /** Newest first. `before`: only epochs below that one. */
+  readonly listMatches: (limit: number, before?: number) => Read<ReadonlyArray<Match>>;
 
   readonly findTickReply: (epoch: number, tickId: number) => Read<StoredTickReply | null>;
   readonly saveTickReply: (
@@ -92,12 +102,16 @@ export interface SessionRepositoryShape {
    * What became of the epoch's commands that none of these decisions gave,
    * counted: a long mission has more of them than an object can hold in memory.
    * Only `reasons` are told apart, any other reads `null`: many name a task.
+   * `named` are those of `commandIds`.
    */
   readonly countOtherCommands: (
     epoch: number,
     decisionIds: ReadonlyArray<string>,
-    reasons: ReadonlyArray<string>,
-  ) => Read<ReadonlyArray<CommandCount>>;
+    apart: {
+      readonly reasons: ReadonlyArray<string>;
+      readonly commandIds: ReadonlyArray<string>;
+    },
+  ) => Read<ReadonlyArray<CommandCount & { readonly named: boolean }>>;
 
   readonly saveDecision: (record: DecisionRecord) => Read<void>;
   readonly findDecision: (id: string) => Read<DecisionRecord | null>;
@@ -112,8 +126,11 @@ export interface SessionRepositoryShape {
   readonly recordEvent: (epoch: number, event: GameEvent, atMs: number) => Read<boolean>;
   readonly listRecentEvents: (limit: number) => Read<ReadonlyArray<GameEvent>>;
 
-  /** Drops the commands, decisions and events from before `beforeMs`. */
-  readonly pruneLog: (beforeMs: number) => Read<void>;
+  /**
+   * Drops the commands, decisions and events from before `beforeMs` and the
+   * matches that were over by then, and all but the `keepMatches` last matches.
+   */
+  readonly pruneLog: (beforeMs: number, keepMatches: number) => Read<void>;
 
   /**
    * Keeps receipts that name no command of this session, in the order given,
@@ -184,6 +201,16 @@ const SCHEMA = [
     event TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS events_by_time ON events (received_at_ms)`,
+  // One row for each match before the running one, and for that one, too, once
+  // it has a debrief: then `record` and `ended_at_ms` are still empty.
+  `CREATE TABLE IF NOT EXISTS matches (
+    mission_epoch INTEGER PRIMARY KEY,
+    ended_at_ms INTEGER,
+    record TEXT,
+    debrief TEXT,
+    writing INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE INDEX IF NOT EXISTS matches_writing ON matches (mission_epoch) WHERE writing = 1`,
   // `seq` is the rowid: SQLite gives each new row one above the largest in the
   // table, and pruning removes only the smallest, so a larger `seq` is newer.
   `CREATE TABLE IF NOT EXISTS unmatched_receipts (
@@ -239,6 +266,15 @@ const slices = <A>(items: ReadonlyArray<A>, size: number): ReadonlyArray<Readonl
 };
 
 /**
+ * What a session kept of its last matches before the `matches` table existed:
+ * one document, newest first, as were the notes of each. Another document held
+ * the last debrief, whichever match that was of.
+ */
+const OldMatches = Schema.Array(
+  Schema.Struct({ ...Match.fields, notes: Schema.Array(SessionNote) }),
+);
+
+/**
  * Builds the repository over one SQLite database. Documents are decoded with
  * their schema once and then served from memory: a Durable Object is the only
  * writer of its own storage.
@@ -254,6 +290,15 @@ export const makeSessionRepository = (
 
     for (const statement of SCHEMA) yield* run("initialize", statement);
 
+    const decode = <S extends Schema.Top & { readonly DecodingServices: never }>(
+      name: string,
+      schema: S,
+      json: string,
+    ): Read<S["Type"]> =>
+      Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(json).pipe(
+        Effect.mapError((cause) => new StorageError({ operation: `decode ${name}`, cause })),
+      );
+
     const cache = new Map<string, unknown>();
     const document = <S extends Schema.Top & { readonly DecodingServices: never }>(
       name: string,
@@ -267,13 +312,9 @@ export const makeSessionRepository = (
           cache.set(name, null);
           return null;
         }
-        const value = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(
-          text(row, "body"),
-        ).pipe(
-          Effect.mapError((cause) => new StorageError({ operation: `decode ${name}`, cause })),
-        );
+        const value = yield* decode(name, schema, text(row, "body"));
         cache.set(name, value);
-        return value as S["Type"];
+        return value;
       });
       const save = (value: S["Type"]): Read<void> =>
         run(
@@ -302,22 +343,70 @@ export const makeSessionRepository = (
     const world = document("world", World);
     const tactical = document("tactical", Tactical);
     const map = document("map", StoredMap);
-    const debrief = document("debrief", DebriefDoc);
-    const earlierMatches = document("earlier_matches", Schema.Array(EarlierMatch));
     const forgotten = document("forgotten", Forgotten);
+
+    const debriefsOf = (rows: ReadonlyArray<SqlRow>) =>
+      Effect.forEach(rows, (row) => decode("debrief", DebriefDoc, text(row, "debrief")));
+    const saveDebrief = (doc: DebriefDoc): Read<void> =>
+      run(
+        "save debrief",
+        `INSERT INTO matches (mission_epoch, debrief, writing) VALUES (?, ?, ?)
+         ON CONFLICT (mission_epoch) DO UPDATE SET
+           debrief = excluded.debrief, writing = excluded.writing`,
+        doc.mission_epoch,
+        JSON.stringify(doc),
+        doc.status === "writing" ? 1 : 0,
+      ).pipe(Effect.asVoid);
+    const keepMatch = (match: KeptMatch, endedAtMs: number): Read<void> =>
+      run(
+        "keep match",
+        `INSERT INTO matches (mission_epoch, ended_at_ms, record) VALUES (?, ?, ?)
+         ON CONFLICT (mission_epoch) DO UPDATE SET
+           ended_at_ms = excluded.ended_at_ms, record = excluded.record`,
+        match.mission_epoch,
+        endedAtMs,
+        JSON.stringify(match),
+      ).pipe(Effect.asVoid);
+
+    // A session from before the `matches` table moves what it kept into it, once.
+    const oldDebrief = document("debrief", DebriefDoc);
+    const oldMatches = document("earlier_matches", OldMatches);
+    const debrief = yield* oldDebrief.load;
+    const earlier = yield* oldMatches.load;
+    if (debrief !== null) {
+      const { mission_epoch, started_at_ms } = debrief;
+      yield* saveDebrief(debrief);
+      // Of a match the session went on from before it kept any, nothing else is left.
+      if (mission_epoch < ((yield* meta.load)?.mission_epoch ?? 0)) {
+        yield* keepMatch(
+          { mission_epoch, map_name: null, last_tick_at_ms: null, notes: [] },
+          started_at_ms,
+        );
+      }
+      yield* oldDebrief.clear;
+    }
+    if (earlier !== null) {
+      for (const match of earlier) {
+        yield* keepMatch(
+          { ...match, notes: [...match.notes].reverse() },
+          match.last_tick_at_ms ?? match.outcome?.reported_at_ms ?? 0,
+        );
+      }
+      yield* oldMatches.clear;
+    }
 
     const decisionOf = (row: SqlRow): DecisionRecord =>
       JSON.parse(text(row, "record")) as DecisionRecord;
 
     return {
-      forget: (numbers) =>
+      forget: (kept) =>
         Effect.gen(function* () {
           for (const statement of SCHEMA) {
             const table = /^CREATE TABLE IF NOT EXISTS (\w+)/.exec(statement)?.[1];
             if (table !== undefined) yield* run("forget", `DELETE FROM ${table}`);
           }
           cache.clear();
-          yield* forgotten.save(numbers);
+          yield* forgotten.save(kept);
         }),
       loadForgotten: forgotten.load,
       loadMeta: meta.load,
@@ -329,10 +418,55 @@ export const makeSessionRepository = (
       loadMap: map.load,
       saveMap: map.save,
       clearMap: map.clear,
-      loadDebrief: debrief.load,
-      saveDebrief: debrief.save,
-      loadEarlierMatches: earlierMatches.load.pipe(Effect.map((matches) => matches ?? [])),
-      saveEarlierMatches: earlierMatches.save,
+
+      loadDebrief: (epoch) =>
+        run(
+          "load debrief",
+          "SELECT debrief FROM matches WHERE mission_epoch = ? AND debrief IS NOT NULL",
+          epoch,
+        ).pipe(
+          Effect.flatMap(debriefsOf),
+          Effect.map((docs) => docs[0] ?? null),
+        ),
+      loadLastDebrief: run(
+        "load last debrief",
+        `SELECT debrief FROM matches WHERE debrief IS NOT NULL
+         ORDER BY mission_epoch DESC LIMIT 1`,
+      ).pipe(
+        Effect.flatMap(debriefsOf),
+        Effect.map((docs) => docs[0] ?? null),
+      ),
+      listWritingDebriefs: run(
+        "list writing debriefs",
+        "SELECT debrief FROM matches WHERE writing = 1 ORDER BY mission_epoch",
+      ).pipe(Effect.flatMap(debriefsOf)),
+      saveDebrief,
+      keepMatch,
+      findMatch: (epoch) =>
+        run(
+          "find match",
+          "SELECT record FROM matches WHERE mission_epoch = ? AND record IS NOT NULL",
+          epoch,
+        ).pipe(
+          Effect.flatMap(([row]) =>
+            row === undefined
+              ? Effect.succeed(null)
+              : decode("match", KeptMatch, text(row, "record")),
+          ),
+        ),
+      listMatches: (limit, before = NEVER) =>
+        run(
+          "list matches",
+          `SELECT json_remove(record, '$.notes', '$.timeline', '$.source') AS entry FROM matches
+           WHERE record IS NOT NULL AND mission_epoch < ?
+           ORDER BY mission_epoch DESC LIMIT ?`,
+          before,
+          limit,
+        ).pipe(
+          Effect.flatMap((rows) =>
+            Effect.forEach(rows, (row) => decode("match", Match, text(row, "entry"))),
+          ),
+        ),
 
       findTickReply: (epoch, tickId) =>
         run(
@@ -448,17 +582,19 @@ export const makeSessionRepository = (
               ),
           ),
         ),
-      countOtherCommands: (epoch, decisionIds, reasons) =>
+      countOtherCommands: (epoch, decisionIds, { reasons, commandIds }) =>
         run(
           "count other commands",
-          `SELECT status, told, COUNT(*) AS times FROM (
+          `SELECT status, told, named, COUNT(*) AS times FROM (
              SELECT seq, status,
-               CASE WHEN reason IN (SELECT value FROM json_each(?)) THEN reason END AS told
+               CASE WHEN reason IN (SELECT value FROM json_each(?)) THEN reason END AS told,
+               command_id IN (SELECT value FROM json_each(?)) AS named
              FROM commands
              WHERE mission_epoch = ?
                AND (decision_id IS NULL OR decision_id NOT IN (SELECT value FROM json_each(?)))
-           ) GROUP BY status, told ORDER BY MIN(seq)`,
+           ) GROUP BY status, told, named ORDER BY MIN(seq)`,
           JSON.stringify(reasons),
+          JSON.stringify(commandIds),
           epoch,
           JSON.stringify(decisionIds),
         ).pipe(
@@ -466,6 +602,7 @@ export const makeSessionRepository = (
             rows.map((row) => ({
               status: text(row, "status") as CommandStatus,
               reason: textOrNull(row, "told"),
+              named: Number(row["named"]) === 1,
               times: Number(row["times"]),
             })),
           ),
@@ -525,10 +662,17 @@ export const makeSessionRepository = (
           Effect.map((rows) => rows.map((row) => JSON.parse(text(row, "event")) as GameEvent)),
         ),
 
-      pruneLog: (beforeMs) =>
+      pruneLog: (beforeMs, keepMatches) =>
         Effect.gen(function* () {
           yield* run("prune events", "DELETE FROM events WHERE received_at_ms < ?", beforeMs);
           yield* run("prune commands", "DELETE FROM commands WHERE updated_at_ms < ?", beforeMs);
+          yield* run(
+            "prune matches",
+            `DELETE FROM matches WHERE ended_at_ms < ? OR mission_epoch NOT IN
+              (SELECT mission_epoch FROM matches ORDER BY mission_epoch DESC LIMIT ?)`,
+            beforeMs,
+            keepMatches,
+          );
           // Decisions are numbered as they are made: the search reads the old
           // ones and stops at the first that stays.
           yield* run(
