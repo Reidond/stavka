@@ -616,11 +616,11 @@ player holds its commander role. Any other value refuses the profile and the log
 names the key. There is no start parameter for it.
 
 - **How.** One frame after the match starts, the addon sets the game's own player
-  limit of every other joinable faction, FIA too, to 0
+  limit of every other playable faction, FIA and the renegades too, to 0
   (`SCR_Faction.SetPlayerLimit`). The server then refuses each request to join
   one (`SCR_PlayerFactionAffiliationComponent.CanRequestFaction_S`), and the deploy
   screen does not offer it (`SCR_FactionRequestUIComponent`). The log says
-  `[Stavka] Players: they may join US only (player_faction); USSR is Stavka's, and FIA, USSR are closed to players.`
+  `[Stavka] Players: they may join US only (player_faction); USSR is Stavka's, and FIA, USSR, RNGD are closed to players.`
 - **Not `SetIsPlayable`.** In Conflict that call does nothing: its faction manager
   sets `m_bCanChangeFactionsPlayable 0`. Where it works, a side that is not
   playable takes no base, gets no task and cannot win. The limit leaves
@@ -630,7 +630,7 @@ names the key. There is no start parameter for it.
 - **Every match.** A new match, also one in the same process, closes the sides
   again. Nobody is moved: a player who is already on a closed side stays there.
 - **When the bridge stops for good** (section "When Stavka does not command") the
-  sides open again: `[Stavka] Players: they may join USSR, FIA again (bridge stopped).`
+  sides open again: `[Stavka] Players: they may join FIA, USSR, RNGD again (bridge stopped).`
   A player who joined while they were closed may see them only after
   reconnecting. While the seat is only lent (no grant, no answer) they stay
   closed, and the players' enemy is then the game's own AI commander, which has
