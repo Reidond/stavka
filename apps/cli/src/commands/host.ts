@@ -1,4 +1,4 @@
-import { ago, bytes, clock, dateTime, duration, span } from "@stavka/app/view/format";
+import { ago, bytes, clock, dateTime, latency, span } from "@stavka/app/view/format";
 import {
   addonText,
   bridgeView,
@@ -7,6 +7,7 @@ import {
   checkNote,
   defaultLogFilter,
   installEffects,
+  installEnding,
   installNote,
   isActive,
   logQuery,
@@ -217,20 +218,18 @@ export const hostBuilds = define({
     }),
 });
 
+const endingText = (install: Parameters<typeof installEnding>[0]): string => {
+  const { title, text } = installEnding(install);
+  return `${title}. ${text}${install.status === "installed" ? "\nThe server log: stavka host logs" : ""}`;
+};
+
 const installText = (install: InstallState | null, now: number): string => {
   if (install === null) return "No install has been recorded on this host.";
-  switch (install.status) {
-    case "running":
-      return `Installing build ${install.build}. Started ${ago(install.started_at_ms, now)}. The host copies the build, restarts the server and waits up to ${install.wait_seconds} s for the Stavka bridge.`;
-    case "connected":
-      return `Build ${install.build} is installed and the bridge connected. The server restarted and the bridge connected after ${duration(install.waited_ms ?? 0)}, ${ago(install.finished_at_ms, now)}.`;
-    case "installed":
-      return install.message !== null && install.message !== ""
-        ? `Build ${install.build} is installed, but the bridge stopped. ${install.message} The server restarted on the build ${ago(install.finished_at_ms, now)}.`
-        : `Build ${install.build} is installed, but the bridge has not connected. The server restarted on the build ${ago(install.finished_at_ms, now)}; the bridge's connected marker did not appear within ${duration(install.waited_ms ?? 0)}. Read the server log: stavka host logs.`;
-    case "failed":
-      return `Build ${install.build} was not installed. ${install.message ?? "The host reported no reason."}`;
-  }
+  const { build, status, started_at_ms, finished_at_ms, waited_ms, message, wait_seconds } =
+    install;
+  return status === "running"
+    ? `Installing build ${build}. Started ${ago(started_at_ms, now)}. The host copies the build, restarts the server and waits up to ${wait_seconds} s for the Stavka bridge.`
+    : `${endingText({ build, status, waited_ms, message })}\nEnded ${ago(finished_at_ms, now)}.`;
 };
 
 /** An install that did not end with the bridge connected is a failed command. */
@@ -376,18 +375,7 @@ export const hostInstallWait = define({
         }),
       );
       yield* emit(result, (value) =>
-        blocks(
-          value.status === "connected"
-            ? `Build ${value.build} is installed and the bridge connected after ${duration(value.waited_ms)}.`
-            : value.status === "failed"
-              ? `Build ${value.build} was not installed. ${value.message ?? "The host reported no reason."}`
-              : `Build ${value.build} is installed, but the bridge ${
-                  value.message === undefined || value.message === null || value.message === ""
-                    ? `has not connected within ${duration(value.waited_ms)}.`
-                    : `stopped. ${value.message}`
-                }`,
-          serverText(value.server, Date.now()),
-        ),
+        blocks(endingText(value), serverText(value.server, Date.now())),
       );
       yield* installOutcome(result.status, result.build);
     }),
@@ -448,7 +436,7 @@ const runText = (run: CheckRun, now: number): string => {
       ? null
       : section(
           "Timings",
-          run.timings.map((timing) => `${timing.step}: ${duration(timing.ms)}`).join("\n"),
+          run.timings.map((timing) => `${timing.step}: ${latency(timing.ms)}`).join("\n"),
         ),
     `Its log: stavka host logs --source check --run-id ${run.run_id} --level all`,
   );

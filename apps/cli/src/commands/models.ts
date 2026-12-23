@@ -1,4 +1,4 @@
-import { ago, count, duration, usd, utcDay } from "@stavka/app/view/format";
+import { ago, count, latency, usd, utcDay } from "@stavka/app/view/format";
 import {
   capText,
   type Drafts,
@@ -51,7 +51,7 @@ const SHORTS: ReadonlyArray<Short> = ["sergeant", "commander", "heavy"];
 const probeText = (probe: ProbeResult | null, now: number): string => {
   if (probe === null) return "Never probed";
   const said = probe.status === "ok" || probe.message === "" ? "" : ` ${probe.message}`;
-  return `${probeLabel(probe)}: ${probe.model}, ${duration(probe.latency_ms)}, ${ago(probe.probed_at_ms, now)}.${said}`;
+  return `${probeLabel(probe)}: ${probe.model}, ${latency(probe.latency_ms)}, ${ago(probe.probed_at_ms, now)}.${said}`;
 };
 
 const providersText = (mapping: TierMapping, now: number): string => {

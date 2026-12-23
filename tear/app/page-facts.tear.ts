@@ -18,10 +18,10 @@
 // - lost-calls-are-told: the page says how many calls were open when the service
 //   restarted and what is counted for them, and nothing while there were none.
 // - install-as-recorded: once the host has recorded how an install ended, the
-//   page that started it says so and no longer says it is running.
-// - a-crash-is-no-bridge-stop: a server that crashed on the build is not told
-//   as a bridge that stopped.
-import { type Choice, choice, expect, g, generated, knownBug, test } from "@anomaly/tear/mbt";
+//   page that started it says so and no longer says it is running. Why the
+//   bridge did not connect is said in the host's words: a server that crashed
+//   on the build is not told as a bridge that stopped.
+import { type Choice, choice, expect, g, generated, test } from "@anomaly/tear/mbt";
 
 import type { Game } from "../host-agent/support/fake-podman.ts";
 import { type Call, ownerPages, type Snap, type Tier } from "../support/owner-pages.ts";
@@ -39,17 +39,13 @@ type Act =
   /** An install that waits for no bridge that is not there at once. */
   | { readonly op: "install"; readonly game: Game };
 
-/** Whether the game server crashed on the installed build, which the host says in its message. */
-const crashed = ({ message }: NonNullable<Snap["install"]>): boolean =>
-  message?.includes("did not stay up") === true;
-
 /** How the page says that an install ended (`packages/host-api/README.md`, `installAddon`). */
 const ending = ({ build, status, message }: NonNullable<Snap["install"]>): string =>
   status === "connected"
     ? `Build ${build} is installed and the bridge connected`
     : message === null
       ? `Build ${build} is installed, but the bridge has not connected`
-      : `Build ${build} is installed, but the bridge stopped`;
+      : `Build ${build} is installed, but the bridge did not connect`;
 
 /** Dollars as the page writes them, in its smallest unit: a hundredth of a cent. */
 const units = (dollars: string | undefined): number | undefined =>
@@ -183,21 +179,7 @@ export default test<Act, { probed: boolean }, { page: typeof page }>({
     }
     if (look.path !== "/host" || install === null) return;
     const running = look.text.includes("Installing");
-    if (crashed(install)) {
-      expect(
-        { told: look.text.includes(install.message ?? ""), running },
-        "install-as-recorded",
-      ).toEqual({ told: true, running: false });
-      if (look.text.includes("but the bridge stopped")) {
-        knownBug("a-crash-is-no-bridge-stop", {
-          issue: "https://github.com/Reidond/stavka/issues/168",
-        });
-      }
-      return;
-    }
-    expect({ told: look.text.includes(ending(install)), running }, "install-as-recorded").toEqual({
-      told: true,
-      running: false,
-    });
+    const told = [ending(install), install.message ?? ""].every((text) => look.text.includes(text));
+    expect({ told, running }, "install-as-recorded").toEqual({ told: true, running: false });
   },
 });

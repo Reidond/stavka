@@ -7,7 +7,7 @@
 //
 // - state-said: each thing shown carries the marks of its state, and no other.
 // - cut-said: the text says that older decisions are not listed when the
-//   session's list is full, unless `--limit` ended it.
+//   session has more than its list, unless `--limit` ended it.
 // - json-as-answered: with `--json` the decisions are the answer's, with no word added.
 import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
@@ -163,7 +163,7 @@ const MIXED_MARKS: Case["marks"] = {
   "d2-9": ["epoch 2"],
   "d2-8": ["No decision: the model call ended as timeout.", "epoch 2"],
 };
-/** As many decisions of the rules as a session lists. */
+/** As many decisions of the rules as a session lists, with older ones behind them. */
 const FULL = Array.from({ length: 100 }, (_, at) => ({ id: `d3-${200 - at}`, actor: "rule" }));
 
 const decisions = (
@@ -174,8 +174,28 @@ const decisions = (
   shown = rows.length,
 ): Case => ({
   args: ["session", "decisions", ...ONE, ...flags],
-  // An ended mission, so that `--follow` prints the list and ends.
-  told: [{ route: S, answers: [{ but: { summary: { mission_ended: true }, decisions: rows } }] }],
+  told: [
+    {
+      route: S,
+      answers: [
+        {
+          but: {
+            // An ended mission, so that `--follow` prints the list and ends.
+            summary: { mission_ended: true },
+            decisions: rows,
+            older: {
+              decisions: { general: null, rule: cut ? rows.at(-1)?.id : null, sergeant: null },
+              receipts: null,
+            },
+          },
+        },
+      ],
+    },
+    {
+      route: `${S}/decisions`,
+      answers: [{ but: { decisions: rows.slice(0, shown), next: rows[shown - 1]?.id } }],
+    },
+  ],
   by: "\n\n",
   marks,
   list: { cut, ids: rows.slice(0, shown).map(({ id }) => id) },
@@ -282,7 +302,7 @@ export default test<string, { done: string[] }, { cli: typeof cli }>({
             .split("\n")
             .map((line) => JSON.parse(line) as unknown)
             .reverse()
-        : JSON.parse(json.stdout)
+        : (JSON.parse(json.stdout) as { readonly decisions: unknown }).decisions
     ) as ReadonlyArray<{ readonly id: string }>;
     expect(
       {

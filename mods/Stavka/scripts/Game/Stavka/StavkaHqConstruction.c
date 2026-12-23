@@ -46,6 +46,8 @@
 // ever listed.
 class StavkaHqTruckSource
 {
+  static const string AGAIN = "again";
+
   // Could a stock starter engineer truck no player holds, with a live or
   // recruitable worker group, bring `supplies` to placePos now? Cheap, no
   // side effect: asked on every refresh to gate the options.
@@ -73,6 +75,8 @@ class StavkaHqTruckSource
   // "released" or "unserviceable". Before an accepted OfferTruck the
   // source still holds the squad lease and returns it once; after one,
   // construction holds it (StavkaHqSquads.Transfer) and returns it itself.
+  // With AGAIN the task goes on: a player ended this delivery, and Want comes
+  // once more for it.
   void Done(string faction, string taskId, string why)
   {
   }
@@ -243,6 +247,12 @@ class StavkaHqBuild
   // crews in a row left it without a gain in build value, and the last one.
   bool relief;
   int crewsFailed;
+  // How often a player ended its delivery (AskAgain), and since when players
+  // near a paid layout hold up its next crew (CrewWaits).
+  int interrupted;
+  bool askedAgain;
+  float askedAt;
+  float heldSince = -1;
   string lastCrew;
   // The present crew added build value.
   bool gained;
@@ -308,6 +318,8 @@ class StavkaHqConstruction
   // Crews in a row that may leave a paid layout with no build value gained
   // before it is given up.
   static const int CREW_LIMIT = 3;
+  // How long a task a player left without its truck or crew waits for another.
+  static const float AGAIN_SECONDS = 60;
   // Two work spots closer than this are the same one.
   static const float SPOT_METRES = 2;
   // How long a base the game made may wait for the game's own task end
@@ -959,6 +971,10 @@ class StavkaHqConstruction
   {
     // Paid for and standing: that is this crew's failure, not the site's.
     if (Standing(build)) { NextCrew(build, why); return; }
+    if (!build.placeAttempted && (why == "player" || why.StartsWith("a player"))) { AskAgain(build); return; }
+    // No other truck or crew can be had now: no failure of the site's either.
+    // Options come back once there is one (Ready).
+    if (build.askedAgain) { Cancel(build, "a player took its truck or crew and there is no other now (" + why + ")"); return; }
     // Logistics stops a delivery for good once the seat is not Stavka's. That
     // is nobody's failure: the task goes and the Commander chooses anew.
     if (build.lapsed && why == "no_squad") { Cancel(build, "the delivery ended while the commander seat was not Stavka's"); return; }
@@ -976,6 +992,34 @@ class StavkaHqConstruction
     }
     if (build.placeAttempted) Close(build, "unserviceable", why);
     else Cancel(build, why);
+  }
+
+  // A player took the truck or the crew before the layout was placed. That is
+  // no failure of the site's: the task stays and the source is asked once more
+  // for a truck and a crew, up to CREW_LIMIT times, then the Commander chooses
+  // anew after the back-off.
+  void AskAgain(StavkaHqBuild build)
+  {
+    build.interrupted++;
+    if (build.interrupted >= CREW_LIMIT)
+    {
+      backoffUntil = Now() + BACKOFF_SECONDS;
+      Cancel(build, "players took its truck or crew " + build.interrupted.ToString() + " times");
+      return;
+    }
+    Print("[Stavka] build " + faction + ": " + build.taskId + ": a player took its truck or crew; the task stays and another truck and crew are asked for.", LogLevel.NORMAL);
+    RemoveOwnWaypoints(build);
+    ReturnLease(build);
+    build.crew = null;
+    build.truck = null;
+    build.stage = "idle";
+    build.lapsed = false;
+    build.noProgressFor = 0;
+    Unblock(build);
+    if (s_Source) s_Source.Done(faction, build.taskId, StavkaHqTruckSource.AGAIN);
+    build.askedAgain = true;
+    build.askedAt = Now();
+    build.wantStarted = false;
   }
 
   // A layout the game charged for in full stands there, not built yet.
@@ -1020,7 +1064,7 @@ class StavkaHqConstruction
     if (!SeatInControl()) { Paused(build); return false; }
     if (build.blocked == "not_in_control") Unblock(build);
     if (!TaskRefusal(build).IsEmpty() || !Standing(build)) { build.relief = false; return true; }
-    string wait = PlayersTask(build);
+    string wait = CrewWaits(build);
     if (!wait.IsEmpty()) { TakeBackWaits(build, wait); return false; }
     Reopen(build);
     return !build.relief;
@@ -1055,7 +1099,7 @@ class StavkaHqConstruction
       // A player took the worker squad (not the seat): nothing placed yet,
       // so the task goes through the game's cancel; a paid layout gets
       // another crew.
-      else if (why == "player" && !build.placeAttempted) live.Cancel(build, "a player took the squad");
+      else if (why == "player" && !build.placeAttempted) live.AskAgain(build);
       else if (why == "player" && Standing(build)) live.NextCrew(build, "a player took the squad");
       else if (why == "player") live.Close(build, "player", "a player took the squad");
       else
@@ -1837,21 +1881,22 @@ class StavkaHqConstruction
   }
 
   // The game ends such a run itself after ten seconds. Now and then it does
-  // not: the soldier stands still in it for good, takes no order, and the
-  // crew never returns to the layout. Then it is ended here the game's way.
-  void EndFlight(StavkaHqBuild build, AIAgent agent, IEntity soldier, int index)
+  // not: the soldier stands still in it for good and takes no order. The crew
+  // then never returns to the layout, and a truck it drives may not move.
+  // So it is ended here the game's way. True when that was done.
+  static bool EndFlight(notnull map<IEntity, SCR_AIMoveFromDangerBehavior> flights, notnull map<IEntity, float> since, AIAgent agent, IEntity soldier)
   {
     SCR_AIMoveFromDangerBehavior flight = Flight(agent);
-    if (build.flights.Get(soldier) != flight)
+    if (flights.Get(soldier) != flight)
     {
-      build.flights.Set(soldier, flight);
-      build.flightSince.Set(soldier, Now());
-      return;
+      flights.Set(soldier, flight);
+      since.Set(soldier, StavkaHqSquads.Now());
+      return false;
     }
-    if (Now() - build.flightSince.Get(soldier) < FLIGHT_SECONDS) return;
-    build.flights.Remove(soldier);
+    if (!flight || StavkaHqSquads.Now() - since.Get(soldier) < FLIGHT_SECONDS) return false;
+    flights.Remove(soldier);
     flight.Fail();
-    Print("[Stavka] build " + faction + ": m" + index.ToString() + " of the crew for " + build.taskId + " hung in one run from danger for " + FLIGHT_SECONDS.ToString() + " s (the game's own limit is 10 s); that run is ended.", LogLevel.WARNING);
+    return true;
   }
 
   // The construction value of the building tool a soldier carries, else 0.
@@ -2044,7 +2089,12 @@ class StavkaHqConstruction
       // The stock reach: true 3D distance to the action context, within its radius.
       float distance = vector.Distance(character.GetOrigin(), contextPos);
       if (nearest < 0 || distance < nearest) nearest = distance;
-      if (Fleeing(agent)) { fleeing++; EndFlight(build, agent, character, index); continue; }
+      if (Fleeing(agent))
+      {
+        fleeing++;
+        if (EndFlight(build.flights, build.flightSince, agent, character)) Print("[Stavka] build " + faction + ": m" + index.ToString() + " of the crew for " + build.taskId + " hung in one run from danger for " + FLIGHT_SECONDS.ToString() + " s (the game's own limit is 10 s); that run is ended.", LogLevel.WARNING);
+        continue;
+      }
       if (character.IsInVehicle() || distance > contextRadius) continue;
       int toolValue = ToolValue(character);
       if (toolValue <= 0) continue;
@@ -2383,6 +2433,7 @@ class StavkaHqConstruction
     build.crew.GetAgents(agents);
     foreach (int index, AIAgent agent : agents)
     {
+      if (!agent) continue;
       SCR_ChimeraCharacter character = SCR_ChimeraCharacter.Cast(agent.GetControlledEntity());
       if (!Able(character) || PlayerControlled(character) || !character.IsInVehicle()) continue;
       SCR_AIUtilityComponent utility = SCR_AIUtilityComponent.Cast(agent.FindComponent(SCR_AIUtilityComponent));
@@ -2672,6 +2723,10 @@ class StavkaHqConstruction
       Finish(build, "cancelled", "the game's Establish task is not the one Stavka made");
       return;
     }
+    // After a player's action (AskAgain) the next truck or crew may take a
+    // moment: the player gets out, the next recruitment is due.
+    string wait;
+    if (build.askedAgain && s_Source && Now() - build.askedAt < AGAIN_SECONDS && !s_Source.Ready(faction, build.placePos, build.suppliesRequired, wait)) return;
     // Marked before the call: a source that answers inside Want (refusal,
     // TruckUnavailable) finds the request started and the build as it is.
     build.wantStarted = true;
@@ -2682,6 +2737,7 @@ class StavkaHqConstruction
       return;
     }
     s_Source.Want(faction, build.taskId, build.sitePos, build.placePos, build.suppliesRequired);
+    build.askedAgain = false;
   }
 
   // A player took the commander seat, or the seat went back to the game:
@@ -2737,7 +2793,7 @@ class StavkaHqConstruction
       if (!build.takeBack) continue;
       // The game ended it meanwhile: nothing is left to settle.
       if (!TaskRefusal(build).IsEmpty()) { build.takeBack = false; continue; }
-      string wait = PlayersTask(build);
+      string wait = CrewWaits(build);
       if (!wait.IsEmpty()) { TakeBackWaits(build, wait); continue; }
       // Without a verified charge the layout is never touched again
       // (MarkInvalid); only the task goes.
@@ -2759,6 +2815,19 @@ class StavkaHqConstruction
     if (build.takeBackWait == why) return;
     build.takeBackWait = why;
     Print("[Stavka] build " + faction + ": " + build.taskId + " left as it is for now (" + why + ").", LogLevel.NORMAL);
+  }
+
+  // What keeps the next crew from a task a player may be at work on, or "". At
+  // a paid layout a player who is only there holds it up for STALL_SECONDS: the
+  // crew works on the same layout and gives nobody else an order. An assigned
+  // player or another HQ there holds it up for as long as it lasts.
+  string CrewWaits(StavkaHqBuild build)
+  {
+    string wait = PlayersTask(build);
+    if (!wait.StartsWith("a player") || build.closing || !Standing(build)) { build.heldSince = -1; return wait; }
+    if (build.heldSince < 0) build.heldSince = Now();
+    if (Now() - build.heldSince < STALL_SECONDS) return wait;
+    return "";
   }
 
   // Why a player may be at work on a task Stavka made, or "". The task is
@@ -2813,6 +2882,7 @@ class StavkaHqConstruction
     }
     build.takeBack = false;
     build.takeBackWait = "";
+    build.heldSince = -1;
     build.relief = false;
     build.done = false;
     build.doneWhy = "";

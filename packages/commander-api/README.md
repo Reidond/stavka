@@ -41,6 +41,17 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   stopping the bridge is intended and a 5xx is retried with the same body.
 - **A repeated tick is a success**, not an error: the same `tick_id` with the
   same body returns the stored `TickResponse`.
+- **`listSessions` never leaves a playing session out.** It returns every
+  connected session, then the 200 others that changed last, each kind newest
+  first. Connected is what the summary says while the last tick, or without
+  one the connect, is under a minute old. A session publishes its row when
+  something changes and every 10 s while it ticks. A row is dropped 60 days
+  after its last change, and after one day when its session never sent a
+  tick; the registry looks for such rows at most once an hour, before a
+  publish or a list, whichever comes first. That drops the row only: the
+  session keeps what it stored, answers under its own path and is listed
+  again when its game comes back. A session that is not connected can still
+  be past the 200: it is listed again when its game connects.
 - **A grant is one object per session and faction**: `mission_epoch`,
   `request_budget`, `expires_at_ms`, `granted_by`. `PUT` replaces it, `DELETE`
   removes it, and both return the `SessionSummary`. A grant for another epoch
@@ -89,8 +100,17 @@ import { CommanderApi, SessionDetail, GrantRequest } from "@stavka/commander-api
   merged newest first, so sergeant entries cannot push the general's out.
 - **`SessionDetail` is the whole war room in one read**: summary, mission,
   resources, groups, objectives, contacts, decisions and receipts, newest
-  first, bounded by the Commander. Live updates poll it; a WebSocket or a
-  paged log is a later addition, not a change to this shape.
+  first, bounded by the Commander (the 200 commands that changed last). Live
+  updates poll it; a WebSocket is a later addition, not a change to this shape.
+  `older` says where its lists end: a cursor for each decider and one for the
+  commands, `null` where nothing is left out.
+- **Lists that go on**: `GET …/decisions` and `GET …/commands` read the whole
+  log, newest first, at most `LIST_PAGE_LIMIT` (100) at a time. `before` is a
+  cursor from `next` or `older`, `next` is `null` on the last page, and `actor`
+  keeps the decisions of one decider. Decisions stand where they were made.
+  Commands are ordered by their last change, so one that changes while the log
+  is read moves to the front. A cursor that is none, and a `limit` outside 1 to
+  100, is a 400.
 - **A decision log entry** has an overall `intent`, and `orders` each with
   their own one-line `intent` and an `outcome` of `rejected` (by the planner),
   `queued`, `accepted`, `completed` or `failed`. The full log record of

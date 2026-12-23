@@ -74,6 +74,12 @@ const OperatorLive = HttpApiBuilder.group(CommanderApi, "operator", (handlers) =
       operator(params, { op: "setMode", mode: payload.mode }),
     )
     .handle("getDebrief", ({ params }) => operator(params, { op: "getDebrief" }))
+    .handle("listDecisions", ({ params, query }) =>
+      operator(params, { op: "listDecisions", page: query }),
+    )
+    .handle("listCommands", ({ params, query }) =>
+      operator(params, { op: "listCommands", page: query }),
+    )
     .handle("getDecision", ({ params }) =>
       Effect.gen(function* () {
         const sessions = yield* Sessions;

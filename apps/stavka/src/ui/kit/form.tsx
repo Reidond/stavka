@@ -146,16 +146,18 @@ export function Choice<Value extends string>(props: {
   );
 }
 
-/** One of two or three short options that are all worth seeing at once. */
+/** One of a few short options that are all worth seeing at once. */
 export function Segmented<Value extends string>(props: {
   readonly label: string;
   readonly value: Value;
   readonly options: ReadonlyArray<Option<Value>>;
   readonly onChange: (value: Value) => void;
+  /** Leaves the label to a screen reader, where the options say enough by themselves. */
+  readonly labelHidden?: boolean;
 }) {
   return (
     <div className={field}>
-      <span className={label}>{props.label}</span>
+      {props.labelHidden === true ? null : <span className={label}>{props.label}</span>}
       <SegmentedControl<string>
         aria-label={props.label}
         value={props.value}

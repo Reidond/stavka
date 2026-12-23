@@ -199,6 +199,12 @@ export const SessionsHandlersLive = HttpApiBuilder.group(AppApi, "sessions", (ha
       .handle("setMode", ({ params, payload }) =>
         commander.operator.setMode({ params, payload }).pipe(Effect.catch(failed)),
       )
+      .handle("decisions", ({ params, query }) =>
+        commander.operator.listDecisions({ params, query }).pipe(Effect.catch(failed)),
+      )
+      .handle("commands", ({ params, query }) =>
+        commander.operator.listCommands({ params, query }).pipe(Effect.catch(failed)),
+      )
       .handle("decision", ({ params }) =>
         commander.operator.getDecision({ params }).pipe(Effect.catch(failed)),
       )

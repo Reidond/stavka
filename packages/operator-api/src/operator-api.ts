@@ -1,6 +1,10 @@
 import {
   Debrief,
+  CommandListQuery,
+  CommandPage,
   DecisionDetail,
+  DecisionListQuery,
+  DecisionPage,
   DecisionParams,
   EndMissionRequest,
   GrantRequest,
@@ -152,6 +156,19 @@ export const SessionsGroup = HttpApiGroup.make("sessions")
       params: SessionParams,
       payload: ModeRequest,
       success: SessionSummary,
+      error: sessionErrors,
+    }),
+    /** The whole log of decisions and of commands, a page at a time: `get` holds only the newest. */
+    HttpApiEndpoint.get("decisions", `${session}/decisions`, {
+      params: SessionParams,
+      query: DecisionListQuery,
+      success: DecisionPage,
+      error: sessionErrors,
+    }),
+    HttpApiEndpoint.get("commands", `${session}/commands`, {
+      params: SessionParams,
+      query: CommandListQuery,
+      success: CommandPage,
       error: sessionErrors,
     }),
     HttpApiEndpoint.get("decision", `${session}/decisions/:decision_id`, {

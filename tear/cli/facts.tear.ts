@@ -4,7 +4,7 @@
 // long a thing took, and that a list is not the whole of it.
 //
 // - each case names what the text must say and what it must not.
-import { type Choice, choice, expect, knownBug, test } from "@anomaly/tear/mbt";
+import { type Choice, choice, expect, test } from "@anomaly/tear/mbt";
 
 import { DECISION, FACTION, NATIVE, SESSION, type Told } from "../support/operator-origin.ts";
 import { type Outcome, stavkaCli } from "../support/stavka-cli.ts";
@@ -19,8 +19,6 @@ interface Case {
   readonly told: ReadonlyArray<Told>;
   readonly says: ReadonlyArray<string>;
   readonly never: ReadonlyArray<string>;
-  /** The confirmed bug that makes the case fail, and its issue. */
-  readonly bug?: readonly [name: string, issue: number];
 }
 
 const answer = (route: string, but: unknown): ReadonlyArray<Told> => [
@@ -42,8 +40,14 @@ const LENT = {
   hq: { revision: 4, seat: "vacant", options: [] },
 };
 
-/** As many commands as a session lists, newest first. */
+/** As many commands as a session lists, newest first; the place of the last is told apart from them. */
 const FULL = Array.from({ length: 200 }, (_, at) => ({ command_id: `c3-${240 - at}` }));
+
+const OLDEST = "1700000000000-41";
+const older = (receipts: string | null, rule: string | null) => ({
+  decisions: { general: null, rule, sergeant: null },
+  receipts,
+});
 
 const CASES: Readonly<Record<string, Case>> = {
   "an install the server crashed on": {
@@ -51,55 +55,66 @@ const CASES: Readonly<Record<string, Case>> = {
     told: answer(`GET ${O}/host/server/addon`, { install: CRASHED }),
     says: ["did not stay up"],
     never: ["the bridge stopped"],
-    bug: ["a-crash-is-no-bridge-stop", 168],
   },
   "a seat lent to the game": {
     args: ["session", "show", NATIVE, FACTION],
     told: answer(N, LENT),
     says: ["Degraded: timeout"],
     never: ["does not take it back", "The rule commander has the session"],
-    bug: ["a-lent-seat-is-not-lost", 189],
   },
   "players of a side nobody counts": {
     args: ["session", "show", ...ONE],
     told: [],
     says: ["2 friendly"],
     never: ["0 enemy"],
-    bug: ["an-unknown-count-is-not-zero", 190],
   },
   "a fast model": {
     args: ["session", "decisions", ...ONE],
     told: answer(S, { decisions: [{ latency_ms: 154 }] }),
     says: ["154 ms"],
     never: [],
-    bug: ["a-latency-is-not-rounded-away", 192],
   },
   "a decision's latency": {
     args: ["session", "decision", ...ONE, DECISION],
     told: [],
     says: ["4.2 s"],
     never: [],
-    bug: ["a-latency-is-not-rounded-away", 192],
   },
   "a probe's latency": {
     args: ["models", "tiers"],
     told: [],
     says: ["812 ms"],
     never: [],
-    bug: ["a-latency-is-not-rounded-away", 192],
   },
   "a full list of commands": {
     args: ["session", "commands", ...ONE],
-    told: answer(S, { receipts: FULL }),
-    says: ["c3-240", "c3-41", "Older commands are not listed"],
+    told: answer(S, { receipts: FULL, older: older(OLDEST, null) }),
+    says: ["c3-240", "c3-41", "Older commands are not listed", `--before ${OLDEST}`],
     never: [],
-    bug: ["a-cut-list-says-so", 188],
   },
   "a short list of commands": {
     args: ["session", "commands", ...ONE],
-    told: answer(S, { receipts: FULL.slice(-3) }),
+    told: answer(S, { receipts: FULL.slice(-3), older: older(null, null) }),
     says: ["c3-41"],
+    never: ["Older commands", "--before"],
+  },
+  "a page of commands": {
+    args: ["session", "commands", ...ONE, "--limit", "3"],
+    told: answer(`${S}/commands`, { receipts: FULL.slice(-3), next: OLDEST }),
+    says: ["c3-41", `--before ${OLDEST}`],
     never: ["Older commands are not listed"],
+  },
+  "a cut list of the rules": {
+    args: ["session", "decisions", ...ONE, "--actor", "rule"],
+    told: answer(S, { decisions: [{ id: "d3-8", actor: "rule" }], older: older(null, "d3-8") }),
+    says: ["Older decisions are not listed", "--actor rule --before d3-8"],
+    never: [],
+  },
+  "the last page of decisions": {
+    args: ["session", "decisions", ...ONE, "--before", "d3-8"],
+    told: answer(`${S}/decisions`, { decisions: [{ id: "d3-7" }], next: null }),
+    says: ["d3-7"],
+    never: ["Older decisions", "--before"],
   },
 };
 
@@ -120,7 +135,7 @@ export default test<string, { done: string[] }, { cli: typeof cli }>({
     w.hosts.cli.send([{ args, signedIn: true, told }]);
   },
   reply(w, _sent, raw) {
-    const { says, never, bug } = CASES[w.state.done.at(-1) ?? ""] as Case;
+    const { says, never } = CASES[w.state.done.at(-1) ?? ""] as Case;
     const [run] = raw as ReadonlyArray<Outcome>;
     if (run === undefined) return;
     expect(run.exit, "run-succeeds").toEqual(0);
@@ -128,9 +143,6 @@ export default test<string, { done: string[] }, { cli: typeof cli }>({
       missing: says.filter((text) => !run.stdout.includes(text)),
       untrue: never.filter((text) => run.stdout.includes(text)),
     };
-    if (bug !== undefined && wrong.missing.length + wrong.untrue.length > 0) {
-      knownBug(bug[0], { issue: `https://github.com/Reidond/stavka/issues/${bug[1]}` });
-    }
     expect(wrong, "told-as-answered").toEqual({ missing: [], untrue: [] });
   },
   check() {},

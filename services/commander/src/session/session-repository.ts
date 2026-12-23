@@ -67,7 +67,14 @@ export interface SessionRepositoryShape {
     epoch: number,
     statuses: ReadonlyArray<CommandStatus>,
   ) => Read<ReadonlyArray<CommandRecord>>;
-  readonly listRecentCommands: (limit: number) => Read<ReadonlyArray<CommandRecord>>;
+  /**
+   * The commands that were queued and not dropped, the last changed first, over
+   * every epoch. `before` leaves out that one and every one listed ahead of it.
+   */
+  readonly listRecentCommands: (
+    limit: number,
+    before?: Pick<CommandRecord, "updated_at_ms" | "seq">,
+  ) => Read<ReadonlyArray<CommandRecord>>;
   readonly listCommandsOfDecisions: (
     decisionIds: ReadonlyArray<string>,
   ) => Read<ReadonlyArray<CommandRecord>>;
@@ -76,10 +83,11 @@ export interface SessionRepositoryShape {
 
   readonly saveDecision: (record: DecisionRecord) => Read<void>;
   readonly findDecision: (id: string) => Read<DecisionRecord | null>;
-  /** Newest first. `actor` narrows to one decider. */
+  /** Newest first. `actor` narrows to one decider, `before` to those with a lower `seq`. */
   readonly listDecisions: (
     limit: number,
     actor?: DecisionRecord["actor"],
+    before?: number,
   ) => Read<ReadonlyArray<DecisionRecord>>;
 
   /** Stores an event once; false when its id was already seen. */
@@ -107,6 +115,9 @@ export interface SessionRepositoryShape {
 export class SessionRepository extends Context.Service<SessionRepository, SessionRepositoryShape>()(
   "@stavka/commander/SessionRepository",
 ) {}
+
+/** After every time and every `seq`: a list with no `before` starts here. */
+const NEVER = Number.MAX_SAFE_INTEGER;
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS documents (
@@ -378,10 +389,14 @@ export const makeSessionRepository = (
               epoch,
               ...statuses,
             ).pipe(Effect.map((rows) => rows.map(toCommand))),
-      listRecentCommands: (limit) =>
+      listRecentCommands: (limit, before = { updated_at_ms: NEVER, seq: NEVER }) =>
         run(
           "list recent commands",
-          "SELECT * FROM commands ORDER BY updated_at_ms DESC, seq DESC LIMIT ?",
+          `SELECT * FROM commands
+           WHERE status != 'rejected' AND (updated_at_ms, seq) < (?, ?)
+           ORDER BY updated_at_ms DESC, seq DESC LIMIT ?`,
+          before.updated_at_ms,
+          before.seq,
           limit,
         ).pipe(Effect.map((rows) => rows.map(toCommand))),
       listCommandsOfDecisions: (decisionIds) =>
@@ -422,13 +437,19 @@ export const makeSessionRepository = (
         run("find decision", "SELECT record FROM decisions WHERE id = ?", id).pipe(
           Effect.map((rows) => (rows[0] === undefined ? null : decisionOf(rows[0]))),
         ),
-      listDecisions: (limit, actor) =>
+      listDecisions: (limit, actor, before = NEVER) =>
         (actor === undefined
-          ? run("list decisions", "SELECT record FROM decisions ORDER BY seq DESC LIMIT ?", limit)
+          ? run(
+              "list decisions",
+              "SELECT record FROM decisions WHERE seq < ? ORDER BY seq DESC LIMIT ?",
+              before,
+              limit,
+            )
           : run(
               "list decisions",
-              "SELECT record FROM decisions WHERE actor = ? ORDER BY seq DESC LIMIT ?",
+              "SELECT record FROM decisions WHERE actor = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
               actor,
+              before,
               limit,
             )
         ).pipe(Effect.map((rows) => rows.map(decisionOf))),

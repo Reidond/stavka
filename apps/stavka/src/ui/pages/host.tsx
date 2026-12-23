@@ -5,7 +5,7 @@ import type { HostStatus } from "../../api";
 import { ChecksPanel } from "../components/host-checks";
 import { DoctorPanel } from "../components/host-doctor";
 import { LogsPanel } from "../components/host-logs";
-import { ago, bytes, dateTime, duration, span } from "../format";
+import { ago, bytes, dateTime, span } from "../format";
 import { useAction, useNow, usePolled } from "../hooks";
 import {
   addonText,
@@ -15,6 +15,7 @@ import {
   defaultLogFilter,
   hostLayout,
   installEffects,
+  installEnding,
   installNote,
   type LogFilter,
   parseWaitSeconds,
@@ -173,53 +174,25 @@ function ServerPanel(props: {
 /** The install in progress, or how the last one ended. */
 function InstallBanner(props: { readonly install: InstallState; readonly now: number }) {
   const { install } = props;
-  const finished = `Finished ${ago(install.finished_at_ms, props.now)}.`;
-  switch (install.status) {
-    case "running":
-      return (
-        <Banner
-          title={`Installing build ${install.build}`}
-          ticking={`Started ${ago(install.started_at_ms, props.now)}.`}
-          description={`The host copies the build, restarts the server and waits up to ${install.wait_seconds} s for the Stavka bridge. This page reads the host every ${INSTALL_RUNNING_INTERVAL_MS / 1000} s; it is safe to leave it.`}
-        />
-      );
-    case "connected":
-      return (
-        <Banner
-          tone="ok"
-          title={`Build ${install.build} is installed and the bridge connected`}
-          description={`The server restarted and the bridge connected after ${duration(install.waited_ms ?? 0)}.`}
-          ticking={finished}
-        />
-      );
-    case "installed":
-      if (install.message !== null && install.message !== "") {
-        return (
-          <Banner
-            tone="error"
-            title={`Build ${install.build} is installed, but the bridge stopped`}
-            description={`${install.message} The server restarted on the build.`}
-            ticking={finished}
-          />
-        );
-      }
-      return (
-        <Banner
-          tone="warn"
-          title={`Build ${install.build} is installed, but the bridge has not connected`}
-          ticking={finished}
-          description={`The server restarted on the build; the bridge's connected marker did not appear within ${duration(install.waited_ms ?? 0)}. Read the server log below.`}
-        />
-      );
-    case "failed":
-      return (
-        <Banner
-          tone="error"
-          title={`Build ${install.build} was not installed`}
-          description={install.message ?? "The host reported no reason."}
-        />
-      );
+  const { status } = install;
+  if (status === "running") {
+    return (
+      <Banner
+        title={`Installing build ${install.build}`}
+        ticking={`Started ${ago(install.started_at_ms, props.now)}.`}
+        description={`The host copies the build, restarts the server and waits up to ${install.wait_seconds} s for the Stavka bridge. This page reads the host every ${INSTALL_RUNNING_INTERVAL_MS / 1000} s; it is safe to leave it.`}
+      />
+    );
   }
+  const ending = installEnding({ ...install, status });
+  return (
+    <Banner
+      tone={ending.tone}
+      title={ending.title}
+      description={ending.text}
+      ticking={`Finished ${ago(install.finished_at_ms, props.now)}.`}
+    />
+  );
 }
 
 /**

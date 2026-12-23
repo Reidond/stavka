@@ -1,12 +1,15 @@
-import type { ReceiptEntry, UnmatchedReceipt } from "@stavka/commander-api";
+import type { ReceiptEntry, SessionDetail, UnmatchedReceipt } from "@stavka/commander-api";
+import { Effect } from "effect";
 
 import { clock } from "../format";
+import { useLatest, usePolled } from "../hooks";
 import { cn } from "../kit/cn";
-import { Badge, Empty } from "../kit/feedback";
+import { Badge, Empty, LoadingPane } from "../kit/feedback";
 import { SectionLabel } from "../kit/layout";
 import {
   answerText,
   answerTone,
+  commandsCutText,
   earlierEpoch,
   orderText,
   stateTone,
@@ -15,6 +18,8 @@ import {
   UNMATCHED_TITLE,
   unmatchedText,
 } from "../session-view";
+import { Pager, pageText } from "./pager";
+import { ReadFailure } from "./read-failure";
 
 function CommandRow(props: {
   readonly receipt: ReceiptEntry;
@@ -88,35 +93,87 @@ function UnmatchedRow(props: { readonly receipt: UnmatchedReceipt; readonly epoc
  * what it ordered, why, where it stands and what the addon answered; and,
  * apart from them, the receipts the addon sent for commands it did not send.
  * Each list scrolls on its own, so neither pushes the other out of view.
+ * Behind the session's own list is the whole log, a page at a time. The game
+ * may still answer a command on such a page: its row then changes in place.
  */
 export function SessionCommands(props: {
-  readonly receipts: ReadonlyArray<ReceiptEntry>;
-  /** `undefined` when the Commander is too old to report them. */
-  readonly unmatched: ReadonlyArray<UnmatchedReceipt> | undefined;
-  readonly epoch: number;
+  readonly sessionId: string;
+  readonly faction: string;
+  readonly detail: SessionDetail;
+  /** The pages gone back from the newest, each by the `before` it was read with. */
+  readonly trail: ReadonlyArray<string>;
+  readonly onTrail: (trail: ReadonlyArray<string>) => void;
   readonly onOpenDecision: (decisionId: string) => void;
 }) {
-  const { receipts, unmatched } = props;
+  const { detail, trail, onTrail } = props;
+  const epoch = detail.summary.mission_epoch;
+  /** `undefined` when the Commander is too old to report them. */
+  const unmatched = detail.unmatched_receipts;
   const some = unmatched !== undefined && unmatched.length > 0;
+  const before = trail.at(-1);
+  const page = usePolled(`commands/${props.sessionId}/${props.faction}/${before ?? ""}`, (api) =>
+    before === undefined
+      ? Effect.succeed(null)
+      : api.sessions.commands({
+          params: { session_id: props.sessionId, faction: props.faction },
+          query: { before },
+        }),
+  );
+  const paged = useLatest(page.data?.receipts, detail.receipts, (entry) => entry.command_id);
+  const receipts = before === undefined ? detail.receipts : paged;
+  const older = before === undefined ? (detail.older?.receipts ?? null) : (page.data?.next ?? null);
+  const cut = commandsCutText(detail);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <section aria-label="Commands sent" className="flex min-h-0 flex-3 flex-col">
-        {receipts.length === 0 ? (
+        {receipts === undefined ? (
+          page.error === undefined ? (
+            <LoadingPane />
+          ) : (
+            <div className="min-h-0 flex-1 p-3">
+              <ReadFailure title="These commands could not be read" read={page} />
+            </div>
+          )
+        ) : receipts.length === 0 ? (
           <Empty
             title="No commands sent"
             description="A command appears here when it is queued for the game, with its order and intent, and updates as the addon answers it."
           />
         ) : (
-          <ol className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0">
+          // A new page starts at its top.
+          <ol
+            key={before ?? "newest"}
+            className="m-0 min-h-0 flex-1 list-none overflow-auto overscroll-contain p-0"
+          >
             {receipts.map((receipt) => (
               <CommandRow
                 key={receipt.command_id}
                 receipt={receipt}
-                epoch={props.epoch}
+                epoch={epoch}
                 onOpenDecision={props.onOpenDecision}
               />
             ))}
           </ol>
+        )}
+        {before === undefined && cut === null ? null : (
+          <Pager
+            of="commands"
+            text={
+              before === undefined
+                ? (cut ?? "")
+                : page.data === undefined || page.data === null
+                  ? "Reading older commands."
+                  : // Where the page is in the log, whatever changed on it since.
+                    pageText(
+                      "command",
+                      page.data.receipts.map((entry) => entry.updated_at_ms),
+                      older,
+                    )
+            }
+            onNewest={before === undefined ? null : () => onTrail([])}
+            onNewer={before === undefined ? null : () => onTrail(trail.slice(0, -1))}
+            onOlder={older === null ? null : () => onTrail([...trail, older])}
+          />
         )}
       </section>
       <section
@@ -145,7 +202,7 @@ export function SessionCommands(props: {
               <UnmatchedRow
                 key={`${receipt.mission_epoch}/${receipt.command_id}/${receipt.status}`}
                 receipt={receipt}
-                epoch={props.epoch}
+                epoch={epoch}
               />
             ))}
           </ol>

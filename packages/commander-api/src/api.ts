@@ -11,8 +11,12 @@ import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/unstable/httpapi";
 
 import {
+  CommandListQuery,
+  CommandPage,
   Debrief,
   DecisionDetail,
+  DecisionListQuery,
+  DecisionPage,
   DecisionParams,
   EndMissionRequest,
   GrantRequest,
@@ -122,6 +126,18 @@ export const OperatorGroup = HttpApiGroup.make("operator").add(
   HttpApiEndpoint.get("getDebrief", `${session}/debrief`, {
     params: SessionParams,
     success: Debrief,
+    error: operatorErrors,
+  }),
+  HttpApiEndpoint.get("listDecisions", `${session}/decisions`, {
+    params: SessionParams,
+    query: DecisionListQuery,
+    success: DecisionPage,
+    error: operatorErrors,
+  }),
+  HttpApiEndpoint.get("listCommands", `${session}/commands`, {
+    params: SessionParams,
+    query: CommandListQuery,
+    success: CommandPage,
     error: operatorErrors,
   }),
   HttpApiEndpoint.get("getDecision", `${session}/decisions/:decision_id`, {

@@ -295,6 +295,8 @@ export interface Look {
   readonly focus: string | null;
   /** The texts the page's alerts have had since the last look, each once. */
   readonly alerts: ReadonlyArray<string>;
+  /** The names of the elements in the war room's open tab, each once. */
+  readonly panel: ReadonlyArray<string>;
 }
 
 /** The tab: `war-room-page.mjs` under Node, one JSON line per command. */

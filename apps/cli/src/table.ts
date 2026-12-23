@@ -59,7 +59,9 @@ type Commands = readonly [OperatorCommand, ...Array<OperatorCommand>];
  */
 export const operatorCommands = {
   "sessions.list": [sessionsList],
-  "sessions.get": [sessionShow, sessionDecisions, sessionCommands, sessionUnmatched, sessionLog],
+  "sessions.get": [sessionShow, sessionUnmatched, sessionLog],
+  "sessions.decisions": [sessionDecisions],
+  "sessions.commands": [sessionCommands],
   "sessions.decision": [sessionDecision],
   "sessions.debrief": [sessionDebrief],
   "sessions.exportDebrief": [sessionExport],

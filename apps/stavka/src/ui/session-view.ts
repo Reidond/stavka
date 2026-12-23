@@ -6,6 +6,7 @@ import {
   type DecisionOrderDetail,
   type ModelPause,
   type ReceiptEntry,
+  type SessionDetail,
   type SessionSummary,
   type UnmatchedReceipt,
 } from "@stavka/commander-api";
@@ -37,6 +38,10 @@ const HQ_GRANT_WINDOW =
   "A grant reaches the seat at any time of the mission, unless an earlier grant ended, was revoked or was switched to rules: then the seat stays with the game until a new mission. Without a grant the game's own AI commander acts from 5 minutes after the bridge started, and a later grant takes the seat within half a minute.";
 
 const HQ_RETURN_FINAL = "a new grant does not take it back; that needs a new mission.";
+
+/** While no model answers, the bridge lends the seat and keeps asking (the same section of `mods/Stavka/README.md`). */
+const HQ_LENT =
+  "The seat is lent to the game's AI commander: Stavka takes it back under the same grant once a model answers.";
 
 /** A native-seat session whose mission has ended: the seat is the game's, LLM mode is refused. */
 export const hqEnded = (
@@ -293,7 +298,8 @@ export const hqEpochGranted = (detail: {
 /**
  * Who holds control of a native-seat session, from what the Commander knows:
  * the mission state, the seat as last reported, the mode, and whether this
- * epoch had a grant (`hqEpochGranted`). The mode is the owner's
+ * epoch had a grant (`hqEpochGranted`). A `degraded` session still has its
+ * grant, and its seat is only lent. The mode is the owner's
  * authorization; it is shown beside this, never as it. Ended or disconnected
  * sessions never claim live control. A revoke clears the grant, so a seat
  * returned before any decision reads as waiting, with the window that limits it.
@@ -341,11 +347,18 @@ export const hqControl = (detail: {
       detail: null,
       tone: "accent",
     };
+  if (summary.mode === "degraded")
+    return {
+      word: "GAME AI",
+      text: "The game's AI commander has the seat while no model answers.",
+      detail: HQ_LENT,
+      tone: "warn",
+    };
   if (hqEpochGranted(detail))
     return {
       word: "GAME AI",
       text: "The game's AI commander has the seat again.",
-      detail: `The seat went back to the game when the grant ended: ${HQ_RETURN_FINAL}`,
+      detail: `The seat went back to the game when the grant ended or the session was switched to rules: ${HQ_RETURN_FINAL}`,
       tone: "muted",
     };
   return {
@@ -387,10 +400,22 @@ export const squadControl = (
   }
 };
 
+/**
+ * How many people play, as far as the game says: it knows its own side, and
+ * reports 0 for the other only because the protocol wants a number
+ * (`mods/Stavka/README.md`, "What it reads").
+ */
+export const playersText = (count: { readonly friendly: number; readonly enemy: number }): string =>
+  `${count.friendly} friendly${count.enemy === 0 ? "" : `, ${count.enemy} enemy`}`;
+
 /** The owner's mode in words, shown beside who holds a native seat. */
 export const modeWord = { llm: "LLM", rule: "Rules", degraded: "Degraded" } as const;
 
-/** The commander seat in words; `live` false (ended, disconnected) reads it as last reported. */
+/**
+ * The commander seat in words; `live` false (ended, disconnected) reads it as
+ * last reported. What Stavka may do with it depends on the grant: `hqControl`
+ * says that.
+ */
 export const hqSeatText = (hq: HqState | undefined, live = true): string =>
   hq === undefined
     ? live
@@ -400,7 +425,7 @@ export const hqSeatText = (hq: HqState | undefined, live = true): string =>
       ? `Last reported: ${hq.seat === "player" ? "a player held the commander seat" : "the game's AI commander slot held the seat"}.`
       : hq.seat === "player"
         ? "A player holds the commander seat: the model selects nothing."
-        : "The game's AI commander slot holds the seat: the model may select under a grant.";
+        : "No player holds the commander seat.";
 
 /**
  * A native-seat session (`hq_mode`) by name, wherever a session is shown: the
@@ -587,19 +612,48 @@ export const decisionIntentText = (
   return "No stated intent";
 };
 
-/** Said under the decision list once it is at a limit, so that its end is not taken for the start of the mission. */
-export const decisionsCutText = (
-  decisions: ReadonlyArray<Pick<DecisionEntry, "actor">>,
+/** `null`: the decisions of every decider. */
+export type Decider = DecisionEntry["actor"] | null;
+
+const decisionNumber = (id: string): number => Number(COMMANDER_ID.exec(id)?.[3] ?? 0);
+
+/**
+ * Where to read on after a session's own list of decisions, or `null` when it
+ * holds every one. The list ends at another place for each decider: without
+ * one, the log goes on from the newest of these, so that nothing is passed over.
+ */
+export const olderDecisions = (
+  detail: Pick<SessionDetail, "older">,
+  decider: Decider,
 ): string | null => {
-  const full = (["general", "rule", "sergeant"] as const).some(
-    (actor) =>
-      decisions.filter((decision) => decision.actor === actor).length >=
-      DECISION_LIST_LIMITS[actor],
+  const cut = detail.older?.decisions;
+  if (cut === undefined) return null;
+  if (decider !== null) return cut[decider];
+  return [cut.general, cut.rule, cut.sergeant].reduce(
+    (newest, id) =>
+      newest === null || (id !== null && decisionNumber(id) > decisionNumber(newest)) ? id : newest,
+    null,
   );
-  return full
-    ? `Older decisions are not listed: the list keeps the newest ${DECISION_LIST_LIMITS.general} of the general, ${DECISION_LIST_LIMITS.rule} of the rules and ${DECISION_LIST_LIMITS.sergeant} of the sergeants.`
-    : null;
 };
+
+/** The place in the log where a page begins with this decision. */
+export const decisionPageAt = (id: string): string =>
+  id.replace(/\d+$/, (number) => String(Number(number) + 1));
+
+/** Said with a list of decisions that is cut, so that its end is not taken for the start of the mission. */
+export const decisionsCutText = (
+  detail: Pick<SessionDetail, "older">,
+  decider: Decider,
+): string | null =>
+  olderDecisions(detail, decider) === null
+    ? null
+    : `Older decisions are not listed: the list keeps the newest ${DECISION_LIST_LIMITS.general} of the general, ${DECISION_LIST_LIMITS.rule} of the rules and ${DECISION_LIST_LIMITS.sergeant} of the sergeants.`;
+
+/** The same for a session's own list of commands. */
+export const commandsCutText = (detail: Pick<SessionDetail, "older" | "receipts">): string | null =>
+  (detail.older?.receipts ?? null) === null
+    ? null
+    : `Older commands are not listed: the list keeps the ${detail.receipts.length} that changed last.`;
 
 /**
  * Whether a player has taken a squad, as the addon reports it on the group's
@@ -754,14 +808,20 @@ export const answerText = (receipt: ReceiptEntry): string => {
 export const unmatchedText = (receipt: UnmatchedReceipt): string =>
   receipt.reason === null ? "no reason given" : receipt.reason;
 
-/** "Commands 5", and "Commands 5 · 13 unmatched" when the addon reported on foreign ids. */
+/** "Decisions 5", and "Decisions 400+" when the session has more than it lists. */
+export const decisionsTabLabel = (detail: Pick<SessionDetail, "older" | "decisions">): string =>
+  `Decisions ${detail.decisions.length}${olderDecisions(detail, null) === null ? "" : "+"}`;
+
+/** "Commands 5", "Commands 200+", and "Commands 5 · 13 unmatched" when the addon reported on foreign ids. */
 export const commandsTabLabel = (
-  commands: number,
-  unmatched: ReadonlyArray<UnmatchedReceipt> | undefined,
-): string =>
-  unmatched === undefined || unmatched.length === 0
-    ? `Commands ${commands}`
-    : `Commands ${commands} · ${unmatched.length} unmatched`;
+  detail: Pick<SessionDetail, "older" | "receipts" | "unmatched_receipts">,
+): string => {
+  const { receipts, unmatched_receipts: unmatched } = detail;
+  const commands = `Commands ${receipts.length}${commandsCutText(detail) === null ? "" : "+"}`;
+  return unmatched === undefined || unmatched.length === 0
+    ? commands
+    : `${commands} · ${unmatched.length} unmatched`;
+};
 
 export const UNMATCHED_TITLE = "Receipts for commands this Commander did not send";
 
@@ -815,7 +875,9 @@ export const pauseNotices = (summary: SessionSummary, now: number): ReadonlyArra
         : `Retrying after degraded: ${degraded.reason}`,
       ...words(
         waiting
-          ? "The rule commander has the session."
+          ? summary.hq_mode === true
+            ? HQ_LENT
+            : "The rule commander has the session."
           : "The session is back in LLM mode on probation.",
         retry(degraded, now, "The general's tier"),
         degraded.flagged,

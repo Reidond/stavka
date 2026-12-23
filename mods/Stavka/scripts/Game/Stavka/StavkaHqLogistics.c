@@ -247,6 +247,9 @@ class StavkaHqDelivery
   // A failed boarding try waits this long (from settleAt) for a stock
   // unsafe-area reaction of a member to end before the next try.
   float settleAt = -1;
+  // The run from danger each soldier is on, and since when (EndFlights).
+  ref map<IEntity, SCR_AIMoveFromDangerBehavior> flights = new map<IEntity, SCR_AIMoveFromDangerBehavior>();
+  ref map<IEntity, float> flightSince = new map<IEntity, float>();
   // Seconds the first boarding waited for the squad to come together.
   float gathered;
   // The squad's walk to the truck (Walk): since when, how long it may take,
@@ -375,6 +378,13 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // The stock load waypoint moves supplies every 2 s; no gain for this long
   // ends the load.
   static const float LOAD_SECONDS = 30;
+  // A truck with a player this close is left to him. Not more: somebody is at
+  // the headquarters most of the time, and its trucks stand there.
+  static const float PLAYER_METRES = 15;
+  // Farther than this from its headquarters, and than LEFT_METRES from where
+  // Stavka last stopped it, somebody else drove the truck there.
+  static const float HOME_METRES = 150;
+  static const float LEFT_METRES = 50;
   // Control lapsed this long: the lease goes back, nothing is left working.
   static const float PAUSE_SECONDS = 10;
   // Halted while Stavka is in control this long without construction's Done:
@@ -406,6 +416,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   protected ref map<string, ref StavkaHqDelivery> m_Deliveries = new map<string, ref StavkaHqDelivery>();
   // Task ids already answered with a reason: reported once, never retried.
   protected ref map<string, string> m_Refused = new map<string, string>();
+  // Where each truck stood when Stavka last stopped ordering it (Halt), or
+  // where a squad still in it took it since (Follow).
+  protected ref map<IEntity, vector> m_Left = new map<IEntity, vector>();
 
   //------------------------------------------------------------------------------------------------
   // Life cycle: the game mode starts and stops it on the server (bottom of this file).
@@ -528,7 +541,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
   override void Want(string faction, string taskId, vector sitePos, vector placePos, int supplies)
   {
     string key = Key(faction, taskId);
-    if (m_Deliveries.Contains(key) || m_Refused.Contains(key)) return;
+    // Asked again after a player ended the first delivery (Done).
+    if (m_Refused.Get(key) == AGAIN) m_Refused.Remove(key);
+    else if (m_Deliveries.Contains(key) || m_Refused.Contains(key)) return;
 
     StavkaHqDelivery delivery = new StavkaHqDelivery();
     delivery.faction = faction;
@@ -555,7 +570,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     delivery.truck = FindTruck(faction);
     if (!delivery.truck)
     {
-      Unavailable(delivery, "no_truck", "no engineer truck the game gave " + faction + " at its headquarters is free (intact, empty, owned by no player, not used by a transport group)");
+      Unavailable(delivery, "no_truck", "no engineer truck the game gave " + faction + " at its headquarters is free (intact, empty, where the game or Stavka left it, no player beside it, owned by no player, not used by a transport group)");
       return;
     }
 
@@ -643,6 +658,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
   // is still ours and this is its one Return; after it, construction returns it.
   override void Done(string faction, string taskId, string why)
   {
+    if (why == AGAIN) m_Refused.Set(Key(faction, taskId), AGAIN);
     StavkaHqDelivery delivery = m_Deliveries.Get(Key(faction, taskId));
     if (!delivery || delivery.stage == "done") return;
     Halt(delivery, "construction is done (" + why + ")");
@@ -700,7 +716,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
       UnwatchWaypoints(delivery.group);
       delivery.moveFailed.Unwatch();
       delivery.group = null;
-      if (delivery.stage != "done" && Allowed(faction)) Unavailable(delivery, "no_squad", "the squad's lease ended (" + why + ")");
+      string code = "no_squad";
+      if (why == "player") code = "player";
+      if (delivery.stage != "done" && Allowed(faction)) Unavailable(delivery, code, "the squad's lease ended (" + why + ")");
     }
   }
 
@@ -709,6 +727,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   protected void Tick()
   {
+    Follow();
     array<string> keys = {};
     foreach (string key, StavkaHqDelivery delivery : m_Deliveries) keys.Insert(key);
     foreach (string key : keys)
@@ -735,7 +754,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       if (lost != "")
       {
         Halt(delivery, lost);
-        Unavailable(delivery, "lost", lost);
+        Unavailable(delivery, Code(lost, "lost"), lost);
       }
       return;
     }
@@ -753,7 +772,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (lost != "")
     {
       Halt(delivery, lost);
-      Unavailable(delivery, "lost", lost);
+      Unavailable(delivery, Code(lost, "lost"), lost);
       return;
     }
     // The squad every second, before any order: still ours by the executor's
@@ -762,7 +781,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (crew != "")
     {
       Halt(delivery, crew);
-      Unavailable(delivery, "no_squad", crew);
+      Unavailable(delivery, Code(crew, "no_squad"), crew);
       return;
     }
     Progress(delivery);
@@ -776,6 +795,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     // Members are here: the spawn wait is over (progressAt untouched).
     if (delivery.why == "crew_spawning") delivery.why = "-";
+    EndFlights(delivery);
     if (delivery.stage == "paused")
     {
       Resume(delivery);
@@ -898,6 +918,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
         Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": the group leader left the truck while loading; the load ends.", LogLevel.WARNING);
         RemoveMine(delivery);
       }
+      // One transfer takes all the base can spare: the game's waypoint would
+      // make another 2 s later, and so on until the truck is full.
+      float loaded = Supplies(delivery.truck);
+      if (loaded > delivery.loadedFrom && loaded >= delivery.needed) RemoveMine(delivery);
       if (delivery.current && Pending(delivery, delivery.current))
       {
         float now = Supplies(delivery.truck);
@@ -944,7 +968,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
       // The offer needs STOPPED_SECONDS of game time between the first and
       // the latest of unbroken valid samples (crewed, standing, inside the
       // parking band itself, same order), whatever the drive's target; the
-      // too-close repark keeps its own standstill count (Arrived).
+      // too-close repark keeps its own standstill count (Arrived), and a truck
+      // that is only starting on such a move is not standing yet.
       bool inBand = fromPoint <= PARK_RADIUS && fromPoint >= PARK_MIN;
       float sampleAt = StavkaHqSquads.Now();
       if (!inBand || Speed(delivery.truck) > STOPPED_SPEED || !Crewed(delivery) || (delivery.parkOrder >= 0 && delivery.parkOrder != delivery.orders))
@@ -965,7 +990,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       }
       Arrived(delivery, PARK_RADIUS * 2);
       if (delivery.parkFirstAt >= 0 && delivery.parkLastAt - delivery.parkFirstAt >= STOPPED_SECONDS) Offer(delivery);
-      else if (delivery.stopped >= STOPPED_SECONDS && fromPoint < PARK_MIN) Repark(delivery, fromPoint);
+      else if (delivery.stopped >= STOPPED_SECONDS && fromPoint < PARK_MIN && !Starting(delivery, sampleAt)) Repark(delivery, fromPoint);
       else Watch(delivery);
     }
   }
@@ -1439,6 +1464,21 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return string.Format("m%1/rpl%2", index, Replication.FindId(character));
   }
 
+  // A soldier who hangs in a run from danger, for example since the last
+  // build, can hold up the whole group: the truck stands still with its driver
+  // at the wheel.
+  protected void EndFlights(StavkaHqDelivery delivery)
+  {
+    array<AIAgent> agents = {};
+    delivery.group.GetAgents(agents);
+    foreach (AIAgent agent : agents)
+    {
+      if (!agent) continue;
+      IEntity body = agent.GetControlledEntity();
+      if (body && StavkaHqConstruction.EndFlight(delivery.flights, delivery.flightSince, agent, body)) Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": " + MemberId(delivery.group, body) + " hung in one run from danger for " + StavkaHqConstruction.FLIGHT_SECONDS.ToString() + " s (the game's own limit is 10 s); that run is ended.", LogLevel.WARNING);
+    }
+  }
+
   // Non-leader members running the stock unsafe-area reaction, "" if none.
   protected static string Unsafe(StavkaHqDelivery delivery)
   {
@@ -1879,7 +1919,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   // Why the load base can no longer serve this delivery, or "": gone, not
   // initialized, no longer the faction's, or (when `enough`) holding less
-  // than the truck still lacks.
+  // than the truck still lacks beyond what stays there for the players.
   protected static string LoadBaseFault(StavkaHqDelivery delivery, bool enough)
   {
     SCR_CampaignMilitaryBaseComponent base = delivery.loadBase;
@@ -1891,8 +1931,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (!consumer || !consumer.IsConsuming()) return "the load base " + BaseName(base) + " has no consuming supply consumer";
     if (!enough) return "";
     float shortfall = delivery.needed - Supplies(delivery.truck);
-    float held = BaseSupplies(base);
-    if (held < shortfall) return string.Format("the load base %1 holds %2 supplies, %3 short of what the truck lacks", BaseName(base), held, shortfall - held);
+    float spare = Spare(base);
+    if (spare < shortfall) return string.Format("the load base %1 can spare %2 supplies, %3 short of what the truck lacks", BaseName(base), spare, shortfall - spare);
     return "";
   }
 
@@ -1941,7 +1981,9 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + string.Format(": the truck stopped %1 m from the HQ point; move %2 of 2 clear of it.", fromPoint, delivery.reparks), LogLevel.WARNING);
-    DriveTo(delivery, "to_site", ParkPoint(delivery), PARK_TOLERANCE);
+    // Exactly to the point: within PARK_TOLERANCE of it the truck already
+    // stands, and the move would end where it began.
+    DriveTo(delivery, "to_site", ParkPoint(delivery), ALT_COMPLETION, true);
   }
 
   // The parking standstill starts again from nothing.
@@ -2248,8 +2290,10 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     delivery.sinceProgress += TICK_SECONDS;
-    // The move finished short of the goal: no reason to wait.
-    if (delivery.current && !Pending(delivery, delivery.current) && delivery.stopped == 0 && Speed(delivery.truck) <= STOPPED_SPEED)
+    // The move finished short of the goal (the game then deletes its waypoint):
+    // no reason to wait, once a stop near the goal had its time to count as an
+    // arrival.
+    if (!Pending(delivery, delivery.current) && (delivery.stopped == 0 || delivery.stopped > STOPPED_SECONDS * 2) && Speed(delivery.truck) <= STOPPED_SPEED)
       delivery.sinceProgress = STALL_SECONDS;
     if (delivery.sinceProgress >= 60) delivery.why = "no_progress";
     if (delivery.sinceProgress < STALL_SECONDS) return;
@@ -2316,7 +2360,12 @@ class StavkaHqLogistics : StavkaHqTruckSource
     vector behind = StavkaHqTruckJam.Behind(delivery.truck, Paths(delivery.truck));
     AIWaypoint back = SpawnWaypoint(MOVE_WAYPOINT, behind);
     AIWaypoint onward = SpawnWaypoint(MOVE_WAYPOINT, delivery.issuedPoint);
-    if (!back || !onward) return;
+    if (!back || !onward)
+    {
+      if (back) SCR_EntityHelper.DeleteEntityAndChildren(back);
+      if (onward) SCR_EntityHelper.DeleteEntityAndChildren(onward);
+      return;
+    }
     AIWaypoint via;
     vector road;
     string through = "";
@@ -2465,6 +2514,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
       return;
     }
     waypoint.SetBase(delivery.loadBase);
+    waypoint.StavkaTransfer(Math.Max(Spare(delivery.loadBase), delivery.needed - delivery.loadedFrom));
     if (!Give(delivery, waypoint)) return;
     Print(string.Format("[Stavka] Logistics: %1 task %2: loading at %3, which holds %4.", delivery.faction, delivery.taskId, BaseName(delivery.loadBase), BaseSupplies(delivery.loadBase)), LogLevel.NORMAL);
   }
@@ -2590,6 +2640,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     if (was == "loading") CloseLoad(delivery, "cut_short");
     delivery.stage = "halted";
     delivery.idle = 0;
+    if (delivery.truck) m_Left.Set(delivery.truck, delivery.truck.GetOrigin());
     RemoveMine(delivery);
     string where = "";
     if (delivery.truck) where = string.Format(" The truck stays at %1 with %2 supplies.", delivery.truck.GetOrigin(), Supplies(delivery.truck));
@@ -2608,7 +2659,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
     Print("[Stavka] Logistics: " + delivery.faction + " task " + delivery.taskId + ": squad " + delivery.squadId + " returned.", LogLevel.NORMAL);
   }
 
-  // Once per task: construction cancels the task and calls Done.
+  // The code a stop is reported with: what a player did is nobody's failure.
+  static string Code(string why, string otherwise)
+  {
+    if (why.StartsWith("a player")) return "player";
+    return otherwise;
+  }
+
+  // Once per task: construction cancels the task and calls Done, or after
+  // `player` calls Done and asks again (Want).
   protected void Unavailable(StavkaHqDelivery delivery, string code, string why)
   {
     string key = Key(delivery.faction, delivery.taskId);
@@ -2712,6 +2771,44 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return false;
   }
 
+  // A living player stands beside it: he may be about to use it.
+  protected static bool PlayerNear(IEntity truck)
+  {
+    PlayerManager players = GetGame().GetPlayerManager();
+    array<int> ids = {};
+    players.GetPlayers(ids);
+    foreach (int id : ids)
+    {
+      IEntity body = players.GetPlayerControlledEntity(id);
+      if (Alive(body) && vector.Distance(body.GetOrigin(), truck.GetOrigin()) <= PLAYER_METRES) return true;
+    }
+    return false;
+  }
+
+  // A squad that did not get out after its delivery takes the truck along to
+  // its next task: where it leaves it, Stavka left it.
+  protected void Follow()
+  {
+    array<IEntity> trucks = {};
+    foreach (IEntity left, vector at : m_Left) trucks.Insert(left);
+    foreach (IEntity entity : trucks)
+    {
+      Vehicle truck = Vehicle.Cast(entity);
+      if (!truck || vector.DistanceXZ(truck.GetOrigin(), m_Left.Get(entity)) > LEFT_METRES) continue;
+      array<IEntity> occupants = {};
+      Occupants(truck, occupants);
+      if (!occupants.IsEmpty() && !PlayerAboard(truck)) m_Left.Set(entity, truck.GetOrigin());
+    }
+  }
+
+  // It stands neither at its headquarters nor where Stavka left it: somebody
+  // drove it there, perhaps with a load of his own.
+  protected bool DrivenOff(IEntity truck, SCR_CampaignMilitaryBaseComponent home)
+  {
+    if (vector.DistanceXZ(truck.GetOrigin(), home.GetOwner().GetOrigin()) <= HOME_METRES) return false;
+    return !m_Left.Contains(truck) || vector.DistanceXZ(truck.GetOrigin(), m_Left.Get(truck)) > LEFT_METRES;
+  }
+
   // The faction's own free starter engineer truck.
   protected Vehicle FindTruck(string faction)
   {
@@ -2735,6 +2832,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
         SCR_VehicleSpawnProtectionComponent protection = SCR_VehicleSpawnProtectionComponent.Cast(truck.FindComponent(SCR_VehicleSpawnProtectionComponent));
         if (protection && protection.GetVehicleOwner() > 0) continue;
         if (transport && transport.IsVehicleSelected(truck)) continue;
+        if (PlayerNear(truck) || DrivenOff(truck, base)) continue;
         return truck;
       }
     }
@@ -2793,13 +2891,19 @@ class StavkaHqLogistics : StavkaHqTruckSource
     return consumer.GetAggregatedResourceValue();
   }
 
+  // What a truck may take there: all but the players' reserve.
+  protected static float Spare(SCR_CampaignMilitaryBaseComponent base)
+  {
+    return Math.Max(0, BaseSupplies(base) - StavkaHqSquads.SupplyReserve(base));
+  }
+
   protected static string BaseName(SCR_CampaignMilitaryBaseComponent base)
   {
     if (!base) return "?";
     return base.GetBaseName();
   }
 
-  // The nearest base of the faction whose supplies cover the shortfall.
+  // The nearest base of the faction that can spare the shortfall.
   // `reserved` of `reservedAt`'s supplies are already promised elsewhere.
   protected static SCR_CampaignMilitaryBaseComponent FindLoadBase(string faction, vector from, float shortfall, SCR_CampaignMilitaryBaseComponent reservedAt, float reserved)
   {
@@ -2812,7 +2916,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
     foreach (SCR_CampaignMilitaryBaseComponent base : bases)
     {
       if (!base || !base.GetOwner() || !base.IsInitialized() || !base.GetFaction() || base.GetFaction().GetFactionKey() != faction) continue;
-      float free = BaseSupplies(base);
+      float free = Spare(base);
       if (base == reservedAt) free -= reserved;
       if (free < shortfall) continue;
       float distance = vector.DistanceXZ(from, base.GetOwner().GetOrigin());
@@ -2915,6 +3019,15 @@ class StavkaHqLogistics : StavkaHqTruckSource
     }
     delivery.mine.Clear();
     delivery.current = null;
+  }
+}
+
+// How much one step of the game's load may take; the game has no setter.
+modded class SCR_SuppliesTransferWaypoint
+{
+  void StavkaTransfer(float amount)
+  {
+    m_fTransferAmount = amount;
   }
 }
 

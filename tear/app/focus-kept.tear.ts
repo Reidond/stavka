@@ -6,7 +6,7 @@
 // - focus-stays: from the first control the owner pressed on, the focus is on
 //   something of the page, in a dialog or out of it. With no focus the next
 //   Tab starts at the top of the page, and a screen reader says nothing.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { ownerTabHost, type Seat, type Snap } from "../support/owner-tab.ts";
 
@@ -64,10 +64,10 @@ export default test<Act, { pressed: boolean }, { page: typeof page }>({
   },
   check(w) {
     const { look } = w.snapshots.page;
-    if (!w.state.pressed || look.focus !== null) return;
-    knownBug("focus-goes-with-the-control", {
-      issue: "https://github.com/Reidond/stavka/issues/191",
-    });
-    assert(false, "focus-stays", `nothing has the focus; the page has ${look.controls.join(", ")}`);
+    assert(
+      !w.state.pressed || look.focus !== null,
+      "focus-stays",
+      `nothing has the focus; the page has ${look.controls.join(", ")}`,
+    );
   },
 });

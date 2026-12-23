@@ -13,7 +13,7 @@
 //   seat back, it does not say that the model may select under one.
 // - unknown-is-not-zero: the game reports no count of the other side's
 //   players, and the page does not say there are none.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { ownerTabHost, type Seat, type Snap } from "../support/owner-tab.ts";
 
@@ -94,28 +94,21 @@ export default test<Act, State, { page: typeof page }>({
       const native = w.state.seat === "native";
       assert(native || text.includes(RULES), "rules-play-squads", "the page names nobody");
       const untrue = [GONE, ...(native ? [RULES] : [])].filter((each) => text.includes(each));
-      if (untrue.length > 0) {
-        knownBug("a-lent-seat-is-not-lost", {
-          issue: "https://github.com/Reidond/stavka/issues/189",
-        });
-        assert(false, "lent-is-not-lost", `the seat is lent, and the page says: ${untrue}`);
-      }
-    }
-    if (text.includes(GONE) && text.includes("the model may select under a grant")) {
-      knownBug("a-lent-seat-is-not-lost", {
-        issue: "https://github.com/Reidond/stavka/issues/189",
-      });
       assert(
-        false,
-        "lost-is-not-open",
-        "the page says both that the seat is gone and that it is open",
+        untrue.length === 0,
+        "lent-is-not-lost",
+        `the seat is lent, and the page says: ${untrue}`,
       );
     }
-    if (w.state.players && text.includes("friendly, 0 enemy")) {
-      knownBug("an-unknown-count-is-not-zero", {
-        issue: "https://github.com/Reidond/stavka/issues/190",
-      });
-      assert(false, "unknown-is-not-zero", "the page counts 0 players of the other side");
-    }
+    assert(
+      !(text.includes(GONE) && text.includes("the model may select under a grant")),
+      "lost-is-not-open",
+      "the page says both that the seat is gone and that it is open",
+    );
+    assert(
+      !(w.state.players && text.includes("friendly, 0 enemy")),
+      "unknown-is-not-zero",
+      "the page counts 0 players of the other side",
+    );
   },
 });

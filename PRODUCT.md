@@ -29,11 +29,17 @@ with native Arma AI squads, led by a model that reads the battlefield through
 its own units' eyes, and a debrief afterwards that shows what the enemy
 commander saw and why it acted.
 
-**Positioning.** The goal is to be the first commander for Arma Reforger where
-the model is in charge. In the mods found on 2026-12-10 the model is absent,
-an optional bridge on top of a rule engine, or a game master rather than a
-commander. Stavka is model-first at both levels of command and shows its
-reasoning.
+**Positioning.** Stavka is not the first model-led commander for Arma Reforger.
+On 2026-12-23 the Workshop holds rule commanders with thousands of downloads,
+and at least four addons in which a language model commands or directs a war.
+Each of those needs the server owner to run a companion service and to bring a
+model key or a local model. Stavka differs where a player can check it: nobody
+but the operator sets up, hosts or pays for anything; on the HQ path the model
+sits in the game's own commander seat, changes none of the mode's rules and
+tasks players through the game's own task list; and the commander's debrief
+says what it saw, what it intended and what failed. **Not built:** a debrief or
+an intent that a player can read. Today the war room and the debrief are shown
+to the operator only.
 
 **Release 0.1 ships three things and nothing else.**
 
@@ -42,39 +48,48 @@ reasoning.
    one-line stated intent.
 2. **Model sergeants.** Every squad's local reaction is chosen by a small,
    fast model (section 4.2), inside a 2 second deadline and for cents per
-   hour. This is the two-speed command that a single LLM cannot do and a rule
-   engine does not attempt.
+   hour.
 3. **A commander that explains itself.** A live war room for the operator
    with every decision, its intent and its outcome, and an LLM-written debrief
    at mission end.
 
 **What a release is.** The addon published on the Workshop and the operator's
 own public game server, running against the operator's own Cloudflare
-deployment. Other operators hosting their own Stavka comes later. Nothing is
-published yet.
+deployment. Other operators hosting their own Stavka comes later. `mods/Stavka`
+is not published. The old research harness `StavkaTest` 1.0.2 has been public
+on the Workshop since 2026-04-01, and its page describes the old design.
 
 **What Stavka is not.** It does not replace the game's AI, pathfinding or
 combat. It does not see ground truth. It is not a hosted service for other
 people's servers.
 
 **Measure, do not gate.** A rule commander stays in the product as the safety
-net and as a baseline. Paired sessions against it and against General Staff
-are run and published after release; they inform the roadmap and do not block
-0.1.
+net and as a baseline. Paired sessions against it and against a public rule
+commander on the same scenario (AI Conflict on stock Conflict; the game's own
+AI commander on the HQ seat) are run and published after release; they inform
+the roadmap and do not block 0.1.
 
-**Prior art, checked on the Workshop 2026-12-10.**
+**Prior art, checked on the Workshop 2026-12-23.** Downloads and ratings are
+the Workshop page's own.
 
 | Mod | What it is | Standing |
 |---|---|---|
-| General Staff – AI Commander | Rule and doctrine commander per side, fog of war, supply, forward bases; simulates far groups as data and spawns near players, capped at 120 soldiers. No LLM | Version 1.0.81, about 1,800 downloads, 96% rating |
-| AI Commander (DarkCipher0x) | AI in the native Conflict commander seat; always-on rule commander plus an optional model bridge (Claude API, Ollama, OpenAI-compatible); orders validated in game | Test build 0.3.7, Arland only |
-| AI War – Core | LLM game-master framework for Conflict servers through self-hosted middleware | Version 1.0.15, about 700 downloads, 74% rating |
+| AI Conflict (Core and map addons) | Rule commanders for both sides in stock Conflict on Arland and Everon: ten squads a side, transport, supplies; players order squads from the map; runs solo from the Play button. No LLM | Core 0.3.1 of 2026-11-20, 11,083 downloads, 96% of 23 votes |
+| Arma Commander: Actual | Port of the Arma 3 mod: command squads from the map and fight beside them; AI commanders with five doctrines. No LLM | 0.7.1 of 2026-11-27, 4,414 downloads, 92% of 13 votes |
+| General Staff – AI Commander | Rule and doctrine commander per side, fog of war, supply, forward bases; simulates far groups as data and spawns near players, capped at 120 soldiers; a tablet with SITREP and tasks for players. No LLM | 1.0.81, unchanged since 2026-12-09, 2,094 downloads, 96% of 24 votes |
+| Clausewitz – AI High Command | Own game mode with two AI headquarters; rule commander built in, an LLM per headquarters through a sidecar the host runs with the host's key; web dashboard with a live map; SITREPs and free-text radio to HQ for players | 1.5.0 of 2026-10-17, built for game 1.8, 912 downloads, 93% of 14 votes |
+| Conflict HQ PvPvE | Rule commanders for both sides in HQ Commander on Everon; steps aside while a player holds the seat. No LLM | 1.2.8 of 2026-10-13, built for game 1.8, 821 downloads, 67% of 6 votes |
+| AI War – Core | LLM game-master framework for Conflict servers through self-hosted middleware with a dashboard | 1.0.15 of 2026-12-01, 737 downloads, 74% of 23 votes |
+| AI Commander by DarkCipher0x | AI in the native Conflict commander seat; always-on rule commander plus an optional model bridge (Claude API, Ollama, OpenAI-compatible); orders validated in game; announces its intent to its faction; AI capture and free squads by default | Test build 0.3.7 of 2026-11-30, unlisted, Arland only |
+| ODK_Conflict_AIIA_TW | Conflict on Everon with a local Ollama model as the only strategic decision-maker, through an external backend; nine dependencies | 1.0.2 of 2026-10-11, built for game 1.8, 10 downloads, no votes |
 
-The architecture is proven by others, and a mature free rule commander already
-exists. "An AI commander" is therefore not the reason to build Stavka. The
-reason is the three items above, and speed matters because the nearest
-competitor was only weeks old on that date. All three mods target game 1.9, and
-so does `mods/Stavka` (section 9).
+The architecture is proven by others, mature free rule commanders exist, and a
+language model in command is no longer new. Neither "an AI commander" nor "an
+LLM commander" is the reason to build Stavka. The reason is what the
+positioning paragraph names. Being early no longer counts: at least six more
+addons with an AI commander or director were first published between 2026-12-09
+and 2026-12-23. The addons updated since November target game 1.9, and so does
+`mods/Stavka` (section 9).
 
 ## 2. Principles
 
@@ -419,8 +434,10 @@ last applied decision was given, and makes no model call while they are equal.
   enemies are known, in bands of none, 1 to 4, 5 to 11 and 12 or more; whether
   manpower is at the reserve and whether a squad can be spawned; the doctrine.
 - Not in it: positions, the clock, capture progress and contact ages.
+- The orders of that decision count as given: they are no news to the general.
 - A grant, a change of mode, a reconnect, any order that failed or was
-  rejected, and every early trigger lead to a call whatever the digest says.
+  rejected, and every early trigger lead to a call whatever the digest says. An
+  order replaced by a newer one did not fail.
 - After five minutes without a decision the general is called anyway
   (`GENERAL_MAX_SILENCE_SECONDS`, 300).
 - A look without a call spends no request and writes no decision. The session's
@@ -505,9 +522,10 @@ minutes, one more than the addon's own deadline). It gives up a kept order in
 three cases only: a garrison above the doctrine's share returns its newest
 defenders to the attack, a held objective threatened with nobody on it and
 nobody free calls the nearest attacker home, and an assault that is lost or a
-squad too weak for it withdraws. The rules reinforce one squad at a time, and
-not while a squad stands idle or is still forming within 150 m of where the new
-one would appear.
+squad too weak for it withdraws. The rules reinforce one squad at a time: none
+while another is still forming, wherever it is, and none while a squad stands
+idle within 150 m of where the new one would appear. A squad the rules have
+nothing for, because it could get nowhere, does not count.
 
 **The rules fight by strength.** The only measure of the enemy is the contacts:
 one per enemy soldier a squad has seen (section 8). An objective's known
@@ -560,8 +578,17 @@ shown with `standing_still_s`, and that alone makes the general's next look a
 call. It is asked to give the squad a different order: pinned with an enemy near,
 stuck with none. In the live match of 2026-12-15 squads stood 300 to 430 m short
 of their target for two to twelve minutes, and the general saw only a running
-order and a distance. The rule commander does not use it. *Away decision,
-2026-12-23.* To undo it, raise `STANDSTILL_MS` in `brain/standstill.ts`.
+order and a distance. *Away decision, 2026-12-23.* To undo it, raise
+`STANDSTILL_MS` in `brain/standstill.ts`.
+
+**The rules send a squad that is stuck elsewhere.** A squad that stands still
+more than 300 m from where its order sends it is stuck when nothing explains it:
+no known enemy within 600 m, no casualty in the last two minutes, no capture
+running at its target or where it stands. The rule commander treats the target
+as one the squad could not get to: for fifteen minutes, or until the squad is
+200 m away, it gets the next-best target or the nearest held objective, and with
+neither it keeps the order it has. *Away decision, 2026-12-23.* Before it, such
+a squad waited for the addon's fifteen minute deadline, twice.
 
 **AI is opt-in per mission.** A signed-in owner grants a bounded
 authorization — session, epoch, faction, a request budget and an expiry.
@@ -647,7 +674,7 @@ order, still open and failed, so the debrief does not call one the other.
 **Replay** lives here, not in inference. Each decision request has a canonical
 hash. In replay mode the Commander answers from recorded outputs and a miss
 fails without calling a provider. That is what `pnpm eval -- --replay` runs.
-Built differently from the plan: the nine session cases in
+Built differently from the plan: the ten session cases in
 `services/commander/eval/fixtures/replay` are scripted, with answers written by
 hand. The engine side is real: five captured game sessions are replayed in
 `rule` mode. No case holds a real model's recorded answers yet.
@@ -1322,7 +1349,7 @@ the HQ seat on Everon, which has no sergeants.
 | S7 | Each provider's current terms for automated use of a personal subscription by its owner | **Open.** No official statement on unattended server use of a ChatGPT plan through Codex was found on 2026-12-10 | After release |
 | S8 | How many groups can the server run? | **Partly answered.** The engine stops at 128–129 AI characters, and `-aiLimit 400` does not raise it. At that number, without combat, the server needs 1.0–1.1 ms per frame, so the limit is met before the CPU. With one client and up to 89 AI characters the live server held 59–60 FPS. Open: where the 128 is set, and a full load with combat and several players | M4 |
 | S9 | Should the commander act through Conflict's native HQ seat and spend real supplies? | **Mostly answered: it can.** The seat, real supplies, squads, building and truck delivery work under a scripted commander, and a live model has chosen tasks (section 8). Open: a full live match, and whether this path or direct squads is release 0.1 | Release path |
-| S10 | Play General Staff and AI Commander on the host: what do they already do well, and where do the three release items visibly differ? | **Open.** It was planned to block M1; M1 was finished without it | Positioning |
+| S10 | Where does release 0.1 visibly differ from the other AI commanders? | **Answered from public pages on 2026-12-23**, without playing them. It differs in two things: no setup, key or cost for anyone but the operator; and, on the HQ path, a model in the stock commander seat with the mode's rules unchanged. A debrief of the commander's reasoning would be a third, but players cannot read it yet. It does not differ visibly in model sergeants or in the operator's war room, and rivals explain themselves to players in the game, which Stavka does not. **Open:** play AI Conflict and General Staff on the host, and Clausewitz if it runs on 1.9 | Positioning and release path |
 | S11 | The sergeant model in practice | **Partly answered.** Jev is served when the call starts from the service's timer; from the operator's request it was refused with HTTP 451. In a live match its 41 rounds took a median of 313 ms, at most 1,232 ms, and cost $0.0037 at the listed price. Open: accuracy on recorded squad situations, whether its probabilities can be trusted as thresholds, how many options a `choice` can carry, rate limits, and whether the calls use a TypeSafe key or bill through Cloudflare | – |
 | S12 | Anthropic models through `env.AI.run`: where is the key, and how does structured output behave? | **Partly answered.** The key is a Secrets Store secret named `<gateway>_anthropic_default` plus a provider entry on the gateway. A JSON answer asked for in the prompt and checked against the schema works. Open: Anthropic's own `output_config.format` on this path | – |
 | S13 | Can a Worker reach a tunnel-published service with no public hostname? | **Answered: yes**, through a Workers VPC service binding | – |

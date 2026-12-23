@@ -176,6 +176,13 @@ const look = () => {
           ? "main"
           : nameOf(active),
     alerts: said.splice(0),
+    panel: [
+      ...new Set(
+        [
+          ...window.document.querySelectorAll('[role="tabpanel"]:not([hidden]) :not(svg, svg *)'),
+        ].map((element) => element.localName),
+      ),
+    ],
   };
 };
 
