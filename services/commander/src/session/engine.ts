@@ -3789,7 +3789,8 @@ export const makeSessionEngine = Effect.gen(function* () {
     doc: DebriefDoc | null,
     match: KeptMatch | null,
   ): string | null => {
-    if (doc === null && (match === null || match.mission_epoch === meta.mission_epoch)) {
+    if (match === null) return "no match of this mission epoch is on record";
+    if (doc === null && match.mission_epoch === meta.mission_epoch) {
       return "this mission epoch has no debrief yet";
     }
     if (doc?.status === "writing") return "the debrief is being written";
@@ -3798,7 +3799,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       return "the debrief is interim; ending the mission writes the final one";
     }
     if (doc?.rewrite !== undefined) return "the debrief was already rewritten once";
-    return match?.source === undefined ? "what a model would write it from was not kept" : null;
+    return match.source === undefined ? "what a model would write it from was not kept" : null;
   };
 
   /** A debrief as the owner reads it. `match`: the match it is of. */
