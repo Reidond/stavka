@@ -2,13 +2,15 @@
 // `services/inference/README.md` "Decisions"): the service restarts, as in a
 // deployment, or the deadline passes, or the gateway gives up on the provider.
 // The provider has the request and may charge for it, and nobody learns that.
+// Or the deadline passes while the call waits for a late alarm to send it, and the
+// provider never has it: that costs nothing.
 //
 // - lost-calls-counted: the day's usage has every call and every probe that
 //   the provider received, at no less than it charged, and says how many of them
 //   were lost; without those it is exactly what the provider charged for the rest.
 // - counted-at-most: a call that timed out counts as no more than its attempts
 //   can have cost: what was learned of an answered one, and the bytes and
-//   `max_tokens` of the one without an answer. A repair not sent costs nothing.
+//   `max_tokens` of the one without an answer. One not sent costs nothing.
 // - cap-remembers: what the provider charged a tier ends above its cap by less
 //   than one call, however often the service restarted or a call timed out.
 import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
@@ -32,9 +34,12 @@ const charge = (model: Model, output: number): number =>
 const most = (model: Model, length: number): number =>
   length * PRICE[model].input + PRICE[model].longest * PRICE[model].output;
 
-/** How a call ends: a `repair` is one whose second attempt the gateway gives up on. */
+/**
+ * How a call ends: a `repair` is one whose second attempt the gateway gives up
+ * on, and the deadline of an `unsent` one passes before the alarm sends it.
+ */
 const ENDS = ["answer", "restart", "gateway"] as const;
-type End = (typeof ENDS)[number] | "deadline" | "repair";
+type End = (typeof ENDS)[number] | "deadline" | "repair" | "unsent";
 
 type Act =
   /** The owner sets the tier's cap to today's spend plus this many dollars. */
@@ -101,7 +106,7 @@ export default test<Act, State, { inference: typeof inference }>({
               op: "ask" as const,
               model: g.element([OPUS] as const),
               output: g.element([1500, 8000]),
-              end: g.element([...ENDS, "deadline", "repair"] as const),
+              end: g.element([...ENDS, "deadline", "repair", "unsent"] as const),
             }) as never,
             2,
           ),
@@ -163,6 +168,7 @@ export default test<Act, State, { inference: typeof inference }>({
             path: "/v1/decide",
             marker: id,
             restart,
+            ...(end === "unsent" ? { lateAlarmMs: 600 } : {}),
             upstream: script.map((answer) => ({ contains: id, answer })),
             body: {
               request_id: id,
@@ -174,7 +180,7 @@ export default test<Act, State, { inference: typeof inference }>({
                 properties: { ok: { type: "boolean" } },
                 required: ["ok"],
               },
-              deadline_ms: end === "deadline" ? 1000 : 5000,
+              deadline_ms: end === "unsent" ? 100 : end === "deadline" ? 1000 : 5000,
             },
           }) satisfies Call,
     );
@@ -188,13 +194,20 @@ export default test<Act, State, { inference: typeof inference }>({
     const sent = attempts > 0 ? 1 : 0;
     const charged = attempts * charge(act.model, act.output);
     const timedOut = act.end !== "answer" && act.end !== "restart";
+    const said = (body as { status?: string } | null)?.status;
+    const tally = act.op === "ask" ? ask : probe;
+    if (act.end === "unsent" && sent === 0 && said === "timeout") {
+      // It is a call of the tier's all the same, and cost nothing.
+      tally.calls += 1;
+      w.state.most = 0;
+      return;
+    }
     if (act.end !== "restart" || sent === 0) {
-      expect([status, (body as { status: string }).status], "answered").toEqual([
+      expect([status, said], "answered").toEqual([
         200,
         sent === 0 ? "limited" : timedOut ? "timeout" : "ok",
       ]);
     }
-    const tally = act.op === "ask" ? ask : probe;
     tally.calls += sent;
     tally.charged += charged;
     if (act.end !== "answer") {

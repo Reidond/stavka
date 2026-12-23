@@ -261,21 +261,25 @@ export class Stack {
   /**
    * A request to the inference Worker's own socket. `giveUpAfterMs`: the
    * caller drops the request after that long, as a caller cancelled with its
-   * own request does; the reply is then status 0.
+   * own request does; the reply is then status 0. `lateAlarmMs`: the platform
+   * runs the service's alarm that much late (`stack-process.mjs`).
    */
   async inference(
     method: string,
     path: string,
     body?: unknown,
     giveUpAfterMs?: number,
+    lateAlarmMs?: number,
   ): Promise<HttpReply> {
     let response: Response;
     try {
       response = await fetch(`${this.info.inferenceUrl}${path}`, {
         method,
-        ...(body === undefined
-          ? {}
-          : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        headers: {
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+          ...(lateAlarmMs === undefined ? {} : { "tear-late-alarm": String(lateAlarmMs) }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         ...(giveUpAfterMs === undefined ? {} : { signal: AbortSignal.timeout(giveUpAfterMs) }),
       });
     } catch (cause) {

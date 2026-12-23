@@ -130,8 +130,8 @@ interface Meter {
   input_tokens: number;
   output_tokens: number;
   /**
-   * The most the attempt being made can be charged with. It stays when the call
-   * ends before the attempt does: the provider may still charge for it.
+   * The most the attempt that was sent can be charged with. It stays when the
+   * call ends before the attempt does: the provider may still charge for it.
    */
   open: Usage;
 }
@@ -206,18 +206,20 @@ const observationOf = (
   }
 };
 
-/** Makes one attempt, which is open until the provider or the gateway has answered it. */
+/**
+ * Makes one attempt, which is open from when it is sent, and not while it waits
+ * for that, until the provider or the gateway has answered it.
+ */
 const attempted = <A>(
   usage: Meter,
   ceiling: Usage,
-  attempt: Effect.Effect<A, BackendError>,
+  attempt: (started: () => void) => Effect.Effect<A, BackendError>,
 ): Effect.Effect<A, BackendError> => {
   const answered = Effect.sync(() => {
     usage.open = NOTHING;
   });
-  return Effect.suspend(() => {
+  return attempt(() => {
     usage.open = ceiling;
-    return attempt;
   }).pipe(
     Effect.tap(() => answered),
     Effect.tapError((error) => (error._tag === "BackendTimeout" ? Effect.void : answered)),
@@ -339,10 +341,8 @@ export const InferenceServiceLive = Layer.effect(
 
     const classifyWith = (model: string, request: ClassifyRequest) => (usage: Meter) =>
       settle(
-        attempted(
-          usage,
-          backend.classifyCeiling({ model, request }),
-          backend.classify({ model, request }),
+        attempted(usage, backend.classifyCeiling({ model, request }), (started) =>
+          backend.classify({ model, request }, started),
         ).pipe(
           Effect.map((output): Outcome<Readonly<Record<string, Answer>>> => {
             charge(usage, output.usage);
@@ -371,7 +371,9 @@ export const InferenceServiceLive = Layer.effect(
       (usage: Meter) => {
         const attempt = (repair: { previous: string; problems: ReadonlyArray<string> } | null) => {
           const asked = repair === null ? { model, request } : { model, request, repair };
-          return attempted(usage, backend.decideCeiling(asked), backend.decide(asked)).pipe(
+          return attempted(usage, backend.decideCeiling(asked), (started) =>
+            backend.decide(asked, started),
+          ).pipe(
             Effect.map((output) => {
               charge(usage, output.usage);
               return { text: output.text, checked: check(output.text) };

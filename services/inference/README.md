@@ -316,8 +316,9 @@ every `classify` and `decide` answers `failed`.
   attempt that the deadline or the gateway's own timeout ended counts as the
   most it can cost: its input bytes and `max_tokens`, about $0.17 to $0.25 for a
   decision on Opus 5.6 and under $0.002 for a classify on Jev or Haiku. An
-  attempt that was answered before it counts as what it cost, and a repair that
-  was not sent as nothing. The call's row of `open_call` is kept, marked `lost`.
+  attempt that was answered before it counts as what it cost, and one that was
+  not sent, because the deadline passed while it waited for the alarm, as
+  nothing. The call's row of `open_call` is kept, marked `lost`.
   Six probes of Opus that time out on one day therefore reach the probes' cap.
 - **What was not learned is told.** `GET /v1/usage` reports how many of its
   calls are `lost` and what they count for, and the Models page and
