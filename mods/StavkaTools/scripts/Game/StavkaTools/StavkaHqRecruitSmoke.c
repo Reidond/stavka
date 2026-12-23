@@ -24,7 +24,10 @@ class StavkaHqRecruitSmoke
   // Four soldiers form up in ten seconds and walk 3 m/s.
   static const float MARCH_SECONDS = 90;
   static const float MARCH_METRES = 60;
-  static const float SPAWN_METRES = 60;
+  // From every place the game spawns players at, and from the respawn point of
+  // the base: beside them, and still at the base.
+  static const float CLEAR_METRES = 20;
+  static const float SPAWN_METRES = 130;
   static const float WALL_SECONDS = 10 * 60;
   // Pays a fire team, but not also the soldiers a player may want there.
   static const int SHORT = 500;
@@ -50,6 +53,9 @@ class StavkaHqRecruitSmoke
   int paid;
   StavkaHqSquad marcher;
   vector marchFrom;
+  // The squad recruited at the HQ, and where it stood up.
+  StavkaHqSquad first;
+  vector firstFrom;
 
   static bool Requested()
   {
@@ -285,9 +291,13 @@ class StavkaHqRecruitSmoke
     {
       point.SetSupplies(0);
       if (executor.recruits == paid && waited < RECRUIT_SECONDS) return;
-      string first = "no squad in " + Math.Round(waited).ToString() + " s; " + executor.lastRefusal;
-      if (executor.recruits > paid) first = "at " + executor.ledger[executor.ledger.Count() - 1].payer + " after " + Math.Round(waited).ToString() + " s";
-      Check(executor.recruits > paid && executor.ledger[executor.ledger.Count() - 1].payer == StavkaHqSquads.BaseLabel(home), "a side that holds a control point still recruits at its HQ", first);
+      string where = "no squad in " + Math.Round(waited).ToString() + " s; " + executor.lastRefusal;
+      if (executor.recruits > paid) where = "at " + executor.ledger[executor.ledger.Count() - 1].payer + " after " + Math.Round(waited).ToString() + " s";
+      if (Check(executor.recruits > paid && executor.ledger[executor.ledger.Count() - 1].payer == StavkaHqSquads.BaseLabel(home), "a side that holds a control point still recruits at its HQ", where))
+      {
+        first = executor.squads[executor.squads.Count() - 1];
+        firstFrom = first.group.GetOrigin();
+      }
       home.SetSupplies(home.GetSuppliesMax());
       point.SetSupplies(point.GetSuppliesMax());
       Enter("rich", now);
@@ -313,13 +323,29 @@ class StavkaHqRecruitSmoke
     }
     if (phase == "march")
     {
-      float walked = vector.DistanceXZ(executor.Position(marcher), marchFrom);
-      if (waited < MARCH_SECONDS && (marcher.alive < 4 || walked < MARCH_METRES)) return;
-      string march = marcher.id + " has " + marcher.alive.ToString() + " soldiers " + Math.Round(walked).ToString() + " m from its start after " + Math.Round(waited).ToString() + " s; it started " + Math.Round(vector.DistanceXZ(marchFrom, point.GetSpawnPoint().GetOrigin())).ToString() + " m from the players' respawn point; " + Math.Round(vector.DistanceXZ(executor.Position(marcher), target.GetOwner().GetOrigin())).ToString() + " m to go";
-      Check(marcher.alive == 4 && walked >= MARCH_METRES && vector.DistanceXZ(marchFrom, point.GetSpawnPoint().GetOrigin()) <= SPAWN_METRES, "its four soldiers stand up there and walk to the task", march);
+      bool there = marcher.alive == 4 && vector.DistanceXZ(executor.Position(marcher), marchFrom) >= MARCH_METRES;
+      if (there && first) there = first.alive == 4 && vector.DistanceXZ(executor.Position(first), firstFrom) >= MARCH_METRES;
+      if (waited < MARCH_SECONDS && !there) return;
+      March(marcher, marchFrom, point, "its four soldiers stand up there, clear of where players spawn, and walk to the task");
+      if (first) March(first, firstFrom, home, "so do those of the squad recruited at the HQ");
       Choices();
       Finish("complete");
     }
+  }
+
+  void March(StavkaHqSquad squad, vector from, SCR_CampaignMilitaryBaseComponent base, string label)
+  {
+    float walked = vector.DistanceXZ(executor.Position(squad), from);
+    float beside = vector.DistanceXZ(from, base.GetSpawnPoint().GetOrigin());
+    // The respawn point itself is one, for a base with no others.
+    float clear = beside;
+    int places;
+    SCR_SpawnPositionComponentManager manager = SCR_SpawnPositionComponentManager.GetInstance(false);
+    array<SCR_SpawnPositionComponent> positions = {};
+    if (manager) places = manager.GetSpawnPositionsInRange(from, 300, positions);
+    foreach (SCR_SpawnPositionComponent position : positions) clear = Math.Min(clear, vector.DistanceXZ(from, position.GetOwner().GetOrigin()));
+    string march = squad.id + " has " + squad.alive.ToString() + " soldiers " + Math.Round(walked).ToString() + " m from its start; it started " + Math.Round(beside).ToString() + " m from the respawn point and " + Math.Round(clear).ToString() + " m from the nearest of " + places.ToString() + " spawn places; " + Math.Round(vector.DistanceXZ(executor.Position(squad), target.GetOwner().GetOrigin())).ToString() + " m to go";
+    Check(squad.alive == 4 && walked >= MARCH_METRES && clear >= CLEAR_METRES && beside <= SPAWN_METRES, label, march);
   }
 
   void Finish(string why)

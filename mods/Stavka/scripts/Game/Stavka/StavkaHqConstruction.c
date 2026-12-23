@@ -294,6 +294,11 @@ class StavkaHqConstruction
   static const int MAX_OPTIONS = 4;
   static const float TICK_SECONDS = 1;
   static const float BACKOFF_SECONDS = 300;
+  // The first minutes of a match, by its own clock (Played), in which a side's
+  // players may want its truck.
+  static const float PLAYERS_FIRST_SECONDS = 300;
+  // The same for a side with no base in reach: only a new base gets it further.
+  static const float PLAYERS_FIRST_STUCK_SECONDS = 120;
   // After a drive the game's path finding refused (UNREACHABLE): the truck
   // and the squad are free and sound, so another site is offered soon, and
   // nothing within NO_WAY_METRES of the refused point is.
@@ -394,6 +399,8 @@ class StavkaHqConstruction
   ref map<string, ref StavkaHqSite> known = new map<string, ref StavkaHqSite>();
   float backoffUntil;
   string lastReady;
+  // A player of the side has deployed, and the side had a player ever since.
+  bool playersCame;
   float lastTick;
   // Ticks run so far; labour time counts only between consecutive ones.
   int tickCount;
@@ -753,8 +760,58 @@ class StavkaHqConstruction
     return false;
   }
 
+  // The side has one starter engineer truck. Once a player of the side has
+  // deployed it is left to the side's players for the first minutes of the
+  // match: a crew would drive it off before they can get to it. Not while
+  // nobody has deployed, and no longer when the side's last player is gone.
+  bool LeftToPlayers()
+  {
+    SeePlayers();
+    return playersCame && Played() < PlayersFirst();
+  }
+
+  // Each tick, whatever else holds a build up: a player may deploy and fall
+  // before a truck and a worker are ready.
+  void SeePlayers()
+  {
+    if (StavkaSnapshot.PlayersOf(faction) == 0) playersCame = false;
+    else if (!playersCame) playersCame = PlayerDeployed();
+  }
+
+  // The match's clock. The game stops it while nobody is on the server
+  // (SCR_BaseGameMode.m_bAdvanceTimeRequiresPlayers), so a match that ran
+  // without players still has its first minutes when the first one comes.
+  float Played()
+  {
+    SCR_BaseGameMode mode = SCR_BaseGameMode.Cast(GetGame().GetGameMode());
+    if (!mode) return PLAYERS_FIRST_SECONDS;
+    return mode.GetElapsedTime();
+  }
+
+  float PlayersFirst()
+  {
+    StavkaHq hq = StavkaHq.ForFaction(faction);
+    if (hq && !hq.AnyToSeize()) return PLAYERS_FIRST_STUCK_SECONDS;
+    return PLAYERS_FIRST_SECONDS;
+  }
+
+  // Is a living player of the side in the world?
+  bool PlayerDeployed()
+  {
+    PlayerManager players = GetGame().GetPlayerManager();
+    array<int> ids = {};
+    players.GetPlayers(ids);
+    foreach (int id : ids)
+    {
+      Faction side = SCR_FactionManager.SGetPlayerFaction(id);
+      if (side && side.GetFactionKey() == faction && Alive(SCR_ChimeraCharacter.Cast(players.GetPlayerControlledEntity(id)))) return true;
+    }
+    return false;
+  }
+
   // The Establish options listed now: none while one is open, while backing
-  // off after an unserviceable site, or while the truck source cannot serve.
+  // off after an unserviceable site, while the truck is left to the players, or
+  // while the truck source cannot serve.
   void Options(StavkaGroups registry, notnull array<ref StavkaHqSite> into)
   {
     into.Clear();
@@ -767,9 +824,14 @@ class StavkaHqConstruction
     {
       string why = "no_truck_source";
       bool ready = s_Source && s_Source.Ready(faction, site.position, supplies, why);
+      if (ready && LeftToPlayers())
+      {
+        ready = false;
+        why = "left_to_players";
+      }
       if (!ready)
       {
-        if (why != lastReady) Print("[Stavka] build " + faction + ": no Establish option; the truck source says " + why + ".", LogLevel.NORMAL);
+        if (why != lastReady) Print("[Stavka] build " + faction + ": no Establish option: " + why + ".", LogLevel.NORMAL);
         lastReady = why;
         into.Clear();
         return;
@@ -2759,6 +2821,7 @@ class StavkaHqConstruction
     if (lastTick <= 0) elapsed = TICK_SECONDS;
     lastTick = now;
     tickCount++;
+    SeePlayers();
     TakeBack();
     // A cancel owed from a lapse, only with the live seat Stavka's again.
     if (!stopped && SeatInControl())
