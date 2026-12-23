@@ -797,6 +797,9 @@ change, the task's completion and the victory.
   open ground (`SCR_WorldTools.FindEmptyTerrainPosition`) refuses the open sea,
   but takes the waterline and a steep slope. Such a place is passed over for the
   next side, as is one off the soldiers' navmesh (`StavkaHqSquads.CanLeave`).
+  The game stands the soldiers up in a wedge, the last 8.5 m behind the first, so
+  a place where one of them would stand against something comes last too
+  (`RoomForAll`): that soldier could start on top of it and never get down.
   - Only where the game lets the faction's players respawn now: a base in radio
     contact with the HQ that nobody is capturing.
   - A barracks that does sell the squad, for example another addon's, comes
