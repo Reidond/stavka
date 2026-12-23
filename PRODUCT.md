@@ -358,7 +358,9 @@ queued commands, the cadence hint and commander status.
   answered with `request_full_snapshot: true`.
 - A command stays pending until the addon reports a terminal receipt. One
   without any receipt is sent again after 15 seconds, three attempts in all, and
-  an order only while its group is still in the snapshot.
+  an order only while its group is still in the snapshot. Then the Commander
+  stops waiting (`receipt_timeout`); a receipt that comes after all still
+  counts.
 - The addon times a request out after 20 seconds and stops on most 4xx
   responses, so the handler is fast and returns 4xx only for errors the
   operator must fix.
@@ -625,6 +627,8 @@ order, still open and failed, so the debrief does not call one the other.
 - The mission ends when the addon says so or when the owner ends it from the
   war room. The owner's end also stops the Commander deciding for the rest of
   that epoch, and an HQ seat goes back to the game.
+- Nothing goes out after the end: an order that never left is dropped, and one
+  the addon has not answered is closed, unless its receipt still comes.
 - An ended mission stays ended for its epoch: a `connect` in the same epoch
   does not revive it. Only the next epoch starts afresh.
 - A granted session that made decisions and then timed out or disconnected for

@@ -2434,8 +2434,8 @@
               "command_id": "c7-7",
               "group_id": "g-b",
               "intent": "Advance on the town from the farm.",
-              "outcome": "queued",
-              "reason": null,
+              "outcome": "failed",
+              "reason": "mission_ended",
               "type": "attack_group"
             }
           ],
@@ -2491,8 +2491,8 @@
         {
           "command_id": "c7-7",
           "decision_id": "d7-3",
-          "reason": null,
-          "status": "pending",
+          "reason": "mission_ended",
+          "status": "failed",
           "type": "attack_group"
         }
       ],

@@ -6,7 +6,7 @@
 // out with the next tick reply", nor as one whose answer is still awaited; an
 // answer that comes after all is shown. A connection that is only lost ends
 // nothing: what waited goes out when the game is back.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { type Detail, disconnect, fullTick, type Group, group } from "../support/wire.ts";
@@ -151,22 +151,14 @@ export default test<Act, State, { stavka: typeof stack }>({
     const detail = w.snapshots.stavka.detail as Detail | null;
     if (detail === null || over === null) return;
     const waiting = inState(detail, "queued");
-    if (waiting.length > 0) {
-      if (over === "disconnect")
-        knownBug("unsent-after-disconnect", {
-          issue: "https://github.com/Reidond/stavka/issues/135",
-        });
-      assert(
-        false,
-        "no-order-waits-after-the-end",
-        `the mission is over (${over}) and ${waiting.join(", ")} still wait to be sent`,
-      );
-    }
-    const awaited = inState(detail, "sent", "resent");
-    if (awaited.length === 0) return;
-    knownBug("unanswered-after-the-end", { issue: "https://github.com/Reidond/stavka/issues/179" });
     assert(
-      false,
+      waiting.length === 0,
+      "no-order-waits-after-the-end",
+      `the mission is over (${over}) and ${waiting.join(", ")} still wait to be sent`,
+    );
+    const awaited = inState(detail, "sent", "resent");
+    assert(
+      awaited.length === 0,
       "no-answer-is-awaited-after-the-end",
       `the mission is over (${over}) and the war room still awaits an answer to ${awaited.join(", ")}`,
     );

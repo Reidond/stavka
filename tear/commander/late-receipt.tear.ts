@@ -4,7 +4,7 @@
 // it after that: it does carry the order out, so its word is what the war room
 // shows, from then on like that of any other order. The wait is 45 s of a
 // trial, so only some trials let it pass; the others answer in time.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import type { Detail, Receipt } from "../support/wire.ts";
@@ -98,10 +98,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       const row = shown(detail, id);
       if (said === undefined) continue;
       if (row?.status === said.status && (row.reason ?? undefined) === said.reason) continue;
-      if (state.gaveUp)
-        knownBug("a-late-answer-is-dropped", {
-          issue: "https://github.com/Reidond/stavka/issues/181",
-        });
       assert(
         false,
         "the-word-of-the-game-is-shown",

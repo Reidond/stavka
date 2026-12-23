@@ -196,7 +196,18 @@ const COMMANDER_CLOSED: ReadonlySet<string> = new Set([
   GROUP_GONE,
   GROUP_LOST,
   ATTACK_STALLED,
+  MISSION_ENDED,
 ]);
+/** Closed only for want of an answer: one that comes after all is the truth (`applyReceipts`). */
+const UNANSWERED: ReadonlySet<string | null> = new Set([RECEIPT_TIMEOUT, MISSION_ENDED]);
+/** A stored reason is only ever replaced: under an answer that gave none, the Commander's own is left. */
+const withoutOwnReason = (commands: ReadonlyArray<CommandRecord>): ReadonlyArray<CommandRecord> =>
+  commands.map((command) =>
+    (command.status === "accepted" || command.status === "completed") &&
+    UNANSWERED.has(command.reason)
+      ? { ...command, reason: null }
+      : command,
+  );
 /**
  * Before the last request of a grant's even pace, this many may be spent at
  * once: the first decisions of a grant, and a burst of fighting.
@@ -337,7 +348,14 @@ interface SergeantJob {
 }
 
 export const makeSessionEngine = Effect.gen(function* () {
-  const repo = yield* SessionRepository;
+  const stored = yield* SessionRepository;
+  const repo: typeof stored = {
+    ...stored,
+    listRecentCommands: (limit) => Effect.map(stored.listRecentCommands(limit), withoutOwnReason),
+    listCommandsOfDecisions: (ids) =>
+      Effect.map(stored.listCommandsOfDecisions(ids), withoutOwnReason),
+    listCommandsOfEpoch: (epoch) => Effect.map(stored.listCommandsOfEpoch(epoch), withoutOwnReason),
+  };
   const inference = yield* Inference;
   const time = yield* Time;
   const alarm = yield* Alarm;
@@ -651,11 +669,24 @@ export const makeSessionEngine = Effect.gen(function* () {
     );
   };
 
+  /** Nothing goes out after the mission's end, and an order the game has not answered waits no more. */
+  const closeOrders = (state: State) =>
+    Effect.gen(function* () {
+      const open = yield* repo.listCommands(state.meta.mission_epoch, ["queued", "sent"]);
+      for (const command of open) {
+        yield* repo.updateCommand(command.command_id, {
+          status: command.status === "queued" ? "rejected" : "failed",
+          reason: MISSION_ENDED,
+          updated_at_ms: state.now,
+        });
+      }
+    });
+
   /**
    * The game's own end, reported on a tick (`mission.outcome`): the first one
    * ends the mission for the Commander in that very tick, as a `mission_ended`
    * disconnect would, so a lost disconnect cannot leave the seat deciding
-   * after the end. Orders not yet sent are dropped, the native seat reads
+   * after the end. Open orders are closed (`closeOrders`), the native seat reads
    * `rule`, and the final debrief is started once (a later disconnect or end
    * finds it written).
    */
@@ -665,13 +696,7 @@ export const makeSessionEngine = Effect.gen(function* () {
       adoptOutcome(state, outcome, from);
       if (!first) return null;
       if (!state.meta.mission_ended) {
-        for (const command of yield* repo.listCommands(state.meta.mission_epoch, ["queued"])) {
-          yield* repo.updateCommand(command.command_id, {
-            status: "rejected",
-            reason: MISSION_ENDED,
-            updated_at_ms: state.now,
-          });
-        }
+        yield* closeOrders(state);
         state.meta = {
           ...state.meta,
           mission_ended: true,
@@ -2141,7 +2166,12 @@ export const makeSessionEngine = Effect.gen(function* () {
       const decisions = (yield* listDecisionsByActor(DEBRIEF_DECISIONS)).filter(
         (decision) => decision.mission_epoch === epoch,
       );
-      const commands = yield* repo.listCommandsOfEpoch(epoch);
+      // An order the end closed is one the game never answered, not one that failed.
+      const commands = (yield* repo.listCommandsOfEpoch(epoch)).map((command) =>
+        command.status === "failed" && command.reason === MISSION_ENDED
+          ? { ...command, status: "sent" as const, reason: null }
+          : command,
+      );
       const input: DebriefInput = {
         meta: state.meta,
         world: state.world,
@@ -2323,7 +2353,12 @@ export const makeSessionEngine = Effect.gen(function* () {
           continue;
         }
         // A terminal receipt is final; `accepted` never overwrites anything later.
-        if (command.status === "completed" || command.status === "failed") continue;
+        if (
+          command.status === "completed" ||
+          (command.status === "failed" && !UNANSWERED.has(command.reason))
+        ) {
+          continue;
+        }
         if (receipt.status === "accepted" && command.status === "accepted") continue;
         if (receipt.status === "failed") recall(state);
         if (command.command.type === "spawn_group") {
@@ -2975,7 +3010,10 @@ export const makeSessionEngine = Effect.gen(function* () {
       };
       note(state, `disconnected: ${body.reason}`);
       // The schema admits an outcome only on a `mission_ended` disconnect.
-      if (ended) adoptOutcome(state, body.outcome, "disconnect");
+      if (ended) {
+        adoptOutcome(state, body.outcome, "disconnect");
+        yield* closeOrders(state);
+      }
       const job = yield* startDebrief(state, ended ? "mission_ended" : "disconnected");
       yield* publish(state);
       yield* commit(state);
@@ -3343,14 +3381,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         });
       }
       if (!state.meta.mission_ended) {
-        // Orders that have not left yet never will; sent ones keep their receipts.
-        for (const command of yield* repo.listCommands(epoch, ["queued"])) {
-          yield* repo.updateCommand(command.command_id, {
-            status: "rejected",
-            reason: MISSION_ENDED,
-            updated_at_ms: state.now,
-          });
-        }
+        yield* closeOrders(state);
         state.meta = {
           ...state.meta,
           mission_ended: true,
