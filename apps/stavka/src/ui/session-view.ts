@@ -34,7 +34,7 @@ export const noMatchingSessions = "No matching sessions";
 
 /** When a grant can still reach the seat in a native-seat epoch (`mods/Stavka/README.md`, "When the seat goes back to the game"). */
 const HQ_GRANT_WINDOW =
-  "A grant reaches the seat only while the game's bridge still holds it: within 5 minutes of the bridge starting, and before an earlier grant ended, was revoked or was switched to rules. After that the seat stays with the game until a new mission.";
+  "A grant reaches the seat at any time of the mission, unless an earlier grant ended, was revoked or was switched to rules: then the seat stays with the game until a new mission. Without a grant the game's own AI commander acts from 5 minutes after the bridge started, and a later grant takes the seat within half a minute.";
 
 const HQ_RETURN_FINAL = "a new grant does not take it back; that needs a new mission.";
 
