@@ -81,8 +81,8 @@ Exec=server -config /config/server.json -profile /profile -maxFPS 60 -logStats 1
 PodmanArgs=--rm=false --restart=always --stop-timeout 30 -d
 ```
 
-- The `/addons` volume line goes. The `/config` volume and the two `PublishPort` lines
-  are new.
+- The `/addons` volume line is not needed any more. The `/config` volume and the two
+  `PublishPort` lines are new.
 - `-autoreload 60 -autoshutdown 1`: see "After a match", below.
 - `--restart=always`: a normal exit has code 0, and today's `on-failure` would
   leave the server stopped. A stop from the Host page still holds.
