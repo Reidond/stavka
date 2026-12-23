@@ -360,9 +360,14 @@ modded class SCR_CampaignMapInfoDisplay
   // more while the countdown to the end runs between them.
   protected static const float STAVKA_INTENT_TOP = 84;
   protected static const float STAVKA_COUNTDOWN = 70;
-  protected static const float STAVKA_HEADER_HEIGHT = 340;
-  protected static const float STAVKA_INTENT_WIDTH = 340;
-  protected static const ResourceName STAVKA_INTENT_FONT = "{3E7733BAC8C831F6}UI/Fonts/RobotoCondensed/RobotoCondensed_Regular.fnt";
+  protected static const float STAVKA_HEADER_HEIGHT = 400;
+  protected static const float STAVKA_INTENT_WIDTH = 356;
+  protected static const float STAVKA_INTENT_SIDES = 8;
+  protected static const float STAVKA_INTENT_ENDS = 4;
+  // How dark the map is made behind the words: snow and bare rock are as white
+  // as they are.
+  protected static const float STAVKA_INTENT_SHADE = 0.4;
+  protected static const ResourceName STAVKA_INTENT_FONT = "{EABA4FE9D014CCEF}UI/Fonts/RobotoCondensed/RobotoCondensed_Bold.fnt";
   protected Widget m_wStavkaIntentBox;
   protected TextWidget m_wStavkaIntent;
 
@@ -383,10 +388,22 @@ modded class SCR_CampaignMapInfoDisplay
     OverlaySlot.SetHorizontalAlign(box, LayoutHorizontalAlign.Right);
     OverlaySlot.SetVerticalAlign(box, LayoutVerticalAlign.Top);
     m_wStavkaIntentBox = box;
-    m_wStavkaIntent = TextWidget.Cast(workspace.CreateWidget(WidgetType.TextWidgetTypeID, flags | WidgetFlags.BLEND | WidgetFlags.RALIGN | WidgetFlags.WRAP_TEXT | WidgetFlags.NO_LOCALIZATION, Color.White, 0, box));
+    Widget layers = workspace.CreateWidget(WidgetType.OverlayWidgetTypeID, flags, Color.White, 0, box);
+    if (!layers) return false;
+    SizeLayoutSlot.SetHorizontalAlign(layers, LayoutHorizontalAlign.Stretch);
+    ImageWidget shade = ImageWidget.Cast(workspace.CreateWidget(WidgetType.ImageWidgetTypeID, flags | WidgetFlags.BLEND | WidgetFlags.STRETCH, new Color(0, 0, 0, STAVKA_INTENT_SHADE), 0, layers));
+    if (!shade) return false;
+    // Its own size would be 64, more than one line of words.
+    shade.SetSize(1, 1);
+    OverlaySlot.SetHorizontalAlign(shade, LayoutHorizontalAlign.Stretch);
+    OverlaySlot.SetVerticalAlign(shade, LayoutVerticalAlign.Stretch);
+    m_wStavkaIntent = TextWidget.Cast(workspace.CreateWidget(WidgetType.TextWidgetTypeID, flags | WidgetFlags.BLEND | WidgetFlags.WRAP_TEXT | WidgetFlags.NO_LOCALIZATION, Color.White, 0, layers));
     if (!m_wStavkaIntent) return false;
-    // As wide as its box, or the game centres it there and RALIGN does nothing.
-    SizeLayoutSlot.SetHorizontalAlign(m_wStavkaIntent, LayoutHorizontalAlign.Stretch);
+    OverlaySlot.SetHorizontalAlign(m_wStavkaIntent, LayoutHorizontalAlign.Stretch);
+    OverlaySlot.SetPadding(m_wStavkaIntent, STAVKA_INTENT_SIDES, STAVKA_INTENT_ENDS, STAVKA_INTENT_SIDES, STAVKA_INTENT_ENDS);
+    // A new text widget is centred, and while it is, RALIGN does nothing.
+    m_wStavkaIntent.ClearFlags(WidgetFlags.CENTER | WidgetFlags.VCENTER);
+    m_wStavkaIntent.SetFlags(WidgetFlags.RALIGN);
     m_wStavkaIntent.SetFont(STAVKA_INTENT_FONT);
     m_wStavkaIntent.SetExactFontSize(15);
     m_wStavkaIntent.SetTextWrapping(true);
