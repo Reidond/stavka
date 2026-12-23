@@ -192,7 +192,7 @@ export const ruleOrders = (input: RuleInput): ReadonlyArray<OrderDraft> => {
   const defenders = (objective: ObjectiveState) => defendersOf(objective, world, input.defended);
   /** Not an objective the group could not get to lately. */
   const reachable = (group: GroupState, objective: ObjectiveState) =>
-    !coolingDown(input.groups[group.id], objective.id, nowMs);
+    !coolingDown(input.groups[group.id], objective.id, nowMs, group.position);
   const enemyWithin = (position: Vector3) =>
     enemiesNear(world.contacts, position, input.threatRangeMeters) > 0;
   // `contested` with `capturable` said is a base of another owner with squads

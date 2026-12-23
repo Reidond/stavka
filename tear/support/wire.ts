@@ -196,6 +196,7 @@ export interface Detail {
     readonly id: string;
     readonly actor: string;
     readonly status: string;
+    readonly intent: string;
     readonly orders: ReadonlyArray<{
       readonly command_id: string | null;
       readonly group_id: string | null;

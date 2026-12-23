@@ -6,7 +6,7 @@
 // range that reads `neutral` has no owner, and that is known. The game here
 // moves the farm in and out of range and lets players join; the test reads the
 // document of every call the general makes.
-import { assert, choice, type Choice, knownBug, test } from "@anomaly/tear/mbt";
+import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
 
 import { type Call, stavkaHost } from "../support/host.ts";
 import { fullTick, OBJECTIVES, sequence } from "../support/wire.ts";
@@ -14,7 +14,6 @@ import { acknowledged, type Game, newGame, SQUADS } from "./game.ts";
 import { documentOf, GENERAL_ALWAYS_CALLS, kindOf } from "./llm.ts";
 import { decision, grant } from "./provider.ts";
 
-const ISSUE = "https://github.com/Reidond/stavka/issues/177";
 const FARM = OBJECTIVES[2].id;
 
 /** What the game says of the farm: its status, and whether it can be taken now. */
@@ -116,7 +115,6 @@ export default test<Act, State, { stavka: typeof stack }>({
       const { mission, objectives } = documentOf(call) as Document;
       const farm = objectives.find((objective) => objective.id === FARM)?.status;
       if (told.farm === "out of range") {
-        if (farm === "neutral") knownBug("unknown-owner-told-as-neutral", { issue: ISSUE });
         assert(
           farm === "unknown",
           "an-unknown-owner-is-told-as-unknown",
@@ -130,7 +128,6 @@ export default test<Act, State, { stavka: typeof stack }>({
         );
       }
       const said = JSON.stringify(mission);
-      if (/"enemy":\d/.test(said)) knownBug("enemy-players-told-as-none", { issue: ISSUE });
       assert(
         mission["friendly_players"] === told.players && !said.includes("enemy"),
         "the-players-known-are-told",

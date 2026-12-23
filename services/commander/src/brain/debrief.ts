@@ -1,9 +1,10 @@
+import type { ObjectiveState } from "@stavka/protocol";
 import { Schema } from "effect";
 
 import type { CommandRecord, DecisionRecord, Meta, World } from "../session/model";
 import { shownTrigger } from "../session/model";
 import { round } from "../session/world";
-import { ATTACK_STALLED } from "./orders";
+import { ATTACK_STALLED, shownStatus } from "./orders";
 import { DESTINATION_NOT_REACHED, ORDER_TIMEOUT } from "./setbacks";
 
 const TASK = `You are writing the after-action debrief of an AI commander for the operator who ran the mission.
@@ -19,7 +20,7 @@ Reading the log:
 - "at_seconds" is the mission's own clock. Use it to say when things happened.
 - An order's "outcome": "completed" was carried out; "replaced" means a newer order took its place ("replaced_by" says whose), which is neither a failure nor a success; "open" means the squad took the order and nothing more was reported before the log ended, so write that it was ordered, never that it was done; "unanswered" never got a reply; "failed" is a real failure, with its "reason".
 - An intent is what the commander wrote at that moment. It shows a belief, not that the belief was true. Call something a belief only when an intent states it; when you infer it from an order, say so.
-- "final_state" is the map at the end. The log has no record of when a base changed hands, of enemy strength or of losses beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.
+- "final_state" is the map at the end; a base with status "unknown" is out of radio range, and nobody can say who holds it. The log has no record of when a base changed hands, of enemy strength or of losses beyond what the intents, reasons and mode changes say. Where it does not show when, why or whether something happened, say that it does not.
 - Sergeants' decisions are counts only; which squad and when is not recorded.`;
 
 /**
@@ -82,11 +83,11 @@ const count = (keys: ReadonlyArray<string>) => {
   return counts;
 };
 
-const objectivesOf = (world: World) =>
+const objectivesOf = (world: World, status: (objective: ObjectiveState) => string) =>
   world.objectives.map((objective) => ({
     id: objective.id,
     name: objective.name,
-    status: objective.status,
+    status: status(objective),
   }));
 
 /** The address by which Cloudflare Access knows a person, and the session's notes name the owner. */
@@ -174,13 +175,13 @@ export const buildDebriefInput = (input: DebriefInput) => {
     final_state: hq
       ? {
           // The faction's own map: a base out of its radio range reads neutral.
-          objectives: objectivesOf(input.world),
+          objectives: objectivesOf(input.world, (objective) => objective.status),
           native_tasks_live: (input.world.hq?.tasks ?? []).map((task) => task.task_id),
           // Squad and resource figures are not game state on the native seat.
           execution: "not reported",
         }
       : {
-          objectives: objectivesOf(input.world),
+          objectives: objectivesOf(input.world, shownStatus),
           groups: input.world.groups.length,
           manpower: input.world.resources?.manpower ?? null,
         },

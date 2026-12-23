@@ -5,6 +5,7 @@ import type { Tactical, World } from "../session/model";
 import { distance } from "../session/world";
 import { captureRunning, type CurrentOrder } from "./orders";
 import { SPAWN_COST } from "./planner";
+import { standsStillMs } from "./standstill";
 import { DEFENDED_RADIUS_METERS, defendersOf, isWeak } from "./strength";
 
 /**
@@ -20,6 +21,7 @@ export interface DigestInput {
   /** Every group's open order (`currentOrders`). */
   readonly current: Readonly<Record<string, CurrentOrder>>;
   readonly reserveManpower: number;
+  readonly nowMs: number;
   /**
    * Counts what must be answered by a call whatever the world looks like: a
    * grant, a mode change, a reconnect, an order that failed or was rejected.
@@ -45,8 +47,9 @@ const byId = <A extends { readonly id: string }>(left: A, right: A): number =>
  *   now, and whether a capture is running (not how far it is);
  * - per group: whether it can be ordered, whether it is at or below half
  *   strength, and its order state: `ordered <kind> <objective>`, `failed`
- *   (its last order ended in a failure or was dropped) or `idle`; a group
- *   that is gone is no longer in the list;
+ *   (its last order ended in a failure or was dropped) or `idle`, and whether
+ *   it stands still short of where that order sends it (`brain/standstill.ts`);
+ *   a group that is gone is no longer in the list;
  * - of the contacts, which groups have one within 300 m, which objectives
  *   have known defenders (remembered, `brain/strength.ts`), and the band of
  *   known enemy soldiers in all (`enemyBand`); not their ids, where they are
@@ -91,6 +94,7 @@ export const situationFacts = (input: DigestInput) => {
               : memory?.assignment != null && !memory.assignment.active
                 ? "failed"
                 : "idle",
+          stands_still: standsStillMs(group, memory?.stood, order, input.nowMs) !== null,
         };
       })
       .sort(byId),

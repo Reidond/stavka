@@ -76,6 +76,7 @@ import {
   ATTACK_STALLED,
   currentOrders,
   isHeldUp,
+  positionOf,
   STALL_RADIUS_METERS,
 } from "../brain/orders";
 import { checkGroup, checkOrder, type PlannerContext, planOrders } from "../brain/planner";
@@ -91,11 +92,13 @@ import {
   TRIAGE_QUESTION,
   triageFacts,
 } from "../brain/sergeant";
+import { stoodAt } from "../brain/standstill";
 import { raiseDefenders, rememberDefenders } from "../brain/strength";
 import { CommanderConfig } from "../config";
 import { Inference, refusedBeforeProvider } from "../inference/inference";
 import { Alarm, Background, RegistrySink, Time } from "../services";
 import {
+  type Assignment,
   type CommandBody,
   type CommandRecord,
   type DebriefDoc,
@@ -838,22 +841,25 @@ export const makeSessionEngine = Effect.gen(function* () {
 
   /**
    * Memory follows the snapshot: new groups get a row, vanished groups lose
-   * theirs. A new group named after one of this epoch's spawn commands
-   * (`g-<command id>`, `StavkaGroups.Spawn`) is the Commander's own, whether
-   * or not the spawn's receipt has arrived yet.
+   * theirs, and each keeps the place it has stayed at (`stoodAt`). A new
+   * group named after one of this epoch's spawn commands (`g-<command id>`,
+   * `StavkaGroups.Spawn`) is the Commander's own, whether or not the spawn's
+   * receipt has arrived yet.
    */
   const reconcileGroups = (state: State) =>
     Effect.gen(function* () {
       const groups: Record<string, GroupMemory> = {};
       for (const group of state.world.groups) {
         const known = state.tactical.groups[group.id];
+        const stood = stoodAt(known?.stood, group.position, state.now);
         if (known !== undefined) {
-          groups[group.id] = known;
+          groups[group.id] = { ...known, stood };
           continue;
         }
         const spawn = group.id.startsWith("g-") ? yield* repo.findCommand(group.id.slice(2)) : null;
         groups[group.id] = {
           ...newGroupMemory(),
+          stood,
           spawned:
             spawn !== null &&
             spawn.mission_epoch === state.meta.mission_epoch &&
@@ -943,9 +949,22 @@ export const makeSessionEngine = Effect.gen(function* () {
       pendingSpawns: spawns,
       reserveManpower: settings.reserveManpower,
       current: currentOrders(open),
+      running: currentOrders(open.filter((command) => command.status !== "queued")),
       nowMs: state.now,
       ...(state.tactical.defended === undefined ? {} : { defended: state.tactical.defended }),
     }));
+
+  const assignmentOf = (
+    body: CommandBody,
+    objectiveId: string | null,
+    atMs: number,
+  ): Assignment => ({
+    command_type: body.type,
+    objective_id: objectiveId,
+    position: positionOf(body) ?? [0, 0, 0],
+    at_ms: atMs,
+    active: true,
+  });
 
   /**
    * Plans drafts and queues the ones the planner accepts. Returns the log lines
@@ -959,6 +978,29 @@ export const makeSessionEngine = Effect.gen(function* () {
       for (const planned of planOrders(context, drafts)) {
         const { draft } = planned;
         const groupId = groupIdOf(draft.body);
+        if (planned.keeps !== undefined && groupId !== null) {
+          // The group goes on with an order it was sent: one that still waits
+          // to leave would take it off again.
+          const waiting = open.filter(
+            (older) =>
+              older.status === "queued" &&
+              older.group_id === groupId &&
+              older.command_id !== planned.keeps,
+          );
+          const kept = open.find((command) => command.command_id === planned.keeps);
+          if (waiting.length > 0 && kept !== undefined) {
+            for (const older of waiting) {
+              yield* repo.updateCommand(older.command_id, {
+                status: "rejected",
+                reason: "superseded",
+                updated_at_ms: state.now,
+              });
+            }
+            remember(state, groupId, {
+              assignment: assignmentOf(kept.command, kept.objective_id, kept.created_at_ms),
+            });
+          }
+        }
         if (planned.rejection !== null) {
           logged.push({
             command_id: null,
@@ -985,18 +1027,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             }
           }
           remember(state, groupId, {
-            assignment: {
-              command_type: draft.body.type,
-              objective_id: draft.objective_id,
-              position:
-                "destination" in draft.body.params
-                  ? draft.body.params.destination
-                  : "position" in draft.body.params && draft.body.params.position !== undefined
-                    ? draft.body.params.position
-                    : [0, 0, 0],
-              at_ms: state.now,
-              active: true,
-            },
+            assignment: assignmentOf(draft.body, draft.objective_id, state.now),
           });
         }
         yield* repo.insertCommand({
@@ -1363,6 +1394,7 @@ export const makeSessionEngine = Effect.gen(function* () {
           doctrine: meta.doctrine,
           current: currentOrders(open),
           reserveManpower: settings.reserveManpower,
+          nowMs: now,
           recalls: meta.general_recalls ?? 0,
         }),
       );
@@ -2311,6 +2343,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         if (memory === undefined) continue;
         // Whether the order got there, whichever order of the group it was:
         // the rules keep the group away from an objective it cannot reach.
+        const position = state.world.groups.find((row) => row.id === command.group_id)?.position;
         const setbacks = setbacksAfter(
           memory.setbacks,
           {
@@ -2320,6 +2353,7 @@ export const makeSessionEngine = Effect.gen(function* () {
             reason: receipt.reason ?? null,
           },
           state.now,
+          position,
         );
         const reached = setbacks === undefined ? {} : { setbacks };
         if (receipt.status !== "failed") {
@@ -2344,7 +2378,7 @@ export const makeSessionEngine = Effect.gen(function* () {
         if (
           setbacks !== undefined &&
           objectiveId !== null &&
-          !coolingDown(memory, objectiveId, state.now) &&
+          !coolingDown(memory, objectiveId, state.now, position) &&
           coolingDown({ setbacks }, objectiveId, state.now)
         ) {
           note(

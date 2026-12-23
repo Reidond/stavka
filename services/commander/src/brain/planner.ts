@@ -66,8 +66,10 @@ export interface PlannerContext {
   readonly pendingSpawns: number;
   /** Manpower no spawn may take the faction below, whoever orders it. */
   readonly reserveManpower: number;
-  /** The order each group holds now, by group id. */
+  /** The order each group holds now, by group id: the newest, also one that has not left yet. */
   readonly current: Readonly<Record<string, CurrentOrder>>;
+  /** The order each group was last sent: the one it carries out while a newer one waits to leave. */
+  readonly running: Readonly<Record<string, CurrentOrder>>;
   readonly nowMs: number;
   /** What is remembered of each objective's defenders (`brain/strength.ts`). */
   readonly defended?: Defended;
@@ -162,6 +164,10 @@ export const checkOrder = (
  * A sweep into a capture area is an attack here: the addon ends both the same
  * way, when the base is held. A sweep anywhere else (a sergeant's flank) is
  * not, whatever objective its group is working on.
+ *
+ * A weak squad may not go among a base's known defenders either: they are
+ * counted as far as `DEFENDED_RADIUS_METERS` from it, and a sergeant's press
+ * or flank goes for one of them, not for the base.
  */
 export const checkAttack = (
   context: PlannerContext,
@@ -175,44 +181,56 @@ export const checkAttack = (
       ? distance(candidate.position, destination) <= CAPTURE_RADIUS_METERS
       : candidate.id === objectiveId,
   );
-  if (objective === undefined || objective.status === "friendly") return null;
-  if (!canBeTaken(objective)) return "objective_not_capturable";
+  const attacked = objective?.status === "friendly" ? undefined : objective;
+  if (attacked !== undefined && !canBeTaken(attacked)) return "objective_not_capturable";
   const group = context.world.groups.find((candidate) => candidate.id === body.params.group_id);
-  if (
-    group !== undefined &&
-    isWeak(group) &&
-    defendersOf(objective, context.world, context.defended) > 0
-  ) {
-    return "group_too_weak";
-  }
-  return null;
+  if (group === undefined || !isWeak(group)) return null;
+  const held = heldObjectives(context.world.objectives);
+  const amongDefenders = context.world.objectives.some(
+    (candidate) =>
+      (candidate === attacked ||
+        (!held.includes(candidate) &&
+          distance(candidate.position, destination) <= DEFENDED_RADIUS_METERS)) &&
+      defendersOf(candidate, context.world, context.defended) > 0,
+  );
+  return amongDefenders ? "group_too_weak" : null;
 };
 
 export interface PlannedOrder {
   readonly draft: OrderDraft;
   readonly rejection: Rejection | null;
+  /**
+   * On `already_ordered`: the command that already does what the draft asks.
+   * An order of the group that waits to leave after it is no longer wanted.
+   */
+  readonly keeps?: string;
 }
 
 /**
- * Whether the group already holds this very order and can still be carrying
- * it out. A change of kind or of place is a decision and is never this.
+ * The command by which the group already holds this very order and can still
+ * be carrying it out: its newest, or the one it was last sent while the newest
+ * has not left. A change of kind or of place is a decision and is never this.
  */
-const alreadyOrdered = (context: PlannerContext, groupId: string, body: CommandBody): boolean => {
-  const order = context.current[groupId];
+const alreadyOrdered = (
+  context: PlannerContext,
+  groupId: string,
+  body: CommandBody,
+): string | null => {
   const group = context.world.groups.find((candidate) => candidate.id === groupId);
-  return (
-    order !== undefined &&
-    group !== undefined &&
-    isFresh(order, group, context.nowMs) &&
-    sameEffect(body, order)
+  if (group === undefined) return null;
+  const same = [context.current[groupId], context.running[groupId]].find(
+    (order) =>
+      order !== undefined && isFresh(order, group, context.nowMs) && sameEffect(body, order),
   );
+  return same?.command_id ?? null;
 };
 
 /**
  * Checks a decider's orders in the order given. One order per group per
- * decision, never more orders than one reply can carry, and no order that
- * repeats the one its group is already carrying out: the addon would fail the
- * running order as `superseded` and start the same one again.
+ * decision, the first that stands, never more orders than one reply can carry,
+ * and no order that repeats the one its group is already carrying out: the
+ * addon would fail the running order as `superseded` and start the same one
+ * again.
  */
 export const planOrders = (
   context: PlannerContext,
@@ -230,10 +248,12 @@ export const planOrders = (
       checkOrder(context, draft.body, spawns) ??
       checkAttack(context, draft.body, draft.objective_id);
     if (rejection !== null) return reject(rejection);
-    if (groupId !== null && alreadyOrdered(context, groupId, draft.body)) {
-      return reject("already_ordered");
+    if (groupId !== null) {
+      // Also when the group goes on as it is: that is this decision's order for it.
+      seenGroups.add(groupId);
+      const keeps = alreadyOrdered(context, groupId, draft.body);
+      if (keeps !== null) return { draft, rejection: "already_ordered", keeps };
     }
-    if (groupId !== null) seenGroups.add(groupId);
     if (draft.body.type === "spawn_group") spawns += 1;
     accepted += 1;
     return { draft, rejection: null };
