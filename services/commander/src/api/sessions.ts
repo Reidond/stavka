@@ -4,6 +4,7 @@ import type {
   DecisionDetail,
   DecisionPage,
   EndMissionRequest,
+  ForgottenSession,
   GrantRequest,
   RewriteDebriefRequest,
   SessionDetail,
@@ -43,7 +44,8 @@ export type SessionCall =
   | { readonly op: "listCommands"; readonly page: CommandPageRequest }
   | { readonly op: "getDecision"; readonly decision_id: string }
   | { readonly op: "endMission"; readonly body: EndMissionRequest }
-  | { readonly op: "rewriteDebrief"; readonly body: RewriteDebriefRequest };
+  | { readonly op: "rewriteDebrief"; readonly body: RewriteDebriefRequest }
+  | { readonly op: "forgetSession" };
 
 export interface SessionReplies {
   readonly connect: ConnectResponse;
@@ -60,6 +62,7 @@ export interface SessionReplies {
   readonly getDecision: DecisionDetail;
   readonly endMission: SessionSummary;
   readonly rewriteDebrief: Debrief;
+  readonly forgetSession: ForgottenSession;
 }
 
 /** The contract's errors, as plain values that cross the object boundary. */
@@ -67,6 +70,7 @@ export type CallError =
   | { readonly code: "BAD_REQUEST"; readonly message: string }
   | { readonly code: "SESSION_NOT_FOUND"; readonly message: string }
   | { readonly code: "DECISION_NOT_FOUND"; readonly message: string }
+  | { readonly code: "SESSION_CONNECTED"; readonly message: string }
   | { readonly code: "STALE_EPOCH" | "TICK_REPLAYED" | "GRANT_REQUIRED"; readonly message: string }
   | { readonly code: "INTERNAL"; readonly message: string };
 
@@ -86,6 +90,8 @@ export const toCallError = (error: EngineError): CallError => {
       return { code: "SESSION_NOT_FOUND", message: error.message };
     case "DecisionNotFound":
       return { code: "DECISION_NOT_FOUND", message: error.message };
+    case "SessionConnected":
+      return { code: "SESSION_CONNECTED", message: error.message };
     case "BadRequest":
       return { code: "BAD_REQUEST", message: error.message };
     case "StorageError":
@@ -129,6 +135,8 @@ export const runCall = (
         return engine.endMission(call.body);
       case "rewriteDebrief":
         return engine.rewriteDebrief(call.body);
+      case "forgetSession":
+        return engine.forget;
     }
   };
   return run().pipe(
@@ -153,6 +161,28 @@ export interface SessionAddress {
 }
 
 /**
+ * A session is forgotten in two steps: what it `stored`, then its `row` in the
+ * list, which answers whether there was one. A row whose session stored
+ * nothing, as after a forget that got half way, goes too.
+ */
+export const forgetting = (
+  address: SessionAddress,
+  stored: Effect.Effect<unknown, CallError>,
+  row: Effect.Effect<boolean, CallError>,
+): Effect.Effect<ForgottenSession, CallError> => {
+  const forgotten = { session_id: address.session_id, faction: address.faction };
+  return stored.pipe(
+    Effect.andThen(row),
+    Effect.as(forgotten),
+    Effect.catchIf(
+      (error) => error.code === "SESSION_NOT_FOUND",
+      (error) =>
+        Effect.flatMap(row, (had) => (had ? Effect.succeed(forgotten) : Effect.fail(error))),
+    ),
+  );
+};
+
+/**
  * How the Worker reaches a session and the registry. Live, each session is a
  * Durable Object; in tests they are engines in the same process.
  */
@@ -164,5 +194,7 @@ export class Sessions extends Context.Service<
       call: Call,
     ) => Effect.Effect<SessionReplies[Call["op"]], CallError>;
     readonly list: Effect.Effect<SessionList, CallError>;
+    /** The session forgets what it stored, then its row leaves the list. */
+    readonly forget: (address: SessionAddress) => Effect.Effect<ForgottenSession, CallError>;
   }
 >()("@stavka/commander/Sessions") {}

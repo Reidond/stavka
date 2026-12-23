@@ -87,6 +87,21 @@ const endMissionConsequences = (
     ? `Ends mission epoch ${epoch} of ${session}, faction ${faction}, for the Commander. The commander seat goes back to the game's own AI commander, native tasks already created stay, selections not yet sent are dropped, and the debrief is written. The game server keeps running. This cannot be undone for this epoch; Stavka takes the seat again only in a new mission.`
     : `Ends mission epoch ${epoch} of ${session}, faction ${faction}, for the Commander. It issues no more orders in this epoch, orders that have not been sent are dropped, and the debrief is written. The game server is not stopped: groups keep their last orders. This cannot be undone for this epoch; the Commander decides again when the mission restarts or the server reconnects.`;
 
+/**
+ * The Forget session dialog, on the page and in `stavka session forget`: what
+ * goes, and that the game is not touched.
+ */
+export const forgetDialog = (session: string, faction: string) => ({
+  title: `Forget ${session} · ${faction}?`,
+  description:
+    "Removes everything the Commander stored of this session: its decisions, commands and receipts, its log, its debrief, its earlier matches, its map, its grant and its row in the list of sessions. Nothing is exported first, and this cannot be undone. The game server is not touched: when a game connects under this session id and faction again, a new session starts.",
+  action: "Forget session",
+});
+
+/** Why a session whose game is connected is not forgotten, on the button. */
+export const FORGET_CONNECTED =
+  "The game of this session is connected. Stop the server, or wait a minute after its last tick, and forget the session then.";
+
 export const revokeDialog = (
   session: string,
   faction: string,
