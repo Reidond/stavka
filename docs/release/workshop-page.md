@@ -34,7 +34,7 @@ This is an early test. It is made for one server, run by the author. You can ins
 WHAT YOU SEE
 - Squads of six AI soldiers that attack, take and defend bases on foot.
 - Small patrols of the game's own FIA, mostly around the bases they hold at the start.
-- If you join the commander's side, you can recruit its soldiers. A squad you take over stops getting its orders until you let it go.
+- If you join the commander's side, you can recruit its soldiers. The rest of the squad keeps its orders, and a soldier you let go returns to it.
 
 HOW THE COMMANDER WORKS
 - Every second or two the server reports what the commander's own squads notice.

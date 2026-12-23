@@ -44,6 +44,7 @@ modded class SCR_BaseGameMode
   protected ref StavkaTrials m_StavkaTrials;
   protected ref StavkaCoreSmoke m_StavkaCoreSmoke;
   protected ref StavkaOffSmoke m_StavkaOffSmoke;
+  protected ref StavkaCaptureTime m_StavkaCaptureTime;
   protected ref StavkaMatchesSmoke m_StavkaMatchesSmoke;
   protected ref StavkaEvening m_StavkaEvening;
   protected ref StavkaHqSmoke m_StavkaHqSmoke;
@@ -155,6 +156,8 @@ modded class SCR_BaseGameMode
       // `-stavkaSmokeOff 1`: what the owner reads when the service refuses
       // the bridge or does not answer it (StavkaOffSmoke.c).
       else if (StavkaSmokeRequested() && StavkaOffSmoke.Requested()) m_StavkaOffSmoke = new StavkaOffSmoke(false);
+      // `-stavkaSmokeCaptureTime 1`: what an antenna costs a capture (StavkaCaptureTime.c).
+      else if (StavkaSmokeRequested() && StavkaCaptureTime.Requested()) m_StavkaCaptureTime = new StavkaCaptureTime();
       else if (StavkaSmokeRequested()) m_StavkaSmoke = new StavkaSmoke();
     }
     if (m_StavkaReporter) m_StavkaReporter.Update();
@@ -180,6 +183,7 @@ modded class SCR_BaseGameMode
     if (m_StavkaTrials) m_StavkaTrials.Update(timeSlice);
     if (m_StavkaCoreSmoke) m_StavkaCoreSmoke.Update(timeSlice);
     if (m_StavkaOffSmoke) m_StavkaOffSmoke.Update(timeSlice);
+    if (m_StavkaCaptureTime) m_StavkaCaptureTime.Update(timeSlice);
   }
 
   override protected void OnGameModeEnd(SCR_GameModeEndData endData)
