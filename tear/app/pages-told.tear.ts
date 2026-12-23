@@ -160,6 +160,11 @@ const CASES: Readonly<Record<string, Case>> = {
     says: ["In controlGAME AI"],
     never: ["In controlLLM"],
   }),
+  "who is in control: a game that went silent": seat(
+    { summary: { last_tick_at_ms: { ago_ms: 30_000 } } },
+    [],
+    { says: ["In controlSILENT", "The game sends no ticks"], never: ["Stavka can create HQ tasks"] },
+  ),
   "a session whose mission ended": room({ summary: { mission_ended: true, outcome: LOST } }, [], {
     says: ["In controlENDED", "ViewFINAL", "OPFORMission ended", "Lost · winner BLUFOR"],
     never: ["ViewLIVE", "OPFORConnected"],
@@ -249,6 +254,11 @@ const CASES: Readonly<Record<string, Case>> = {
     { older: { decisions: { general: "d3-4", rule: null, sergeant: null }, receipts: null } },
     [],
     { says: ["Older decisions are not listed"] },
+  ),
+  "older decisions of one decider": room(
+    { older: { decisions: { general: "d3-4", rule: null, sergeant: null }, receipts: null } },
+    ["General", "Older decisions"],
+    { says: [], reads: `${S.slice(4)}/decisions?before=d3-4&actor=general` },
   ),
   "revoke on a squad session": room({}, ["Revoke AI"], {
     says: ["The rule commander takes over"],
