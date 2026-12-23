@@ -2754,7 +2754,9 @@ class StavkaHqConstruction
   void Tick()
   {
     float now = Now();
-    if (now - lastTick < TICK_SECONDS) return;
+    // The call queue may call a frame early. Skipping such a tick would leave a
+    // gap of two seconds, and Work drops every soldier's begun action on a gap.
+    if (now - lastTick < TICK_SECONDS * 0.5) return;
     float elapsed = now - lastTick;
     if (lastTick <= 0) elapsed = TICK_SECONDS;
     lastTick = now;
