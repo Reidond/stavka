@@ -369,6 +369,8 @@ recruit and an idle squad take. It reads the seat's options as the next tick
 would carry them. It checks that:
 
 - the control point comes first until it has its two squads, then the other base;
+- a squad on its way to the other base turns to a control point that is nearer to
+  it, and goes on when that is farther;
 - a base only players can take is not offered while no player is in the game,
   and is offered as `cannot_capture` while one is (a stand-in number, since the
   server has no client);
