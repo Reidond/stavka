@@ -1,0 +1,93 @@
+# Deploying and rolling back with a game running
+
+For the author's deployment. [AGENTS.md](../../AGENTS.md), "Production
+deployment", has the commands. This file says what a deployment and a rollback
+cost a match that runs through them.
+
+Proven on 2026-12-23 on built Workers in workerd, the deployed `6c9e3fc` against
+main up to `c3629e9` (#378), on one storage directory. What was only read says
+so.
+
+## Before you deploy
+
+- **Deploy between matches, or accept one lost model call.** A Worker answers
+  with its new code at once. A Durable Object that a game keeps awake goes on
+  with the code it has for up to five minutes and then restarts once (Cloudflare
+  defers code updates by default; from its documentation, not tried).
+  - Until then the decisions, commands and matches pages and Forget answer 500
+    for that session.
+  - The restart ends a model call that is open. It is charged at the most it can
+    cost and made again at once.
+  - A debrief being written is replaced by the one from the rules three minutes
+    later. The owner can have it written again.
+  - Ticks go on. The addon sends a tick that got no answer again after 2 s and
+    gets the stored answer.
+- **The addon and the host agent need no order with the Workers.** Those of the
+  release before work with the new Workers, and the new ones with the old
+  Workers. The exceptions are the next two points and an app rolled back under a
+  newer addon.
+- **Update the host agent before the game server restarts on a new addon.** The
+  alarm reads the bridges from the agent, and an agent older than 0.6.0 reports
+  none for a server with both HQ seats on.
+- **A Commander from #378 on: deploy the addon first, or both while nobody
+  plays.** Its rules retire a worn squad when the game reports no living player
+  of the faction. They rely on the addon to refuse beside a player
+  (`cannot_despawn_now`, #332). An addon from before #332 removes the squad at
+  once, and it counts neither players of the other side nor those who are dead
+  or on the deploy screen. So a squad can vanish in front of a player (read, not
+  run). For the same reason do not roll such an addon back alone.
+
+## Before you roll back
+
+- **Roll the app back only between matches while the game server runs a newer
+  addon.** The app answers a tick with a key it does not know with 400.
+  - An addon from before #369 stops its bridge on that until the game server
+    restarts.
+  - One from #369 on builds the tick again, at most a minute apart, and gets the
+    same answer until the app is forward again. After three of them a native
+    seat goes back to the game's own commander (read in the addon, not run).
+  - Known case: an app from before #243 under an addon from after it, at the
+    first task of a native seat that ends. A match that starts after the
+    rollback is not affected.
+- **Pause the alarm's monitor before the app goes back past #314.** A version
+  rollback does not take the app's cron trigger away (from Cloudflare's
+  documentation, not tried). An app from before #314 has no handler for it, so
+  every run fails, and the monitor
+  ([apps/stavka/README.md](../../apps/stavka/README.md), "The alarm") sends its
+  e-mail after ten minutes.
+- **Restart the game servers after the Commander went back past a protocol
+  addition.** A running game keeps sending the reports the newer Commander asked
+  it for, and the older one refuses every tick that carries one (400).
+- **A rollback reaches a running match in the same two steps as a deployment.**
+  The Worker is the older one at once, the object up to five minutes later, with
+  the same restart.
+
+## What each part loses
+
+A rollback loses no session. An older Commander and inference read what newer
+ones stored and drop what they do not know. Nothing below is deleted.
+
+- **App.** The decisions, commands and matches pages and Forget, until it is
+  forward again.
+- **Commander.** A grant for later missions: it ends with the running mission.
+  The same pages and Forget answer 502 from a newer app.
+- **Commander, back past #326.** It answers 500 to every tick of a session that
+  stored a name ending in a no-break space, until the newer one is back.
+- **Commander, back past #351.** The newer one moves a session's `debrief` and
+  `earlier_matches` documents into its `matches` table when the session's object
+  first starts. The older one does not read that table.
+  - It shows neither that debrief nor the earlier matches. With the newer one
+    they are back.
+  - A debrief being written at the rollback is not shown either and cannot be
+    written again there. The newer one ends it with the one from the rules,
+    which the owner can have written again.
+  - A match that ends under the older one comes back with its debrief and
+    without its result.
+  - The older one lets the owner end an ended match a second time, at one more
+    `stavka/heavy` call. Going forward again, that debrief replaces the moved
+    one.
+- **Commander, back past #378.** It forgets that the game refused to remove a
+  squad, and that a squad just left. Forward again the rules ask for the refused
+  squad once more without waiting their five minutes. Ticks and the session's
+  pages answer as before.
+- **Inference.** Nothing stored. The older one does not show `usage.lost`.
