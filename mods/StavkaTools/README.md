@@ -151,10 +151,10 @@ grow, squads that stop, a second match unlike the first.
   (default 120) with the game's own end for a time limit. The game then loads the
   world again by itself, after 75 s or as `-autoreload` says.
 
-Only the start of each match is asserted: the bridges are connected, in the next
-epoch, and in control of their seats. The rest is for reading. Each minute the
-console log gets these lines, all with `min=` (since the server's start) and
-`match=`:
+Only the start of each match is asserted: every side the profile asks for has its
+bridge, connected in the next epoch and in control of its seat. The rest is for
+reading. Each minute the console log gets these lines, all with `min=` (since
+the server's start) and `match=`:
 
 | Line | What it says |
 |---|---|
