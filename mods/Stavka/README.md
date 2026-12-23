@@ -389,15 +389,9 @@ reports a base one of its squads stands at; HQ mode has no such squads.
   | `hq_mode_legacy_disabled` | any other command |
 
 **When the seat goes back to the game.** The addon calls `CheckSeizeTasks`
-for the faction, and from then on the AI commander is the game's again, in
-two cases:
-
-- A reply after a grant says `rule`: the grant expired, was revoked, spent its
-  requests or was switched to rules. The seat goes back before that reply's
-  commands run. The bridge sends one more tick with their receipts and stops.
-- An HTTP 4xx stops the bridge (not 408 or 429), or the mission ends.
-
-No task is cancelled or deleted then.
+for the faction, and from then on the AI commander is the game's again, when an
+HTTP 4xx stops the bridge (not 408 or 429) or the mission ends. No task is
+cancelled or deleted then. In every other case below the seat is only lent.
 
 **When no grant comes.** If no tick reply says `commander_status.mode` `llm`
 within 300 s of the bridge starting (`HQ_GRANT_WINDOW_SECONDS`), the seat is
@@ -408,6 +402,13 @@ given at any time of the match still takes the seat, within half a minute. Each
 mission needs its own grant, and a world the process loads again is a new
 mission, so this is also what a second match of an evening does.
 
+**When a grant ends.** A reply after a grant says `rule`: the grant expired, was
+revoked, spent its requests or was switched to rules. The seat is lent in the
+same way, before that reply's commands run, so they fail. The next tick carries
+their receipts, and from then on the bridge asks every 30 s as before the first
+grant. A new grant in the same match takes the seat again; so does a switch back
+to `llm` under a grant that still runs.
+
 **When the Commander does not answer.** After three failed requests in a row
 (`HQ_FAILURES`; a reply late by 25 s is one), about six seconds of quick
 errors, the seat is lent to the game's AI commander in the same way, so the
@@ -416,7 +417,7 @@ request again after 8, 16, 32 and then every 60 s. Squads, construction and
 logistics pause as in any lapse of control. The Commander keeps a silent
 session, its epoch and its grant, and answers a tick it already took with the
 stored reply, so no new connect is needed. A reply that says `rule` after a
-grant ends the bridge as above. A seat lent before any grant stays the game's
+grant ends the grant as above. A seat lent without a grant stays the game's
 until one comes, and the bridge asks for it every 30 s as above.
 
 **When the Commander has no model.** After three failed model calls, a rate
@@ -495,8 +496,8 @@ HQ mode, runs two bridges in one process: the US seat as `BLUFOR` and the
 USSR seat as `OPFOR`, on the same session, mission, epoch and credentials.
 The Commander keeps each (session, faction) apart. Each bridge has its own
 registry, snapshot, receipts, request generation, grant, 300 s window,
-failure count and stop; one that stops, is revoked, is refused or cannot reach
-the Commander gives back its own seat only, and the other keeps running. The seize fill is paused per
+failure count and stop; one that stops, loses its grant, is refused or cannot
+reach the Commander gives back its own seat only, and the other keeps running. The seize fill is paused per
 held faction, and a selection passes the hold only for its own faction. The
 map header bit is per faction. A player who takes one role stops that seat
 only. In dual mode every bridge line of the log names its seat:
@@ -548,7 +549,7 @@ world: every game mode start clears them, so a provider registers after
 `super.OnGameModeStart()`. Selection, task and receipt lines name the seat
 (`[Stavka] HQ US select …`, `[Stavka] Receipt US c1-7: …`). The addon's
 construction (`StavkaHqConstruction`) registers for `establish`. On release
-(the grant's end, the bridge stopping, the mission's end) the seat's state is
+(the bridge stopping, the mission's end) the seat's state is
 rebuilt at once, before the next tick is built: no options (the revision moves
 if they were listed), Seize tasks without activity, and each establish task
 the provider last reported that the game still holds live, with its id, kind,
@@ -600,7 +601,8 @@ process cannot resolve, or no end data, sends no outcome. Without
 [Stavka] HQ USSR select c1-7: native task USSR_SeizeCampaignMilitaryBase_47 (Seize base-SP_T3H_SpaniardsBay) made by the USSR AI commander seat; visible to the faction's players.
 [Stavka] Receipt USSR c1-7: completed (USSR_SeizeCampaignMilitaryBase_47).
 [Stavka] HQ: a player took the USSR commander role; Stavka selects nothing while a player holds it.
-[Stavka] HQ: seat returned to the game's AI commander (grant ended, Commander mode rule); its own seize tasks resume. Existing tasks are kept.
+[Stavka] HQ: the grant ended; the bridge goes on asking for a new one every 30 s.
+[Stavka] HQ: USSR seat lent to the game's AI commander (grant ended, Commander mode rule); its own seize tasks resume. Existing tasks are kept.
 ```
 
 The acceptance runs of the seat, for one side, both sides and a stand-in

@@ -147,7 +147,10 @@ side's Commander silent for three ticks (the game's AI gets that seat and its
 own task, the retries are the same bytes) and answering again (the seat is
 Stavka's, the game's unclaimed task is gone); a player in one role; one side's
 Commander in mode `degraded` (the seat is lent, offers nothing, and comes back
-no sooner than a minute after its last return); one side's handback; a later bridge whose `hq_squads` connect gets a 400 and stops, and
+no sooner than a minute after its last return); one side's grant ending (the seat
+is lent, the bridge asks about every 30 s, and a new grant in the same match
+takes it and selects again), then a 409 while it waits, which stops that bridge
+for good; a later bridge whose `hq_squads` connect gets a 400 and stops, and
 one whose connect answer is invalid until the fourth try, which keeps trying
 and connects, while the other side runs on; and the outcome of a native end
 data on ticks and the disconnect. It also builds the
@@ -284,8 +287,9 @@ native HQ seat" with these arguments:
      again). A player's group cannot be made without a
      client, so the player cases rest on the takeover checks and a real
      client test;
-   - the grant's end (mode `rule`) releases the seat, stops the squads and
-     keeps the groups;
+   - the grant's end (mode `rule`) suspends the squads and keeps the groups; a
+     new grant sets the same squads to work again;
+   - the bridge's stop releases the seat, stops the squads and keeps the groups;
    - a new bridge whose connect the Commander refuses (400) stops, gives the
      seat back, runs no squads and spends nothing.
 6. It writes `<profile>/profile/stavka-hq-squads-smoke-result.json`.

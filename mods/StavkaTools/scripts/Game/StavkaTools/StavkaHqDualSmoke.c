@@ -37,7 +37,9 @@ class StavkaHqDualSmoke
   int offeredBefore;
   int tasksBefore;
   int outageTicks;
+  int waitTicks;
   float retakenBy;
+  bool freed;
 
   static bool Requested()
   {
@@ -317,15 +319,80 @@ class StavkaHqDualSmoke
       Check(ussr.active && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && ussrHq.InControl() && StavkaHqSeatComponent.Controls(ussrFaction), "a minute after the last return OPFOR's seat is Stavka's again");
       Check(ussrHq.options.Count() == offeredBefore && SeizeTasks("USSR") == tasksBefore, "after mode degraded the bases are options again, and OPFOR's own task is still there",
         ussrHq.options.Count().ToString() + " options, " + SeizeTasks("USSR").ToString() + " tasks");
-      // OPFOR's grant ends: its bridge hands back and stops; BLUFOR runs on.
+      // OPFOR's grant ends: the game has its seat until a new grant comes.
       ussrWire.mode = "rule";
       return;
     }
     if (phase == 12)
     {
-      Check(!ussr.active && released.Contains("USSR") && !released.Contains("US") && StavkaHq.ForFaction("USSR") == null, "OPFOR's grant ends: only its bridge stops and only its seat is released");
+      Check(ussr.active && !released.Contains("USSR") && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && !ussrHq.InControl() && !StavkaHqSeatComponent.Controls(ussrFaction),
+        "OPFOR's grant ends: its seat goes to the game's AI at once and its bridge goes on");
+      Check(ussrHq.options.IsEmpty() && SeizeTasks("USSR") == tasksBefore + offeredBefore, "after the grant the seat offers the Commander nothing; the game's own AI makes its seize tasks",
+        ussrHq.options.Count().ToString() + " options, " + SeizeTasks("USSR").ToString() + " tasks, before " + offeredBefore.ToString() + " and " + tasksBefore.ToString());
+      Check(us.active && usHq.InControl() && StavkaHqSeatComponent.Controls(usFaction), "BLUFOR keeps control after OPFOR's grant ended");
+      if (!usTask.IsEmpty()) Check(SCR_TaskSystem.GetTaskFromTaskID(usTask, false) != null, "the end of OPFOR's grant keeps BLUFOR's task");
+      waitTicks = ussrWire.Count("/api/tick");
+      // Longer than the minute after which the seat may be taken again.
+      nextAt += 63;
+      return;
+    }
+    if (phase == 13)
+    {
+      int waited = ussrWire.Count("/api/tick") - waitTicks;
+      Check(ussr.active && !ussrHq.InControl() && waited >= 2 && waited <= 4, "without a grant the bridge asks every 30 s and the seat stays with the game's AI", waited.ToString() + " ticks in a minute");
+      ussrWire.mode = "llm";
+      nextAt += 31;
+      return;
+    }
+    if (phase == 14 && !freed)
+    {
+      Check(ussr.active && SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && ussrHq.InControl() && StavkaHqSeatComponent.Controls(ussrFaction) && ussrWire.Count("/api/connect") == 1,
+        "a new grant in the same match: OPFOR's seat is Stavka's again within 30 s, with no new connect");
+      Check(ussrHq.options.Count() == offeredBefore && SeizeTasks("USSR") == tasksBefore, "under the new grant the bases are options again, and OPFOR's own task is still there",
+        ussrHq.options.Count().ToString() + " options, " + SeizeTasks("USSR").ToString() + " tasks");
+      SCR_Task own;
+      if (!ussrOption.IsEmpty()) own = SCR_TaskSystem.GetTaskFromTaskID(ussrOption, false);
+      if (ussrHq.options.IsEmpty() && own)
+      {
+        // OPFOR's own task is on the only base: without it the base can be
+        // chosen again.
+        freed = true;
+        SCR_TaskSystem.GetInstance().SetTaskState(own, SCR_ETaskState.CANCELLED);
+        SCR_TaskSystem.GetInstance().DeleteTask(own);
+        phase--;
+        return;
+      }
+    }
+    if (phase == 14)
+    {
+      ussrOption = "";
+      if (!ussrHq.options.IsEmpty())
+      {
+        StavkaHqOption granted = ussrHq.options[0];
+        ussrOption = string.Format(SCR_CampaignFactionCommanderHandlerComponent.SEIZE_TASK_ID, "USSR", granted.callsign);
+        ussrWire.Queue("dual-ussr-4", granted.id, ussrHq.revision);
+      }
+      else Unproven("a selection under the new grant", "no base was left for USSR to choose");
+      return;
+    }
+    if (phase == 15)
+    {
+      if (!ussrOption.IsEmpty()) Check(ussrWire.Saw("/api/tick", Receipt("dual-ussr-4", "completed", ussrOption)), "a selection under the new grant makes OPFOR's task", ussrOption);
+      ussrWire.mode = "rule";
+      return;
+    }
+    if (phase == 16)
+    {
+      Check(ussr.active && !ussrHq.InControl(), "the new grant ends as the first did");
+      // The Commander refuses for good while the bridge waits.
+      ussrWire.tickStatus = 409;
+      nextAt += 31;
+      return;
+    }
+    if (phase == 17)
+    {
+      Check(!ussr.active && released.Contains("USSR") && !released.Contains("US") && StavkaHq.ForFaction("USSR") == null, "a 409 while OPFOR waits for a grant: only its bridge stops and only its seat is released");
       Check(us.active && usHq.InControl() && StavkaHqSeatComponent.Controls(usFaction) && !StavkaHqSeatComponent.Controls(ussrFaction), "BLUFOR keeps control after OPFOR's handback");
-      if (!usTask.IsEmpty()) Check(SCR_TaskSystem.GetTaskFromTaskID(usTask, false) != null, "OPFOR's handback keeps BLUFOR's task");
       // A new OPFOR bridge whose connect with hq_squads is refused.
       StavkaConfig squads = shared.Side("USSR");
       squads.hqSquads = true;
@@ -338,7 +405,7 @@ class StavkaHqDualSmoke
       nextAt += 3;
       return;
     }
-    if (phase == 13)
+    if (phase == 18)
     {
       Check(refusedWire.Saw("/api/connect", "\"hq_squads\":true") && refused && !refused.active && !refused.hq.SquadsAccepted() && StavkaHq.ForFaction("USSR") == null,
         "a 400 to a connect with hq_squads: the bridge stops, squads stay off, the seat goes back");
@@ -352,7 +419,7 @@ class StavkaHqDualSmoke
       nextAt += 8;
       return;
     }
-    if (phase == 14)
+    if (phase == 19)
     {
       Check(invalid && invalid.active && !invalid.hq.SquadsAccepted() && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && invalidWire.Count("/api/connect") == 3,
         "an invalid connect answer: three tries, squads stay off, the seat goes to the game's AI, the bridge keeps trying", invalidWire.Count("/api/connect").ToString() + " connects");
@@ -361,7 +428,7 @@ class StavkaHqDualSmoke
       nextAt += 8;
       return;
     }
-    if (phase == 15)
+    if (phase == 20)
     {
       Check(invalid.active && invalid.connected && invalidWire.Count("/api/tick") > 0 && !SCR_CampaignFactionCommanderHandlerComponent.StavkaHolds("USSR") && !invalid.hq.InControl(),
         "a valid connect answer later: the bridge connects and ticks; without a grant the seat stays with the game's AI", invalidWire.Count("/api/connect").ToString() + " connects");
@@ -371,7 +438,7 @@ class StavkaHqDualSmoke
       us.End(SCR_GameModeEndData.Create(EGameOverTypes.FACTION_VICTORY_SCORE, null, winners));
       return;
     }
-    if (phase == 16)
+    if (phase == 21)
     {
       string outcome = "{\"winner_factions\":[\"BLUFOR\"],\"end_reason\":\"FACTION_VICTORY_SCORE\",\"own_result\":\"won\"}";
       Check(usWire.Saw("/api/tick", "\"outcome\":" + outcome), "mission end: BLUFOR's ticks carry the outcome", outcome);

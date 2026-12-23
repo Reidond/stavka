@@ -68,6 +68,7 @@ class StavkaHqSquadsSmoke
   // Squads with a group just before the grant ends; the membership steps and
   // the engine change counts after the takeover checks.
   ref map<string, int> atRelease = new map<string, int>();
+  ref map<string, ref StavkaHqSquads> lentExecutors = new map<string, ref StavkaHqSquads>();
   // The membership checks: one squad, a foreign AI group of its faction, the
   // soldier moved first and the squad's strength before.
   StavkaHqSquad moved;
@@ -586,9 +587,13 @@ class StavkaHqSquadsSmoke
   //    still show is checked, the rest is unproven;
   // 10 to 14. the membership checks (Membership);
   // 2. the Commander ends the grant (a tick reply in mode "rule");
-  // 3. the bridge released the seat: the executor stopped, the groups stay;
-  //    then a new bridge whose connect the Commander refuses (400);
-  // 4. that bridge stopped, gave the seat back, never accepted hq_squads,
+  // 3. the seat is the game's: the squads are suspended, the groups stay;
+  //    then a new grant (mode "llm"), which the waiting bridge hears of
+  //    within 30 s;
+  // 4. the same squads work for Stavka again; then the bridges stop;
+  // 5. the seat is released: the executor stopped, the groups stay; then a
+  //    new bridge whose connect the Commander refuses (400);
+  // 6. that bridge stopped, gave the seat back, never accepted hq_squads,
   //    started no executor and spent nothing.
   void EndSteps(float now)
   {
@@ -618,13 +623,41 @@ class StavkaHqSquadsSmoke
     }
     if (endStep == 3)
     {
+      foreach (string lentEngine, int lentCount : atRelease)
+      {
+        StavkaHqSquads lent = Executor(lentEngine);
+        StavkaRuntime waiting = bridges.Get(lentEngine);
+        Check(lent && waiting.active && !waiting.hq.InControl() && lent.suspended && !lent.stopped && StavkaWaypoints(lent) == 0 && Squads(lent) == lentCount,
+          lentEngine + ": the grant's end suspends the squads, removes Stavka's waypoints and keeps the groups; the bridge goes on", lentCount.ToString() + " groups");
+        lentExecutors.Set(lentEngine, lent);
+      }
+      foreach (string grantSide, StavkaFixtureTransport grantWire : wires) grantWire.mode = "llm";
+      endStep = 4;
+      nextStep = now + 33;
+      return;
+    }
+    if (endStep == 4)
+    {
+      foreach (string againEngine, StavkaHqSquads before : lentExecutors)
+      {
+        StavkaHqSquads resumed = Executor(againEngine);
+        Check(resumed && resumed == before && bridges.Get(againEngine).hq.InControl() && !resumed.suspended && !resumed.stopped,
+          againEngine + ": a new grant in the same match: the same squads work for Stavka again");
+        if (resumed) atRelease.Set(againEngine, Squads(resumed));
+      }
+      foreach (string stopSide, StavkaRuntime stopping : bridges) stopping.Stop();
+      endStep = 5;
+      return;
+    }
+    if (endStep == 5)
+    {
       foreach (string engineKey, StavkaRuntime bridge : bridges)
       {
         if (!atRelease.Contains(engineKey)) continue;
         StavkaHqSquads stopped = Executor(engineKey);
-        if (!stopped) { Check(false, engineKey + ": the grant's end releases the seat, stops the squads, removes Stavka's waypoints and keeps the groups", "no executor"); continue; }
+        if (!stopped) { Check(false, engineKey + ": the bridge's stop releases the seat, stops the squads, removes Stavka's waypoints and keeps the groups", "no executor"); continue; }
         Check(StavkaHq.ForFaction(engineKey) == null && stopped && stopped.stopped && StavkaWaypoints(stopped) == 0 && Squads(stopped) == atRelease.Get(engineKey),
-          engineKey + ": the grant's end releases the seat, stops the squads, removes Stavka's waypoints and keeps the groups",
+          engineKey + ": the bridge's stop releases the seat, stops the squads, removes Stavka's waypoints and keeps the groups",
           Squads(stopped).ToString() + " of " + atRelease.Get(engineKey).ToString() + " groups");
       }
       refusedEngine = engines[0];
@@ -638,10 +671,10 @@ class StavkaHqSquadsSmoke
       refused = Bridge(refusedSide, refusedWire);
       refusedAt = now;
       Check(refused != null, refusedEngine + ": a new bridge holds the released seat");
-      endStep = 4;
+      endStep = 6;
       return;
     }
-    if (endStep == 4)
+    if (endStep == 6)
     {
       // The 400 answers synchronously and stops the bridge; the seat is given
       // back on the bridge's next Update. Wait, at most 30 s, for both.
@@ -659,7 +692,6 @@ class StavkaHqSquadsSmoke
         && StavkaHq.ForFaction(refusedEngine) == null && noNewExecutor && supplies >= refusedSupplies - 0.5,
         refusedEngine + ": a connect the Commander refuses (400) stops the bridge, gives the seat back, runs no squads and spends nothing",
         "supplies " + Math.Round(refusedSupplies).ToString() + " -> " + Math.Round(supplies).ToString());
-      endStep = 5;
       Finish(endWhy);
     }
   }

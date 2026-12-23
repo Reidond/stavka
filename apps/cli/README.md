@@ -101,7 +101,7 @@ command names the one that reads it later.
 ## Confirmation
 
 Stop, restart, install, end mission, revoke and rewrite ask for confirmation, and so does a switch to
-rules on a native seat, which gives the seat back to the game for the rest of the mission. Without
+rules on a native seat, which gives the seat to the game's own AI commander. Without
 `--yes`, the CLI refuses the action unless stdin and stdout are both a terminal: it asks on stdout,
 and a question must not end up in a file. The web UI and the CLI share the dialogs of a grant, a
 revoke and a switch to rules. The CLI also asks before rewriting a debrief because that authorizes a
