@@ -3529,8 +3529,12 @@ export const makeSessionEngine = Effect.gen(function* () {
           message: "llm mode needs a live grant for this session, epoch and faction",
         });
       }
-      // The missions a grant goes on to start as the owner last chose.
-      const later = grantLive(state.meta, state.now) && state.meta.grant?.later_missions === true;
+      // The missions a grant goes on to start as the owner last chose. Also with
+      // the budget spent: an open call may still get its charge back (`settle`).
+      const later =
+        state.meta.grant?.later_missions === true &&
+        state.meta.grant.ended === undefined &&
+        state.meta.grant.expires_at_ms > state.now;
       const chosenBefore = state.meta.grant?.rules === true ? "rule" : "llm";
       if (later && state.meta.grant !== null) {
         const { rules: _, ...grant } = state.meta.grant;
