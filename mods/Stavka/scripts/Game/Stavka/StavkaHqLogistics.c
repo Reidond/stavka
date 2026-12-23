@@ -416,7 +416,8 @@ class StavkaHqLogistics : StavkaHqTruckSource
   protected ref map<string, ref StavkaHqDelivery> m_Deliveries = new map<string, ref StavkaHqDelivery>();
   // Task ids already answered with a reason: reported once, never retried.
   protected ref map<string, string> m_Refused = new map<string, string>();
-  // Where each truck stood when Stavka last stopped ordering it (Halt).
+  // Where each truck stood when Stavka last stopped ordering it (Halt), or
+  // where a squad still in it took it since (Follow).
   protected ref map<IEntity, vector> m_Left = new map<IEntity, vector>();
 
   //------------------------------------------------------------------------------------------------
@@ -726,6 +727,7 @@ class StavkaHqLogistics : StavkaHqTruckSource
 
   protected void Tick()
   {
+    Follow();
     array<string> keys = {};
     foreach (string key, StavkaHqDelivery delivery : m_Deliveries) keys.Insert(key);
     foreach (string key : keys)
@@ -2781,6 +2783,22 @@ class StavkaHqLogistics : StavkaHqTruckSource
       if (Alive(body) && vector.Distance(body.GetOrigin(), truck.GetOrigin()) <= PLAYER_METRES) return true;
     }
     return false;
+  }
+
+  // A squad that did not get out after its delivery takes the truck along to
+  // its next task: where it leaves it, Stavka left it.
+  protected void Follow()
+  {
+    array<IEntity> trucks = {};
+    foreach (IEntity left, vector at : m_Left) trucks.Insert(left);
+    foreach (IEntity entity : trucks)
+    {
+      Vehicle truck = Vehicle.Cast(entity);
+      if (!truck || vector.DistanceXZ(truck.GetOrigin(), m_Left.Get(entity)) > LEFT_METRES) continue;
+      array<IEntity> occupants = {};
+      Occupants(truck, occupants);
+      if (!occupants.IsEmpty() && !PlayerAboard(truck)) m_Left.Set(entity, truck.GetOrigin());
+    }
   }
 
   // It stands neither at its headquarters nor where Stavka left it: somebody

@@ -1116,8 +1116,9 @@ Everything comes from the game:
   `M923A1_engineer_MERDC_filled.et`, 800 supplies in its box). It is used only
   while it is intact, nobody is in it, no living player stands within 15 m of
   it when it is chosen, it stands within 150 m of its headquarters or within
-  50 m of where Stavka last stopped it (anywhere else somebody drove it, perhaps
-  with a load of their own), no player owns it
+  50 m of where Stavka last stopped it, or where a squad that had not got out
+  yet then took it (anywhere else somebody drove it, perhaps with a load of
+  their own), no player owns it
   (`SCR_VehicleSpawnProtectionComponent`) and the game's transport groups have
   not selected it (`SCR_SuppliesTransportSystem`). Nothing is bought: the depot
   (`SCR_CatalogEntitySpawnerComponent.GetRequestState`) refuses a requester that
