@@ -181,17 +181,19 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (result !== null) {
       return [
         ...levels.map((bases) => choice<Act>({ op: "end", result, bases })),
-        ...again(9),
+        ...again(30),
         ...answers,
       ];
     }
+    // The second match is there for its end.
+    const ends = game.epoch === 1 ? 1 : 4;
     return [
-      ...again(3),
+      ...again(6),
       ...levels.map((bases) => choice<Act>({ op: "tick", bases }, 4)),
       // The tick that ends the game shows its own map: often the base that decided it.
       ...levels.flatMap((bases) => [
-        choice<Act>({ op: "end", result: "won", bases }),
-        choice<Act>({ op: "end", result: "lost", bases }),
+        choice<Act>({ op: "end", result: "won", bases }, ends),
+        choice<Act>({ op: "end", result: "lost", bases }, ends),
       ]),
       ...(ownerEnded ? [] : [choice<Act>({ op: "owner-end" }, 3)]),
       ...answers,

@@ -182,6 +182,7 @@ the protocol's README). The session keeps what they need in its working memory
 is applied, the last plan, and the most bases any applied tick showed since,
 with the game's clock. So the lines do not depend on how many decisions the log
 still lists, and a base taken and lost between two decisions is counted.
+`startEpoch` empties the working memory, so the next match starts with none of it.
 `playersDebrief` in `src/brain/players-debrief.ts` builds the lines from that
 without a model, and `toldAfterEnd` in `src/session/engine.ts` says when they
 are sent. The owner's debrief is another text and stays the owner's.
