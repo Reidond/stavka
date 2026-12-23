@@ -1,11 +1,12 @@
 // Pass 1. The game host's test slots (`host/README.md` "Test slots"): at most
 // three offline tests run at once, each in a slot of its own; work that takes
 // `~/stavka/lock` for itself runs with nothing beside it and is not overtaken
-// by tests while it waits; a free slot is given to a waiting test; and a test's
-// exit code is its command's.
-import { assert, choice, type Choice, test } from "@anomaly/tear/mbt";
+// by tests while it waits; a free slot is given to a waiting test; a test's
+// exit code is its command's; and none starts while the host is busy, beside the
+// live server.
+import { assert, choice, type Choice, expect, test } from "@anomaly/tear/mbt";
 
-import { type Call, slots } from "./support/slots.ts";
+import { type Call, type GaveUp, slots } from "./support/slots.ts";
 
 const SLOTS = 3;
 
@@ -25,11 +26,17 @@ export default test<Call, undefined, { game: typeof game }>({
           ]
         : []),
       ...(snap.waiting.alone === 0 ? [choice<Call>({ as: "start", kind: "alone", count: 1 })] : []),
+      choice<Call>({ as: "start-busy" }),
       ...snap.running.map((slot) => choice<Call>({ as: "end", slot })),
     ];
   },
   act(w, action) {
     w.hosts.game.send(action);
+  },
+  reply(_w, sent, raw) {
+    if ((sent.action as Call).as !== "start-busy") return;
+    const { exit, ran } = raw as GaveUp;
+    expect({ exit, ran }, "nothing-starts-on-a-busy-host").toEqual({ exit: 75, ran: false });
   },
   check(w) {
     const { running, waiting, overtaken, wrongExits } = w.snapshots.game;

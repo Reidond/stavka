@@ -6,8 +6,8 @@
 // - outcome-named: the result and the Models page's provider line say what
 //   the provider did: a rejected key, a limit, a refused region or location,
 //   or a failure.
-// - no-credential: no text of a result or of the Models page holds a key the
-//   provider quoted, in whatever form it quoted it.
+// - no-credential: no text of a result, of the Models page or of a Worker's log
+//   holds a key the provider quoted, in whatever form it quoted it.
 // - last-answer-kept: the page says when a provider last answered, also after
 //   it refused.
 import { type Choice, expect, g, generated, test } from "@anomaly/tear/mbt";
@@ -25,6 +25,7 @@ const SECRET = `Quoted0${TRIAL}Secret1xyz`;
 const QUOTED = {
   "x-api-key": `x-api-key: ${KEY}`,
   bearer: `authorization: Bearer ${KEY}`,
+  "bearer alone": `Bearer ${SECRET} was refused`,
   parameter: `token=${SECRET}`,
   field: `{"access_token":"${SECRET}"}`,
   "escaped field": `{\\"x-api-key\\":\\"${SECRET}\\"}`,
@@ -35,6 +36,7 @@ const QUOTED = {
   "in an address": `https://gateway:${SECRET}@example.test/v1`,
   "in a sentence": `the token ${SECRET} is invalid`,
   "sk with underscores": `sk_live_${SECRET}`,
+  "web token": `session eyJhbGciOiJIUzI1NiJ9.eyJ${SECRET}.c2lnbmF0dXJl has expired`,
 } as const;
 type Quote = keyof typeof QUOTED;
 const QUOTES = Object.keys(QUOTED) as ReadonlyArray<Quote>;
@@ -92,7 +94,14 @@ const ANSWERS = {
   },
 } as const;
 type Kind = keyof typeof ANSWERS;
-const KINDS = Object.keys(ANSWERS) as ReadonlyArray<Kind>;
+/** Often one that quotes the credential. */
+const KINDS: ReadonlyArray<Kind> = [
+  ...(Object.keys(ANSWERS) as ReadonlyArray<Kind>),
+  ...Array.from(
+    { length: 3 },
+    () => ["key rejected", "location refused", "broken"] as const,
+  ).flat(),
+];
 
 type Provider = "typesafe" | "anthropic";
 type Act =
@@ -147,6 +156,7 @@ export default test<Act, State, { inference: typeof inference }>({
       method: "POST",
       path: jev ? "/v1/classify" : "/v1/decide",
       marker: id,
+      secrets: [KEY, SECRET],
       upstream: [{ contains: id, answer: { status, ...said(action.quote) } }],
       body: jev
         ? {
@@ -178,6 +188,7 @@ export default test<Act, State, { inference: typeof inference }>({
       [KEY, SECRET].filter((secret) => text.includes(secret)),
       "no-credential",
     ).toEqual([]);
+    expect(reply.logged ?? [], "no-credential").toEqual([]);
     if (act.op === "call") {
       const { status, failure, message } = reply.body as {
         status: string;
