@@ -143,7 +143,10 @@ export default test<Act, State, { stavka: typeof stack }>({
     state.refused = null;
     const tickId = call.body["tick_id"] as number;
     state.acked = tickId;
-    for (const receipt of call.body["command_results"] as { command_id: string; status: string }[]) {
+    for (const receipt of call.body["command_results"] as {
+      command_id: string;
+      status: string;
+    }[]) {
       (state.reported[receipt.command_id] ??= []).push(receipt.status);
       if (receipt.command_id === state.order) {
         state.order = null;
