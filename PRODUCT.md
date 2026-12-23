@@ -674,7 +674,9 @@ general is the only decider. No rules, no sergeants and no squad orders run.
 ### 5.4 Memory, log and replay
 
 - **Working** — a compact rendering of current state: objectives, groups,
-  contacts with age and confidence, reserve, pending orders.
+  contacts with age and confidence, reserve, pending orders. Of more than 64
+  contacts the general is shown the 64 nearest to its squads and a count of
+  the others; the counts near a base and a squad are of all of them.
 - **Short-term** — recent decisions and their outcomes.
 - **Log** — every decision in full, for the general and the sergeants:
   trigger, input, raw output, intent, validated orders, rejections, exact
