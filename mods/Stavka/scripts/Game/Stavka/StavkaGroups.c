@@ -66,6 +66,9 @@ class StavkaGroups
   // When a base that had no clear ground for its antenna is looked at again.
   ref map<string, float> antennaRetry = new map<string, float>();
   ref map<string, float> baseRanges = new map<string, float>();
+  // The built bases the faction's map does not draw now (OffMap): the
+  // operator's record says when one leaves the objectives and when it joins.
+  ref array<string> offMap = {};
   // The antenna the campaign's own building mode puts in a base's antenna
   // composition (Prefabs/Compositions/Slotted/SlotFlatSmall/Antenna_S_*_01.et):
   // Antenna_Base.et with SCR_AntennaServicePointComponent (RADIO_ANTENNA) and
@@ -1188,6 +1191,20 @@ class StavkaGroups
     return base && faction && base.IsHQRadioTrafficPossible(faction);
   }
 
+  // Whether the commander's faction's map leaves this base out, by the game's
+  // own test for a base built in the match
+  // (SCR_CampaignMilitaryBaseMapDescriptorComponent.MapSetup,
+  // SCR_MapCampaignUI.IterateBaseInit): the base is not the faction's and the
+  // faction's radio does not reach it. The game marks every base that comes
+  // after the world's own as built
+  // (SCR_CampaignMilitaryBaseManager.OnBaseInitialized), whoever built it.
+  bool OffMap(SCR_CampaignMilitaryBaseComponent base)
+  {
+    SCR_CampaignFaction faction = SCR_CampaignFaction.Cast(GetGame().GetFactionManager().GetFactionByKey(config.engineFaction));
+    if (!base || !faction || !base.GetBuiltByPlayers()) return false;
+    return base.GetFaction() != faction && !base.IsHQRadioTrafficPossible(faction);
+  }
+
   // Whether the engine would start the commander's faction's seizing timer on
   // this base with its squads in the area, by the tests of
   // SCR_CampaignSeizingComponent.EvaluatePrevailingFaction: the base has a
@@ -1353,6 +1370,24 @@ class StavkaGroups
         objective.progress = 0;
         objective.capturable = 0;
       }
+      // A base the faction's map does not draw is no objective, also where a
+      // squad stands in it: the Commander is told of it when the map shows it
+      // and no longer when the map takes it away again. The snapshot's delta
+      // then names it in `objectives_removed`. It stays among `bases`, which
+      // the addon's own work reads.
+      bool off = OffMap(base);
+      if (off != offMap.Contains(id))
+      {
+        if (off) Print("[Stavka] Base " + id + ": built in the match and out of " + config.engineFaction + "'s radio; not on its map, so no objective.", LogLevel.NORMAL);
+        else Print("[Stavka] Base " + id + ": on " + config.engineFaction + "'s map now; an objective.", LogLevel.NORMAL);
+      }
+      if (off)
+      {
+        if (!offMap.Contains(id)) offMap.Insert(id);
+        objectives.Remove(id);
+        continue;
+      }
+      offMap.RemoveItem(id);
       objectives.Set(id, objective);
     }
     array<string> removed = {};
@@ -1361,6 +1396,11 @@ class StavkaGroups
       if (existing.nativeBase && live.Find(objectiveId) < 0) removed.Insert(objectiveId);
     }
     foreach (string removedId : removed) { objectives.Remove(removedId); baseOwners.Remove(removedId); baseCapturable.Remove(removedId); }
+    // One that is gone from the game is no longer waited for.
+    for (int hidden = offMap.Count() - 1; hidden >= 0; hidden--)
+    {
+      if (live.Find(offMap[hidden]) < 0) offMap.RemoveOrdered(hidden);
+    }
   }
 
   void Observe(StavkaManagedGroup managed, float now)

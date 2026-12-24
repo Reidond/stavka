@@ -74,6 +74,7 @@ credentials, and `-stavkaSmoke 1`. Without this addon the parameters do nothing.
 | `-stavkaSmokeHqAside 1` | Where squads stand up at every base | `stavka-hq-aside-smoke-result.json` |
 | `-stavkaSmokeHqEnds 1` | How the seat's tasks end | `stavka-hq-ends-smoke-result.json` |
 | `-stavkaSmokeHqAwake 1` | Squads far from every player | `stavka-hq-awake-smoke-result.json` |
+| `-stavkaSmokeHiddenBase 1`; with `-stavkaSmokeHiddenBaseSquads 1` on the Arland world | Which built bases the Commander is told of | `stavka-hidden-base-smoke-result.json` |
 | `-stavkaSmokeHqErrors 1` | What one script error costs | `stavka-hq-errors-smoke-result.json` |
 | `-stavkaSmokeHqLogistics 1` | Trucks, supplies and construction | `stavka-hq-logistics-smoke-result.json` |
 | `-stavkaSmokeHqHandback 1` | Construction after a takeover | `stavka-hq-handback-smoke-result.json` |
@@ -709,6 +710,33 @@ seat with an id no player has. It checks that:
 (`StavkaEye.c`). The log then says every 30 s how long a soldier was switched
 off, by what the squad did: `[StavkaEye] 12 soldiers seen, the longest switched
 off 1 s, …; moving 1 s, logistics to_site 0 s, construction building 0 s`.
+
+## Which built bases the Commander is told of
+
+`-stavkaSmoke 1 -stavkaSmokeHiddenBase 1 [-stavkaSmokeHqFaction US|USSR]` runs
+`StavkaHiddenBaseSmoke.c` on Conflict HQ Commander with a bridge that holds the
+side's seat; with `-stavkaSmokeHiddenBaseSquads 1` on
+`{F60F217EAAAC47FA}Worlds/StavkaConflict_Arland.ent` the bridge orders squads.
+About two minutes, no players. The run places the game's own headquarters
+composition twice, whole, as a finished build leaves it: the other side's 300 m
+from that side's main base and the side's own 300 m from its main base. The
+game makes a base of each and marks it as built. Then the run widens the main
+base's radio until it reaches the other side's base, and puts it back. At each
+of the three moments it reads the game's own map test
+(`SCR_MapCampaignUI.IterateBaseInit`), the bridge's objectives and its ticks. It
+checks that:
+
+- the base the side built is an objective at once, `friendly`;
+- the base the other side built out of the side's radio is no objective and in
+  no tick;
+- once the radio reaches it, it is an objective with its owner;
+- when the radio no longer reaches it, a delta names it in `objectives_removed`
+  and no tick carries it after;
+- on the seat's path, the Seize task the run had made on it ends `cancelled`,
+  and no option or live task names the base after.
+
+A base that is in the side's radio from the start, a radio that does not reach,
+or a seat that offers no Seize task on the base leaves the run `inconclusive`.
 
 ## What players are told about who commands
 
