@@ -72,7 +72,7 @@ const stack = stavkaHost();
 
 export default test<Act, State, { stavka: typeof stack }>({
   id: "commander-sergeants-after-stop",
-  maxSteps: 8,
+  maxSteps: 6,
   hosts: { stavka: stack },
   state: () => ({
     game: newGame(),
@@ -87,6 +87,8 @@ export default test<Act, State, { stavka: typeof stack }>({
     if (!state.scripted) return [choice<Act>({ op: "script" })];
     if (state.game.acked === null) return [choice<Act>({ op: "tick" })];
     if (!state.granted) return [choice<Act>({ op: "grant" })];
+    // The next round is a minute away: nothing is left to see.
+    if (state.waits === ROUND_OVER_WAITS) return [];
     if (state.stopped !== null || state.waits > 0) return [choice<Act>({ op: "wait" })];
     return [
       ...(["revoke", "all", "rule"] as const).map((how) => choice<Act>({ op: "stop", how }, 2)),
