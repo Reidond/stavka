@@ -337,6 +337,9 @@ export const runTiming = (run: CheckRun, now: number): string => {
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
+/** What a finished run says when it reported neither a message nor a count. */
+const NO_RUN_DETAILS = "No details reported";
+
 /** One line that says what a run found: its message, or counts of what failed. */
 export const runSummary = (run: CheckRun): string => {
   if (run.message !== null && run.message !== "") return run.message;
@@ -351,8 +354,12 @@ export const runSummary = (run: CheckRun): string => {
     );
   }
   if (parts.length > 0) return parts.join(", ");
-  return isActive(run) ? "In progress" : "No details reported";
+  return isActive(run) ? "In progress" : NO_RUN_DETAILS;
 };
+
+/** Whether any of the runs has a line to show: without one the table needs no column for it. */
+export const runsSayMore = (runs: ReadonlyArray<CheckRun>): boolean =>
+  runs.some((run) => runSummary(run) !== NO_RUN_DETAILS);
 
 export const unreachableTitle: Record<HostUnreachableReason, string> = {
   HOST_NOT_CONFIGURED: "The host agent is not configured in this deployment",

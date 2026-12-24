@@ -80,8 +80,7 @@ export function DoctorPanel(props: { readonly now: number }) {
                 <Table>
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>Image</th>
+                      <th>Name and image</th>
                       <th>State</th>
                       <th>Created</th>
                     </tr>
@@ -89,8 +88,18 @@ export function DoctorPanel(props: { readonly now: number }) {
                   <tbody>
                     {report.containers.map((container) => (
                       <tr key={container.name}>
-                        <td className="font-mono text-fg">{container.name}</td>
-                        <td className="font-mono text-xs break-all">{container.image}</td>
+                        {/* The cell takes what State and Created leave, and cuts what does not fit. */}
+                        <td className="w-full max-w-0 font-mono">
+                          <span className="block truncate text-fg" title={container.name}>
+                            {container.name}
+                          </span>
+                          <span
+                            className="block truncate text-xs text-fg-subtle"
+                            title={container.image}
+                          >
+                            {container.image}
+                          </span>
+                        </td>
                         <td>
                           <span className="flex items-center gap-2">
                             {container.state}

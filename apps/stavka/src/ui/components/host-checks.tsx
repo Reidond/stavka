@@ -15,6 +15,7 @@ import {
   checkTone,
   isActive,
   parseSlug,
+  runsSayMore,
   runSummary,
   runTiming,
 } from "../host-view";
@@ -127,6 +128,7 @@ export function ChecksPanel(props: {
     },
   );
   const runs = checks.data?.runs ?? [];
+  const summaries = runsSayMore(runs);
   const active = runs.some(isActive);
   // Derived from the last read: poll faster while a run is in progress.
   if (active !== busy) setBusy(active);
@@ -202,7 +204,7 @@ export function ChecksPanel(props: {
                 <th>Result</th>
                 <th>Build</th>
                 <th>Created</th>
-                <th>Summary</th>
+                {summaries ? <th>Summary</th> : null}
                 <th className="cell-end">Details</th>
               </tr>
             </thead>
@@ -224,9 +226,11 @@ export function ChecksPanel(props: {
                         {runTiming(run, props.now)}
                       </span>
                     </td>
-                    <td className="max-w-56 truncate" title={runSummary(run)}>
-                      {runSummary(run)}
-                    </td>
+                    {summaries ? (
+                      <td className="max-w-56 truncate" title={runSummary(run)}>
+                        {runSummary(run)}
+                      </td>
+                    ) : null}
                     <td className="cell-end">
                       <Button
                         size="sm"
@@ -239,7 +243,7 @@ export function ChecksPanel(props: {
                   </tr>
                   {selected === run.run_id ? (
                     <tr>
-                      <td colSpan={6} className="p-0!">
+                      <td colSpan={summaries ? 6 : 5} className="p-0!">
                         <RunDetail run={run} onShowLog={() => props.onShowLog(run.run_id)} />
                       </td>
                     </tr>
